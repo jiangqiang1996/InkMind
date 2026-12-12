@@ -1,0 +1,119 @@
+// 无窗后台任务租约（跨书委派 / 工作空间 chat 等在发起进程后台写小说目录的车道）：
+// 删除守卫的跨进程磁盘信号。流水线运行有运行目录租约（pipeline/records.ts），委派与 chat
+// 车道此前只有发起进程的内存登记（backgroundCwd）——另一进程（CLI novel delete）看不见，
+// 删盘后运行会把已删目录逐段重建为孤儿目录并继续空烧 token。租约落
+// <小说>/.inkmind/<backgroundTasksDir>/<taskId>.json（PID + 心跳 at），与流水线租约同一套
+// 存活判据：PID 存活且心跳新鲜；崩溃残留自动失效，扫描时顺带清理死租约文件。
+//
+// 本进程持有的租约在跨进程判定里跳过（pid === process.pid）：本进程在途由内存登记
+// （backgroundCwd / 流水线活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { C } from '../../shared/app-config.js'
+import { INKMIND_DIR } from '../../shared/protocol.js'
+import { hashString } from '../../shared/pipeline/fingerprint.js'
+import { writeLog } from '../logger.js'
+
+/** 租约文件形状（与流水线 RunLease 同构：pid + 心跳 ISO 时间戳） */
+interface BackgroundTaskLease {
+  pid: number
+  at: string
+}
+
+/** 心跳定时器（每个存活租约一个；unref 不阻止进程退出） */
+const heartbeats = new Map<string, ReturnType<typeof setInterval>>()
+
+function leaseDir(novelDir: string): string {
+  return join(novelDir, INKMIND_DIR, C().paths.backgroundTasksDir)
+}
+
+function leasePath(novelDir: string, taskId: string): string {
+  return join(leaseDir(novelDir), `${taskId}.json`)
+}
+
+/** taskId 取自代码侧生成（delegate-<ts>-<uuid> / chat 任务 id），防御性消毒：
+ *  意外字符整串取内容哈希——消毒必须**确定性**（acquire 与 release 各自调用一次），
+ *  随机回退会让 release 摘不到 acquire 写下的租约文件与心跳：租约文件被心跳永久续写，
+ *  跨进程删除守卫恒判存活，该小说从此删不掉。租约文件名不承载业务语义，哈希即自洽。 */
+function safeTaskId(taskId: string): string {
+  return /^[A-Za-z0-9._-]+$/.test(taskId) ? taskId : hashString(taskId)
+}
+
+function leaseAlive(lease: BackgroundTaskLease): boolean {
+  if (!Number.isInteger(lease.pid) || lease.pid <= 0) return false
+  if (typeof lease.at === 'string' && lease.at) {
+    const at = Date.parse(lease.at)
+    if (Number.isFinite(at) && Date.now() - at > C().pipeline.leaseTtlMs) return false
+  }
+  try {
+    process.kill(lease.pid, 0)
+    return true
+  } catch (error) {
+    // EPERM = 进程存在但当前用户无信号权限（跨用户运行）：保守按存活处理，不碰它的记录
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/** 取得租约并启动心跳（幂等：同 taskId 重复取得只刷新心跳内容）。写盘失败只留痕不阻断任务：
+ *  守卫侧按「无租约」处理（降级为只有本进程内存登记可见），与流水线租约的失败口径一致。 */
+export function acquireBackgroundTaskLease(novelDir: string, taskId: string): void {
+  const id = safeTaskId(taskId)
+  const path = leasePath(novelDir, id)
+  const write = (): void => {
+    try {
+      mkdirSync(leaseDir(novelDir), { recursive: true })
+      const lease: BackgroundTaskLease = { pid: process.pid, at: new Date().toISOString() }
+      writeFileSync(path, JSON.stringify(lease), 'utf-8')
+    } catch (error) {
+      writeLog('warn', 'agent', `background_lease_write_failed path=${path} error=${String(error)}`)
+    }
+  }
+  write()
+  if (heartbeats.has(path)) return
+  const timer = setInterval(write, C().pipeline.leaseHeartbeatMs)
+  timer.unref?.()
+  heartbeats.set(path, timer)
+}
+
+/** 收尾撤租约（幂等）：停心跳、删自己的租约文件。 */
+export function releaseBackgroundTaskLease(novelDir: string, taskId: string): void {
+  const id = safeTaskId(taskId)
+  const path = leasePath(novelDir, id)
+  const timer = heartbeats.get(path)
+  if (timer) {
+    clearInterval(timer)
+    heartbeats.delete(path)
+  }
+  try {
+    rmSync(path, { force: true })
+  } catch (error) {
+    writeLog('warn', 'agent', `background_lease_remove_failed path=${path} error=${String(error)}`)
+  }
+}
+
+/** 其它进程是否在该小说上持有存活租约（删除守卫的跨进程判定）。
+ *  本进程租约跳过（内存登记已裁决）；死租约顺带清理，残留文件不累积。 */
+export function hasForeignLiveTaskLease(novelDir: string): boolean {
+  let entries: string[]
+  try {
+    entries = readdirSync(leaseDir(novelDir))
+  } catch {
+    return false
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith('.json')) continue
+    const path = join(leaseDir(novelDir), entry)
+    let lease: BackgroundTaskLease
+    try {
+      lease = JSON.parse(readFileSync(path, 'utf-8')) as BackgroundTaskLease
+    } catch {
+      // 无法解析的残留：按死租约清理（本目录由本模块独占，不存在需要保留的外部文件）
+      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      continue
+    }
+    if (lease.pid === process.pid) continue
+    if (leaseAlive(lease)) return true
+    try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+  }
+  return false
+}

@@ -1,0 +1,254 @@
+/* 会话事件卡片共享样式（右侧对话框 / 浮窗助手 / 子代理内部会话同构使用）
+   对齐 dsh-web DisclosureRow 几何：Think 行与工具行是 24px 单行披露行 ——
+   [图标] 标题 [2×2 分隔点] [单行截断摘要]，整行点击展开，展开后摘要仍内联保留。
+   唯一权威定义：ThinkCard / ToolCallCard / SubAgentCard 共同 import。 */
+
+/* ── 披露行（ReasoningRow / ToolRow 共用骨架） ── */
+.disclosure-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ink-sp-1);
+  min-width: 0;
+  min-height: 24px;
+  padding: var(--ink-sp-0) var(--ink-sp-1);
+  border: 0;
+  border-radius: var(--ink-radius-sm);
+  background: transparent;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  cursor: pointer;
+  overflow: hidden;
+  text-align: left;
+  width: 100%;
+}
+.disclosure-row:hover { background: var(--ink-surface-hover); }
+.disclosure-row:focus-visible { outline: 2px solid var(--ink-accent); outline-offset: -2px; }
+
+/* 展开指示箭头（dsh-web chevron：展开旋转 90°） */
+.disclosure-chevron {
+  flex: 0 0 auto;
+  display: inline-flex;
+  transition: transform var(--ink-duration-fast) var(--ink-ease-out);
+}
+.disclosure-row[aria-expanded='true'] .disclosure-chevron { transform: rotate(90deg); }
+
+/* 标题（dsh-web：常规字重，非加粗） */
+.disclosure-title { flex: 0 0 auto; color: var(--ink-text-sub); font-weight: 400; }
+
+/* 2×2 分隔点（dsh-web separator） */
+.disclosure-sep {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-text-disabled);
+}
+
+/* 摘要：单行截断（running 态 data-follow-end 改 clip 跟随行尾） */
+.disclosure-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.disclosure-summary[data-follow-end] { text-overflow: clip; }
+/* 失败行折叠摘要（ToolCallCard .failed 绑定）：error 色，与 .io-text[data-error] 同约定 */
+.disclosure-summary.failed { color: var(--ink-error); }
+
+/* running 扫光（dsh-web sweep：300px 光带从左掠过，2.6s 循环）
+   光带由 background-position 定位在行左侧外，动画仅位移 transform（不触发 layout）：
+   0% 光带在 [-300px, 0]，终态 translateX(calc(100% + 300px)) 使光带完全掠出右缘。 */
+@keyframes ink-disclosure-sweep {
+  0% { transform: translateX(0); }
+  90%, 100% { transform: translateX(calc(100% + 300px)); }
+}
+[data-state='running'] .disclosure-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ink-bg-sub) 60%, transparent) 55%, transparent 100%) no-repeat -300px 0 / 300px 100%;
+  animation: ink-disclosure-sweep 2.6s ease-out infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 彻底移除光带：仅 animation: none 会让静态光带常驻覆盖行首内容 */
+  [data-state='running'] .disclosure-row::after { content: none; animation: none; }
+}
+
+/* ── 本轮执行标识（dsh-web TurnStatus：文字微光扫过 + 15s 后的时钟） ──
+   覆盖首 token 等待/深度思考/工具执行/流式输出全程，不随分步闪断。 */
+.turn-status {
+  align-self: flex-start;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  color: var(--ink-accent);
+  font-size: var(--ink-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  animation: ink-turn-status-pulse 1.8s ease-in-out infinite;
+}
+.turn-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: var(--ink-sp-1);
+  border-radius: var(--ink-radius-pill);
+  background: var(--ink-accent);
+}
+.turn-status-clock {
+  margin-left: var(--ink-sp-2);
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes ink-turn-status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-status { animation: none; }
+}
+
+/* ── Think 正文（dsh-web .thinkBody：无卡片盒、无高度上限，随正文流） ── */
+.think-body {
+  /* 22px 左缩进：对齐披露行图标+标题的视觉缩进，间距梯度无对应 token，保留字面量 */
+  padding: var(--ink-sp-0) 0 var(--ink-sp-0) 22px;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  line-height: 24px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 工具行展开体：IN/OUT 卡（dsh-web ioCard，150px 内部滚动） ── */
+.tool-body-wrap { display: flex; flex-direction: column; }
+.io-card {
+  display: flex;
+  flex-direction: column;
+  margin: var(--ink-sp-1) 0 var(--ink-sp-1) var(--ink-sp-1);
+  border: 1px solid var(--ink-line-strong);
+  /* 12px 圆角不在 --ink-radius-* 梯度（4/6/8/14/20）内，保留字面量 */
+  border-radius: 12px;
+  background: var(--ink-surface-code);
+  font: var(--ink-fs-micro)/1.55 var(--ink-font-mono);
+}
+.io-section {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  /* 14px 列间距不在 --ink-sp-* 梯度（12/16）内，保留字面量 */
+  column-gap: 14px;
+  max-height: 150px;
+  padding: var(--ink-sp-3) var(--ink-sp-4);
+  overflow-y: auto;
+}
+.io-section::-webkit-scrollbar-thumb {
+  /* 显式声明 thumb 颜色：不依赖 global.scss 简写规则的隐式供给（覆盖 3px 边框适配 150px 小滚动区） */
+  border: var(--ink-sp-0) solid transparent;
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-scroll-thumb);
+  background-clip: padding-box;
+}
+/* 6px 轨道内缩不在 --ink-sp-* 梯度（4/8）内，保留字面量（与 io-card 12px 圆角同款豁免） */
+.io-section::-webkit-scrollbar-track { margin: 6px 0; }
+.io-label {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  /* sticky 吸顶须不透明底：io-card 的 --ink-surface-code 为半透明，滚动行会从标签下透字；
+     --ink-panel-sub-solid 为 sticky 标题专用不透明等效色（variables.scss 单一来源） */
+  background: var(--ink-panel-sub-solid);
+  color: var(--ink-text-disabled);
+}
+.io-divider { flex: none; height: 1px; background: var(--ink-line); }
+.io-text {
+  min-width: 0;
+  color: var(--ink-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.io-text[data-error] { color: var(--ink-error); }
+
+/* ── 子代理/思考卡共用盒模型（agent-card 家族：SubAgentCard/ThinkCard 消费） ── */
+.agent-card {
+  margin-top: var(--ink-sp-2);
+  padding: var(--ink-sp-2);
+  border: 1px solid var(--ink-line-strong);
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-panel-sub);
+}
+.agent-card[data-state='running'] { border-color: var(--ink-accent-line); }
+.agent-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ink-sp-2);
+  color: var(--ink-text);
+  font-size: var(--ink-fs-xs);
+}
+.agent-card-header > span {
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.agent-note {
+  margin: var(--ink-sp-1) 0 0;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.agent-card-header .failed { color: var(--ink-error); }
+
+.reasoning-body {
+  margin: var(--ink-sp-2) 0 0;
+  padding: var(--ink-sp-2);
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-panel-raised);
+  color: var(--ink-text);
+  font-size: var(--ink-fs-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 子代理卡片 ── */
+.sub-agent-card { border-color: var(--ink-accent-line); background: var(--ink-accent-soft); }
+.sub-agent-meta { display: flex; flex-wrap: wrap; gap: var(--ink-sp-2); margin-top: var(--ink-sp-1); color: var(--ink-text-sub); font-size: var(--ink-fs-micro); }
+/* 输出预览：行数夹断（--sub-preview-lines 由 SubAgentCard 按 constants 注入）。
+   多行夹断须配 overflow:hidden，否则夹断不生效（-webkit-line-clamp 只在盒有确定高度时收口） */
+.sub-agent-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--sub-preview-lines, 2);
+  line-clamp: var(--sub-preview-lines, 2);
+  overflow: hidden;
+  margin: var(--ink-sp-2) 0 0;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* 文件路径为长串无空格文本（中文路径含分隔符但无断行点）：word-break 防溢出撑破卡片 */
+.sub-agent-error { margin: var(--ink-sp-2) 0 0; color: var(--ink-error); font-size: var(--ink-fs-xs); }
+
+/* ── 无障碍工具类（ThinkCard/ToolCallCard 折叠行状态文本）：单一权威定义，收敛原双份 scoped 副本 ── */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0); /* 旧内核回退 */
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

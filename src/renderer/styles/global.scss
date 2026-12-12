@@ -1,0 +1,423 @@
+// 全局基础样式与共用工具类
+@use './variables.scss' as *;
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  background-color: var(--ink-bg);
+  color: var(--ink-text);
+  font-family: var(--ink-font-sans);
+  font-size: var(--ink-fs-lg);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+// 焦点环（无障碍要求：:focus-visible 使用 --ink-accent，不依赖默认 outline）
+:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+// prefers-reduced-motion 支持（无障碍）
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+// 主题切换原子性（useTheme.applyThemeLocal 挂/摘类）：data-theme 翻转时各组件的颜色
+// transition 以不同 duration 动画变色，区域先后切换产生闪烁；切换帧内全局禁用
+// transition/animation，整屏单帧完成换色（双 rAF 后类被移除，交互动画恢复）
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+// 等宽字体（技术信息）
+.ink-mono {
+  font-family: var(--ink-font-mono);
+}
+
+body {
+  overflow: hidden;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ink-accent) 26%, transparent);
+  color: var(--ink-text);
+}
+
+[data-theme="dark"] ::selection {
+  background: color-mix(in srgb, var(--ink-accent) 34%, transparent);
+  color: var(--ink-text);
+}
+
+// 勿在此声明 scrollbar-width/scrollbar-color：Chromium 121+（本项目 Electron 44）中
+// 元素一旦设置标准滚动条属性，::-webkit-scrollbar-* 定制即被整体忽略，
+// 下方圆角内缩拇指/hover 提亮设计将失效（已用 Edge 152 实测 gutter 10px vs 30px）
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--ink-scroll-thumb);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-scroll-thumb);
+  filter: brightness(1.25);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ink-icon-button {
+  /* 与 .topbar-btn 同口径：顶栏图标按钮位于窗口拖拽区内，必须退出拖拽才收得到点击 */
+  -webkit-app-region: no-drag;
+  display: inline-grid;
+  width: var(--ink-icon-btn-size);
+  height: var(--ink-icon-btn-size);
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--ink-radius-md);
+  background: transparent;
+  color: var(--ink-text-sub);
+  cursor: pointer;
+  transition:
+    color var(--ink-duration-fast) var(--ink-ease-out),
+    background var(--ink-duration-fast) var(--ink-ease-out),
+    border-color var(--ink-duration-fast) var(--ink-ease-out),
+    transform var(--ink-duration-fast) var(--ink-ease-out);
+}
+
+.ink-icon-button:hover {
+  background: var(--ink-surface-hover);
+  color: var(--ink-text);
+}
+
+.ink-icon-button:active {
+  transform: scale(0.94);
+}
+
+// naive-ui 关闭按钮默认 18x18（Card/Dialog/Modal 头部右上角），低于 24px 舒适点击尺寸，
+// 且常贴在浮层边缘、是键盘/触屏用户最容易够到却最难命中的控件。统一提到 24x24：
+// 图标尺寸不变（naive 内部 svg 定尺），只放大命中盒，浮层外观不变。
+.n-base-close {
+  width: 24px;
+  height: 24px;
+}
+
+// naive-ui Alert 暗色兜底底色是冷蓝灰，与暖色主题脱节。主题覆盖对象里改不动它
+// （n-alert 的 --n-color 走 self[color<type>]，本仓 override 未生效），故在样式层
+// 按语义型取本仓表面 token：底/描边走 surface-warning 等，文字走次级色保证 ≥4.5:1。
+// naive 的语义型 class 取 type 首字母（info→--i / warning→--w / error→--e / success→--s）。
+.n-alert {
+  background-color: var(--ink-surface-card);
+  border: 1px solid var(--ink-border);
+}
+.n-alert .n-alert-body__content,
+.n-alert .n-alert-body__title {
+  color: var(--ink-text-sub);
+}
+
+// 三处右键菜单（树/标签/编辑器）共用基类，组件只保留差异规则
+.ink-context-menu {
+  position: fixed;
+  z-index: var(--ink-z-context-menu);
+  overflow: hidden;
+  padding: var(--ink-sp-1);
+  border: 1px solid var(--ink-line-strong);
+  border-radius: var(--ink-radius-lg);
+  background: var(--ink-panel-raised);
+  box-shadow: var(--ink-shadow-md);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+
+.ink-context-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--ink-sp-2);
+  padding: var(--ink-sp-2);
+  border: 0;
+  border-radius: var(--ink-radius-sm);
+  background: transparent;
+  color: var(--ink-text);
+  cursor: pointer;
+  font-size: var(--ink-fs-sm);
+  text-align: left;
+}
+
+.ink-context-menu button:hover {
+  background: var(--ink-surface-hover);
+  color: var(--ink-accent);
+}
+
+/* 置灰项（如首条消息的「回退/分支」：之前没有可保留的内容）：不可点、无悬停反馈 */
+.ink-context-menu button:disabled,
+.ink-context-menu button:disabled:hover {
+  background: transparent;
+  color: var(--ink-text-disabled);
+  cursor: default;
+}
+
+.ink-context-menu button.danger {
+  color: var(--ink-error);
+}
+
+.ink-context-menu button.danger:hover {
+  background: var(--ink-surface-error);
+}
+
+// ── 上下文挂载入口（小说窗口右栏 .scope-bar-actions 与列表窗全局助手 .ga-scope 共用）──
+// 主色描边小胶囊：挂载入口与「加文件」同属一簇动作，样式抽到全局是因为两个宿主的
+// 组件作用域样式互不覆盖（scoped 类名各组件独立），放这里保证两侧逐像素同款。
+.ink-scope-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ink-sp-1);
+  padding: var(--ink-sp-0) var(--ink-sp-2);
+  border: 1px solid var(--ink-accent-line);
+  border-radius: var(--ink-radius-sm);
+  background: transparent;
+  color: var(--ink-accent);
+  cursor: pointer;
+  font-size: var(--ink-fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: all var(--ink-duration-fast);
+}
+
+.ink-scope-action:hover {
+  background: var(--ink-accent-soft);
+  border-color: var(--ink-accent);
+}
+
+// ── 列表页头部「导入小说」来源下拉的选项（AppHeader.vue 自绘节点）──
+// 选项节点是 h() 在 setup 里自绘的：作用域 id 只在组件自身 render 期间生效，
+// 且下拉被 teleport 到 body——写在组件 scoped 块里永远不会命中，故随 naive 覆盖一起放全局。
+// 自绘 render 型选项在 naive 侧落成一个裸 div（DropdownRenderOption：不带任何选项类名，
+// 也就没有行高/内衬/悬停态）——两行排版、面板内衬与悬停反馈都得由本文件给全：
+//   · 菜单内衬：naive 的 --n-padding 只有纵向（4px 0），行体文字会贴到面板左右缘；
+//   · 行体：纵向堆叠两行（名称 + 用途说明）+ 自身内衬与圆角，悬停底色同右键菜单口径；
+//   · :has() 只命中含本组选项的菜单，不影响应用内其它下拉。
+.n-dropdown-menu:has(.import-option) {
+  padding: var(--ink-sp-1);
+}
+
+.import-option {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  /* 240px 起：名称与用途说明两行不挤在面板两侧的中文排版余量。
+     上限 320px 只管宽窗：菜单按按钮右缘对齐（AppHeader.vue 的 placement="bottom-end"），
+     变宽只向左展开，不会压到右缘的助手窄条 */
+  min-width: 240px;
+  max-width: min(320px, 70vw);
+  padding: var(--ink-sp-1) var(--ink-sp-2);
+  border: 0;
+  border-radius: var(--ink-radius-sm);
+  background: transparent;
+  text-align: left;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background var(--ink-duration-fast) var(--ink-ease-out);
+}
+
+.import-option:hover {
+  background: var(--ink-surface-hover);
+}
+
+.import-option:hover .import-option-label {
+  color: var(--ink-accent);
+}
+
+.import-option-label {
+  color: var(--ink-text);
+  font-weight: 600;
+}
+
+.import-option-desc {
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-xs);
+  overflow-wrap: anywhere;
+}
+
+// ── 模态框宽度（替换内联 style="width: min(Xpx, calc(100vw - 32px))"）──
+// 兜底宽度：忘记写宽度工具类的卡片模态按默认 md 宽度约束，
+// 防止 .n-card 默认 100% 宽度把弹窗撑满整个视口。
+// 级联依据：naive-ui 的 css-render 把组件样式插在首个 <link> 之前，
+// 故本文件同特异性即可覆盖 .n-card{width:100%}；兜底置于工具类之前，
+// .ink-modal-* 与组件作用域宽度（同/更高特异性、更后）可正常覆盖。
+:where(.n-card).n-modal { width: min(520px, calc(100vw - 32px)); }
+.ink-modal-sm { width: min(420px, calc(100vw - 32px)); }
+.ink-modal-md { width: min(520px, calc(100vw - 32px)); }
+.ink-modal-lg { width: min(640px, calc(100vw - 32px)); }
+// 800px 档：主从布局弹窗（添加供应商弹窗——左目录清单常驻 + 右表单）
+.ink-modal-2xl { width: min(800px, calc(100vw - 32px)); }
+// 720px 档：阶段对话等宽体弹窗
+.ink-modal-wide { width: min(720px, calc(100vw - 32px)); }
+
+// ── 弹窗宽度：随屏幕连续伸缩（自适应档）──
+// 固定档（sm…wide）在宽屏上仍占死宽，内容多的弹窗（模板选择：17 套出厂模板）被迫
+// 挤成两列 → 弹窗比屏幕还高。clamp 三段式让宽度跟着视口走：窄屏回落到下限（不溢出、
+// 内部网格滚动兜底），宽屏线性铺开（列数变多 → 行数变少 → 弹窗变矮），上限封顶
+// （超宽屏不过度摊开）。视口居中的模态随视口伸缩是对的：宽度自持的是抽屉/面板，
+// 那一类走容器查询（见 PipelinePanel 的 @container 档）。
+.ink-modal-fluid { width: clamp(420px, 52vw, 880px); }
+.ink-modal-fluid-wide { width: clamp(520px, 66vw, 1180px); }
+
+// 模态布局约束（全部卡片模态）：矮视口下弹窗居中后不得溢出视口，内容区滚动
+.n-card.n-modal {
+  display: flex;
+  max-height: calc(100vh - 32px);
+  flex-direction: column;
+}
+.n-card.n-modal .n-card-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+// ── 输入框宽度工具类 ──
+.ink-select-wide { min-width: 260px; }
+
+// ── 表单行内校验错误文案（设置面板逐卡校验等；裸 div 无样式时错误与普通正文同观感）──
+.ink-field-error {
+  color: var(--ink-error);
+  font-size: var(--ink-fs-sm);
+  line-height: 1.5;
+}
+
+// ── 空态渐变徽章基类（浮动助手 dock / 聊天空态共用；尺寸与字号由消费方修饰）──
+.ink-empty-mark {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ink-surface-empty-border);
+  background: linear-gradient(135deg, var(--ink-surface-empty-icon), var(--ink-panel-raised));
+  color: var(--ink-accent);
+  font-family: var(--ink-font-serif);
+  font-weight: 700;
+}
+
+// ── mermaid 渲染失败提示（useMermaid 经 insertAdjacentHTML 注入动态 DOM，宿主为 v-html 容器，
+//    组件级 scoped 样式无法触达，必须全局类；颜色/间距消费设计令牌，随亮暗主题解析。
+//    提示内源码回显 pre 必须保持可见：宿主「隐藏源文本 pre」规则仅匹配 .mermaid-diagram > pre（直接子级）不命中它；
+//    pre 选择器叠三级类特异性以压过宿主 scoped 区域通用 pre 规则（margin/padding/background））──
+.mermaid-diagram .mermaid-error-hint {
+  padding: var(--ink-sp-2) var(--ink-sp-3);
+  border: 1px solid var(--ink-error);
+  border-radius: var(--ink-radius-xs);
+  color: var(--ink-error);
+  background: var(--ink-surface-error);
+  text-align: left;
+  font-size: var(--ink-fs-base);
+}
+
+.mermaid-diagram .mermaid-error-hint pre.mermaid-error-source {
+  margin: var(--ink-sp-2) 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: var(--ink-fs-sm);
+  color: inherit;
+}
+
+// ── markdown 外链锚点（renderMarkdown 产物经 v-html 注入聊天气泡/预览面/全局助手，
+//    scoped 样式不可达，必须全局类；点击经主进程 setWindowOpenHandler 转系统浏览器）──
+a.md-link {
+  color: var(--ink-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  word-break: break-all;
+}
+
+a.md-link:hover {
+  color: var(--ink-accent-hover);
+}
+
+// ── 文档类型徽章（目录树/标签条共用；颜色即数据，取 L4 分类色板单源）──
+// 每种格式一个固定色位：TXT=苔 / MD=天蓝 / MIND=紫 / TL=青 / REL=品红 / JSON=琥珀 / 图片=玫
+.ink-doc-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 var(--ink-sp-1);
+  border-radius: var(--ink-radius-micro);
+  font-size: var(--ink-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ink-doc-badge--txt {
+  background: var(--ink-cat-lime-soft);
+  color: var(--ink-cat-lime);
+}
+.ink-doc-badge--md {
+  background: var(--ink-cat-sky-soft);
+  color: var(--ink-cat-sky);
+}
+.ink-doc-badge--mind {
+  background: var(--ink-cat-violet-soft);
+  color: var(--ink-cat-violet);
+}
+.ink-doc-badge--tl {
+  background: var(--ink-cat-teal-soft);
+  color: var(--ink-cat-teal);
+}
+.ink-doc-badge--rel {
+  background: var(--ink-cat-fuchsia-soft);
+  color: var(--ink-cat-fuchsia);
+}
+.ink-doc-badge--json {
+  background: var(--ink-cat-amber-soft);
+  color: var(--ink-cat-amber);
+}
+.ink-doc-badge--image {
+  background: var(--ink-cat-pink-soft);
+  color: var(--ink-cat-pink);
+}
+
+/* Markdown 预览查找高亮（CSS Custom Highlight API）：不改 v-html 结构，关闭面板即移除 */
+::highlight(ink-preview-search) {
+  background: color-mix(in srgb, var(--ink-accent) 28%, transparent);
+  color: inherit;
+}
+::highlight(ink-preview-search-current) {
+  background: color-mix(in srgb, var(--ink-accent) 55%, transparent);
+  color: inherit;
+}

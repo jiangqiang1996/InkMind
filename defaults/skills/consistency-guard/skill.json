@@ -1,0 +1,13 @@
+{
+  "scripts": [
+    {
+      "path": "scripts/ledger-check.mjs",
+      "pathArgs": [
+        0
+      ]
+    }
+  ],
+  "tools": [
+    "read"
+  ]
+}

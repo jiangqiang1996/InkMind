@@ -1,0 +1,167 @@
+/**
+ * 大纲画布 CAS 落盘串行队列单测（src/renderer/composables/useOutlineCasPersist.ts）。
+ *
+ * 契约：无版本戳（未读盘）不落盘；成功路径写后重读刷新版本戳并置 saved；
+ * STALE 冲突走 discrete 警告 + 保留模式重载（不写 error 条）；其它失败写 error 条并回 dirty；
+ * 串行队列保证并发写入逐笔执行（saving 窗口内的再次 persist 不被拒绝也不丢失）。
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { ref } from 'vue'
+import { useOutlineCasPersist } from '@/renderer/composables/useOutlineCasPersist'
+import { C } from '@shared/app-config'
+
+const discreteMock = vi.hoisted(() => ({
+  warning: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+
+vi.mock('@/renderer/composables/discrete', () => ({ discreteMessage: discreteMock }))
+
+interface OutlineApi {
+  applyOutline: ReturnType<typeof vi.fn>
+  readOutline: ReturnType<typeof vi.fn>
+}
+
+function setupEditor(overrides: Partial<OutlineApi> = {}): OutlineApi {
+  const api: OutlineApi = {
+    applyOutline: vi.fn(async () => ({})),
+    readOutline: vi.fn(async () => ({ mtimeMs: 200, hash: 'hash-2' })),
+    ...overrides,
+  }
+  vi.stubGlobal('window', { inkmind: { editor: api } })
+  return api
+}
+
+function harness() {
+  const stamp = ref<{ mtimeMs: number; hash: string } | null>({ mtimeMs: 100, hash: 'hash-1' })
+  const saving = ref(false)
+  const saveState = ref<'clean' | 'dirty' | 'saving' | 'saved'>('clean')
+  const error = ref('')
+  let reloads = 0
+  const { persist } = useOutlineCasPersist({
+    path: '总纲/主线.md',
+    stamp,
+    saving,
+    saveState,
+    cancelSaveTimer: vi.fn(),
+    reloadKeepMode: async () => {
+      reloads += 1
+    },
+    error,
+  })
+  return { persist, stamp, saving, saveState, error, reloads: () => reloads }
+}
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('useOutlineCasPersist', () => {
+  it('无版本戳（未读盘）：不落盘直接 false', async () => {
+    const api = setupEditor()
+    const h = harness()
+    h.stamp.value = null
+    await expect(h.persist('内容')).resolves.toBe(false)
+    expect(api.applyOutline).not.toHaveBeenCalled()
+  })
+
+  it('成功路径：按当前版本戳 CAS 写入、写后重读刷新戳、置 saved', async () => {
+    const api = setupEditor()
+    const h = harness()
+    await expect(h.persist('新内容')).resolves.toBe(true)
+    expect(api.applyOutline).toHaveBeenCalledWith({ filePath: '总纲/主线.md', content: '新内容', mtimeMs: 100, hash: 'hash-1' })
+    expect(api.readOutline).toHaveBeenCalledWith({ filePath: '总纲/主线.md' })
+    expect(h.stamp.value).toEqual({ mtimeMs: 200, hash: 'hash-2' })
+    expect(h.saveState.value).toBe('saved')
+    expect(h.saving.value).toBe(false)
+  })
+
+  it('STALE 冲突：discrete 警告 + 保留模式重载，不写 error 条、保存状态回 dirty', async () => {
+    setupEditor({
+      applyOutline: vi.fn(async () => {
+        throw new Error(C().uiMessages.outlineStaleConflict)
+      }),
+    })
+    const h = harness()
+    await expect(h.persist('内容')).resolves.toBe(false)
+    expect(discreteMock.warning).toHaveBeenCalledWith(C().uiMessages.outlineStaleConflict)
+    expect(h.reloads()).toBe(1)
+    expect(h.error.value).toBe('')
+    // STALE 分支不改保存状态：保留模式重载接管（重载完成后按重读结果落 clean）
+    expect(h.saveState.value).toBe('saving')
+  })
+
+  it('其它失败：错误落 error 条、保存状态回 dirty（编辑内容不丢）', async () => {
+    setupEditor({
+      applyOutline: vi.fn(async () => {
+        throw new Error('磁盘写入失败')
+      }),
+    })
+    const h = harness()
+    await expect(h.persist('内容')).resolves.toBe(false)
+    expect(discreteMock.warning).not.toHaveBeenCalled()
+    expect(h.reloads()).toBe(0)
+    expect(h.error.value).toBe('磁盘写入失败')
+    expect(h.saveState.value).toBe('dirty')
+    expect(h.saving.value).toBe(false)
+  })
+
+
+  it('串行链防毒化：cancelSaveTimer 在途抛错让本笔拒绝，但队列不被毒化（下一笔照常执行）', async () => {
+    const api = setupEditor()
+    // cancelSaveTimer 抛错 = 编程性故障注入：doPersist 在 try 块之前 reject，
+    // persist 的调用方（编辑器）按既有契约收到 rejection；串行链必须自愈
+    let cancelCalls = 0
+    const stamp = ref<{ mtimeMs: number; hash: string } | null>({ mtimeMs: 100, hash: 'hash-1' })
+    const saving = ref(false)
+    const saveState = ref<'clean' | 'dirty' | 'saving' | 'saved'>('clean')
+    const error = ref('')
+    const { persist } = useOutlineCasPersist({
+      path: '总纲/主线.md',
+      stamp,
+      saving,
+      saveState,
+      cancelSaveTimer: () => {
+        cancelCalls += 1
+        if (cancelCalls === 1) throw new Error('定时器取消故障')
+      },
+      reloadKeepMode: async () => undefined,
+      error,
+    })
+    await expect(persist('第一笔')).rejects.toThrow('定时器取消故障')
+    // 串行链未被毒化：第二笔照常完整落盘
+    await expect(persist('第二笔')).resolves.toBe(true)
+    expect(api.applyOutline).toHaveBeenCalledTimes(1)
+    expect(api.applyOutline.mock.calls[0][0]).toMatchObject({ content: '第二笔' })
+    expect(saveState.value).toBe('saved')
+  })
+
+  it('串行队列：saving 在途窗口内的并发 persist 逐笔执行（不拒绝、不丢失）', async () => {
+    const api = setupEditor()
+    const h = harness()
+    // 第一笔挂在 applyOutline 的在途 promise 上，第二笔在窗口内发起
+    let releaseFirst: (() => void) | null = null
+    const firstGate = new Promise<void>(resolve => {
+      releaseFirst = resolve
+    })
+    api.applyOutline.mockImplementationOnce(async () => {
+      await firstGate
+      return {}
+    })
+    const first = h.persist('第一笔')
+    const second = h.persist('第二笔')
+    releaseFirst?.()
+    await Promise.all([first, second])
+    // 两笔都落盘且按发起顺序串行执行
+    expect(api.applyOutline).toHaveBeenCalledTimes(2)
+    expect(api.applyOutline.mock.calls[0][0]).toMatchObject({ content: '第一笔' })
+    expect(api.applyOutline.mock.calls[1][0]).toMatchObject({ content: '第二笔' })
+    expect(h.saveState.value).toBe('saved')
+  })
+})

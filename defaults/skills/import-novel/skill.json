@@ -1,0 +1,9 @@
+{
+  "tools": [
+    "import_novel",
+    "import_place",
+    "import_finish",
+    "read",
+    "write"
+  ]
+}

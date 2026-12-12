@@ -1,0 +1,13 @@
+{
+  "tools": [
+    "read",
+    "chapter_write",
+    "chapter_begin",
+    "chapter_append",
+    "chapter_commit",
+    "chapter_patch",
+    "chapter_abort",
+    "count_words",
+    "inspect_body"
+  ]
+}

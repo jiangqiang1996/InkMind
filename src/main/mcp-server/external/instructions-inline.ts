@@ -1,0 +1,46 @@
+// 外部驱动模式的 AGENTS.md 内联读取（单一真源）：
+// - novelLayout（get_novel_layout / create_novel / resolve_novel 的选中布局）随回执附带全局与项目指令；
+// - renderWorkflow（MCP Prompts 与 get_workflow）在流程文本末尾追加指令节；
+// - 全部有界（mcpServer.external.instructionsInlineMaxChars），读取失败降级为占位说明——
+//   指令文件缺失/损坏绝不能让布局或流程渲染失败（外部创作的路径契约优先）。
+import { readFile, stat } from 'node:fs/promises'
+import { describeError } from '../../../shared/error-text.js'
+
+/** 单份指令文件的内联形态：内容超限时只带截断标记，由调用方提示用文件工具读全文 */
+export interface InlineInstruction {
+  path: string
+  exists: boolean
+  bytes?: number
+  truncated?: boolean
+  content?: string
+  error?: string
+}
+
+/** 读取一份指令文件（绝不抛错：存在性/读取失败都降级为结构化占位） */
+export async function readInlineInstruction(path: string, maxChars: number): Promise<InlineInstruction> {
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) return { path, exists: false }
+  const base: InlineInstruction = { path, exists: true, bytes: info.size }
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf-8')
+  } catch (error) {
+    return { ...base, error: describeError(error) }
+  }
+  const limit = Math.max(0, maxChars)
+  if (raw.length > limit) return { ...base, truncated: true, content: raw.slice(0, limit) }
+  return { ...base, content: raw }
+}
+
+/** 全局 + 项目两份指令一次读齐（布局回执用；各自独立缺省，互不影响） */
+export async function readInstructionPair(
+  globalPath: string,
+  projectPath: string,
+  maxChars: number,
+): Promise<{ global: InlineInstruction; project: InlineInstruction }> {
+  const [global, project] = await Promise.all([
+    readInlineInstruction(globalPath, maxChars),
+    readInlineInstruction(projectPath, maxChars),
+  ])
+  return { global, project }
+}

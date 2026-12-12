@@ -1,0 +1,2 @@
+# Golden screenshots for visual regression testing.
+# Run `npm run test:e2e:visual:update` to generate/update baselines.

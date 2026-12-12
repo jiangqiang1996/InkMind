@@ -1,0 +1,238 @@
+name: build-and-release
+
+on:
+  push:
+    branches: [main]
+    # 推送 vX.Y.Z Tag 时发布正式版；main 分支推送仍发布 build 号预发布
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # main 推送串行；Tag 发布使用独立组，避免正式版被主干构建长时间排队阻塞
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    # macOS 公证（notarytool）单架构通常需要数分钟，x64 + arm64 两套产物需预留更长时间
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      # 单平台失败不取消其它平台：继续跑完其余平台，日志与失败现场都保留
+      fail-fast: false
+      matrix:
+        include:
+          # 每平台使用 all 口味：一次构建同时产出安装版与便携版。
+          # 架构矩阵（x64 + arm64）由 pack.config.json 的 archFlags 展开，无需在此重复声明。
+          - name: Windows
+            os: windows-latest
+            platform: win
+            script: dist:win:all
+          - name: Linux
+            os: ubuntu-latest
+            platform: linux
+            script: dist:linux:all
+          - name: macOS
+            os: macos-latest
+            platform: mac
+            script: dist:mac:all
+    env:
+      # 证书申请、base64 转换与 Secrets 配置见 docs/release-signing.md。
+      # 只暴露“是否配置”的布尔值；证书值在下一步按需写入 GITHUB_ENV，
+      # 避免 macOS 在未配置证书时收到空 CSC_LINK 而进入证书导入流程。
+      HAS_WIN_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
+      HAS_MAC_CERT: ${{ secrets.MAC_CSC_LINK != '' }}
+      HAS_MAC_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Configure signing credentials
+        shell: bash
+        env:
+          IN_WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          IN_WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          IN_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          IN_MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          IN_APPLE_ID: ${{ secrets.APPLE_ID }}
+          IN_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          IN_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          case "${{ matrix.platform }}" in
+            win)
+              if [ "$HAS_WIN_CERT" = "true" ]; then
+                # electron-builder 支持 base64 PFX；去掉复制时可能带上的换行
+                cert=$(printf '%s' "$IN_WIN_CSC_LINK" | tr -d '\r\n')
+                {
+                  printf 'WIN_CSC_LINK=data:application/x-pkcs12;base64,%s\n' "$cert"
+                  printf 'WIN_CSC_KEY_PASSWORD=%s\n' "$IN_WIN_CSC_KEY_PASSWORD"
+                } >> "$GITHUB_ENV"
+              else
+                echo "::warning::未配置 WIN_CSC_LINK，Windows 安装包将保持未签名"
+              fi
+              ;;
+            mac)
+              if [ "$HAS_MAC_CERT" = "true" ]; then
+                cert=$(printf '%s' "$IN_MAC_CSC_LINK" | tr -d '\r\n')
+                {
+                  printf 'CSC_LINK=data:application/x-pkcs12;base64,%s\n' "$cert"
+                  printf 'CSC_KEY_PASSWORD=%s\n' "$IN_MAC_CSC_KEY_PASSWORD"
+                } >> "$GITHUB_ENV"
+                if [ "$HAS_MAC_NOTARY" = "true" ]; then
+                  {
+                    printf 'APPLE_ID=%s\n' "$IN_APPLE_ID"
+                    printf 'APPLE_APP_SPECIFIC_PASSWORD=%s\n' "$IN_APPLE_APP_SPECIFIC_PASSWORD"
+                    printf 'APPLE_TEAM_ID=%s\n' "$IN_APPLE_TEAM_ID"
+                  } >> "$GITHUB_ENV"
+                else
+                  echo "::warning::macOS 证书已配置，但 APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID 不完整，将跳过公证"
+                fi
+              else
+                # 显式关闭自动探测，避免 runner 上存在无关证书时出现误签名/误报
+                echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+                echo "::warning::未配置 MAC_CSC_LINK，macOS 产物将保持未签名"
+              fi
+              ;;
+          esac
+
+      - name: Build installers and portable packages
+        run: npm run ${{ matrix.script }}
+
+      - name: Verify Windows signatures
+        if: matrix.platform == 'win' && env.HAS_WIN_CERT == 'true'
+        shell: pwsh
+        run: |
+          $failed = @()
+          Get-ChildItem dist -Filter *.exe | ForEach-Object {
+            $sig = Get-AuthenticodeSignature -FilePath $_.FullName
+            $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '(无签名证书)' }
+            Write-Host ("{0}: {1} {2}" -f $_.Name, $sig.Status, $subject)
+            if ($sig.Status -ne 'Valid') { $failed += $_.Name }
+          }
+          if ($failed.Count -gt 0) {
+            throw "Windows 签名校验失败：$($failed -join ', ')"
+          }
+
+      - name: Verify macOS signatures
+        if: matrix.platform == 'mac' && env.HAS_MAC_CERT == 'true'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apps=(dist/mac*/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::未找到 macOS .app 产物"
+            exit 1
+          fi
+          for app in "${apps[@]}"; do
+            echo "校验签名：$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            if [ -n "$APPLE_ID" ]; then
+              echo "校验 Gatekeeper 评估与公证票据：$app"
+              spctl --assess --type execute --verbose=4 "$app"
+              xcrun stapler validate "$app"
+            else
+              echo "::warning::未配置公证凭据，跳过 Gatekeeper / 公证校验"
+            fi
+          done
+
+      # SignPath Foundation 批准后：先上传 Windows 原始产物，提交 SignPath 签名请求，
+      # 再下载签名产物覆盖 dist/*.exe；当前未接入，未配置 WIN_CSC_LINK 时产物未签名。
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: inkmind-${{ matrix.platform }}
+          if-no-files-found: error
+          # 安装包本身已压缩，跳过二次压缩以缩短上传耗时
+          compression-level: 0
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.zip
+
+      - name: Upload packaging logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: inkmind-${{ matrix.platform }}-logs
+          if-no-files-found: ignore
+          path: logs/
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download all platform packages
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify downloaded packages
+        run: |
+          count=$(find release-assets -maxdepth 1 -type f | wc -l)
+          if [ "$count" -eq 0 ]; then
+            echo "::error::没有下载到任何安装包"
+            exit 1
+          fi
+          ls -lh release-assets
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            # 正式版：Tag 已由维护者推送，直接以 Tag 名创建/更新 Release
+            TAG="${GITHUB_REF_NAME}"
+            PRERELEASE_ARGS=()
+          else
+            # 主干构建：沿用 build 号预发布，避免每次合并覆盖正式版
+            VERSION=$(node -p "require('./package.json').version")
+            TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+            PRERELEASE_ARGS=(--prerelease)
+          fi
+          # 重跑同一 run 时 release 可能已创建：改为补传/覆盖产物，保持幂等
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" --clobber release-assets/*
+          else
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --generate-notes \
+              "${PRERELEASE_ARGS[@]}" \
+              release-assets/*
+          fi

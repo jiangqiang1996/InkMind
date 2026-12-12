@@ -1,0 +1,114 @@
+{
+  "$comment": "全平台打包配置：scripts/pack/dist.mjs、scripts/pack/fetch-koffi.mjs 与 scripts/pack/fetch-node.mjs 的唯一常量来源。platforms 键即 CLI 平台参数；archFlags 透传 electron-builder 架构参数（x64+arm64，不兼容老旧 ia32/armv7l）；flavors 映射 electron-builder target 列表（win=NSIS 安装版+portable 便携版+zip，mac=dmg+zip，linux=deb+AppImage+zip；zip 口味只出 zip）；targetHosts 按目标声明允许构建的宿主 OS 与原因（electron-builder v26 工具链实况：mac 全目标仅 darwin；linux AppImage 的 mksquashfs 仅 linux 二进制、deb/rpm 的 fpm 仅 darwin 随工具链附带或 linux 宿主系统安装，win 宿主两者皆无且无 docker 回退），dist.mjs 异宿主自动剔除并写日志、整平台无目标时按失败退出；npmRegistry 为 koffi 与 node 跨平台变体 tarball 下载源。koffi 变体在根 package.json optionalDependencies 声明（宿主匹配的自动装，其余由 fetch-koffi.mjs 按 package-lock 物化），electron-builder.yml 以 ${arch} extglob 排除他平台他架构副本。Node 运行时（workflow/PTC 工作进程执行体）变体不同——钉板在 scripts/pack/node-runtimes/package.json（永不安装的专属锁文件：node-* 自带 bin/node 会遮蔽工具链的 node 且整包会混进 asar），fetch-node.mjs 按本文件逐平台 archFlags 物化全部架构、锁里缺变体即 fail-closed。",
+  "npmRegistry": "https://registry.npmmirror.com",
+  "platforms": {
+    "win": {
+      "koffi": [
+        "win32-x64",
+        "win32-arm64"
+      ],
+      "archFlags": [
+        "--x64",
+        "--arm64"
+      ],
+      "flavors": {
+        "all": [
+          "nsis",
+          "portable",
+          "zip"
+        ],
+        "setup": [
+          "nsis"
+        ],
+        "portable": [
+          "portable",
+          "zip"
+        ],
+        "zip": [
+          "zip"
+        ]
+      }
+    },
+    "mac": {
+      "koffi": [
+        "darwin-x64",
+        "darwin-arm64"
+      ],
+      "archFlags": [
+        "--x64",
+        "--arm64"
+      ],
+      "targetHosts": {
+        "dmg": {
+          "hosts": [
+            "darwin"
+          ],
+          "reason": "electron-builder v26 在非 darwin 宿主拒绝任何 mac 构建（Build for macOS is supported only on macOS）"
+        },
+        "zip": {
+          "hosts": [
+            "darwin"
+          ],
+          "reason": "同 dmg：v26 的 mac 平台打包入口整体限 darwin 宿主"
+        }
+      },
+      "flavors": {
+        "all": [
+          "dmg",
+          "zip"
+        ],
+        "setup": [
+          "dmg"
+        ],
+        "portable": [
+          "zip"
+        ],
+        "zip": [
+          "zip"
+        ]
+      }
+    },
+    "linux": {
+      "koffi": [
+        "linux-x64",
+        "linux-arm64"
+      ],
+      "archFlags": [
+        "--x64",
+        "--arm64"
+      ],
+      "targetHosts": {
+        "AppImage": {
+          "hosts": [
+            "linux"
+          ],
+          "reason": "appimage 工具链的 mksquashfs 仅带 linux 二进制，win/darwin 宿主 spawn ENOENT"
+        },
+        "deb": {
+          "hosts": [
+            "linux",
+            "darwin"
+          ],
+          "reason": "fpm 仅 darwin 宿主随 electron-builder 工具链附带、linux 宿主需系统安装 fpm；win 宿主无 fpm 且 v26 无 docker 回退"
+        }
+      },
+      "flavors": {
+        "all": [
+          "deb",
+          "AppImage",
+          "zip"
+        ],
+        "setup": [
+          "deb"
+        ],
+        "portable": [
+          "AppImage",
+          "zip"
+        ],
+        "zip": [
+          "zip"
+        ]
+      }
+    }
+  }
+}

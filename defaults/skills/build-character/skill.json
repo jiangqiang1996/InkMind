@@ -1,0 +1,16 @@
+{
+  "scripts": [
+    {
+      "path": "scripts/name-check.mjs",
+      "pathArgs": [
+        0
+      ]
+    }
+  ],
+  "tools": [
+    "read",
+    "write",
+    "run_skill_script",
+    "rename_scan"
+  ]
+}

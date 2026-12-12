@@ -1,0 +1,200 @@
+# electron-builder 打包配置（全平台：win/mac/linux，每平台 x64 + arm64；安装版 + 便携版）
+# appId 必须与 defaults/constants.json 的 app.appId 同源一致（src/main/index.ts 经 C().app.appId 消费；
+# 改动须双侧同步，否则 Windows 通知归属 AppUserModelID 与打包 appId 静默不一致）
+# 平台矩阵与口味（setup/portable）在 pack.config.json，由 scripts/pack/dist.mjs 展开为 CLI target 参数；
+# 本文件 target 列表仅作直接调用 electron-builder 时的缺省（= 该平台全口味）。
+appId: com.inkmind.app
+productName: 墨灵
+# GitHub Release 资产名会剥离非 ASCII 字符：产物文件名统一用 ASCII 前缀 InkMind，
+# 避免出现 "-1.0.0-win-x64.zip" 这类残缺名称；应用内显示名仍为 productName（墨灵）。
+copyright: Copyright © 2026 InkMind
+
+directories:
+  output: dist
+  buildResources: resources
+
+# 进 asar 的内容：构建产物 + 出厂真源 defaults/（builtin-defaults.ts 经 app.getAppPath()/defaults 定位）
+# + resources/（window-manager.ts 经 __dirname/../../resources 定位图标），均从 .pack-staging/ 快照读取
+# （scripts/pack/stage-pack.mjs 生成，隔离并发写入）。
+# 关键机制：electron-builder v26 的 normalizeFiles 把顶层 files 字符串归一成独立 {filter} matcher，
+# 而平台段 files 字符串进 defaultMatcher。defaultMatcher 若「全为排除项」(containsOnlyIgnore) 会自动
+# 前置 `**/*` 兜底，导致整个项目根（src/tests/.env/logs…）被全量 walk 打进 asar——既泄漏源码/密钥，又因
+# walk 深入并发代理实时改写的 tests 而中途 ENOENT。故每个平台段 files 首项必须是正向 `package.json`，
+# 使 containsOnlyIgnore=false、不触发 `**/*`；根 walk 只拷 package.json，其余目录无正向匹配即被剪枝。
+files:
+  - from: .pack-staging/out
+    to: out
+  - from: .pack-staging/defaults
+    to: defaults
+  - from: .pack-staging/resources
+    to: resources
+  - package.json
+
+# 匹配口径：electron-builder 的 asarUnpack 规则按「相对 app 根的源路径」匹配，
+# 普通 npm 依赖的源路径与目标路径同形，写成包路径形态即可。
+asarUnpack:
+  # PTC 工作进程入口：由真实 Node 子进程执行（Node 没有 asar 补丁，读不到 asar 内的文件）。
+  # 必须解包到 app.asar.unpacked；main 侧 resolvePtcBootstrapPath 把它显式作为 bootstrapPath
+  # 传给 dsh-ptc-runtime-node，缺解包即 workflow/pipeline 全链 worker-exit MODULE_NOT_FOUND。
+  - node_modules/@deepseek-ai/dsh-ptc-runtime-node/**
+
+# 许可协议随软件分发（软件内 EULA 摘要末句「完整条款以随软件分发的 LICENSE 文件与商品页购买条款为准」
+# 的落地）：拷到安装目录 resources/ 下，用户无需解包 asar 即可读到被要求同意的文本
+extraResources:
+  - from: LICENSE
+    to: LICENSE
+  # 官方 workflow / PTC 编排栈的工作进程执行体：PTC 子进程环境显式剥离 ELECTRON_RUN_AS_NODE，
+  # Electron 二进制不能当 Node 用（见 src/main/agent/node-executable.ts）。
+  # 变体目录由 scripts/pack/fetch-node.mjs 在构建前按锁文件物化（node-dist/<平台>-<架构>）。
+  - from: node_modules/node-dist/${os}-${arch}
+    to: node/${os}-${arch}
+    filter:
+      - "**/*"
+
+# 生产依赖中的原生模块只有 koffi（dsh-fs-local 传递依赖，N-API 预编译二进制），
+# ABI 稳定无需针对 Electron 重建；npmRebuild:false 必保——@electron/rebuild 会重跑 npm install，
+# 把 fetch-koffi 物化的非宿主 koffi 变体按 os/cpu 剪掉（arm64/交叉构建 ENOENT 的直接根因）
+npmRebuild: false
+
+# Electron fuses（纪律出处：仓库 AGENTS.md §0 硬性约束 与 §3.2 应用常量单一真源）：打包产物上翻转，node_modules 的 Electron 不受影响。
+# runAsNode 必须为 true：技能脚本与导入置备由 skill-script-runner 以
+# spawn(process.execPath) + ELECTRON_RUN_AS_NODE=1 执行（Electron 43/Windows 实测 utilityProcess
+# 管道 end 事件缺失，详见该文件头注释），关闭会让出厂脚本在打包态全部无法执行。
+# asar 完整性 + onlyLoadAppFromAsar 使解包改代码即崩（未签名时可被重算资源绕过，挡初级破解）。
+# enableCookieEncryption 为单向转换（开启后再关会损坏 cookie 库），本应用 cookie 面极小，开启无实际风险。
+electronFuses:
+  runAsNode: true
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
+# electron zip 从 npmmirror 下载（GitHub 直连不稳定），版本跟随 devDependencies.electron；
+# NSIS / winCodeSign 工具链走 electron-builder 本机缓存
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+
+# koffi 原生二进制按 目标平台-架构 分发：全平台变体由 scripts/pack/fetch-koffi.mjs 物化，
+# app-builder-lib 不按 os/cpu 字段过滤 node_modules，必须用 ${arch} 宏排除他架构副本
+# （expandMacro 对 files 模式生效，extglob !(…) 由 minimatch 解析）。平台段 files 首项 package.json
+# 为正向锚点（防 `**/*` 兜底，见顶层注释），!local/** 与 !logs/** 排除本机私钥与运行日志，
+# 末行做 koffi 架构精确排除。
+# 仅打包中文 Electron locale，减少安装包体积并缩短首次解包时间。
+electronLanguages:
+  - zh-CN
+win:
+  icon: resources/icon.ico
+  # 现代代码签名证书普遍拒绝 SHA1；只签 SHA256（Windows 10+ 均支持）。
+  # 时间戳服务器保持 electron-builder 缺省的 DigiCert RFC3161 服务。
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+  target:
+    - nsis
+    - portable
+    - zip
+  artifactName: InkMind-${version}-${os}-${arch}.${ext}
+  files:
+    - package.json
+    # local/（本机授权签发私钥）与 logs/（运行日志）永不进产物：.gitignore 只约束 git，
+    # 构建机上的本地残留仍会被 files walk 命中，故在此显式排除
+    - "!local/**"
+    - "!logs/**"
+    # 运行时不需要的包内类型声明/sourcemap/示例与变更日志：app.asar 里这部分体积可观，
+    # 只增加安装包体积、asar 哈希与杀软扫描时间，不影响任何代码路径；LICENSE/NOTICE 保留
+    - "!node_modules/**/*.{d.ts,map,ts,mts,cts,flow,tsbuildinfo}"
+    - "!node_modules/**/*.{md,markdown}"
+    - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
+    - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
+    - "!node_modules/@koromix/koffi-!(win32-${arch})/**"
+    # node-pty prebuilds：六平台变体全在包内（5/6 在本产物不可用），按目标平台/架构只留一份
+    - "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
+    # node-pty 运行时只从 prebuilds/<os>-<arch> 取原生模块；build/ 是安装期本地编译残留，
+    # third_party/ 与 scripts/src/binding.gyp 是构建输入，PDB 是调试符号（win32 两份合计 10MB+）
+    - "!node_modules/node-pty/build/**"
+    - "!node_modules/node-pty/third_party/**"
+    - "!node_modules/node-pty/scripts/**"
+    - "!node_modules/node-pty/src/**"
+    - "!node_modules/node-pty/binding.gyp"
+    - "!node_modules/node-pty/prebuilds/**/*.pdb"
+    # 包内工具链与演示资源（运行时只读 dist/cli/index.js）
+    - "!node_modules/**/.yarn/**"
+
+# macOS 目标（dmg/zip）与签名公证一律依赖 macOS 宿主：electron-builder v26 在非 darwin 宿主直接
+# 拒绝任何 mac 构建（"Build for macOS is supported only on macOS"）；dist.mjs 异宿主整平台跳过并记日志
+mac:
+  icon: resources/icons/icon-1024.png
+  category: public.app-category.productivity
+  # 正式分发要求 hardened runtime（默认值，显式声明防止未来默认变化）；
+  # entitlements 使用 electron-builder 内置模板（含 allow-jit / allow-unsigned-executable-memory）。
+  hardenedRuntime: true
+  target:
+    - dmg
+    - zip
+  artifactName: InkMind-${version}-mac-${arch}.${ext}
+  files:
+    - package.json
+    - "!local/**"
+    - "!logs/**"
+    - "!node_modules/**/*.{d.ts,map,ts,mts,cts,flow,tsbuildinfo}"
+    - "!node_modules/**/*.{md,markdown}"
+    - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
+    - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
+    - "!node_modules/@koromix/koffi-!(darwin-${arch})/**"
+    - "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
+    - "!node_modules/node-pty/third_party/**"
+    - "!node_modules/node-pty/build/**"
+    - "!node_modules/node-pty/scripts/**"
+    - "!node_modules/node-pty/src/**"
+    - "!node_modules/node-pty/binding.gyp"
+    - "!node_modules/node-pty/prebuilds/**/*.pdb"
+    - "!node_modules/**/.yarn/**"
+
+# Linux 交叉构建边界：zip 可自任意宿主产出；AppImage 的 mksquashfs 仅 linux 二进制、deb 的 fpm 仅
+# darwin 随工具链附带或 linux 宿主系统安装（win 宿主两者皆无、v26 无 docker 回退）——宿主矩阵见
+# pack.config.json targetHosts，dist.mjs 异宿主自动剔除；deb 需目标机 dpkg 安装（安装版），
+# zip/AppImage 自解压运行（便携版）
+linux:
+  icon: resources/icons
+  category: Office
+  executableName: inkmind
+  syncDesktopName: true
+  target:
+    - deb
+    - AppImage
+    - zip
+  artifactName: InkMind-${version}-linux-${arch}.${ext}
+  files:
+    - package.json
+    - "!local/**"
+    - "!logs/**"
+    - "!node_modules/**/*.{d.ts,map,ts,mts,cts,flow,tsbuildinfo}"
+    - "!node_modules/**/*.{md,markdown}"
+    - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
+    - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
+    - "!node_modules/@koromix/koffi-!(linux-${arch})/**"
+    - "!node_modules/node-pty/prebuilds/!(linux-${arch})/**"
+    - "!node_modules/node-pty/third_party/**"
+    - "!node_modules/node-pty/build/**"
+    - "!node_modules/node-pty/scripts/**"
+    - "!node_modules/node-pty/src/**"
+    - "!node_modules/node-pty/binding.gyp"
+    - "!node_modules/node-pty/prebuilds/**/*.pdb"
+    - "!node_modules/**/.yarn/**"
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 墨灵
+  artifactName: InkMind-Setup-${version}-${arch}.${ext}
+  # 覆盖安装版本门控（customInit：低版本安装包拒绝覆盖高版本已装；同/高版本放行）；
+  # 免安装版 portable/zip 无安装器环节，版本自由（数据侧代际比较兜底）
+  include: resources/installer/gate.nsh
+
+# portable 便携版：单 exe 自解压运行，不落安装目录
+portable:
+  artifactName: InkMind-Portable-${version}-${arch}.${ext}

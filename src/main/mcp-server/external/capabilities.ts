@@ -1,0 +1,1148 @@
+// 外部驱动模式工具集（无内置模型）：
+// - 建书 / 列书 / 选书 / 路径布局 / 章节规划 / 格式规范 / 校验 / 字数与整书统计 / 文件发现 / 导入编排；
+// - 技能包只读使用（list_skills / read_skill_file / run_skill_script）：停用技能不出列，
+//   脚本只允许执行 skill.json 清单内声明的条目（复用技能脚本运行器的全部门闸）；
+// - 不暴露 chat、流水线、版本历史、内置代理/插件与内容文件读写（本文件不提供 write_file/read_file）；
+// - 全部工具 mutation: 'direct'：外部模式不需要软件内审批，也不建确认卡。
+//
+// 所有小说级工具都要求显式 novelId；缺省/不存在时返回结构化错误（external/context.ts）。
+// 路径参数接受绝对路径；不做来源授权/工作空间围栏（用户已明确要求），只做存在性、
+// 体积、格式与导入落点合法性检查。
+import { basename, extname, isAbsolute, join, resolve } from 'node:path'
+import { lstat, readFile, readdir, stat } from 'node:fs/promises'
+import { C } from '../../../shared/app-config.js'
+import { INKMIND_DIR } from '../../../shared/protocol.js'
+import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
+import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
+import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
+import { countWords } from '../../../shared/word-count.js'
+import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
+import { inspectText, textIntegrityMessage } from '../../../shared/text-integrity.js'
+import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/pipeline/body-inspect.js'
+import { bodyChapterEntry, planWritingContext } from '../../../shared/writing-context.js'
+import { parseMindmap } from '../../../shared/mindmap-format.js'
+import { parseTimeline } from '../../../shared/timeline-format.js'
+import { parseCharacterGraph } from '../../../shared/character-graph-format.js'
+import { readCharacterCard } from '../../../shared/character-card-format.js'
+import { importChapterFileStem } from '../../../shared/import-naming.js'
+import { chapterBodyPath } from '../../agent/import-place.js'
+import { placeImportFromDisk } from '../../agent/import-ops.js'
+import { finishImport, resolveImportSources, stageImport } from '../../agent/import-staging.js'
+import { newMcpTaskId } from '../task-id.js'
+import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
+import { readCharacterGraph } from '../../fs/character-graph-store.js'
+import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
+import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
+import { writeLog } from '../../logger.js'
+import { compareNaturalName } from '../../../shared/natural-sort.js'
+import { describeError } from '../../../shared/error-text.js'
+import { runSkillScript, SkillScriptBoundaryError } from '../../agent/skill-script-runner.js'
+import { authorizeSkillScriptPath } from '../../agent/skill-script-access.js'
+import { listSkillFiles, readSkillFileText, resolveSkillDir, resolveSkillEnableState, resolveSkillEnableStates } from '../../skills/skills-manager.js'
+import type { ToolCapability } from '../../workspace-tools/capability-types.js'
+import { createNovelRecord, listNovelOptions, requireWorkspace } from '../../workspace-tools/basic-ops.js'
+import {
+  novelLayout,
+  resolveNovelContext,
+  resolveNovelMatches,
+  workspaceLayout,
+  novelRelativePath,
+  workspaceRoot,
+  type NovelLayout,
+} from './context.js'
+import { formatSpec, formatSpecKinds, type FormatSpecKind, type FormatSpecPurpose } from './format-specs.js'
+import { externalPromptNames, renderWorkflow } from './prompts.js'
+import { ToolCallError } from '../schema.js'
+
+/** 外部模式统一的会话标识（只用于版本/任务字段，不落盘为“当前书”） */
+const EXTERNAL_AGENT_ID = 'external-mcp'
+
+function contextBlock(layout: NovelLayout): Record<string, unknown> {
+  return {
+    novelId: layout.novelId,
+    novelPath: layout.novelPath,
+    projectInstructionsPath: layout.projectInstructionsPath,
+    globalInstructionsPath: layout.globalInstructionsPath,
+    keepForNextCalls: true,
+    note: '后续所有小说级工具与流程都必须带这个 novelId；用户切换小说时先调用 resolve_novel。',
+  }
+}
+
+function requireAbsolutePath(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} 不能为空`)
+  const path = value.trim()
+  if (!isAbsolute(path)) throw new Error(`${label} 必须是绝对路径`)
+  return path
+}
+
+async function readText(path: string, maxBytes: number): Promise<string> {
+  const info = await stat(path)
+  if (!info.isFile()) throw new Error(`不是文件：${path}`)
+  if (info.size > maxBytes) throw new Error(`文件过大（${info.size} 字节，上限 ${maxBytes} 字节）`)
+  return readFile(path, 'utf-8')
+}
+
+async function exists(path: string): Promise<boolean> {
+  return stat(path).then(() => true).catch(() => false)
+}
+
+/** 绝对路径 → 正文相对路径（保留章号/标题装配所需的 `正文/...` 前缀） */
+function bodyRelPathOf(path: string): string | null {
+  const parts = path.replace(/\\/g, '/').split('/')
+  const index = parts.lastIndexOf(C().dirNames.mainText)
+  if (index < 0) return null
+  const rel = parts.slice(index).join('/')
+  return isBodyPath(rel) ? rel : null
+}
+
+/** 角色设计目录下的递归 .rel 查找（外部软件不传 graphPath 时用；有界、跳过链接） */
+async function firstGraphFile(dir: string, depth = 0): Promise<string | null> {
+  if (depth > C().characterGraph.maxCards) return null
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  const ext = C().outlineFormats.characterGraph.ext
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue
+    const abs = join(dir, entry.name)
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(ext)) return abs
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const found = await firstGraphFile(join(dir, entry.name), depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+async function pathInfo(novelPath: string, relPath: string): Promise<{ relPath: string; absPath: string; exists: boolean }> {
+  const absPath = join(novelPath, ...relPath.split('/'))
+  return { relPath, absPath, exists: await exists(absPath) }
+}
+
+async function writingContext(novelPath: string, anchorRelPath: string): Promise<{
+  plan: Awaited<ReturnType<typeof planWritingContext>>
+  previousBody: { relPath: string; absPath: string; exists: boolean } | null
+  nextBody: { relPath: string; absPath: string; exists: boolean } | null
+}> {
+  const dirs = C().dirNames
+  // 大纲三目录走 listOutlineFiles（.md/.mind/.tl 同表）：与 GUI 会话与流水线单元的
+  // 同一推导口径一致，.mind/.tl 章纲不得在外部车道被当成「缺章纲」
+  const [bodyFiles, mainOutlineFiles, volumeOutlineFiles, volumeOutlineEntryNames, chapterOutlineFiles] = await Promise.all([
+    listTextFiles(novelPath, dirs.mainText),
+    listOutlineFiles(novelPath, dirs.mainOutline),
+    listOutlineFiles(novelPath, dirs.volumeOutline),
+    listEntryNames(novelPath, dirs.volumeOutline),
+    listOutlineFiles(novelPath, dirs.chapterOutline),
+  ])
+  const plan = planWritingContext({
+    anchorRelPath,
+    bodyFiles,
+    mainOutlineFiles,
+    volumeOutlineFiles,
+    volumeOutlineEntryNames,
+    chapterOutlineFiles,
+  })
+  const neighborPaths = plan.items.find(item => item.kind === 'bodyNeighbors')?.paths ?? []
+  const anchorNumber = plan.anchorNumber
+  const neighbors = await Promise.all(neighborPaths.map(rel => pathInfo(novelPath, rel)))
+  const before = neighbors.filter(item => {
+    const number = parseChapterNumber(basename(item.relPath))
+    return number !== null && anchorNumber !== null && number < anchorNumber
+  })
+  const after = neighbors.filter(item => {
+    const number = parseChapterNumber(basename(item.relPath))
+    return number !== null && anchorNumber !== null && number > anchorNumber
+  })
+  return {
+    plan,
+    previousBody: before[0] ?? null,
+    nextBody: after[0] ?? null,
+  }
+}
+
+// ── 工具实现 ────────────────────────────────────────────────────────────────
+
+interface ChapterBodyValidation {
+  bodyRel: string | null
+  errors: string[]
+  warnings: string[]
+  format: Record<string, unknown> | null
+  words: number | null
+  wordsRange: { min: number; max: number; text: string } | null
+}
+
+/**
+ * 章节正文体检核心：validate_file 的 chapter-body 分支与 check_body_text（写前体检）共用，
+ * 与落盘闸门同一求值函数（prepareBodyText 装配对比 + inspectBody + 平台口径字数 + 写作参数区间）。
+ */
+async function validateChapterBody(
+  path: string,
+  content: string,
+  options: { withExpectedContent: boolean },
+): Promise<ChapterBodyValidation> {
+  const result: ChapterBodyValidation = { bodyRel: bodyRelPathOf(path), errors: [], warnings: [], format: null, words: null, wordsRange: null }
+  if (!result.bodyRel) {
+    result.errors.push('文件不在正文目录下，无法按章节正文校验')
+    return result
+  }
+  const prepared = prepareBodyText(result.bodyRel, content)
+  if (!prepared.ok) {
+    result.errors.push(...prepared.findings.map(finding => `第 ${finding.line} 行：${textIntegrityMessage(finding)}`))
+  } else if (prepared.content !== content) {
+    const expectedLines = prepared.content.split('\n')
+    const actualLines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+    const mismatch = expectedLines.findIndex((line, index) => line !== actualLines[index])
+    const at = mismatch < 0 ? Math.max(expectedLines.length, actualLines.length) - 1 : mismatch
+    result.format = {
+      expectedTitleLine: expectedLines[0] ?? '',
+      expectedIndent: C().writing.bodyIndent,
+      firstMismatchLine: at + 1,
+      expectedLine: expectedLines[at] ?? '',
+      actualLine: actualLines[at] ?? '',
+      ...(options.withExpectedContent ? { expectedContent: prepared.content } : {}),
+    }
+    result.errors.push(`正文格式与装配结果不一致（第 ${at + 1} 行）：期望「${expectedLines[at] ?? ''}」，实际「${actualLines[at] ?? ''}」`)
+  }
+  const inspection = inspectBody(content, 'format', result.bodyRel ? { path: result.bodyRel } : {})
+  for (const finding of inspection.blockers) result.errors.push(`第 ${finding.line} 行：${finding.message}`)
+  for (const finding of inspection.candidates) result.warnings.push(`第 ${finding.line} 行：${finding.message}`)
+  result.words = countWords(content)
+  const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  result.wordsRange = { ...range, text: formatWordRange(range) }
+  if (result.words < range.min || result.words > range.max) {
+    result.errors.push(`字数 ${result.words} 不在写作参数区间 ${formatWordRange(range)} 内`)
+  }
+  return result
+}
+
+async function createNovelTool(args: Record<string, unknown>): Promise<unknown> {
+  const novel = await createNovelRecord({
+    ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
+    ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
+  })
+  const context = await resolveNovelContext(novel.id)
+  const layout = await novelLayout(context)
+  return { ...layout, context: contextBlock(layout) }
+}
+
+async function getNovelLayoutTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const layout = await novelLayout(context)
+  return { ...layout, context: contextBlock(layout) }
+}
+
+/** 有界递归列文件：文件预算 = 输出上限；目录独立预算（同值）防深层空目录链；链接跳过；.inkmind 整树跳过 */
+async function walkNovelTree(
+  absDir: string,
+  relDir: string,
+  out: Array<{ relPath: string; bytes: number }>,
+  budget: { left: number; dirs: number },
+): Promise<boolean> {
+  if (budget.dirs <= 0) return true
+  budget.dirs -= 1
+  let entries
+  try {
+    entries = await readdir(absDir, { withFileTypes: true })
+  } catch {
+    return false
+  }
+  entries.sort((a, b) => compareNaturalName(a.name, b.name))
+  let truncated = false
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue
+    const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`
+    if (entry.isDirectory()) {
+      if (entry.name === INKMIND_DIR) continue
+      truncated = (await walkNovelTree(join(absDir, entry.name), rel, out, budget)) || truncated
+      continue
+    }
+    if (!entry.isFile()) continue
+    if (budget.left <= 0) return true
+    budget.left -= 1
+    const bytes = await lstat(join(absDir, entry.name)).then(info => info.size).catch(() => 0)
+    out.push({ relPath: rel, bytes })
+  }
+  return truncated
+}
+
+/** 递归列出小说目录树（文件发现：外部软件据此找到设计/伏笔等既有内容；绝对路径 = novelPath + relPath） */
+async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const dirInput = typeof args.dir === 'string' ? args.dir.trim() : ''
+  let baseRel = ''
+  if (dirInput && dirInput !== '.' && dirInput !== './') {
+    baseRel = isAbsolute(dirInput)
+      ? novelRelativePath(context.novelPath, dirInput) ?? ''
+      : isSafeRelativePath(dirInput) ? dirInput.replace(/\\/g, '/') : ''
+    if (!baseRel) throw new Error('dir 必须是小说目录内的相对路径或绝对路径')
+  }
+  const baseAbs = join(context.novelPath, ...baseRel.split('/'))
+  const baseInfo = await stat(baseAbs).catch(() => null)
+  if (!baseInfo?.isDirectory()) throw new Error(`目录不存在：${baseAbs}`)
+  const budget = { left: Math.max(1, C().mcpServer.external.fileListLimit), dirs: Math.max(1, C().mcpServer.external.fileListLimit) }
+  const files: Array<{ relPath: string; bytes: number }> = []
+  const truncated = await walkNovelTree(baseAbs, baseRel, files, budget)
+  return {
+    ok: true,
+    novelId: context.novelId,
+    novelPath: context.novelPath,
+    dir: baseRel || '.',
+    fileCount: files.length,
+    truncated,
+    files,
+    note: `含文本与二进制全部普通文件（跳过 ${INKMIND_DIR} 与符号链接）；绝对路径 = novelPath + relPath。truncated 时用 dir 参数按子目录分批。`,
+  }
+}
+
+async function planChapterTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const layout = await novelLayout(context)
+  const dirs = C().dirNames
+  const titleInput = typeof args.title === 'string' ? args.title.trim() : ''
+  const volumeInput = typeof args.volume === 'string' ? args.volume.trim() : ''
+  const chapterPath = typeof args.chapterPath === 'string' ? args.chapterPath.trim() : ''
+  const chapterNumberRaw = args.chapterNumber
+
+  let targetRel: string
+  let targetNumber: number
+  let title: string
+  let volume: string
+
+  if (chapterPath) {
+    const rel = isAbsolute(chapterPath)
+      ? novelRelativePath(context.novelPath, chapterPath)
+      : isSafeRelativePath(chapterPath) ? chapterPath.replace(/\\/g, '/') : null
+    if (!rel || !rel.startsWith(`${dirs.mainText}/`) || !rel.toLowerCase().endsWith(dirs.bodyFileExt.toLowerCase())) {
+      throw new Error('chapterPath 必须是小说正文目录下的绝对路径或相对路径')
+    }
+    const entry = bodyChapterEntry(rel)
+    if (entry.number === null) throw new Error('chapterPath 的文件名解析不出章号（必须为 NNNN-标题）')
+    targetRel = rel
+    targetNumber = entry.number
+    title = splitChapterFileName(basename(rel)).title
+    volume = entry.volume
+  } else {
+    if (chapterNumberRaw !== undefined && (typeof chapterNumberRaw !== 'number' || !Number.isInteger(chapterNumberRaw) || chapterNumberRaw < 1)) {
+      throw new Error('chapterNumber 必须是 1 起的整数')
+    }
+    targetNumber = typeof chapterNumberRaw === 'number' ? chapterNumberRaw : layout.nextChapterNumber
+    if (volumeInput) {
+      if (!isSafePathSegment(volumeInput)) throw new Error('volume 必须是单级目录名')
+      volume = volumeInput
+    } else if (layout.volumes.length === 1) {
+      volume = layout.volumes[0]
+    } else if (layout.volumes.length > 1) {
+      throw new ToolCallError('需要先确定卷', {
+        ok: false,
+        code: 'VOLUME_REQUIRED',
+        message: '这本书有多个卷目录，请先让用户选择卷，或在 chapterPath 中给出完整正文路径。',
+        volumes: layout.volumes,
+        nextChapterNumber: targetNumber,
+      })
+    } else {
+      volume = ''
+    }
+    if (!titleInput) {
+      throw new ToolCallError('需要章节标题', {
+        ok: false,
+        code: 'TITLE_REQUIRED',
+        message: '请先让用户给出本章标题（文件名 NNNN-标题 与标题行都由它派生）。',
+        chapterNumber: targetNumber,
+        volumes: layout.volumes,
+        suggestedFileNamePattern: `${String(targetNumber).padStart(C().chapterLayout.numberDigits, '0')}-<标题>${dirs.bodyFileExt}`,
+      })
+    }
+    const stem = importChapterFileStem(targetNumber - 1, titleInput)
+    targetRel = chapterBodyPath(volume || null, stem)
+    title = splitChapterFileName(stem).title
+  }
+
+  if (!isSafeRelativePath(targetRel)) throw new Error('章节目标路径非法')
+  const writing = await writingContext(context.novelPath, targetRel)
+  const chapterOutlineExpectedRel = (() => {
+    const parts = targetRel.split('/')
+    const stem = parts[parts.length - 1].replace(/\.[^.]+$/, '')
+    return [dirs.chapterOutline, ...parts.slice(1, -1), `${stem}${dirs.defaultFileExt}`].join('/')
+  })()
+  const chapterOutlineExpected = await pathInfo(context.novelPath, chapterOutlineExpectedRel)
+  const charterRel = `${dirs.design}/${dirs.designCharterFile}`
+  const charter = await pathInfo(context.novelPath, charterRel)
+  const mainOutline = await Promise.all(writing.plan.items.find(item => item.kind === 'mainOutline')?.paths.map(rel => pathInfo(context.novelPath, rel)) ?? [])
+  const volumeOutline = await Promise.all(writing.plan.items.find(item => item.kind === 'volumeOutline')?.paths.map(rel => pathInfo(context.novelPath, rel)) ?? [])
+  const chapterOutline = await Promise.all(writing.plan.items.find(item => item.kind === 'chapterOutline')?.paths.map(rel => pathInfo(context.novelPath, rel)) ?? [])
+  const target = await pathInfo(context.novelPath, targetRel)
+  const titleLine = assembleChapterTitle(targetRel, '')
+
+  return {
+    ok: true,
+    novelId: context.novelId,
+    novelName: context.novel.name,
+    novelPath: context.novelPath,
+    projectInstructionsPath: context.projectInstructionsPath,
+    globalInstructionsPath: context.globalInstructionsPath,
+    chapter: {
+      number: targetNumber,
+      title,
+      volume: volume || null,
+      relPath: targetRel,
+      absPath: target.absPath,
+      exists: target.exists,
+      titleLine,
+    },
+    chapterOutline: {
+      expectedRelPath: chapterOutlineExpectedRel,
+      expectedAbsPath: chapterOutlineExpected.absPath,
+      expectedExists: chapterOutlineExpected.exists,
+      found: chapterOutline[0] ?? null,
+    },
+    context: {
+      charter,
+      mainOutline,
+      volumeOutline,
+      chapterOutline,
+      previousBody: writing.previousBody,
+      nextBody: writing.nextBody,
+    },
+    bodyFormat: {
+      titleLine,
+      blankLineAfterTitle: true,
+      paragraphIndent: C().writing.bodyIndent,
+      lineEnding: 'LF',
+      trailingNewline: true,
+      noMarkdown: true,
+      noHtml: true,
+    },
+    chapterWords: layout.chapterWords,
+    volumes: layout.volumes,
+    existingChapterCount: layout.chapterCount,
+    nextChapterNumber: layout.nextChapterNumber,
+  }
+}
+
+async function readCharacterGraphTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const dirs = C().dirNames
+  const requested = typeof args.relPath === 'string' ? args.relPath.trim() : ''
+  const ext = C().outlineFormats.characterGraph.ext
+  let graphRel: string | null = null
+  if (requested) {
+    graphRel = isAbsolute(requested)
+      ? novelRelativePath(context.novelPath, requested)
+      : isSafeRelativePath(requested) ? requested.replace(/\\/g, '/') : null
+    if (!graphRel || !graphRel.toLowerCase().endsWith(ext)) {
+      throw new Error('relPath 必须是小说目录内以 .rel 结尾的路径')
+    }
+  } else {
+    const found = await firstGraphFile(join(context.novelPath, dirs.design, dirs.characterDesign))
+    if (found) graphRel = novelRelativePath(context.novelPath, found)
+  }
+  if (!graphRel) {
+    return {
+      ok: false,
+      code: 'GRAPH_NOT_FOUND',
+      message: '未找到 .rel 关系图文件；可先让用户选定或创建一张关系图。',
+      directory: join(context.novelPath, dirs.design, dirs.characterDesign),
+    }
+  }
+  const result = await readCharacterGraph(context.novelPath, graphRel)
+  return {
+    ...result,
+    ok: true,
+    novelId: context.novelId,
+    graphAbsPath: join(context.novelPath, ...graphRel.split('/')),
+    projectInstructionsPath: context.projectInstructionsPath,
+  }
+}
+
+type ValidateKind = 'mindmap' | 'timeline' | 'character-card' | 'character-graph' | 'chapter-body' | 'text'
+
+const VALIDATE_KINDS = new Set<ValidateKind>(['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'text'])
+
+function inferKind(path: string): ValidateKind {
+  const ext = extname(path).toLowerCase()
+  const formats = C().outlineFormats
+  if (ext === formats.mind.ext) return 'mindmap'
+  if (ext === formats.timeline.ext) return 'timeline'
+  if (ext === formats.characterGraph.ext) return 'character-graph'
+  if (ext === formats.characterCard.ext) {
+    const segments = path.replace(/\\/g, '/').split('/')
+    return segments.includes(C().dirNames.characterDesign) ? 'character-card' : 'text'
+  }
+  if (ext === C().dirNames.bodyFileExt.toLowerCase()) {
+    return bodyRelPathOf(path) ? 'chapter-body' : 'text'
+  }
+  return 'text'
+}
+
+async function validateFileTool(args: Record<string, unknown>): Promise<unknown> {
+  const path = requireAbsolutePath(args.path, 'path')
+  const requestedKind = typeof args.kind === 'string' ? args.kind as ValidateKind : null
+  if (requestedKind && !VALIDATE_KINDS.has(requestedKind)) {
+    throw new Error(`kind 必须是：${[...VALIDATE_KINDS].join(' / ')}`)
+  }
+  const kind = requestedKind ?? inferKind(path)
+  const content = await readText(path, C().bodyInspect.inspectMaxFileBytes)
+  const errors: string[] = []
+  const warnings: string[] = []
+  let format: Record<string, unknown> | null = null
+  let words: number | null = null
+
+  if (kind === 'chapter-body') {
+    const validation = await validateChapterBody(path, content, { withExpectedContent: false })
+    errors.push(...validation.errors)
+    warnings.push(...validation.warnings)
+    if (validation.format) format = validation.format
+    if (validation.words !== null) words = validation.words
+  } else if (kind === 'mindmap') {
+    const parsed = parseMindmap(content)
+    if (!parsed.ok) errors.push(...parsed.errors)
+  } else if (kind === 'timeline') {
+    const parsed = parseTimeline(content)
+    if (!parsed.ok) errors.push(...parsed.errors)
+  } else if (kind === 'character-graph') {
+    const parsed = parseCharacterGraph(content)
+    if (!parsed.ok) errors.push(...parsed.errors)
+    try {
+      const raw = JSON.parse(content) as Record<string, unknown>
+      if (raw.nodes !== undefined || raw.edges !== undefined || raw.relations !== undefined) {
+        warnings.push('.rel 不应包含 nodes/edges/relations：节点与关系来自同目录角色卡')
+      }
+    } catch {
+      // parseCharacterGraph 已给出 JSON 语法错误
+    }
+  } else if (kind === 'character-card') {
+    const parsed = readCharacterCard(content, basename(path).replace(/\.[^.]+$/, ''))
+    if (parsed.state === 'invalid') errors.push(...parsed.errors)
+    else if (parsed.state === 'unregistered') errors.push('缺少受管 front matter（--- 包围的 YAML）；至少写 id/name 并建议写 relations')
+    else warnings.push(...parsed.warnings)
+  } else {
+    for (const finding of inspectText(content)) errors.push(`第 ${finding.line} 行：${textIntegrityMessage(finding)}`)
+    words = countWords(content)
+  }
+
+  return {
+    path,
+    kind,
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    ...(format ? { format } : {}),
+    ...(words !== null ? { words } : {}),
+  }
+}
+
+async function inspectBodyTool(args: Record<string, unknown>): Promise<unknown> {
+  const path = requireAbsolutePath(args.path, 'path')
+  const mode = args.mode
+  if (mode !== 'format' && mode !== 'flavor') throw new Error('mode 只能是 format 或 flavor（字数请用 count_words）')
+  const content = await readText(path, C().bodyInspect.inspectMaxFileBytes)
+  let lexicon: FlavorLexicon | undefined
+  if (mode === 'flavor') {
+    const root = await workspaceRoot()
+    const lexicons = await resolveFlavorLexicons(join(root, INKMIND_DIR), [C().pipeline.aiFlavorLexiconPath])
+    lexicon = lexicons.get(C().pipeline.aiFlavorLexiconPath)?.lexicon
+    if (!lexicon) {
+      return {
+        path,
+        mode,
+        unavailable: true,
+        reason: 'AI 味词库不可用（技能已停用或词库缺失），本次不给出 AI 味结论',
+      }
+    }
+  }
+  const traditionalChars = await traditionalCharSet()
+  const bodyRel = bodyRelPathOf(path)
+  return {
+    path,
+    mode,
+    inspection: inspectBody(content, mode as BodyInspectMode, {
+      ...(lexicon ? { lexicon } : {}),
+      traditionalChars,
+      ...(bodyRel ? { path: bodyRel } : {}),
+    }),
+  }
+}
+
+async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
+  const path = requireAbsolutePath(args.path, 'path')
+  const content = await readText(path, C().bodyInspect.inspectMaxFileBytes)
+  return {
+    path,
+    words: countWords(content),
+    lines: content === '' ? 0 : content.split('\n').length,
+  }
+}
+
+/** 整书统计（平台口径与 count_words/编辑器一致）：总计 + 按卷聚合 + 逐章明细（有界） */
+async function bookStatsTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const bodyFiles = await listTextFiles(context.novelPath, C().dirNames.mainText)
+  const maxChapters = Math.max(1, C().mcpServer.external.bookStatsMaxChapters)
+  if (bodyFiles.length > maxChapters) {
+    throw new ToolCallError('正文文件数超过统计上限', {
+      ok: false,
+      code: 'TOO_MANY_CHAPTERS',
+      message: `正文文件 ${bodyFiles.length} 个，超过统计上限 ${maxChapters}；请用 volume 参数按卷分批统计。`,
+      files: bodyFiles.length,
+      limit: maxChapters,
+    })
+  }
+  const volumeFilter = typeof args.volume === 'string' ? args.volume.trim() : ''
+  const detailLimit = Math.max(1, C().mcpServer.external.bookStatsDetailLimit)
+  const maxFileBytes = C().bodyInspect.inspectMaxFileBytes
+  const chapters: Array<{ number: number; title: string; volume: string | null; relPath: string; words: number }> = []
+  const skipped: Array<{ relPath: string; reason: string }> = []
+  const volumeTotals = new Map<string, { chapterCount: number; words: number }>()
+  let totalWords = 0
+  for (const rel of bodyFiles) {
+    const parts = rel.split('/')
+    const volume = parts.length >= 3 ? parts[1] : ''
+    if (volumeFilter && volume !== volumeFilter) continue
+    const number = parseChapterNumber(basename(rel))
+    if (number === null) {
+      skipped.push({ relPath: rel, reason: '文件名解析不出章号（章节文件名契约 = NNNN-标题）' })
+      continue
+    }
+    const abs = join(context.novelPath, ...rel.split('/'))
+    try {
+      const info = await stat(abs)
+      if (!info.isFile()) {
+        skipped.push({ relPath: rel, reason: '不是普通文件' })
+        continue
+      }
+      if (info.size > maxFileBytes) {
+        skipped.push({ relPath: rel, reason: `文件超过单文件上限 ${maxFileBytes} 字节` })
+        continue
+      }
+      const words = countWords(await readFile(abs, 'utf-8'))
+      chapters.push({ number, title: splitChapterFileName(basename(rel)).title, volume: volume || null, relPath: rel, words })
+      totalWords += words
+      const bucket = volumeTotals.get(volume) ?? { chapterCount: 0, words: 0 }
+      bucket.chapterCount += 1
+      bucket.words += words
+      volumeTotals.set(volume, bucket)
+    } catch (error) {
+      skipped.push({ relPath: rel, reason: describeError(error) })
+    }
+  }
+  chapters.sort((a, b) => a.number - b.number || compareNaturalName(a.relPath, b.relPath))
+  const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  const detail = chapters.slice(0, detailLimit)
+  return {
+    ok: true,
+    novelId: context.novelId,
+    novelName: context.novel.name,
+    novelPath: context.novelPath,
+    volume: volumeFilter || null,
+    totalWords,
+    chapterCount: chapters.length,
+    chapterWords: { ...range, text: formatWordRange(range) },
+    volumes: [...volumeTotals.entries()]
+      .sort((a, b) => compareNaturalName(a[0], b[0]))
+      .map(([name, totals]) => ({ name: name || null, chapterCount: totals.chapterCount, words: totals.words })),
+    chapters: detail,
+    chaptersTruncated: chapters.length > detail.length,
+    skipped,
+    wordsNote: '平台口径：汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，章节标题行计入。',
+  }
+}
+
+/** 正文写前体检（不落盘、不记版本）：把草稿按落盘同一装配器求值，回给「磁盘上应当是什么」 */
+async function checkBodyTextTool(args: Record<string, unknown>): Promise<unknown> {
+  const path = requireAbsolutePath(args.path, 'path')
+  if (typeof args.content !== 'string' || args.content.trim() === '') {
+    throw new Error('content 必须是要写入的正文全文（含或不含标题行均可，装配器会归一）')
+  }
+  const bodyRel = bodyRelPathOf(path)
+  if (!bodyRel) {
+    throw new ToolCallError('path 不是章节正文路径', {
+      ok: false,
+      code: 'NOT_BODY_PATH',
+      message: '写前体检只服务章节正文：path 必须是 …/正文/[卷/]NNNN-标题.txt 形态；先用 plan_chapter 取得 chapter.absPath。',
+    })
+  }
+  const validation = await validateChapterBody(path, args.content, { withExpectedContent: true })
+  return {
+    path,
+    bodyRelPath: validation.bodyRel,
+    titleLine: assembleChapterTitle(bodyRel, ''),
+    ok: validation.errors.length === 0,
+    errors: validation.errors,
+    warnings: validation.warnings,
+    ...(validation.format ? { format: validation.format } : {}),
+    words: validation.words,
+    wordsRange: validation.wordsRange,
+    note: '写前体检不落盘、不写版本。format.expectedContent 是装配器认定的「磁盘上应当是什么」，直接把它写进文件即可通过 validate_file。',
+  }
+}
+
+async function importNovelTool(args: Record<string, unknown>): Promise<unknown> {
+  const sources = await resolveImportSources(args.sources)
+  const taskId = newMcpTaskId()
+  const staging = await stageImport(sources, { ownerTaskId: taskId })
+  const context = await resolveNovelContext(staging.novelId)
+  const layout = await novelLayout(context)
+  const sourceDirAbs = join(context.novelPath, ...staging.sourceDirRel.split('/'))
+  const candidateFileAbs = join(context.novelPath, ...staging.candidateFileRel.split('/'))
+  const manifestFileAbs = join(context.novelPath, ...staging.manifestFileRel.split('/'))
+  const planFileAbs = join(sourceDirAbs, C().novelImport.planFile)
+  const candidateCount = staging.candidates.files.reduce((total, file) => total + file.candidates.length, 0)
+  writeLog('info', 'mcp-server', `external_import_staged novel=${staging.novelId} sources=${sources.length} candidates=${candidateCount}`)
+  return {
+    ok: true,
+    novelId: staging.novelId,
+    novelPath: context.novelPath,
+    novelName: context.novel.name,
+    sourceArchiveDir: sourceDirAbs,
+    candidateFile: candidateFileAbs,
+    manifestFile: manifestFileAbs,
+    planFile: planFileAbs,
+    usableTextCount: staging.usableTextCount,
+    duplicateCount: staging.duplicateCount,
+    archiveOnlyCount: staging.archiveOnlyCount,
+    candidateFiles: staging.candidates.files.length,
+    candidateCount,
+    context: contextBlock(layout),
+    note: '原稿与导入台账会保留在资料库/导入原稿，不删除；请读候选表后写搬运计划，再调用 import_place。',
+  }
+}
+
+async function importPlaceTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const planPath = requireAbsolutePath(args.planPath, 'planPath')
+  const placed = await placeImportFromDisk({
+    novelId: context.novelId,
+    planPath,
+    agentId: EXTERNAL_AGENT_ID,
+    taskId: newMcpTaskId(),
+    recordVersion: false,
+  })
+  const sourceDirAbs = join(context.novelPath, C().dirNames.material, C().novelImport.sourceDir)
+  const ledgerPath = join(sourceDirAbs, C().novelImport.checksumFile)
+  const ok = placed.outcome.failed.length === 0 && placed.outcome.rejections.length === 0
+  if (!ok) writeLog('warn', 'mcp-server', `external_import_place_incomplete novel=${context.novelId} failed=${placed.outcome.failed.length} rejections=${placed.outcome.rejections.length}`)
+  // 大书的成功条目可能有数百条；回执只给计数与失败清单，完整台账在 ledgerPath，避免 MCP 输出截断把失败项吃掉。
+  return {
+    ok,
+    novelId: context.novelId,
+    planPath: placed.planPath,
+    sourceArchiveDir: sourceDirAbs,
+    ledgerPath,
+    titleApplied: placed.outcome.titleApplied,
+    chapterCount: placed.outcome.chapters.length,
+    designCount: placed.outcome.design.length,
+    failed: placed.outcome.failed,
+    holes: placed.outcome.holes,
+    rejections: placed.outcome.rejections,
+    note: '原稿保留在资料库/导入原稿；外部模式搬运不写版本历史。有失败/拒收时先修计划再重跑，不要手写改正文。',
+  }
+}
+
+async function importFinishTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const outcome = args.outcome
+  if (outcome !== 'done' && outcome !== 'unfinished') throw new Error('outcome 只能是 done 或 unfinished')
+  const note = typeof args.note === 'string' ? args.note : undefined
+  await finishImport(context.novelId, outcome, note)
+  const sourceDirAbs = join(context.novelPath, C().dirNames.material, C().novelImport.sourceDir)
+  return {
+    ok: true,
+    novelId: context.novelId,
+    outcome,
+    sourceArchiveDir: sourceDirAbs,
+    note: '原稿与导入台账保留在资料库/导入原稿，不删除。',
+  }
+}
+
+async function getInstructionsTool(args: Record<string, unknown>): Promise<unknown> {
+  const root = await workspaceRoot()
+  const globalPath = join(root, C().paths.workspaceInstructionsFile)
+  // 缺省附带内容（有界）：外部模式让 AGENTS.md 尽可能生效——一次调用同时拿到路径与内容；传 false 只取路径
+  const includeContent = args.includeContent !== false
+  const maxContent = C().mcpServer.external.maxOutputChars
+  const readInfo = async (path: string): Promise<Record<string, unknown>> => {
+    const info = await stat(path).catch(() => null)
+    if (!info?.isFile()) return { path, exists: false }
+    const base = { path, exists: true, bytes: info.size }
+    if (!includeContent) return base
+    if (info.size > maxContent) return { ...base, contentOmitted: true, reason: `文件超过 ${maxContent} 字节，请用你自己的文件工具读取` }
+    return { ...base, content: await readFile(path, 'utf-8') }
+  }
+  const global = await readInfo(globalPath)
+  const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
+  if (!novelId) return { workspaceRoot: root, global }
+  const context = await resolveNovelContext(novelId)
+  return {
+    workspaceRoot: root,
+    global,
+    novelId: context.novelId,
+    novelName: context.novel.name,
+    project: await readInfo(context.projectInstructionsPath),
+  }
+}
+
+async function getFormatSpecTool(args: Record<string, unknown>): Promise<unknown> {
+  const kind = args.kind
+  if (!formatSpecKinds.includes(kind as FormatSpecKind)) {
+    throw new Error(`kind 必须是：${formatSpecKinds.join(' / ')}`)
+  }
+  const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
+  const purpose = typeof args.purpose === 'string' ? args.purpose as FormatSpecPurpose : undefined
+  const name = typeof args.name === 'string' ? args.name : undefined
+  const novelPath = novelId ? (await resolveNovelContext(novelId)).novelPath : undefined
+  return formatSpec(kind as FormatSpecKind, { ...(novelPath ? { novelPath } : {}), ...(purpose ? { purpose } : {}), ...(name ? { name } : {}) })
+}
+
+async function getWorkflowTool(args: Record<string, unknown>): Promise<unknown> {
+  const workflow = typeof args.workflow === 'string' ? args.workflow : ''
+  if (!externalPromptNames.includes(workflow)) throw new Error(`未知流程：${workflow}；可用：${externalPromptNames.join(' / ')}`)
+  const text = await renderWorkflow(workflow, args)
+  return { workflow, text }
+}
+
+/** 技能启用态单点裁决（list/read/run 共用）：停用 = 全局完全不可见，与代理绑定相互独立 */
+async function assertSkillUsable(agentDir: string, skillId: string): Promise<void> {
+  if (!skillId) throw new Error('skillId 不能为空')
+  const state = await resolveSkillEnableState(agentDir, skillId)
+  if (!state) throw new Error(`技能不存在或未安装：${skillId}（可用 list_skills 查看全部可用技能）`)
+  if (!state.enabled) throw new Error(`技能已被停用：${skillId}（设置 → 技能管理 可恢复）`)
+}
+
+/** 列出全部启用的软件内技能（停用技能不出列：与运行时技能可见性同一裁决） */
+async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> {
+  const { agentDir } = await requireWorkspace()
+  const skillsDir = join(agentDir, C().paths.skillsDir)
+  const [files, states] = await Promise.all([
+    listSkillFiles(agentDir),
+    resolveSkillEnableStates(agentDir),
+  ])
+  const skills: Array<Record<string, unknown>> = []
+  for (const skill of files) {
+    if (states.get(skill.id)?.enabled === false) continue
+    const dirForm = await lstat(join(skillsDir, skill.id)).then(info => info.isDirectory()).catch(() => false)
+    skills.push({
+      id: skill.id,
+      name: skill.name,
+      description: skill.description,
+      version: skill.version ?? null,
+      author: skill.author ?? null,
+      form: dirForm ? 'dir' : 'single-file',
+      packagePath: join(skillsDir, dirForm ? skill.id : `${skill.id}.md`),
+      scripts: (skill.scripts ?? []).map(item => ({
+        path: item.path,
+        ...(item.pathArgs !== undefined ? { pathArgs: item.pathArgs } : {}),
+      })),
+      internalTools: skill.tools ?? [],
+      scriptPolicyInvalid: skill.scriptPolicyInvalid === true,
+    })
+  }
+  return {
+    ok: true,
+    skillsDir,
+    count: skills.length,
+    skills,
+    note: 'internalTools 是技能正文引用的墨灵内置会话工具（外部模式没有这些工具）：按你自己的文件/校验工具改编对应步骤。scripts 是技能包自带的 Node 脚本，可用 run_skill_script 执行（只允许清单内声明的脚本）。停用的技能不在此列。',
+  }
+}
+
+/** 读取技能包内文本文件（复用 skills-manager 的越界/链接/非文本/超限守卫；单文件技能只允许读它自己） */
+async function readSkillFileTool(args: Record<string, unknown>): Promise<unknown> {
+  const { agentDir } = await requireWorkspace()
+  const skillId = typeof args.skillId === 'string' ? args.skillId.trim() : ''
+  const relPath = typeof args.path === 'string' ? args.path.trim() : ''
+  if (!relPath) throw new Error('path 不能为空（技能包内相对路径，如 SKILL.md）')
+  await assertSkillUsable(agentDir, skillId)
+  const content = await readSkillFileText(agentDir, skillId, relPath)
+  return { ok: true, skillId, path: relPath, content }
+}
+
+/** 执行技能包内声明的脚本（cwd = 工作空间根；与内置 run_skill_script 同一运行器与全部门闸） */
+async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknown> {
+  const { root, agentDir } = await requireWorkspace()
+  const skillId = typeof args.skillId === 'string' ? args.skillId.trim() : ''
+  const script = typeof args.script === 'string' ? args.script.trim() : ''
+  if (!script) throw new Error('script 不能为空（技能包内相对路径，如 scripts/ledger-check.mjs）')
+  const scriptArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === 'string') : []
+  await assertSkillUsable(agentDir, skillId)
+  const skillDir = await resolveSkillDir(agentDir, skillId)
+  if (!skillDir) throw new Error(`技能 ${skillId} 不是目录形态（单文件技能没有可执行脚本）`)
+  const tunables = C().skillScript
+  writeLog('info', 'mcp-server', `external_skill_script start skill=${skillId} script=${script} args=${JSON.stringify(scriptArgs)}`)
+  try {
+    const outcome = await runSkillScript({
+      scriptPath: resolve(skillDir, script),
+      args: scriptArgs,
+      cwd: root,
+      timeoutMs: tunables.timeoutMs,
+      maxOutputBytes: tunables.maxOutputBytes,
+      // 与内置 run_skill_script 同一权限裁决：外部模式 cwd 是整个工作空间根，
+      // 但 `.inkmind` 与正文直写仍然必须拒绝（脚本不能绕过配置黑名单与正文装配器）。
+      authorizePathArg: (relativePath, mode) => authorizeSkillScriptPath(root, relativePath, mode),
+    })
+    writeLog('info', 'mcp-server', `external_skill_script done skill=${skillId} script=${script} exitCode=${outcome.exitCode}`)
+    return {
+      ok: outcome.exitCode === 0,
+      skillId,
+      script,
+      exitCode: outcome.exitCode,
+      stdout: outcome.stdout,
+      stderr: outcome.stderr,
+      note: '脚本工作目录 = 工作空间根；声明为路径的参数请传工作空间相对路径。',
+    }
+  } catch (error) {
+    if (error instanceof SkillScriptBoundaryError) throw new Error(describeError(error))
+    throw error
+  }
+}
+
+export const externalCapabilities: readonly ToolCapability[] = [
+  {
+    name: 'list_novels',
+    title: '列出小说',
+    description: '列出工作空间全部小说（id、名称、作者、目录、项目 AGENTS.md、最近打开时间）。小说级工具必须从这里取 novelId。',
+    parameters: {},
+    mutation: 'direct',
+    run: async () => listNovelOptions(),
+  },
+  {
+    name: 'resolve_novel',
+    title: '查找或切换小说',
+    description: '按 id / 书名 / 绝对路径查找小说。唯一命中返回小说上下文（novelId、项目 AGENTS.md 等）；多命中返回候选，必须让用户选择；不要猜。',
+    parameters: {
+      query: { type: 'string', description: 'id / 书名 / 路径的子串；省略则列出全部小说' },
+    },
+    mutation: 'direct',
+    run: async (args) => resolveNovelMatches(args.query),
+  },
+  {
+    name: 'create_novel',
+    title: '创建小说',
+    description: '在工作空间创建一本新小说（标准目录 + 记录），不需要内置模型，也不写任何内容。返回 novelId 与后续必须携带的上下文。',
+    parameters: {
+      name: { type: 'string', description: '书名（可留空）' },
+      author: { type: 'string', description: '作者名（可留空）' },
+    },
+    mutation: 'direct',
+    run: createNovelTool,
+  },
+  {
+    name: 'get_workspace_layout',
+    title: '读取工作空间布局',
+    description: '返回工作空间绝对路径、全局 AGENTS.md、临时目录、全部小说与预设目录清单。',
+    parameters: {},
+    mutation: 'direct',
+    run: async () => workspaceLayout(),
+  },
+  {
+    name: 'get_novel_layout',
+    title: '读取小说布局',
+    description: '返回指定小说的绝对目录、项目/全局 AGENTS.md、预设目录、下一章章号、卷目录、写作字数区间与导入原稿目录。',
+    parameters: {
+      novelId: { type: 'string', description: '小说 ID（必填；来自 list_novels / resolve_novel / create_novel / import_novel）' },
+    },
+    mutation: 'direct',
+    run: getNovelLayoutTool,
+  },
+  {
+    name: 'list_novel_files',
+    title: '列出小说文件',
+    description: '递归列出小说目录树内的文件（相对路径 + 字节大小，跳过 .inkmind 与符号链接；有界）。用于发现设计文件、伏笔台账等既有内容；绝对路径 = novelPath + relPath。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      dir: { type: 'string', description: '起点的小说相对路径或绝对路径（缺省 = 小说根）' },
+    },
+    mutation: 'direct',
+    run: listNovelFilesTool,
+  },
+  {
+    name: 'plan_chapter',
+    title: '规划下一章路径',
+    description: '按小说/卷/章号/标题推导正文与章纲的精确绝对路径，并返回总纲/卷纲/章纲/前后章/创作宪章/AGENTS.md 路径、标题行、缩进与字数区间。内容由外部软件自行写。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      title: { type: 'string', description: '本章标题（不传会返回 TITLE_REQUIRED）' },
+      volume: { type: 'string', description: '卷名（多卷小说不传会返回 VOLUME_REQUIRED）' },
+      chapterNumber: { type: 'number', description: '章号（缺省 = 正文最大章号 + 1）' },
+      chapterPath: { type: 'string', description: '已有/指定的正文绝对路径；提供时忽略 title/volume/chapterNumber' },
+    },
+    mutation: 'direct',
+    run: planChapterTool,
+  },
+  {
+    name: 'get_format_spec',
+    title: '读取格式规范',
+    description: '返回思维导图/时间轴/角色卡/关系图/章节正文/大纲的 JSON Schema 风格规范、示例、目标目录、文件名规则、约束与 validate_file 调用方式。不写文件。',
+    parameters: {
+      kind: { type: 'string', enum: [...formatSpecKinds], required: true, description: '格式种类' },
+      novelId: { type: 'string', description: '小说 ID（提供时返回绝对目标目录）' },
+      purpose: { type: 'string', enum: ['worldview', 'character', 'outline', 'volume', 'chapter', 'research'], description: '用途（决定推荐目录）' },
+      name: { type: 'string', description: '示例文件名（不含扩展名）' },
+    },
+    mutation: 'direct',
+    run: getFormatSpecTool,
+  },
+  {
+    name: 'read_character_graph',
+    title: '读取角色关系图',
+    description: '读取指定 .rel 的投影（节点、边、损坏/悬空引用报告）。不传 relPath 时自动在 设计/角色设计 下找第一个 .rel。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      relPath: { type: 'string', description: '.rel 的绝对路径或小说相对路径（可省）' },
+    },
+    mutation: 'direct',
+    run: readCharacterGraphTool,
+  },
+  {
+    name: 'validate_file',
+    title: '校验文件格式',
+    description: '按扩展名/kind 校验正文格式（标题行、标题后唯一空行、段落间无空白行、缩进、字数区间）、完整性、思维导图、时间轴、角色卡 front matter 与关系图 .rel。只读，不修改文件。',
+    parameters: {
+      path: { type: 'string', required: true, description: '文件绝对路径' },
+      kind: { type: 'string', enum: ['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'text'], description: '显式格式（缺省按扩展名推断）' },
+    },
+    mutation: 'direct',
+    run: validateFileTool,
+  },
+  {
+    name: 'inspect_body',
+    title: '正文体检',
+    description: '对正文文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进）或 AI 味体检（与内置工具同一求值函数）。只读，不修改文件。',
+    parameters: {
+      path: { type: 'string', required: true, description: '文件绝对路径' },
+      mode: { type: 'string', required: true, enum: ['format', 'flavor'], description: 'format = 格式；flavor = AI 味' },
+    },
+    mutation: 'direct',
+    run: inspectBodyTool,
+  },
+  {
+    name: 'count_words',
+    title: '统计字数',
+    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。',
+    parameters: {
+      path: { type: 'string', required: true, description: '文件绝对路径' },
+    },
+    mutation: 'direct',
+    run: countWordsTool,
+  },
+  {
+    name: 'book_stats',
+    title: '整书字数统计',
+    description: '统计整本书（或指定卷）的平台口径字数：总计、按卷聚合、逐章明细（有界）。字数口径与编辑器/发布一致（标题行计入）。',
+    parameters: {
+      novelId: { type: 'string', description: '小说 ID（必填）' },
+      volume: { type: 'string', description: '只统计该卷（可选；多卷大书建议按卷分批）' },
+    },
+    mutation: 'direct',
+    run: bookStatsTool,
+  },
+  {
+    name: 'check_body_text',
+    title: '正文写前体检',
+    description: '把还没落盘的正文草稿按落盘同一装配器体检：字符完整性、标题行、标题后唯一空行、段落间无空白行、缩进、换行、字数区间；返回「磁盘上应当是什么」（format.expectedContent）。不写文件、不记版本。',
+    parameters: {
+      path: { type: 'string', required: true, description: '目标章节文件的绝对路径（来自 plan_chapter 的 chapter.absPath）' },
+      content: { type: 'string', required: true, description: '正文全文（含或不含标题行均可，装配器会归一）' },
+    },
+    mutation: 'direct',
+    run: checkBodyTextTool,
+  },
+  {
+    name: 'import_novel',
+    title: '导入外部小说',
+    description: '导入第 1 步：建匿名书、把绝对路径来源全量镜像到 资料库/导入原稿、生成章节候选表。返回 novelId、候选表/计划路径；原稿与台账永久保留。',
+    parameters: {
+      sources: { type: 'array', required: true, items: { type: 'string' }, description: '原稿绝对路径（文件或目录）' },
+    },
+    mutation: 'direct',
+    run: importNovelTool,
+  },
+  {
+    name: 'import_place',
+    title: '执行导入搬运',
+    description: '导入第 2 步：按小说内的搬运计划逐字搬运正文与设计稿，回读校验并写搬运校验台账。外部模式不写版本历史；原稿保留。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      planPath: { type: 'string', required: true, description: '搬运计划绝对路径' },
+    },
+    mutation: 'direct',
+    run: importPlaceTool,
+  },
+  {
+    name: 'import_finish',
+    title: '导入收口',
+    description: '导入第 3 步：done 前核对搬运校验台账；通过后清除导入态。原稿与台账保留在资料库/导入原稿。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      outcome: { type: 'string', required: true, enum: ['done', 'unfinished'], description: 'done = 完成；unfinished = 未完成' },
+      note: { type: 'string', description: '收口备注（可省）' },
+    },
+    mutation: 'direct',
+    run: importFinishTool,
+  },
+  {
+    name: 'get_instructions',
+    title: '读取指令文件',
+    description: '返回全局/项目 AGENTS.md 的绝对路径、存在性、大小与内容（缺省附带内容，超上限只给大小；includeContent=false 只取路径）。布局回执与流程提示词已自动内联其内容，本工具用于读取最新全文。',
+    parameters: {
+      novelId: { type: 'string', description: '小说 ID（可选；提供时返回项目 AGENTS.md）' },
+      includeContent: { type: 'boolean', description: '是否附带文件内容（缺省附带；传 false 只给路径与大小）' },
+    },
+    mutation: 'direct',
+    run: getInstructionsTool,
+  },
+  {
+    name: 'get_workflow',
+    title: '读取流程提示词',
+    description: '按流程名返回内置提示词文本（给不支持 MCP Prompts 的客户端兜底）。',
+    parameters: {
+      workflow: { type: 'string', required: true, enum: [...externalPromptNames], description: '流程名（inkmind_*）' },
+      novelId: { type: 'string', description: '小说 ID（创作类流程建议提供）' },
+      instruction: { type: 'string', description: '用户当轮补充要求' },
+      path: { type: 'string', description: '相关文件路径（如去 AI 味/参考拆解）' },
+      query: { type: 'string', description: '选书查询' },
+      name: { type: 'string', description: '示例名称（如导图/时间轴名称）' },
+      author: { type: 'string', description: '作者名（建书流程）' },
+      kind: { type: 'string', description: '格式种类（格式总览流程）' },
+      relPath: { type: 'string', description: '.rel 路径（关系图流程）' },
+      sources: { type: 'string', description: '原稿绝对路径清单（导入流程，逗号分隔）' },
+      chapterNumber: { type: 'string', description: '章号（写作流程）' },
+    },
+    mutation: 'direct',
+    run: getWorkflowTool,
+  },
+  {
+    name: 'list_skills',
+    title: '列出软件技能',
+    description: '列出全部启用的软件内技能（id、名称、描述、包路径、可执行脚本声明、内部工具依赖）。停用的技能不出列。',
+    parameters: {},
+    mutation: 'direct',
+    run: listSkillsTool,
+  },
+  {
+    name: 'read_skill_file',
+    title: '读取技能文件',
+    description: '读取技能包内文本文件全文（SKILL.md、references/、scripts/ 等；越界/链接/非文本/超限拒绝）。',
+    parameters: {
+      skillId: { type: 'string', required: true, description: '技能 ID（来自 list_skills）' },
+      path: { type: 'string', required: true, description: '技能包内相对路径（如 SKILL.md、references/词库.md）' },
+    },
+    mutation: 'direct',
+    run: readSkillFileTool,
+  },
+  {
+    name: 'run_skill_script',
+    title: '执行技能脚本',
+    description: '执行技能包内自带 Node 脚本（只能执行 skill.json 清单内声明的条目）。工作目录 = 工作空间根；返回 { exitCode, stdout, stderr }。',
+    parameters: {
+      skillId: { type: 'string', required: true, description: '技能 ID（来自 list_skills）' },
+      script: { type: 'string', required: true, description: '脚本在技能包内的相对路径（如 scripts/ledger-check.mjs）' },
+      args: { type: 'array', items: { type: 'string' }, description: '传给脚本的命令行参数（声明为路径的参数请传工作空间相对路径）' },
+    },
+    mutation: 'direct',
+    run: runSkillScriptTool,
+  },
+]

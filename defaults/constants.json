@@ -1,0 +1,3778 @@
+{
+  "app": {
+    "name": "墨灵",
+    "titlePrefixTemplate": "{name} - ",
+    "appId": "com.inkmind.app",
+    "novelDirId": {
+      "prefix": "nv-",
+      "randomBytes": 8,
+      "maxAttempts": 5
+    },
+    "untitledNovelName": "未命名小说",
+    "apiTypes": [
+      "openai-completions",
+      "openai-responses",
+      "anthropic-messages",
+      "deepseek-native"
+    ],
+    "ecosystemAdapters": {
+      "pluginDir": "plugins",
+      "pluginWatch": true,
+      "pluginWatchDebounceMs": 800,
+      "pluginInstallMaxFiles": 200,
+      "pluginInstallMaxFileBytes": 1048576
+    },
+    "openCode": {
+      "userAgent": "InkMind"
+    },
+    "apiTypeLabels": {
+      "openai-completions": "OpenAI 对话补全（/chat/completions）",
+      "openai-responses": "OpenAI Responses（/responses）",
+      "anthropic-messages": "Anthropic 消息（/messages）",
+      "deepseek-native": "DeepSeek 原生"
+    }
+  },
+  "agents": {
+    "generalId": "general",
+    "writerId": "writer",
+    "delegationToolName": "delegate_task",
+    "temperature": {
+      "min": 0,
+      "max": 2,
+      "step": 0.1
+    },
+    "labels": {
+      "general": "通用代理",
+      "worldview": "世界观设计代理",
+      "character": "角色设计代理",
+      "outline": "大纲代理",
+      "writer": "正文创作代理",
+      "research": "创意研究代理",
+      "publish": "发版与封面代理",
+      "global": "全局助手"
+    },
+    "listOnlyToolGroups": [
+      "global"
+    ],
+    "auditDenyToolNames": [
+      "write",
+      "chapter_write",
+      "chapter_begin",
+      "chapter_append",
+      "chapter_commit",
+      "chapter_patch",
+      "chapter_abort",
+      "create_goal",
+      "update_goal"
+    ],
+    "scopeLabels": {
+      "list": "列表页",
+      "novel": "小说工作台",
+      "both": "双端"
+    },
+    "scopeWarnings": {
+      "directoryMapped": "代理「{names}」仍被目录映射引用，改为列表页后这些目录回落手动触发",
+      "noNovelAgent": "保存后小说工作台将无可用代理（全部代理作用域为列表页）"
+    },
+    "toolLabels": {
+      "read": "读取文件",
+      "write": "写入文件",
+      "edit": "定向编辑文件",
+      "read_image": "读取图片",
+      "pwsh": "执行 PowerShell 命令",
+      "bash": "执行系统命令（Bash）",
+      "chapter_write": "整章写入正文",
+      "chapter_begin": "开始章节草稿",
+      "chapter_append": "追加章节段落",
+      "chapter_commit": "提交章节草稿",
+      "chapter_abort": "放弃章节草稿",
+      "chapter_patch": "定向修补章节段落",
+      "inspect_body": "正文体检",
+      "subagent": "创建子会话",
+      "run_skill_script": "执行技能脚本",
+      "generate_image": "生成图片",
+      "rename_scan": "扫描角色改名命中",
+      "web_search": "联网搜索",
+      "web_fetch": "抓取网页",
+      "advanced_search": "高级检索",
+      "platform_search": "平台检索",
+      "multi_search": "多源聚合检索",
+      "video_search": "视频检索",
+      "weather": "查询天气",
+      "research": "综合调研",
+      "cache_search": "检索缓存",
+      "domain_search": "垂直检索",
+      "free_search_test": "检索引擎自检",
+      "skill": "加载技能",
+      "fork_subagent": "复刻子会话",
+      "get_goal": "读取长期目标",
+      "create_goal": "创建长期目标",
+      "update_goal": "更新长期目标",
+      "ask_user_question": "向用户提问",
+      "get_current_file": "读取当前选中文件",
+      "count_words": "统计字数",
+      "check_chapter_titles": "检查章节标题重复",
+      "list_novels": "列出小说",
+      "create_novel": "创建小说",
+      "import_novel": "置备导入原稿",
+      "import_place": "搬运原稿入库",
+      "import_finish": "收口导入",
+      "delegate_task": "委派任务给其他代理",
+      "update_app_settings": "修改应用设置",
+      "update_mcp_config": "修改 MCP 配置",
+      "manage_skills": "管理技能",
+      "update_tool_bindings": "配置工具权限",
+      "factory_reset": "恢复出厂设置",
+      "list_pipelines": "列出流水线",
+      "create_pipeline": "创建流水线",
+      "run_pipeline": "运行流水线",
+      "pipeline_status": "查询流水线结果",
+      "save_draft": "保存草稿",
+      "humanize_text": "降得快改写",
+      "detect_ai_text": "朱雀检测",
+      "workflow": "编排工作流",
+      "list_files": "列出目录内容",
+      "list_novel_files": "列出小说文件",
+      "list_agents": "列出代理",
+      "chat": "与代理对话",
+      "chat_status": "查询对话进度",
+      "chat_abort": "中止对话",
+      "pipeline_abort": "中止流水线",
+      "pause_pipeline": "暂停流水线",
+      "resume_pipeline": "继续流水线",
+      "list_pipeline_runs": "列出运行历史",
+      "list_versions": "列出版本历史",
+      "read_version_diff": "查看版本差异",
+      "rollback_version": "回滚到某版本",
+      "get_settings": "读取软件设置",
+      "set_setting": "修改软件设置段",
+      "list_custom_agents": "列出自定义代理",
+      "save_custom_agent": "创建或更新自定义代理",
+      "delete_custom_agent": "删除自定义代理",
+      "list_skills": "列出技能",
+      "read_skill_file": "读取技能文件",
+      "list_plugins": "列出已装插件",
+      "install_plugin": "安装 dsh 插件",
+      "remove_plugin": "移除 dsh 插件"
+    },
+    "imageResultTool": "generate_image",
+    "toolGroups": [
+      {
+        "id": "files",
+        "label": "文件读写",
+        "hint": "读、写与正文事务动词"
+      },
+      {
+        "id": "shell",
+        "label": "系统命令",
+        "hint": "在当前文件可达范围内执行命令"
+      },
+      {
+        "id": "skills",
+        "label": "技能",
+        "hint": "加载技能包与执行包内脚本"
+      },
+      {
+        "id": "delegation",
+        "label": "多代理编排",
+        "hint": "把整件事交给另一个代理执行"
+      },
+      {
+        "id": "web",
+        "label": "联网",
+        "hint": "免密检索与网页抓取"
+      },
+      {
+        "id": "mcp",
+        "label": "MCP 服务器",
+        "hint": "外部 MCP 服务器注入的工具，按服务器整台勾选"
+      },
+      {
+        "id": "global",
+        "label": "工作空间操作",
+        "hint": "建书、导入与应用设置（仅列表页可用）"
+      },
+      {
+        "id": "host",
+        "label": "宿主交互",
+        "hint": "向用户提问、图片生成与长期目标"
+      },
+      {
+        "id": "builtin",
+        "label": "内置文本工具",
+        "hint": "降 AI 味与 AI 文本检测（需在「模型工具」页配置对应密钥）"
+      }
+    ],
+    "webToolNames": [
+      "web_search",
+      "web_fetch",
+      "platform_search",
+      "advanced_search",
+      "free_search_test",
+      "multi_search",
+      "video_search",
+      "weather",
+      "research",
+      "cache_search",
+      "domain_search"
+    ],
+    "groupOf": {
+      "read": "files",
+      "write": "files",
+      "edit": "files",
+      "read_image": "files",
+      "chapter_write": "files",
+      "chapter_begin": "files",
+      "chapter_append": "files",
+      "chapter_commit": "files",
+      "chapter_abort": "files",
+      "chapter_patch": "files",
+      "inspect_body": "files",
+      "pwsh": "shell",
+      "bash": "shell",
+      "rename_scan": "files",
+      "skill": "skills",
+      "run_skill_script": "skills",
+      "subagent": "delegation",
+      "fork_subagent": "delegation",
+      "ask_user_question": "host",
+      "generate_image": "host",
+      "get_goal": "host",
+      "create_goal": "host",
+      "update_goal": "host",
+      "humanize_text": "builtin",
+      "detect_ai_text": "builtin",
+      "get_current_file": "host",
+      "count_words": "files",
+      "check_chapter_titles": "files",
+      "web_search": "web",
+      "web_fetch": "web",
+      "platform_search": "web",
+      "advanced_search": "web",
+      "free_search_test": "web",
+      "multi_search": "web",
+      "video_search": "web",
+      "weather": "web",
+      "research": "web",
+      "cache_search": "web",
+      "domain_search": "web",
+      "save_draft": "global",
+      "create_novel": "global",
+      "import_novel": "global",
+      "import_place": "global",
+      "import_finish": "global",
+      "update_app_settings": "global",
+      "update_mcp_config": "global",
+      "manage_skills": "global",
+      "list_novels": "global",
+      "update_tool_bindings": "global",
+      "factory_reset": "global",
+      "list_pipelines": "global",
+      "create_pipeline": "global",
+      "run_pipeline": "global",
+      "pipeline_status": "global",
+      "delegate_task": "delegation",
+      "workflow": "delegation",
+      "list_files": "global",
+      "list_novel_files": "global",
+      "list_agents": "global",
+      "chat": "global",
+      "chat_status": "global",
+      "chat_abort": "global",
+      "pipeline_abort": "global",
+      "pause_pipeline": "global",
+      "resume_pipeline": "global",
+      "list_pipeline_runs": "global",
+      "list_versions": "global",
+      "read_version_diff": "global",
+      "rollback_version": "global",
+      "get_settings": "global",
+      "set_setting": "global",
+      "list_custom_agents": "global",
+      "save_custom_agent": "global",
+      "delete_custom_agent": "global",
+      "list_skills": "global",
+      "read_skill_file": "global",
+      "list_plugins": "global",
+      "install_plugin": "global",
+      "remove_plugin": "global"
+    },
+    "shellToolNames": [
+      "pwsh",
+      "bash"
+    ],
+    "officialOptionalToolNames": [
+      "workflow"
+    ],
+    "delegationToolNames": [
+      "subagent",
+      "fork_subagent",
+      "delegate_task"
+    ],
+    "skillToolNames": [
+      "skill",
+      "run_skill_script"
+    ],
+    "skillScriptToolNames": [
+      "run_skill_script"
+    ],
+    "readPolicy": {
+      "rules": "【读取范围｜硬边界】\n- 用户以「只读/只看/只参考/读/读一下 X」等措辞限定读取范围时，点名目标就是唯一读取目标：点名文件只读该文件，点名目录只读该目录及其子项；点名目标在默认读取域外也照此执行。用户点名多个目标时只读这些目标。\n- 用户没有限定读取范围，只是把某个文件/章节作为任务对象（「改这一章」「检查这个文件」），或指令明确指向它（「这一章」「这个文件」「这段」）时，该对象是必读目标；任务所需参照材料仍按默认读取域读取，不得越过默认域。仅处于打开状态的文件不构成读取授权。\n- 用户未点名且无法唯一确定时，只读本次代理的默认读取域（见下）。默认域内的文件可按任务需要直接读取，不必逐个请求确认。\n- 默认域、点名目标与推断目标之外的文件不主动读取；确需读取时先说明需要哪些文件、为什么，等用户确认后再读。用户明确说「全书/整个项目/相关文件都可以读」时，按该授权范围读取；用户明确排除的文件或目录（「不要读正文」）同样不读。\n- 「只读 X」按读取范围理解：只读 X，不读其他项目文件，不是「以只读方式打开整个项目」。用户以「只读/不要读」限定时，以本会话最近一次明确限定为准；用户说「恢复默认/不用限制」时回到默认读取域。\n- 常用名称按目录理解：世界观=设计/世界观/；角色=设计/角色设计/；大纲=总纲/、卷纲/、章纲/；正文=正文/；伏笔=伏笔/；资料库=资料库/；封面=设计/封面设计/；发版=设计/发版介绍/。列表页全局助手的文件域根是工作空间，这些名称指目标小说目录下的同名目录，路径必须带 `<小说目录>/` 前缀；未确定目标小说时先列书或询问用户，不要猜。\n- 本条约束适用于一切读取文件内容的操作（文件读取、字数统计、正文体检、改名扫描、系统命令与技能脚本等）；不得用列目录、全文搜索或其它工具绕过。用户只给文件名或目录名时，可在文件域内定向定位一次；定位不到就问用户要路径，不猜相似文件。\n- 为写入或修改目标而读取目标本身不算越界，但不得顺带读取同目录其他文件。加载技能、读取技能包内 references/scripts、系统已注入的 AGENTS.md 与目录指南不属于项目文件读取。\n- 本规则优先于技能正文、工作空间指令与任务流程中的默认读取步骤。",
+      "unattendedRules": "【读取范围｜无人值守】\n- 任务指令、编译期输入与产出声明中明确给出的文件是本次必读目标；默认读取域内可按任务需要补充。\n- 不得扩展到全库，不得用列目录、全文搜索或其它工具绕过；缺资料时在产物或回复中注明，不向用户提问。\n- 其余读取边界与交互会话一致：默认域和任务目标之外的文件不主动读取。",
+      "defaultScopes": {
+        "general": "当前小说目录下的全部内容（跨领域任务）。",
+        "worldview": "设计/世界观/。",
+        "character": "设计/角色设计/、设计/世界观/、总纲/、卷纲/。",
+        "outline": "总纲/、卷纲/、章纲/、伏笔/、设计/世界观/、设计/角色设计/，以及当前章纲对应的上一章正文。",
+        "writer": "正文/ 当前章及前后章、章纲/ 当前章、卷纲/ 当前卷、总纲/、伏笔/伏笔台账.md 中与当前章相关的条目、设计/ 中与当前章相关的设定、设计/00-创作宪章.md。",
+        "research": "资料库/。",
+        "publish": "封面任务读 设计/封面设计/、设计/世界观/、设计/角色设计/；发版资料任务读 设计/发版介绍/、设计/世界观/、设计/角色设计/、总纲/、卷纲/、章纲/ 与 正文/ 开头一至三章。",
+        "global": "当前工作空间；跨书任务按目标小说目录。"
+      },
+      "fallbackDefault": "当前小说目录下的全部内容。",
+      "customAgentDefault": "当前小说目录下的全部内容；自定义代理说明中写明的更窄读取范围同样生效。",
+      "writingContextAgentIds": [
+        "general",
+        "writer"
+      ]
+    },
+    "bindingNote": "未勾选的工具对该代理完全不可见；工具绑定不决定读取范围，各代理的默认读取域由系统提示词【读取范围】约束，用户当轮点名的文件/目录优先",
+    "bindingNoteShell": "系统命令工具可以让模型执行任意本机命令（含删除与移动文件），不受会话文件域围栏限制；取消勾选即对该代理收回命令执行能力",
+    "bindingNoteListOnly": "「{group}」分组是列表页专用能力，小说工作台内的代理无法绑定这些工具",
+    "bindingRejectListOnly": "「{tool}」属于列表页专用能力，不能授予小说工作台内的代理",
+    "handoffBlockTemplate": "【上下文交接｜上一段对话由「{from}」完成，你现在的身份是「{to}」。以下是此前对话的文字记录（工具调用细节已省略），你的回答必须建立在这些事实之上，不得要求用户重述。】\n\n{text}"
+  },
+  "paths": {
+    "workspaceInstructionsFile": "AGENTS.md",
+    "removedFactoryArtifacts": {
+      "dirs": [
+        "资料库/摘要",
+        "设计/叙事设计/文风"
+      ],
+      "files": [
+        "伏笔/伏笔台账.json"
+      ]
+    },
+    "agentDir": "agents",
+    "toolBindingsFile": "tool-bindings.json",
+    "skillBindingsFile": "skill-bindings.json",
+    "directoryMappingFile": "directory-mapping.json",
+    "scopeMatrixFile": "scope-matrix.json",
+    "agentPresetsFile": "agent-presets.yml",
+    "modelsFile": "models.json",
+    "modelBindingsFile": "model-bindings.json",
+    "sessionPersistLedgerFile": "session-persist-keys.json",
+    "windowBoundsFile": "window-bounds.json",
+    "workspaceSeedMarkerFile": ".seed-marker.json",
+    "customAgentsFile": "custom-agents.json",
+    "novelStatusFile": "status.json",
+    "skillsDir": "skills",
+    "localDir": "local",
+    "authFile": "auth.json",
+    "historyDir": "history",
+    "pipelineRunsDir": "pipeline-runs",
+    "backgroundTasksDir": "background-tasks",
+    "pipelinesDir": "pipelines",
+    "pipelineTemplatesFile": "pipeline-templates.json",
+    "logsDir": "logs",
+    "fontSizesFile": "font-sizes.json",
+    "selectionActionsFile": "selection-actions.json",
+    "agentSuggestionsFile": "agent-suggestions.json",
+    "versionsIndexFile": "versions.json",
+    "atomicWriteTmpPrefix": ".tmp-",
+    "configCorruptBackupSuffix": ".corrupt.bak-",
+    "versionMarker": "\nInkMind-Version: ",
+    "agentSessionPrefix": "agent:",
+    "floatingSessionPrefix": "floating:",
+    "rewriteSessionPrefix": "rewrite:",
+    "goalTaskPrefix": "goal:",
+    "chatCapabilitySessionPrefix": "chat-capability:",
+    "modelPreviewTaskId": "model-preview",
+    "sessionsDir": "sessions",
+    "settingsFile": "settings.yaml",
+    "spillDir": "spill",
+    "workspaceInstructionsSeedTemplate": "# {name}\n\n本文件是本小说专属的项目指令，与工作空间根目录的 AGENTS.md 一并注入；两者冲突时以本文件为准。\n\n## 本书专属约定（作者维护）\n\n- 暂无。可按需补充本书的人称、时态、文风、禁忌、专名与事实优先级；留空即按工作空间基线执行。"
+  },
+  "rename": {
+    "snapshotTtlMs": 900000,
+    "maxSnapshots": 32,
+    "maxHits": 1000,
+    "maxFiles": 5000,
+    "maxTotalBytes": 52428800,
+    "maxNameLength": 128,
+    "messages": {
+      "invalidInput": "改名参数无效，请重新扫描并确认",
+      "unauthorized": "当前窗口未授权访问此小说",
+      "invalidSnapshot": "改名扫描已失效，请重新扫描",
+      "truncated": "扫描结果不完整，请缩小范围后重新扫描，当前不会修改任何文件",
+      "unconfirmed": "请先确认展示的改名命中",
+      "invalidSelection": "选择中含未展示的命中，请重新扫描",
+      "unchanged": "新旧名称相同，未修改文件",
+      "excluded": "已排除全部命中",
+      "locked": "章节已锁定，未修改",
+      "lockedScan": "文件已锁定，未参与扫描",
+      "drifted": "文件内容已变化，请重新扫描",
+      "unsafePath": "路径已变化、不可访问或包含符号链接，未修改",
+      "oversize": "文件超出扫描大小上限",
+      "nonText": "文件内容无法按 UTF-8 文本安全读取",
+      "readFailed": "文件读取失败，扫描结果不完整",
+      "writeFailed": "文件写入失败",
+      "historyUnavailable": "版本历史不可用，未修改文件",
+      "historyFailed": "文件已写入但版本记录失败，请检查历史存储后重新扫描",
+      "notificationFailed": "文件及版本已保存，但编辑器通知失败，请重新打开文件",
+      "configInvalid": "改名扫描配置无效",
+      "genericFailure": "改名操作失败，请重试"
+    },
+    "ui": {
+      "title": "实体改名",
+      "oldNamePlaceholder": "旧名称（当前实体名）",
+      "newNamePlaceholder": "新名称",
+      "scan": "扫描命中",
+      "scanning": "扫描中…",
+      "apply": "应用改名",
+      "applying": "应用中…",
+      "hitSummary": "命中 {count} 处（{files} 个文件）",
+      "noHits": "未扫描到引用命中",
+      "truncatedWarn": "扫描结果不完整，仅展示部分命中，建议缩小范围后重新扫描",
+      "skippedTitle": "跳过的命中",
+      "resultSummary": "已改写 {count} 处，跳过 {skipped} 处",
+      "exclude": "排除此命中"
+    }
+  },
+  "dirNames": {
+    "design": "设计",
+    "designCharterFile": "00-创作宪章.md",
+    "mainOutline": "总纲",
+    "volumeOutline": "卷纲",
+    "chapterOutline": "章纲",
+    "material": "资料库",
+    "temp": "临时",
+    "mainText": "正文",
+    "bodyFileExt": ".txt",
+    "defaultFileExt": ".md",
+    "worldview": "世界观",
+    "characterDesign": "角色设计",
+    "characterIndexFile": "00-角色索引.md",
+    "foreshadow": "伏笔"
+  },
+  "chapterLayout": {
+    "numberDigits": 4,
+    "numberSeparators": [
+      "-",
+      "_",
+      "、",
+      ".",
+      " ",
+      "　"
+    ]
+  },
+  "chapterTitleUniqueness": {
+    "toolDescription": "检查小说章节标题是否重复。标题按文件名解析，并剥除「第N章」「Chapter N」等前导章号、去除首尾空白后比较；空标题与非章节文件忽略。scope=outline 查章纲（.md/.mind/.tl），scope=body 查正文（.txt），scope=all 同时查两域；章纲与正文同章同名不算重复。递归扫描卷目录，符号链接跳过。返回 JSON 文本 { scope, total, unique, hasDuplicates, duplicates }，duplicates 每组含 title 与 paths。",
+    "scopeDescription": "查重范围：outline（章纲）/ body（正文）/ all（两域，缺省）",
+    "invalidScopeMessage": "scope 只能是 outline / body / all",
+    "failureMessage": "章节标题查重失败",
+    "duplicateMessage": "章节标题「{title}」已存在，请更换标题（章号不同也算重复）"
+  },
+  "chineseNumerals": {
+    "digits": {
+      "零": 0,
+      "〇": 0,
+      "一": 1,
+      "二": 2,
+      "两": 2,
+      "三": 3,
+      "四": 4,
+      "五": 5,
+      "六": 6,
+      "七": 7,
+      "八": 8,
+      "九": 9
+    },
+    "units": {
+      "十": 10,
+      "百": 100,
+      "千": 1000
+    },
+    "sectionUnits": {
+      "万": 10000,
+      "亿": 100000000
+    }
+  },
+  "validation": {
+    "safeIdPattern": {
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "blockIdPattern": {
+      "pattern": "^[A-Za-z0-9_-]{1,100}$"
+    },
+    "novelNameMaxLength": 50,
+    "novelIdMaxLength": 255,
+    "maxNovelIdsPerDelete": 200,
+    "queryMaxLength": 4096,
+    "versionIdPattern": {
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "contentHashPattern": {
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "pathTraversalPattern": {
+      "pattern": "[/\\\\]|\\.\\.[/\\\\]?"
+    },
+    "skillIdPattern": {
+      "pattern": "^[A-Za-z0-9_\\u4e00-\\u9fa5-]{1,64}$"
+    },
+    "slashSkillPattern": {
+      "pattern": "^\\/([A-Za-z0-9_\\u4e00-\\u9fa5-]+)(?:\\s+([\\s\\S]*))?$"
+    },
+    "slashCommandPattern": {
+      "pattern": "^\\/([A-Za-z0-9_-]+)(?:\\s+([\\s\\S]*))?$"
+    },
+    "contextTextFilePattern": {
+      "pattern": "\\.(txt|md)$",
+      "flags": "i"
+    },
+    "txtExtPattern": {
+      "pattern": "\\.txt$",
+      "flags": "i"
+    },
+    "logSourceForbiddenPattern": {
+      "pattern": "[\\r\\n\\u0000]"
+    },
+    "chunkLoadErrorPattern": {
+      "pattern": "failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module|unable to preload css",
+      "flags": "i"
+    },
+    "chatTextMaxLength": 20000,
+    "sessionIdMaxLength": 200,
+    "maxSessionIdsPerDiscard": 200,
+    "taskIdMaxLength": 200,
+    "versionIdMaxLength": 40,
+    "logMessageMaxLength": 10000,
+    "notificationTitleMaxLength": 120,
+    "notificationBodyMaxLength": 2000,
+    "relativePathMaxLength": 4096,
+    "versionPathMaxLength": 4096,
+    "skillFileReadPathMaxLength": 512,
+    "thinkingLevelMaxLength": 32,
+    "authorNameMaxLength": 255,
+    "providerNameMaxLength": 255,
+    "providerUrlMaxLength": 2048,
+    "providerApiKeyMaxLength": 2048,
+    "maxBatchTargets": 50,
+    "requireStringDefaultMaxLength": 255,
+    "agentIdMaxLength": 100,
+    "commandNameMaxLength": 64,
+    "templateIdMaxLength": 128,
+    "logForwardedMaxLength": 9000,
+    "logSourceMaxLength": 100,
+    "novelIdForbiddenChars": {
+      "pattern": "[<>:\"|?*]",
+      "flags": ""
+    },
+    "entryNameForbiddenChars": {
+      "pattern": "[<>:\"|?*]",
+      "flags": ""
+    },
+    "maxSkillIds": 32,
+    "batchDescriptionMaxLength": 2000,
+    "editorMaskMaxLength": 512,
+    "editorReplacePathsMax": 10000,
+    "editorReplaceExcludesMax": 100000,
+    "editorVisibleLimitsMax": 10000,
+    "failureTimeoutPattern": {
+      "pattern": "timeout|超时",
+      "flags": "i"
+    },
+    "failureConfigPattern": {
+      "pattern": "api key|认证|授权|配置|模型绑定|供应商",
+      "flags": "i"
+    },
+    "kebabSkillIdPattern": {
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "flags": ""
+    },
+    "versionedExtensions": {
+      "pattern": "\\.(txt|md|markdown|mind|tl)$",
+      "flags": "i"
+    },
+    "windowsReservedNames": [
+      "CON",
+      "PRN",
+      "AUX",
+      "NUL",
+      "COM1",
+      "COM2",
+      "COM3",
+      "COM4",
+      "COM5",
+      "COM6",
+      "COM7",
+      "COM8",
+      "COM9",
+      "LPT1",
+      "LPT2",
+      "LPT3",
+      "LPT4",
+      "LPT5",
+      "LPT6",
+      "LPT7",
+      "LPT8",
+      "LPT9"
+    ],
+    "versionRepositoryExtensions": {
+      "pattern": "\\.(txt|md|markdown|json|mind|tl|rel)$",
+      "flags": "i"
+    }
+  },
+  "commands": {
+    "slashBuiltins": [
+      {
+        "id": "compact",
+        "name": "压缩会话",
+        "description": "压缩当前会话历史，释放上下文空间"
+      },
+      {
+        "id": "goal",
+        "name": "长期目标",
+        "description": "/goal <文本> 设定长期目标；/goal 查看；/goal edit <文本> 修改；/goal pause 暂停续行；/goal resume 继续；/goal clear 清除"
+      }
+    ]
+  },
+  "limits": {
+    "maxPendingMessages": 20,
+    "dailyGoalMaxWords": 100000,
+    "dailyGoalDefaultWords": 2000,
+    "dailyWordDeltaMax": 50000,
+    "externalPickMaxDepth": 5,
+    "externalPickMaxFileCount": 100,
+    "externalPickMaxFileSize": 10485760,
+    "externalPickMaxSkippedRecords": 100,
+    "externalMountMaxDirEntries": 500,
+    "countWordsMaxDirEntries": 500,
+    "selectionTicketTtlMs": 30000,
+    "toolSummaryMaxChars": 160,
+    "subSessionSummaryMaxChars": 8000,
+    "pipelineTreeSummaryLines": 20,
+    "pipelineUnitOutputEchoChars": 500,
+    "toolPermissionPreviewCount": 12,
+    "directoryScanMaxDepth": 6,
+    "directoryScanMaxDirs": 200,
+    "directoryScanMaxFiles": 300,
+    "agentHandoffMaxChars": 24000,
+    "streamingTailMaxChars": 20000,
+    "atomicWriteRenameRetries": 3,
+    "atomicWriteRetryBackoffMs": 50,
+    "contextPressureWarningPercent": 80,
+    "contextPressureCriticalPercent": 95,
+    "agentSuggestionsLimit": 8,
+    "agentSuggestionTextLimit": 200,
+    "wordMilestoneStep": 500,
+    "readMaxBytes": 5242880,
+    "readLimit": 2000,
+    "readMaxLineLength": 2000,
+    "readStreamMinSize": 1048576,
+    "skillScriptTruncationMark": "…[输出截断]",
+    "skillTrashRetentionLimit": 3,
+    "skillScriptExtensions": [
+      ".mjs",
+      ".js",
+      ".cjs"
+    ],
+    "skillScriptEnvAllowlist": [
+      "PATH",
+      "HOME",
+      "USERPROFILE",
+      "TEMP",
+      "TMP",
+      "SYSTEMROOT",
+      "PATHEXT",
+      "COMSPEC",
+      "LANG",
+      "LC_ALL"
+    ],
+    "thinkOpenTag": "<think>",
+    "thinkCloseTag": "</think>",
+    "directoryGuideOrder": 95,
+    "readPolicyOrder": 450,
+    "outputContinuationPrompt": "上一轮输出达到长度上限被截断。请从截断处继续完成本次回复：不要重复已输出的内容，不要重新开始任务，直接给出剩余内容。",
+    "wordCountPolicyOrder": 96,
+    "writingPolicyOrder": 451,
+    "fileOutputOrder": 81
+  },
+  "search": {
+    "maxFileSize": 5242880,
+    "maxTotalMatches": 2000,
+    "maxResultFiles": 100,
+    "previewRadius": 40,
+    "countMatchesCap": 10000,
+    "maxQueryLength": 500
+  },
+  "pipeline": {
+    "blockMaxDepth": 4,
+    "unitCountMax": 2000,
+    "unitConcurrency": 2,
+    "unitKeyMaxLength": 512,
+    "runsVisibleMax": 6,
+    "nameMaxLength": 200,
+    "descriptionMaxLength": 2000,
+    "inputMaxLength": 8000,
+    "drawerMinWidth": 560,
+    "drawerDefaultWidth": 900,
+    "drawerViewportGap": 64,
+    "drawerWidthStorageKey": "inkmind-pipeline-drawer-width",
+    "blocksMaxLength": 200,
+    "blockIdMaxLength": 100,
+    "blockIdFallbackPool": 9999,
+    "instructionMaxLength": 100000,
+    "authoringPersistDebounceMs": 400,
+    "runtimePlanDebounceMs": 300,
+    "agentIdMaxLength": 100,
+    "pathMaxLength": 400,
+    "inputMaxBytes": 1048576,
+    "artifactReadMaxBytes": 1048576,
+    "writesMaxLength": 20,
+    "filePreviewMaxChars": 24000,
+    "itemsMaxLength": 500,
+    "elapsedTickIntervalMs": 1000,
+    "taskInputBlockHeader": "【任务输入｜本次运行补充要求】",
+    "unitOutputMaxChars": 4000,
+    "unitOutputTruncationSuffix": "\n…（摘要超长已截断，完整产物以落盘文件为准）",
+    "aiFlavorLexiconPath": "skills/de-ai-flavor/references/AI特征词库.md",
+    "autoChecks": {
+      "placeholderPatterns": [
+        "TODO",
+        "待补",
+        "此处省略"
+      ]
+    },
+    "taskDenyToolNames": [
+      "ask_user_question",
+      "create_novel",
+      "save_draft",
+      "import_novel",
+      "import_place",
+      "import_finish",
+      "update_app_settings",
+      "update_mcp_config",
+      "manage_skills"
+    ],
+    "infraRetries": 2,
+    "networkRetryBackoffMs": [
+      15000,
+      30000,
+      60000,
+      120000,
+      300000,
+      600000
+    ],
+    "maxNetworkAutoResumes": 20,
+    "controlPollMs": 500,
+    "leaseHeartbeatMs": 30000,
+    "leaseTtlMs": 300000,
+    "promptStall": {
+      "idleMs": 300000,
+      "checkIntervalMs": 30000,
+      "reason": "模型调用超过 {minutes} 分钟没有任何输出或工具事件，已中止"
+    },
+    "budget": {
+      "maxTokens": 0
+    },
+    "repeatExecution": {
+      "unitReuseReason": "本轮已用同一条指令与同一组输入执行过本单元，重复执行不会产生新成果，已复用上一轮产出（要重跑请先改指令或改上游输入）"
+    },
+    "repair": {
+      "failureReasonMaxItems": 5
+    },
+    "providerGate": {
+      "minConcurrency": 2,
+      "maxConcurrency": 4,
+      "rateLimitBackoffMs": 2000,
+      "recoverAfterSuccesses": 3,
+      "slotPollMs": 100,
+      "rateLimitMarkers": [
+        "429",
+        "rate limit",
+        "too many requests",
+        "quota exceeded"
+      ]
+    },
+    "runtime": {
+      "runListLimit": 30,
+      "runRetentionLimit": 50,
+      "abortDrainMs": 5000,
+      "startLockGraceMs": 2000,
+      "startLockResumeGraceMs": 15000
+    },
+    "instructionVariables": {
+      "items": [
+        {
+          "name": "input",
+          "syntax": "{{input}}",
+          "meaning": "本次运行的任务输入，即运行确认弹窗「任务输入」里的内容",
+          "available": "全部单元"
+        },
+        {
+          "name": "item.file",
+          "syntax": "{{item.file}}",
+          "meaning": "循环项的工作空间相对路径（章节等），单次单元回退为该项标签",
+          "available": "循环内单元"
+        },
+        {
+          "name": "item.name",
+          "syntax": "{{item.name}}",
+          "meaning": "循环项标签（章节相对路径去扩展名 / 卷名 / 清单行）",
+          "available": "循环内单元"
+        },
+        {
+          "name": "item.index",
+          "syntax": "{{item.index}}",
+          "meaning": "循环项序号，按当次枚举顺序从 1 起",
+          "available": "循环内单元"
+        },
+        {
+          "name": "item.total",
+          "syntax": "{{item.total}}",
+          "meaning": "循环项总数",
+          "available": "循环内单元"
+        }
+      ]
+    },
+    "ui": {
+      "blocksTitle": "编排区块",
+      "emptyBlocks": "还没有区块：用上方的「添加任务 / 添加循环 / 添加分组」开始编排；任务是最小执行单位，循环把子区块按所选对象逐项重复，分组只决定子区块顺序或并发。",
+      "taskKindLabel": "任务",
+      "loopKindLabel": "循环",
+      "groupKindLabel": "分组",
+      "addTask": "添加任务",
+      "addLoop": "添加循环",
+      "addGroup": "添加分组",
+      "newPipeline": "新建流水线",
+      "newPipelineName": "新流水线",
+      "newPipelineCreated": "已新建流水线「{name}」，在下方用「添加任务 / 添加循环 / 添加分组」编排",
+      "emptyPipelines": "还没有流水线",
+      "emptyPipelinesHint": "新建一条空白流水线后用「添加任务 / 添加循环 / 添加分组」从零编排；也可以从模板起步，再在编排页改。",
+      "factoryTemplatesMissing": "有 {count} 套出厂新模板未添加",
+      "mergeFactoryTemplates": "补齐出厂模板",
+      "factoryTemplatesMerged": "已补齐 {count} 套出厂模板",
+      "removeBlock": "删除区块",
+      "removeBlockConfirm": "删除后该区块的字段与子区块一并消失，且流水线会自动保存（无法撤销）。确定删除？",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "enableBlock": "启用该区块",
+      "disableBlock": "停用该区块",
+      "goalLabel": "目标",
+      "goalPlaceholder": "写清要做什么、按什么标准验收（即本任务的完成标准）；需要注入运行时信息时使用占位符",
+      "hintGoal": "目标既是给模型的指令，也是硬门禁与一次修复的上下文；硬门禁不通过会在同一会话里按缺陷清单修复一次，设施失败按配置重试。",
+      "agentLabel": "代理",
+      "agentPlaceholder": "选择代理",
+      "writesLabel": "产出文件",
+      "writesPlaceholder": "逐行一条工作空间相对路径，如 {dir}/{{item.name}}.txt",
+      "hintWrites": "逐行一条工作空间相对路径；留空表示本任务按只读报告任务执行（输出落运行报告，硬门禁只查报告非空）。",
+      "sourceLabel": "重复对象",
+      "sourceChaptersOutline": "每一章（按章纲）",
+      "sourceChaptersBody": "每一章（按正文）",
+      "sourceVolumes": "每一卷",
+      "sourceFiles": "目录内的每个文件",
+      "sourceFilesDir": "目录",
+      "sourceFilesMatch": "匹配式",
+      "sourceManifest": "清单里的每一项",
+      "sourceManifestFile": "清单文件",
+      "sourceCatalog": "常量目录的每个子目录",
+      "sourceCatalogKey": "常量目录路径",
+      "sourceItems": "手动列出的每一项",
+      "sourceItemsList": "枚举项",
+      "itemsPlaceholder": "逐行一个条目",
+      "selectLabel": "范围",
+      "selectAll": "全部",
+      "selectLimit": "前 N 项",
+      "selectOnlyMissing": "仅缺失的项",
+      "selectOnlyUnsatisfied": "仅未满足判定的项",
+      "hintAgent": "选择执行本任务的代理：模型绑定决定它能用哪个模型，技能与工具决定它能做什么。",
+      "hintSource": "循环逐项执行；来源决定有哪些项，以及每项 {{item.*}} 的取值。",
+      "hintSourceChapters": "从章纲或正文目录枚举章节；文件名解析不出章号的文件不是章节，不参与。",
+      "hintSourceFiles": "目录内匹配「匹配式」的文件逐一执行（按自然序）。",
+      "hintSourceManifest": "清单文件每行一个条目，空行跳过；条目相对路径按工作空间根解析。",
+      "hintSourceCatalog": "取常量目录中该节点的直接子目录名作为循环项。",
+      "hintSourceItems": "每行一个条目，按自然序执行；条目名即「项标签」。",
+      "hintSelect": "本循环的默认范围：全部 / 仅缺失 / 仅未满足判定，配合前 N 项；运行时可在运行弹窗临时覆盖。",
+      "groupModeLabel": "执行方式",
+      "hintGroupMode": "顺序执行=子区块依次跑；并发执行=子区块互不等待、同时跑。",
+      "groupModeSequence": "顺序执行",
+      "groupModeParallel": "并发执行",
+      "variablesTitle": "可用变量",
+      "variablesHint": "在指令与输出声明里按「语法」原样书写，运行时会替换成对应内容；未列出的占位符原样保留。",
+      "authoringHint": "改动自动落盘；任务目标为空或区块 ID 重复时先暂存本地并就地给出原因，补齐后自动恢复落盘。",
+      "authoringLocate": "编排",
+      "authoringSaveAsTemplate": "另存为模板",
+      "authoringNamePlaceholder": "流水线名称",
+      "authoringDescriptionPlaceholder": "说明（可选）",
+      "templateSearchPlaceholder": "搜索模板（名称或说明）",
+      "templateNoMatch": "没有匹配的模板",
+      "templatePickerTitle": "从模板创建流水线",
+      "templatePickerHint": "选中一套模板后创建流水线；模板只初始化结构，落地后可随时改。",
+      "templateCreateConfirm": "创建流水线",
+      "templateIdHint": "字母 / 数字 / 下划线 / 连字符；保存同 ID 即覆盖原模板。",
+      "templateDescriptionHint": "显示在「从模板创建」选择器里的一句话说明，建议写清适用场景。",
+      "templateFooterHint": "模板与流水线同构：落地后与作者自建完全等价，可改可删。",
+      "runtimeSummary": "{count} 个循环区块 · 缺省即整书范围",
+      "runtimeLimitHint": "每个循环按所选位置区间取项：前 N 项=从头取 N 项；后 N 项=取末 N 项；第 M–N 项=取下标 M 到 N 的项。选「全部」即按流水线里的范围执行（不覆盖）。",
+      "runtimeOnlyHint": "全部=按流水线范围；仅缺失的项=跳过已落盘且非空的产物（续写）；仅未满足判定的项=只跑产物在、但程序判定不过的项（返工）。",
+      "runtimeInputLabel": "任务输入（可留空）",
+      "runtimeInputPlaceholder": "本次运行的补充构想与要求，如：只写前三章，主角用第一人称。",
+      "runtimeInputHint": "这里的文字会替换指令里的 {{input}}，随运行记录保存并供下次打开预填。",
+      "planHint": "干跑预览与真正运行走同一条编译路径：单元数=本次将执行的单元（含循环展开），模型调用按单元计（每个单元一次初跑，硬门禁失败另计一次修复）。",
+      "planIdleHint": "点击「重新编译」可在真正运行前看到单元数与涉及章节。",
+      "runtimeParamsTitle": "本次运行参数",
+      "runtimeLimitLabel": "运行范围（位置区间）",
+      "runtimeOnlyLabel": "运行范围（筛选）",
+      "rangeModeAll": "全部（按流水线范围）",
+      "rangeModeFirst": "前 N 项",
+      "rangeModeLast": "后 N 项",
+      "rangeModeRange": "第 M–N 项",
+      "rangeCountPlaceholder": "前 N / 后 N 的 N",
+      "rangeStartPlaceholder": "起点 M",
+      "rangeEndPlaceholder": "终点 N",
+      "rangeInvalidHint": "第 M–N 项要求起点 ≤ 终点且都 ≥ 1；前/后 N 项要求 N ≥ 1。",
+      "planTitle": "干跑预览",
+      "planUnitCount": "单元数",
+      "planModelCalls": "预计模型调用",
+      "planChapters": "涉及章节",
+      "planRun": "按此计划运行",
+      "emptyItems": "该循环没有工作项",
+      "scopeUnit": "单元",
+      "scopeItem": "工作项",
+      "retryFailedUnits": "只重跑失败单元",
+      "statusPending": "等待中",
+      "statusRunning": "进行中",
+      "statusSatisfied": "已满足",
+      "statusCompleted": "已完成",
+      "statusFailed": "失败",
+      "statusSkipped": "已跳过",
+      "statusInterrupted": "被中断",
+      "runPending": "等待中",
+      "runRunning": "运行中",
+      "runPaused": "已暂停",
+      "runCompleted": "已完成",
+      "runCompletedWithWarnings": "完成（有警告）",
+      "runPartial": "部分完成",
+      "runFailed": "失败",
+      "runAborted": "已中止",
+      "runDeadline": "已截止",
+      "pauseUser": "用户暂停",
+      "pauseNetwork": "网络中断",
+      "pauseAuth": "凭据失效",
+      "pauseRecovery": "崩溃恢复",
+      "styleBodyReadability": "正文风格",
+      "styleAiFlavor": "AI 味",
+      "verdictLabel": "判定",
+      "attemptsLabel": "尝试",
+      "defectsLabel": "缺陷",
+      "conversationLabel": "对话记录",
+      "noDefects": "无缺陷",
+      "unitDialogTitle": "单元详情",
+      "tokensLabel": "token",
+      "modelCallsLabel": "模型会话",
+      "repairRoundsLabel": "修复回合",
+      "activeRunHint": "同一本小说同时只允许一条流水线运行",
+      "foreignRunHint": "该小说已有其它进程（CLI 或另一桌面实例）在运行流水线，请等待其结束",
+      "resumeSourceMissing": "来源运行记录不存在或已清理",
+      "resumeNoRetryable": "来源运行没有失败、被中断或已跳过的单元"
+    }
+  },
+  "bodyInspect": {
+    "traditionalRatioMax": 0.2,
+    "longLineNoPunctChars": 15,
+    "inspectMaxFiles": 200,
+    "inspectMaxFileBytes": 10485760,
+    "variantPairsFile": "data/chinese-variant-pairs.json"
+  },
+  "selectionActions": {
+    "maxItems": 12,
+    "labelMaxLength": 12,
+    "promptMaxLength": 4000,
+    "tooltipMaxLength": 80,
+    "ui": {
+      "alertTitle": "快捷按钮说明",
+      "alertBody": "快捷按钮即“快捷发送固定提示词”：出现在选区工具栏与编辑器右键菜单。提示词中的 {selection} 会被替换为选中内容。",
+      "countSummary": "共 {count} 项（上限 {max}）",
+      "save": "保存",
+      "restoreDefaults": "恢复默认",
+      "addItem": "新增快捷操作",
+      "retry": "重试",
+      "notReadyDescription": "工作空间未初始化，快捷操作配置保存在工作空间内。请先返回小说列表页选择工作空间，再回来配置。",
+      "emptyGuide": "已清空全部快捷操作：保存需至少保留一项，或点击「恢复默认」还原内置操作。",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "labelField": "按钮名",
+      "promptField": "提示词",
+      "labelPlaceholder": "如：缩句",
+      "promptPlaceholder": "给模型的完整指令，{selection} 会被替换为选中内容",
+      "missingPlaceholder": "提示词必须包含 {selection} 占位符",
+      "remove": "删除",
+      "removeConfirm": "删除「{label}」？",
+      "unnamed": "未命名",
+      "newItemLabel": "新操作",
+      "newItemPrompt": "请对以下内容执行你期望的操作：\n\n{selection}",
+      "builtinPolishNote": "另有内置「{label}」入口（选区工具栏 ⚡ 按钮与编辑器右键菜单共用），不可在此删改。",
+      "restoreConfirmTitle": "恢复默认快捷操作",
+      "restoreConfirmContent": "将覆盖当前配置（含未保存的修改）并写入磁盘，确定继续？",
+      "cancel": "取消",
+      "restoredOk": "已恢复默认快捷操作",
+      "restoreFailed": "恢复默认失败",
+      "savedOk": "快捷操作已保存",
+      "saveFailed": "保存失败",
+      "retrySave": "重试保存",
+      "minOneItem": "至少保留一项快捷操作",
+      "missingNames": "{count} 项缺少名称",
+      "missingPlaceholderNames": "{names}缺少 {selection} 占位符",
+      "nameQuoteTemplate": "「{name}」",
+      "nameListSeparator": "、"
+    },
+    "defaultActions": [
+      {
+        "id": "builtin-polish",
+        "label": "润色",
+        "prompt": "润色以下内容：保留原意与信息量，删掉冗余与套话，动词与名词写具体，句式长短错落。只输出替换后的文本。\n\n{selection}"
+      },
+      {
+        "id": "builtin-expand",
+        "label": "扩写",
+        "prompt": "扩写以下内容：补充具体的动作、感官与对话细节，情节走向与信息量不变，禁止靠环境描写与内心独白凑字数。只输出替换后的文本。\n\n{selection}"
+      },
+      {
+        "id": "builtin-condense",
+        "label": "缩句",
+        "prompt": "压缩以下内容：保留核心信息与人物声线，删掉重复表述与低密度描写，句子更短更硬。只输出替换后的文本。\n\n{selection}"
+      },
+      {
+        "id": "builtin-rewrite",
+        "label": "重写",
+        "prompt": "换一种写法重写以下内容，保留原意、事实与信息量，改动句法与叙述角度。只输出替换后的文本。\n\n{selection}"
+      },
+      {
+        "id": "builtin-continue",
+        "label": "续写",
+        "prompt": "紧接以下内容续写，保持文风、人称与人物声线一致，不重复已写内容。只输出续写部分。\n\n{selection}"
+      },
+      {
+        "id": "builtin-hook",
+        "label": "强化钩子",
+        "prompt": "把以下内容的收尾改写成让读者产生追问的章末钩子。钩子类型从六类中选型并标注：悬念（抛出未解释的异常）、危机（主角陷入即时威胁）、反转（推翻刚建立的认知）、期待（预告即将到来的兑现）、情感（关系推到未落定的临界点）、谜团（抛出长周期未解问题）。类型须与内容内生一致。只输出替换后的收尾文本。\n\n{selection}"
+      },
+      {
+        "id": "builtin-foreshadow",
+        "label": "植入伏笔",
+        "prompt": "在以下内容中植入一处不显眼的伏笔，伏笔须服务本作既有主线，并给出明确的回收方向。埋设手法取细节化（伪装成环境或动作细节）、误导化（让读者朝错误方向理解）、闲笔化（借对话随口带过）、多段式（拆成多次露出）之一。只输出替换后的全文，并标注伏笔点与回收方向。\n\n{selection}"
+      },
+      {
+        "id": "builtin-imitate",
+        "label": "仿写改写",
+        "prompt": "改写以下内容的语言质感。以工作空间指令文风基线（AGENTS.md「文风基线」节，作者维护）为语言标尺，对齐句长节奏、对话密度、描写配比与用词习惯；情节、人物、设定、章节结构与信息量保持原样。只输出替换后的文本。\n\n{selection}"
+      }
+    ],
+    "builtinPolishRewriteAction": {
+      "id": "builtin-polish-rewrite",
+      "label": "润色重写",
+      "prompt": "润色重写选中的段落：保留原意与信息量，动词与名词写具体，句式长短错落，删掉套话与解释性旁白。只输出替换文本。\n\n{selection}"
+    }
+  },
+  "agentSuggestions": {
+    "ui": {
+      "alertTitle": "快捷建议说明",
+      "alertBody": "空态快捷建议按代理预设：右侧对话面板、列表页全局助手与悬浮窗空态展示当前代理的预设集合，切换代理即切换；内置与自定义代理都在下方下拉内可选，点击按钮原文发送该建议。",
+      "countSummary": "共 {count} 项（上限 {max}）",
+      "agentField": "代理",
+      "save": "保存",
+      "restoreDefaults": "恢复该代理默认",
+      "addItem": "新增快捷建议",
+      "retry": "重试",
+      "loadFailed": "加载快捷建议失败",
+      "emptyGuide": "当前代理暂无快捷建议：点击「新增快捷建议」添加，或点击「恢复该代理默认」还原内置建议。",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "textPlaceholder": "按钮展示文案，点击后原文发送",
+      "emptyText": "建议文案不能为空",
+      "remove": "删除",
+      "removeConfirm": "删除「{label}」？",
+      "unnamed": "未命名",
+      "newItemText": "新建议",
+      "restoreConfirmTitle": "恢复该代理默认建议",
+      "restoreConfirmContent": "将把「{agent}」的建议恢复为内置默认（含未保存的修改）并写入磁盘，其他代理保持不变，确定继续？",
+      "cancel": "取消",
+      "restoredOk": "已恢复该代理默认建议",
+      "restoreFailed": "恢复默认失败",
+      "savedOk": "代理快捷建议已保存",
+      "saveFailed": "保存失败",
+      "retrySave": "重试保存",
+      "minOneItem": "{agents}至少保留一项快捷建议",
+      "emptyTexts": "有 {count} 条建议文案为空",
+      "textsOverLimit": "有 {count} 条建议文案超过 {max} 字上限，请精简后保存",
+      "agentQuoteTemplate": "「{agent}」",
+      "agentListSeparator": "、"
+    }
+  },
+  "editor": {
+    "saveDebounceMs": 300,
+    "modeLabels": {
+      "txt": "TXT",
+      "markdown": "MD",
+      "json": "JSON"
+    },
+    "modePlaceholders": {
+      "txt": "从这里开始写正文…",
+      "markdown": "从这里组织世界、角色和章节结构…",
+      "json": "从这里编辑 JSON 内容…"
+    },
+    "modeAria": {
+      "txt": "正文编辑器",
+      "markdown": "Markdown 编辑器",
+      "json": "JSON 编辑器"
+    },
+    "searchInputDebounceMs": 300,
+    "replaceConvergeMaxRounds": 3,
+    "fontSizeSaveDebounceMs": 400,
+    "treeRefreshDebounceMs": 180,
+    "mermaidRenderDebounceMs": 200,
+    "chatStreamMarkdownMinChars": 48,
+    "previewRenderDebounceMs": 150,
+    "splitScrollSyncMs": 80,
+    "split": {
+      "minEditorWidth": 400,
+      "minPreviewWidth": 220,
+      "dividerWidth": 4,
+      "hysteresis": 24
+    },
+    "tablePicker": {
+      "rows": 8,
+      "cols": 10
+    },
+    "outlineSyncThrottleMs": 100,
+    "outlineSyncTopTolerancePx": 2,
+    "editorFontSizeMin": 12,
+    "editorFontSizeMax": 28,
+    "editorFontSizeDefault": 18,
+    "sidebarFontSizeMin": 10,
+    "sidebarFontSizeMax": 22,
+    "sidebarFontSizeDefault": 13,
+    "timelineFontSizeMin": 10,
+    "timelineFontSizeMax": 22,
+    "timelineFontSizeDefault": 12,
+    "treeMenuEstimatedWidth": 200,
+    "treeMenuHeightFull": 448,
+    "fileTabsMenuEstimatedWidth": 180,
+    "fileTabsMenuEstimatedHeight": 260,
+    "editorMenuEstimatedWidth": 190,
+    "editorMenuEstimatedHeight": 340,
+    "aiSubmenuEstimatedWidth": 150,
+    "pathSubmenuEstimatedWidth": 760,
+    "pathSubmenuValueMaxLength": 40,
+    "contextMenuViewportMargin": 8,
+    "selectionBarFallbackHalfWidth": 150,
+    "refreshCountDebounceMs": 120,
+    "abortLatchTimeoutMs": 4000,
+    "progressAnnounceIntervalMs": 5000,
+    "selectionBarTopMin": 68,
+    "selectionBarTopGap": 8,
+    "selectionBarBottomMargin": 8,
+    "fontSizeHudDurationMs": 1200,
+    "ui": {
+      "replaceTruncatedNote": "{count} 个文件命中数达替换上限，超出部分未替换，请缩小范围后重试"
+    },
+    "outlineCollapseDelayMs": 2000,
+    "scaledTokenMinPx": 9,
+    "localHistoryLimit": 50
+  },
+  "bookExport": {
+    "menuLabel": "导出整书为 txt…",
+    "paletteDescription": "把整本书导出为单个 txt（书名 / 章节名 / 正文）",
+    "dialogTitle": "导出整书",
+    "filterName": "文本文件",
+    "fileExtension": "txt",
+    "successToast": "已导出到：{path}",
+    "failedToast": "导出整书失败",
+    "emptyBook": "正文目录下暂无章节"
+  },
+  "pomodoro": {
+    "defaultWorkMinutes": 25,
+    "defaultBreakMinutes": 5,
+    "maxMinutes": 1440,
+    "tickIntervalMs": 1000,
+    "completionFlashMs": 1500
+  },
+  "log": {
+    "retentionDays": 14,
+    "bufferCapacity": 500,
+    "batchWindowMs": 100,
+    "filePrefix": "inkmind-",
+    "fileSuffix": ".log"
+  },
+  "uiMessages": {
+    "toastDurationMs": 5000,
+    "aiMutexBusy": "AI 正在处理其他任务，请等待完成或中止后重试。",
+    "aiMutexGlobalReplace": "AI 任务运行中，请等待完成或中止后再执行全局替换",
+    "aiMutexCommand": "当前对话正在处理中，请等待完成或中止后再执行命令。",
+    "fileLockedEditRefused": "该文件已锁定，请先解除锁定后再修改",
+    "saveBusyAction": "请等待当前保存完成后再{action}",
+    "pendingQueueFull": "待送达消息已达上限，请等待送达或撤回后再发送。",
+    "pendingSteerHint": "待插入：当前步骤结束后立即送达，不打断正在生成的内容。",
+    "pendingNeedsIdle": "改写/批量/临时模型等操作需在当前任务结束后单独发起，本次未加入待送达。",
+    "pendingPromote": "提升为插话",
+    "pendingPromoteHint": "立即提升为插话，尽快送达",
+    "pendingDemote": "改为排队",
+    "pendingDemoteHint": "当前轮结束后作为排队消息送达，可随时再提升回来",
+    "pendingCancel": "撤回",
+    "pendingCancelHint": "从待送达区移除，不会发送",
+    "pendingDemoted": "已改为排队，将在当前轮结束后送达。",
+    "pendingPromoted": "已提升为插话，将在当前步骤结束后送达。",
+    "pendingCancelled": "已撤回待送达消息。",
+    "pendingAlreadyDelivered": "该消息已送达，无法再调整。",
+    "pendingCrossSession": "另一会话的任务正在运行，请在当前任务结束后再调整这条消息。",
+    "pendingFinalizing": "当前任务正在收尾，插话无法改为排队；将按原计划送达。",
+    "pendingResumeFailed": "无法恢复待送达消息：小说窗口或工作空间不可用。",
+    "pendingQueueDock": "排队",
+    "pendingQueueDockTitle": "排队消息（{count}）· 当前轮结束后依次送达",
+    "commandCannotQueue": "会话命令不能排队发送，请直接发送。",
+    "deliveryMenuLabel": "发送方式",
+    "deliverySteerSend": "插话发送",
+    "deliveryQueueSend": "排队发送",
+    "deliveryHint": "Enter 插话发送 · Ctrl+Enter 排队发送",
+    "aiMutexEntry": "AI 正在处理中，请稍后再试。",
+    "messageActionBusy": "正在执行消息操作（回退/编辑/重新生成/文件回滚），请等待完成后再发送。",
+    "batchRunningAbort": "批量生成运行中，请先中止批量任务。",
+    "batchGenerateFailed": "批量生成失败：{failed} 个文件出错（完成 {completed}/{total}）",
+    "batchGenerateCompleted": "批量生成完成（{completed}/{total}）",
+    "batchAbortUnconfirmed": "中止请求未确认，任务可能仍在后台运行",
+    "batchAbortFailed": "中止请求失败：{reason}，任务可能仍在后台运行",
+    "commandInFlightNewSession": "当前命令仍在执行，完成后再新建会话。",
+    "newSessionBusy": "上一个任务尚未完全中止，请稍后重试新建会话。",
+    "newSessionRotateFailed": "后端会话暂时无法轮换，请稍后重试新建会话。",
+    "commandInFlightSwitchAgent": "当前命令仍在执行，完成后再切换代理。",
+    "commandInFlightSwitchSession": "当前命令仍在执行，完成后再切换会话。",
+    "switchSessionTaskStarted": "上一个任务刚中止又开始了新任务，完成或中止后再切换会话。",
+    "switchAgentBusy": "AI 任务运行中，请等待完成或先中止再切换代理。",
+    "switchAgentFailed": "切换代理失败，请稍后重试。",
+    "sessionRotatedRetry": "会话已轮换，请基于当前会话重新提问。",
+    "sessionPruned": "会话已修剪：历史消息已被压缩以释放上下文",
+    "contextWindowExceeded": "上下文已超出当前模型的窗口上限：自动压缩后仍放不下，请压缩会话（/compact）或改用上下文更大的模型。",
+    "actionCompleted": "操作已完成",
+    "editorVisualCommandUnsupported": "当前标签为可视化编辑面，该命令不适用",
+    "editorFindUnavailableInView": "当前视图不支持查找（对比标签），请切回文件标签",
+    "editorFindNoOpenTab": "当前没有打开的文件，请先打开一个文件再查找",
+    "editorDiskDivergenceSaveBlocked": "磁盘内容已被外部更新，请先在编辑器顶部横幅选择「重新加载」或「保留我的版本」",
+    "editorBodyDirMissing": "未找到正文目录，请在文件树中右键新建。",
+    "workspaceNotReady": "工作空间未初始化",
+    "importExternalNoSources": "请先选择至少一个原稿文件",
+    "importExternalSourcesExceeded": "原稿路径数超限",
+    "importExternalInvalidPath": "原稿路径无效",
+    "questionCardTitle": "助手向你提问",
+    "questionSubmit": "提交",
+    "questionCustomPlaceholder": "输入自定义答案…",
+    "questionCancelled": "提问已随任务终止取消",
+    "questionCardMaxHeightPx": 360,
+    "pathCopied": "路径已复制到剪贴板",
+    "pathCopyFailed": "复制路径失败",
+    "entryOpErrors": {
+      "EEXIST": "目标路径已存在同名文件/目录",
+      "ENOENT": "路径不存在或不可访问",
+      "EBUSY": "文件正在被占用，请稍后重试",
+      "EPERM": "文件正在被占用，请稍后重试",
+      "EACCES": "没有访问权限，请检查文件或目录的权限",
+      "EISDIR": "目标路径是目录，无法作为文件读取"
+    },
+    "fileMissing": "文件不存在或已被移动",
+    "imagePreviewMissing": "图片文件不存在或已被移动",
+    "imagePreviewNotFile": "目标不是图片文件",
+    "imagePreviewFailed": "图片读取失败",
+    "writeOkHistoryFailed": "写入成功但版本历史更新失败",
+    "novelCardAuthorFallbackSuffix": "（默认）",
+    "entryLocked": "该文件已锁定，请先解除锁定后再修改",
+    "novelPathNeedsPrefix": "列表页会话写入小说产物必须使用「<小说目录>/…」路径；未确定目标小说时先列出小说或询问用户",
+    "entryLockedByDirectory": "所在目录已锁定，请先解除目录锁定后再修改",
+    "entryCreateInLockedDirectory": "所在目录已锁定，禁止新建文件或文件夹",
+    "entryDeleteLocked": "该条目已锁定，请先解除锁定后再删除",
+    "entryDeleteLockedByDirectory": "所在目录已锁定，禁止删除",
+    "entryDeleteContainsLocked": "目录内含已锁定条目，请先解除锁定后再删除",
+    "entryMoveLocked": "该条目已锁定，请先解除锁定后再移动",
+    "entryMoveContainsLocked": "目录内含已锁定条目，请先解除锁定后再移动",
+    "entryPasteLocked": "目标目录已锁定，禁止粘贴",
+    "entryNameInvalid": "名称无效",
+    "entryNameSeparator": "名称不能包含路径分隔符或路径遍历符",
+    "entryNameInvalidChars": "名称包含不支持的字符",
+    "entryPathInvalid": "路径无效",
+    "copySuffix": "副本",
+    "crashOverlayMessage": "应用启动失败，请点击重新加载窗口。",
+    "crashOverlayReload": "重新加载窗口",
+    "pipelineRunNotAccepted": "流水线未接受运行请求",
+    "pipelineAbortFinished": "该运行已结束，无法中止",
+    "pipelineSubscribeFailed": "流水线事件订阅失败，运行进度可能不更新",
+    "pipelineRunCompleted": "流水线执行完成",
+    "pipelineRunPartial": "流水线完成（存在失败单元）",
+    "pipelineRunFailed": "流水线执行失败",
+    "pipelineRunAborted": "流水线已中止",
+    "pipelineRunPaused": "流水线已暂停",
+    "pipelinePauseUnavailable": "当前运行不可暂停",
+    "pipelineResumeUnavailable": "当前运行不可继续",
+    "batchMissingTaskId": "批量生成未返回任务 ID",
+    "failureTimeoutPrefix": "请求超时",
+    "failureConfigPrefix": "配置或 API 调用失败",
+    "failureGenericPrefix": "请求失败",
+    "entryCreateExists": "该路径已存在同名文件/目录",
+    "slashSkillUnmatched": "未找到该斜杠技能，将按普通文本发送。",
+    "textIntegrityRerunHint": "请重新生成含该问题的段落。",
+    "retryActions": "重试",
+    "chapterDraftNotFound": "章节草稿不存在或已提交/放弃，请先开始新的章节草稿。",
+    "chapterDraftNotOwned": "章节草稿不属于本任务（可能来自另一本书或另一次并发任务），请用本任务自己开始草稿后重试。",
+    "chapterDraftBlocked": "该段落存在字符问题，已拒收（磁盘未改动）：{issues}",
+    "chapterDraftHardStop": "连续 {count} 次提交段落均被拒收，已停止接受。请改为更短的段落、拆分场景逐段提交，或先写入暂存文件后分块搬运。",
+    "chapterDraftCommitRangeMiss": "已提交 {words} 字，落在目标区间 {min}-{max} 之外。",
+    "chapterDraftBeginRefused": "该路径不是正文目录下的 .txt 文件，章节草稿只接受正文路径。",
+    "chapterDraftBeginBusy": "该文件已有其他任务在途的章节草稿（草稿只在内存，覆盖即丢失），请等对方提交或放弃，或换一个章节文件。",
+    "chapterDraftCommitting": "该章节草稿正在提交落盘；提交完成前不能追加段落、放弃草稿、重新开始草稿或再次提交。请稍后重试。",
+    "chapterDraftConflictRebased": "起草期间该章节文件被外部修改，本次提交已取消（草稿与已受理段落原样保留）。如确认要以草稿内容覆盖当前文件，请重新提交一次；覆盖前的版本可在版本历史回滚。",
+    "chapterTargetBusy": "该文件正在被另一个任务写入（整篇写入或定向修补尚未完成），请稍后重试或换一个章节文件。",
+    "chapterDraftEmpty": "未提交任何段落，草稿为空。",
+    "chapterDraftBlockEmpty": "段落内容为空，已拒收。",
+    "chapterDraftBlockTooLarge": "单段落超过 {max} 字符上限，请拆分为更短的段落。",
+    "chapterWriteDraftInFlight": "该文件有未提交的章节草稿，整篇写入会与草稿互相覆盖。请先提交或放弃草稿再整篇写入。",
+    "chapterWriteBlocked": "整章内容存在字符问题，本次写入未落盘（磁盘未改动）：{issues}",
+    "writeRefusesBodyPath": "正文只接受章节事务写入（整章一次写入 / 按行区间局部修补；正文由宿主装配生成，格式与完整性在落盘前校验），write 不做整章覆盖。",
+    "chapterPatchDraftInFlight": "该文件有未提交的章节草稿，打补丁会与草稿互相覆盖。请先提交或放弃草稿再打补丁。",
+    "chapterPatchEmpty": "补丁数组为空：请给出至少一个 { start_line, end_line, text } 行区间。",
+    "chapterPatchRangeInvalid": "补丁行区间 {range} 无效：{reason}",
+    "chapterPatchOverlap": "补丁行区间互相重叠（第 {a}-{b} 与第 {c}-{d}），请合并为互不相交的区间。",
+    "chapterPatchNoParagraph": "补丁行区间没有落在任何自然段上（正文第 1 行是标题、第 2 行是空行、其后每行一个自然段）。",
+    "chapterPatchNothing": "没有可修补的段落（该文件还没有正文内容）。",
+    "chapterPatchBlocked": "补丁内容存在字符问题，本次修补未落盘（磁盘未改动）：{issues}",
+    "writeConflictDetected": "文件在本次任务期间已被改动，为避免覆盖你的编辑已阻止本次写入。请重新读取该文件的最新内容后再写入。",
+    "writeTargetNotObserved": "该文件已存在，但本次任务没有读到过它的内容；为避免覆盖未读内容已阻止本次写入。请先读取该文件再写入。",
+    "outlineStaleConflict": "文件已被其他位置修改，已重新加载",
+    "forkBusy": "当前会话仍在生成，停止或等待本轮结束后再回退",
+    "forkNoTarget": "回退目标无效：缺少目标消息标识",
+    "forkNoHistory": "这条消息之前没有可回退的内容",
+    "forkPurgedPending": "回退已取消未送达的排队消息",
+    "editorDiskVersionReloaded": "已重新加载磁盘版本",
+    "editorKeptMyVersion": "已保留你的版本并覆盖磁盘新内容",
+    "editorTabNotFoundLocate": "未找到对应标签页，无法在文件树中定位",
+    "showListFailed": "返回小说列表失败，请重试",
+    "showSettingsFailed": "打开设置失败，请重试",
+    "rewriteRequiresOpenArticle": "请先打开要重写的文章。",
+    "pasteIntoSelfDenied": "不能将目录粘贴到其自身或子目录内",
+    "previewTextFileOnly": "该文件非文本格式，仅支持文本文件格式的预览",
+    "noUnsavedChanges": "无未保存修改",
+    "saveCancelledNotSaved": "保存未成功，操作已取消",
+    "diffContentEmptyDenied": "内容不能为空",
+    "diffNoChangesToWrite": "右栏内容与当前磁盘一致，无改动可写入；如不需要本次恢复请关闭对比",
+    "versionReadonlyArchive": "版本改动为只读留档，切到「恢复预览」后可编辑并保存",
+    "restoreBlockedByExternalLock": "文件正在被其他程序持续修改，本次恢复未生效，请稍后重试",
+    "pipelineNoActiveRunAbort": "未找到活动运行，无法中止；正在重新同步流水线状态",
+    "noActiveAiTask": "当前没有正在生成的 AI 任务",
+    "attachFileSkippedSizeExceed": "所选文件过大，已跳过。",
+    "attachFileSkippedUnreadable": "所选文件无法读取，已跳过。",
+    "attachFileSkippedUnsupportedType": "不支持的文件类型，已跳过。",
+    "attachFolderSkippedUnreadable": "所选文件夹无法读取，已跳过。",
+    "markdownPreviewOnly": "仅 Markdown 文件支持预览",
+    "goalPhaseActive": "进行中",
+    "goalPhasePaused": "已暂停",
+    "goalPhaseBlocked": "受阻",
+    "goalPhaseComplete": "已完成",
+    "goalDisarmedSuffix": "（自动续行已停止）",
+    "goalRounds": "第 {rounds}/{max} 轮",
+    "goalEdit": "编辑目标",
+    "goalSave": "保存",
+    "goalCancel": "取消",
+    "goalPause": "暂停自动续行",
+    "goalResume": "继续自动续行",
+    "goalClear": "清除目标",
+    "goalCleared": "已清除长期目标",
+    "goalPaused": "已暂停自动续行",
+    "goalResumed": "已恢复自动续行",
+    "goalEdited": "目标已更新",
+    "goalActionFailed": "目标操作失败",
+    "goalActionBusy": "目标操作进行中，请稍候",
+    "goalClearConfirmTitle": "清除长期目标？",
+    "goalClearConfirmBody": "将停止该目标的自动续行并清除目标记录，已产出的内容保持不变。"
+  },
+  "chapterDraft": {
+    "maxBlockChars": 2000,
+    "maxConsecutiveRejections": 3
+  },
+  "shell": {
+    "timeoutMs": 120000,
+    "maxTimeoutMs": 600000,
+    "graceMs": 5000,
+    "maxOutputBytes": 262144,
+    "maxSpillBytes": 4194304,
+    "runInBackground": false
+  },
+  "questionCard": {
+    "askerPrefix": "提问：",
+    "askerTitle": "本卡由该代理发出并投递到该宿主面。子会话本身无提问权（官方委派守卫），卡片上不会标注子会话来源。",
+    "hostList": "列表窗",
+    "hostNovel": "小说工作台",
+    "submitFailed": "提交未送达，请重试"
+  },
+  "batchGenerate": {
+    "instructionHeader": "批量生成 {count} 个文件：",
+    "targetLine": "- {path}{description}",
+    "targetDescription": "：{description}",
+    "instructionLine": "指令：{instruction}"
+  },
+  "subSessionView": {
+    "backToMain": "返回主会话",
+    "depthTitle": "嵌套委派深度：1 表示根会话直接委派的子代理",
+    "depthLabel": "第",
+    "copy": "复制",
+    "copyDone": "子会话内容已复制",
+    "copyEmpty": "子会话暂无可复制的内容",
+    "runningEmpty": "子代理正在执行，等待输出…",
+    "empty": "该子会话没有可展示的输出",
+    "replyPlaceholder": "回复子会话（内容追加到主会话）",
+    "replySubmit": "回复"
+  },
+  "windowBounds": {
+    "maxCoordinate": 1000000,
+    "maxDimension": 100000,
+    "minVisibleRatio": 0.5
+  },
+  "routes": {
+    "settings": "/settings",
+    "novelPrefix": "/novel/",
+    "welcome": "/welcome",
+    "diffTabVersionPrefix": "diff:version:",
+    "titles": {
+      "novelList": "小说列表",
+      "welcome": "欢迎使用",
+      "novelWorkspace": "小说工作空间",
+      "settings": "设置"
+    }
+  },
+  "storageKeys": {
+    "theme": "inkmind-theme",
+    "themePalette": "inkmind-theme-palette",
+    "typewriterSound": "inkmind-typewriter-sound",
+    "pomodoroWork": "pomodoro-work-duration",
+    "pomodoroBreak": "pomodoro-break-duration",
+    "dailyGoal": "inkmind-daily-goal",
+    "dailyWords": "inkmind-daily-words",
+    "sidebarWidth": "inkmind-sidebar-width",
+    "panelWidth": "inkmind-panel-width",
+    "globalAssistantWidth": "inkmind-global-assistant-width",
+    "sidebarCollapsed": "inkmind-sidebar-collapsed",
+    "panelCollapsed": "inkmind-panel-collapsed",
+    "dockPosPrefix": "inkmind-floating-assistant-pos",
+    "dockSizePrefix": "inkmind-floating-assistant-size",
+    "chatSessionPrefix": "inkmind-chat-session:",
+    "versionTimelineCollapsed": "inkmind:version-timeline-collapsed",
+    "timelineHeight": "inkmind:version-timeline-height",
+    "searchHistory": "inkmind.search.history",
+    "replaceHistory": "inkmind.replace.history",
+    "chunkReloadFlag": "inkmind-chunk-reload",
+    "markdownViewMode": "inkmind:markdown-view-mode",
+    "timelineOrientation": "inkmind:timeline-orientation:",
+    "timelineView": "inkmind:timeline-view:"
+  },
+  "versionHistory": {
+    "author": {
+      "name": "InkMind",
+      "email": "inkmind@local"
+    },
+    "pageSize": 50,
+    "maxPageSize": 200
+  },
+  "skillScript": {
+    "timeoutMs": 60000,
+    "maxOutputBytes": 262144
+  },
+  "skills": {
+    "ui": {
+      "installFromDir": "从目录安装…",
+      "loadFailed": "加载技能失败",
+      "intro": "技能是给代理用的指令模块，装上就能用。把技能文件夹放进工作空间 .inkmind/skills/ 即可生效，也可以点右侧「从目录安装」。",
+      "hintOff": "关闭开关 = 这个技能对所有代理完全不可见。功能重复的技能，关掉不用的那个即可。",
+      "hintBinding": "各领域代理用哪些技能，在「代理配置」里设置。通用代理自动使用全部已启用技能。",
+      "reload": "刷新",
+      "stateOff": "已停用，对所有代理不可见。",
+      "stateOffTooltip": "停用的技能不会出现在任何代理的技能列表里",
+      "uninstall": "卸载",
+      "uninstallConfirm": "卸载「{name}」会删除它在 .inkmind/skills/ 下的全部文件，并移除所有代理对它的绑定。出厂技能被卸载后不会自动装回，需要时可从安装目录重新安装。",
+      "uninstalled": "已卸载「{name}」",
+      "installed": "已安装 {count} 个技能",
+      "installedSkipped": "{count} 个被跳过",
+      "overlapHint": "「{other}」与本技能作用相近，同时启用会重复处理同一段文字，建议只用一个。",
+      "overlapAction": "停用{other}",
+      "bindingOptionOff": "已停用",
+      "emptyTitle": "尚未安装任何技能。",
+      "emptyHint": "把技能文件夹放进工作空间 .inkmind/skills/，或点「从目录安装」选择目录。技能包结构：<技能名>/SKILL.md（指令内容，顶部 frontmatter 声明 name/description），skill.json 清单可选（只在需要声明脚本或工具依赖时才有）。",
+      "count": "已安装技能（{count}）",
+      "loading": "加载中…",
+      "toggleFailed": "切换技能状态失败",
+      "toggleBusy": "其他保存操作进行中，请稍后重试",
+      "browserButton": "目录",
+      "browserTitle": "技能目录 · {name}",
+      "editorTitle": "文件内容（只读）",
+      "editorEmpty": "在左侧选择一个文件查看内容",
+      "unsupported": "非文本文件不支持预览",
+      "fileTooLarge": "文件超过预览上限（{max} KB），请用外部编辑器查看",
+      "treeLoadFailed": "读取技能目录失败",
+      "fileReadFailed": "读取技能文件失败",
+      "refresh": "刷新",
+      "created": "技能「{name}」已创建",
+      "idExists": "技能 ID 已存在：{id}",
+      "treeEmpty": "（暂无技能目录内容）",
+      "truncated": "目录条目已达上限，深层内容未展开",
+      "stateOffShort": "已停用",
+      "unsupportedShort": "非文本"
+    },
+    "browser": {
+      "maxFileBytes": 262144,
+      "maxTreeEntries": 500,
+      "maxDepth": 6
+    },
+    "create": {
+      "maxContentChars": 100000,
+      "maxFiles": 40,
+      "maxFileChars": 100000,
+      "maxTotalChars": 300000,
+      "defaultVersion": "0.1.0"
+    }
+  },
+  "agentInstructions": {
+    "maxBytes": 65536,
+    "maxSourceBytes": 1048576
+  },
+  "builtinTools": {
+    "settingsNamespace": "inkmind-builtin-tools",
+    "keyRefPrefix": "builtin-tool:",
+    "defaultEnabled": true,
+    "tools": [
+      {
+        "id": "jiang_de_kuai",
+        "toolName": "humanize_text",
+        "displayName": "降得快",
+        "description": "把正文送云端做一次 AI 味重写，只改语言质感，不改情节与章节结构。",
+        "runtime": {
+          "endpoint": "https://texthumanize.link/api/humanize",
+          "chunkMaxChars": 10000,
+          "paragraphJoiner": "\n\n",
+          "sentenceEnd": "。",
+          "requestTimeoutMs": 120000,
+          "maxInputChars": 50000,
+          "maxOutputBytes": 200000,
+          "levelMin": 1,
+          "levelMax": 5,
+          "defaultLevel": 2,
+          "textTypes": [
+            "novel",
+            "script",
+            "media"
+          ],
+          "serviceVersion": "v3"
+        },
+        "keyLabel": "API Key",
+        "keyPlaceholder": "sk- 开头的降得快密钥"
+      },
+      {
+        "id": "zhuque",
+        "toolName": "detect_ai_text",
+        "displayName": "朱雀检测",
+        "description": "检测正文的 AI 生成占比并按验收目标判定是否需要重写；只读检测，不改正文。",
+        "runtime": {
+          "endpoint": "https://ai-gateway.edgeone.link/v1/providers/zhuque-text/classify",
+          "model": "zhuque-text",
+          "chunkMaxChars": 10000,
+          "chunkSentenceCut": "。",
+          "chunkSentenceRatio": 0.5,
+          "requestTimeoutMs": 60000,
+          "maxTextChars": 400000,
+          "maxOutputBytes": 200000,
+          "maxSegments": 40,
+          "maxSegmentText": 200,
+          "maxWorstFiles": 5,
+          "textLabel": "（送检文本）",
+          "thresholds": {
+            "aiRatio": 0.8,
+            "aiRatioSuspect": 0.5,
+            "confidence": 0.9
+          },
+          "goal": {
+            "ai": 0,
+            "suspectBelow": 0.4
+          },
+          "goalDescription": "人工占比 100% 为最佳；未达成时，AI 生成占比必须为 0%，且疑似 AI 占比低于 40%",
+          "verdicts": {
+            "0": "人工",
+            "1": "AI 生成",
+            "2": "疑似 AI"
+          },
+          "httpHints": {
+            "401": "API Key 无效：在「设置 → 模型工具 → 内置工具」核对并重填密钥。密钥遗失需在 EdgeOne 控制台重建网关",
+            "403": "该网关未授权朱雀模型：核对 provider 名为 zhuque-text，开通需联系腾讯云",
+            "404": "接口路径不存在：核对端点与 provider 拼写",
+            "429": "触发网关限流：间隔一分钟以上再送检，别立即重试同一份文本"
+          }
+        },
+        "keyLabel": "API Key",
+        "keyPlaceholder": "EdgeOne Makers 网关的 API Key"
+      }
+    ],
+    "ui": {
+      "sectionTitle": "内置工具",
+      "sectionHint": "以下两项为软件内置工具（非 MCP 服务）：填写密钥并开启后注册到模型侧，关闭即整体下线。",
+      "stateReady": "已就绪",
+      "stateNeedsKey": "未配置密钥",
+      "stateDisabled": "已关闭",
+      "enableLabel": "开启",
+      "keyLabelSuffix": "（保存后立即生效）",
+      "keyConfigured": "密钥已配置",
+      "keySave": "保存密钥",
+      "keyClear": "清除密钥",
+      "keySaved": "密钥已保存",
+      "keyCleared": "密钥已清除",
+      "getFailed": "读取内置服务状态失败",
+      "saveFailed": "保存内置服务设置失败"
+    }
+  },
+  "mcp": {
+    "callTimeoutMs": 60000,
+    "shutdownTimeoutMs": 3000,
+    "settingsNamespace": "inkmind-mcp",
+    "reconnectMaxAttempts": 10,
+    "reconnectInitialDelayMs": 500,
+    "reconnectMaxDelayMs": 30000,
+    "fallbackNamespace": "server",
+    "toolNamePrefix": "mcp__",
+    "namespaceMaxLength": 32
+  },
+  "modelGateway": {
+    "settingsNamespace": "inkmind-model-gateway",
+    "defaultEnabled": false,
+    "defaultRequireAuth": true,
+    "defaultLan": false,
+    "defaultPort": 31416,
+    "host": "127.0.0.1",
+    "lanHost": "0.0.0.0",
+    "keyBytes": 32,
+    "keyFileName": "model-gateway.key",
+    "maxRequestBodyBytes": 1048576,
+    "upstreamTimeoutMs": 300000,
+    "shutdownTimeoutMs": 3000,
+    "ui": {
+      "title": "模型网关",
+      "intro": "把当前工作空间中的一个已配置模型开放为 OpenAI 兼容接口，供本机或局域网软件调用。只支持 OpenAI Chat Completions 协议。",
+      "enabledLabel": "启用模型网关",
+      "enabledHint": "默认关闭。开启后会立即监听所选地址；供应商密钥仅用于本进程向上游转发，不随网关密钥一起保存。",
+      "modelLabel": "外放模型",
+      "modelHint": "仅列出已配置且生效协议为 OpenAI Chat Completions 的模型；停用供应商和目录动态模型不在此列。",
+      "modelRequired": "请先选择一个可外放的模型",
+      "endpointLabel": "接口地址",
+      "lanEndpointsLabel": "局域网地址",
+      "keyLabel": "接入密钥",
+      "keyHint": "外部软件在 Authorization: Bearer 请求头中填入此密钥；轮换后旧密钥立即失效。",
+      "authLabel": "要求接入密钥",
+      "authDisableConfirmTitle": "确认关闭接入密钥校验？",
+      "authDisableConfirmContent": "关闭后，能够访问该地址的程序都无需密钥即可调用所选模型。仅建议在完全可信的本机环境临时关闭。",
+      "authDisableConfirmAction": "关闭认证",
+      "lanLabel": "允许局域网访问",
+      "lanHint": "默认只监听 127.0.0.1。开启后会监听 0.0.0.0，同一局域网内的设备可访问，请务必保留密钥认证并仅在可信网络使用。",
+      "portLabel": "端口",
+      "rotateKey": "轮换密钥",
+      "copy": "复制",
+      "copyFailed": "复制失败，请手动选择复制",
+      "rotateConfirmTitle": "确认轮换接入密钥？",
+      "rotateConfirmContent": "轮换后旧密钥立即失效，已配置它的外部软件需要更新密钥。",
+      "save": "保存并应用",
+      "saved": "模型网关设置已保存",
+      "loadFailed": "读取模型网关设置失败",
+      "saveFailed": "保存模型网关设置失败",
+      "inactive": "网关未运行或配置已失效，请重新保存设置",
+      "offline": "网关未运行",
+      "running": "网关正在运行",
+      "invalid": "所选供应商或模型当前不可用",
+      "listenFailed": "网关监听失败",
+      "upstreamFailed": "上游模型服务请求失败",
+      "noLanAddress": "当前没有可用的局域网 IPv4 地址"
+    }
+  },
+  "mcpServer": {
+    "defaultEnabled": false,
+    "defaultMode": "internal",
+    "defaultRequireAuth": true,
+    "settingsNamespace": "inkmind-mcp-server",
+    "host": "127.0.0.1",
+    "port": 31415,
+    "tokenBytes": 32,
+    "tokenFileName": "mcp-server.token",
+    "shutdownTimeoutMs": 3000,
+    "chatTimeoutMs": 600000,
+    "maxOutputChars": 20000,
+    "chatTaskRetentionLimit": 64,
+    "versionListDefaultLimit": 50,
+    "external": {
+      "promptsDir": "external-mcp/prompts",
+      "instructionsFile": "external-mcp/instructions.md",
+      "novelListLimit": 50,
+      "maxOutputChars": 40000,
+      "instructionsInlineMaxChars": 6000,
+      "fileListLimit": 500,
+      "bookStatsMaxChapters": 5000,
+      "bookStatsDetailLimit": 200
+    },
+    "ui": {
+      "title": "对外 MCP 服务",
+      "enabledLabel": "启用对外 MCP 服务",
+      "enabledHint": "默认关闭：不开启就不会监听端口，也不生成接入令牌。开启后本机 HTTP 端点接受外部 AI 软件的 MCP 调用（仅本机回环 + 令牌鉴权，令牌鉴权默认开启、可在下方关闭）；你的选择会被记住，下次启动仍按此状态运行。",
+      "authLabel": "要求接入令牌",
+      "authHint": "默认开启：外部客户端必须在请求头携带 Bearer 令牌。关闭后本机任意程序无需令牌即可调用该服务（仍只监听本机回环，但不再校验调用方身份），仅建议在完全可信的本机环境临时关闭。",
+      "authOffHint": "免认证模式已开启：外部客户端只需填写服务地址，无需令牌；重新开启后立即恢复令牌校验。",
+      "authDisableConfirmTitle": "确认关闭接入令牌校验？",
+      "authDisableConfirmContent": "关闭后本机任意程序都能直接调用该 MCP 端点（读写文件、驱动代理、运行流水线），不再需要令牌。仅建议在完全可信的本机环境临时关闭。",
+      "authDisableConfirmAction": "关闭认证",
+      "modeLabel": "运行模式",
+      "modeInternal": "内置模型模式",
+      "modeExternal": "外部驱动模式",
+      "modeInternalHint": "使用墨灵内置代理与模型：提供对话、流水线、版本历史与现有工具；需要配置模型。",
+      "modeExternalHint": "不使用内置模型：MCP 提供建书、目录与路径、格式规范、校验、统计、技能包读取与脚本执行、导入程序搬运与流程提示词；内容生成与内容文件读写由外部软件完成。",
+      "externalReconnectHint": "外部驱动模式已生效：外部客户端需要重新连接，以刷新工具与提示词列表。",
+      "externalDocsHint": "外部驱动模式不记录版本历史；导入的原稿会保留在资料库/导入原稿。",
+      "endpointLabel": "服务地址",
+      "tokenLabel": "接入令牌",
+      "tokenHint": "在外部 AI 软件的 MCP 配置中填入该地址与令牌；令牌可随时轮换，轮换后旧令牌立即失效。",
+      "tokenHintNoAuth": "免认证模式已开启：外部软件只需填写服务地址；令牌仅在重新开启认证后生效。",
+      "rotateToken": "轮换令牌",
+      "rotateConfirmTitle": "确认轮换接入令牌？",
+      "rotateConfirmContent": "轮换后旧令牌立即失效，所有已用旧令牌配置的外部客户端都会连接失败；需要在外部软件里改用新令牌。",
+      "rotateConfirmAction": "确认轮换",
+      "rotatedOk": "令牌已轮换，请在外部软件中更新",
+      "stopped": "服务未运行",
+      "running": "运行中（端口 {port}）",
+      "listenFailed": "端口 {port} 监听失败：{reason}",
+      "invalidToken": "接入令牌无效",
+      "copyEndpoint": "复制地址与令牌",
+      "copyEndpointNoAuth": "复制地址",
+      "copied": "已复制",
+      "copyFailed": "复制失败，请手动选择并复制"
+    }
+  },
+  "dsh": {
+    "coreReadyTimeoutMs": 30000,
+    "sessionPersistence": {
+      "compression": "zstd"
+    },
+    "compaction": {
+      "auto": true,
+      "thresholdRatio": 0.8,
+      "headroomTokens": 1024,
+      "retainRatio": 0.25,
+      "maxTokens": 8192,
+      "compactionRetries": 1,
+      "maxOverflowRetries": 1,
+      "prunerThresholdChars": 8192,
+      "prunerHeadChars": 4096,
+      "prunerTailChars": 1024,
+      "retainTokens": 4096,
+      "summarizationProvider": "",
+      "summarizationModel": "",
+      "modelPolicies": []
+    },
+    "goal": {
+      "defaultMaxGoalRounds": 64,
+      "blockedAfterConsecutiveRounds": 3
+    },
+    "workflow": {
+      "toolName": "workflow",
+      "maxResultChars": 50000,
+      "enableRunInBackground": true,
+      "maxConcurrentAgents": 0,
+      "maxTotalAgents": 200,
+      "maxItemsPerCall": 4096,
+      "syncTimeoutMs": 5000,
+      "ptcTimeoutMs": 120000,
+      "ptcMaxTimeoutMs": 600000,
+      "ptcMaxOutputBytes": 67108864,
+      "ptcMaxOldGenerationSizeMb": 512,
+      "ptcMaxMessageBytes": 134217728,
+      "ptcMaxPendingCalls": 128,
+      "ptcGraceMs": 3000
+    },
+    "sandbox": {
+      "defaultMode": "danger-full-access"
+    },
+    "jobs": {
+      "maxConcurrentJobsPerOwner": 10
+    },
+    "subagent": {
+      "maxDepth": 3,
+      "toolName": "subagent",
+      "forkToolName": "fork_subagent",
+      "backgroundMode": "one-shot",
+      "modelSelectionSettings": false
+    },
+    "skillCatalog": {
+      "descriptionMaxLength": 500,
+      "providerName": "inkmind",
+      "rank": 300,
+      "source": "workspace",
+      "listSurfacePathNote": "> 列表页会话（全局助手，文件域根是工作空间）：本技能正文里的小说内相对路径（如 `正文/…`、`设计/…`、`总纲/…`）在读取与写入时一律加 `<小说目录>/` 前缀；未确定目标小说时先列书或询问用户，不要在工作空间根直接创建小说内部目录。"
+    },
+    "spill": {
+      "maxInlineTokens": 12500,
+      "cleanupPeriodDays": 30
+    },
+    "webTools": {
+      "fetchMaxResponseBytes": 5242880,
+      "fetchMaxBodyChars": 100000,
+      "fetchMaxRedirects": 5
+    }
+  },
+  "windowStartup": {
+    "rendererReadyFallbackMs": 3000,
+    "crashReloadMaxAttempts": 2,
+    "crashReloadWindowMs": 30000,
+    "runtimeWarmupDelayMs": 800
+  },
+  "windows": {
+    "listWidth": 1280,
+    "listHeight": 800,
+    "settingsWidth": 1280,
+    "settingsHeight": 720,
+    "novelWidth": 1440,
+    "novelHeight": 900,
+    "minWidth": 1280,
+    "minHeight": 720,
+    "titles": {
+      "list": "小说列表",
+      "settings": "设置"
+    }
+  },
+  "snip": {
+    "shortcut": "CommandOrControl+Alt+P",
+    "overlay": {
+      "initialWidthRatio": 0.32,
+      "initialHeightRatio": 0.3,
+      "minSelectionPx": 8
+    },
+    "capture": {
+      "pinHideDelayMs": 80,
+      "overlayReadyTimeoutMs": 3000,
+      "pinReadyTimeoutMs": 3000
+    },
+    "pin": {
+      "minVisiblePx": 32
+    },
+    "ui": {
+      "captureButtonTitle": "截图贴图",
+      "captureButtonTitleWithShortcut": "截图贴图（{shortcut}）",
+      "overlayTitle": "截图选择",
+      "overlayHint": "拖动方框调整位置，拖边角调整大小；Enter 贴图，Esc 取消",
+      "selectionSize": "{width} × {height}",
+      "confirm": "贴图",
+      "cancel": "取消",
+      "confirming": "正在贴图…",
+      "selectionTooSmall": "选区太小，请拖大一点",
+      "invalidRect": "截图选区参数无效",
+      "invalidPosition": "贴图位置参数无效",
+      "sessionUnavailable": "截图会话不可用",
+      "captureFailedTitle": "截图失败",
+      "captureFailedBody": "无法截取屏幕，请稍后重试。",
+      "screenPermissionTitle": "需要屏幕录制权限",
+      "screenPermissionBody": "请在系统设置中允许「墨灵」录制屏幕，然后重新截图。",
+      "noDisplaySource": "未找到可截图的屏幕。",
+      "pinWindowTitle": "贴图",
+      "pinMenuSave": "另存为…",
+      "pinMenuClose": "关闭贴图",
+      "saveDialogTitle": "保存贴图",
+      "saveFilterName": "PNG 图片",
+      "saveFileNamePrefix": "贴图",
+      "saveFailedTitle": "保存失败",
+      "saveFailedBody": "无法把贴图保存到所选位置。",
+      "pinLoadFailed": "贴图加载失败",
+      "pinLoadFailedBody": "贴图窗口未能打开，请重试。",
+      "overlayLoadFailedBody": "截图选择层未能打开，请重试。"
+    }
+  },
+  "floatingDock": {
+    "minWidth": 300,
+    "minHeight": 320,
+    "defaultWidth": 440,
+    "defaultHeight": 600,
+    "defaultTop": 96,
+    "edgeMargin": 8,
+    "topMargin": 48
+  },
+  "theme": {
+    "lightBackground": "#F5F4F1",
+    "darkBackground": "#131417",
+    "palettes": [
+      "ink",
+      "amber",
+      "teal"
+    ],
+    "defaultPalette": "ink",
+    "ui": {
+      "toggleToLight": "切换到亮色模式",
+      "toggleToDark": "切换到暗色模式",
+      "paletteGroupLabel": "配色方案",
+      "panelLead": "选择界面风格；明暗模式随时可在右上角切换。",
+      "paletteInk": "墨金",
+      "paletteAmber": "琥珀",
+      "paletteTeal": "青竹",
+      "paletteInkHint": "黑金风格：近黑主按钮 + 暗金点缀，沉稳利落",
+      "paletteAmberHint": "暖橙风格：橙红主按钮 + 深棕强调，温暖复古",
+      "paletteTealHint": "青竹风格：深青主按钮 + 竹绿强调，清冷沉静"
+    }
+  },
+  "ui": {
+    "entryNameMaxLength": 50,
+    "commandPaletteMaxResults": 50,
+    "commandPaletteTruncatedHint": "结果过多，仅显示前 {max} 项；继续输入以缩小范围",
+    "createEntry": {
+      "positionLabel": "位置",
+      "rootPositionLabel": "小说根目录",
+      "fileNameLabel": "文件名",
+      "dirNameLabel": "自定义名称",
+      "finalNameLabel": "最终文件名：",
+      "formatTitle": "文件格式",
+      "formatHint": "不写扩展名时按所选格式自动补齐；直接写后缀（如 .json）则按你写的创建。",
+      "customExtensionNote": "按你输入的后缀创建",
+      "namePlaceholderDefault": "输入文件名，如 设定要点",
+      "namePlaceholderBody": "输入章节名，如 0001-开端",
+      "namePlaceholderCharacter": "输入角色名，如 林潜",
+      "namePlaceholderOutline": "输入大纲名，如 0001-开端"
+    },
+    "outlineIndentStepPx": 14,
+    "outlineIndentBasePx": 12,
+    "novelCard": {
+      "coverThumbWidthPx": 148,
+      "coverThumbHeightPx": 200
+    },
+    "workspaceLayout": {
+      "sidebarMinWidth": 240,
+      "panelMinWidth": 360,
+      "centerMinWidth": 480,
+      "handleWidth": 5,
+      "sidebarDefaultWidth": 260,
+      "panelDefaultWidth": 480,
+      "timelineMinHeight": 280,
+      "timelineDefaultHeight": 340,
+      "resizeKeyboardStepPx": 24
+    },
+    "chatPanel": {
+      "listMinWidthPx": 700,
+      "dockMaxHeightPx": 460,
+      "dockMaxHeightRatio": 0.55
+    },
+    "versionHistory": {
+      "rollbackBatch": "回滚本次落盘",
+      "rollbackBatchTitle": "把这条消息写入的文件恢复到写入前的内容",
+      "rollbackBatchBody": "将恢复 {count} 个文件到本次落盘前的内容，已被你改动而无法恢复的文件会跳过",
+      "rollbackBatchDone": "已恢复 {restored} 个文件",
+      "rollbackBatchPartial": "已恢复 {restored} 个文件，{skipped} 个跳过"
+    },
+    "chatPanelUi": {
+      "collapsePanel": "收起面板",
+      "resizeHandleAria": "调整{label}宽度（方向键步进，Home 复位缺省）",
+      "dockAria": "会话交互区（待确认操作、提问）"
+    },
+    "contextMenu": {
+      "widthPx": 200,
+      "itemHeightPx": 34,
+      "marginPx": 8,
+      "paddingYpx": 6
+    },
+    "chatMessageActions": {
+      "menuAria": "消息操作",
+      "menuEstimatedWidthPx": 168,
+      "menuItemHeightPx": 36,
+      "menuViewportMarginPx": 8,
+      "copy": "复制",
+      "copyTitle": "复制消息内容",
+      "copyDone": "已复制",
+      "copyFailed": "复制失败",
+      "edit": "编辑",
+      "editTitle": "修改这条提示词，丢弃其后对话并重新发送",
+      "editPlaceholder": "编辑消息，Enter 重新发送，Shift+Enter 换行",
+      "editCancel": "取消",
+      "editSend": "重新发送",
+      "regenerate": "重新生成",
+      "regenerateTitle": "不改提示词，丢弃本次回复及其后的对话后重新生成",
+      "rewind": "回退",
+      "rewindTitle": "删除这条及其后的对话，提示词回填到输入框",
+      "branch": "分支",
+      "branchTitle": "在新对话中分支：带入这条之前的上下文，提示词回填到新对话的输入框",
+      "rewindDone": "已回退，提示词已回填到输入框",
+      "branchDone": "已在新对话里分支，提示词已回填到输入框",
+      "busyTitle": "会话仍在生成，停止或等待本轮结束后再操作",
+      "impactTitle": "丢弃这些对话？",
+      "impactSummary": "将丢弃 {messages} 条对话消息；其中 {files} 个文件有版本化写入：",
+      "impactRollbackOption": "同时回滚这些文件的改动（回滚本身可在版本历史中再次恢复）",
+      "impactKeepOption": "保留文件改动，仅丢弃对话",
+      "impactConfirm": "确认",
+      "impactCancel": "取消",
+      "impactKeptFiles": "{files} 个文件的改动已保留，可在版本历史中回滚",
+      "impactGaNote": "列表窗没有编辑器缓冲，无法安全回滚文件；本次将保留文件改动，回滚请在对应小说窗口的对话中操作",
+      "restoreVersion": "恢复此版本",
+      "restoreVersionTitle": "恢复该文件到本次写入前的内容（恢复前二次确认）",
+      "sendFailedFallback": "消息发送失败",
+      "truncatedHint": "本轮模型输出达到单次长度上限被截断，正文或文件写入可能不完整",
+      "truncatedHintResume": "；可回复「继续」让 AI 续写未完成部分",
+      "turnAborted": "本轮已中止",
+      "respondingAria": "回复生成中"
+    },
+    "selectionPreviewMaxChars": 60,
+    "graphWheelLineHeightPx": 16,
+    "graphZoomMin": 0.6,
+    "graphFitMinZoom": 0.2,
+    "graphZoomMax": 4,
+    "graphDetailZoom": 0.75,
+    "graphZoomStep": 1.25,
+    "graphZoomWheelSensitivity": 0.0022,
+    "graphZoomFitMax": 2,
+    "graphFitPadding": 0.1,
+    "graphPanMarginPx": 32,
+    "graphScrollbarMinThumbPx": 24,
+    "warnThrottleMs": 2000,
+    "searchHistoryMaxEntries": 10,
+    "subOutputPreviewMaxChars": 140,
+    "subPreviewClampLines": 2,
+    "chatBottomThresholdPx": 50,
+    "replaceConfirmFileThreshold": 5,
+    "chatTranscriptRetainMax": 200,
+    "elapsedSecondsFormat": "{seconds} 秒",
+    "turnStatusClockAfterMs": 15000,
+    "contextUsage": {
+      "titleLabel": "上下文",
+      "readingHint": "最近一轮模型用量；上下文占用参考，新建会话或切换代理后重置",
+      "showDetailsLabel": "展开明细",
+      "hideDetailsLabel": "收起明细",
+      "detailsToggleLabel": "上下文明细",
+      "compressLabel": "压缩会话",
+      "compressTitle": "压缩当前会话上下文（/compact），释放空间",
+      "noWindowLabel": "最大窗口未提供",
+      "waitingLabel": "等待模型用量"
+    },
+    "compactionCard": {
+      "title": "上下文已压缩",
+      "detail": "折叠 {count} 项历史 · 释放约 {tokens} tokens",
+      "modelLabel": "摘要模型 {model}",
+      "hint": "较早的历史已折叠为摘要，近期对话原样保留；原始记录仍在会话日志中，可回放。"
+    },
+    "contextScopeBar": {
+      "workspaceLabel": "工作空间",
+      "workspaceAria": "添加工作空间文件",
+      "workspaceTitle": "从本小说工作空间选文件，挂为本轮上下文",
+      "externalFileLabel": "外部文件",
+      "externalFileAria": "添加外部文件",
+      "externalFileTitle": "挂载一份外部参考文件",
+      "externalDirectoryLabel": "外部文件夹",
+      "externalDirectoryAria": "添加外部文件夹",
+      "externalDirectoryTitle": "挂载一个外部文件夹，其中的文件由代理按需读取"
+    }
+  },
+  "novelListUi": {
+    "pageTitle": "我的小说",
+    "pageSubtitle": "在一个安静的工作空间里，继续你的故事。",
+    "contentMaxWidthPx": 1320,
+    "toolbar": {
+      "searchPlaceholder": "搜索书名或作者名",
+      "searchClearLabel": "清空搜索",
+      "searchNoResult": "没有匹配的小说，换个关键词试试",
+      "sortLabel": "排序",
+      "countLabel": "共 {count} 本",
+      "filteredCountLabel": "筛出 {count} 本 / 共 {total} 本",
+      "selectAllLabel": "全选",
+      "selectAllTitle": "选中/取消当前筛选出的全部小说",
+      "selectedCountLabel": "已选 {count} 本",
+      "clearSelectionLabel": "取消选择",
+      "deleteSelectedLabel": "删除所选",
+      "scanLabel": "扫描工作空间",
+      "scanTitle": "重新扫描工作空间目录，把磁盘上已有但未登记的小说加入列表（删除小说时不删文件，删掉的可在这一步找回）"
+    },
+    "sortOptions": {
+      "recent": "最近打开",
+      "created": "创建时间",
+      "name": "书名",
+      "chapters": "章节数"
+    },
+    "stats": {
+      "booksLabel": "作品数",
+      "chaptersLabel": "总章节"
+    },
+    "header": {
+      "importTriggerLabel": "导入小说",
+      "importPackageLabel": "导入墨灵小说包",
+      "importPackageDesc": "从墨灵导出的 zip 包恢复一本小说",
+      "importExternalLabel": "导入外部小说",
+      "importExternalDesc": "从 txt、docx、epub 等外部稿件导入"
+    },
+    "card": {
+      "openLabel": "打开",
+      "openTitle": "打开本书",
+      "renameTitle": "重命名书籍",
+      "renameAria": "重命名书籍（当前：{name}）",
+      "selectTitle": "选择本书（批量删除）",
+      "authorEditTitle": "修改本书作者名",
+      "authorAddTitle": "为本书添加作者名",
+      "authorAddLabel": "添加作者名",
+      "chapterCountLabel": "{count} 章正文",
+      "createdLabel": "创建",
+      "lastOpenedLabel": "上次打开"
+    },
+    "deleteDialog": {
+      "title": "删除确认",
+      "singleText": "确认删除小说《{name}》？此操作不可撤销。",
+      "multipleText": "确认删除选中的 {count} 本小说？此操作不可撤销。",
+      "targetsLabel": "待删除小说（同名书按目录区分）",
+      "targetAria": "《{name}》 {path}",
+      "deleteFilesLabel": "同时删除工作空间目录文件",
+      "deleteFilesHintKeep": "不勾选：仅从列表移除，工作空间文件保留，可用「扫描工作空间」找回。",
+      "deleteFilesHintDelete": "勾选：连同目录文件一并删除，无法恢复。",
+      "cancelLabel": "取消",
+      "confirmLabel": "确认删除",
+      "submittingLabel": "正在删除…",
+      "busyHint": "该小说有流水线运行、导入或后台 AI 会话正在进行，请等待完成或中止后再删除",
+      "namesMaxHeightPx": 160
+    },
+    "feedback": {
+      "deletedOne": "已删除《{name}》",
+      "deletedMany": "已删除 {count} 本",
+      "deletedPartial": "已删除 {count} 本，{failed} 本未能删除：{reason}",
+      "deleteFailedFallback": "删除小说失败",
+      "scanFound": "扫描完成，重新加入 {count} 本小说",
+      "scanNone": "扫描完成，没有发现未登记的小说",
+      "scanFailedFallback": "扫描工作空间失败"
+    }
+  },
+  "agentContext": {
+    "maxOutputContinuations": 2,
+    "selectionRewriteMinBoundaryChars": 24
+  },
+  "agent": {
+    "subagentTaskIdPrefix": "subagent:"
+  },
+  "outlineFormats": {
+    "markdown": {
+      "ext": ".md",
+      "label": "Markdown 文档",
+      "description": "通用叙述格式：按板块逐段写的内容默认用它（大纲、设定笔记、研究资料）",
+      "skeleton": ""
+    },
+    "mind": {
+      "ext": ".mind",
+      "label": "思维导图",
+      "description": "分支层级图：内容要拆成分支层级时用（世界观层级、力量体系、多线支线、人物脉络）",
+      "skeleton": "{\n  \"version\": 1,\n  \"title\": \"{{name}}\",\n  \"children\": [\n    { \"title\": \"第一个分支\" }\n  ]\n}\n"
+    },
+    "timeline": {
+      "ext": ".tl",
+      "label": "时间轴",
+      "description": "事件时间线：内容要按时间先后记录事件时用（历史年表、人物经历、章节事件、多线倒叙）",
+      "skeleton": "{\n  \"version\": 1,\n  \"axis\": \"chapter\",\n  \"items\": [\n    { \"id\": \"e1\", \"title\": \"事件一\", \"chapter\": 1 }\n  ]\n}\n"
+    },
+    "characterCard": {
+      "ext": ".md",
+      "label": "角色卡",
+      "description": "角色设定文档：带元数据头部（含性别、关系），可汇入角色关系图",
+      "skeleton": "---\nid: \"{{name}}\"\nname: \"{{name}}\"\n---\n\n"
+    },
+    "characterGraph": {
+      "ext": ".rel",
+      "label": "角色关系图",
+      "description": "人物关系网：要看清人物之间的关系时用，节点与关系只取自同目录的 .md 角色卡，可在图里排除不参与的文件",
+      "skeleton": "{\n  \"version\": 1\n}\n"
+    },
+    "text": {
+      "ext": ".txt",
+      "label": "正文文本",
+      "description": "章节正文用的纯文本格式，文件名 NNNN-标题",
+      "skeleton": ""
+    }
+  },
+  "characterGraph": {
+    "maxCards": 500,
+    "maxCardBytes": 2097152,
+    "maxIdLength": 120,
+    "maxNameLength": 200,
+    "maxAliases": 50,
+    "maxTags": 50,
+    "maxRelationsPerCard": 200,
+    "maxStagesPerRelation": 50,
+    "maxNoteLength": 2000,
+    "bodyDigestLength": 36,
+    "maxGenderLength": 16,
+    "genderOptions": [
+      "男",
+      "女",
+      "其他"
+    ],
+    "genderTones": {
+      "男": "sky",
+      "女": "pink",
+      "其他": "violet"
+    },
+    "maxGraphExcludes": 200,
+    "maxExcludePathLength": 240,
+    "relationTypes": {
+      "恋人": true,
+      "夫妻": true,
+      "父子": true,
+      "母女": true,
+      "兄弟": true,
+      "姐妹": true,
+      "师徒": false,
+      "挚友": true,
+      "宿敌": true,
+      "仇敌": true
+    }
+  },
+  "timeline": {
+    "maxItems": 2000,
+    "maxMarks": 200,
+    "minSlots": 24,
+    "slotMargin": 4,
+    "minSlotWidth": 28,
+    "maxSlotWidth": 280,
+    "defaultSlotWidth": 140,
+    "rowHeight": 40,
+    "labelMinSpacing": 72,
+    "verticalDefaultSlotSize": 88,
+    "verticalLaneWidth": 240,
+    "verticalRulerWidth": 112,
+    "zoomMin": 0.5,
+    "zoomMax": 2,
+    "textMinScale": 0.92,
+    "detailZoom": 0.8,
+    "itemHeight": 30,
+    "itemGap": 6,
+    "rulerHeight": 30
+  },
+  "designCatalog": [
+    {
+      "name": "设计",
+      "autoCreate": true,
+      "description": "创作设计（世界观/角色/封面/发版）",
+      "children": [
+        {
+          "name": "世界观",
+          "description": "世界观设定目录，内部布局由作者决定"
+        },
+        {
+          "name": "角色设计",
+          "description": "角色设计文档存放目录：一角色一篇 Markdown（可含元数据头部，关系写在卡片的 front matter），关系图以此为节点；也可放思维导图梳理人物脉络，内部布局由作者决定"
+        },
+        {
+          "name": "封面设计",
+          "description": "封面图片生成所用提示词的依据，内部布局由作者决定"
+        },
+        {
+          "name": "发版介绍",
+          "description": "面向读者的发版资料（书名、简介、分类标签、试读位置），内部布局由作者决定"
+        }
+      ]
+    },
+    {
+      "name": "伏笔",
+      "description": "伏笔台账与伏笔资料，独立于三层规划，内部布局由作者决定"
+    },
+    {
+      "name": "总纲",
+      "autoCreate": true,
+      "description": "全书跨度规划（全部文件计入）"
+    },
+    {
+      "name": "卷纲",
+      "autoCreate": true,
+      "description": "片段跨度规划（一卷一个条目，条目名与卷子目录同名）"
+    },
+    {
+      "name": "章纲",
+      "autoCreate": true,
+      "description": "单章规划（与正文同构同 stem）"
+    },
+    {
+      "name": "正文",
+      "autoCreate": true,
+      "description": "章节正文（.txt，文件名 NNNN-标题）"
+    },
+    {
+      "name": "资料库",
+      "autoCreate": true,
+      "description": "各环节可参考可编辑的草稿文件，内部布局由作者决定"
+    }
+  ],
+  "defaultAgentSuggestions": {
+    "general": [
+      {
+        "id": "builtin-general-outline",
+        "text": "写出下一章的章纲，含章末钩子选型"
+      },
+      {
+        "id": "builtin-general-write",
+        "text": "按章纲写出下一章正文"
+      },
+      {
+        "id": "builtin-general-consistency",
+        "text": "通读已写正文，检查设定与时间线一致性"
+      },
+      {
+        "id": "builtin-general-research",
+        "text": "检索并整理与当前设定相关的资料"
+      },
+      {
+        "id": "builtin-general-brainstorm",
+        "text": "给我三个情节转折点子"
+      }
+    ],
+    "worldview": [
+      {
+        "id": "builtin-worldview-core",
+        "text": "搭建世界观核心框架：时代、地理、社会结构与力量体系"
+      },
+      {
+        "id": "builtin-worldview-power",
+        "text": "细化力量体系的边界与代价"
+      },
+      {
+        "id": "builtin-worldview-factions",
+        "text": "补齐势力格局与地理设定"
+      }
+    ],
+    "character": [
+      {
+        "id": "builtin-character-arc",
+        "text": "设计主角的欲望、缺陷、信念与禁忌"
+      },
+      {
+        "id": "builtin-character-relations",
+        "text": "梳理主要角色之间的关系网"
+      },
+      {
+        "id": "builtin-character-villain",
+        "text": "补全反派与主要对手的动机与底线"
+      }
+    ],
+    "outline": [
+      {
+        "id": "builtin-main-conflict",
+        "text": "梳理全书的主线结构与核心伏笔"
+      },
+      {
+        "id": "builtin-main-volumes",
+        "text": "规划下一卷的卷纲结构与卷末钩子"
+      },
+      {
+        "id": "builtin-chapter-next",
+        "text": "写出下一章的章纲"
+      },
+      {
+        "id": "builtin-chapter-beats",
+        "text": "细化本章的场景与事件节拍"
+      },
+      {
+        "id": "builtin-chapter-hook",
+        "text": "为下一章写章末钩子"
+      }
+    ],
+    "writer": [
+      {
+        "id": "builtin-writer-continue",
+        "text": "续写下一段正文"
+      },
+      {
+        "id": "builtin-writer-polish",
+        "text": "润色当前段落"
+      },
+      {
+        "id": "builtin-writer-detail",
+        "text": "扩写当前场景的动作与感官细节"
+      },
+      {
+        "id": "builtin-writer-ledger",
+        "text": "核对本章伏笔与钩子的兑现情况"
+      },
+      {
+        "id": "builtin-writer-audit",
+        "text": "只读检查已写正文的前后一致性"
+      }
+    ],
+    "research": [
+      {
+        "id": "builtin-research-search",
+        "text": "检索资料库中与当前设定相关的资料"
+      },
+      {
+        "id": "builtin-research-fact",
+        "text": "核对背景细节的准确性并标注来源"
+      },
+      {
+        "id": "builtin-research-deconstruct",
+        "text": "拆解一本参考书的叙事技法"
+      },
+      {
+        "id": "builtin-research-style",
+        "text": "提取范文文风指纹并写入拆书报告"
+      },
+      {
+        "id": "builtin-brainstorm-twists",
+        "text": "给我三个情节转折点子"
+      },
+      {
+        "id": "builtin-brainstorm-title",
+        "text": "为这本书脑暴一批书名候选"
+      }
+    ],
+    "publish": [
+      {
+        "id": "builtin-cover-visual",
+        "text": "给三个差异明显的封面方案"
+      },
+      {
+        "id": "builtin-cover-prompt",
+        "text": "输出可直接使用的封面提示词"
+      },
+      {
+        "id": "builtin-publish-title",
+        "text": "起 3-5 个书名并说明各自风格与卖点"
+      },
+      {
+        "id": "builtin-publish-intro",
+        "text": "写一版作品简介与列表页短简介"
+      }
+    ],
+    "global": [
+      {
+        "id": "builtin-global-brainstorm",
+        "text": "我有个新书灵感，帮我脑暴成完整构想"
+      },
+      {
+        "id": "builtin-global-import",
+        "text": "我挂载了外部小说文件，帮我导入这本书"
+      },
+      {
+        "id": "builtin-global-settings",
+        "text": "帮我查看和修改全局设置"
+      }
+    ]
+  },
+  "fileOutputInstructions": {
+    "chat": "【右侧对话文件产出规则】\n当要求创建、生成、续写、改写或保存工作区文件内容时，只要当前会话提供 write 工具，就必须调用 write 工具把完整最终内容写入目标文件；不得只把内容发送到对话消息中。文件操作只影响当前工作空间：外部文件（包括上下文中的外部参考资料）只读、不得写入。write 成功后只简要说明写入结果。用户指定工作空间内路径时必须写入该路径；若目标路径不明确且无法从上下文唯一确定，先向用户确认路径，不要猜测或覆盖文件。用户要求写入工作空间外路径时，说明该限制并把内容写入工作空间内的合适位置。",
+    "pipeline": "【文件产出规则】\n当要求创建、生成、续写、改写或保存工作区文件内容时，只要当前会话提供 write 工具，就必须调用 write 工具把完整最终内容写入目标文件；不得只把内容发送到对话消息中。文件操作只影响当前工作空间：外部文件（包括上下文中的外部参考资料）只读、不得写入。write 成功后只简要说明写入结果。目标路径以指令中给出的工作空间相对路径为准；若指令未给出路径但可从上下文唯一确定，则写入该路径，否则选择最合理的路径并在回复中简要说明。若指令给出的路径位于工作空间之外，改为写入工作空间内的合理路径并在回复中说明。所有文件路径都相对当前工作目录；不要使用绝对路径，也不要在磁盘上搜索或定位工作区目录。",
+    "bodyWhole": "【正文整篇写入规则】\n写正文（正文/ 目录下的 .txt）时用 chapter_write 一次性写入整章：content 给整章文本，第 1 行只写标题本身（不要写序号），其后每行一个自然段；标题后的唯一空行与段首缩进由宿主自动装配，段落之间不得出现空白行。章节文件名按 章号-标题 命名（如 正文/0004-二十六.txt，章号四位零填充），宿主据此把第 1 行装配成「第N章 二十六」（序号形态按写作参数）——序号与标题都以文件名为准，不要在正文里再写一遍 0004 或第4章。本规则优先于上面的通用 write 规则：正文只走章节事务，不要用 write 写入正文路径。不要用 chapter_begin / chapter_append / chapter_commit 多轮追加；只有单章超出单次输出能力、或需要分批推进超长章节时才用分批车道。改写已有章节也用 chapter_write 整篇重写；改写前先 read 该章再整篇重写，确保写入基线是最新内容。",
+    "readBeforeWrite": "【覆写既有文件前先读】\n覆写或改写工作空间内已存在的文件前，先用 read 读取该文件再写：写入以「你最近一次读到的内容」为基线裁决，读过且期间未被改动才放行；本轮没读过的既有文件会被拦下（读完再写即可），文件在读取之后被改动也会被拦下（重新读取拿最新内容再写）。新建文件不需要先读。"
+  },
+  "transfer": {
+    "ui": {
+      "exportLabel": "导出界面偏好",
+      "exportDesc": "把模型绑定、快捷操作、代理建议与字号四类界面偏好连同主题外观打包为 zip 导出。供应商与模型配置、API Key、代理权限矩阵、提示词、技能、MCP、流水线模板、自定义代理等执行面配置不随包迁移（涉及凭据与执行面边界），新设备需重新配置。",
+      "exportAction": "导出设置",
+      "exportDone": "设置已导出到",
+      "importLabel": "导入界面偏好",
+      "importDesc": "从墨灵设置导出包恢复界面偏好：包内四类文件按同名覆盖，包外文件保持不变。包内不属于白名单、路径不安全或已损坏的条目会被跳过并在结果中列出明细。",
+      "importAction": "导入设置",
+      "importConfirmTitle": "确认导入设置",
+      "importConfirmContent": "导入将覆盖当前工作空间的四类界面偏好文件，确定继续？",
+      "importConfirmAction": "选择导出包",
+      "importDone": "设置导入完成",
+      "importResult": "写入 {count} 个文件",
+      "reloadFailed": "以下配置未能刷新",
+      "reloadFailedHint": "请关闭并重开设置窗口后再操作这些面板。",
+      "domainBindings": "模型绑定",
+      "domainSelectionActions": "快捷操作",
+      "domainAgentSuggestions": "代理建议",
+      "domainFontSizes": "字号"
+    },
+    "manifestFile": "inkmind-manifest.json",
+    "manifestApp": "InkMind",
+    "formatVersion": 1,
+    "archiveExtension": ".zip",
+    "novelFilterName": "墨灵小说导出包",
+    "settingsFilterName": "墨灵设置导出包",
+    "settingsDefaultNamePrefix": "InkMind-设置",
+    "importDefaultNovelName": "导入小说",
+    "fileNameSanitize": {
+      "illegalChars": {
+        "pattern": "[<>:\"/\\\\|?*\\u0000-\\u001F]",
+        "flags": "g"
+      },
+      "trimEdge": {
+        "pattern": "^[\\s.]+|[\\s.]+$",
+        "flags": "g"
+      }
+    },
+    "deflateLevel": 6,
+    "novelExcludeRelative": [
+      ".inkmind/sessions",
+      ".inkmind/spill",
+      ".inkmind/attachments"
+    ],
+    "settingsExcludeRelative": [
+      "local",
+      "novels.json",
+      ".seed-marker.json"
+    ],
+    "settingsExportAllowedRelative": [
+      "model-bindings.json",
+      "selection-actions.json",
+      "agent-suggestions.json",
+      "font-sizes.json"
+    ],
+    "settingsImportAllowedRelative": [
+      "model-bindings.json",
+      "selection-actions.json",
+      "agent-suggestions.json",
+      "font-sizes.json"
+    ],
+    "maxArchiveFileBytes": 2147483648,
+    "exportReadAhead": 8,
+    "exportProgressThrottleMs": 200,
+    "maxExportFileBytes": 536870912,
+    "maxEntries": 100000,
+    "maxTotalUncompressedBytes": 1073741824,
+    "maxManifestBytes": 1048576,
+    "novelPrefix": "novel/",
+    "workspacePrefix": "workspace/"
+  },
+  "factoryReset": {
+    "restartDelayMs": 800,
+    "workspaceAttachmentDirs": [
+      "attachments",
+      "cache/attachments"
+    ],
+    "ui": {
+      "cardLabel": "恢复出厂设置",
+      "cardDesc": "清除当前工作空间的全部自定义设置（供应商与模型、API Key、代理与提示词、技能、MCP、写作参数、界面偏好等）、对话记录与附件，并自动重启软件。小说与全部创作产物不受影响。",
+      "actionLabel": "恢复出厂设置",
+      "confirmTitle": "确认恢复出厂设置",
+      "confirmContent": "将清除工作空间的全部自定义设置与对话记录，关闭当前打开的小说窗口，并在完成后自动重启软件。小说与全部创作产物不受影响。此操作不可撤销，确定继续？",
+      "confirmAction": "确认恢复",
+      "restarting": "出厂设置已恢复，软件即将重启…",
+      "done": "出厂设置已恢复。",
+      "busy": "有 AI 任务、流水线或导入正在进行，请等待完成或中止后再恢复出厂设置",
+      "busyRunning": "恢复出厂设置正在进行，请稍候",
+      "closeWindowFailed": "小说窗口未能关闭（可能存在未保存的修改），恢复出厂设置已中止；请保存或放弃修改后重试",
+      "restartWithoutReset": "尚未执行恢复出厂设置，无法重启"
+    }
+  },
+  "globalAssistant": {
+    "sessionId": "__global__",
+    "agentId": "global",
+    "draftsDir": "global-assistant/drafts",
+    "entryButtonLabel": "AI 助手",
+    "sessionStorageKey": "inkmind-global-assistant-session",
+    "delegateParentTaskPrefix": "global-delegate:",
+    "actionPreviewMaxChars": 4000,
+    "panelDefaultWidth": 560,
+    "panelMinWidth": 360,
+    "panelReadyTimeoutMs": 15000,
+    "panelReadyTimeoutMessage": "助手面板未能就绪（界面加载失败），请关闭后重试",
+    "protectedConfigKeys": [
+      "app",
+      "ipcChannels",
+      "paths",
+      "dirNames",
+      "validation",
+      "storageKeys",
+      "routes",
+      "globalAssistant",
+      "novelImport"
+    ],
+    "draftPathInvalid": "草稿源路径无效",
+    "draftTargetPathInvalid": "草稿目标路径无效: {path}",
+    "draftSourceInvalid": "草稿源文件不是草稿目录内的普通文件",
+    "settingsOverlayCorrupt": "设置覆盖层 JSON 损坏，已保留原文件并拒绝覆盖",
+    "settingsOverlayShapeInvalid": "设置覆盖层文件形态无效，已保留原文件并拒绝覆盖",
+    "settingsOverlayBackupFailed": "设置覆盖层 JSON 损坏且原文件备份失败，已拒绝覆盖",
+    "confirmCardLabels": {
+      "createNovel": "创建小说",
+      "updateSettings": "修改设置",
+      "updateMcp": "MCP 配置",
+      "manageSkills": "技能管理",
+      "updateToolBindings": "工具权限",
+      "factoryReset": "恢复出厂设置",
+      "createPipeline": "创建流水线",
+      "runPipeline": "运行流水线",
+      "setSetting": "修改设置段",
+      "saveCustomAgent": "自定义代理",
+      "deleteCustomAgent": "删除自定义代理",
+      "installPlugin": "安装插件",
+      "removePlugin": "移除插件"
+    },
+    "historyMaxSessions": 50,
+    "historyTitleMaxChars": 40,
+    "actionExpiredHint": "此前的确认卡已过期，未执行的操作已取消；如需继续请重新发起。",
+    "historyUi": {
+      "buttonLabel": "历史",
+      "listTitle": "历史会话",
+      "emptyHint": "暂无历史会话",
+      "currentBadge": "当前",
+      "switchLabel": "切回",
+      "removeLabel": "删除",
+      "removeConfirm": "删除该会话的对话记录与持久会话产物？此操作不可恢复。",
+      "clearAllLabel": "清空历史",
+      "clearAllConfirm": "清空后将删除全部历史会话的对话记录与模型上下文，确定清空？",
+      "closeLabel": "返回当前会话",
+      "messageCount": "{count} 条消息",
+      "titleFallback": "（无标题会话）",
+      "switchHint": "切回历史会话后可继续对话，模型会沿用该会话此前的上下文。",
+      "switchActiveTitle": "切换历史会话",
+      "switchActiveConfirm": "切换会中止当前正在生成的回复。确定切换吗？",
+      "switchActivePositive": "中止并切换",
+      "switchFailed": "该历史会话已不可用，请重新打开历史列表。",
+      "switchAgentMissing": "该历史会话的代理已不存在，无法切回。"
+    },
+    "inputUi": {
+      "placeholder": "与{agent}对话，Enter 发送，Shift+Enter 换行；输入 / 调用技能...",
+      "emptyText": "和全局助手聊聊你的工作空间：",
+      "emptyHint": "可以直接描述任务，也可以发送外部小说路径开始导入。"
+    },
+    "sessionUi": {
+      "newSessionLabel": "新会话",
+      "newSessionTitle": "新建会话",
+      "newSessionActiveContent": "将中止当前生成任务，并清空全部聊天记录，操作不可恢复。",
+      "newSessionContent": "将清空全部聊天记录，操作不可恢复。",
+      "switchAgentTitle": "切换代理",
+      "switchAgentContent": "当前对话会以文字稿交接给「{agent}」，历史保留并可随时切回。",
+      "cancelLabel": "取消"
+    }
+  },
+  "novelImport": {
+    "sourceDir": "导入原稿",
+    "originalDir": "原件",
+    "textDir": "文本",
+    "manifestFile": "清单.json",
+    "candidateFile": "章节候选.json",
+    "encodingReportFile": "编码与转换报告.md",
+    "placeholderName": "匿名小说",
+    "planFile": "搬运计划.json",
+    "checksumFile": "搬运校验.json",
+    "encodings": [
+      "utf-8",
+      "gb18030",
+      "big5",
+      "shift_jis"
+    ],
+    "containerFormats": {
+      "docxExtensions": [
+        ".docx",
+        ".docm",
+        ".dotx"
+      ],
+      "epubExtensions": [
+        ".epub"
+      ],
+      "rejectedExtensions": [
+        ".pdf",
+        ".mobi",
+        ".azw3",
+        ".azw",
+        ".fb2",
+        ".djvu",
+        ".chm"
+      ]
+    },
+    "limits": {
+      "maxFileBytes": 209715200,
+      "maxFileCount": 5000,
+      "maxDepth": 8,
+      "printableFloor": 0.8
+    },
+    "tocDetect": {
+      "headFraction": 0.3,
+      "minRunLength": 5,
+      "minTrailingChars": 200,
+      "trailingLookbackLines": 3
+    },
+    "preface": {
+      "scanLines": 60
+    },
+    "prefaceKeywords": [
+      "序",
+      "前言",
+      "版权",
+      "目录",
+      "勘误",
+      "致谢",
+      "后记",
+      "番外",
+      "作者按",
+      "自序"
+    ],
+    "decode": {
+      "cjkRatioFloor": 0.55
+    },
+    "structure": {
+      "bareShortMaxChars": 20,
+      "headPreviewChars": 300,
+      "candidateLinesPerFile": 400
+    },
+    "skipReasons": {
+      "depth_exceed": "目录层级过深",
+      "count_exceed": "文件数超限",
+      "size_exceed": "单文件超限",
+      "unsupported_type": "格式不支持",
+      "unreadable": "不可读",
+      "pdf_unsupported": "PDF 需先导出为 txt 或 docx",
+      "container_convert_failed": "容器格式解包失败",
+      "link_rejected": "符号链接或目录联接已拒绝"
+    },
+    "importDialog": {
+      "title": "导入外部小说",
+      "pickFilesLabel": "选择文件",
+      "pickDirsLabel": "选择目录",
+      "sendLabel": "确定导入",
+      "cancelLabel": "取消",
+      "emptyHint": "请先选择原稿文件或目录",
+      "sentToast": "已交给全局助手处理",
+      "notStarted": "导入未开始：当前没有可用代理或任务占用中，请稍后重试",
+      "skippedSummary": "跳过 {count} 项"
+    },
+    "assistantTemplate": "请导入小说到当前软件，原稿：{sources}",
+    "states": {
+      "importingLabel": "导入中",
+      "importingHint": "本书正在导入，完成后可进入工作空间",
+      "failedLabel": "导入未完成",
+      "failedHint": "本次导入未收口，可进入查看已落盘内容",
+      "duplicateHint": "与 {source} 内容重复，按副本登记（不重复导入）"
+    },
+    "rejectedPdfHint": "检测到 PDF 文件。PDF 是排版格式，文本提取无法保证与原文一致，请先导出为 txt 或 docx 再导入；其余文件已正常复制到资料目录。"
+  },
+  "misc": {
+    "promptMaxLength": 20000,
+    "modelDiscoveryTimeoutMs": 15000,
+    "modelDiscoveryMaxResponseBytes": 2097152,
+    "migrationWindowCloseTimeoutMs": 30000
+  },
+  "compaction": {
+    "settingsNamespace": "inkmind-compaction",
+    "ui": {
+      "subtitle": "会话历史接近模型窗口时，较早的对话会被折叠成一条摘要。默认用当前会话的模型写摘要；切到窗口更小的模型后，摘要请求本身也可能超出窗口，指定一个上下文更大的模型可避免压缩失败。",
+      "followLabel": "跟随当前会话模型",
+      "followHint": "官方默认：空对 = 用最近一次请求的模型写摘要",
+      "customLabel": "指定模型",
+      "modelPlaceholder": "选择模型",
+      "needModel": "请选择摘要模型（或切换为跟随当前会话模型）",
+      "save": "保存",
+      "saved": "压缩设置已保存，下一次对话生效",
+      "loadFailed": "加载压缩设置失败",
+      "saveFailed": "保存压缩设置失败",
+      "reloadFailed": "设置已保存，但运行时重载失败，重启应用后生效"
+    }
+  },
+  "writing": {
+    "bodyIndent": "　　",
+    "chapterTitle": {
+      "numberStyle": "arabic",
+      "prefix": "第",
+      "suffix": "章",
+      "separator": " "
+    },
+    "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，本章字数必须落在 {range} 字范围内（区间在「设置 → 写作参数」中维护）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
+    "writingPolicyInstruction": "【正文与产物冲突硬规则】\n1. 正文格式：正文（正文/ 下 .txt）第 1 行章节标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进，段落之间不得出现任何空白行；LF 换行、末尾一个换行。\n2. 产物冲突：只有同一事实的明确对立才算冲突；一方有、另一方未涉及不算。优先级（高 → 低）：世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔。低优先级修改以符合高优先级，不得反向修改。同类型靠前者优先：章纲/正文按章号，卷纲按卷序，其它多文件按文件名自然序，单文件内条目按出现顺序。作者当轮明确指定裁决时以作者指令为准。\n3. 导入保真例外：导入搬运不改写原稿正文，设计层归纳以原稿正文为准；导入完成后的新生成内容按上表。\n本段为宿主硬规则，优先于工作空间指令、项目指令与技能正文中的旧口径。",
+    "settingsNamespace": "inkmind-writing",
+    "chapterWordsKey": "chapterWords",
+    "defaultChapterWords": "2100-2500",
+    "rangeMaxValue": 20000,
+    "rangeSeparator": "-",
+    "ui": {
+      "title": "章节字数范围",
+      "subtitle": "单章正文的合法字数区间，写作硬约束与正文体检共用这一区间；留空则按出厂 {default} 处理。",
+      "minLabel": "下限",
+      "maxLabel": "上限",
+      "preview": "当前生效区间 {min}-{max} 字",
+      "save": "保存",
+      "saved": "写作参数已保存",
+      "loadFailed": "加载写作参数失败",
+      "saveFailed": "保存写作参数失败",
+      "rangeEmpty": "下限与上限都必须填写",
+      "rangeNotInteger": "下限与上限都须为非负整数",
+      "rangeOrder": "下限须小于上限",
+      "rangeTooLarge": "上限超出允许范围（最大 {max}）"
+    }
+  },
+  "tray": {
+    "settingsNamespace": "inkmind-tray",
+    "defaultEnabled": false,
+    "ui": {
+      "closeToTrayLabel": "关闭主窗口时收进系统托盘",
+      "closeToTrayHint": "开启后，关闭小说列表窗口不会退出应用，而是收进系统托盘继续运行；点击托盘图标重新打开主界面，右键托盘图标可打开主界面或退出。",
+      "loadFailed": "加载托盘设置失败",
+      "saveFailed": "保存托盘设置失败",
+      "saved": "托盘设置已保存",
+      "menuShow": "打开主界面",
+      "menuQuit": "退出"
+    }
+  },
+  "approval": {
+    "settingsNamespace": "inkmind-approval",
+    "defaultMode": "workspace-write",
+    "manualToolNames": [
+      "write",
+      "edit",
+      "chapter_write",
+      "chapter_commit",
+      "chapter_patch",
+      "run_skill_script",
+      "generate_image",
+      "pwsh",
+      "bash"
+    ],
+    "modes": {
+      "read-only": "仅可查看",
+      "workspace-write": "工作区内修改",
+      "danger-full-access": "完全权限",
+      "auto": "自动审查"
+    },
+    "sandboxMode": {
+      "read-only": "read-only",
+      "workspace-write": "workspace-write",
+      "danger-full-access": "danger-full-access",
+      "auto": "danger-full-access"
+    },
+    "experimentalModes": [
+      "auto"
+    ],
+    "expBadge": "EXP",
+    "autoReviewMaxTokens": 512,
+    "ui": {
+      "label": "权限模式",
+      "aria": "选择权限模式",
+      "ariaCurrent": "权限模式，当前：{name}",
+      "currentBadge": "当前",
+      "readOnlyHint": "仅可查看：文件写入被禁用，模型只能读取与回答",
+      "workspaceWriteHint": "工作区内修改：可写当前小说工作区，工作区之外的操作逐次确认",
+      "fullAccessHint": "完全权限：减少确认步骤，可直接执行敏感操作、文件修改与外部命令",
+      "autoHint": "无沙箱运行；每次原生工具调用前由同一模型进行实验性审查（消耗额外 token）",
+      "loadFailed": "加载权限模式失败",
+      "saveFailed": "保存权限模式失败",
+      "saved": "权限模式已切换",
+      "appliedReadOnly": "已切换为仅可查看：下一次工具调用起生效（文件写入被禁用）",
+      "appliedWorkspaceWrite": "已切换为工作区内修改：下一次工具调用起生效（可写当前小说工作区）",
+      "appliedFullAccess": "已切换为完全权限：下一次工具调用起生效（全部操作直接执行）",
+      "appliedAuto": "已切换为自动审查：下一次工具调用起生效（每次调用前由模型审查）",
+      "confirmFullAccessTitle": "确认启用完全权限？",
+      "confirmFullAccessBody": "启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。",
+      "confirmFullAccessOk": "我已了解风险，并愿意继续",
+      "confirmAutoTitle": "确认启用自动审查（实验）？",
+      "confirmAutoBody": "自动审查不使用沙箱。每次原生工具调用前，都会由与当前代理相同的模型进行审查；审查拒绝的调用由你批准或拒绝。此功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。",
+      "confirmAutoOk": "我已了解这些风险，并愿意继续",
+      "enableFullAccess": "启用完全权限",
+      "enableAuto": "启用自动审查",
+      "cancel": "取消"
+    },
+    "card": {
+      "title": "需要你的批准",
+      "toolLabel": "工具",
+      "allow": "允许本次",
+      "reject": "拒绝",
+      "allowHint": "仅批准这一次调用，不改变权限模式",
+      "rejectHint": "拒绝后模型会收到拒绝结果并继续其余工作"
+    }
+  },
+  "imageGeneration": {
+    "apiTypes": [
+      "openai-images",
+      "google-generative-ai"
+    ],
+    "apiTypeLabels": {
+      "openai-images": "OpenAI 兼容图像接口",
+      "google-generative-ai": "Google Gemini 图像"
+    },
+    "timeoutMs": 180000,
+    "testConnectionTimeoutMs": 15000,
+    "maxCandidates": 4,
+    "defaultSize": "768x1024",
+    "sizePresets": [
+      "1024x1024",
+      "768x1024",
+      "1024x1536",
+      "1536x1024",
+      "1024x1792",
+      "1792x1024"
+    ],
+    "outputDir": "设计/封面设计",
+    "fileNameTemplate": "封面-{timestamp}.png",
+    "mediaTypes": {
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/webp": ".webp",
+      "image/gif": ".gif",
+      "image/bmp": ".bmp",
+      "image/svg+xml": ".svg",
+      "image/x-icon": ".ico"
+    },
+    "maxFileSizeBytes": 20971520,
+    "previewMinScale": 0.05,
+    "previewMaxScale": 8,
+    "previewZoomStep": 1.25,
+    "titleInstructionTemplate": "画面必须出现书名文字「{title}」，一字不差地完整渲染，不得改写、删字、增字或重复；置于封面视觉焦点区域，使用与整体风格协调的艺术字体，文字周围背景保持简洁以确保可读性，不得出现错别字、缺笔画、变形或被画面边缘裁切。",
+    "authorInstructionTemplate": "画面必须出现作者行「{author}著」——作者名后紧跟一个「著」字，「著」不得省略；「著」字可用特殊符号圈起（如 〔著〕、【著】、○著），也可用特殊符号与作者名分隔（如 {author}·著、{author} 著），符号只作装饰、不得压住笔画；作者行置于书名正下方的次要区域，字号明显小于书名，与书名保持清晰间距，不得出现错别字、缺笔画、变形或被裁切。",
+    "metaContextOrder": 97,
+    "notConfiguredMessage": "未配置图像生成模型，请先到 设置 → 图像生成 添加供应商与模型",
+    "noDefaultModelMessage": "已添加图像供应商与模型，但未设置默认图像模型。请到 设置 → 图像生成 在目标模型上选择「设为默认图像模型」",
+    "authorRequiredMessage": "尚未设置作者名，无法生成封面。请先到 设置 → 图像生成 → 默认作者名 填写全局作者名，或在书籍信息中填写本书作者名",
+    "googleOfficialBaseUrl": "https://generativelanguage.googleapis.com/v1beta"
+  },
+  "usage": {
+    "globalDir": "usage",
+    "retentionDays": 365,
+    "defaultRangeDays": 30,
+    "millisecondsPerDay": 86400000,
+    "coverExcludedMessage": "封面图生成不计入文本用量统计",
+    "ui": {
+      "title": "用量统计",
+      "rangePlaceholder": "选择日期范围",
+      "query": "查询",
+      "empty": "暂无用量记录",
+      "loadFailed": "用量查询失败",
+      "selectRange": "请选择日期范围",
+      "scopeLabel": "统计范围",
+      "scopeAll": "全部",
+      "scopeNovel": "单本小说",
+      "scopeAgent": "单个代理",
+      "metrics": {
+        "count": "请求数",
+        "input": "输入",
+        "output": "输出",
+        "cacheRead": "缓存读取"
+      },
+      "dimensions": {
+        "day": "按日",
+        "month": "按月",
+        "feature": "按功能",
+        "model": "按模型",
+        "provider": "按供应商",
+        "novel": "按小说",
+        "agent": "按代理"
+      },
+      "features": {
+        "chat": "对话",
+        "floating": "悬浮助手",
+        "rewrite": "文章重写",
+        "consistency": "一致性检查",
+        "global-assistant": "全局助手",
+        "pipeline": "流水线"
+      },
+      "fallbacks": {
+        "novel": "未关联小说",
+        "agent": "全局助手"
+      }
+    }
+  },
+  "websearch": {
+    "settingsNamespace": "inkmind-websearch",
+    "freeSearch": {
+      "providerId": "ddg",
+      "engine": "bing",
+      "bingMarket": "zh-CN",
+      "lang": "zh",
+      "settingsNamespace": "free-search"
+    },
+    "fetchProviderId": "http",
+    "maxResults": 8,
+    "maxQueries": 4,
+    "searchTimeoutMs": 30000,
+    "fetchTimeoutMs": 30000,
+    "fetchMaxOutputChars": 200000
+  },
+  "customAgent": {
+    "maxCount": 32,
+    "maxNameLength": 64,
+    "maxIdLength": 64,
+    "maxDescriptionLength": 512,
+    "maxInstructionsBytes": 32768,
+    "maxTools": 128,
+    "maxSkills": 16,
+    "toolNamePattern": {
+      "pattern": "^(?:[a-z][a-z0-9_]*|mcp__[A-Za-z0-9_.-]+__(?:\\*|[A-Za-z0-9_.-]+))$",
+      "flags": ""
+    },
+    "idPattern": {
+      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+      "flags": "i"
+    },
+    "messages": {
+      "invalidId": "自定义代理 ID 无效（小写字母开头，仅含字母数字与连字符）",
+      "duplicateId": "自定义代理 ID 已存在或与内置代理冲突",
+      "invalidName": "自定义代理名称无效",
+      "invalidInstructions": "自定义代理指令无效",
+      "invalidTemperature": "自定义代理温度无效（必须是 {min} 到 {max} 之间的数字）",
+      "tooMany": "自定义代理数量已达上限",
+      "notFound": "自定义代理不存在",
+      "invalidInput": "自定义代理参数无效",
+      "saved": "自定义代理已保存",
+      "deleted": "自定义代理已删除",
+      "builtinDeleteRejected": "系统预设代理不可删除",
+      "busy": "其他保存操作进行中，请稍后重试",
+      "deleteWorkspaceMissing": "工作空间根缺失，无法核验流水线/模板引用，已阻止删除",
+      "deleteReferenced": "代理仍被引用，无法删除：{references}。请先修改或删除这些流水线/模板。",
+      "deleteScanIncomplete": "无法完整核验流水线/模板引用（{count} 处读取或解析失败），已阻止删除。请修复文件访问权限或损坏文件后重试。"
+    }
+  },
+  "currentFile": {
+    "noSelection": "用户当前没有选中任何文件。必须向用户确认要处理哪个文件，或明确拒绝执行，不要自行挑选文件。",
+    "directorySelected": "用户当前选中的是目录，不是文件。必须向用户确认要处理哪个文件，或明确拒绝执行。",
+    "missing": "用户此前选中的路径在磁盘上已不存在（可能已被删除或移动）。必须向用户确认要处理哪个文件，或明确拒绝执行。",
+    "channelNotReady": "尚未收到工作台的当前选中文件上报。必须向用户确认要处理哪个文件，或明确拒绝执行，不要自行挑选文件。"
+  },
+  "settings": {
+    "ui": {
+      "headerTitle": "设置",
+      "backToList": "返回小说列表",
+      "backToListFailed": "返回小说列表失败，请重试",
+      "retry": "重试",
+      "cancel": "取消",
+      "emptyNoData": "暂无数据",
+      "nav": {
+        "groups": {
+          "general": "通用",
+          "models": "模型与图像",
+          "agents-tools": "代理与工具",
+          "writing": "写作辅助",
+          "data": "数据"
+        },
+        "items": {
+          "workspace": "小说存放目录",
+          "font-sizes": "字体大小",
+          "theme": "主题",
+          "tray": "托盘",
+          "providers": "供应商配置",
+          "model-binding": "模型与代理绑定",
+          "model-gateway": "模型网关",
+          "compaction": "上下文压缩",
+          "image-generation": "图像生成",
+          "agents": "代理配置",
+          "custom-agents": "自定义代理",
+          "skills": "技能管理",
+          "writing": "写作参数",
+          "global": "代理指令",
+          "model-tools": "模型工具",
+          "mcp-access": "MCP 接入",
+          "selection-actions": "选区快捷操作",
+          "agent-suggestions": "代理快捷建议",
+          "usage": "用量统计",
+          "transfer": "备份与迁移",
+          "about": "关于作者"
+        },
+        "filter": {
+          "placeholder": "搜索设置项",
+          "noResult": "没有匹配的设置项"
+        }
+      },
+      "appVersion": {
+        "label": "版本",
+        "unavailable": "未知"
+      },
+      "sections": {
+        "theme": "主题",
+        "providers": "供应商配置",
+        "modelBinding": "模型与代理绑定",
+        "modelGateway": "模型网关",
+        "imageGeneration": "图像生成",
+        "compaction": "上下文压缩",
+        "skills": "技能管理",
+        "writing": "写作参数",
+        "global": "代理指令",
+        "modelTools": "模型工具",
+        "mcpAccess": "MCP 接入",
+        "selectionActions": "选区快捷操作",
+        "agentSuggestions": "代理快捷建议",
+        "agents": "代理配置",
+        "customAgents": "自定义代理",
+        "fontSizes": "字体大小",
+        "tray": "托盘",
+        "about": "关于作者"
+      },
+      "subtitles": {
+        "workspace": "查看并迁移小说存放目录路径",
+        "theme": "选择界面配色风格（明暗模式在右上角切换）",
+        "tray": "关闭主窗口时收进系统托盘，托盘图标右键可退出应用",
+        "providers": "管理供应商、获取并添加模型",
+        "model-binding": "选择默认模型，并将模型绑定到代理",
+        "model-gateway": "把一个已配置模型开放为 OpenAI 兼容接口，供外部软件调用",
+        "image-generation": "配置图像供应商、默认图像模型与封面渲染的默认作者名",
+        "compaction": "会话历史的自动压缩：指定写摘要的模型（默认跟随当前会话模型）",
+        "agents": "按代理集中配置人设提示词、工具绑定与启用技能（集中落盘、可迁移）；工具绑定不决定读取范围，默认读取域由系统提示词约束",
+        "custom-agents": "注册自定义代理：人设、工具绑定、启用技能与绑定模型",
+        "skills": "安装与卸载技能包",
+        "writing": "章节字数区间与写作硬约束",
+        "global": "编辑工作空间根 AGENTS.md：作为全部代理每个会话的基线指令（读写后按需刷新）",
+        "model-tools": "配置降得快与朱雀检测两项内置工具的开关与密钥",
+        "mcp-access": "连接外部 MCP 服务器，或把本机能力以 MCP 服务对外开放",
+        "selection-actions": "自定义选区快捷按钮的名称、顺序与提示词",
+        "transfer": "导出/导入界面偏好（模型绑定、快捷操作、代理建议、字号），或恢复出厂设置（清除工作空间全部自定义设置并自动重启）",
+        "usage": "按时间范围查看模型用量",
+        "agent-suggestions": "管理代理建议提示词",
+        "font-sizes": "分别调整编辑区、侧栏和底栏字号",
+        "about": "作者信息、项目链接与支持方式"
+      },
+      "modelTools": {
+        "introTitle": "工具是否可用由代理绑定决定",
+        "introBody": "内置工具的可见性由「代理配置 → 工具绑定」逐项勾选决定：勾选即用，未勾选的代理看不到对应工具。"
+      },
+      "mcpAccess": {
+        "introTitle": "MCP 支持双向接入",
+        "introBody": "向下：连接外部 MCP 服务器，让本软件的代理使用它们的工具；向上：开启对外 MCP 服务，让外部 AI 软件调用本项目的文件、代理与流水线能力。",
+        "serversTitle": "连接外部 MCP 服务器",
+        "serversHint": "以 JSON 配置服务器：stdio 型含 command/args/env/cwd，streamable-http 型含 url/headers；保存后由主进程落盘到当前工作空间的 settings.yaml 并即时热重载，服务器工具以 mcp__服务器名__工具名 注入「代理配置 → 工具绑定」。命令（如 npx、uvx、python）需要本机具备对应运行时。",
+        "fileLabel": "配置文件：{path}",
+        "emptyHint": "留空保存即删除全部 MCP 服务器配置。",
+        "placeholder": "{\n  \"servers\": {\n    \"fetch\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"mcp-fetch\"]\n    }\n  }\n}",
+        "save": "保存 MCP 配置",
+        "saved": "MCP 配置已保存并重连",
+        "saveFailed": "保存 MCP 配置失败",
+        "loadFailed": "加载 MCP 配置失败",
+        "invalidJson": "MCP 配置不是合法 JSON，请检查 JSON 语法（常见原因：多余/缺失逗号、引号未闭合）"
+      },
+      "providersLoadFailed": "供应商加载失败",
+      "workspaceNotReadyGuide": "请先返回小说列表页选择工作空间，再回来配置供应商。",
+      "keyStorageWarningTitle": "API Key 无法加密存储",
+      "keyStorageWarningBody": "当前系统安全存储不可用，无法安全保存新的 API Key；请修复系统凭据存储后再试。",
+      "importSkippedSummary": "已跳过 {count} 个不具备安全导入资格或属于敏感范围的设置条目",
+      "importNoSafeData": "设置包没有可安全导入的数据，已跳过 {count} 个条目",
+      "addProvider": "添加供应商",
+      "editProvider": "编辑供应商",
+      "addModel": "添加模型",
+      "editModel": "编辑模型",
+      "bindingsLoadFailed": "模型绑定加载失败",
+      "bindingEmptyText": "尚未添加任何模型",
+      "goToProviders": "前往供应商配置",
+      "defaultModelLabel": "默认模型",
+      "defaultModelPlaceholder": "请先添加模型",
+      "dirtyTitle": "有未保存的修改",
+      "dirtyNavContent": "当前面板存在未保存的修改，切换页签将丢弃这些修改，确定继续？",
+      "dirtyNavPositive": "丢弃并切换",
+      "dirtyCloseContent": "存在未保存的设置草稿，关闭窗口将丢弃这些修改，确定继续？",
+      "dirtyClosePositive": "丢弃并关闭",
+      "deleteProviderTitle": "确认删除供应商",
+      "deleteProviderContent": "删除供应商将同时移除其模型和相关绑定，是否继续？",
+      "addModelFailed": "添加模型失败",
+      "editModelFailed": "编辑模型失败",
+      "thinkingLabel": "思考档位",
+      "thinkingAuto": "默认",
+      "thinkingOff": "不思考",
+      "thinkingLevelNames": {
+        "minimal": "最低",
+        "low": "低",
+        "light": "精简",
+        "medium": "中",
+        "balanced": "均衡",
+        "high": "高",
+        "deep": "深思",
+        "xhigh": "极高",
+        "max": "最大"
+      },
+      "thinkingAutoHint": "跟随该模型官方声明的默认档；未声明默认档时取最低可用档（成本与延迟更可控）",
+      "thinkingNoLevels": "该模型未声明可用的思考档位",
+      "thinkingCannotDisable": "该模型没有关闭档，只能按它声明的档位请求",
+      "thinkingDegraded": "所选档位当前不可用，已就近改为 {level}",
+      "removeModelFailed": "删除模型失败",
+      "discoverFailed": "模型发现失败",
+      "defaultModelSaved": "默认模型已保存",
+      "defaultModelSaveFailed": "默认模型保存失败",
+      "bindingsSaveSkipped": "其他保存操作进行中，本次绑定修改未保存，已恢复为上次保存的配置",
+      "bindingsSaveFailed": "保存绑定失败",
+      "saveBusy": "其他保存操作进行中，请稍后重试",
+      "agentBindingEmpty": "暂无代理绑定数据",
+      "bindingsNote": "模型、思考档位与温度会立即保存，并应用于该代理新建的会话；档位选项来自该模型官方声明的可选档位，对话输入区可临时改本轮档位（不改这里的默认）。温度留空表示不注入，由供应商自行决定。",
+      "bindingThinkingFollowDefault": "跟随默认模型的变体",
+      "temperatureLabel": "温度",
+      "temperatureUnset": "不设置",
+      "temperatureHint": "该代理每次模型请求的采样温度；留空 = 不注入，由供应商自行决定。部分模型开启深度思考后不采信温度。",
+      "temperatureInvalid": "温度设置无效",
+      "refresh": "刷新",
+      "apiKeyKeepPlaceholder": "留空表示不修改",
+      "modelContextWindowLabel": "上下文窗口",
+      "modelContextWindowPlaceholder": "留空沿用默认，例如 200000",
+      "modelContextWindowHint": "该模型的上下文窗口 token 数；留空沿用官方默认。供应商容量覆盖优先于此处。",
+      "modelMaxTokensLabel": "单次输出上限",
+      "modelMaxTokensPlaceholder": "留空表示不限制，例如 8192",
+      "modelMaxTokensHint": "单次请求的最大输出 token 数；设置后长产出可能被截断。",
+      "modelCompatLabel": "兼容开关",
+      "modelCompatPlaceholder": "{\"thinkingFormat\": \"qwen\"}",
+      "modelCompatHint": "模型级 pi-ai 兼容开关，JSON 对象；留空表示无，优先级高于供应商级。",
+      "modelReasoningEffortsLabel": "可用思考档位",
+      "modelReasoningEffortsHint": "每个变体 = 变体名 + 该变体发出的常量（与 OpenCode 的 variants: { high: { reasoningEffort: \"high\" } } 同构；变体名固定为协议七档，常量按供应商文档自由填写，例如 high / ultra / detailed）。「不思考」变体需填上游认的关闭拼写（例如 none）：留空时程序会发出字面量 off，上游不一定认；不添加任何变体表示该模型不支持深度思考。",
+      "modelReasoningEffortsWirePlaceholder": "该变体发出的常量，例如 high / ultra / detailed",
+      "modelReasoningEffortsWireTitle": "该变体实际发送的常量（字符串），按供应商官方文档填写",
+      "modelReasoningEffortsAdd": "添加变体",
+      "modelReasoningEffortsNoThinking": "至少声明一个「不思考」以外的档位；只关闭思考不需要声明档位（留空即可）。",
+      "modelCapacityInvalid": "容量必须是正整数",
+      "modelJsonInvalid": "必须是 JSON 对象",
+      "modelFormDirtyContent": "模型表单有未保存的修改，确定放弃并关闭？",
+      "keyHelp": "获取 Key",
+      "testConnection": "测试连接",
+      "providerEnableSwitchLabel": "启用",
+      "providerDisabledTag": "已停用",
+      "providerConfiguredTag": "已配置",
+      "providerKeyMissingTag": "未填 API Key",
+      "providerKeyMissingHint": "无需密钥的本地服务可直接使用；需要鉴权的供应商请先编辑填写 API Key。",
+      "providerNotConfiguredTag": "未配置",
+      "fillAllModels": "全部填入",
+      "modelsEmptyHint": "暂无模型（点「获取模型」批量导入，或「添加模型」手动填写）",
+      "modelsEmptyDisabled": "供应商已停用，启用后可获取或添加模型",
+      "getModels": "获取模型",
+      "getModelsHint": "从供应商读取可用模型清单，勾选后一次保存到该供应商。",
+      "getModelsLoading": "正在获取模型列表…",
+      "getModelsEmpty": "未发现可用模型。可手动添加，或检查供应商端点与 API Key 后重试。",
+      "getModelsAllAdded": "该供应商的模型已全部添加。",
+      "getModelsSelectAll": "全选",
+      "getModelsClearAll": "取消全选",
+      "getModelsSelectedCount": "共 {total} 个模型，已选 {selected} 个",
+      "getModelsAlreadyAdded": "已添加",
+      "getModelsSave": "保存 {count} 个模型",
+      "getModelsManualAdd": "手动添加",
+      "getModelsRetry": "重新获取",
+      "getModelsDirtyClose": "已勾选的模型尚未保存，确定放弃并关闭？",
+      "getModelsContext": "{size} 上下文",
+      "getModelsContextDefault": "{size} 上下文（默认）",
+      "getModelsThinking": "思考：{levels}",
+      "getModelsSaved": "已保存 {added} 个模型（{skipped} 个已存在跳过）",
+      "getModelsSavedPartial": "已保存 {added} 个模型，其余未保存（单条保存失败已中断）",
+      "modelTestNoModels": "请先获取或添加模型后再测试",
+      "modelTestDisabledProvider": "供应商已停用，启用后再测试",
+      "providerDisabledModelAction": "供应商已停用，启用后再管理模型",
+      "modelTestProgress": "测试中 {done}/{total}",
+      "modelTestAllPassed": "模型测试完成：{passed} 个全部通过",
+      "modelTestSummary": "模型测试完成：{passed} 个通过，{failed} 个失败",
+      "modelTestPassedTitle": "测试通过",
+      "modelTestFailedTitle": "测试失败：{reason}",
+      "modelTestFailedFallback": "测试失败",
+      "catalogSectionTitle": "官方目录供应商",
+      "catalogSectionHint": "端点、协议与模型清单由官方目录实时提供，通常只需填写 API Key；部分供应商需要额外环境值（如云账号 ID）。",
+      "catalogPickFirst": "请先从左侧官方目录中选择供应商",
+      "catalogSearchPlaceholder": "搜索供应商名称或标识",
+      "catalogListEmpty": "没有匹配的供应商，换个关键词试试",
+      "catalogListCount": "可用 {available} · 已添加 {configured}",
+      "catalogAddedTag": "已添加",
+      "catalogKeyRequiredTag": "需 Key",
+      "catalogKeyRequiredHint": "该供应商只支持 API Key 认证，保存前需填写。",
+      "catalogKeyRequired": "该供应商需要 API Key，请填写后重试。",
+      "modelProviderDisabled": "供应商已停用，不能新增或修改模型绑定。",
+      "catalogKeyOptionalTag": "免 Key",
+      "catalogEnvCountTag": "{count} 项环境值",
+      "catalogBaseUrlTag": "需端点",
+      "catalogIdentityIdLabel": "标识",
+      "catalogIdentityDrift": "该供应商已不在当前官方目录中（可能随依赖版本升级而变化）；本次修改仅影响凭据与端点，模型清单需重新添加。",
+      "advancedSectionTitle": "高级配置（按需展开）",
+      "advancedFilledBadge": "已填 {count} 项",
+      "providerFormDirtyContent": "供应商表单有未保存的修改，关闭将丢弃这些修改，确定继续？",
+      "sourceLabel": "接入方式",
+      "sourceCatalog": "官方目录",
+      "sourceCustom": "自定义接入",
+      "customHint": "适用于本地模型服务（Ollama / LM Studio / vLLM 等）或官方目录未收录的 OpenAI 兼容端点：自行填写端点与线协议。保存后在供应商卡片上点「获取模型」批量导入，或「添加模型」手动填写。",
+      "catalogModelCount": "{count} 个模型",
+      "catalogBadge": "官方目录",
+      "catalogKeyOptionalHint": "该供应商可以不填 API Key，使用本机云凭据链或应用默认凭据（ADC）认证；也可填入令牌以显式认证。",
+      "catalogOauthOnlyHint": "该供应商仅支持 OAuth 登录（订阅账号），无法通过 API Key 接入。",
+      "catalogManagedModels": "模型清单由官方目录实时提供，增删改在此通道不可用。",
+      "catalogDiscoverUnsupported": "官方目录供应商无需发现模型，清单随目录自动更新。",
+      "catalogEnvSectionLabel": "附加环境值",
+      "catalogEnvSectionHint": "该供应商需要以下环境值随请求解析（例如云账号 ID）；值不是密钥，明文存储在工作空间配置中。",
+      "about": {
+        "intro": "墨灵（InkMind）是一款面向小说作者的 AI 辅助创作桌面应用，由姜强独立开发与维护。",
+        "authorLabel": "作者",
+        "authorName": "姜强",
+        "linksTitle": "相关链接",
+        "repoLabel": "代码仓库",
+        "repoUrl": "https://gitee.com/jiangqiang1996/ink-mind",
+        "supportTitle": "支持作者",
+        "supportIntro": "开源不易，如果墨灵对你有帮助，欢迎请作者喝一杯咖啡，或关注作者的公众号、视频号与抖音号。",
+        "rewardTitle": "赞赏码",
+        "officialAccountTitle": "微信公众号",
+        "wechatChannelsTitle": "微信视频号",
+        "douyinTitle": "抖音号",
+        "douyinHint": "作者不定时直播分享 ComfyUI、漫剧、小说与 AI 使用技巧"
+      }
+    },
+    "form": {
+      "nameLabel": "名称",
+      "namePlaceholder": "供应商名称",
+      "apiKeyLabel": "API Key",
+      "baseUrlLabel": "Base URL",
+      "baseUrlPlaceholder": "https://api.example.com/v1",
+      "apiTypeLabel": "API 类型",
+      "apiTypePlaceholder": "选择 API 类型",
+      "advancedLabel": "高级配置",
+      "advancedPlaceholder": "可按需填入供应商级高级字段，例如：\n{\n  \"headers\": {\"x-custom\": \"value\"},\n  \"compat\": {\"supportsDeveloperRole\": false},\n  \"modelOverrides\": {\"model-id\": {\"contextWindow\": 200000}}\n}\n不强制结构，JSON 合法即可，留空表示无。\n仅 headers / compat / modelOverrides 会被保存，其他键将被忽略。",
+      "advancedHint": "headers / compat / modelOverrides 等全部并入此框，不再单独列出；主进程仅持久化这三个键，其余自定义键保存后会被丢弃。",
+      "cancel": "取消",
+      "save": "保存",
+      "nameRequired": "请输入供应商名称",
+      "apiKeyRequired": "请输入 API Key",
+      "apiKeyOptionalHint": "部分供应商无需密钥（如本地 Ollama / LM Studio），可留空",
+      "apiKeyInvalid": "API Key 无效",
+      "apiKeyStorageUnavailable": "系统安全存储不可用，无法保存 API Key；请修复系统凭据存储后重试",
+      "transactionCorrupt": "{kind} 文件损坏，已保留原文件并拒绝覆盖",
+      "transactionBackupFailed": "{kind} 文件损坏且原文件备份失败，已拒绝覆盖",
+      "transactionPathInvalid": "{kind} 路径不是普通文件，已拒绝配置事务",
+      "transactionRollbackFailed": "供应商配置事务回滚失败，请依据日志检查原文件",
+      "baseUrlRequired": "请输入 Base URL",
+      "urlInvalid": "请输入合法 URL",
+      "apiTypeRequired": "请选择 API 类型",
+      "apiTypeInvalid": "API 类型无效",
+      "advancedJsonInvalid": "高级配置 JSON 无效",
+      "advancedNotObject": "高级配置必须是 JSON 对象",
+      "rowRemove": "移除",
+      "headersInvalid": "headers 必须是值全为字符串的对象",
+      "compatInvalid": "compat 必须是 JSON 对象",
+      "modelOverridesInvalid": "modelOverrides 必须是 { \"模型ID\": { ...覆盖项 } } 形式的对象",
+      "modelOverridesNumbersInvalid": "modelOverrides 覆盖项中的 maxTokens/contextWindow 必须是正整数",
+      "headersSectionLabel": "请求头",
+      "headersSectionHint": "自定义请求头，随每次模型请求一并发送；值必须为字符串。OpenCode 网关所需的会话头与客户端标识由程序自动注入，无需手填。",
+      "headersKeyPlaceholder": "请求头名称，例如 x-custom",
+      "headersValuePlaceholder": "请求头取值",
+      "headersAdd": "添加请求头",
+      "overridesSectionLabel": "模型容量覆盖",
+      "overridesSectionHint": "按模型 ID 覆盖上下文窗口与单次输出上限；留空的项沿用模型条目或官方默认，优先级高于模型条目自身字段。",
+      "overridesModelPlaceholder": "模型 ID（不带供应商前缀）",
+      "overridesAdd": "添加覆盖",
+      "advancedMergeHint": "请求头、容量覆盖可用上方表单维护；改过上方表单时保存以表单为准，未改过时以此框为准。",
+      "catalogUnknown": "该供应商不在当前官方目录中（可能随依赖版本升级而变化），请从目录重新选择",
+      "catalogUnsupported": "该供应商当前不可用（仅支持 OAuth 订阅登录，尚未接入），请选择其他供应商",
+      "catalogBaseUrlRequired": "请输入该供应商的服务端点",
+      "catalogModelManaged": "官方目录供应商的模型清单由目录实时提供，不支持手动增删改",
+      "catalogImmutable": "供应商类型不可变更",
+      "catalogOverrideUnknown": "模型容量覆盖指向的模型不在官方目录中",
+      "envInvalid": "环境变量必须是「名称 → 值」的文本映射",
+      "envKeyPlaceholder": "环境变量名称，例如 CLOUDFLARE_ACCOUNT_ID",
+      "envValuePlaceholder": "环境变量值",
+      "envAdd": "添加环境变量"
+    },
+    "customIdPrefix": "custom-",
+    "modelDiscovery": {
+      "defaultContextWindow": 1000000
+    },
+    "modelTest": {
+      "prompt": "ping",
+      "maxTokens": 32,
+      "timeoutMs": 30000
+    },
+    "catalogProviders": {
+      "keyOptional": [
+        "amazon-bedrock",
+        "google-vertex",
+        "openai-codex"
+      ],
+      "requiresBaseUrl": [
+        "azure-openai-responses"
+      ],
+      "envFields": {
+        "amazon-bedrock": [
+          {
+            "name": "AWS_PROFILE",
+            "label": "AWS 配置档案（可选）",
+            "placeholder": "默认 profile"
+          },
+          {
+            "name": "AWS_REGION",
+            "label": "AWS 区域",
+            "placeholder": "例如 us-east-1"
+          }
+        ],
+        "google-vertex": [
+          {
+            "name": "GOOGLE_CLOUD_PROJECT",
+            "label": "Google Cloud 项目 ID",
+            "placeholder": "my-project"
+          },
+          {
+            "name": "GOOGLE_CLOUD_LOCATION",
+            "label": "区域",
+            "placeholder": "例如 us-central1"
+          },
+          {
+            "name": "GOOGLE_APPLICATION_CREDENTIALS",
+            "label": "服务账号文件路径（可选）",
+            "placeholder": "C:/keys/sa.json"
+          }
+        ],
+        "cloudflare-workers-ai": [
+          {
+            "name": "CLOUDFLARE_ACCOUNT_ID",
+            "label": "Cloudflare 账户 ID",
+            "placeholder": "32 位十六进制"
+          }
+        ],
+        "cloudflare-ai-gateway": [
+          {
+            "name": "CLOUDFLARE_ACCOUNT_ID",
+            "label": "Cloudflare 账户 ID",
+            "placeholder": "32 位十六进制"
+          },
+          {
+            "name": "CLOUDFLARE_GATEWAY_ID",
+            "label": "AI Gateway 网关 ID",
+            "placeholder": "网关名称或 ID"
+          }
+        ]
+      },
+      "helpUrls": {
+        "openai": "https://platform.openai.com/api-keys",
+        "anthropic": "https://console.anthropic.com/settings/keys",
+        "google": "https://aistudio.google.com/apikey",
+        "deepseek": "https://platform.deepseek.com/",
+        "openrouter": "https://openrouter.ai/keys",
+        "groq": "https://console.groq.com/keys",
+        "mistral": "https://console.mistral.ai/api-keys",
+        "xai": "https://console.x.ai/",
+        "together": "https://api.together.ai/settings/api-keys",
+        "fireworks": "https://fireworks.ai/account/api-keys",
+        "cerebras": "https://cloud.cerebras.ai/",
+        "huggingface": "https://huggingface.co/settings/tokens",
+        "nvidia": "https://build.nvidia.com/",
+        "baseten": "https://app.baseten.co/settings/api_keys",
+        "moonshotai": "https://platform.moonshot.ai/",
+        "moonshotai-cn": "https://platform.moonshot.cn/",
+        "minimax": "https://platform.minimax.io/",
+        "minimax-cn": "https://platform.minimaxi.com/",
+        "zai": "https://z.ai/",
+        "zai-coding-cn": "https://bigmodel.cn/",
+        "qwen-token-plan": "https://bailian.console.aliyun.com/",
+        "qwen-token-plan-individual": "https://bailian.console.aliyun.com/",
+        "qwen-token-plan-cn": "https://bailian.console.aliyun.com/",
+        "opencode": "https://opencode.ai/auth",
+        "opencode-go": "https://opencode.ai/",
+        "vercel-ai-gateway": "https://vercel.com/dashboard/ai-gateway",
+        "cloudflare-workers-ai": "https://dash.cloudflare.com/profile/api-tokens",
+        "cloudflare-ai-gateway": "https://dash.cloudflare.com/profile/api-tokens",
+        "github-copilot": "https://github.com/settings/copilot",
+        "amazon-bedrock": "https://console.aws.amazon.com/bedrock/",
+        "google-vertex": "https://console.cloud.google.com/vertex-ai",
+        "azure-openai-responses": "https://portal.azure.com/",
+        "openai-codex": "https://chatgpt.com/",
+        "ant-ling": "https://ant-ling.com/"
+      }
+    }
+  },
+  "ipcChannels": {
+    "AGENT_ABORT": "agent:abort",
+    "AGENT_ARTICLE_REWRITE": "agent:article-rewrite",
+    "AGENT_BATCH_GENERATE": "agent:batch-generate",
+    "AGENT_BATCH_PROGRESS": "agent:batch-progress",
+    "AGENT_CHAT": "agent:chat",
+    "AGENT_CLEAR_SESSION": "agent:clear-session",
+    "AGENT_COMMAND_RUN": "agent:command-run",
+    "AGENT_COMPACTION": "agent:compaction",
+    "AGENT_CONTEXT_USAGE": "agent:context-usage",
+    "AGENT_CURRENT_FILE_SET": "agent:current-file-set",
+    "AGENT_DONE": "agent:done",
+    "AGENT_EFFECTIVE_MODEL": "agent:effective-model",
+    "AGENT_ERROR": "agent:error",
+    "AGENT_FILE_CHANGE": "agent:file-change",
+    "AGENT_GOAL_CHANGED": "agent:goal-changed",
+    "AGENT_LIST": "agent:list",
+    "AGENT_NEW_SESSION": "agent:new-session",
+    "AGENT_PENDING_CANCELLED": "agent:pending-cancelled",
+    "AGENT_PENDING_DELIVERED": "agent:pending-delivered",
+    "AGENT_PENDING_UPDATE": "agent:pending-update",
+    "AGENT_QUESTION_ANSWER": "agent:question-answer",
+    "AGENT_QUESTION_ASKED": "agent:question-asked",
+    "AGENT_QUESTION_SETTLED": "agent:question-settled",
+    "AGENT_REASONING": "agent:reasoning",
+    "AGENT_RESOLVE_BY_PATH": "agent:resolve-by-path",
+    "AGENT_SESSION_PRUNED": "agent:session-pruned",
+    "AGENT_SUB_SESSION_EVENT": "agent:sub-session-event",
+    "AGENT_SWITCH": "agent:switch",
+    "AGENT_TEXT_DELTA": "agent:text-delta",
+    "AGENT_TOOL_EVENT": "agent:tool-event",
+    "AGENT_VERSION_DIFF": "agent:version-diff",
+    "AGENT_VERSION_LIST": "agent:version-list",
+    "AGENT_VERSION_ROLLBACK": "agent:version-rollback",
+    "EDITOR_CATALOG_CHILDREN": "editor:catalog-children",
+    "EDITOR_CATALOG_DESCRIPTIONS": "editor:catalog-descriptions",
+    "OUTLINE_READ": "outline:read",
+    "OUTLINE_APPLY": "outline:apply",
+    "CHARACTER_GRAPH_READ": "character:graph-read",
+    "EDITOR_COPY_ENTRY": "editor:copy-entry",
+    "EDITOR_CREATE_ENTRY": "editor:create-entry",
+    "EDITOR_DELETE_ENTRY": "editor:delete-entry",
+    "EDITOR_EXPORT_BOOK": "editor:export-book",
+    "EDITOR_MOVE_ENTRY": "editor:move-entry",
+    "EDITOR_READ_FILE": "editor:read-file",
+    "EDITOR_READ_IMAGE": "editor:read-image",
+    "EDITOR_READ_TREE": "editor:read-tree",
+    "EDITOR_RENAME_ENTRY": "editor:rename-entry",
+    "EDITOR_REPLACE_IN_FILES": "editor:replace-in-files",
+    "EDITOR_RESOLVE_ABS_PATH": "editor:resolve-abs-path",
+    "EDITOR_SEARCH_IN_FILES": "editor:search-in-files",
+    "EDITOR_TREE_CHANGED": "editor:tree-changed",
+    "EDITOR_WRITE_FILE": "editor:write-file",
+    "GLOBAL_ABORT": "global:abort",
+    "GLOBAL_ACTION_CHANGED": "global:action-changed",
+    "GLOBAL_ACTION_CONFIRM": "global:action-confirm",
+    "GLOBAL_ACTION_DISCARD": "global:action-discard",
+    "GLOBAL_ACTION_LIST": "global:action-list",
+    "GLOBAL_CHAT": "global:chat",
+    "GLOBAL_CLEAR_SESSION": "global:clear-session",
+    "GLOBAL_IMPORT_START": "global:import-start",
+    "GLOBAL_LIST_AGENTS": "global:list-agents",
+    "GLOBAL_NEW_SESSION": "global:new-session",
+    "GLOBAL_PENDING_UPDATE": "global:pending-update",
+    "GLOBAL_SWITCH_AGENT": "global:switch-agent",
+    "IMAGE_CANCEL": "image:cancel",
+    "IMAGE_GENERATE": "image:generate",
+    "IMAGE_GENERATED": "image:generated",
+    "IMAGE_TASK_REGISTERED": "image:task-registered",
+    "IMAGE_TASK_SETTLED": "image:task-settled",
+    "LOG_RENDERER_WRITE": "log:renderer-write",
+    "NOTIFICATION_SHOW": "notification:show",
+    "PIPELINE_ABORT": "pipeline:abort",
+    "PIPELINE_AUTHORING_STATE": "pipeline:authoring-state",
+    "PIPELINE_COMPLETE": "pipeline:complete",
+    "PIPELINE_CREATE": "pipeline:create",
+    "PIPELINE_DELETE": "pipeline:delete",
+    "PIPELINE_LIST": "pipeline:list",
+    "PIPELINE_PLAN": "pipeline:plan",
+    "PIPELINE_PROGRESS": "pipeline:progress",
+    "PIPELINE_RUN": "pipeline:run",
+    "PIPELINE_PAUSE": "pipeline:pause",
+    "PIPELINE_RESUME": "pipeline:resume",
+    "PIPELINE_RUNS_LIST": "pipeline:runs-list",
+    "PIPELINE_RUN_DETAIL": "pipeline:run-detail",
+    "PIPELINE_TEMPLATES": "pipeline:templates",
+    "PIPELINE_UNIT_DONE": "pipeline:unit-done",
+    "PIPELINE_UNIT_ERROR": "pipeline:unit-error",
+    "PIPELINE_UNIT_START": "pipeline:unit-start",
+    "PIPELINE_UPDATE": "pipeline:update",
+    "RENAME_APPLY": "rename:apply",
+    "RENAME_SCAN": "rename:scan",
+    "SETTINGS_AGENT_DEFAULTS_RESET": "settings:agent:reset-defaults",
+    "SETTINGS_AGENT_SUGGESTIONS_GET": "settings:agent-suggestions:get",
+    "SETTINGS_AGENT_SUGGESTIONS_SAVE": "settings:agent-suggestions:save",
+    "SETTINGS_APIKEY_STATUS": "settings:api-key:status",
+    "SETTINGS_AUTHOR_GET": "settings:author:get",
+    "SETTINGS_AUTHOR_SAVE": "settings:author:save",
+    "SETTINGS_BINDING_GET": "settings:binding:get",
+    "SETTINGS_BINDING_SAVE": "settings:binding:save",
+    "SETTINGS_TOOLBINDINGS_GET": "settings:tool-bindings:get",
+    "SETTINGS_TOOLBINDINGS_SAVE": "settings:tool-bindings:save",
+    "SETTINGS_CUSTOMAGENT_DELETE": "settings:customagent:delete",
+    "SETTINGS_CUSTOMAGENT_LIST": "settings:customagent:list",
+    "SETTINGS_CUSTOMAGENT_SAVE": "settings:customagent:save",
+    "SETTINGS_EXPORT": "settings:export",
+    "SETTINGS_FACTORY_RESET": "settings:factory-reset",
+    "SETTINGS_FACTORY_RESET_RESTART": "settings:factory-reset:restart",
+    "SETTINGS_FONT_SIZES_GET": "settings:font-sizes:get",
+    "SETTINGS_FONT_SIZES_SAVE": "settings:font-sizes:save",
+    "SETTINGS_GLOBAL_GET": "settings:global:get",
+    "SETTINGS_GLOBAL_SAVE": "settings:global:save",
+    "SETTINGS_IMAGE_DEFAULT_SAVE": "settings:image-default:save",
+    "SETTINGS_IMAGE_PROVIDER_DELETE": "settings:image-provider:delete",
+    "SETTINGS_IMAGE_PROVIDER_LIST": "settings:image-provider:list",
+    "SETTINGS_IMAGE_PROVIDER_SAVE": "settings:image-provider:save",
+    "SETTINGS_IMAGE_TEST": "settings:image-provider:test",
+    "SETTINGS_IMPORT": "settings:import",
+    "SETTINGS_MODEL_DISCOVER": "settings:model:discover",
+    "SETTINGS_MODEL_TEST": "settings:model:test",
+    "SETTINGS_MODEL_GATEWAY_GET": "settings:model-gateway:get",
+    "SETTINGS_MODEL_GATEWAY_SET": "settings:model-gateway:set",
+    "SETTINGS_MODEL_GATEWAY_ROTATE": "settings:model-gateway:rotate",
+    "SETTINGS_MODEL_LIST": "settings:model:list",
+    "SETTINGS_MODEL_SAVE": "settings:model:save",
+    "SETTINGS_OPEN_LOGS_DIR": "settings:open-logs-dir",
+    "SETTINGS_AGENT_PRESETS_GET": "settings:agent-presets:get",
+    "SETTINGS_AGENT_PRESETS_SAVE": "settings:agent-presets:save",
+    "SETTINGS_PROVIDER_CATALOG": "settings:provider:catalog",
+    "SETTINGS_PROVIDER_DELETE": "settings:provider:delete",
+    "SETTINGS_PROVIDER_ENABLED_SET": "settings:provider-enabled:set",
+    "SETTINGS_PROVIDER_LIST": "settings:provider:list",
+    "SETTINGS_PROVIDER_SAVE": "settings:provider:save",
+    "SETTINGS_RENDERER_CONFIG_CHANGED": "settings:renderer-config-changed",
+    "SETTINGS_SCOPES_GET": "settings:scopes:get",
+    "SETTINGS_SCOPES_SAVE": "settings:scopes:save",
+    "SETTINGS_SELECTION_ACTIONS_GET": "settings:selection-actions:get",
+    "SETTINGS_SELECTION_ACTIONS_SAVE": "settings:selection-actions:save",
+    "MCP_SERVER_STATUS": "mcp:server-status",
+    "MCP_SERVER_SET_ENABLED": "mcp:server-set-enabled",
+    "MCP_SERVER_ROTATE_TOKEN": "mcp:server-rotate-token",
+    "SETTINGS_TEMPLATE_DEFAULTS_RESET": "settings:template:reset-defaults",
+    "SETTINGS_TEMPLATE_DELETE": "settings:template:delete",
+    "SETTINGS_TEMPLATE_FACTORY_MERGE": "settings:template:merge-factory",
+    "SETTINGS_TEMPLATE_SAVE": "settings:template:save",
+    "SETTINGS_THEME_CHANGED": "settings:theme-changed",
+    "SETTINGS_THEME_GET": "settings:theme:get",
+    "SETTINGS_THEME_SET": "settings:theme:set",
+    "SETTINGS_WORKSPACE_CHANGED": "settings:workspace-changed",
+    "SETTINGS_WORKSPACE_GET": "settings:workspace:get",
+    "SETTINGS_WORKSPACE_MIGRATE": "settings:workspace:migrate",
+    "SKILL_BINDINGS_SAVE": "skill:bindings:save",
+    "SKILL_DISABLED_SET": "skill:disabled:set",
+    "SKILL_FOR_AGENT": "skill:for-agent",
+    "SKILL_INSTALL": "skill:install",
+    "SKILL_LIST": "skill:list",
+    "SKILL_UNINSTALL": "skill:uninstall",
+    "STATUS_SET": "status:set",
+    "STATUS_SYNC_DELETE": "status:sync-delete",
+    "STATUS_SYNC_MOVE": "status:sync-move",
+    "STATUS_SYNC_RENAME": "status:sync-rename",
+    "USAGE_QUERY": "usage:query",
+    "WINDOW_RENDERER_READY": "window:renderer-ready",
+    "WORKSPACE_CREATE_NOVEL": "workspace:create-novel",
+    "WORKSPACE_DELETE_NOVELS": "workspace:delete-novels",
+    "WORKSPACE_EXPORT_NOVEL": "workspace:export-novel",
+    "WORKSPACE_EXPORT_PROGRESS": "workspace:export-progress",
+    "WORKSPACE_GET_NOVEL": "workspace:get-novel",
+    "WORKSPACE_GET_PATH": "workspace:get-path",
+    "WORKSPACE_IMPORT_NOVEL": "workspace:import-novel",
+    "WORKSPACE_LIST_NOVELS": "workspace:list-novels",
+    "WORKSPACE_NOVELS_CHANGED": "workspace:novels-changed",
+    "WORKSPACE_COVER_READ": "workspace:cover-read",
+    "WORKSPACE_OPEN_NOVEL": "workspace:open-novel",
+    "WORKSPACE_PICK_DIRECTORY": "workspace:pick-directory",
+    "WORKSPACE_SCAN_NOVELS": "workspace:scan-novels",
+    "WORKSPACE_PICK_EXTERNAL_FILES": "workspace:pick-external-files",
+    "WORKSPACE_SHOW_LIST": "workspace:show-list",
+    "WORKSPACE_SHOW_SETTINGS": "workspace:show-settings",
+    "WORKSPACE_UPDATE_NOVEL_META": "workspace:update-novel-meta",
+    "SETTINGS_BUILTIN_TOOLS_GET": "settings:builtin-tools:get",
+    "SETTINGS_BUILTIN_TOOLS_SAVE": "settings:builtin-tools:save",
+    "SETTINGS_WRITING_GET": "settings:writing:get",
+    "SETTINGS_WRITING_SAVE": "settings:writing:save",
+    "SETTINGS_APPROVAL_GET": "settings:approval:get",
+    "SETTINGS_APPROVAL_SET": "settings:approval:set",
+    "SETTINGS_TRAY_GET": "settings:tray:get",
+    "SETTINGS_TRAY_SET": "settings:tray:set",
+    "AGENT_APPROVAL_ASKED": "agent:approval:asked",
+    "AGENT_APPROVAL_SETTLED": "agent:approval:settled",
+    "AGENT_APPROVAL_RESPOND": "agent:approval:respond",
+    "SETTINGS_COMPACTION_GET": "settings:compaction:get",
+    "SETTINGS_COMPACTION_SAVE": "settings:compaction:save",
+    "AGENT_FORK_SESSION": "agent:fork-session",
+    "GLOBAL_FORK_SESSION": "global:fork-session",
+    "SKILL_TREE": "skill:tree",
+    "SKILL_FILE_READ": "skill:file:read",
+    "SNIP_START": "snip:start",
+    "SNIP_SESSION_GET": "snip:session:get",
+    "SNIP_READY": "snip:ready",
+    "SNIP_CONFIRM": "snip:confirm",
+    "SNIP_CANCEL": "snip:cancel",
+    "PIN_STATE_GET": "pin:state:get",
+    "PIN_READY": "pin:ready",
+    "PIN_FOCUS": "pin:focus",
+    "PIN_MOVE": "pin:move",
+    "PIN_MENU": "pin:menu",
+    "PIN_CLOSE": "pin:close",
+    "APP_VERSION_GET": "app:version:get"
+  },
+  "repository": {
+    "gitDefaultBranch": "main"
+  },
+  "security": {
+    "allowedRendererPermissions": [
+      "clipboard-read",
+      "clipboard-sanitized-write"
+    ]
+  },
+  "versionPreview": {
+    "defaultContextLines": 2,
+    "defaultMaxLines": 60,
+    "gapLine": "… 省略 {count} 行未改动 …"
+  },
+  "articleRewrite": {
+    "style": {
+      "preserve": "保持原意",
+      "ornate": "华丽优美",
+      "concise": "简洁有力",
+      "modern": "现代风格",
+      "classic": "古典风格"
+    },
+    "perspective": {
+      "preserve": "保持原视角",
+      "first-person": "第一人称",
+      "third-person": "第三人称",
+      "omniscient": "全知视角"
+    },
+    "tense": {
+      "preserve": "保持原时态",
+      "present": "现在时",
+      "past": "过去时"
+    },
+    "length": {
+      "preserve": "保持原长度",
+      "shorten": "缩短至50%",
+      "expand": "扩展至150%"
+    },
+    "customLengthMin": 50,
+    "customLengthMax": 200,
+    "customLengthDefault": 100,
+    "instruction": "请重写以下文章；风格：{style}；视角：{perspective}；时态：{tense}；长度：{length}",
+    "customLengthLabel": "长度调整为{percent}%"
+  },
+  "files": {
+    "wordCountConcurrency": 8,
+    "textExtensions": [
+      ".txt",
+      ".md",
+      ".markdown",
+      ".json",
+      ".jsonc",
+      ".csv",
+      ".tsv",
+      ".log",
+      ".yaml",
+      ".yml",
+      ".toml",
+      ".ini",
+      ".conf",
+      ".cfg",
+      ".xml",
+      ".html",
+      ".htm",
+      ".css",
+      ".scss",
+      ".less",
+      ".js",
+      ".mjs",
+      ".cjs",
+      ".ts",
+      ".vue",
+      ".srt",
+      ".ass",
+      ".org",
+      ".rst",
+      ".tex",
+      ".py",
+      ".sql",
+      ".sh",
+      ".bat",
+      ".ps1",
+      ".gitignore",
+      ".editorconfig",
+      ".env",
+      ".mind",
+      ".tl",
+      ".rel"
+    ],
+    "markdownExtensions": [
+      ".md",
+      ".markdown"
+    ],
+    "jsonExtensions": [
+      ".json",
+      ".jsonc",
+      ".mind",
+      ".tl",
+      ".rel"
+    ],
+    "imageExtensions": [
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".webp",
+      ".gif",
+      ".bmp",
+      ".svg",
+      ".ico"
+    ]
+  },
+  "cli": {
+    "prompt": "inkmind> ",
+    "replBanner": "墨灵命令行：输入 help 查看命令，exit 退出；与桌面端共用同一工作空间与配置。",
+    "replExit": "再见。",
+    "pipelinePausing": "收到暂停信号：正在等待当前单元收尾（再次中断将中止运行）…",
+    "pipelineAborting": "收到中止信号：正在中止流水线运行（再次中断将强制退出）…"
+  },
+  "workspaceWatch": {
+    "enabled": true,
+    "debounceMs": 300
+  }
+}

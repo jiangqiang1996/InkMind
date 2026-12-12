@@ -1,0 +1,102 @@
+// 系统托盘（最小化到托盘模式）：用户意图真源 = settings.yaml 托盘段（runtime-settings），
+// 本模块按意图创建/销毁托盘并把派生量写进 lifecycle-state（window-manager 关窗拦截读它）。
+// 托盘左键点击与右键菜单「打开主界面」还原列表窗口；「退出」置退出位后走既有 before-quit 收口链
+// （MCP 与日志冲刷等异步清理不绕过）。
+import { app, Menu, nativeImage, Tray } from 'electron'
+import { C } from '../../shared/app-config.js'
+import { describeErrorDetail } from '../../shared/error-text.js'
+import { getTraySettings, onSettingsUpdated } from '../settings/runtime-settings.js'
+import { markAppQuitting, setTrayCloseToTray } from '../lifecycle-state.js'
+import { APP_ICON_PATH } from '../app-icon.js'
+import { writeLog } from '../logger.js'
+import type { WindowManager } from '../window-manager.js'
+
+let tray: Tray | null = null
+let windowManager: WindowManager | null = null
+let unsubscribeSettings: (() => void) | null = null
+// 创建/销毁按当前态判重，设置订阅与 IPC 保存并发触发时同步天然幂等
+
+/** 还原列表窗（托盘点击/菜单共用）：还原失败只留痕（托盘交互无渲染层可弹错误） */
+function restoreListWindow(): void {
+  const wm = windowManager
+  if (!wm) return
+  wm.restoreListWindow().catch(err => {
+    writeLog('warn', 'main', `托盘还原列表窗口失败: ${describeErrorDetail(err)}`)
+  })
+}
+
+function buildTrayMenu(): Menu {
+  return Menu.buildFromTemplate([
+    {
+      label: C().tray.ui.menuShow,
+      click: () => restoreListWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: C().tray.ui.menuQuit,
+      click: () => {
+        // 先置退出位再 quit：关窗拦截（window-manager close 事件）据此放行原生关闭；
+        // 既有 before-quit 链负责全部异步收口，这里不得绕行 app.exit
+        markAppQuitting()
+        app.quit()
+      },
+    },
+  ])
+}
+
+function createTray(): void {
+  try {
+    tray = new Tray(APP_ICON_PATH ?? nativeImage.createEmpty())
+  } catch (err) {
+    tray = null
+    writeLog('error', 'main', `系统托盘创建失败（托盘模式本轮不生效）: ${describeErrorDetail(err)}`)
+    return
+  }
+  tray.setToolTip(C().app.name)
+  tray.setContextMenu(buildTrayMenu())
+  tray.on('click', () => restoreListWindow())
+  writeLog('info', 'main', '系统托盘已创建（最小化到托盘已启用）')
+}
+
+function destroyTray(): void {
+  if (tray === null) return
+  tray.destroy()
+  tray = null
+  writeLog('info', 'main', '系统托盘已销毁（最小化到托盘已关闭）')
+}
+
+/** 按用户意图收敛托盘与收窗派生量（幂等；设置订阅与引导期共用）。
+ *  读取失败按关闭处理并留痕：托盘模式是增强行为，配置损坏不得阻断应用 */
+export async function syncTrayFeature(): Promise<void> {
+  let enabled = false
+  try {
+    enabled = (await getTraySettings()).enabled
+  } catch (err) {
+    writeLog('warn', 'main', `托盘设置读取失败（按关闭处理）: ${describeErrorDetail(err)}`)
+  }
+  setTrayCloseToTray(enabled)
+  if (enabled && tray === null) createTray()
+  else if (!enabled && tray !== null) destroyTray()
+}
+
+/** 引导期装配：登记窗口管理器 + 订阅托盘段变更（设置页保存与外部 MCP set_setting 都经
+ *  runtime-settings 写盘广播）+ 立即按当前意图收敛一次 */
+export function initTrayFeature(wm: WindowManager): void {
+  windowManager = wm
+  if (unsubscribeSettings === null) {
+    unsubscribeSettings = onSettingsUpdated(namespace => {
+      if (namespace !== C().tray.settingsNamespace) return
+      void syncTrayFeature()
+    })
+  }
+  void syncTrayFeature()
+}
+
+/** 退出收口：摘除设置订阅并销毁托盘（图标残留在通知区会误导用户应用仍在运行） */
+export function shutdownTrayFeature(): void {
+  unsubscribeSettings?.()
+  unsubscribeSettings = null
+  windowManager = null
+  destroyTray()
+  setTrayCloseToTray(false)
+}

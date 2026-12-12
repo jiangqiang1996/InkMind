@@ -1,0 +1,405 @@
+// Design Token（唯一真源；Naive UI 主题映射见 styles/naive-theme.ts）
+// 五层结构：L1 中性表面 / L2 品牌动作 / L3 语义 / L4 分类色板 / L5 数据可视化（从 L4 派生）
+// 两轴主题：外观 data-theme="light|dark"（底色、描边、文字） × 配色 data-palette="ink|amber|teal"
+//          （只换品牌动作层；中性层与分类层不随配色变化，切换配色不重建窗口、不闪白）
+// 取值域真源：外观 = 本文件；配色清单 = defaults/constants.json 的 theme.palettes
+
+// ── L1 中性表面 · 亮色 ──
+$ink-bg: #F5F4F1;            // 应用底
+$ink-bg-sub: #EFEDE9;        // 次级底（窄条/工具栏底）
+$ink-text: #1F1D1A;          // 正文（15.4:1）
+$ink-text-sub: #6B6660;      // 次级文字（白底 5.7:1 / 底上 5.2:1）
+$ink-text-disabled: #A19D97; // 禁用/装饰（不承载信息）
+$ink-border: #E6E3DD;        // 结构边框（组件外框/卡片描边）
+$ink-border-light: #EDEAE4;  // 轻描边
+$ink-success: #256B43;       // 成功（白底 6.4:1）
+$ink-warning: #8A5708;       // 警告（6.1:1）
+$ink-error: #B3261E;         // 错误（6.5:1）
+$ink-diff-add-bg: rgba(37, 107, 67, 0.12);
+$ink-diff-del-bg: rgba(179, 38, 30, 0.12);
+// 圆角档位（同心规则：卡片圆角 = 外层圆角 − 内距）
+$ink-radius-micro: 4px;
+$ink-radius-xs: 6px;
+$ink-radius-sm: 8px;
+$ink-radius-md: 10px;
+$ink-radius-lg: 14px;
+$ink-radius-xl: 18px;
+$ink-radius-2xl: 22px;
+$ink-radius-pill: 9999px;
+
+// CSS 自定义属性暴露给运行时
+:root {
+  --ink-bg: #{$ink-bg};
+  --ink-bg-sub: #{$ink-bg-sub};
+  --ink-text: #{$ink-text};
+  --ink-text-sub: #{$ink-text-sub};
+  --ink-text-disabled: #{$ink-text-disabled};
+  --ink-border: #{$ink-border};
+  --ink-border-light: #{$ink-border-light};
+  --ink-success: #{$ink-success};
+  --ink-warning: #{$ink-warning};
+  --ink-error: #{$ink-error};
+  --ink-diff-add-bg: #{$ink-diff-add-bg};
+  --ink-diff-del-bg: #{$ink-diff-del-bg};
+  --ink-diff-modified: var(--ink-cat-sky);
+  --ink-diff-modified-bg: color-mix(in srgb, var(--ink-cat-sky) 14%, transparent);
+  --ink-radius-sm: #{$ink-radius-sm};
+  --ink-radius-md: #{$ink-radius-md};
+  --ink-radius-xs: #{$ink-radius-xs};
+  --ink-radius-lg: #{$ink-radius-lg};
+  --ink-radius-xl: #{$ink-radius-xl};
+  --ink-radius-2xl: #{$ink-radius-2xl};
+  --ink-radius-pill: #{$ink-radius-pill};
+  --ink-radius-micro: #{$ink-radius-micro};
+
+  // 交互焦点圈（取强调色派生：随配色轴变化，见下方 --ink-focus 派生段）
+  --ink-focus-ring: color-mix(in srgb, var(--ink-accent) 24%, transparent);
+  // 编辑器当前行高亮：随强调色派生（暖调，与正文底色区分可辨）
+  --ink-editor-active-line: color-mix(in srgb, var(--ink-accent) 8%, transparent);
+
+  // 布局类补充 Token（主题无关，深色模式不覆盖）
+  /** 工作台顶栏高度（px）：真源 EditorLayout .workspace-topbar，覆盖层组件
+   *  （PipelinePanel 抽屉 top 偏移等）统一引用本 token，禁止再写死 52px */
+  --ink-topbar-h: 52px;
+  /** 编辑区标签栏高度（px）：真源 FileTabs .file-tabs，AI 任务条/全局搜索面板的顶部偏移统一引用 */
+  --ink-tabstrip-h: 38px;
+  /** 图标按钮方形边长（px）：真源 global.scss .ink-icon-button，工具栏/标题栏等图标按钮统一引用本 token，禁止再写死 34px */
+  --ink-icon-btn-size: 34px;
+  /** 侧栏/右栏收起后的图标轨道宽度（px）：真源 EditorLayout .collapsed-rail */
+  --ink-rail-w: 48px;
+  /** 梯度下限以下的装饰性小字（eyebrow/角标点缀等），与 --ink-fs-xs 分工见语义层注释；取值与 xs 相同但语义独立，禁止互相替代 */
+  --ink-fs-micro: 11px;
+  --ink-fs-hero: 30px;
+  --ink-fs-display: 22px;
+  --ink-sp-0: 2px;
+  --ink-sp-7: 32px;
+  --ink-sp-8: 40px;
+  --ink-font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  --ink-font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --ink-font-serif: 'Noto Serif SC', 'Source Han Serif SC', serif;
+}
+
+// 层级与动效 Token：实心表面阶梯（底 → 面板 → 卡片 → 浮层）+ 柔和阴影
+:root {
+  --ink-canvas: #{$ink-bg};                       // 画布底（与 --ink-bg 同源，保留名字供画布类消费）
+  --ink-canvas-elevated: rgba(255, 255, 255, 0.88); // 编辑卡片：唯一保留半透明的常驻大表面
+  --ink-surface-glass: rgba(255, 255, 255, 0.72);  // 玻璃底（真浮层兜底档）
+  --ink-surface-glass-strong: rgba(255, 255, 255, 0.88); // 玻璃底（顶栏/浮层的强档）
+  --ink-surface-tint: color-mix(in srgb, var(--ink-accent) 10%, transparent);
+  --ink-surface-hover: rgba(31, 29, 26, 0.05);
+  --ink-overlay: rgba(16, 17, 20, 0.34);           // 遮罩
+  --ink-shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.05);
+  --ink-shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 2px 8px rgba(28, 25, 23, 0.05);
+  --ink-shadow-md: 0 2px 6px rgba(28, 25, 23, 0.04), 0 12px 28px rgba(28, 25, 23, 0.08);
+  --ink-shadow-lg: 0 6px 16px rgba(28, 25, 23, 0.06), 0 28px 64px rgba(28, 25, 23, 0.14);
+  --ink-glow: var(--ink-shadow-md);                // 旧金光辉光词汇退役：辉光不再是视觉手段，保留 token 名映射到常规阴影
+  --ink-glow-subtle: var(--ink-shadow-sm);
+  --ink-panel-blur: 18px;
+  --ink-surface-gold: color-mix(in srgb, var(--ink-accent) 8%, transparent);
+  --ink-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ink-duration-fast: 140ms;
+  --ink-duration-base: 220ms;
+  --ink-duration-slow: 360ms;
+  // Z-index scale（组件层级统一引用，禁止写死任意数字）
+  --ink-z-dropdown: 100;
+  --ink-z-sticky: 200;
+  --ink-z-overlay: 1000;
+  --ink-z-modal: 1200;
+  --ink-z-popover: 1400;
+  --ink-z-context-menu: 1800;
+  /** 阻塞型遮罩（全局替换执行期）：压过一切交互层 */
+  --ink-z-blocking: 2000;
+}
+
+// ── L2 品牌动作层（随配色轴 data-palette 切换；外观轴各自一套） ──
+// 墨金（出厂默认）：黑金风格——近黑主按钮 + 暗金点缀，主行动是页面上最重的实心块，金色只用于焦点/选中/悬停强调
+:root,
+[data-palette="ink"] {
+  --ink-primary: #201C18;
+  --ink-primary-hover: #34302B;
+  --ink-on-primary: #FFFFFF;
+  --ink-accent: #825A08;
+  --ink-accent-hover: #6D4B05;
+}
+[data-theme="dark"],
+[data-theme="dark"][data-palette="ink"] {
+  --ink-primary: #E9E7E3;
+  --ink-primary-hover: #FFFFFF;
+  --ink-on-primary: #17181B;
+  --ink-accent: #D9A265;
+  --ink-accent-hover: #E8B478;
+}
+// 琥珀：暖橙风格——橙红主按钮 + 深棕强调（白字 5.2:1）
+[data-palette="amber"] {
+  --ink-primary: #C2410C;
+  --ink-primary-hover: #A3380A;
+  --ink-on-primary: #FFFFFF;
+  --ink-accent: #8B4513;
+  --ink-accent-hover: #7A3B10;
+}
+[data-theme="dark"][data-palette="amber"] {
+  --ink-primary: #FB923C;
+  --ink-primary-hover: #FCAE63;
+  --ink-on-primary: #2D1A0C;
+  --ink-accent: #E08308;
+  --ink-accent-hover: #F09A20;
+}
+// 青竹：青绿风格——深青主按钮 + 竹绿强调（白字 5.5:1）
+[data-palette="teal"] {
+  --ink-primary: #0F766E;
+  --ink-primary-hover: #0B5F58;
+  --ink-on-primary: #FFFFFF;
+  --ink-accent: #1B5E20;
+  --ink-accent-hover: #154A1A;
+}
+[data-theme="dark"][data-palette="teal"] {
+  --ink-primary: #2DD4BF;
+  --ink-primary-hover: #5EEAD4;
+  --ink-on-primary: #06231F;
+  --ink-accent: #4ADE80;
+  --ink-accent-hover: #6EE7A0;
+}
+
+// 品牌派生态：全部由强调色 runtime 派生（禁止为每个配色抄一份，杜绝漂移）
+:root {
+  --ink-accent-soft: color-mix(in srgb, var(--ink-accent) 13%, transparent);
+  --ink-accent-line: color-mix(in srgb, var(--ink-accent) 34%, transparent);
+  --ink-focus: 0 0 0 3px color-mix(in srgb, var(--ink-accent) 22%, transparent);
+}
+
+// 配色身份色（设置页主题面板的色点专用）：每个配色的主色标 + 强调色标，与当前激活配色无关，
+// 必须独立定义才能让「未激活的配色」也显示自己的身份色。新增配色需同步此表。
+:root {
+  --ink-palette-dot-ink: #201C18;
+  --ink-palette-dot-amber: #C2410C;
+  --ink-palette-dot-teal: #0F766E;
+  --ink-palette-accent-ink: #825A08;
+  --ink-palette-accent-amber: #8B4513;
+  --ink-palette-accent-teal: #1B5E20;
+}
+[data-theme="dark"] {
+  --ink-palette-dot-ink: #E9E7E3;
+  --ink-palette-dot-amber: #FB923C;
+  --ink-palette-dot-teal: #2DD4BF;
+  --ink-palette-accent-ink: #D9A265;
+  --ink-palette-accent-amber: #E08308;
+  --ink-palette-accent-teal: #4ADE80;
+}
+
+// ── 暗色主题（近黑中性底 + 抬升面，保留暖色点缀）──
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink-bg: #131417;
+  --ink-bg-sub: #191B1F;
+  --ink-text: #E9E7E3;
+  --ink-text-sub: #A8A29E;
+  --ink-text-disabled: #6F6B67;
+  --ink-border: rgba(237, 235, 231, 0.12);
+  --ink-border-light: rgba(237, 235, 231, 0.08);
+  --ink-success: #4ADE80;
+  --ink-warning: #FBBF24;
+  --ink-error: #F87171;
+  --ink-focus-ring: color-mix(in srgb, var(--ink-accent) 28%, transparent);
+  --ink-editor-active-line: color-mix(in srgb, var(--ink-accent) 10%, transparent);
+  --ink-diff-add-bg: rgba(74, 222, 128, 0.16);
+  --ink-diff-del-bg: rgba(248, 113, 113, 0.16);
+
+  --ink-canvas: #131417;
+  --ink-canvas-elevated: rgba(30, 32, 37, 0.88);
+  --ink-surface-glass: rgba(25, 27, 31, 0.72);
+  --ink-surface-glass-strong: rgba(25, 27, 31, 0.88);
+  --ink-surface-hover: rgba(255, 255, 255, 0.06);
+  --ink-overlay: rgba(8, 9, 11, 0.6);
+  --ink-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ink-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4);
+  --ink-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.35), 0 14px 32px rgba(0, 0, 0, 0.5);
+  --ink-shadow-lg: 0 8px 20px rgba(0, 0, 0, 0.45), 0 32px 72px rgba(0, 0, 0, 0.6);
+}
+
+// 全局动效关键帧（fade-slide、shimmer、press、lift）
+@keyframes ink-fade-slide-up {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ink-fade-slide-down {
+  from { opacity: 0; transform: translateY(-12px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ink-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes ink-press {
+  to { transform: scale(0.96); }
+}
+
+@keyframes ink-lift {
+  to { transform: translateY(-2px); box-shadow: var(--ink-shadow-md); }
+}
+
+// ── 语义层 Token（排版 / 间距 / 表面）──
+// 组件样式一律引用本层；亮暗主题在此统一切换，禁止在组件里写死颜色。
+:root {
+  // 字号梯度（7 档：最小 11px，正文 18px）
+  --ink-fs-xs: 11px;    // 字号梯度最小档：徽章 / 角标 / 辅助信息正文；装饰性更小字用 --ink-fs-micro（布局层）
+  --ink-fs-sm: 12px;    // 辅助说明 / 小标签
+  --ink-fs-base: 13px;  // 组件默认文本
+  --ink-fs-lg: 14px;    // 全局默认（body）
+  --ink-fs-xl: 16px;    // 小标题 / 卡片标题
+  --ink-fs-title: 20px; // 页面标题
+  --ink-fs-prose: 18px; // 写作正文（Ctrl+=/- 可调 12-28）
+  // 组件别名（语义化引用）
+  --ink-fs-card-title: var(--ink-fs-xl);
+  --ink-fs-meta: var(--ink-fs-sm);
+
+  // 间距梯度（负向空间统一，短名 --ink-sp-* 供组件引用）
+  --ink-sp-1: 4px;
+  --ink-sp-2: 8px;
+  --ink-sp-3: 12px;
+  --ink-sp-4: 16px;
+  --ink-sp-5: 20px;
+  --ink-sp-6: 24px;
+
+  // 表面阶梯：底(bg) → 面板(panel) → 卡片(panel-raised) → 浮层(glass-strong)
+  --ink-panel: #FBFAF8;                          // 侧栏 / 右栏 / 顶栏
+  --ink-panel-raised: #FFFFFF;                   // 卡片 / 浮层 / 菜单
+  --ink-panel-sub: #F1F0EC;                      // 面板内次级分区（底栏 / 标签条）
+  --ink-panel-sub-solid: #F1F0EC;                // --ink-panel-sub 的不透明等效色：sticky 分组标题独占，防滚动行透字
+  --ink-paper: #FFFFFF;                          // 写作稿纸
+  --ink-canvas-sub: #EFEDE9;                     // 画布类编辑面底（.mind/.tl/.rel）
+  --ink-line: rgba(31, 29, 26, 0.10);            // 分隔线（结构边框用 border 系、内容分隔线用 line 系）
+  --ink-line-strong: rgba(31, 29, 26, 0.17);
+  --ink-scroll-thumb: rgba(31, 29, 26, 0.20);
+  --ink-placeholder: #6B6660;
+  --ink-fill: #F1F0EC;                           // 填充控件底（输入/下拉/选中行）：无描边、靠底色区分
+  --ink-surface-code: rgba(31, 29, 26, 0.05);    // 代码块 / 行内代码底
+
+  --ink-surface-card: #FFFFFF;
+  --ink-surface-error: color-mix(in srgb, var(--ink-error) 10%, transparent);
+  --ink-surface-error-strong: color-mix(in srgb, var(--ink-error) 18%, transparent); // 错误浅底 hover 加深（中止按钮）
+  --ink-surface-success: color-mix(in srgb, var(--ink-success) 12%, transparent);
+  --ink-surface-warning: color-mix(in srgb, var(--ink-warning) 14%, transparent);
+  --ink-surface-chip: rgba(31, 29, 26, 0.06);
+  --ink-surface-float-shadow: rgba(28, 25, 23, 0.22);
+  --ink-surface-empty-icon: color-mix(in srgb, var(--ink-accent) 22%, transparent);
+  --ink-surface-empty-border: color-mix(in srgb, var(--ink-accent) 32%, transparent);
+  --ink-scrim-light: rgba(255, 255, 255, 0.24);  // 图像/色块上的高光罩（封面占位、图片预览）
+  --ink-scrim-dark: rgba(0, 0, 0, 0.28);         // 图像/色块上的压暗罩（封面文字投影）
+  /* 占位封面首字：底色是分类色板双色渐变——亮色模式下分类色是深档（白字 ≈5.2–7.1:1），
+     暗色模式下分类色是亮档（白字仅 1.7–2.8:1，必须翻转成深字 ≈6.4–10.6:1）。随外观轴切换。 */
+  --ink-cover-glyph: #FFFFFF;
+  --ink-float-shadow: 0 24px 60px var(--ink-surface-float-shadow);
+}
+[data-theme="dark"] {
+  --ink-panel: #191B1F;
+  --ink-panel-raised: #1E2025;
+  --ink-panel-sub: #202329;
+  --ink-panel-sub-solid: #202329;
+  --ink-paper: #1E2025;
+  --ink-canvas-sub: #191B1F;
+  --ink-line: rgba(237, 235, 231, 0.13);
+  --ink-line-strong: rgba(237, 235, 231, 0.22);
+  --ink-scroll-thumb: rgba(237, 235, 231, 0.20);
+  --ink-placeholder: #A8A29E;
+  --ink-fill: #24272C;
+
+  --ink-surface-code: rgba(255, 255, 255, 0.06);
+  --ink-surface-card: #1E2025;
+  --ink-surface-error: color-mix(in srgb, var(--ink-error) 14%, transparent);
+  --ink-surface-error-strong: color-mix(in srgb, var(--ink-error) 22%, transparent);
+  --ink-surface-success: color-mix(in srgb, var(--ink-success) 14%, transparent);
+  --ink-surface-warning: color-mix(in srgb, var(--ink-warning) 16%, transparent);
+  --ink-surface-chip: rgba(255, 255, 255, 0.08);
+  --ink-surface-float-shadow: rgba(0, 0, 0, 0.5);
+  --ink-surface-empty-icon: color-mix(in srgb, var(--ink-accent) 20%, transparent);
+  --ink-surface-empty-border: color-mix(in srgb, var(--ink-accent) 26%, transparent);
+  --ink-cover-glyph: #17181B;                    // 暗色下分类色是亮档，首字必须翻成深字（见 :root 定义处核算）
+}
+
+// ── L4 分类色板（12 色相）──
+// 「颜色即数据」：图谱阵营 / 时间轴线别 / 流水线区块 / 文档类型 / 标签 / 图表共用同一表。
+// 每色只定义前景（fg）一处，浅底由 fg 与当前主题卡片色 color-mix 派生（暗色自动跟随，零额外定义）。
+// 约束：亮色 fg 在白卡与页底上都 ≥4.5:1；相邻索引色相相距 ≥90°（色盲友好）。
+:root {
+  --ink-cat-red: #C0392B;
+  --ink-cat-orange: #C2410C;
+  --ink-cat-amber: #92600A;
+  --ink-cat-lime: #4D7C0F;
+  --ink-cat-green: #15803D;
+  --ink-cat-emerald: #047857;
+  --ink-cat-teal: #0F766E;
+  --ink-cat-sky: #0369A1;
+  --ink-cat-blue: #1D4ED8;
+  --ink-cat-violet: #6D28D9;
+  --ink-cat-fuchsia: #A21CAF;
+  --ink-cat-pink: #BE185D;
+}
+[data-theme="dark"] {
+  --ink-cat-red: #F87171;
+  --ink-cat-orange: #FB923C;
+  --ink-cat-amber: #FBBF24;
+  --ink-cat-lime: #A3E635;
+  --ink-cat-green: #4ADE80;
+  --ink-cat-emerald: #34D399;
+  --ink-cat-teal: #2DD4BF;
+  --ink-cat-sky: #38BDF8;
+  --ink-cat-blue: #60A5FA;
+  --ink-cat-violet: #A78BFA;
+  --ink-cat-fuchsia: #E879F9;
+  --ink-cat-pink: #F472B6;
+}
+// 分类浅底（soft）：与卡片色混合派生，随亮暗主题自动解析
+:root {
+  --ink-cat-red-soft: color-mix(in srgb, var(--ink-cat-red) 13%, var(--ink-surface-card));
+  --ink-cat-orange-soft: color-mix(in srgb, var(--ink-cat-orange) 13%, var(--ink-surface-card));
+  --ink-cat-amber-soft: color-mix(in srgb, var(--ink-cat-amber) 13%, var(--ink-surface-card));
+  --ink-cat-lime-soft: color-mix(in srgb, var(--ink-cat-lime) 13%, var(--ink-surface-card));
+  --ink-cat-green-soft: color-mix(in srgb, var(--ink-cat-green) 13%, var(--ink-surface-card));
+  --ink-cat-emerald-soft: color-mix(in srgb, var(--ink-cat-emerald) 13%, var(--ink-surface-card));
+  --ink-cat-teal-soft: color-mix(in srgb, var(--ink-cat-teal) 13%, var(--ink-surface-card));
+  --ink-cat-sky-soft: color-mix(in srgb, var(--ink-cat-sky) 13%, var(--ink-surface-card));
+  --ink-cat-blue-soft: color-mix(in srgb, var(--ink-cat-blue) 13%, var(--ink-surface-card));
+  --ink-cat-violet-soft: color-mix(in srgb, var(--ink-cat-violet) 13%, var(--ink-surface-card));
+  --ink-cat-fuchsia-soft: color-mix(in srgb, var(--ink-cat-fuchsia) 13%, var(--ink-surface-card));
+  --ink-cat-pink-soft: color-mix(in srgb, var(--ink-cat-pink) 13%, var(--ink-surface-card));
+}
+
+[data-theme="dark"] {
+  --ink-snip-backdrop: #000000;
+  --ink-snip-dim: rgba(0, 0, 0, 0.45);
+  --ink-snip-border: rgba(255, 255, 255, 0.96);
+  --ink-snip-border-shadow: rgba(0, 0, 0, 0.55);
+  --ink-snip-handle-size: 10px;
+  --ink-snip-handle-bg: #FFFFFF;
+  --ink-snip-handle-border: rgba(0, 0, 0, 0.55);
+  --ink-snip-bar-bg: rgba(24, 24, 24, 0.9);
+  --ink-snip-bar-text: #FFFFFF;
+  --ink-snip-bar-muted: rgba(255, 255, 255, 0.72);
+  --ink-snip-bar-border: rgba(255, 255, 255, 0.18);
+  --ink-snip-bar-error: #FCA5A5;
+  --ink-snip-action-bg: #F2D27A;
+  --ink-snip-action-text: #1F1D1A;
+  --ink-snip-action-hover: #F8DE9C;
+}
+
+// ── 截图贴图（固定色：选择层覆盖在任何屏幕内容上，不随应用外观/配色变化） ──
+:root {
+  --ink-snip-backdrop: #000000;
+  --ink-snip-dim: rgba(0, 0, 0, 0.45);
+  --ink-snip-border: rgba(255, 255, 255, 0.96);
+  --ink-snip-border-shadow: rgba(0, 0, 0, 0.55);
+  --ink-snip-handle-size: 10px;
+  --ink-snip-handle-bg: #FFFFFF;
+  --ink-snip-handle-border: rgba(0, 0, 0, 0.55);
+  --ink-snip-bar-bg: rgba(24, 24, 24, 0.9);
+  --ink-snip-bar-text: #FFFFFF;
+  --ink-snip-bar-muted: rgba(255, 255, 255, 0.72);
+  --ink-snip-bar-border: rgba(255, 255, 255, 0.18);
+  --ink-snip-bar-error: #FCA5A5;
+  --ink-snip-action-bg: #F2D27A;
+  --ink-snip-action-text: #1F1D1A;
+  --ink-snip-action-hover: #F8DE9C;
+}

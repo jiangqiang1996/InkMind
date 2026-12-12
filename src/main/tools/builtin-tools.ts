@@ -1,0 +1,232 @@
+// 内置工具（降得快 / 朱雀检测）：宿主自实现的官方工具，与工作空间级工具同点位注册。
+//
+// 与 MCP 通道的分工（一次性切净，不再有中间形态）：
+//  - 内置工具 = 应用源码的一部分，经官方 @deepseek-ai/dsh-tools 的 defineTool 直注注册表，
+//    工具名是裸名（humanize_text / detect_ai_text），走宿主自身的错误契约与日志；
+//  - 外部 MCP = 用户配置的独立程序，经 dsh-mcp-client 挂载为 mcp__<server>__<tool>。
+// 两条通道对模型侧的唯一差别是工具名前缀；可见性一律由代理工具绑定清单裁决。
+//
+// 可用性 = 开关意图 × 密钥已配置（与旧 MCP 形态同口径：缺密钥时挂载只会在调用时失败，
+// 不如让工具整体缺席）。两者都满足才注册，任一变化（设置保存/工作空间迁移）触发重挂；
+// 注册返回的 disposer 即「整体下线」的唯一实现，不存在「注册了但在调用时报错」的半成品态。
+import { join } from 'node:path'
+import { C } from '../../shared/app-config.js'
+import type { BuiltinToolStatus } from '../../shared/types/plan-features.js'
+import { INKMIND_DIR } from '../../shared/protocol.js'
+import { getWorkspaceRoot } from '../fs/workspace-init.js'
+import { loadAuthMap, saveAuthMap } from '../fs/local-credentials.js'
+import { SafeStorageHelper } from '../safe-storage.js'
+import { withSettingsFileLock } from '../settings/settings-write-queue.js'
+import { builtinToolsNamespace, getBuiltinToolIntents, onSettingsUpdated } from '../settings/runtime-settings.js'
+import { writeLog } from '../logger.js'
+import { createHumanizeTextTool } from './humanize-text.js'
+import { createDetectAiTextTool } from './detect-ai-text.js'
+
+import { describeError } from '../../shared/error-text.js'
+/** 内置工具声明（constants builtinTools.tools 的形状） */
+interface BuiltinToolDef {
+  id: string
+  toolName: string
+  displayName: string
+  description: string
+  runtime: Record<string, unknown>
+  keyLabel: string
+  keyPlaceholder: string
+}
+
+/** 声明清单（真源 defaults/constants.json 的 builtinTools.tools） */
+export function builtinToolDefs(): BuiltinToolDef[] {
+  return C().builtinTools.tools
+}
+
+/** 单项声明（未知名返回 null） */
+export function builtinToolDef(id: string): BuiltinToolDef | null {
+  return builtinToolDefs().find(def => def.id === id) ?? null
+}
+
+/** auth.json 中该工具密钥的条目名（真源 constants builtinTools.keyRefPrefix） */
+export function builtinToolKeyRef(id: string): string {
+  return `${C().builtinTools.keyRefPrefix}${id}`
+}
+
+/** 读取某内置工具的明文密钥（未配置/解密失败返回空串；解密失败留痕但不打印内容） */
+async function readBuiltinToolKey(inkmindDir: string, def: BuiltinToolDef): Promise<string> {
+  const auth = await loadAuthMap(inkmindDir)
+  const encrypted = auth[builtinToolKeyRef(def.id)]
+  if (typeof encrypted !== 'string' || !encrypted) return ''
+  try {
+    return SafeStorageHelper.decrypt(encrypted) ?? ''
+  } catch (error) {
+    writeLog('warn', 'builtin-tools', `内置工具 ${def.id} 密钥解密失败（按未配置处理）：${describeError(error)}`)
+    return ''
+  }
+}
+
+/** 密钥是否已配置（设置面板状态展示用；不返回密钥内容） */
+export async function builtinToolKeyConfigured(inkmindDir: string, id: string): Promise<boolean> {
+  const def = builtinToolDef(id)
+  if (!def) return false
+  return (await readBuiltinToolKey(inkmindDir, def)).trim() !== ''
+}
+
+/** 写入/清除某内置工具的密钥（空串 = 清除）；读-改-写整档 auth.json，必须持文件锁 */
+export async function saveBuiltinToolKey(inkmindDir: string, id: string, apiKey: string): Promise<void> {
+  const def = builtinToolDef(id)
+  if (!def) throw new Error('未知的内置工具')
+  const ref = builtinToolKeyRef(id)
+  await withSettingsFileLock(async () => {
+    const auth = await loadAuthMap(inkmindDir)
+    const trimmed = apiKey.trim()
+    if (trimmed === '') {
+      if (Object.hasOwn(auth, ref)) {
+        delete auth[ref]
+        await saveAuthMap(inkmindDir, auth)
+        writeLog('info', 'builtin-tools', `内置工具 ${id} 的密钥已清除`)
+      }
+      return
+    }
+    auth[ref] = SafeStorageHelper.encrypt(trimmed)
+    await saveAuthMap(inkmindDir, auth)
+    writeLog('info', 'builtin-tools', `内置工具 ${id} 的密钥已更新`)
+  })
+}
+
+/** 设置面板数据源：内置工具清单 + 当前开关意图与密钥状态（类型真源 shared/types/plan-features） */
+export type { BuiltinToolStatus } from '../../shared/types/plan-features.js'
+
+export async function builtinToolStatuses(): Promise<BuiltinToolStatus[]> {
+  const root = await getWorkspaceRoot()
+  const intents = await getBuiltinToolIntents().catch(() => ({} as Record<string, boolean>))
+  const inkmindDir = root ? join(root, INKMIND_DIR) : undefined
+  const statuses: BuiltinToolStatus[] = []
+  for (const def of builtinToolDefs()) {
+    statuses.push({
+      id: def.id,
+      toolName: def.toolName,
+      name: def.displayName,
+      description: def.description,
+      enabled: intents[def.id] ?? C().builtinTools.defaultEnabled,
+      hasKey: inkmindDir ? await builtinToolKeyConfigured(inkmindDir, def.id) : false,
+    })
+  }
+  return statuses
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 注册生命周期：attach（引导期拿到官方 register）→ sync（按可用性 diff 注册/注销）
+// ────────────────────────────────────────────────────────────────────────────
+
+type RegisterFn = (definition: never) => () => void
+
+/** 工具构造表（id → 工厂）：新增内置工具只在此登记一处。
+ *  密钥在构造时注入（注册前已校验存在），工具体内不再回读 auth.json——密钥变更会触发重挂 */
+const factories: Record<string, (apiKey: string) => unknown> = {
+  jiang_de_kuai: key => createHumanizeTextTool(key),
+  zhuque: key => createDetectAiTextTool(key),
+}
+
+let registerFn: RegisterFn | null = null
+/** 已注册工具（toolName → disposer） */
+const live = new Map<string, () => void>()
+let unsubscribe: (() => void) | null = null
+/** 并发同步串行化链：设置保存与工作空间迁移可能同时触发 sync，交错会双重注册同名工具 */
+let syncChain: Promise<void> = Promise.resolve()
+let generation = 0
+
+/** 当前应注册的工具（可用性：开关意图 × 密钥已配置） */
+async function wantedTools(): Promise<Array<{ def: BuiltinToolDef; key: string }>> {
+  const root = await getWorkspaceRoot()
+  if (!root) return []
+  const inkmindDir = join(root, INKMIND_DIR)
+  const intents = await getBuiltinToolIntents().catch(error => {
+    writeLog('warn', 'builtin-tools', `内置工具开关读取失败（按出厂缺省处理）：${describeError(error)}`)
+    return {} as Record<string, boolean>
+  })
+  const wanted: Array<{ def: BuiltinToolDef; key: string }> = []
+  for (const def of builtinToolDefs()) {
+    const enabled = intents[def.id] ?? C().builtinTools.defaultEnabled
+    if (!enabled) continue
+    const key = await readBuiltinToolKey(inkmindDir, def)
+    if (!key.trim()) continue
+    wanted.push({ def, key })
+  }
+  return wanted
+}
+
+async function syncInner(expectedGeneration: number): Promise<void> {
+  if (expectedGeneration !== generation || !registerFn) return
+  const wanted = await wantedTools()
+  if (expectedGeneration !== generation) return
+  const wantedNames = new Set(wanted.map(item => item.def.toolName))
+  for (const [toolName, dispose] of [...live]) {
+    if (wantedNames.has(toolName)) continue
+    try {
+      dispose()
+      // 卸载成功才摘所有权条目（mcp-supervisor 同款姿态）：先删后卸的话，dispose 抛错会让
+      // 工具仍挂在官方注册表而所有权已丢——下一轮 sync 判空后重复注册同名工具
+      live.delete(toolName)
+      writeLog('info', 'builtin-tools', `builtin_tool_unregistered tool=${toolName}`)
+    } catch (error) {
+      writeLog('error', 'builtin-tools', `builtin_tool_unregister_failed tool=${toolName} detail=${describeError(error)}（保留所有权，下一轮 sync 重试卸载）`)
+    }
+  }
+  for (const item of wanted) {
+    if (live.has(item.def.toolName)) continue
+    const factory = factories[item.def.id]
+    if (!factory) {
+      writeLog('error', 'builtin-tools', `builtin_tool_factory_missing id=${item.def.id}`)
+      continue
+    }
+    try {
+      live.set(item.def.toolName, registerFn(factory(item.key) as never))
+      writeLog('info', 'builtin-tools', `builtin_tool_registered tool=${item.def.toolName} id=${item.def.id}`)
+    } catch (error) {
+      writeLog('error', 'builtin-tools', `builtin_tool_register_failed tool=${item.def.toolName} detail=${describeError(error)}`)
+    }
+  }
+}
+
+/** 按当前可用性对齐注册表（注册/注销）。外部只需在设置保存后调用本函数。 */
+export function syncBuiltinTools(): Promise<void> {
+  const expectedGeneration = generation
+  const run = (): Promise<void> => syncInner(expectedGeneration)
+  const next = syncChain.then(run, run)
+  syncChain = next.catch(() => undefined)
+  return next
+}
+
+/** 引导期登记官方 register 并订阅设置热重载（重复 attach 先退订旧订阅，防订阅泄漏）。 */
+export function attachBuiltinTools(tools: { register: RegisterFn }): Promise<void> {
+  unsubscribe?.()
+  unsubscribe = null
+  registerFn = tools.register
+  generation += 1
+  unsubscribe = onSettingsUpdated(ns => {
+    if (ns !== builtinToolsNamespace()) return
+    void syncBuiltinTools().catch((error: unknown) => {
+      writeLog('error', 'builtin-tools', `builtin_tool_hot_reload_failed detail=${describeError(error)}`)
+    })
+  })
+  return syncBuiltinTools()
+}
+
+/** 注销全部内置工具并解除订阅（运行时 dispose 路径） */
+export function disposeBuiltinTools(): void {
+  generation += 1
+  registerFn = null
+  unsubscribe?.()
+  unsubscribe = null
+  for (const [toolName, dispose] of [...live]) {
+    live.delete(toolName)
+    try {
+      dispose()
+    } catch (error) {
+      writeLog('error', 'builtin-tools', `builtin_tool_dispose_failed tool=${toolName} detail=${describeError(error)}`)
+    }
+  }
+}
+
+/** 已注册工具名（诊断/测试用） */
+export function registeredBuiltinToolNames(): string[] {
+  return [...live.keys()]
+}

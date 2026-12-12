@@ -1,0 +1,54 @@
+{
+  "bindings": {
+    "worldview": [
+      "build-worldview"
+    ],
+    "character": [
+      "build-character"
+    ],
+    "outline": [
+      "build-outline",
+      "webnovel-style",
+      "plot-threads",
+      "golden-three-chapters",
+      "consistency-guard"
+    ],
+    "writer": [
+      "write-body",
+      "webnovel-style",
+      "golden-three-chapters",
+      "de-ai-flavor",
+      "plot-threads",
+      "consistency-guard"
+    ],
+    "research": [
+      "research-notes",
+      "web-research",
+      "reference-analysis",
+      "brainstorm-ideas"
+    ],
+    "publish": [
+      "build-cover",
+      "build-publish"
+    ],
+    "global": [
+      "import-novel",
+      "build-worldview",
+      "build-character",
+      "build-outline",
+      "write-body",
+      "webnovel-style",
+      "golden-three-chapters",
+      "de-ai-flavor",
+      "plot-threads",
+      "consistency-guard",
+      "research-notes",
+      "web-research",
+      "reference-analysis",
+      "brainstorm-ideas",
+      "build-cover",
+      "build-publish"
+    ]
+  },
+  "disabled": []
+}

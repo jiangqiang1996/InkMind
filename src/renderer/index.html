@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- CSP：主进程未注入 CSP 头（session.webRequest 无 onHeadersReceived），由入口 HTML 兜底。
+         渲染进程无任何外部资源请求（字体本地回退、mermaid 仅存文本由本地渲染），全部 'self'；
+         style-src 放行 'unsafe-inline'（naive-ui css-in-js 注入）；
+         base-uri 'none'：禁止 <base> 改写相对 URL 基准（loadFile 下被注入 base 会把
+         'self' 资源解析到任意协议/主机，是 CSP 'self' 白名单的已知旁路）；
+         connect-src 额外放行 ws://localhost:*（Vite HMR WebSocket 连本机，仅开发态需要）：
+         构建产物由 electron.vite.config.ts 的 inkmind-csp-prod-harden 插件在 transformIndexHtml
+         阶段剔除该源，打包态收窄为 connect-src 'self'，不遗留本机 WS 出网面 -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; connect-src 'self' ws://localhost:*"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="./icons/icon-32.png" />
+    <!-- 同步义务：本 title 仅是路由挂载前的首帧占位；运行时标题由 router.afterEach 以
+         shared/app-config.ts appTitlePrefix()（真源 defaults/constants.json app.titlePrefixTemplate）
+         + 路由 meta.title（真源 routes.titles，router/index.ts 经 C() 读取）全量接管
+         （「墨灵 - 小说列表」须与 `${appTitlePrefix()}小说列表` 拼接结果一致），
+         改任一侧必须同步另一侧 -->
+    <title>墨灵 - 小说列表</title>
+  </head>
+  <body>
+    <!-- 首帧占位壳（白屏治理）：窗口在「渲染层首屏就绪」前是隐藏的，但兜底定时器会在首屏迟迟未就绪时
+         强制曝光；此时 #app 还是空的，用户看到的就是一整窗白/底色空白。本占位壳随入口 HTML 同步绘制，
+         Vue 挂载到 #app 时整块替换，故任何延迟曝光都至少是「正在打开工作空间…」而非白屏。
+         样式内联且不依赖任何外部资源（脚本/CSS 未就绪时也要能画出来）：底色保持透明，
+         透出主进程按当前外观设置好的窗口底色（light/dark 各自正确，不闪），
+         文字与转圈颜色随 prefers-color-scheme 走（主进程已把 nativeTheme.themeSource
+         同步为用户外观，Chromium 由它驱动该媒体查询）。 -->
+    <div id="app">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <div class="boot-splash-mark"></div>
+        <div class="boot-splash-text">正在打开工作空间…</div>
+      </div>
+    </div>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: transparent;
+        color: #2c2b28;
+        font-family: system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          color: #e8e3d9;
+        }
+      }
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        user-select: none;
+      }
+      .boot-splash-mark {
+        width: 34px;
+        height: 34px;
+        border: 2px solid currentColor;
+        border-top-color: transparent;
+        border-radius: 50%;
+        opacity: 0.55;
+        animation: boot-splash-spin 0.9s linear infinite;
+      }
+      .boot-splash-text {
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        opacity: 0.62;
+      }
+      @keyframes boot-splash-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-splash-mark {
+          animation-duration: 2.4s;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

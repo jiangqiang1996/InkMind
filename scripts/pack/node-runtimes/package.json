@@ -1,0 +1,14 @@
+{
+  "name": "@inkmind/node-runtimes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "随应用分发的 Node 运行时版本钉板（fetch-node.mjs 的唯一真源：只读本目录 package-lock.json 物化 node-dist）。本目录永不参与安装——node-* 包自带 bin/node，一旦进入应用安装树，.bin/node 会在 npm script 的 PATH 前置里遮蔽系统 Node（vitest/tsc 等工具链静默跑在旧版 Node 上，行为随平台漂移），且会把 Node 二进制整包打进 asar。刷新方式：在本目录执行 npm install --package-lock-only。darwin-arm64 走 npm 别名：node-darwin-arm64 上游停更在 18.9.0，22.x 由 node-bin-darwin-arm64 承接（包内布局同款 bin/node）。",
+  "optionalDependencies": {
+    "node-darwin-arm64": "npm:node-bin-darwin-arm64@22.14.0",
+    "node-darwin-x64": "22.14.0",
+    "node-linux-arm64": "22.14.0",
+    "node-linux-x64": "22.14.0",
+    "node-win-arm64": "22.14.0",
+    "node-win-x64": "22.14.0"
+  }
+}

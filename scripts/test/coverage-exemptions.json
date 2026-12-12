@@ -1,0 +1,210 @@
+{
+  "$schema": "本文件为 coverage-gate.mjs 的构造不可达豁免清单，无 schema 校验器；结构契约见 scripts/test/coverage-gate.mjs 头注释",
+  "reasonMinLength": 40,
+  "exemptions": [
+    {
+      "file": "src/renderer/stores/writing.ts",
+      "maxUncoveredLines": 8,
+      "maxUncoveredFunctions": 1,
+      "reason": "批量任务世代防线与热更拆绑回调（8 行 + 1 个箭头）：①clearBatchUi / settleBatch / abortAcceptedTask 的旧世代或重复收尾早退、受理响应与受理异常的迟到世代拒绝（214-215 与 249-250）——要命中必须让「另一个批量任务已接管 currentBatch」或「同一记录重复结算」的窗口与回调到达精确交错，writing-cov 的手动回调脚手架按当前任务构造主链；它们挡在全局响应式槽位（isBatchRunning / batchTaskId / aiMode 'batch'）写入之前，缺了会让旧续段把状态写进不属于它的批次、界面任务与实际在跑任务静默错位。②scheduleDailyRollover 的既有定时器清理（345）——二次排程只在真实跨零点自续链（休眠唤醒 / 节流后 focus 补拍）下发生，单测窗口内首格定时器尚未到点。③import.meta.hot.dispose 拆绑回调（360-362）——vitest node 环境 import.meta.hot 恒为 undefined，物理不可达；它是 dev 热更专用防线（热更后不叠加多组零点监听）。保留为状态机与生命周期纵深。"
+    },
+    {
+      "file": "src/main/ipc/agent.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 2,
+      "reason": "命令面与建会话的故障/兜底分支（4 行 + 2 个箭头）：(1) goal 命令的 pause/clear 主动叫停在途轮（需要先有一条真实的续行轮在跑，命令面临时会话路径的 e2e 覆盖面）；(2) 建会话时读权限模式失败回退出厂缺省（设置读盘故障才可达，属 fail-open 到安全默认的纵深——档位是安全增强，不该让一次读盘故障把「开不了会话」变成新故障面）；(3) 命令临时会话 dispose 失败与 error 重抛（清理语义不得吞掉原始业务错误）。均为命令面收口纵深，删除会让清理失败掀翻原始错误或让读盘故障阻断建会话。"
+    },
+    {
+      "file": "src/renderer/stores/chat.ts",
+      "maxUncoveredLines": 6,
+      "maxUncoveredFunctions": 0,
+      "reason": "渲染层会话状态机的防御早退（6 行）：(1) ensureStreamingMessage 命中同 taskId 已有消息时不再建承载消息（goal 续行轮 / 插话续段的去重闸门，只在同一 taskId 二次到达时命中）；(2) 回退/分支动作在「找不到下标或目标会话」时的 false 早退（真实 UI 只在计数器与实际列表一致时下发，单测构造不到错位）；(3) 排队区动作在 in-flight 时的重复提交闸门（需要两次点击在同一微任务窗口内）。都是状态机纵深，删掉会出现重复气泡或重复下发。"
+    },
+    {
+      "file": "src/main/agent/dsh-runtime.ts",
+      "maxUncoveredLines": 3,
+      "maxUncoveredFunctions": 8,
+      "reason": "引导期/清理路径的构造不可达分支：PTC 解包缺失告警（仅打包产物且 resourcesPath 命中时）、内置工具注册桥（脚手架无合法钥匙串）、供应商重挂失败 catch（重挂失败不得反过来中断模型列表读取）、清理入口对引导代拒绝的 catch（销毁竞态按无产物静默收口）、沙箱策略挂载失败的降级 catch（插件 name getter 抛错需专门注入，已由 sandboxPolicyGate 用例覆盖主路径，剩余为异常来源差异）。均为单测脚手架无法稳定构造的引导期唯一接线点/清理纵深。"
+    },
+    {
+      "file": "src/main/agent/import-place.ts",
+      "maxUncoveredLines": 8,
+      "maxUncoveredFunctions": 0,
+      "reason": "搬运层的 IO 故障/清理纵深 8 行：内容读取失败（非 ENOENT）按未落盘/不覆盖处理、拒收撤回（rm/写回）失败的留痕 catch、设计稿与正文的「写入前状态未知」早退。它们只在磁盘权限/句柄故障或清理副作用失败时可达，单测临时目录无法稳定构造（Windows 上需改 ACL）；保留为「拒收不毁稿」的安全纵深。"
+    },
+    {
+      "file": "src/main/agent/session-manager.ts",
+      "maxUncoveredLines": 24,
+      "maxUncoveredFunctions": 3,
+      "reason": "会话状态机的竞态/纵深 24 行 + 3 个函数：(1) 回退锚点清理时「别的会话的待送达锚点原样保留」的 continue——需要同一进程内两个会话键的待送达锚点交错，单测脚手架按单会话键构造，真实窗口多标签时才可达；(2) 直写成功后回填观察基线时的回读失败 catch——只在写入成功而随后读取遇到句柄/权限故障时可达；(3) 最后一个 await 之后到达的 abort 竞态前置判定（半截文本不得以终态帧收口）；(4) forward 的 send 失败 catch（窗口销毁竞态，getWebContents 已带 isDestroyed 守卫）；(5) collectWriterContext 的 currentFilePath 第二层防御（公共入口已过滤，新增调用点绕过时兜底）；(6) goal 续行轮观察者与驱动器协作的分支（轮内子会话/压缩转发、aborted 收口、第二轮开轮判定）——这些行需要「官方 dsh-goal-round-driver 在真实 Agent 上逐轮 followup」这一运行时行为，单测脚手架只能合成事件序列，真实驱动器路径属于 e2e 覆盖面；(7) 保留句柄释放失败的留痕与命令面注册分支。均为竞态收口与状态机纵深；删除会让中止/关窗竞态掀翻任务终态或让越过入口校验的路径扩大扫描根。"
+    },
+    {
+      "file": "src/main/skills/skills-manager.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 1,
+      "reason": "技能目录树与只读读取的四处 TOCTOU/平台边界（4 行 + 1 个箭头）：(1) buildSkillTreeNodes 的 readdir 失败回空（条目在枚举与递归之间被删除或权限变化）；(2) 非 file/dir/symlink 的 dirent（POSIX FIFO/socket，Windows 上不存在）；(3) listSkillTree 中 resolveSkillEnableStates 拒绝时的空表回退（该函数自身吞掉读盘失败，只有编程性异常才走这里）；(4) 单文件技能 lstat 失败回退（列表与 lstat 之间文件消失）。四者都是枚举竞态/平台边界的纵深防线，删掉会让一次竞态删除掀翻整个设置页的技能树；保留为纵深。"
+    },
+    {
+      "file": "src/main/fs/workspace-init.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "启动期 config.json 读取成功后再 stat 失败的缓存降级分支：文件在两步之间被外部删除/权限变化时，mtime 缓存置空并继续启动（下一次 getWorkspaceRoot 会重新读盘）。该窗口只能在真实并发删除下命中，单测无法稳定构造；删掉会让一次缓存预热故障把启动打断。"
+    },
+    {
+      "file": "src/main/agent/chapter-draft.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "冲突后重读磁盘基线时的非 ENOENT 故障留痕分支：文件在 CAS 冲突与重读之间被删除或替换为目录时可达，单测无法确定性构造该交错；保留为「冲突重定基线不丢草稿」的纵深，删掉会让一次 IO 故障掀翻整个提交流程。"
+    },
+    {
+      "file": "src/main/agent/global-delegate.ts",
+      "maxUncoveredLines": 3,
+      "maxUncoveredFunctions": 0,
+      "reason": "委派写入的部分成功记账分支（1 行）：文件已落盘、仅版本历史提交失败时由 WriteOkHistoryFailedError 触发；要构造该形态必须让版本仓库在写盘后、提交历史时失败，单测脚手架走真实版本仓库时无法稳定注入该中途故障。保留为「磁盘已变必须记账」的契约防线。另 2 行 = 写成功回填观察台账的回读失败 catch（observedContentAfterWrite 的 try/catch）：只在写入成功而随后读取遇到句柄/权限故障时可达，与 session-manager 直写车道的同款 catch 同属竞态纵深；回读失败退回请求内容（下一次写入保守拒绝，宁拒勿覆盖），删除该 catch 会让 IO 故障掀翻记账收尾。"
+    },
+    {
+      "file": "src/main/workspace-tools/capabilities.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 0,
+      "reason": "对外 MCP 写入车道的部分成功记账：文件已落盘、仅版本历史提交失败时由 WriteOkHistoryFailedError 触发；单测走真实版本仓库时无法稳定注入「写盘后提交失败」的中途故障。保留为「磁盘已变必须记账」的契约防线（对话车道同逻辑已由 session-manager 用例覆盖）。"
+    },
+    {
+      "file": "src/main/pipeline/engine.ts",
+      "maxUncoveredLines": 118,
+      "maxUncoveredFunctions": 33,
+      "reason": "编排引擎的故障/收尾分支：官方 workflow 栈未就绪、driver 会话与 workflow 句柄 dispose 失败、供应商闸满载退避、deadline 三态、网络/凭据暂停后的自动恢复竞态、运行租约与登记表内部闭包，以及跨进程控制文件轮询的 pause 拒绝/重复起停守卫。单测脚手架只驱动 Forward-Only 与手动暂停/恢复/控制文件主链，上述分支需要真实插件树、真实进程中断或精确调度交错才能命中；删除任何一条都会让引擎故障从「记录并收口」退化为「挂死或掀翻主进程」，保留为编排纵深。"
+    },
+    {
+      "file": "src/main/pipeline/unit-runner.ts",
+      "maxUncoveredLines": 24,
+      "maxUncoveredFunctions": 10,
+      "reason": "单元执行器的故障/收尾分支：模型会话创建与 dispose 失败、修复轮与只读报告落盘的 IO 故障、基础设施错误分类、输入读取容错与进度上报节流。单测以真实临时目录与脚本化会话驱动主链，剩余分支需要注入磁盘/句柄故障或精确的中止交错；它们保证「单元失败只记账、不拖垮整轮」，保留为执行纵深。"
+    },
+    {
+      "file": "src/main/fs/status-store.ts",
+      "maxUncoveredLines": 2,
+      "maxUncoveredFunctions": 0,
+      "reason": "loadForRead 的两处窗口分支：①台账路径存在但 stat 被权限/句柄故障拒绝时的重抛（Windows 单测无法稳定构造 ACL/句柄拒绝；该分支必须重抛而不是回空表，否则锁台账读失败会被误判为「无锁」而放行写入）；②首次 stat 通过、装载读取已消失窗口的收口残留句（noCreate 主链已由受控注入用例覆盖，剩余为同窗口内的语句级残差）。两处都保证「查锁不落盘、读失败不放行」。"
+    },
+    {
+      "file": "src/main/ipc/editor.ts",
+      "maxUncoveredLines": 2,
+      "maxUncoveredFunctions": 0,
+      "reason": "目录树状态合并时目录条目自身与继承两路的边界：单测已覆盖文件直接锁定与目录继承主链，剩余两行是「目录节点无 children 字段」的防御回退；保留为读取半截树（外部并发删除）时不抛错的收口。"
+    },
+    {
+      "file": "src/main/mcp-server/external/capabilities.ts",
+      "maxUncoveredLines": 5,
+      "maxUncoveredFunctions": 3,
+      "reason": "外部模式的 IO/异常边界（5 行 + 3 个错误路径回调）：目录枚举失败回空（目录在枚举与递归之间被删除或权限变化）、正文文件在 stat 后不是普通文件、单文件读取在 stat 之后失败时按 skipped 逐文件回报、技能脚本执行器抛出的非边界异常原样上抛。这些都是外部文件系统竞态/第三方脚本故障的收口，单测临时目录无法稳定构造「stat 后消失/变成目录」与「脚本运行器内部非边界异常」，保留为逐文件容错与错误透传的纵深。"
+    },
+    {
+      "file": "src/main/mcp-server/external/prompts.ts",
+      "maxUncoveredLines": 3,
+      "maxUncoveredFunctions": 0,
+      "reason": "指令上下文的两处可读性兜底（3 行）：指令文件存在但读取失败时流程提示标注「读取失败」而不是静默丢段，以及指令上下文装配自身抛错时的整段兜底 catch。readInstructionPair 已把常规缺失/不可读收敛成结构化回执，剩余分支只在句柄/权限故障与编程性异常下可达；删掉会让一次 IO 异常掀翻整条流程提示。"
+    },
+    {
+      "file": "src/main/mcp-server/external/instructions-inline.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "指令文件存在但读取失败（1 行）：路径存在性检查通过后、readFile 之前文件被删除或权限变化时返回带 error 的结构化回执。该窗口只能在真实并发删除/ACL 故障下命中，单测临时目录无法稳定构造；保留为「读失败不丢整段提示」的收口。"
+    },
+    {
+      "file": "src/main/pipeline/compile.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 0,
+      "reason": "章节正文锚点模板替换的兜底分支（循环项路径不含章号/扩展名时回退空锚点）、单轮编排 agent 上限的拒绝行，以及并行写冲突检测在「同一区块路径无循环祖先」和「互不可达但共同父级非并发」两种结构上的防御回退。正常编译不会构造出这些形状，保留为畸形定义不崩溃、并发冲突不误放的防线。"
+    },
+    {
+      "file": "src/main/pipeline/control.ts",
+      "maxUncoveredLines": 2,
+      "maxUncoveredFunctions": 0,
+      "reason": "控制文件已读到、但随后 unlink 失败的留痕分支：只在文件被外部进程/杀软在读写之间替换或目录权限变化时可达；读后即删的消费语义已由主路径与损坏文件用例覆盖，保留该行避免一次删除失败变成未捕获异常。"
+    },
+    {
+      "file": "src/main/pipeline/start-lock.ts",
+      "maxUncoveredLines": 40,
+      "maxUncoveredFunctions": 5,
+      "reason": "启动锁的 FS 故障纵深：mkdir 失败、open/write 的非 EEXIST 错误、死 PID 锁清理失败与 release 删除失败，以及残缺锁内容清理的 unlink catch 与非 ENOENT 清理/释放留痕。它们只在目录被文件占位、权限/句柄故障、杀软锁定或「读锁与清锁之间文件被外部替换」的窗口内可达，运行间调度差异会让个别纵深行在覆盖统计上浮动；主路径（抢占/同 PID 拒绝/死 PID 接管/按 runId 释放）已由真实临时目录用例覆盖。保留这些分支保证锁故障按拒绝起跑而非静默放行或抛穿。"
+    },
+    {
+      "file": "src/main/agent/dsh-tools.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "新增章节标题查重工具在全局助手逐书扫描路径上的一处异常兜底：工作空间小说记录读取失败时按空清单回报。单测已覆盖小说域工具与逐书聚合主链，真实异常只在配置目录被外部锁定/损坏时可达；保留为不把一次 IO 故障掀翻整轮对话的纵深。"
+    },
+    {
+      "file": "src/main/fs/chapter-title-check.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 1,
+      "reason": "章节标题扫描的文件系统竞态与跨进程串行化边界：根目录 lstat 非 ENOENT 故障、递归条目在 readdir 与 lstat 之间消失、readdir 权限故障包装，以及同书写锁在进程内交错时的收尾分支。主路径已由真实临时目录用例覆盖，上述窗口需要 ACL/精确调度；保留为不覆盖并发同名章纲的防线。"
+    },
+    {
+      "file": "src/main/image/openai-image-fetch.ts",
+      "maxUncoveredLines": 12,
+      "maxUncoveredFunctions": 3,
+      "reason": "OpenAI 兼容图像 URL 归一化的网络边界分支：IPv6/映射地址判定、DNS 解析失败或私有地址、无响应体的回退路径、下载流超过上限后的取消以及不再有可下载 URL 的透传。单测覆盖公网 IP、内网拒绝与 HTTP 400/成功路径，DNS/流关闭受本机网络环境影响无法稳定构造；保留为防 SSRF 与防内存峰值的纵深。"
+    },
+    {
+      "file": "src/main/pipeline/authoring.ts",
+      "maxUncoveredLines": 18,
+      "maxUncoveredFunctions": 6,
+      "reason": "持续创作 OCR 修复后的磁盘竞态与配置边界：停用任务过滤、角色索引排除、{{input}} 动态产物展开、非 items 工作源轮转与伏笔目录常量覆盖的少数异常/分支路径。主链与六项修复均有定向用例，剩余为畸形工作空间与并发改写窗口；保留这些分支避免结构门禁误判或漂移。"
+    },
+    {
+      "file": "src/main/pipeline/checks-host.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "产物读取在真实路径复核与打开句柄之间的极窄窗口分支；主链、符号链接、越界与超大文件均有定向用例，剩余单行需在 open 前后精确替换目录实体，单测无法稳定构造；保留为读取安全纵深。"
+    },
+    {
+      "file": "src/main/pipeline/command-bus.ts",
+      "maxUncoveredLines": 2,
+      "maxUncoveredFunctions": 0,
+      "reason": "命令总线在取得启动锁后复检导入态的两条让位路径：一条来自非法 runId 的 fail-fast，一条来自跨进程导入刚落盘的竞态。主路径已单测，精确窗口需要两个真实进程同步交错；保留为不让导入与流水线并发写同一本书的防线。"
+    },
+    {
+      "file": "src/main/pipeline/definition-store.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "定义读盘时记录 id 与文件名不一致的拒绝分支已由新增用例覆盖，剩余一行为损坏记录跳过后的列表过滤残差；保留畸形定义不拖垮整表读取的收口。"
+    },
+    {
+      "file": "src/main/pipeline/records.ts",
+      "maxUncoveredLines": 20,
+      "maxUncoveredFunctions": 6,
+      "reason": "OCR 加固后的事件重放/计划快照校验与租约清理边界：缺 at、串 runId、残缺 plan、恢复期新鲜启动锁让位、终态事件写盘失败等窗口分支。主链、损坏事件、旧结算重跑与跨进程锁均有定向用例，剩余需要真实进程中断或精确写盘故障；保留为崩溃恢复 fail-closed 纵深。"
+    },
+    {
+      "file": "src/main/pipeline/security.ts",
+      "maxUncoveredLines": 3,
+      "maxUncoveredFunctions": 0,
+      "reason": "宿主读围栏的符号链接/真实路径竞态收口：条目 lstat 非 ENOENT 故障、递归目录在校验后变为链接、父目录链替换。主链与符号链接/体积上限已覆盖，剩余需 ACL 与精确替换；保留为读盘安全纵深。"
+    },
+    {
+      "file": "src/main/pipeline/startup-auto-resume.ts",
+      "maxUncoveredLines": 3,
+      "maxUncoveredFunctions": 0,
+      "reason": "网络自动恢复 generation 失效后的两处收口：定时器已触发但 readRun/resumePipeline 尚未完成时停止或迁移工作空间。主链与重排用例已覆盖，精确窗口需跨进程调度；保留为不在迁移后按旧 cwd 恢复的防线。"
+    },
+    {
+      "file": "src/main/pipeline/unit-agent-provider.ts",
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 1,
+      "reason": "路径锁等待取消后 provider 归还的一个错误路径回调：需要持有者长期不释放且等待者被精确中止；早退与槽位归还主链已覆盖，保留为排队期取消不泄漏闸位的纵深。"
+    },
+    {
+      "file": "src/main/pipeline/work-set-resolver.ts",
+      "maxUncoveredLines": 12,
+      "maxUncoveredFunctions": 0,
+      "reason": "工作集枚举上限与来源形态的防御分支：条目上限诊断、非 chapters 的空集诊断、files 来源超限的中文拒绝，以及 volume 作用域边界的少数早退。主链与上限拒绝已有用例，剩余为畸形目录/精确规模窗口；保留为编译期不撑爆内存与给出可执行诊断。"
+    },
+    {
+      "file": "src/renderer/utils/editor-view-session.ts",
+      "maxUncoveredLines": 10,
+      "maxUncoveredFunctions": 10,
+      "reason": "编辑器键位链的转发箭头（10 行 + 10 个箭头）：editorInkSearchKeymap（Mod-f/Mod-r）与 editorInkFormatKeymap（Mod-b/i/u/k/Enter/Tab/Shift-Tab）的 run 回调只在真实 EditorView 派发按键时经 CM6 keymap facet 执行；node 单测环境无 DOM，无法创建 @codemirror/view 实例（规格自述「node 环境直驱具名转发函数」）。箭头背后的全部具名转发函数（runEditorSearch/InlineFormat/InsertLink/ListEnter/ListIndent）已按「绑定/未绑定」两面单测覆盖，箭头自身是一行转发，接线由 e2e 编辑器键位套件覆盖。"
+    }
+  ]
+}

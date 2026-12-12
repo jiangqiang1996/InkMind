@@ -1,0 +1,24 @@
+{
+  "scripts": [
+    {
+      "path": "scripts/narrative-stats.mjs",
+      "pathArgs": {
+        "positionals": true
+      }
+    },
+    {
+      "path": "scripts/style-fingerprint.mjs",
+      "pathArgs": {
+        "positionals": true,
+        "readPathOptions": [
+          "--compare"
+        ]
+      }
+    }
+  ],
+  "tools": [
+    "read",
+    "write",
+    "run_skill_script"
+  ]
+}

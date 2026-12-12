@@ -1,0 +1,8 @@
+{
+  "tools": [
+    "read",
+    "chapter_write",
+    "chapter_patch",
+    "inspect_body"
+  ]
+}
