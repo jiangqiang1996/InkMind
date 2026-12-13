@@ -219,7 +219,7 @@ test.describe('TC-Security: 安全与进程隔离', () => {
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
     // 含空格与合法特殊字符（& 不在应用拒绝的 <>:"|?* 之列），匹配用例名「特殊字符处理」的实际覆盖
     await ctx.page.getByPlaceholder('可选，留空稍后在工作台命名').fill('测试 小说A&B')
-    const dialog = ctx.page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+    const dialog = ctx.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
     await dialog.getByRole('button', { name: '创建' }).click()
     await expect(dialog).toBeHidden()
 

@@ -47,6 +47,7 @@
       "character": "角色设计代理",
       "outline": "大纲代理",
       "writer": "正文创作代理",
+      "screenwriter": "剧本创作代理",
       "research": "创意研究代理",
       "publish": "发版与封面代理",
       "global": "全局助手"
@@ -62,6 +63,8 @@
       "chapter_commit",
       "chapter_patch",
       "chapter_abort",
+      "script_write",
+      "script_patch",
       "create_goal",
       "update_goal"
     ],
@@ -88,6 +91,9 @@
       "chapter_abort": "放弃章节草稿",
       "chapter_patch": "定向修补章节段落",
       "inspect_body": "正文体检",
+      "script_write": "整集写入剧本",
+      "script_patch": "定向修补剧本",
+      "script_inspect": "剧本体检",
       "subagent": "创建子会话",
       "run_skill_script": "执行技能脚本",
       "generate_image": "生成图片",
@@ -228,6 +234,9 @@
       "chapter_abort": "files",
       "chapter_patch": "files",
       "inspect_body": "files",
+      "script_write": "files",
+      "script_patch": "files",
+      "script_inspect": "files",
       "pwsh": "shell",
       "bash": "shell",
       "rename_scan": "files",
@@ -324,7 +333,8 @@
         "worldview": "设计/世界观/。",
         "character": "设计/角色设计/、设计/世界观/、总纲/、卷纲/。",
         "outline": "总纲/、卷纲/、章纲/、伏笔/、设计/世界观/、设计/角色设计/，以及当前章纲对应的上一章正文。",
-        "writer": "正文/ 当前章及前后章、章纲/ 当前章、卷纲/ 当前卷、总纲/、伏笔/伏笔台账.md 中与当前章相关的条目、设计/ 中与当前章相关的设定、设计/00-创作宪章.md。",
+        "writer": "正文/ 当前章及前后章、章纲/ 当前章、卷纲/ 当前卷、总纲/、伏笔/伏笔台账.md 中与当前章相关的条目、设计/ 中与当前章相关的设定、设计/00-创作宪章.md；小说化任务读取 剧本/ 当前集及前后集。",
+        "screenwriter": "剧本/（00-剧本设定.md、角色表.md、连续性台账.md、大纲/ 当前集、正文/ 当前集及前后集）、总纲/、卷纲/、章纲/、伏笔/、设计/世界观/、设计/角色设计/；改编任务额外读取 正文/ 中本次来源章节与剧本文件头〔改编自〕声明的来源文件。",
         "research": "资料库/。",
         "publish": "封面任务读 设计/封面设计/、设计/世界观/、设计/角色设计/；发版资料任务读 设计/发版介绍/、设计/世界观/、设计/角色设计/、总纲/、卷纲/、章纲/ 与 正文/ 开头一至三章。",
         "global": "当前工作空间；跨书任务按目标小说目录。"
@@ -333,6 +343,11 @@
       "customAgentDefault": "当前小说目录下的全部内容；自定义代理说明中写明的更窄读取范围同样生效。",
       "writingContextAgentIds": [
         "general",
+        "writer",
+        "screenwriter"
+      ],
+      "scriptContextAgentIds": [
+        "screenwriter",
         "writer"
       ]
     },
@@ -391,7 +406,7 @@
     "sessionsDir": "sessions",
     "settingsFile": "settings.yaml",
     "spillDir": "spill",
-    "workspaceInstructionsSeedTemplate": "# {name}\n\n本文件是本小说专属的项目指令，与工作空间根目录的 AGENTS.md 一并注入；两者冲突时以本文件为准。\n\n## 本书专属约定（作者维护）\n\n- 暂无。可按需补充本书的人称、时态、文风、禁忌、专名与事实优先级；留空即按工作空间基线执行。"
+    "workspaceInstructionsSeedTemplate": "# {name}\n\n本文件是本作品专属的项目指令，与工作空间根目录的 AGENTS.md 一并注入；两者冲突时以本文件为准。\n\n## 本作品专属约定（作者维护）\n\n- 暂无。可按需补充本作品的人称、时态、文风、禁忌、专名与事实优先级；留空即按工作空间基线执行。"
   },
   "rename": {
     "snapshotTtlMs": 900000,
@@ -453,7 +468,14 @@
     "worldview": "世界观",
     "characterDesign": "角色设计",
     "characterIndexFile": "00-角色索引.md",
-    "foreshadow": "伏笔"
+    "foreshadow": "伏笔",
+    "screenplay": "剧本",
+    "screenplayOutline": "大纲",
+    "screenplayBody": "正文",
+    "screenplayBodyFileExt": ".script",
+    "screenplaySettingsFile": "00-剧本设定.md",
+    "screenplayCharacterFile": "角色表.md",
+    "screenplayContinuityFile": "连续性台账.md"
   },
   "chapterLayout": {
     "numberDigits": 4,
@@ -620,7 +642,7 @@
       "LPT9"
     ],
     "versionRepositoryExtensions": {
-      "pattern": "\\.(txt|md|markdown|json|mind|tl|rel)$",
+      "pattern": "\\.(txt|md|markdown|json|mind|tl|rel|script)$",
       "flags": "i"
     }
   },
@@ -1336,6 +1358,7 @@
     "chapterWriteDraftInFlight": "该文件有未提交的章节草稿，整篇写入会与草稿互相覆盖。请先提交或放弃草稿再整篇写入。",
     "chapterWriteBlocked": "整章内容存在字符问题，本次写入未落盘（磁盘未改动）：{issues}",
     "writeRefusesBodyPath": "正文只接受章节事务写入（整章一次写入 / 按行区间局部修补；正文由宿主装配生成，格式与完整性在落盘前校验），write 不做整章覆盖。",
+    "writeRefusesScriptPath": "剧本正文只接受剧本事务写入（script_write 整集写入 / script_patch 按行区间修补；场次与格式由宿主校验），write 不做整集覆盖。",
     "chapterPatchDraftInFlight": "该文件有未提交的章节草稿，打补丁会与草稿互相覆盖。请先提交或放弃草稿再打补丁。",
     "chapterPatchEmpty": "补丁数组为空：请给出至少一个 { start_line, end_line, text } 行区间。",
     "chapterPatchRangeInvalid": "补丁行区间 {range} 无效：{reason}",
@@ -2114,6 +2137,8 @@
       "authorAddTitle": "为本书添加作者名",
       "authorAddLabel": "添加作者名",
       "chapterCountLabel": "{count} 章正文",
+      "screenplayLabel": "剧本",
+      "screenplayTitle": "本书已开启剧本创作（可在工作台顶栏切换到剧本形态）",
       "createdLabel": "创建",
       "lastOpenedLabel": "上次打开"
     },
@@ -2184,6 +2209,12 @@
       "ext": ".txt",
       "label": "正文文本",
       "description": "章节正文用的纯文本格式，文件名 NNNN-标题",
+      "skeleton": ""
+    },
+    "screenplay": {
+      "ext": ".script",
+      "label": "剧本",
+      "description": "剧本正文（短剧/剧集/电影）：场次、动作、对白结构化存储，文件名 NNNN-标题",
       "skeleton": ""
     }
   },
@@ -2294,6 +2325,20 @@
       "description": "章节正文（.txt，文件名 NNNN-标题）"
     },
     {
+      "name": "剧本",
+      "description": "剧本创作轨道（短剧/剧集/电影/舞台剧）。大纲按集或幕放 大纲/，剧本正文放 正文/（.script，文件名 NNNN-标题），另含 00-剧本设定.md、角色表.md 与 连续性台账.md",
+      "children": [
+        {
+          "name": "大纲",
+          "description": "剧本规划：一集或一幕一个文件（NNNN-标题.md/.mind/.tl），内含分场与节拍，内部布局由作者决定"
+        },
+        {
+          "name": "正文",
+          "description": "剧本正文：一集或一幕一个 .script 文件（NNNN-标题），场次、动作、对白由剧本编辑器读写"
+        }
+      ]
+    },
+    {
       "name": "资料库",
       "autoCreate": true,
       "description": "各环节可参考可编辑的草稿文件，内部布局由作者决定"
@@ -2394,6 +2439,28 @@
         "text": "只读检查已写正文的前后一致性"
       }
     ],
+    "screenwriter": [
+      {
+        "id": "builtin-screenwriter-adapt",
+        "text": "把当前小说改编成竖屏短剧，先出分集大纲"
+      },
+      {
+        "id": "builtin-screenwriter-next",
+        "text": "按大纲写下一集剧本"
+      },
+      {
+        "id": "builtin-screenwriter-hook",
+        "text": "给当前这一集设计开场钩子和结尾钩子"
+      },
+      {
+        "id": "builtin-screenwriter-polish",
+        "text": "润色当前这一集的台词与动作，保持剧情不变"
+      },
+      {
+        "id": "builtin-screenwriter-audit",
+        "text": "只读检查已写剧本的场次、时长与前后一致性"
+      }
+    ],
     "research": [
       {
         "id": "builtin-research-search",
@@ -2457,6 +2524,7 @@
     "chat": "【右侧对话文件产出规则】\n当要求创建、生成、续写、改写或保存工作区文件内容时，只要当前会话提供 write 工具，就必须调用 write 工具把完整最终内容写入目标文件；不得只把内容发送到对话消息中。文件操作只影响当前工作空间：外部文件（包括上下文中的外部参考资料）只读、不得写入。write 成功后只简要说明写入结果。用户指定工作空间内路径时必须写入该路径；若目标路径不明确且无法从上下文唯一确定，先向用户确认路径，不要猜测或覆盖文件。用户要求写入工作空间外路径时，说明该限制并把内容写入工作空间内的合适位置。",
     "pipeline": "【文件产出规则】\n当要求创建、生成、续写、改写或保存工作区文件内容时，只要当前会话提供 write 工具，就必须调用 write 工具把完整最终内容写入目标文件；不得只把内容发送到对话消息中。文件操作只影响当前工作空间：外部文件（包括上下文中的外部参考资料）只读、不得写入。write 成功后只简要说明写入结果。目标路径以指令中给出的工作空间相对路径为准；若指令未给出路径但可从上下文唯一确定，则写入该路径，否则选择最合理的路径并在回复中简要说明。若指令给出的路径位于工作空间之外，改为写入工作空间内的合理路径并在回复中说明。所有文件路径都相对当前工作目录；不要使用绝对路径，也不要在磁盘上搜索或定位工作区目录。",
     "bodyWhole": "【正文整篇写入规则】\n写正文（正文/ 目录下的 .txt）时用 chapter_write 一次性写入整章：content 给整章文本，第 1 行只写标题本身（不要写序号），其后每行一个自然段；标题后的唯一空行与段首缩进由宿主自动装配，段落之间不得出现空白行。章节文件名按 章号-标题 命名（如 正文/0004-二十六.txt，章号四位零填充），宿主据此把第 1 行装配成「第N章 二十六」（序号形态按写作参数）——序号与标题都以文件名为准，不要在正文里再写一遍 0004 或第4章。本规则优先于上面的通用 write 规则：正文只走章节事务，不要用 write 写入正文路径。不要用 chapter_begin / chapter_append / chapter_commit 多轮追加；只有单章超出单次输出能力、或需要分批推进超长章节时才用分批车道。改写已有章节也用 chapter_write 整篇重写；改写前先 read 该章再整篇重写，确保写入基线是最新内容。",
+    "scriptWhole": "【剧本整集写入规则】\n写剧本（剧本/正文/ 目录下的 .script）时用 script_write 一次性写入整集：content 给整集文本，第 1 行写〔集〕第N集 标题；场次头写「场N 内景/外景 地点 时间」；动作行以 △ 开头，一段一个；对白写「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。宿主会重排场号、过字符完整性闸门并留版本快照。本规则优先于上面的通用 write 规则：剧本只走剧本事务，不要用 write 写入剧本路径。局部修改用 script_patch 按行区间修补；整集结构大改才用 script_write 整篇重写。改写前先 read 该集再写，确保写入基线是最新内容。",
     "readBeforeWrite": "【覆写既有文件前先读】\n覆写或改写工作空间内已存在的文件前，先用 read 读取该文件再写：写入以「你最近一次读到的内容」为基线裁决，读过且期间未被改动才放行；本轮没读过的既有文件会被拦下（读完再写即可），文件在读取之后被改动也会被拦下（重新读取拿最新内容再写）。新建文件不需要先读。"
   },
   "transfer": {
@@ -2765,6 +2833,25 @@
       "suffix": "章",
       "separator": " "
     },
+    "screenplay": {
+      "unitLabel": "第{n}集",
+      "episodeSecondsKey": "episodeSeconds",
+      "defaultEpisodeSeconds": "60-120",
+      "episodeWordsKey": "episodeWords",
+      "defaultEpisodeWords": "300-600",
+      "sceneCountKey": "sceneCount",
+      "defaultSceneCount": "3-6",
+      "wordsPerMinute": 300,
+      "ui": {
+        "title": "短剧参数",
+        "subtitle": "单集时长、字数与场数的合法区间；剧本写入、体检与流水线判定共用这一区间。",
+        "secondsLabel": "单集时长（秒）",
+        "wordsLabel": "单集字数",
+        "scenesLabel": "单集场数",
+        "saved": "短剧参数已保存",
+        "rangeInvalid": "区间格式应为「下限-上限」，且下限须小于上限"
+      }
+    },
     "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，本章字数必须落在 {range} 字范围内（区间在「设置 → 写作参数」中维护）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
     "writingPolicyInstruction": "【正文与产物冲突硬规则】\n1. 正文格式：正文（正文/ 下 .txt）第 1 行章节标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进，段落之间不得出现任何空白行；LF 换行、末尾一个换行。\n2. 产物冲突：只有同一事实的明确对立才算冲突；一方有、另一方未涉及不算。优先级（高 → 低）：世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔。低优先级修改以符合高优先级，不得反向修改。同类型靠前者优先：章纲/正文按章号，卷纲按卷序，其它多文件按文件名自然序，单文件内条目按出现顺序。作者当轮明确指定裁决时以作者指令为准。\n3. 导入保真例外：导入搬运不改写原稿正文，设计层归纳以原稿正文为准；导入完成后的新生成内容按上表。\n本段为宿主硬规则，优先于工作空间指令、项目指令与技能正文中的旧口径。",
     "settingsNamespace": "inkmind-writing",
@@ -2788,6 +2875,11 @@
       "rangeTooLarge": "上限超出允许范围（最大 {max}）"
     }
   },
+  "screenplay": {
+    "settingsTemplate": "# 剧本设定\n\n## 目标形态\n- 形态：竖屏短剧\n- 单集时长：60–120 秒\n- 单集字数：300–600 字\n- 每集场数：3–6 场\n- 集数：80–100\n\n## 创作方向\n- 题材：\n- 受众：\n- 核心卖点：\n- 单集结构：开场钩子 → 冲突升级 → 反转 → 结尾钩子\n\n## 改编（从小说改编时填写）\n- 来源范围：\n- 改编尺度：适度重组\n- 必须保留：\n- 可删减：\n",
+    "characterTemplate": "# 剧本角色表\n\n| 剧本角色 | 来源角色 | 改编说明 |\n| --- | --- | --- |\n",
+    "continuityTemplate": "# 剧本连续性台账\n\n## 钩子与伏笔\n| 条目 | 埋设集 | 回收集 | 说明 |\n| --- | --- | --- | --- |\n"
+  },
   "tray": {
     "settingsNamespace": "inkmind-tray",
     "defaultEnabled": false,
@@ -2810,6 +2902,8 @@
       "chapter_write",
       "chapter_commit",
       "chapter_patch",
+      "script_write",
+      "script_patch",
       "run_skill_script",
       "generate_image",
       "pwsh",
@@ -3268,9 +3362,9 @@
       "catalogEnvSectionLabel": "附加环境值",
       "catalogEnvSectionHint": "该供应商需要以下环境值随请求解析（例如云账号 ID）；值不是密钥，明文存储在工作空间配置中。",
       "about": {
-        "intro": "墨灵（InkMind）是一款面向小说作者的 AI 辅助创作桌面应用，由姜强独立开发与维护。",
+        "intro": "墨灵（InkMind）是一款面向小说作者的 AI 辅助创作桌面应用，由随心独立开发与维护。",
         "authorLabel": "作者",
-        "authorName": "姜强",
+        "authorName": "随心",
         "linksTitle": "相关链接",
         "repoLabel": "代码仓库",
         "repoUrl": "https://gitee.com/jiangqiang1996/ink-mind",
@@ -3486,6 +3580,8 @@
     "EDITOR_CREATE_ENTRY": "editor:create-entry",
     "EDITOR_DELETE_ENTRY": "editor:delete-entry",
     "EDITOR_EXPORT_BOOK": "editor:export-book",
+    "EDITOR_EXPORT_SCRIPT": "editor:export-script",
+    "EDITOR_SCRIPT_LINEAGE": "editor:script-lineage",
     "EDITOR_MOVE_ENTRY": "editor:move-entry",
     "EDITOR_READ_FILE": "editor:read-file",
     "EDITOR_READ_IMAGE": "editor:read-image",
@@ -3607,6 +3703,8 @@
     "USAGE_QUERY": "usage:query",
     "WINDOW_RENDERER_READY": "window:renderer-ready",
     "WORKSPACE_CREATE_NOVEL": "workspace:create-novel",
+    "WORKSPACE_ENSURE_NOVEL": "workspace:ensure-novel",
+    "WORKSPACE_ENSURE_SCREENPLAY": "workspace:ensure-screenplay",
     "WORKSPACE_DELETE_NOVELS": "workspace:delete-novels",
     "WORKSPACE_EXPORT_NOVEL": "workspace:export-novel",
     "WORKSPACE_EXPORT_PROGRESS": "workspace:export-progress",
@@ -3740,7 +3838,8 @@
       ".env",
       ".mind",
       ".tl",
-      ".rel"
+      ".rel",
+      ".script"
     ],
     "markdownExtensions": [
       ".md",

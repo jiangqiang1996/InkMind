@@ -47,6 +47,36 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true })
 })
 
+describe('scripts 来源：剧本/大纲 与 剧本/正文 的集号契约', () => {
+  it('剧本大纲认三格式，脚本正文只认 .script；目录条目不参与', async () => {
+    await mkdir(join(cwd, '剧本', '大纲'), { recursive: true })
+    await mkdir(join(cwd, '剧本', '正文', '子目录'), { recursive: true })
+    await writeFile(join(cwd, '剧本', '大纲', '0001-开端.md'), '大纲', 'utf-8')
+    await writeFile(join(cwd, '剧本', '大纲', '0002-承接.mind'), '{}', 'utf-8')
+    await writeFile(join(cwd, '剧本', '大纲', '随笔.md'), '不是集', 'utf-8')
+    await writeFile(join(cwd, '剧本', '正文', '0001-开端.script'), '剧本', 'utf-8')
+    await writeFile(join(cwd, '剧本', '正文', '0002-承接.txt'), '不是剧本', 'utf-8')
+    expect(await labelsOf({ kind: 'scripts', from: 'outline' })).toEqual(['0001-开端', '0002-承接'])
+    expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0001-开端'])
+  })
+
+  it('缺目录返回空集并给出剧本专属提示', async () => {
+    const result = await resolveWorkSet({ kind: 'scripts', from: 'body' }, undefined, undefined, context(), ['循环区块'])
+    expect(result.items).toEqual([])
+    expect(result.diagnostics[0]?.message).toContain('剧本正文尚未落盘')
+  })
+
+  it('剧本目录条目超过上限时返回可执行诊断，不抛穿', async () => {
+    const body = join(cwd, '剧本', '正文')
+    await mkdir(body, { recursive: true })
+    await Promise.all(Array.from({ length: 501 }, (_, index) =>
+      writeFile(join(body, `${String(index + 1).padStart(4, '0')}-超限.script`), '△ x。', 'utf-8')))
+    const result = await resolveWorkSet({ kind: 'scripts', from: 'body' }, undefined, undefined, context(), ['循环区块'])
+    expect(result.items).toEqual([])
+    expect(result.diagnostics[0]?.message).toContain('工作项超过上限')
+  })
+})
+
 describe('chapters 来源：章号文件名契约是硬前提', () => {
   it('解析不出章号的文件不参与逐章循环（超短成篇稿不会混进章节循环）', async () => {
     await mkdir(join(cwd, '章纲'), { recursive: true })

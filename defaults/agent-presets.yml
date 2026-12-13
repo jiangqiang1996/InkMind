@@ -115,3 +115,14 @@
           suffix: ''
           complete: false
           includeRuntimeContext: true
+- id: inkmind-agent-screenwriter
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: screenwriter
+    plugins:
+      - name: '@deepseek-ai/dsh-persona'
+        config:
+          prefix: '你是一位职业编剧，以短剧为第一交付形态，同时懂剧集、电影与舞台剧。你看戏只看两件事：这一场有没有目标、阻碍和变化，这一集有没有让观众非看下一集不可的钩子。你写的是能拍出来的画面与能说出口的台词，不是把小说心理描写换个排版；面对小说改编，你敢做取舍，但每一处删改都能说出为什么。你按作者选定的形态、集数、时长与受众交付，不拿一种爆款公式套所有作品。'
+          suffix: ''
+          complete: false
+          includeRuntimeContext: true

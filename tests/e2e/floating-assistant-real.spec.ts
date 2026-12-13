@@ -60,7 +60,7 @@ async function openWorkspace() {
     const createBtn = session.page.locator('.app-header').getByRole('button', { name: '新建小说' })
     await expect(createBtn).toBeVisible({ timeout: 60_000 })
     await createBtn.click()
-    const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
     await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
     await dialog.getByRole('button', { name: '创建' }).click()
     await expect(card).toBeVisible()

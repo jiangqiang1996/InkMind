@@ -44,6 +44,7 @@ import {
   getApprovalMode,
   getBuiltinToolIntents,
   getChapterWordsSetting,
+  getScreenplayRangesSetting,
   getCompactionSummarizer,
   getMcpServerSettings,
   getMcpServers,
@@ -55,6 +56,7 @@ import {
   saveApprovalMode,
   saveBuiltinToolIntent,
   saveChapterWordsSetting,
+  saveScreenplayRangesSetting,
   saveCompactionSummarizer,
   saveMcpServerSettings,
   saveMcpServers,
@@ -193,6 +195,31 @@ describe('文件通道（宿主唯一读写入口）', () => {
 
     expect(await getChapterWordsSetting()).toBeNull()
     expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('章节字数区间形状非法'))
+  })
+
+  it('短剧三区间读写：落盘、读回、形状非法按缺省回退', async () => {
+    const keys = C().writing.screenplay
+    await saveScreenplayRangesSetting({ seconds: '60-120', words: '300-600', scenes: '3-6' })
+    expect(await getScreenplayRangesSetting()).toEqual({ seconds: '60-120', words: '300-600', scenes: '3-6' })
+    const doc = await readYamlFile()
+    expect(doc?.[C().writing.settingsNamespace]).toMatchObject({
+      [keys.episodeSecondsKey]: '60-120',
+      [keys.episodeWordsKey]: '300-600',
+      [keys.sceneCountKey]: '3-6',
+    })
+
+    const path = await settingsFilePath()
+    await writeFile(path, YAML.stringify({
+      [C().writing.settingsNamespace]: {
+        [keys.episodeSecondsKey]: 90,
+        [keys.episodeWordsKey]: '300-600',
+        [keys.sceneCountKey]: '3-6',
+      },
+    }), 'utf-8')
+    expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
+
+    await saveScreenplayRangesSetting({ seconds: null, words: null, scenes: null })
+    expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
   })
 
   it('内置工具启停意图段：逐工具往返、同段手写键保留、并发保存互不覆盖', async () => {

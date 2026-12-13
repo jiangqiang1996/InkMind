@@ -5,8 +5,8 @@ import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs'
 import { assertCanonicalPathWithinRoot, withWorkspaceMutationLock, currentWorkspaceMutationGeneration } from './workspace-path-guard.js'
 import { withConfigWriteLock } from '../settings/settings-write-queue.js'
 import { randomBytes } from 'node:crypto'
-import type { NovelItem, NovelImportState } from '../../shared/types/index.js'
-import { getTemplateDirectoryPaths, topLevelDirectoryBaseNames } from '../../shared/design-catalog.js'
+import type { NovelItem, NovelImportState, WorkTrack } from '../../shared/types/index.js'
+import { getTemplateDirectoryPathsForTracks, topLevelDirectoryBaseNames } from '../../shared/design-catalog.js'
 import { countTxtFiles, STATUS_SCHEMA_VERSION } from './status-store.js'
 import { writeJson } from './json-ops.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
@@ -26,6 +26,23 @@ import { describeError } from '../../shared/error-text.js'
 // 获取计数（workspace-path-guard，单点收口全部文件增删改）；不走该锁的变更不改计数：
 // 小说删除的条目随书从清单消失，出图写盘与计数无关。
 const chapterCountCache = new Map<string, { generation: number; count: number }>()
+
+/** 作品已开启的轨道（磁盘目录事实；不落记录，避免用户手删目录后记录漂移） */
+export function detectWorkTracks(novelPath: string): WorkTrack[] {
+  const tracks: WorkTrack[] = []
+  if (existsSync(join(novelPath, C().dirNames.mainText))) tracks.push('novel')
+  if (existsSync(join(novelPath, C().dirNames.screenplay))) tracks.push('screenplay')
+  // 极老的导入/空壳目录可能既无正文也无剧本：按小说轨展示，保持既有列表语义
+  return tracks.length > 0 ? tracks : ['novel']
+}
+
+/** 轨道入参归一（去重、过滤未知值；空集回落小说轨） */
+export function normalizeWorkTracks(value: unknown): WorkTrack[] {
+  const source = Array.isArray(value) ? value : []
+  const tracks = source.filter((item): item is WorkTrack => item === 'novel' || item === 'screenplay')
+  const selected: WorkTrack[] = tracks.length > 0 ? tracks : ['novel']
+  return [...new Set(selected)]
+}
 
 export async function listNovels(workspaceRoot: string, recordsPath: string): Promise<NovelItem[]> {
   const validEntries = await readValidNovelEntries(workspaceRoot, recordsPath)
@@ -52,6 +69,7 @@ export async function listNovels(workspaceRoot: string, recordsPath: string): Pr
       createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : '',
       lastOpenedAt: typeof entry.lastOpenedAt === 'string' ? entry.lastOpenedAt : null,
       chapterCount,
+      tracks: detectWorkTracks(novelPath),
       ...(cover ? { coverFileName: cover.fileName } : {}),
       // 导入态透传（列表卡片据此禁用点击；打开裁决在主进程开窗入口）
       ...(isValidImportState(entry.importState) ? { importState: entry.importState } : {}),
@@ -76,6 +94,7 @@ export async function listNovelRecords(workspaceRoot: string, recordsPath: strin
     createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : '',
     lastOpenedAt: typeof entry.lastOpenedAt === 'string' ? entry.lastOpenedAt : null,
     chapterCount: 0,
+    tracks: detectWorkTracks(novelPath),
     ...(isValidImportState(entry.importState) ? { importState: entry.importState } : {}),
     ...(typeof entry.author === 'string' && entry.author.trim() ? { author: entry.author.trim() } : {})
   }))
@@ -245,18 +264,69 @@ export function isValidNovelId(novelId: string): boolean {
   try { validateNovelId(novelId); return true } catch { return false }
 }
 
+/** 剧本轨种子：目录 + 三个设定文件（已存在不覆盖；目录创建幂等）。
+ *  不写 AGENTS.md（归作者所有，脚本契约由技能/工具/宿主注入承载）。 */
+async function seedScreenplayTrack(novelPath: string): Promise<string[]> {
+  const d = C().dirNames
+  const root = join(novelPath, d.screenplay)
+  assertCanonicalPathWithinRoot(novelPath, root, { allowMissing: true, blockConfig: true })
+  await mkdir(join(root, d.screenplayOutline), { recursive: true })
+  await mkdir(join(root, d.screenplayBody), { recursive: true })
+  const seeds: Array<{ rel: string; content: string }> = [
+    { rel: `${d.screenplay}/${d.screenplaySettingsFile}`, content: C().screenplay.settingsTemplate },
+    { rel: `${d.screenplay}/${d.screenplayCharacterFile}`, content: C().screenplay.characterTemplate },
+    { rel: `${d.screenplay}/${d.screenplayContinuityFile}`, content: C().screenplay.continuityTemplate },
+  ]
+  const created: string[] = []
+  for (const seed of seeds) {
+    const target = join(root, seed.rel.slice(d.screenplay.length + 1))
+    assertCanonicalPathWithinRoot(novelPath, target, { allowMissing: true, blockConfig: true })
+    try {
+      await writeFile(target, seed.content, { encoding: 'utf-8', flag: 'wx' })
+      created.push(seed.rel)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+  }
+  return created
+}
+
+/** 纯剧本作品显式开启小说轨：补齐小说专属目录（正文/卷纲/章纲），共享目录已存在则跳过。
+ *  与 ensureScreenplayTrack 对称：幂等、无种子文件、绝不覆盖作者内容。 */
+export async function ensureNovelTrack(novelPath: string): Promise<{ created: string[] }> {
+  const created: string[] = []
+  for (const dir of getTemplateDirectoryPathsForTracks(['novel'])) {
+    const target = join(novelPath, dir)
+    assertCanonicalPathWithinRoot(novelPath, target, { allowMissing: true, blockConfig: true })
+    if (existsSync(target)) continue
+    await mkdir(target, { recursive: true })
+    created.push(dir)
+  }
+  writeLog('info', 'novel-ops', `小说轨已开启: path=${novelPath} created=${created.length}`)
+  return { created }
+}
+
+/** 已有作品显式开启剧本轨（列表卡片/顶栏入口；幂等，绝不覆盖作者文件） */
+export async function ensureScreenplayTrack(novelPath: string): Promise<{ created: string[] }> {
+  assertCanonicalPathWithinRoot(novelPath, join(novelPath, C().dirNames.screenplay), { allowMissing: true, blockConfig: true })
+  const created = await seedScreenplayTrack(novelPath)
+  writeLog('info', 'novel-ops', `剧本轨已开启: path=${novelPath} created=${created.length}`)
+  return { created }
+}
+
 // 新建小说 + 初始化目录结构（书号解耦：目录名=随机 ID 终身不变，name 仅展示可后改、允许重名。
 // 初始目录一律为空，全部来自预设目录清单的 autoCreate 节点；软件不按篇幅分支，
 // 目录怎么搭完全由作者决定）
-export async function createNovel(workspaceRoot: string, data: { name?: string; author?: string }, recordsPath: string): Promise<NovelItem> {
+export async function createNovel(workspaceRoot: string, data: { name?: string; author?: string; tracks?: WorkTrack[] }, recordsPath: string): Promise<NovelItem> {
   const name = validateNovelDisplayName(data.name)
+  const tracks = normalizeWorkTracks(data.tracks)
   const novelId = generateNovelDirId(workspaceRoot)
   const novelPath = join(workspaceRoot, novelId)
   // 目录创建前也走 canonical 根围栏：工作空间根下的别名/链接不能被 init 目录树跟随。
   assertCanonicalPathWithinRoot(workspaceRoot, novelPath, { allowMissing: true, blockConfig: true })
 
-  // 从预设目录清单生成初始目录路径（仅 autoCreate 节点）
-  const dirs = getTemplateDirectoryPaths()
+  // 从预设目录清单生成初始目录路径（按轨道筛选；剧本目录不设 autoCreate，由本路径显式补齐）
+  const dirs = getTemplateDirectoryPathsForTracks(tracks)
 
   // 用 try-catch 包裹整个初始化过程，失败时清理已创建的 novelPath
   try {
@@ -281,6 +351,8 @@ export async function createNovel(workspaceRoot: string, data: { name?: string; 
     const instructionsPath = join(novelPath, C().paths.workspaceInstructionsFile)
     assertCanonicalPathWithinRoot(novelPath, instructionsPath, { allowMissing: true, blockConfig: true })
     await writeFile(instructionsPath, C().paths.workspaceInstructionsSeedTemplate.replace('{name}', () => name), { encoding: 'utf-8', flag: 'wx' })
+    // 剧本轨：目录 + 设定/角色表/连续性台账种子（已存在不覆盖）
+    if (tracks.includes('screenplay')) await seedScreenplayTrack(novelPath)
 
     // author trim 非空才落记录（契约 §2：空/缺省时消费方回退全局 defaultAuthorName，不落空串字段）
     const author = validateAuthorName(data.author)
@@ -291,6 +363,7 @@ export async function createNovel(workspaceRoot: string, data: { name?: string; 
       createdAt: now,
       lastOpenedAt: null,
       chapterCount: 0,
+      tracks,
       ...(author ? { author } : {})
     }
     // 记录读-改-写入锁（与 deleteNovel/touchNovelOpened/导入注册共用一把锁）：并发写入不互相覆盖丢记录

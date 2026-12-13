@@ -1,0 +1,13 @@
+{
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "chapter_write",
+    "chapter_patch",
+    "script_patch",
+    "script_inspect",
+    "count_words",
+    "inspect_body"
+  ]
+}

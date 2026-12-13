@@ -27,6 +27,9 @@ export type {
  *  打开裁决只在主进程）：importing = 本次导入仍在途；unfinished = 导入未收口（可进入查看已落盘内容） */
 export type NovelImportState = 'importing' | 'unfinished'
 
+/** 作品创作轨道：小说（正文/）与剧本（剧本/）可并存，轨道由磁盘目录事实派生 */
+export type WorkTrack = 'novel' | 'screenplay'
+
 export interface NovelItem {
   /** 不变式：id 恒等于目录名（basename(path)），随机生成、终身不变；name 仅展示、随时可改、允许重名 */
   id: string
@@ -42,6 +45,8 @@ export interface NovelItem {
   author?: string
   /** 导入态（缺省 = 非导入期） */
   importState?: NovelImportState
+  /** 本作品已开启的创作轨道（由目录事实派生；缺省按小说处理） */
+  tracks?: WorkTrack[]
 }
 
 export interface CreateNovelRequest {
@@ -51,6 +56,8 @@ export interface CreateNovelRequest {
   author?: string
   /** 建书时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；模板可删可增可全删，与作者自建等价） */
   templateId?: string
+  /** 创作轨道：缺省 ['novel']（兼容旧调用）；screenplay 时创建 剧本/ 骨架 */
+  tracks?: WorkTrack[]
 }
 
 export interface CreateNovelResponse {
@@ -112,7 +119,7 @@ export interface FileTreeNodeData {
   fileType?: EditorFileMode
   /** 大纲格式标记（.mind/.tl，JSON 存储）与角色关系图（.rel）：目录树图标与打开路由的映射真源
    *  （shared/outline-formats 与 shared/character-graph-format）；其余文件不设 */
-  outlineKind?: OutlineFormatKind | 'characterGraph'
+  outlineKind?: OutlineFormatKind | 'characterGraph' | 'screenplay'
   /** 角色卡性别（仅 设计/角色设计 下带元数据块的 .md）：目录树据此显示性别色点；未写不设 */
   gender?: string
   /** 文本文件标记（文件节点）：true 可打开预览，false（二进制等非文本）仅展示不可打开 */

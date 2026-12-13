@@ -2,8 +2,8 @@
   <n-modal
     v-model:show="dialogVisible"
     preset="card"
-    title="创建新小说"
-    aria-label="创建新小说"
+    title="创建新作品"
+    aria-label="创建新作品"
     class="ink-modal-fluid create-novel-modal"
     :mask-closable="false"
     :closable="!submitting"
@@ -21,7 +21,17 @@
       label-placement="top"
       @submit.prevent="handleConfirm"
     >
-      <n-form-item label="小说名称" path="name">
+      <n-form-item label="创作形态" path="trackMode">
+        <n-radio-group v-model:value="form.trackMode" name="track-mode" class="create-track-group">
+          <n-radio-button value="novel">小说</n-radio-button>
+          <n-radio-button value="screenplay">剧本</n-radio-button>
+          <n-radio-button value="both">小说 + 剧本</n-radio-button>
+        </n-radio-group>
+        <template #feedback>
+          剧本优先竖屏短剧；同一作品的世界观、角色与总纲由两条轨道共享，建好后可随时再开启另一条轨道。
+        </template>
+      </n-form-item>
+      <n-form-item label="作品名称" path="name">
         <n-input
           v-model:value="form.name"
           ref="inputRef"
@@ -38,7 +48,7 @@
              故走共享的模板卡网格：列数随弹窗宽度铺开、超高内部滚动、附名称/说明过滤。 -->
         <TemplateCardGrid
           v-model:selected-id="form.templateId"
-          :templates="templateOptions"
+          :templates="visibleTemplates"
           aria-label="流水线模板"
           testid="novel-create-template-group"
           card-testid-prefix="novel-create-template"
@@ -90,6 +100,7 @@ import { C } from '@shared/app-config'
 import { isImeComposing } from '../../utils/ime'
 import type { FormInst, InputInst } from 'naive-ui'
 import type { PipelineTemplate } from '@shared/types/pipeline'
+import type { WorkTrack } from '@shared/types'
 import TemplateCardGrid from '../pipeline/TemplateCardGrid.vue'
 /** 小说名称长度上限（模板 :maxlength 消费；真源 defaults/constants.json validation.novelNameMaxLength） */
 const NOVEL_NAME_MAX_LENGTH = C().validation.novelNameMaxLength
@@ -100,9 +111,13 @@ export interface CreateNovelFormData {
   name: string
   /** 建书时选用的流水线模板 id；空串 = 空白骨架（只建书，区块树由作者自建） */
   templateId: string
-  /** 本小说作者名；留空使用全局默认作者名（封面图文字渲染等消费） */
+  /** 本作品作者名；留空使用全局默认作者名（封面图文字渲染等消费） */
   author: string
+  /** 初始创作轨道（novel / screenplay / 两者） */
+  tracks: WorkTrack[]
 }
+
+type TrackMode = 'novel' | 'screenplay' | 'both'
 
 interface Props {
   visible: boolean
@@ -162,10 +177,29 @@ async function loadTemplates(): Promise<void> {
   }
 }
 
-const form = reactive<CreateNovelFormData>({
+const form = reactive({
   name: '',
   templateId: '',
-  author: ''
+  author: '',
+  trackMode: 'novel' as TrackMode,
+})
+
+/** 剧本轨出厂模板 id（只在这些模板与空白骨架之间选择；小说轨反之排除它们） */
+const SCRIPT_TEMPLATE_IDS = new Set([
+  'template-short-drama-adapt',
+  'template-short-drama-original',
+  'template-script-novelize',
+])
+const visibleTemplates = computed(() => templateOptions.value.filter(template => {
+  const isScript = SCRIPT_TEMPLATE_IDS.has(template.id)
+  if (form.trackMode === 'screenplay') return isScript
+  if (form.trackMode === 'novel') return !isScript
+  return true
+}))
+watch([() => form.trackMode, visibleTemplates], () => {
+  if (form.templateId && !visibleTemplates.value.some(template => template.id === form.templateId)) {
+    form.templateId = ''
+  }
 })
 
 // 作者名 placeholder 动态显示当前全局默认值（用户可见「留空将使用」的实际取值）；读取失败回退静态文案。
@@ -200,7 +234,15 @@ const handleConfirm = () => {
   if (props.submitting) return
   // 名称/作者名 trim 后再 emit：表单无校验规则（书名可选、模板可空），纯空白与两端空白均由
   // 此处 trim 归一——纯空白书名 trim 后落 '' 走占位名链路；作者名 trim 后为空串=使用全局默认
-  emit('confirm', { ...form, name: form.name.trim(), templateId: form.templateId.trim(), author: form.author.trim() })
+  const tracks: WorkTrack[] = form.trackMode === 'both'
+    ? ['novel', 'screenplay']
+    : [form.trackMode]
+  emit('confirm', {
+    name: form.name.trim(),
+    templateId: form.templateId.trim(),
+    author: form.author.trim(),
+    tracks,
+  })
 }
 
 /** 名称框 Enter 提交（IME 合成期放行：Enter 是候选词上屏键，不是建书确认） */
@@ -220,6 +262,7 @@ function resetForm(): void {
   form.name = ''
   form.templateId = ''
   form.author = ''
+  form.trackMode = 'novel'
 }
 
 // 每次打开前清空。旧 after-leave 清理存在重入竞态：closing 离场尚未完成时重新打开，

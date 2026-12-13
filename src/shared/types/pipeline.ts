@@ -17,7 +17,7 @@ import type { FileChangeSummary, MessageRole, ReasoningCard, ToolEventSummary } 
 // ============================================================
 
 /** 声明式输入规格（编译期按单元形态派生，作者不配置）：当前只有写作上下文四件 */
-export type PipelineReadSpec = { of: 'writing-context' }
+export type PipelineReadSpec = { of: 'writing-context' } | { of: 'script-context' }
 
 /** 循环范围控制：全部 / 前 N 项 / 后 N 项 / 第 M–N 项 / 仅缺失 / 仅判定不过。
  *  三种位置区间共用 `limit`（数量）与 `from`（1 基起点）：`from` 缺省 + `limit` = 前 N 项；
@@ -34,6 +34,8 @@ export interface PipelineWorkSetSelect {
 /** 工作项集来源 */
 export type PipelineWorkSetSource =
   | { kind: 'chapters'; from: 'outline' | 'body' }
+  /** 剧本工作集：剧本/大纲 或 剧本/正文，`NNNN-标题` 契约与章节同构 */
+  | { kind: 'scripts'; from: 'outline' | 'body' }
   | { kind: 'volumes' }
   | { kind: 'files'; baseDir: string; match: string }
   | { kind: 'manifest'; file: string }
@@ -49,6 +51,8 @@ export type PipelineCheck =
   | { kind: 'dir-nonempty'; path: string; minEntries?: number }
   | { kind: 'word-count'; min: number; max: number }
   | { kind: 'body-format' }
+  /** 剧本正文（.script）结构与场次头判定；path 缺省取本单元首个产物 */
+  | { kind: 'script-format'; path?: string }
   | { kind: 'no-placeholder'; path: string; patterns: string[] }
   /** 章纲目录内标题全书唯一（章号不同也算重复）：目录产物专属，靠文件名解析标题 */
   | { kind: 'chapter-title-unique'; path: string }

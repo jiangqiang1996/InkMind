@@ -30,6 +30,8 @@ const api = {
   workspace: {
     listNovels: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LIST_NOVELS),
     createNovel: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL, data),
+    ensureNovelTrack: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_ENSURE_NOVEL, data),
+    ensureScreenplayTrack: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_ENSURE_SCREENPLAY, data),
     deleteNovels: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_DELETE_NOVELS, data),
     readCover: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_COVER_READ, data),
     scanNovels: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SCAN_NOVELS),
@@ -65,6 +67,8 @@ const api = {
     deleteEntry: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_DELETE_ENTRY, data),
     // 整书导出为单 txt：章节枚举/装配/落盘与保存对话框均主进程裁决，渲染层只收取消/成功回执
     exportBook: () => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_EXPORT_BOOK),
+    exportScript: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_EXPORT_SCRIPT, data),
+    scriptLineage: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_SCRIPT_LINEAGE, data),
     moveEntry: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_MOVE_ENTRY, data),
     copyEntry: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_COPY_ENTRY, data),
     resolveAbsPath: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_RESOLVE_ABS_PATH, data),

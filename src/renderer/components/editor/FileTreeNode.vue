@@ -44,6 +44,7 @@
         <n-icon v-else-if="node.outlineKind === 'mind'"><Sitemap /></n-icon>
         <n-icon v-else-if="node.outlineKind === 'timeline'"><CalendarEvent /></n-icon>
         <n-icon v-else-if="node.outlineKind === 'characterGraph'"><Share /></n-icon>
+        <n-icon v-else-if="node.outlineKind === 'screenplay'"><Movie /></n-icon>
         <n-icon v-else><File /></n-icon>
       </span>
       <span
@@ -152,7 +153,7 @@ function scheduleRovingEnsure(root: HTMLElement) {
 
 <script setup lang="ts">
 import { computed, ref, inject, nextTick, onBeforeUnmount, onMounted } from 'vue'
-import { ArrowDown, ArrowRight, Folder, File, Wand, Lock, Sitemap, CalendarEvent, Share } from '@vicons/tabler'
+import { ArrowDown, ArrowRight, Folder, File, Wand, Lock, Sitemap, CalendarEvent, Share, Movie } from '@vicons/tabler'
 import FileTreeNode from './FileTreeNode.vue'
 import { CATALOG_DESCRIPTIONS_KEY } from './injection-keys'
 import { C } from '@shared/app-config'
@@ -469,6 +470,7 @@ function handleChildAiAssist(node: FileTreeNodeData) {
 .file-tree-icon.is-mind { color: var(--ink-cat-violet); }
 .file-tree-icon.is-timeline { color: var(--ink-cat-teal); }
 .file-tree-icon.is-characterGraph { color: var(--ink-cat-fuchsia); }
+.file-tree-icon.is-screenplay { color: var(--ink-cat-orange); }
 /* 角色卡性别色点（颜色即数据）：8px 圆点紧贴文件名，行内扫读即可分辨性别；
    背景色由 gender-color.ts 注入分类色相变量，不在此写死颜色 */
 .file-tree-gender { display: inline-block; width: 8px; height: 8px; margin-right: var(--ink-sp-2); flex: 0 0 8px; border-radius: 50%; box-shadow: 0 0 0 1px var(--ink-panel); }

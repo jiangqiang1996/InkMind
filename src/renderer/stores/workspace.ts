@@ -92,6 +92,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  /** 纯剧本作品显式开启小说轨：幂等，成功后刷新列表 */
+  async function ensureNovelTrack(novelId: string): Promise<boolean> {
+    try {
+      const result = await window.inkmind.workspace.ensureNovelTrack({ novelId })
+      discreteMessage.success(result.created.length > 0 ? '小说创作已开启' : '小说创作已就绪')
+      void loadNovels({ silent: true })
+      return true
+    } catch (e) {
+      discreteMessage.error(describeThrown(e, '开启小说创作失败'))
+      return false
+    }
+  }
+
+  /** 已有作品显式开启剧本轨（空白开始或改编向导前置动作）：幂等，成功后刷新列表 */
+  async function ensureScreenplayTrack(novelId: string): Promise<boolean> {
+    try {
+      const result = await window.inkmind.workspace.ensureScreenplayTrack({ novelId })
+      discreteMessage.success(result.created.length > 0 ? '剧本创作已开启' : '剧本创作已就绪')
+      void loadNovels({ silent: true })
+      return true
+    } catch (e) {
+      discreteMessage.error(describeThrown(e, '开启剧本创作失败'))
+      return false
+    }
+  }
+
   /** 批量删除（单本删除 = 长度为 1 的 novelIds）：
    *  主进程逐本隔离失败（novel-ops.deleteNovels 返回 deleted/failed），因此「有删除成功」即收口对话框，
    *  全部失败时留在对话框内展示原因，避免已删的收口、没删的失联 */
@@ -304,6 +330,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     scanning,
     loadNovels,
     createNovel,
+    ensureNovelTrack,
+    ensureScreenplayTrack,
     deleteNovels,
     scanNovels,
     openNovel,

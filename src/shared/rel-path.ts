@@ -1,7 +1,11 @@
 // 相对路径词法守卫（单一真源）：写盘、版本仓库、导入、外部授权等所有以
 // 「工作空间相对路径」为输入的入口共用本判定。刻意保持纯词法（不触碰文件系统），
 // 真实路径包含性与符号链接逃逸由 main/fs/path-fence.ts 的 validatePath 承担。
-import { isAbsolute } from 'node:path'
+/** 词法绝对路径判定（不在共享模块依赖 node:path：渲染进程/设置页也会加载本模块）。
+ *  同时拒绝 POSIX 根路径、Windows 盘符与 UNC/反斜杠根形态，跨平台口径一致。 */
+function looksAbsolute(value: string): boolean {
+  return value.startsWith('/') || value.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(value)
+}
 
 /**
  * 词法合法的工作空间相对路径判定：
@@ -18,7 +22,7 @@ export function isSafeRelativePath(value: unknown): value is string {
   if (typeof value !== 'string') return false
   if (value === '' || value.includes('\0') || value.includes(':')) return false
   if (value.startsWith('/') || value.endsWith('/')) return false
-  if (isAbsolute(value)) return false
+  if (looksAbsolute(value)) return false
   return value.split(/[\\/]/).every(part => part !== '' && part !== '.' && part !== '..' && !/[ .]$/.test(part))
 }
 
@@ -51,9 +55,11 @@ export function toPosixRelativePath(value: string): string {
  * 否则 `正文` 与 `正文.`、`NV-AB` 与 `nv-ab` 会在同一物理文件上得到不同裁决。
  */
 export function normalizePathSegmentForCompare(segment: string): string {
-  return process.platform === 'win32' || process.platform === 'darwin'
-    ? segment.replace(/[ .]+$/, '').toLowerCase()
-    : segment
+  // 渲染进程（sandbox/contextIsolation）没有 Node 的 process 全局；本函数也会被渲染层
+  // 的路径识别调用（剧本/正文判定）。缺失时退回大小写敏感的词法比较，磁盘事实仍由主进程围栏裁决。
+  const caseInsensitiveFs = typeof process !== 'undefined'
+    && (process.platform === 'win32' || process.platform === 'darwin')
+  return caseInsensitiveFs ? segment.replace(/[ .]+$/, '').toLowerCase() : segment
 }
 
 /** 相对路径整体归一（逐段走 normalizePathSegmentForCompare，POSIX 分隔） */

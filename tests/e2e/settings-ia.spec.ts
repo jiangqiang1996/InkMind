@@ -247,6 +247,16 @@ test('B2: 拆分与迁移面板的副标题文案准确', async () => {
 
 // ==================== C. 空态一致性 ====================
 
+test('B3: 写作参数面板可挂载并显示短剧参数（不触发 node:path 渲染错误）', async () => {
+  await gotoPanel('写作参数')
+  const panel = settings.locator('.writing-panel')
+  await expect(panel).toBeVisible({ timeout: 15_000 })
+  await expect(panel.getByTestId('screenplay-seconds-min')).toBeVisible()
+  await expect(panel.getByTestId('screenplay-words-min')).toBeVisible()
+  await expect(panel.getByTestId('screenplay-scenes-min')).toBeVisible()
+  await expect(panel.getByTestId('screenplay-preview')).toContainText('单集场数')
+})
+
 test('C1: 供应商空态无双重 padding（外层 margin 归零）', async () => {
   await gotoPanel('供应商配置')
   const empty = settings.locator('.provider-list-empty')
@@ -578,7 +588,7 @@ test('H2: 关于作者面板展示作者信息、仓库链接与四张支持方�
   await gotoPanel('关于作者')
   const panel = settings.locator('.about-panel')
   await expect(panel).toBeVisible({ timeout: 15_000 })
-  await expect(panel.locator('[data-testid="about-author-name"]')).toHaveText('姜强')
+  await expect(panel.locator('[data-testid="about-author-name"]')).toHaveText('随心')
   await expect(panel.locator('.about-repo-link')).toHaveAttribute('href', /gitee\.com/)
   // 四张随包图片：全部成功解码（naturalWidth > 0 才算真正可见，不用仅看 <img> 是否存在）
   const images = panel.locator('.about-support-image')

@@ -61,11 +61,12 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import { withWorkspaceMutationLock } from '../fs/workspace-path-guard.js'
 import { readGlobalInstructions } from '../agent/workspace-context.js'
 import { reinitFileLogging, resolveLogsDir, writeLog } from '../logger.js'
-import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, saveChapterWordsSetting, getChapterWordsSetting, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings, saveModelGatewaySettings } from '../settings/runtime-settings.js'
+import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, saveChapterWordsSetting, getChapterWordsSetting, getScreenplayRangesSetting, saveScreenplayRangesSetting, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings, saveModelGatewaySettings } from '../settings/runtime-settings.js'
 import { applyModelGateway, modelGatewayOptions, modelGatewayState, rotateModelGatewayKey } from '../agent/model-gateway.js'
 import { builtinToolDef, builtinToolDefs, builtinToolStatuses, saveBuiltinToolKey } from '../tools/builtin-tools.js'
 import { loadDshRuntime } from '../agent/dsh-runtime-loader.js'
 import { effectiveChapterWords, formatWordRange, validateWordRange } from '../../shared/writing-range.js'
+import { effectiveScriptRanges } from '../../shared/script-format.js'
 import { readModelsFile, readBindingsFile, DEEPSEEK_NATIVE_API, DEEPSEEK_NATIVE_ROUTE_ID, type ModelsFile, type ProviderEntry, type ProviderModelEntry } from '../fs/models-config.js'
 /** 官方目录供应商按需加载（连到 pi-ai 供应商目录，模块求值 ~0.6s，不得进入入口 chunk） */
 const loadProviderCatalog = (): Promise<typeof import('../agent/provider-catalog.js')> =>
@@ -1995,7 +1996,16 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.SETTINGS_WRITING_GET, async () => {
     await requireWorkspaceRoot()
     const raw = await getChapterWordsSetting()
-    return { chapterWords: formatWordRange(effectiveChapterWords(raw)) }
+    const screenplayRaw = await getScreenplayRangesSetting()
+    const screenplay = effectiveScriptRanges(screenplayRaw.words, screenplayRaw.seconds, screenplayRaw.scenes)
+    return {
+      chapterWords: formatWordRange(effectiveChapterWords(raw)),
+      screenplay: {
+        seconds: formatWordRange(screenplay.seconds ?? { min: 60, max: 120 }),
+        words: formatWordRange(screenplay.words ?? { min: 300, max: 600 }),
+        scenes: formatWordRange(screenplay.scenes ?? { min: 3, max: 6 }),
+      },
+    }
   })
 
   ipcMain.handle(C().ipcChannels.SETTINGS_WRITING_SAVE, async (_event, data) => {
@@ -2005,11 +2015,30 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     const reason = validateWordRange(min, max)
     if (reason) throw invalidSettingsInput(reason)
     const formatted = formatWordRange({ min: min as number, max: max as number })
+    // 剧本/短剧三区间：缺省不改；给了就逐族校验（与非负整数/下限小于上限同一判定）
+    let screenplayFormatted: { seconds: string; words: string; scenes: string } | null = null
+    if (input.screenplay !== undefined) {
+      const screenplay = requireRecord(input.screenplay, '短剧参数无效')
+      const pairOf = (key: 'seconds' | 'words' | 'scenes'): string => {
+        const pair = requireRecord(screenplay[key], C().writing.screenplay.ui.rangeInvalid)
+        const low = typeof pair.min === 'number' ? pair.min : undefined
+        const high = typeof pair.max === 'number' ? pair.max : undefined
+        const pairReason = validateWordRange(low, high)
+        if (pairReason) throw invalidSettingsInput(pairReason)
+        return formatWordRange({ min: low as number, max: high as number })
+      }
+      screenplayFormatted = { seconds: pairOf('seconds'), words: pairOf('words'), scenes: pairOf('scenes') }
+    }
     await withSettingsFileLock(async () => {
       await requireWorkspaceRoot()
       await saveChapterWordsSetting(formatted)
+      if (screenplayFormatted) await saveScreenplayRangesSetting(screenplayFormatted)
     })
-    return { success: true, chapterWords: formatted }
+    return {
+      success: true,
+      chapterWords: formatted,
+      ...(screenplayFormatted ? { screenplay: screenplayFormatted } : {}),
+    }
   })
 
   // 审批模式：manual 逐次确认；auto 工作空间内放行；full 完全访问。

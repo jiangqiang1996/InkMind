@@ -17,8 +17,9 @@ import { readFile } from 'node:fs/promises'
 import { anchorSeqInEvents, buildForkSeedFrom } from './session-events.js'
 import { promptWithContinuation } from './session-prompt.js'
 import { loadDshRuntime } from './dsh-runtime-loader.js'
-import { listEntryNames, listOutlineFiles, listTextFiles } from '../fs/dir-listing.js'
+import { listEntryNames, listOutlineFiles, listScriptFiles, listTextFiles } from '../fs/dir-listing.js'
 import { canUseVirtualCwd, validatePath } from '../fs/path-fence.js'
+import { resolveEntryAbsPath } from '../fs/file-ops.js'
 import { filesystemPathKey } from '../fs/workspace-path-guard.js'
 import { readTextIfExists } from '../fs/read-text.js'
 import { effectiveDirectoryMapping, effectiveScopes, defaultScopeFor } from '../fs/agent-config.js'
@@ -40,7 +41,10 @@ import {
 } from './workspace-context.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { bodyChapterEntry, planWritingContext } from '../../shared/writing-context.js'
+import { planScriptContext } from '../../shared/script-context.js'
+import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
 import { writeLog } from '../logger.js'
+import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { describeErrorDetail } from '../../shared/error-text.js'
 import { settleStagedImportsForTask } from './import-staging.js'
 import { sendRendererEvent } from '../renderer-events.js'
@@ -1441,10 +1445,17 @@ export class SessionManager {
     // 【读取范围】约束，宿主不再把总纲/章纲/正文预先塞进它们的上下文（否则「只读世界观」必被破坏）。
     // 当前文件 sourcePath 仍作为写作锚点与写入基线使用，但不等于跨代理读取授权。
     const writingContextAgentIds = C().agents.readPolicy?.writingContextAgentIds ?? []
+    const scriptContextAgentIds = C().agents.readPolicy?.scriptContextAgentIds ?? []
+    // 剧本锚点：正文 .script 或剧本/大纲 下的本集规划。写作上下文（正文四件）不在此触发，
+    // 两者互斥——同一轮只注入一种材料包，避免总纲/章纲/正文与剧本材料混装。
+    const sourcePath = data.sourcePath?.replace(/\\/g, '/')
+    const scriptAnchor = sourcePath !== undefined && (isScriptPath(sourcePath) || isScriptOutlinePath(sourcePath))
     const context: { files: Array<{ path: string; category: string }>; fileContents: Map<string, string> } =
-      writingContextAgentIds.includes(data.agentId as AgentId)
-        ? await this.collectWriterContext(cwd, data.sourcePath)
-        : { files: [], fileContents: new Map<string, string>() }
+      scriptAnchor && scriptContextAgentIds.includes(data.agentId as AgentId)
+        ? await this.collectScriptContext(cwd, sourcePath as string)
+        : !scriptAnchor && writingContextAgentIds.includes(data.agentId as AgentId)
+          ? await this.collectWriterContext(cwd, data.sourcePath)
+          : { files: [], fileContents: new Map<string, string>() }
     const contextText = await this.buildContextText(cwd, context.files, context.fileContents, readGrant)
     const historyKey = data.sessionId || `${C().paths.agentSessionPrefix}${data.agentId}`
     // 会话 ID 与历史键是同一个值：浮窗/打字机/右侧面板均以 sessionId 为历史键，
@@ -2394,6 +2405,86 @@ export class SessionManager {
         return await readFile(join(cwd, candidate.path), 'utf-8')
       } catch {
         return null // 读取竞态（文件在目录树变更中消失）
+      }
+    }))
+    for (let i = 0; i < unique.length; i++) {
+      const content = contents[i]
+      if (content === null) continue
+      files.push(unique[i])
+      fileContents.set(unique[i].path, content)
+    }
+    return { files, fileContents }
+  }
+
+  /**
+   * 剧本上下文材料包（与 collectWriterContext 同构，只换推导表）：
+   * 剧本设定 + 总纲 + 本集大纲 + 前后集 + 角色表/连续性台账 + 剧本头部声明的改编来源。
+   * 只读取文件域内的相对路径；目录清单走 listScriptFiles/listOutlineFiles 的围栏口径。
+   */
+  private async collectScriptContext(cwd: string, currentFilePath: string): Promise<{ files: Array<{ path: string; category: string }>; fileContents: Map<string, string> }> {
+    if (!isSafeRelativePath(currentFilePath)) throw new Error('当前文件路径必须是文件域内的相对路径')
+    const d = C().dirNames
+    const outlineDir = `${d.screenplay}/${d.screenplayOutline}`
+    const bodyDir = `${d.screenplay}/${d.screenplayBody}`
+    const [mainOutlineFiles, outlineFiles, scriptFiles, characterContent, continuityContent] = await Promise.all([
+      listOutlineFiles(cwd, d.mainOutline),
+      listOutlineFiles(cwd, outlineDir),
+      listScriptFiles(cwd, bodyDir),
+      readTextIfExists(join(cwd, d.screenplay, d.screenplayCharacterFile)),
+      readTextIfExists(join(cwd, d.screenplay, d.screenplayContinuityFile)),
+    ])
+    // 来源声明在剧本正文头部；锚点是大纲时按同集号找对应的剧本正文
+    const anchorBody = isScriptPath(currentFilePath)
+      ? currentFilePath
+      : (() => {
+          const unit = parseScriptUnitNumber(currentFilePath.slice(currentFilePath.lastIndexOf('/') + 1))
+          return unit === null ? null : scriptFiles.find(file => parseScriptUnitNumber(file.slice(file.lastIndexOf('/') + 1)) === unit) ?? null
+        })()
+    let sources: string[] = []
+    if (anchorBody) {
+      try {
+        const content = await readFile(join(cwd, anchorBody), 'utf-8')
+        // 头部路径是模型可写的自由文本：只接受工作空间内的安全相对路径，拒绝越界与 .inkmind，
+        // 否则后续 join(cwd, path) 会读到工作空间外或配置目录
+        sources = parseScript(content, { fileName: anchorBody }).header.sources
+          .map(source => source.path)
+          .filter(path => isSafeRelativePath(path) && !path.split(/[\\/]/).some(isInkmindPathSegment))
+      } catch {
+        // 来源文件读不到：按缺省处理，不阻断本轮
+      }
+    }
+    const plan = planScriptContext({
+      anchorRelPath: currentFilePath,
+      mainOutlineFiles,
+      outlineFiles,
+      scriptFiles,
+      sources,
+      hasCharacterFile: characterContent !== null,
+      hasContinuityFile: continuityContent !== null,
+    })
+    writeLog('info', 'agent', `script_context_planned anchor=${plan.anchorRelPath} unit=${plan.unitNumber ?? '-'} items=${plan.items.map(item => `${item.kind}[${item.paths.length}] ${item.note}`).join(' | ')}`)
+    const candidates: Array<{ path: string; category: string }> = []
+    // 创作宪章是跨轨写作约束；剧本设定是剧本轨专属约束，两者同时注入
+    candidates.push({ path: `${d.design}/${d.designCharterFile}`, category: 'charter' })
+    for (const item of plan.items) {
+      for (const path of item.paths) candidates.push({ path, category: item.kind })
+    }
+    const unique = Array.from(new Map(candidates.map(item => [item.path, item])).values()).sort((a, b) => compareNaturalName(a.path, b.path))
+    const files: Array<{ path: string; category: string }> = []
+    const fileContents = new Map<string, string>()
+    const contents = await Promise.all(unique.map(async candidate => {
+      try {
+        let absolutePath: string
+        try {
+          absolutePath = resolveEntryAbsPath(cwd, candidate.path).absPath
+        } catch (error) {
+          // 测试替身使用不存在的虚拟 cwd：词法围栏已由 list/过滤完成，退回 join 保持桩可读
+          if (!canUseVirtualCwd(cwd)) throw error
+          absolutePath = join(cwd, candidate.path)
+        }
+        return await readFile(absolutePath, 'utf-8')
+      } catch {
+        return null
       }
     }))
     for (let i = 0; i < unique.length; i++) {

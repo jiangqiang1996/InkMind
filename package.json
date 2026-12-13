@@ -1,11 +1,11 @@
 {
   "name": "inkmind-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "墨灵 InkMind 桌面端 - AI 辅助小说创作桌面应用（apps/desktop）",
   "main": "out/main/index.js",
   "author": {
-    "name": "jiangqiang",
+    "name": "随心",
     "email": "jq1257403419@vip.qq.com"
   },
   "homepage": "https://gitee.com/jiangqiang1996/ink-mind",

@@ -46,6 +46,24 @@
       </div>
 
       <div class="topbar-center">
+        <div class="track-switch" role="group" aria-label="创作形态">
+          <button
+            type="button"
+            class="track-switch-btn"
+            :class="{ active: trackMode === 'novel' }"
+            :aria-pressed="trackMode === 'novel'"
+            title="小说形态：正文与章纲"
+            @click="switchTrackMode('novel')"
+          >小说</button>
+          <button
+            type="button"
+            class="track-switch-btn"
+            :class="{ active: trackMode === 'screenplay' }"
+            :aria-pressed="trackMode === 'screenplay'"
+            :title="hasScreenplayTrack ? '剧本形态：场次与对白' : '开启剧本创作'"
+            @click="switchTrackMode('screenplay')"
+          >剧本</button>
+        </div>
         <button type="button" class="topbar-search" @click="commandPaletteVisible = true; commandPaletteMode = 'files'">
           <n-icon size="16"><Search /></n-icon>
           <span class="search-placeholder">搜索文件...</span>
@@ -255,6 +273,7 @@
             <n-button size="small" type="primary" @click="keepMyVersion">保留我的版本</n-button>
           </div>
         </div>
+        <div class="editor-script-shell" :class="{ 'has-script-panel': activeScriptTab }">
         <EditorCanvas
           ref="editorCanvasRef"
           :active-tab="activeTab"
@@ -268,6 +287,7 @@
           :is-locked="activeFileLocked"
           :editor-font-size="editorFontSize"
           :suppress-selection-bar="floatingVisible"
+          :structure-mode="structureMode"
           @change="handleEditorChange"
           @selection-change="selection = $event"
           @select-tab="selectTab"
@@ -355,6 +375,18 @@
               />
             </div>
           </template>
+          <template #structure-surface>
+            <ScriptBlockEditor
+              v-if="activeTab"
+              ref="scriptBlockEditorRef"
+              :content="activeContent"
+              :path="activeTab.path"
+              :locked="activeFileLocked"
+              :save-state="activeState?.saveState || 'clean'"
+              @change="handleEditorChange"
+              @save="saveActive"
+            />
+          </template>
           <template #surface-overlay>
             <!-- scrollToLine 契约为 1 基行号；大纲 heading.line 为 0 基（activeLine 高亮同口径），传参处 +1 换算 -->
             <DocumentOutline
@@ -365,6 +397,29 @@
             />
           </template>
         </EditorCanvas>
+        <ScriptScenePanel
+          v-if="activeScriptTab && activeTab"
+          :content="activeContent"
+          :path="activeTab.path"
+          :active-line="activeScriptLine"
+          :locked="activeFileLocked"
+          :mode="scriptEditorMode"
+          :active-scene-index="structureMode ? scriptStructureSceneIndex : null"
+          :revision="versionRevision"
+          :episodes="scriptEpisodes"
+          :active-path="activeTab.path"
+          @open-path="openScriptEpisode"
+          @scroll-line="handleScriptScroll"
+          @scroll-scene="handleScriptSceneFocus"
+          @focus-line="handleScriptLineFocus"
+          @focus-scene="scriptStructureSceneIndex = $event"
+          @insert="handleScriptInsert"
+          @novelize="openNovelizeDialog"
+          @preview="scriptPreviewOpen = true"
+          @export="handleScriptExport"
+          @update:mode="setScriptEditorMode"
+        />
+        </div>
         </template>
 
         <!-- IDEA Find in Files 弹出面板：非模态，悬浮于编辑区顶部。
@@ -752,6 +807,35 @@
       </template>
     </n-modal>
 
+    <n-modal
+      v-model:show="scriptPreviewOpen"
+      preset="card"
+      title="剧本预览"
+      class="script-preview-modal"
+      :bordered="false"
+      :segmented="true"
+    >
+      <iframe
+        v-if="scriptPreviewOpen"
+        class="script-preview-frame"
+        title="剧本预览"
+        sandbox=""
+        :srcdoc="scriptPreviewHtml"
+      />
+    </n-modal>
+
+    <ScriptOnboardingDialog
+      v-model:visible="scriptOnboardingOpen"
+      :submitting="scriptOnboardingSubmitting"
+      :has-novel-track="hasNovelTrack"
+      :has-script-track="hasScreenplayTrack"
+      :initial-tab="scriptOnboardingInitialTab"
+      @blank="handleScriptBlank"
+      @adapt="handleScriptAdapt"
+      @novelize="handleScriptNovelize"
+      @cancel="scriptOnboardingInitialTab = undefined"
+    />
+
     <!-- 字号缩放中央 HUD（IDEA 式）：窗口正中浮出当前字号数字，纯展示不拦点击。
          不展示区域小字：区域由鼠标位置自证，标签是冗余噪音 -->
     <Transition name="font-hud">
@@ -769,7 +853,7 @@ import {
   Plus, FolderPlus, Folder, FileImport, Refresh, Copy, Scissors, Clipboard,
   FilePlus, Pencil, Trash, ChevronsDown, ChevronsUp, ChevronsLeft, ChevronsRight, Wand, Writing, Download,
   // MapIcon 别名：避免遮蔽全局 Map 构造函数（remapOpenedTab 等处使用原生 Map）
-  Palette, Map as MapIcon, Stack, Sitemap, Feather, Archive, Lock, LockOpen, AlertTriangle, History
+  Palette, Map as MapIcon, Stack, Sitemap, Feather, Archive, Lock, LockOpen, AlertTriangle, History, Movie
 } from '@vicons/tabler'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import type {
@@ -818,6 +902,7 @@ const DIFF_VERSION_PREFIX = C().routes.diffTabVersionPrefix
 const ROLLBACK_UI = C().ui.versionHistory
 const MAIN_OUTLINE_DIR = C().dirNames.mainOutline
 const MAIN_TEXT_DIR = C().dirNames.mainText
+const SCREENPLAY_DIR = C().dirNames.screenplay
 /** 整书导出文案段（菜单项/成功与失败提示；真源 constants bookExport） */
 const bookExportUI = C().bookExport
 const MATERIAL_DIR = C().dirNames.material
@@ -831,6 +916,8 @@ import { useFontSizeStore } from '../../stores/fontSize'
 import { sidebarMinWidth, panelMinWidth, centerMinWidth, handleWidth, sidebarDefaultWidth, panelDefaultWidth, timelineMinHeight, timelineDefaultHeight, resizeKeyboardStepPx, minWidthFor, loadPanelWidth, savePanelWidth, loadCollapsed, saveCollapsed } from '../../utils/panel-geometry'
 import { useFontSizeHud } from '../../composables/useFontSizeHud'
 import DocumentOutline from './DocumentOutline.vue'
+import ScriptScenePanel from './ScriptScenePanel.vue'
+import { buildAdaptationPrompt, buildNovelizePrompt, type AdaptationRequest, type NovelizeRequest } from '@shared/script-adaptation'
 import ThemeModeToggle from '../theme/ThemeModeToggle.vue'
 import SnipCaptureButton from '../snip/SnipCaptureButton.vue'
 const CreateEntryDialog = defineAsyncComponent(() => import('./CreateEntryDialog.vue'))
@@ -838,6 +925,8 @@ const ArticleRewriteDialog = defineAsyncComponent(() => import('../writing/Artic
 const BatchGenerateDialog = defineAsyncComponent(() => import('../writing/BatchGenerateDialog.vue'))
 const PipelinePanel = defineAsyncComponent(() => import('../pipeline/PipelinePanel.vue'))
 const CoverGenerateDialog = defineAsyncComponent(() => import('./CoverGenerateDialog.vue'))
+const ScriptOnboardingDialog = defineAsyncComponent(() => import('../workspace/ScriptOnboardingDialog.vue'))
+const ScriptBlockEditor = defineAsyncComponent(() => import('./ScriptBlockEditor.vue'))
 const RenameDialog = defineAsyncComponent(() => import('./RenameDialog.vue'))
 import FileTreeNode from './FileTreeNode.vue'
 import { CATALOG_DESCRIPTIONS_KEY } from './injection-keys'
@@ -865,9 +954,13 @@ interface EditorCanvasController {
   openSearch: (focusReplace?: boolean) => boolean
   /** 焦点归还编辑器（全局替换遮罩/全局搜索面板关闭后的统一出口） */
   focusEditor: () => boolean
+  /** 在当前选区插入文本（剧本场次导航快捷块）；返回是否插入成功 */
+  insertText: (text: string) => boolean
 }
 import { useEditorStore, isVisualKind, type VisualTabTransition } from '../../stores/editor'
+import { useWorkspaceStore } from '../../stores/workspace'
 import { useWritingStore } from '../../stores/writing'
+import type { WorkTrack } from '@shared/types'
 import { useChatStore } from '../../stores/chat'
 import { useAgentGoalStore } from '../../stores/agent-goal'
 import { useQuestionsStore } from '../../stores/questions'
@@ -893,6 +986,8 @@ import type { SearchMatch, ReplaceInFilesInput, ReplaceFileResult } from '@share
 import { collectHeadingLines } from '../../utils/markdown'
 import { parseEditorViewMode, type EditorViewMode } from '../../utils/editor-view-mode'
 import { outlineFormatOf, isOutlineGraphFormat, type FileFormatKind } from '@shared/outline-formats'
+import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber, parseScriptUnitTitle } from '@shared/script-format'
+import { scriptToHtml } from '@shared/script-export'
 import { isCharacterGraphFileName } from '@shared/character-graph-format'
 import { isImeComposing } from '../../utils/ime'
 import { describeThrown, isMissingFileError } from '../../utils/errors'
@@ -916,6 +1011,7 @@ const SCOPE_BAR = C().ui.contextScopeBar
 const HISTORY_UI = C().globalAssistant.historyUi
 const { confirm, confirmUnsaved } = useConfirmDialog()
 const editor = useEditorStore()
+const workspace = useWorkspaceStore()
 const chat = useChatStore()
 const agentGoal = useAgentGoalStore()
 /** 当前会话长期目标（状态条 v-if 数据源）：goalFor 在 computed 内读取响应式 Map，goal-changed 事件到达即刷新 */
@@ -959,6 +1055,7 @@ const panelSuggestions = computed(() => agentSuggestionsStore.suggestionsFor(cha
 const { theme, toggleTheme } = useTheme()
 
 const editorCanvasRef = ref<EditorCanvasController | null>(null)
+const scriptBlockEditorRef = ref<{ focusScene: (index: number) => void; focusLine: (line: number) => void } | null>(null)
 const sidebarOpen = ref(true)
 const panelOpen = ref(false)
 // ── 底部栏两态：常态折叠（44px 摘要条，把垂直空间还给正文），点开才展开到记忆高度。
@@ -1016,9 +1113,30 @@ const fileChangeReadSequences = new Map<string, number>()
 const diskDivergencePaths = reactive(new Set<string>)
 /** 图片标签的外部刷新代际（path → 递增号）：图片没有可写缓冲，磁盘变化时重挂预览组件即可重读 */
 const imageRevisions = reactive<Record<string, number>>(Object.create(null))
-/** 本视图最近一次落盘内容（path → content）：save 回声事件迟落到下一 dirty 窗口时，
- *  以「磁盘内容 == 自写内容」兜底判别自回声，避免假分叉横幅拦截自动保存（§一-34 竞态补漏） */
-const lastSelfWriteContents = new Map<string, string>()
+/** 本视图最近落盘内容（path → 有界内容列表）：save 回声事件迟到/乱序落到下一 dirty 窗口时，
+ *  以「磁盘内容 == 任一自写内容」兜底判别自回声，避免假分叉横幅拦截自动保存（§一-34 竞态补漏）。
+ *  单槽会在连续保存（结构模式改字段后立刻 Enter 新块）时被后一次内容覆盖，前一次回声到达即误判分叉。 */
+const lastSelfWriteContents = new Map<string, string[]>()
+const SELF_WRITE_MEMORY = 8
+
+function rememberSelfWrite(path: string, content: string): void {
+  const list = lastSelfWriteContents.get(path) ?? []
+  if (list[list.length - 1] !== content) list.push(content)
+  if (list.length > SELF_WRITE_MEMORY) list.splice(0, list.length - SELF_WRITE_MEMORY)
+  lastSelfWriteContents.set(path, list)
+}
+
+/** 自写内容命中：保留记忆供同一保存的多条回声/树刷新事件使用，不因一次命中就丢失判别依据 */
+function isSelfWriteContent(path: string, content: string): boolean {
+  return lastSelfWriteContents.get(path)?.includes(content) === true
+}
+
+function clearSelfWrite(path: string): void {
+  lastSelfWriteContents.delete(path)
+}
+/** 按标签串行化落盘：同一文件的前一次写盘未回执时，后一次必须等它完成再读 CAS 基准；
+ *  否则快速连续编辑（结构模式改字段后立刻 Enter 新块）会让第二次写入拿着旧基准撞出假分叉横幅 */
+const tabWriteChains = new Map<string, Promise<boolean>>()
 
 /** §一-34：当前活动标签是否存在磁盘分叉（外部更新而本视图有未保存修改）。
  *  视觉标签（diff/图片/档案）没有可写文本缓冲：分叉横幅的处置按钮都作用于「活动标签的缓冲」，
@@ -1478,6 +1596,312 @@ const activeGraphKind = computed(() => {
   if (isCharacterGraphFileName(tab.path)) return 'characterGraph'
   return isOutlineGraphFormat(tab.path) ? outlineFormatOf(tab.path) : null
 })
+/** 活动标签是否剧本正文（.script）：右侧场次导航与剧本快捷块入口共用 */
+const activeScriptTab = computed(() => {
+  const tab = activeTab.value
+  if (!tab || tab.kind) return false
+  return isScriptPath(tab.path)
+})
+/** 剧本场次导航的 1 基活动行：currentVisibleLine 与大纲 heading.line 同为 0 基 */
+const activeScriptLine = computed(() => activeOutlineLine.value + 1)
+function handleScriptScroll(line: number): void {
+  if (!Number.isFinite(line) || line < 1) return
+  editorCanvasRef.value?.scrollToLine(line)
+}
+/** 结构模式下侧栏场次点击：定位场景卡片，不触碰隐藏的源码编辑器 */
+function handleScriptSceneFocus(index: number): void {
+  scriptBlockEditorRef.value?.focusScene(index)
+}
+function handleScriptLineFocus(line: number): void {
+  scriptBlockEditorRef.value?.focusLine(line)
+}
+function handleScriptInsert(text: string): void {
+  if (!text) return
+  editorCanvasRef.value?.insertText(text)
+}
+
+/** 同作品剧本集（分集导航）：tree 中的 .script 按集号自然序，过滤非集号文件 */
+const scriptEpisodes = computed(() => {
+  const items: Array<{ path: string; label: string; number: number | null }> = []
+  const visit = (nodes: FileTreeNodeData[]) => {
+    for (const node of nodes) {
+      if (node.type === 'file' && isScriptPath(node.path)) {
+        items.push({
+          path: node.path,
+          label: parseScriptUnitTitle(node.name) || node.name,
+          number: parseScriptUnitNumber(node.name),
+        })
+      }
+      if (node.children) visit(node.children)
+    }
+  }
+  visit(editor.fileTree)
+  return items.sort((a, b) => (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER))
+})
+
+async function openScriptEpisode(path: string): Promise<void> {
+  const node = findFileNode(editor.fileTree, item => item.path === path)
+  if (node) await selectNode(node)
+}
+
+// ── 创作形态（小说 / 剧本）──
+// 只切换工作焦点与默认行为，不隐藏另一条轨；持久化到 localStorage（按作品 ID 隔离）。
+const TRACK_MODE_STORAGE_PREFIX = 'inkmind.trackMode.'
+const trackMode = ref<WorkTrack>('novel')
+const trackModeStorageKey = computed(() => `${TRACK_MODE_STORAGE_PREFIX}${novelId.value}`)
+const scriptOnboardingOpen = ref(false)
+const scriptOnboardingSubmitting = ref(false)
+const scriptOnboardingInitialTab = ref<'adapt' | 'blank' | 'novelize' | undefined>(undefined)
+const SCRIPT_EDITOR_MODE_STORAGE_PREFIX = 'inkmind.scriptEditorMode.'
+const scriptEditorMode = ref<'source' | 'structure'>('structure')
+const scriptStructureSceneIndex = ref<number | null>(null)
+const scriptEditorModeKey = computed(() => `${SCRIPT_EDITOR_MODE_STORAGE_PREFIX}${novelId.value}`)
+const structureMode = computed(() => activeScriptTab.value && scriptEditorMode.value === 'structure')
+
+function readScriptEditorMode(): 'source' | 'structure' {
+  try {
+    const value = localStorage.getItem(scriptEditorModeKey.value)
+    return value === 'source' || value === 'structure' ? value : 'structure'
+  } catch {
+    return 'structure'
+  }
+}
+
+function setScriptEditorMode(mode: 'source' | 'structure'): void {
+  scriptEditorMode.value = mode
+  scriptStructureSceneIndex.value = null
+  try {
+    localStorage.setItem(scriptEditorModeKey.value, mode)
+  } catch {
+    // localStorage 不可用：本次会话内仍生效
+  }
+}
+
+watch(novelId, () => { scriptEditorMode.value = readScriptEditorMode() }, { immediate: true })
+const scriptPreviewOpen = ref(false)
+const scriptPreviewHtml = computed(() => {
+  const tab = activeTab.value
+  if (!tab || !activeScriptTab.value) return ''
+  const doc = parseScript(activeContent.value, { fileName: tab.name })
+  return scriptToHtml(doc, { title: doc.header.title })
+})
+const hasNovelTrack = computed(() => editor.fileTree.some(node => node.type === 'directory' && node.path === MAIN_TEXT_DIR))
+const hasScreenplayTrack = computed(() => editor.fileTree.some(node => node.type === 'directory' && node.path === SCREENPLAY_DIR))
+
+function readSavedTrackMode(): WorkTrack | null {
+  try {
+    const value = localStorage.getItem(trackModeStorageKey.value)
+    return value === 'novel' || value === 'screenplay' ? value : null
+  } catch {
+    return null
+  }
+}
+
+function persistTrackMode(mode: WorkTrack): void {
+  try {
+    localStorage.setItem(trackModeStorageKey.value, mode)
+  } catch {
+    // localStorage 不可用：本次会话内仍生效
+  }
+}
+
+function findFileNode(nodes: FileTreeNodeData[], predicate: (node: FileTreeNodeData) => boolean): FileTreeNodeData | null {
+  for (const node of nodes) {
+    if (node.type === 'file' && predicate(node)) return node
+    if (node.children) {
+      const found = findFileNode(node.children, predicate)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+function firstScriptNode(): FileTreeNodeData | null {
+  return findFileNode(editor.fileTree, node => isScriptPath(node.path))
+}
+
+function firstBodyNode(): FileTreeNodeData | null {
+  return findFileNode(editor.fileTree, node => node.path.startsWith(`${MAIN_TEXT_DIR}/`) && node.path.toLowerCase().endsWith(C().dirNames.bodyFileExt.toLowerCase()))
+}
+
+function applyTrackMode(mode: WorkTrack): void {
+  trackMode.value = mode
+  persistTrackMode(mode)
+}
+
+/** 切换创作形态：剧本轨不存在时先幂等开启；有可打开文件则直接打开，否则聚焦目录 */
+async function switchTrackMode(mode: WorkTrack): Promise<void> {
+  if (mode === 'screenplay') {
+    if (!hasScreenplayTrack.value) {
+      // 未开启剧本轨：先让作者选「从小说改编 / 空白开始 / 剧本小说化」，不静默建目录
+      scriptOnboardingInitialTab.value = hasNovelTrack.value ? 'adapt' : 'blank'
+      scriptOnboardingOpen.value = true
+      return
+    }
+    if (mode === trackMode.value) return
+    applyTrackMode('screenplay')
+    const target = firstScriptNode()
+    if (target) await selectNode(target)
+    else {
+      revealSection(SCREENPLAY_DIR)
+      message.info('在 剧本/正文/ 新建 .script 文件即可开始写作')
+    }
+    return
+  }
+  const hadNovelTrack = hasNovelTrack.value
+  if (!hadNovelTrack) {
+    const ok = await workspace.ensureNovelTrack(novelId.value)
+    if (!ok) return
+    await editor.loadFileTree(true)
+  }
+  if (mode === trackMode.value && hadNovelTrack) return
+  applyTrackMode('novel')
+  const target = firstBodyNode()
+  if (target) await selectNode(target)
+  else revealSection(MAIN_TEXT_DIR)
+}
+
+async function ensureScreenplayReady(): Promise<boolean> {
+  if (!hasScreenplayTrack.value) {
+    const ok = await workspace.ensureScreenplayTrack(novelId.value)
+    if (!ok) return false
+    await editor.loadFileTree(true)
+  }
+  applyTrackMode('screenplay')
+  return true
+}
+
+async function dispatchAgentTask(agentId: 'screenwriter' | 'writer', prompt: string, label: string, sourcePath?: string): Promise<boolean> {
+  try {
+    await chat.switchAgent(agentId)
+  } catch (error) {
+    message.error(describeThrown(error, `切换${agentId === 'writer' ? '正文创作' : '编剧'}代理失败`))
+    return false
+  }
+  panelOpen.value = true
+  const accepted = await chat.sendMessage(prompt, sourcePath ? { sourcePath } : {})
+  if (!accepted) {
+    message.error(`${label}未能启动：当前有任务在运行或代理不可用，请稍后重试`)
+    return false
+  }
+  return true
+}
+
+async function handleScriptBlank(): Promise<void> {
+  if (scriptOnboardingSubmitting.value) return
+  scriptOnboardingSubmitting.value = true
+  try {
+    if (!await ensureScreenplayReady()) return
+    scriptOnboardingOpen.value = false
+    revealSection(SCREENPLAY_DIR)
+    message.success('剧本轨已开启：在 剧本/正文/ 新建 .script 文件即可开始写作')
+  } finally {
+    scriptOnboardingSubmitting.value = false
+  }
+}
+
+/** 交给代理前先冲刷活动标签：改编/小说化按磁盘读取来源，未保存缓冲会让代理拿到旧稿 */
+async function flushActiveTabForAgent(): Promise<boolean> {
+  const tab = activeTab.value
+  if (!tab) return true
+  const state = activeState.value?.saveState
+  if (state !== 'dirty' && state !== 'saving') return true
+  const saved = await writeTab(tab.id, tab.path)
+  if (!saved) message.error('当前文件保存失败，任务已取消')
+  return saved
+}
+
+async function handleScriptAdapt(request: AdaptationRequest): Promise<void> {
+  if (scriptOnboardingSubmitting.value) return
+  scriptOnboardingSubmitting.value = true
+  try {
+    if (!await ensureScreenplayReady()) return
+    if (!await flushActiveTabForAgent()) return
+    const accepted = await dispatchAgentTask('screenwriter', buildAdaptationPrompt(request), '改编任务', activeTab.value?.path)
+    if (!accepted) return
+    scriptOnboardingOpen.value = false
+    message.success('改编任务已交给编剧代理，先审分集大纲')
+  } finally {
+    scriptOnboardingSubmitting.value = false
+  }
+}
+
+async function handleScriptExport(format: 'txt' | 'html' | 'pdf'): Promise<void> {
+  const tab = activeTab.value
+  if (!tab) return
+  try {
+    // 导出主进程读磁盘：脏缓冲先落盘，避免作者刚改完就导出拿到旧版本
+    if (activeState.value?.saveState === 'dirty' || activeState.value?.saveState === 'saving') {
+      const saved = await writeTab(tab.id, tab.path)
+      if (!saved) {
+        message.error('剧本保存失败，已取消导出')
+        return
+      }
+    }
+    const result = await window.inkmind.editor.exportScript({ path: tab.path, format })
+    if (result.canceled) return
+    message.success(`已导出到：${result.path}`)
+  } catch (error) {
+    message.error(describeThrown(error, '导出剧本失败'))
+  }
+}
+
+function openNovelizeDialog(): void {
+  scriptOnboardingInitialTab.value = 'novelize'
+  scriptOnboardingOpen.value = true
+}
+
+async function handleScriptNovelize(request: NovelizeRequest): Promise<void> {
+  if (scriptOnboardingSubmitting.value) return
+  scriptOnboardingSubmitting.value = true
+  try {
+    if (!await ensureScreenplayReady()) return
+    if (!await flushActiveTabForAgent()) return
+    if (!hasNovelTrack.value) {
+      const ok = await workspace.ensureNovelTrack(novelId.value)
+      if (!ok) return
+      await editor.loadFileTree(true)
+    }
+    const sources = [...request.sources, activeTab.value?.path]
+    const anchor = sources
+      .filter((path): path is string => typeof path === 'string' && path.trim() !== '')
+      .map(path => path.replace(/\\/g, '/').trim())
+      .find(path => isScriptPath(path) || isScriptOutlinePath(path))
+    const accepted = await dispatchAgentTask('writer', buildNovelizePrompt(request), '小说化任务', anchor)
+    if (!accepted) return
+    scriptOnboardingOpen.value = false
+    message.success('小说化任务已交给正文创作代理，完成后在 正文/ 查看')
+  } finally {
+    scriptOnboardingSubmitting.value = false
+  }
+}
+
+// 打开剧本/正文时自动切形态；只同步 UI，不触发开文件动作
+watch(() => activeTab.value?.path, path => {
+  scriptStructureSceneIndex.value = null
+  scriptPreviewOpen.value = false
+  if (!path) return
+  if (isScriptPath(path) || path.startsWith(`${SCREENPLAY_DIR}/`)) applyTrackMode('screenplay')
+  else if (path.startsWith(`${MAIN_TEXT_DIR}/`)) applyTrackMode('novel')
+})
+
+// 作品切换：恢复该作品上次形态；未保存时按当前打开文件推断
+watch(novelId, id => {
+  if (!id) return
+  const saved = readSavedTrackMode()
+  if (saved) {
+    trackMode.value = saved
+    return
+  }
+  const path = activeTab.value?.path
+  trackMode.value = path && (isScriptPath(path) || path.startsWith(`${SCREENPLAY_DIR}/`)) ? 'screenplay' : 'novel'
+}, { immediate: true })
+
+// 树加载完成后的未保存形态推断：纯剧本作品（没有 正文/）默认进入剧本形态
+watch(() => editor.fileTreeStatus, status => {
+  if (status !== 'loaded' || readSavedTrackMode() || activeTab.value?.path) return
+  trackMode.value = hasNovelTrack.value ? 'novel' : (hasScreenplayTrack.value ? 'screenplay' : 'novel')
+})
 /** 当前挂载的画布编辑器（导图/时间轴/关系图）：Ctrl+S 与命令面板保存统一交给它自己的落盘车道 */
 const visualEditor = ref<{ saveActive?: () => void | Promise<void> } | null>(null)
 /** 章号索引（章纲/正文下 `NNNN-标题` 契约文件）：时间轴章号徽标悬停/跳转与引用自动带出标题的真源 */
@@ -1550,6 +1974,7 @@ const navSections = computed(() => {
     { path: VOLUME_OUTLINE_DIR, label: '卷纲', icon: Stack },
     { path: CHAPTER_OUTLINE_DIR, label: '章纲', icon: Sitemap },
     { path: MAIN_TEXT_DIR, label: '正文', icon: Feather },
+    { path: SCREENPLAY_DIR, label: '剧本', icon: Movie },
     { path: MATERIAL_DIR, label: '资料', icon: Archive },
   ].filter(section => present.has(section.path))
 })
@@ -2373,10 +2798,22 @@ function scheduleTabSave(tabId: string, tabPath: string) {
   saveTimers.schedule(tabId, version => { void writeTab(tabId, tabPath, version) })
 }
 
-/** 单次落盘：成功按版本号标记 saved，失败回退 dirty 并提示；返回是否已写盘（全局替换 flush 据此剔除失败文件）。
+/** 单次落盘入口：同一标签按 tabWriteChains 串行，后一次写入等前一次回执后才读 CAS 基准。
+ *  performWriteTab 成功按版本号标记 saved，失败回退 dirty 并提示；返回是否已写盘（全局替换 flush 据此剔除失败文件）。
  *  allowDivergence：仅「保留我的版本」使用——用户已明确授权覆盖，横幅在写盘成功前不撤（撤早了
  *  测试/用户会以为已落定，Ctrl+S 可能在首个写入在途时再发一次）。 */
-async function writeTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean } = {}): Promise<boolean> {
+function writeTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean } = {}): Promise<boolean> {
+  const previous = tabWriteChains.get(tabId) ?? Promise.resolve(true)
+  const run = previous.catch(() => false).then(() => performWriteTab(tabId, tabPath, version, options))
+  tabWriteChains.set(tabId, run)
+  const settle = () => {
+    if (tabWriteChains.get(tabId) === run) tabWriteChains.delete(tabId)
+  }
+  void run.then(settle, settle)
+  return run
+}
+
+async function performWriteTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean } = {}): Promise<boolean> {
   if (!editor.tabs.some(item => item.id === tabId)) return false
   // §一-34：磁盘分叉未裁决前拦截自动保存，防止防抖定时器静默覆盖磁盘新内容
   if (!options.allowDivergence && diskDivergencePaths.has(tabPath)) return false
@@ -2384,7 +2821,7 @@ async function writeTab(tabId: string, tabPath: string, version?: number, option
   editor.setTabSaveState(tabId, 'saving')
   // 自写标记先行：回声事件先于 invoke 回执入队，下一 dirty 窗口可能在回执前到达——
   // 标记须在落盘发起前就位，兜底判别才覆盖该竞态；失败路径清除标记
-  lastSelfWriteContents.set(tabPath, latestContent)
+  rememberSelfWrite(tabPath, latestContent)
   try {
     // 写前比较并交换（CAS）：带上「最后已知在磁盘上」的内容，磁盘已被外部改动就拒写
     // （主侧抛 writeConflictDetected）——自动保存的防抖窗口里外部改过同一文件时，
@@ -2405,7 +2842,7 @@ async function writeTab(tabId: string, tabPath: string, version?: number, option
     }
     return true
   } catch (error) {
-    lastSelfWriteContents.delete(tabPath)
+    clearSelfWrite(tabPath)
     editor.setTabSaveState(tabId, 'dirty')
     // CAS 冲突 = 磁盘已被外部改动：走分叉横幅（用户的未保存版本与外部版本都保住），
     // 不弹「自动保存失败」——那会把外部改动说成故障，且横幅才有处置入口。
@@ -2470,7 +2907,7 @@ async function saveActive() {
   saveTimers.cancelPending(tab.id)
   const content = activeContent.value
   editor.setTabSaveState(tab.id, 'saving')
-  lastSelfWriteContents.set(tab.path, content)
+  rememberSelfWrite(tab.path, content)
   // 写前比较（CAS）与自动保存同一口径：手动保存同样不得覆盖外部改动（§一-34 的检测是
   // 事件驱动的第二道，防抖窗口内的外部写入只有主侧锁内比较才拦得住）
   const expectedContent = editor.tabDiskContent(tab.id)
@@ -2484,7 +2921,7 @@ async function saveActive() {
     editor.setTabDiskContent(tab.id, content)
     editor.setTabSaveState(tab.id, editor.editorContents[tab.id]?.content === content ? 'saved' : 'dirty')
   } catch (error) {
-    lastSelfWriteContents.delete(tab.path)
+    clearSelfWrite(tab.path)
     editor.setTabSaveState(tab.id, 'dirty')
     if (isDiskConflictError(error)) {
       diskDivergencePaths.add(tab.path)
@@ -2715,7 +3152,7 @@ watch(() => editor.tabs.map(tab => tab.id), ids => {
     diskDivergencePaths.delete(id)
     // 自写回声台账同样按 path 键控（键存整篇内容）：正常保存成功后条目会一直留到下次
     // 分叉检测消费，标签关闭不清就会随长会话反复开关标签持续滞留全文
-    lastSelfWriteContents.delete(id)
+    clearSelfWrite(id)
   }
   prevAliveTabIds = alive
 })
@@ -3612,14 +4049,16 @@ async function handleFileChange(payload: FileChangePayload) {
     // 反复推送时每个事件都回读一遍是纯浪费（分叉结论不会再变）
     if (diskDivergencePaths.has(tab.path)) return
     // 迟到自回声兜底：回声事件正常在 'saving' 窗口豁免；快盘+输入竞态下事件可迟落到
-    // 下一 dirty 窗口——磁盘内容若等于本视图最近自写内容即自回声，清标记静默跳过；
-    // 不等则是真实外部/AI 写入，照常横幅（标记使命完成，一并清掉不再参与后续判别）
-    const selfWrite = lastSelfWriteContents.get(payload.filePath)
-    if (selfWrite !== undefined) {
-      lastSelfWriteContents.delete(payload.filePath)
+    // 下一 dirty 窗口——磁盘内容若命中本视图任一近期自写内容（或等于当前缓冲）即自回声，
+    // 静默跳过；不等则是真实外部/AI 写入，照常横幅。记忆保留，连续保存的多条回声不互相覆盖。
+    if (lastSelfWriteContents.has(payload.filePath)) {
       try {
         const disk = await window.inkmind.editor.readFile(payload.filePath)
-        if (disk.content === selfWrite) return
+        if (disk.content === editor.editorContents[tab.id]?.content || isSelfWriteContent(payload.filePath, disk.content)) {
+          // 磁盘是自写回声（可能比当前缓冲旧）：把 CAS 基准对齐即时磁盘事实，下一次保存不会拿更旧基准撞冲突
+          editor.setTabDiskContent(tab.id, disk.content)
+          return
+        }
       } catch { /* 回读失败不吞真实分叉：落入横幅分支 */ }
     }
     diskDivergencePaths.add(tab.path)
@@ -3704,9 +4143,9 @@ async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
     const current = editor.editorContents[liveTab.id]?.content ?? ''
     if (latestState === 'dirty') {
       const knownDisk = editor.tabDiskContent(liveTab.id)
-      // 磁盘未变（触摸/属性事件）或磁盘内容等于用户当前缓冲：不构成分叉
-      if (knownDisk === result.content || current === result.content) {
-        if (current === result.content) editor.setTabDiskContent(liveTab.id, result.content)
+      // 磁盘未变（触摸/属性事件）、等于用户当前缓冲、或命中本视图近期自写内容：不构成分叉
+      if (knownDisk === result.content || current === result.content || isSelfWriteContent(path, result.content)) {
+        if (current === result.content || isSelfWriteContent(path, result.content)) editor.setTabDiskContent(liveTab.id, result.content)
         continue
       }
       diskDivergencePaths.add(path)
@@ -3715,7 +4154,7 @@ async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
     // 干净标签：磁盘即权威，直接替换展示内容（外部编辑器/脚本/AI 都已落盘）
     if (result.content === current) {
       editor.setTabDiskContent(liveTab.id, result.content)
-      lastSelfWriteContents.delete(path)
+      // 内容一致：保留自写记忆，迟到回声仍可判别；真正外部改写的分支才清空
       diskDivergencePaths.delete(path)
       continue
     }
@@ -3723,7 +4162,7 @@ async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
     editor.setTabDiskContent(liveTab.id, result.content)
     // 程序化同步：外部内容不计入用户当日码字
     syncWordCountBaseline(path, result.content)
-    lastSelfWriteContents.delete(path)
+    clearSelfWrite(path)
     diskDivergencePaths.delete(path)
   }
 }
@@ -4344,7 +4783,31 @@ onBeforeRouteLeave(() => {
   gap: var(--ink-sp-2);
 }
 .topbar-left { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.topbar-center { flex: 1; justify-content: center; min-width: 0; }
+.topbar-center { flex: 1; justify-content: center; min-width: 0; display: flex; align-items: center; gap: var(--ink-sp-2); }
+.track-switch {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--ink-border);
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-bg-sub);
+  -webkit-app-region: no-drag;
+}
+.track-switch-btn {
+  min-width: 48px;
+  height: 26px;
+  padding: 0 var(--ink-sp-2);
+  border: 0;
+  border-radius: calc(var(--ink-radius-md) - 2px);
+  background: transparent;
+  color: var(--ink-text-sub);
+  cursor: pointer;
+  font-size: var(--ink-fs-sm);
+  transition: background var(--ink-duration-fast), color var(--ink-duration-fast);
+}
+.track-switch-btn:hover { color: var(--ink-text); }
+.track-switch-btn.active { background: var(--ink-panel-raised); color: var(--ink-accent); font-weight: 700; box-shadow: var(--ink-shadow-xs); }
 .topbar-right { flex: 0 0 auto; }
 .topbar-separator { width: 1px; height: 18px; margin: 0 var(--ink-sp-1); background: var(--ink-line); flex: 0 0 auto; }
 
@@ -4575,6 +5038,16 @@ input.breadcrumb-novel-edit {
   flex-direction: column;
   overflow: hidden;
 }
+/* 编辑区 + 剧本场次导航：非剧本标签时仅 EditorCanvas 填充；剧本标签时右侧常驻导航。
+   min-width:0 保证窄窗口下导航不被编辑区最小内容宽度顶出容器。 */
+.editor-script-shell {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.editor-script-shell > :deep(.editor-canvas) { min-width: 0; flex: 1; }
 /* 大纲格式宿主（.mind/.tl，与 EditorCanvas 互斥渲染）：卡片外观对齐 .editor-canvas，纵向承载 FileTabs + 各格式编辑器 */
 .outline-canvas-wrap {
   position: relative;
@@ -4824,5 +5297,13 @@ input.breadcrumb-novel-edit {
 .font-hud-enter-from,
 .font-hud-leave-to {
   opacity: 0;
+}
+:deep(.n-card.script-preview-modal) { width: min(960px, 94vw); }
+.script-preview-frame {
+  width: 100%;
+  height: min(78vh, 980px);
+  border: 0;
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-panel-raised);
 }
 </style>

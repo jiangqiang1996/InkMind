@@ -7,6 +7,7 @@
 // 取值真源 defaults/constants.json designCatalog 段（工作空间可覆盖），禁止代码内出现目录名字面量。
 import { C } from './app-config.js'
 import type { CatalogNode } from './catalog-types.js'
+import type { WorkTrack } from './types/index.js'
 
 // ============================================================
 // 清单数据（惰性读取配置快照——禁止模块顶层 C()，快照替换后自动生效）
@@ -140,4 +141,28 @@ export function getTemplateDirectoryPaths(): string[] {
     return undefined
   })
   return result
+}
+
+/**
+ * 按创作轨道生成初始目录：小说轨 = 卷纲/章纲/正文；剧本轨 = 剧本/大纲、剧本/正文；
+ * 设计/总纲/资料库两轨共享。剧本目录不设 autoCreate（旧作品不被动长出新目录），
+ * 由本函数在显式开启剧本轨时补齐。
+ */
+export function getTemplateDirectoryPathsForTracks(tracks: readonly WorkTrack[]): string[] {
+  const selected = new Set<WorkTrack>(tracks.length > 0 ? tracks : ['novel'])
+  const dirNames = C().dirNames
+  const novelOnly = new Set([dirNames.volumeOutline, dirNames.chapterOutline, dirNames.mainText])
+  const paths = getTemplateDirectoryPaths().filter(path => {
+    const top = path.split('/')[0]
+    if (novelOnly.has(top)) return selected.has('novel')
+    return true
+  })
+  if (selected.has('screenplay')) {
+    paths.push(
+      dirNames.screenplay,
+      `${dirNames.screenplay}/${dirNames.screenplayOutline}`,
+      `${dirNames.screenplay}/${dirNames.screenplayBody}`,
+    )
+  }
+  return paths
 }

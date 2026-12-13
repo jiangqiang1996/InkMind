@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+// 剧本结构模式组件契约：场景卡片渲染、字段编辑回写、Enter 新增块、Tab 焦点流转、
+// 场次/块上下移动、纯文本序列化与 .script 格式一致。
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, type App } from 'vue'
+import ScriptBlockEditor from '@/renderer/components/editor/ScriptBlockEditor.vue'
+import { parseScript } from '@shared/script-format'
+
+const SAMPLE = `〔集〕第1集 夜雨
+
+场1 内景 老宅书房 夜
+人物：沈砚、管家
+
+△ 雨点砸在窗棂上。
+
+沈砚（低声）：把灯点上。
+管家：是。
+
+→ 切至：外景 老宅院 夜
+
+场2 外景 老宅院 夜
+人物：沈砚
+
+△ 沈砚站在雨里。
+`
+
+let app: App | null = null
+let root: HTMLElement
+let editorInstance: { focusScene: (index: number) => void; focusLine: (line: number) => void } | null = null
+
+function mount(content = SAMPLE): { changed: string[]; focusScenes: number[]; root: HTMLElement } {
+  const changed: string[] = []
+  const focusScenes: number[] = []
+  root = document.createElement('div')
+  document.body.appendChild(root)
+  app = createApp({
+    render: () => h(ScriptBlockEditor, {
+      ref: (instance: unknown) => { editorInstance = instance as { focusScene: (index: number) => void; focusLine: (line: number) => void } | null },
+      content,
+      path: '剧本/正文/0001-夜雨.script',
+      onChange: (value: string) => { changed.push(value) },
+      onFocusScene: (index: number) => { focusScenes.push(index) },
+    }),
+  })
+  // 单测不加载 unplugin 自动组件：给 n-popconfirm 一个只渲染 trigger 的桩
+  app.component('n-popconfirm', {
+    setup(_props, { slots }) {
+      return () => h('span', slots.trigger?.())
+    },
+  })
+  app.mount(root)
+  return { changed, focusScenes, root }
+}
+
+function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  element.value = value
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+beforeEach(() => {
+  window.inkmind = {
+    writing: { get: vi.fn(async () => ({ chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } })) },
+  } as unknown as typeof window.inkmind
+})
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  editorInstance = null
+  root?.remove()
+  vi.restoreAllMocks()
+})
+
+/** jsdom 无 DataTransfer：只实现组件用到的最小面 */
+function makeDataTransfer() {
+  const data = new Map<string, string>()
+  return {
+    effectAllowed: 'none',
+    setData(type: string, value: string) { data.set(type, value) },
+    getData(type: string) { return data.get(type) ?? '' },
+  }
+}
+
+function dragEvent(type: string, dataTransfer = makeDataTransfer()): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  return event
+}
+
+describe('ScriptBlockEditor', () => {
+  it('渲染场次卡片、标题、人物与统计', async () => {
+    const mounted = mount()
+    await nextTick()
+    expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(2)
+    expect((mounted.root.querySelector('.sbe-title-input') as HTMLInputElement).value).toBe('第1集 夜雨')
+    expect(mounted.root.querySelector('.sbe-stats')?.textContent).toContain('2 场')
+    expect((mounted.root.querySelector('input[aria-label="本场人物"]') as HTMLInputElement).value).toBe('沈砚、管家')
+  })
+
+  it('编辑地点/台词后回写 .script 文本', async () => {
+    const mounted = mount()
+    await nextTick()
+    setValue(mounted.root.querySelector('input[aria-label="地点"]') as HTMLInputElement, '新书房')
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('场1 内景 新书房 夜')
+
+    const speeches = mounted.root.querySelectorAll('textarea[aria-label="台词"]')
+    setValue(speeches[0] as HTMLTextAreaElement, '把灯点上，别说话。')
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('沈砚（低声）：把灯点上，别说话。')
+  })
+
+  it('动作块 Enter 新建动作块并保持顺序；Tab 在当前字段序列中流转', async () => {
+    const mounted = mount()
+    await nextTick()
+    const actions = mounted.root.querySelectorAll('textarea[aria-label="动作/画面"]')
+    expect(actions).toHaveLength(2)
+    actions[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    expect(mounted.root.querySelectorAll('textarea[aria-label="动作/画面"]')).toHaveLength(3)
+    expect(mounted.changed.at(-1)).toContain('△ 雨点砸在窗棂上。\n△')
+
+    const location = mounted.root.querySelector('input[aria-label="地点"]') as HTMLInputElement
+    location.focus()
+    location.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    await nextTick()
+    expect(document.activeElement).toBe(mounted.root.querySelector('input[aria-label="时间"]'))
+  })
+
+  it('对白台词 Enter 新建同场对白块并把焦点交给角色输入', async () => {
+    const mounted = mount()
+    await nextTick()
+    const speeches = mounted.root.querySelectorAll('textarea[aria-label="台词"]')
+    speeches[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    const newCharacters = mounted.root.querySelectorAll('input[aria-label="对白角色"]')
+    expect(newCharacters.length).toBe(3)
+    expect((document.activeElement as HTMLElement).getAttribute('data-script-field')).toBe('b-0-2-character')
+    expect(mounted.changed.at(-1)).toContain('沈砚（低声）：把灯点上。\n：')
+  })
+
+  it('场次下移与块下移同步到序列化文本', async () => {
+    const mounted = mount()
+    await nextTick()
+    const sceneUpButtons = mounted.root.querySelectorAll('button[aria-label="下移本场"]')
+    ;(sceneUpButtons[0] as HTMLButtonElement).click()
+    await nextTick()
+    const text = mounted.changed.at(-1) ?? ''
+    expect(text.indexOf('场2 外景 老宅院 夜')).toBeLessThan(text.indexOf('场1 内景 老宅书房 夜'))
+
+    const blockDown = mounted.root.querySelectorAll('button[aria-label="下移块"]')
+    ;(blockDown[0] as HTMLButtonElement).click()
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('沈砚（低声）：把灯点上。')
+  })
+
+  it('可从空白头部追加钩子并写入 .script 头部', async () => {
+    const mounted = mount()
+    await nextTick()
+    const addHook = Array.from(mounted.root.querySelectorAll('button.sbe-chip')).find(button => button.textContent === '+ 钩子') as HTMLButtonElement
+    addHook.click()
+    await nextTick()
+    const inputs = mounted.root.querySelectorAll<HTMLInputElement>('input[aria-label="本集钩子"]')
+    expect(inputs).toHaveLength(1)
+    setValue(inputs[0], '灯亮时遗像的眼睛动了一下')
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('〔钩子〕灯亮时遗像的眼睛动了一下')
+  })
+
+  it('人物输入保留分隔符原文并解析为角色列表', async () => {
+    const mounted = mount()
+    await nextTick()
+    const cast = mounted.root.querySelector('input[aria-label="本场人物"]') as HTMLInputElement
+    setValue(cast, '沈砚、管家、小厮')
+    await nextTick()
+    expect(cast.value).toBe('沈砚、管家、小厮')
+    expect(mounted.changed.at(-1)).toContain('人物：沈砚、管家、小厮')
+  })
+
+  it('场次拖拽排序落回序列化文本', async () => {
+    const mounted = mount()
+    await nextTick()
+    const sceneHandles = mounted.root.querySelectorAll('button[aria-label="拖拽调整场次顺序"]')
+    ;(sceneHandles[0] as HTMLElement).dispatchEvent(dragEvent('dragstart'))
+    ;(mounted.root.querySelectorAll('.sbe-scene')[1] as HTMLElement).dispatchEvent(dragEvent('drop'))
+    await nextTick()
+    const afterSceneDrop = mounted.changed.at(-1) ?? ''
+    expect(afterSceneDrop.indexOf('场2 外景 老宅院 夜')).toBeLessThan(afterSceneDrop.indexOf('场1 内景 老宅书房 夜'))
+  })
+
+  it('块拖拽排序落回序列化文本', async () => {
+    const mounted = mount()
+    await nextTick()
+    const blockHandles = mounted.root.querySelectorAll('button[aria-label="拖拽调整块顺序"]')
+    ;(blockHandles[0] as HTMLElement).dispatchEvent(dragEvent('dragstart'))
+    ;(mounted.root.querySelectorAll('.sbe-block')[2] as HTMLElement).dispatchEvent(dragEvent('drop'))
+    await nextTick()
+    const afterBlockDrop = mounted.changed.at(-1) ?? ''
+    expect(afterBlockDrop.indexOf('沈砚（低声）：把灯点上。')).toBeLessThan(afterBlockDrop.indexOf('△ 雨点砸在窗棂上。'))
+  })
+
+  it('场景卡片获得焦点时上报场次序号（侧栏高亮同口径）', async () => {
+    const mounted = mount()
+    await nextTick()
+    const cards = mounted.root.querySelectorAll('.sbe-scene')
+    cards[1].dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(mounted.focusScenes.at(-1)).toBe(1)
+  })
+
+  it('focusScene 展开并定位到指定场景的首个字段', async () => {
+    const mounted = mount()
+    await nextTick()
+    editorInstance?.focusScene(1)
+    await nextTick()
+    await nextTick()
+    expect((document.activeElement as HTMLElement).getAttribute('data-script-field')).toBe('b-1-0-text')
+    expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(2)
+  })
+
+  it('focusLine 按格式体检查出的行号定位场次块与头部', async () => {
+    const mounted = mount()
+    await nextTick()
+    // 序列化后场2的动作行（无空行）：〔集〕/空行/场1/人物/动作/对白/对白/转场/空行/场2/人物/动作
+    editorInstance?.focusLine(12)
+    await nextTick()
+    await nextTick()
+    expect((document.activeElement as HTMLElement).getAttribute('data-script-field')).toBe('b-1-0-text')
+
+    editorInstance?.focusLine(1)
+    await nextTick()
+    await nextTick()
+    expect((document.activeElement as HTMLElement).getAttribute('data-script-field')).toBe('header-title')
+    expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(2)
+  })
+
+  it('新增场次与新增对白块出现在模型和序列化文本中', async () => {
+    const mounted = mount()
+    await nextTick()
+    const addScene = mounted.root.querySelector('button.sbe-add-scene') as HTMLButtonElement
+    addScene.click()
+    await nextTick()
+    expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(3)
+    expect(mounted.changed.at(-1)).toContain('场3 内景')
+    // 新建场次尚未填地点时，时间不能被序列化/解析往返吞成地点
+    const added = parseScript(mounted.changed.at(-1) ?? '')
+    expect(added.scenes[2].heading).toMatchObject({ interior: '内景', location: '', time: '夜' })
+
+    const addDialogue = Array.from(mounted.root.querySelectorAll('button.sbe-chip')).find(button => button.textContent === '+ 对白') as HTMLButtonElement
+    addDialogue.click()
+    await nextTick()
+    expect(mounted.root.querySelectorAll('input[aria-label="对白角色"]').length).toBeGreaterThanOrEqual(3)
+  })
+})

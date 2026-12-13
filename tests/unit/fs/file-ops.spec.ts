@@ -88,6 +88,19 @@ afterEach(async () => {
   await rmWithRetry(cwd)
 })
 
+describe('readTree 剧本节点标记', () => {
+  it('剧本/正文 下的 .script 标记 screenplay（目录树图标与打开路由同源）', async () => {
+    await mkdir(join(cwd, '剧本', '正文'), { recursive: true })
+    await writeFile(join(cwd, '剧本', '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
+    const tree = await readTree(cwd)
+    const scriptDir = tree.find(node => node.name === '剧本')
+    const bodyDir = scriptDir?.children?.find(node => node.name === '正文')
+    const script = bodyDir?.children?.find(node => node.name === '0001-夜雨.script')
+    expect(script?.outlineKind).toBe('screenplay')
+    expect(script?.text).toBe(true)
+  })
+})
+
 describe('readTree', () => {
   it('正确读取目录树结构', async () => {
     await mkdir(join(cwd, '设计', '世界观'), { recursive: true })

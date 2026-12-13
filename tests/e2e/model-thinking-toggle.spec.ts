@@ -311,7 +311,7 @@ test('E 会话临时变体：对话输入区可选且不落盘；初始回显生
   // 小说工作空间右侧（通用代理自选 provider 模型 + 绑定档位）：档位行同样回显它自己的生效档位
   await expect(session.page.locator('.novel-list-view')).toBeVisible({ timeout: 20_000 })
   await session.page.getByRole('button', { name: '新建小说' }).first().click()
-  const createDialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+  const createDialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(createDialog).toBeVisible()
   await createDialog.locator('input').first().fill('思考变体一致性探针')
   await createDialog.getByRole('button', { name: /创建/ }).click()

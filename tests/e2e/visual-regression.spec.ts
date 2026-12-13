@@ -131,7 +131,7 @@ test.describe('Visual Regression - Novel List Page', () => {
   test('VR-003: 创建小说对话框', async () => {
     // 新建入口收敛至顶部 AppHeader（列表区不再重复放置按钮）
     await session.page.locator('[data-testid="header-create-novel-btn"]').click()
-    const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
     await expect(dialog).toBeVisible()
     await expect(dialog).toHaveScreenshot('novel-create-dialog.png', {
       ...SHOT_OPTS,

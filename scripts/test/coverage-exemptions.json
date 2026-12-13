@@ -34,9 +34,9 @@
     },
     {
       "file": "src/main/agent/session-manager.ts",
-      "maxUncoveredLines": 24,
+      "maxUncoveredLines": 25,
       "maxUncoveredFunctions": 3,
-      "reason": "会话状态机的竞态/纵深 24 行 + 3 个函数：(1) 回退锚点清理时「别的会话的待送达锚点原样保留」的 continue——需要同一进程内两个会话键的待送达锚点交错，单测脚手架按单会话键构造，真实窗口多标签时才可达；(2) 直写成功后回填观察基线时的回读失败 catch——只在写入成功而随后读取遇到句柄/权限故障时可达；(3) 最后一个 await 之后到达的 abort 竞态前置判定（半截文本不得以终态帧收口）；(4) forward 的 send 失败 catch（窗口销毁竞态，getWebContents 已带 isDestroyed 守卫）；(5) collectWriterContext 的 currentFilePath 第二层防御（公共入口已过滤，新增调用点绕过时兜底）；(6) goal 续行轮观察者与驱动器协作的分支（轮内子会话/压缩转发、aborted 收口、第二轮开轮判定）——这些行需要「官方 dsh-goal-round-driver 在真实 Agent 上逐轮 followup」这一运行时行为，单测脚手架只能合成事件序列，真实驱动器路径属于 e2e 覆盖面；(7) 保留句柄释放失败的留痕与命令面注册分支。均为竞态收口与状态机纵深；删除会让中止/关窗竞态掀翻任务终态或让越过入口校验的路径扩大扫描根。"
+      "reason": "会话状态机的竞态/纵深 25 行 + 3 个函数：(0) collectScriptContext 的 currentFilePath 路径形态复核——chat 入口已用 isScriptPath 判定后才进入该函数，新增调用点绕过入口时兜底，单测无法从合法入口构造；(1) 回退锚点清理时「别的会话的待送达锚点原样保留」的 continue——需要同一进程内两个会话键的待送达锚点交错，单测脚手架按单会话键构造，真实窗口多标签时才可达；(2) 直写成功后回填观察基线时的回读失败 catch——只在写入成功而随后读取遇到句柄/权限故障时可达；(3) 最后一个 await 之后到达的 abort 竞态前置判定（半截文本不得以终态帧收口）；(4) forward 的 send 失败 catch（窗口销毁竞态，getWebContents 已带 isDestroyed 守卫）；(5) collectWriterContext 的 currentFilePath 第二层防御（公共入口已过滤，新增调用点绕过时兜底）；(6) goal 续行轮观察者与驱动器协作的分支（轮内子会话/压缩转发、aborted 收口、第二轮开轮判定）——这些行需要「官方 dsh-goal-round-driver 在真实 Agent 上逐轮 followup」这一运行时行为，单测脚手架只能合成事件序列，真实驱动器路径属于 e2e 覆盖面；(7) 保留句柄释放失败的留痕与命令面注册分支。均为竞态收口与状态机纵深；删除会让中止/关窗竞态掀翻任务终态或让越过入口校验的路径扩大扫描根。"
     },
     {
       "file": "src/main/skills/skills-manager.ts",
@@ -199,6 +199,12 @@
       "maxUncoveredLines": 12,
       "maxUncoveredFunctions": 0,
       "reason": "工作集枚举上限与来源形态的防御分支：条目上限诊断、非 chapters 的空集诊断、files 来源超限的中文拒绝，以及 volume 作用域边界的少数早退。主链与上限拒绝已有用例，剩余为畸形目录/精确规模窗口；保留为编译期不撑爆内存与给出可执行诊断。"
+    },
+    {
+      "file": "src/main/agent/script-write.ts",
+      "maxUncoveredLines": 4,
+      "maxUncoveredFunctions": 0,
+      "reason": "剧本落盘成功、仅版本历史提交失败时的部分成功收口（整集写入与按行修补各 2 行）：与正文章节事务/文件直写车道的同款分支同源，必须在「文件已写盘、版本仓库随后失败」的中途故障下才可达；单测走真实版本仓库时无法稳定注入该交错。保留为「磁盘已变必须如实告知、不得当作整体失败」的契约防线。"
     },
     {
       "file": "src/renderer/utils/editor-view-session.ts",

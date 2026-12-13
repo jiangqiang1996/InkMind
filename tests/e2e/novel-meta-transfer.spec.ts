@@ -195,7 +195,7 @@ test('N3: 单本作者名内联编辑落记录，空串清除回落全局默认'
 test('N4: 建书对话框作者名 placeholder 动态显示当前全局默认值', async () => {
   // N3 已把全局默认作者名写为「全局默认作者」（image.authorGet 预读链路）
   await session.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-  const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+  const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
   await expect(dialog).toBeVisible()
   const authorField = dialog.getByPlaceholder(/^可选，留空将使用全局默认作者名/)
   await expect(authorField).toHaveAttribute('placeholder', '可选，留空将使用全局默认作者名「全局默认作者」')

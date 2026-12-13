@@ -87,6 +87,40 @@ async function chapterCandidates(
   return items
 }
 
+/** 剧本大纲/正文 枚举：与章节同构的 `NNNN-标题` 契约；剧本/大纲 认三格式，剧本/正文 只认 .script */
+async function scriptCandidates(
+  context: WorkSetContext,
+  from: 'outline' | 'body',
+): Promise<WorkItemCandidate[]> {
+  const dirNames = C().dirNames
+  const baseDir = from === 'outline'
+    ? `${dirNames.screenplay}/${dirNames.screenplayOutline}`
+    : `${dirNames.screenplay}/${dirNames.screenplayBody}`
+  const label = from === 'outline' ? '剧本大纲目录' : '剧本正文目录'
+  const allowed = from === 'outline'
+    ? outlineExtensions()
+    : [dirNames.screenplayBodyFileExt]
+  let entries: Awaited<ReturnType<typeof listDirectoryEntryInfos>>
+  try {
+    entries = await listDirectoryEntryInfos(context.cwd, baseDir, label, { maxEntries: C().pipeline.itemsMaxLength })
+  } catch (error) {
+    if (error instanceof PipelineHostReadError && error.code === 'read' && error.message.includes('超过条目上限')) {
+      writeLog('warn', 'pipeline', `work_set_limit block=scripts dir=${baseDir} max=${C().pipeline.itemsMaxLength}`)
+      throw new WorkSetLimitError(`工作项超过上限 ${C().pipeline.itemsMaxLength}，请缩小目录或改用清单来源`)
+    }
+    throw error
+  }
+  const items: WorkItemCandidate[] = []
+  for (const entry of entries) {
+    if (entry.kind !== 'file') continue
+    const fileName = entry.path.slice(entry.path.lastIndexOf('/') + 1)
+    if (!allowed.some(ext => fileName.toLowerCase().endsWith(ext.toLowerCase()))) continue
+    if (parseChapterNumber(fileName) === null) continue
+    items.push({ label: normalizeWorkLabel(entry.path), path: `${baseDir}/${entry.path}` })
+  }
+  return items
+}
+
 /** 卷枚举：卷纲 目录直属条目——目录条目取目录名，文件条目去扩展名后算一卷。
  *  只枚举一层（`recursive: false`）：子目录内的条目不是独立一卷；形态取 readdir 的
  *  Dirent 事实，不再用文件名点号推断（目录名可以含点，含点文件名也不一定是卷纲文件）。 */
@@ -159,6 +193,8 @@ async function candidatesOf(source: NonManifestSource, context: WorkSetContext):
       const prefix = `${volume}/`
       return all.filter(item => item.label.startsWith(prefix))
     }
+    case 'scripts':
+      return scriptCandidates(context, source.from)
     case 'volumes':
       return volumeCandidates(context)
     case 'files': {
@@ -241,6 +277,10 @@ export async function resolveWorkSet(
       message = source.from === 'outline'
         ? '章纲尚未落盘：本轮不展开该正文循环（章纲生成后再次运行即可逐章执行；工作集在运行开始时冻结）'
         : '正文尚未落盘：本轮不展开该循环（目标章节生成后再次运行即可续写）'
+    } else if (source.kind === 'scripts') {
+      message = source.from === 'outline'
+        ? '剧本大纲尚未落盘：本轮不展开该剧本循环（大纲生成后再次运行即可逐集执行）'
+        : '剧本正文尚未落盘：本轮不展开该循环（目标集生成后再次运行即可续写）'
     }
     diagnostics.push({ blockPath, message })
   }

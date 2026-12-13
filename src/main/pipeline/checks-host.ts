@@ -23,6 +23,7 @@ import {
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
 import { assertCanonicalWorkspacePath, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { C } from '../../shared/app-config.js'
+import { isScriptPath } from '../../shared/script-format.js'
 import { writeLog } from '../logger.js'
 
 /** 目录内普通文件相对路径（递归）：dir-nonempty 与章纲标题查重共用同一枚举——空子目录不算产出，
@@ -117,7 +118,8 @@ async function readSingleArtifact(cwd: string, path: string, fullContent: boolea
     try {
       const opened = await handle.stat()
       if (!sameFileIdentity(before, opened) || !opened.isFile()) throw new Error('产物在 stat→open 间发生实体替换')
-      const isBodyArtifact = body.startsWith(`${C().dirNames.mainText}/`)
+      // 正文与剧本正文都要全文读取：验收判定需要完整结构，截断前缀会把尾部场次误判为缺失
+      const isBodyArtifact = body.startsWith(`${C().dirNames.mainText}/`) || isScriptPath(body)
       const cap = C().pipeline.artifactReadMaxBytes
       if (fullContent && opened.size > C().limits.readMaxBytes) {
         throw new Error(`产物超过写入基线读取上限（${C().limits.readMaxBytes} 字节）`)

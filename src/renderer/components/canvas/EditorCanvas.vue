@@ -23,7 +23,7 @@
         @reveal-in-tree="(id) => emit('revealInTree', id)"
       />
       <EditorToolbar
-        v-if="!isDiffTab"
+        v-if="!isDiffTab && !structureMode"
         :file-type="activeTab.fileType"
         :path="activeTab.path"
         :disabled="effectiveMode === 'preview' || isLocked"
@@ -52,9 +52,12 @@
       </div>
       <!-- contextmenu 不用 .prevent 修饰符：CM6 搜索面板输入框需要原生右键菜单（粘贴等），preventDefault 移入 handleContextMenu 按目标条件触发 -->
       <div v-else class="canvas-surface" :class="[`surface-${activeTab.fileType}`, { 'is-split': effectiveMode === 'split' }]" @contextmenu="handleContextMenu" @click="dismissContextMenu">
+        <!-- 剧本结构模式：宿主经插槽传入场景卡片/块编辑器；文件标签、状态栏与保存车道保持同一套 -->
+        <slot v-if="structureMode" name="structure-surface" />
         <!-- 三模式容器：编辑侧与预览侧常驻（display 切换而非卸载），分屏两侧共存。CM 常驻化顺带获得
              切换不丢编辑器状态（选区/滚动/IME/search 面板/gutter） -->
         <div
+          v-show="!structureMode"
           ref="panesRef"
           class="canvas-panes"
           :style="{
@@ -254,6 +257,8 @@ import { markdownFoldExtension } from '../../utils/markdown-fold'
 import { previewTopForLine, sourceLineForScrollTop, type PreviewAnchor } from '../../utils/preview-anchor'
 import { resolveEffectiveViewMode, resolveSplitActive, type EditorViewMode, type EditorActiveSide } from '../../utils/editor-view-mode'
 import { areaFontVars } from '@shared/font-sizes'
+import { isScriptFileName } from '@shared/script-format'
+import { scriptHighlight } from '../../utils/script-highlight'
 import { useTheme } from '../../composables/useTheme'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
 import { usePreviewSearch } from '../../composables/usePreviewSearch'
@@ -300,6 +305,8 @@ const props = withDefaults(defineProps<{
   editorFontSize: number
   /** 浮窗写作助手打开时选区操作由其承接，隐藏悬浮选区栏避免重复入口 */
   suppressSelectionBar?: boolean
+  /** 剧本结构模式：用 structure-surface 插槽替换 CodeMirror 编辑面（文件标签/状态栏/保存车道不变） */
+  structureMode?: boolean
 }>(), {
   activeTab: null,
   activeTabId: null,
@@ -311,6 +318,7 @@ const props = withDefaults(defineProps<{
   isLocked: false,
   editorFontSize: 18,
   suppressSelectionBar: false,
+  structureMode: false,
 })
 
 /** 画布字号变量（单一来源 = shared/font-sizes）：--ink-fs-prose 供正文排版（txt）直用；
@@ -898,6 +906,7 @@ const codeMirrorExtensions = computed<Extension[]>(() => {
   // markdown 附带纯文本高亮（见 plainTextHighlight）：编辑态不渲染任何 Markdown 结构样式
   if (props.activeTab?.fileType === 'markdown') extensions.push(markdown(), markdownFoldExtension(), plainTextHighlight, plainTextHighlightDark)
   if (props.activeTab?.fileType === 'json') extensions.push(json())
+  if (props.activeTab?.path && isScriptFileName(props.activeTab.path)) extensions.push(scriptHighlight())
   return extensions
 })
 /** 预览内标题定位与滚动同步共用的标题行号序列：collectHeadingLines 为全文 split + 逐行正则，
@@ -1440,7 +1449,22 @@ function revealMatchRange(from: number, to: number) {
   view.dispatch({ selection: { anchor: clampedFrom, head: clampedTo }, scrollIntoView: true })
 }
 
-defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, focusEditor })
+/** 在当前选区插入文本（剧本场次导航的「+场次/+对白」等快捷块；预览面与锁定态拒绝）。
+ *  只改编辑器缓冲，落盘仍走既有自动保存/版本历史车道。 */
+function insertText(text: string): boolean {
+  const view = editorView.value
+  if (!view || props.isLocked || isPreviewSurface.value) return false
+  const range = view.state.selection.main
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: text },
+    selection: { anchor: range.from + text.length },
+    scrollIntoView: true,
+  })
+  view.focus()
+  return true
+}
+
+defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, focusEditor, insertText })
 </script>
 
 <style scoped>

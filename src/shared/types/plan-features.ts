@@ -25,15 +25,34 @@ export interface BuiltinToolsSaveRequest {
 
 // ── 写作参数（settings:writing:get/save）──
 
-/** get/save 响应：章节字数区间的规范形态（下限-上限） */
-export interface WritingParamsResponse {
-  chapterWords: string
+/** 剧本/短剧三区间（规范形态「下限-上限」） */
+export interface ScreenplayRangeParams {
+  seconds: string
+  words: string
+  scenes: string
 }
 
-/** save 请求：区间两端（非负整数、下限小于上限） */
+/** get/save 响应：章节字数区间 + 剧本/短剧三区间 */
+export interface WritingParamsResponse {
+  chapterWords: string
+  screenplay: ScreenplayRangeParams
+}
+
+/** 三区间的一端（非负整数、下限小于上限） */
+export interface RangePair {
+  min: number
+  max: number
+}
+
+/** save 请求：章节区间两端；screenplay 缺省 = 不改剧本参数 */
 export interface WritingParamsSaveRequest {
   min: number
   max: number
+  screenplay?: {
+    seconds: RangePair
+    words: RangePair
+    scenes: RangePair
+  }
 }
 
 // ── 上下文压缩摘要模型（settings:compaction:get/save）──

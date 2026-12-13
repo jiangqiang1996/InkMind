@@ -12,6 +12,7 @@ import type {
   PipelineVerdict,
 } from '../types/pipeline.js'
 import { C } from '../app-config.js'
+import { parseScript } from '../script-format.js'
 import { replacePlaceholder } from '../text-template.js'
 import { chapterTitleOf } from '../chapter-title-uniqueness.js'
 import { inspectBody, type BodyFinding, type BodyInspectMode, type BodyInspectOptions, type FlavorLexicon } from './body-inspect.js'
@@ -147,6 +148,27 @@ export function evaluateProgramCheck(
       excerpt: list.join('、'),
       suggestion: `把重复的章纲改名为不同标题（章号不同也算重复）：${list.join('、')}`,
     })))
+  }
+
+  if (check.kind === 'script-format') {
+    const path = check.path ?? primaryPathOf(files)
+    const snapshot = path === undefined ? undefined : files.get(path)
+    if (!snapshot?.exists || snapshot.content === undefined) {
+      return verdict(false, `剧本未落盘，无法判定（${path ?? '未知路径'}）`, [
+        { ...(path ? { path } : {}), subject: 'missing', excerpt: path ?? '', suggestion: '先落盘剧本再判定' },
+      ])
+    }
+    const doc = parseScript(snapshot.content, { fileName: path?.slice(path.lastIndexOf('/') + 1) })
+    const errors = doc.issues.filter(item => item.severity === 'error')
+    return errors.length === 0
+      ? verdict(true, undefined, [])
+      : verdict(false, `剧本格式错误 ${errors.length} 处`, errors.map(item => ({
+        ...(path ? { path } : {}),
+        line: item.line,
+        subject: item.code,
+        excerpt: item.message,
+        suggestion: '按行号修正场次头/单元头/结构后重新提交',
+      })))
   }
 
   const target = check.kind === 'file-nonempty' || check.kind === 'no-placeholder'

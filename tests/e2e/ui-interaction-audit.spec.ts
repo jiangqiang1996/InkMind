@@ -150,7 +150,7 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
       await setTheme(session.page, theme)
       await session.page.bringToFront()
       await session.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-      const dialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+      const dialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
       await expect(dialog).toBeVisible()
       for (const res of RESOLUTIONS) {
         await setViewport(session.app, session.page, { width: res.width, height: res.height }, { allowOversize: true })

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { listEntryNames, listOutlineFiles, listTextFiles } from '../../../src/main/fs/dir-listing'
+import { listEntryNames, listOutlineFiles, listScriptFiles, listTextFiles } from '../../../src/main/fs/dir-listing'
 import { C } from '../../../src/shared/app-config'
 import { rmWithRetry } from '../../helpers/cleanup'
 
@@ -30,6 +30,23 @@ async function write(relPath: string, content = 'x'): Promise<void> {
   await mkdir(join(abs, '..'), { recursive: true })
   await writeFile(abs, content, 'utf-8')
 }
+
+describe('listScriptFiles', () => {
+  it('只列 .script，按自然序；误传普通文件路径降级为空清单', async () => {
+    const body = `${dirs.screenplay}/${dirs.screenplayBody}`
+    await write(`${body}/0010-十.script`)
+    await write(`${body}/0002-二.script`)
+    await write(`${body}/0001-一.txt`)
+    expect(await listScriptFiles(cwd, body)).toEqual([
+      `${body}/0002-二.script`,
+      `${body}/0010-十.script`,
+    ])
+    await write('资料库/普通文件.txt')
+    expect(await listScriptFiles(cwd, '资料库/普通文件.txt')).toEqual([])
+    // 围栏拒绝（上溯越界）走 catch 降级为空清单
+    expect(await listScriptFiles(cwd, '../outside')).toEqual([])
+  })
+})
 
 describe('listTextFiles', () => {
   it('递归列出子树文本文件，相对小说根的 POSIX 路径，按自然序排序', async () => {

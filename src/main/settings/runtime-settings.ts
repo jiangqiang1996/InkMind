@@ -434,6 +434,38 @@ export async function saveChapterWordsSetting(value: string): Promise<void> {
   })
 }
 
+/** 剧本/短剧三区间（单集时长秒/单集字数/单集场数）：段缺失或形状非法返回 null，由调用方回退出厂缺省 */
+export interface ScreenplayRangeSettings {
+  seconds: string | null
+  words: string | null
+  scenes: string | null
+}
+
+export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSettings> {
+  const section = await getSection(writingNamespace())
+  const cfg = C().writing.screenplay
+  const read = (key: string): string | null => {
+    const raw = section[key]
+    if (raw === undefined) return null
+    if (typeof raw !== 'string') {
+      writeLog('error', 'main', `settings.yaml 短剧参数形状非法，已按出厂缺省处理：namespace=${writingNamespace()} key=${key}`)
+      return null
+    }
+    return raw
+  }
+  return { seconds: read(cfg.episodeSecondsKey), words: read(cfg.episodeWordsKey), scenes: read(cfg.sceneCountKey) }
+}
+
+/** 写入剧本/短剧参数（调用方已完成区间校验；段内章节字数等其它键原样保留） */
+export async function saveScreenplayRangesSetting(value: ScreenplayRangeSettings): Promise<void> {
+  const cfg = C().writing.screenplay
+  await updateSection(writingNamespace(), section => {
+    if (value.seconds !== null) section[cfg.episodeSecondsKey] = value.seconds
+    if (value.words !== null) section[cfg.episodeWordsKey] = value.words
+    if (value.scenes !== null) section[cfg.sceneCountKey] = value.scenes
+  })
+}
+
 /** 审批模式段的 namespace 名（真源 constants approval.settingsNamespace） */
 function approvalNamespace(): string {
   return C().approval.settingsNamespace

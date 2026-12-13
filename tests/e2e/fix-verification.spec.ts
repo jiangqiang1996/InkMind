@@ -70,7 +70,7 @@ test.describe('V1-V10 修复验证（串行）', () => {
   test('V1-V3 面板布局：无快捷按钮 / scope-bar 在输入框上方 / 标题不换行', async () => {
     await expect(page.locator('.novel-list-view')).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: '新建小说' }).first().click()
-    const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+    const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
     await expect(dialog).toBeVisible()
     await dialog.locator('input').first().fill('修复验证小说')
     await dialog.getByRole('button', { name: /创建/ }).click()

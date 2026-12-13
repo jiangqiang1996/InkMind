@@ -77,6 +77,18 @@ describe('evaluateProgramCheck', () => {
     expect(evaluateProgramCheck({ kind: 'body-format' }, new Map()).passed).toBe(false)
   })
 
+  it('剧本格式判定：结构合法通过，场次头错误/未落盘失败并带行号', () => {
+    const good = '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n'
+    expect(evaluateProgramCheck({ kind: 'script-format' }, files({ '剧本/正文/0001.script': { exists: true, content: good } })).passed).toBe(true)
+    const bad = evaluateProgramCheck(
+      { kind: 'script-format', path: '剧本/正文/0001.script' },
+      files({ '剧本/正文/0001.script': { exists: true, content: '〔集〕第1集 夜雨\n\n场X 内景 房间 夜\n△ 甲。\n' } }),
+    )
+    expect(bad.passed).toBe(false)
+    expect(bad.defects[0]).toMatchObject({ line: 3, subject: 'scene-heading-invalid' })
+    expect(evaluateProgramCheck({ kind: 'script-format' }, files({ '剧本/正文/0001.script': { exists: false } })).passed).toBe(false)
+  })
+
   it('未知判定项兜底失败', () => {
     expect(evaluateProgramCheck({ kind: 'unknown' } as never, new Map()).passed).toBe(false)
     expect(evaluateProgramCheck({ kind: 'unknown' } as never, files({ 'a.md': { exists: true, content: '内容' } })).passed).toBe(false)

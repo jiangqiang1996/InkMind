@@ -10,8 +10,10 @@ import type { PipelineReadSpec, PipelineWorkItem } from '../../shared/types/pipe
 import { C } from '../../shared/app-config.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { bodyChapterEntry, planWritingContext } from '../../shared/writing-context.js'
+import { planScriptContext } from '../../shared/script-context.js'
+import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
 import { hashString } from '../../shared/pipeline/fingerprint.js'
-import { listTextFiles, listEntryNames, listOutlineFiles } from '../fs/dir-listing.js'
+import { listScriptFiles, listTextFiles, listEntryNames, listOutlineFiles } from '../fs/dir-listing.js'
 import { writeLog } from '../logger.js'
 import { readHostText } from './security.js'
 
@@ -30,12 +32,24 @@ const WRITING_CONTEXT_LABELS: Record<string, string> = {
   bodyNeighbors: '前后两章正文',
 }
 
+const SCRIPT_CONTEXT_LABELS: Record<string, string> = {
+  scriptSettings: '剧本设定',
+  mainOutline: '总纲',
+  episodeOutline: '本集剧本大纲',
+  scriptNeighbors: '前后集剧本',
+  scriptCharacters: '剧本角色表',
+  scriptContinuity: '剧本连续性台账',
+  scriptSources: '改编来源章节',
+}
+
 export interface InputContext {
   cwd: string
   /** 当前循环项（单次区块为 undefined；写作上下文取正文锚点时用） */
   item?: PipelineWorkItem
   /** 写作上下文锚点（正文相对路径）：章纲循环写正文时由编译期合成，单次正文任务取任一正文产物 */
   bodyAnchor?: string
+  /** 剧本上下文锚点（剧本正文或剧本大纲相对路径）：剧本大纲循环写正文时由编译期合成 */
+  scriptAnchor?: string
 }
 
 /** 缺省即缺省：文件不存在不是失败（作者声明的是「可用则读」），读失败按围栏与 IO 分类留痕。 */
@@ -103,11 +117,75 @@ async function writingContext(cwd: string, item: PipelineWorkItem | undefined, b
     .map(entry => ({ key: entry.key, content: `【${entry.label}｜${entry.key}】\n${entry.content}` }))
 }
 
+/** 剧本上下文材料包：剧本设定/总纲/本集大纲/前后集/角色表/连续性/改编来源，缺件即缺省。 */
+async function scriptContext(cwd: string, item: PipelineWorkItem | undefined, scriptAnchor?: string): Promise<ResolvedInput[]> {
+  const d = C().dirNames
+  const itemPath = item?.path
+  const anchor = scriptAnchor
+    ?? (itemPath && (isScriptPath(itemPath) || isScriptOutlinePath(itemPath)) ? itemPath : undefined)
+  const outlineDir = `${d.screenplay}/${d.screenplayOutline}`
+  const bodyDir = `${d.screenplay}/${d.screenplayBody}`
+  const [mainOutlineFiles, outlineFiles, scriptFiles, characterContent, continuityContent] = await Promise.all([
+    listOutlineFiles(cwd, d.mainOutline),
+    listOutlineFiles(cwd, outlineDir),
+    listScriptFiles(cwd, bodyDir),
+    readOptional(cwd, `${d.screenplay}/${d.screenplayCharacterFile}`),
+    readOptional(cwd, `${d.screenplay}/${d.screenplayContinuityFile}`),
+  ])
+  const anchorBody = anchor && isScriptPath(anchor)
+    ? anchor
+    : anchor
+      ? (() => {
+          const unit = parseScriptUnitNumber(anchor.slice(anchor.lastIndexOf('/') + 1))
+          return unit === null ? undefined : scriptFiles.find(file => parseScriptUnitNumber(file.slice(file.lastIndexOf('/') + 1)) === unit)
+        })()
+      : undefined
+  const sources = anchorBody
+    ? parseScript(await readOptional(cwd, anchorBody) ?? '', { fileName: anchorBody }).header.sources.map(source => source.path)
+    : []
+  const candidates: Array<{ path: string; label: string }> = []
+  candidates.push({ path: `${d.design}/${d.designCharterFile}`, label: '创作宪章' })
+  if (anchor) {
+    const plan = planScriptContext({
+      anchorRelPath: anchor,
+      mainOutlineFiles,
+      outlineFiles,
+      scriptFiles,
+      sources,
+      hasCharacterFile: characterContent !== undefined,
+      hasContinuityFile: continuityContent !== undefined,
+    })
+    writeLog('info', 'pipeline', `script_context_planned anchor=${anchor} unit=${plan.unitNumber ?? '-'} items=${plan.items.map(planned => `${planned.kind}[${planned.paths.length}]`).join(' | ')}`)
+    for (const planned of plan.items) {
+      const label = SCRIPT_CONTEXT_LABELS[planned.kind] ?? planned.kind
+      for (const path of planned.paths) candidates.push({ path, label })
+    }
+  }
+  const seen = new Set<string>()
+  const unique = candidates
+    .filter(candidate => {
+      if (seen.has(candidate.path)) return false
+      seen.add(candidate.path)
+      return true
+    })
+    .sort((a, b) => compareNaturalName(a.path, b.path))
+  const resolved = await Promise.all(unique.map(async candidate => ({
+    key: candidate.path,
+    label: candidate.label,
+    content: await readOptional(cwd, candidate.path),
+  })))
+  return resolved
+    .filter((entry): entry is { key: string; label: string; content: string } => entry.content !== undefined)
+    .map(entry => ({ key: entry.key, content: `【${entry.label}｜${entry.key}】\n${entry.content}` }))
+}
+
 /** 解析单条 reads 规格 */
 async function resolveSpec(spec: PipelineReadSpec, context: InputContext): Promise<ResolvedInput[]> {
   switch (spec.of) {
     case 'writing-context':
       return writingContext(context.cwd, context.item, context.bodyAnchor)
+    case 'script-context':
+      return scriptContext(context.cwd, context.item, context.scriptAnchor)
   }
 }
 

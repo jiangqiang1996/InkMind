@@ -1,0 +1,641 @@
+// 剧本格式（.script）单一真源：解析、序列化、规范化、校验与统计。
+//
+// 设计口径（短剧优先，同时兼容剧集/电影/舞台剧）：
+// - 纯文本、行式结构，作者可直接读写；结构模式编辑面与源码模式共用同一份文件。
+// - 单元头〔集〕/〔幕〕/〔片〕承载标题与来源指纹；场次头「场N 内景 地点 时间」；
+//   动作以 △ 开头；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。
+// - 解析器对粘贴稿宽容（未标记行按动作兜底、缺失场号自动补号），对结构性错误给行号；
+//   写入工具在解析后用 normalizeScriptContent 归一，作者手编不强制改写。
+// - 字数口径复用 shared/word-count（与编辑器状态栏、count_words 工具一致）；
+//   预计时长只做展示/区间核对，按语速估算并标「约」，不冒充精确时长。
+import { C } from './app-config.js'
+import { splitChapterFileName } from './chapter-title.js'
+import { normalizePathSegmentForCompare } from './rel-path.js'
+import { countWords } from './word-count.js'
+import { parseWordRange, type WordRange } from './writing-range.js'
+
+/** 剧本单元类型（〔集〕/〔幕〕/〔片〕/〔场〕） */
+export type ScriptUnitKind = '集' | '幕' | '片' | '场' | '单元'
+
+/** 剧本块类型：动作、对白、独立表演提示、转场、备注（对白前的提示也可内联在対白块上） */
+export type ScriptBlockType = 'action' | 'dialogue' | 'parenthetical' | 'transition' | 'note'
+
+/** 来源/产物链接（路径为小说根下相对路径，POSIX 分隔；hash 为内容指纹前缀，可空） */
+export interface ScriptLinkRef {
+  path: string
+  hash: string
+}
+
+/** 剧本块（line 为源文件 1 起行号，供体检回执与编辑器跳转） */
+export interface ScriptBlock {
+  type: ScriptBlockType
+  text: string
+  /** 对白角色（仅 dialogue） */
+  character?: string
+  /** 表演提示（对白前的括号内容；仅 dialogue） */
+  parenthetical?: string
+  line: number
+}
+
+/** 场次头解析结果（解析不出的字段留空，原行保留在 raw） */
+export interface ScriptSceneHeading {
+  interior: string
+  location: string
+  time: string
+  raw: string
+}
+
+/** 场次 */
+export interface ScriptScene {
+  number: number
+  heading: ScriptSceneHeading
+  cast: string[]
+  blocks: ScriptBlock[]
+  /** 源文件 1 起起止行（含端点） */
+  startLine: number
+  endLine: number
+  words: number
+}
+
+/** 剧本头（单元类型、标题、来源/产物链接、钩子与自定义字段） */
+export interface ScriptHeader {
+  unitKind: ScriptUnitKind | ''
+  title: string
+  sources: ScriptLinkRef[]
+  novelized: ScriptLinkRef[]
+  hooks: string[]
+  fields: Record<string, string>
+}
+
+export type ScriptIssueSeverity = 'error' | 'warning'
+
+export interface ScriptIssue {
+  severity: ScriptIssueSeverity
+  code: string
+  message: string
+  line: number
+}
+
+/** 剧本统计（字数口径与 countWords 一致；时长为估算） */
+export interface ScriptStats {
+  scenes: number
+  words: number
+  dialogueWords: number
+  actionWords: number
+  characters: string[]
+  locations: string[]
+  interiorScenes: number
+  exteriorScenes: number
+  estimatedSeconds: number
+  estimatedMinutes: number
+}
+
+/** 完整剧本文档（解析结果 + 体检问题 + 统计） */
+export interface ScriptDocument {
+  header: ScriptHeader
+  scenes: ScriptScene[]
+  issues: ScriptIssue[]
+  stats: ScriptStats
+}
+
+export interface ParseScriptOptions {
+  /** 文件名（用于标题缺省时按 `NNNN-标题` 推导） */
+  fileName?: string
+  /** 外部标题兜底（wizard/工具按集生成时给出） */
+  defaultTitle?: string
+}
+
+export interface ScriptRangeCheckItem {
+  min: number | null
+  max: number | null
+  actual: number
+  ok: boolean
+}
+
+/** 剧本区间核对：字数、时长（秒）、场数三族各自独立 */
+export interface ScriptRangeCheck {
+  words: ScriptRangeCheckItem
+  seconds: ScriptRangeCheckItem
+  scenes: ScriptRangeCheckItem
+  ok: boolean
+}
+
+export interface ScriptRanges {
+  words?: WordRange
+  seconds?: WordRange
+  scenes?: WordRange
+}
+
+const UNIT_KINDS = new Set<string>(['集', '幕', '片', '场', '单元'])
+const STRUCTURAL_LABELS = new Set([
+  '人物', '角色', '出场人物', '地点', '时间', '备注', '注', '钩子', '转场', '切至',
+  '改编自', '已小说化', '集', '幕', '片', '场', '单元',
+])
+const TIME_WORDS = new Set([
+  '日', '夜', '晨', '昏', '早', '晚', '清晨', '早晨', '上午', '中午', '正午', '午后',
+  '下午', '傍晚', '黄昏', '深夜', '凌晨', '白天', '黑夜', '雨', '雪', '阴', '晴',
+])
+const META_RE = /^〔([^〕]+)〕\s*(.*)$/
+const SCENE_HEADING_RE = /^场(?:景)?\s*(\d+)?\s*[：:、.．]?\s*(.*)$/
+const NUMBERED_SCENE_HEADING_RE = /^(\d+)\s*[.、．]\s*(内景|外景|内外景|内|外)\s*(.*)$/
+// 对白：角色[（表演提示）]：台词。角色名排除括号与冒号，避免把「（低声）」当角色。
+const DIALOGUE_RE = /^([^：:（(\s][^：:（(]{0,23})(?:[（(]([^）)]*)[）)])?\s*[：:]\s*(.*)$/
+const PARENTHETICAL_RE = /^[（(](.*)[）)]$/
+const LINK_HASH_RE = /^[0-9a-f]{6,64}$/i
+
+function scriptCfg() {
+  return C().writing.screenplay
+}
+
+function dirs() {
+  return C().dirNames
+}
+
+function normaliseLines(content: string): string[] {
+  return content
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+}
+
+function posix(relPath: string): string {
+  return relPath.replace(/\\/g, '/')
+}
+
+function fileNameOf(relPath: string): string {
+  const path = posix(relPath)
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+function stemOf(relPath: string): string {
+  return fileNameOf(relPath).replace(/\.[^.]+$/, '')
+}
+
+/** 文件名是否剧本正文扩展名（大小写不敏感） */
+export function isScriptFileName(fileName: string): boolean {
+  const ext = dirs().screenplayBodyFileExt.toLowerCase()
+  return fileName.toLowerCase().endsWith(ext)
+}
+
+/** 路径是否剧本正文（剧本/正文/ 下 .script）：写入闸门、编辑器路由与树图标共用 */
+export function isScriptPath(relPath: string): boolean {
+  if (!isScriptFileName(relPath)) return false
+  const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  if (segments.length < 3) return false
+  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplay)
+    && normalizePathSegmentForCompare(segments[1]) === normalizePathSegmentForCompare(dirs().screenplayBody)
+}
+
+/** 路径是否剧本大纲（剧本/大纲/ 下任意文件） */
+export function isScriptOutlinePath(relPath: string): boolean {
+  const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  if (segments.length < 3) return false
+  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplay)
+    && normalizePathSegmentForCompare(segments[1]) === normalizePathSegmentForCompare(dirs().screenplayOutline)
+}
+
+/** 剧本正文同 stem 的候选大纲路径（.md/.mind/.tl；调用方按磁盘存在性取首个命中） */
+export function scriptOutlineCandidates(scriptRelPath: string): string[] {
+  const d = dirs()
+  const segments = posix(scriptRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  if (segments.length < 3) return []
+  // 保留剧本/正文下的卷/分组子目录：剧本/正文/第一卷/0001-x.script → 剧本/大纲/第一卷/0001-x.*
+  const middle = segments.slice(2, -1)
+  const stem = stemOf(scriptRelPath)
+  const formats = C().outlineFormats
+  return [formats.markdown.ext, formats.mind.ext, formats.timeline.ext]
+    .map(ext => [d.screenplay, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
+}
+
+/** 剧本/大纲/NNNN-标题.* → 剧本/正文/NNNN-标题.script（同构映射；用于流水线锚点） */
+export function scriptBodyPathForOutline(outlineRelPath: string): string | null {
+  if (!isScriptOutlinePath(outlineRelPath)) return null
+  const segments = posix(outlineRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  const middle = segments.slice(2, -1)
+  const stem = stemOf(outlineRelPath)
+  return [dirs().screenplay, dirs().screenplayBody, ...middle, `${stem}${dirs().screenplayBodyFileExt}`].join('/')
+}
+
+function sceneHeadingText(scene: ScriptScene): string {
+  return [`场${scene.number}`, scene.heading.interior, scene.heading.location, scene.heading.time]
+    .filter(part => part.trim() !== '')
+    .join(' ')
+}
+
+function parseMetaLine(line: string): { key: string; value: string } | null {
+  const matched = line.match(META_RE)
+  if (!matched) return null
+  return { key: matched[1].trim(), value: matched[2].trim() }
+}
+
+function splitLink(value: string): ScriptLinkRef {
+  const trimmed = value.trim().replace(/[，,；;]+$/, '')
+  const parts = trimmed.split(/\s+/)
+  const last = parts[parts.length - 1] ?? ''
+  if (parts.length > 1 && LINK_HASH_RE.test(last)) {
+    return { path: parts.slice(0, -1).join(' '), hash: last.toLowerCase() }
+  }
+  return { path: trimmed, hash: '' }
+}
+
+function splitCast(value: string): string[] {
+  const names = value
+    .split(/[、，,；;/／]+/)
+    .map(name => name.trim())
+    .filter(name => name !== '')
+  return [...new Set(names)]
+}
+
+/** 场景头解析：场N 内景/外景 地点 时间；兼容 `场1 内景·地点·夜` 与 `1. 内景 地点 夜` */
+function parseSceneHeading(line: string): { offset: number; rest: string } | null {
+  // 场/场景后直接跟非数字、非空白、非分隔符的字符（场X、场A）不是合法场次头
+  if (/^场(?:景)?[^\s\d：:、.．]/.test(line)) return null
+  const numbered = line.match(NUMBERED_SCENE_HEADING_RE)
+  if (numbered) return { offset: Number.parseInt(numbered[1], 10), rest: `${numbered[2] ?? ''} ${numbered[3] ?? ''}`.trim() }
+  const matched = line.match(SCENE_HEADING_RE)
+  if (!matched) return null
+  const number = matched[1] === undefined || matched[1] === '' ? null : Number.parseInt(matched[1], 10)
+  return { offset: number === null ? -1 : number, rest: matched[2] ?? '' }
+}
+
+function parseHeadingFields(raw: string): ScriptSceneHeading {
+  let rest = raw.trim()
+  let interior = ''
+  const dotParts = rest.split(/\s*[·•]\s*/).map(part => part.trim()).filter(part => part !== '')
+  if (dotParts.length >= 2 && /^(内景|外景|内外景|内|外)$/.test(dotParts[0])) {
+    interior = normaliseInterior(dotParts[0])
+    rest = dotParts.slice(1).join(' ')
+  } else {
+    const interiorMatch = rest.match(/^(内景|外景|内外景|内|外)\s*(.*)$/)
+    if (interiorMatch) {
+      interior = normaliseInterior(interiorMatch[1])
+      rest = interiorMatch[2] ?? ''
+    }
+  }
+  const tokens = rest.split(/\s+/).filter(token => token !== '')
+  let location = rest.trim()
+  let time = ''
+  if (tokens.length === 1 && TIME_WORDS.has(tokens[0])) {
+    // 结构编辑器新建场次可以先不填地点：`场3 内景 夜` 的「夜」是时间而非地点
+    location = ''
+    time = tokens[0]
+  } else if (tokens.length >= 2) {
+    const last = tokens[tokens.length - 1]
+    if (TIME_WORDS.has(last) || tokens.length >= 3) {
+      time = last
+      location = tokens.slice(0, -1).join(' ')
+    }
+  }
+  return { interior, location, time, raw: raw.trim() }
+}
+
+function normaliseInterior(value: string): string {
+  if (value === '内') return '内景'
+  if (value === '外') return '外景'
+  return value
+}
+
+function blockWords(block: ScriptBlock): number {
+  if (block.type === 'dialogue') return countWords(`${block.character ?? ''}${block.parenthetical ?? ''}${block.text}`)
+  if (block.type === 'parenthetical') return countWords(block.text)
+  return countWords(block.text)
+}
+
+function sceneWords(scene: ScriptScene): number {
+  return countWords(sceneHeadingText(scene)) + scene.blocks.reduce((total, block) => total + blockWords(block), 0)
+}
+
+function issue(issues: ScriptIssue[], severity: ScriptIssueSeverity, code: string, message: string, line: number): void {
+  issues.push({ severity, code, message, line })
+}
+
+function finaliseScene(scene: ScriptScene, endLine: number): ScriptScene {
+  return { ...scene, endLine, words: sceneWords(scene) }
+}
+
+/** 解析剧本文本（纯函数，不抛内容错误；结构性错误进 issues） */
+export function parseScript(content: string, options: ParseScriptOptions = {}): ScriptDocument {
+  const lines = normaliseLines(content)
+  const issues: ScriptIssue[] = []
+  const header: ScriptHeader = { unitKind: '', title: '', sources: [], novelized: [], hooks: [], fields: {} }
+  const scenes: ScriptScene[] = []
+  let current: ScriptScene | null = null
+  let lastNumber = 0
+  const seenNumbers = new Set<number>()
+  let inHeader = true
+
+  const finaliseCurrent = (endLine: number) => {
+    if (current) {
+      scenes.push(finaliseScene(current, endLine))
+      current = null
+    }
+  }
+
+  for (let index = 0; index < lines.length; index++) {
+    const lineNo = index + 1
+    const rawLine = lines[index]
+    const line = rawLine.trim()
+    if (line === '') continue
+
+    const meta = parseMetaLine(line)
+    if (meta) {
+      if (inHeader) {
+        if (UNIT_KINDS.has(meta.key)) {
+          header.unitKind = meta.key as ScriptUnitKind
+          if (!header.title) header.title = meta.value
+        } else if (meta.key === '改编自') {
+          header.sources.push(splitLink(meta.value))
+        } else if (meta.key === '已小说化') {
+          header.novelized.push(splitLink(meta.value))
+        } else if (meta.key === '钩子') {
+          if (meta.value) header.hooks.push(meta.value)
+        } else {
+          header.fields[meta.key] = meta.value
+        }
+        continue
+      }
+      // 场景内的〔注〕是备注；其它元数据行宽容处理成备注并提示
+      if (meta.key === '注') {
+        current?.blocks.push({ type: 'note', text: meta.value, line: lineNo })
+        continue
+      }
+      issue(issues, 'warning', 'metadata-after-scene', `元数据「${meta.key}」出现在场次之后，已按备注处理`, lineNo)
+      current?.blocks.push({ type: 'note', text: `${meta.key}：${meta.value}`, line: lineNo })
+      continue
+    }
+
+    const sceneMatch = parseSceneHeading(line)
+    if (sceneMatch) {
+      finaliseCurrent(index)
+      inHeader = false
+      const explicit = sceneMatch.offset >= 0
+      let number = explicit ? sceneMatch.offset : lastNumber + 1
+      if (!explicit) number = lastNumber + 1
+      if (seenNumbers.has(number)) {
+        issue(issues, 'error', 'scene-number-duplicate', `场号 ${number} 重复`, lineNo)
+      }
+      seenNumbers.add(number)
+      lastNumber = Math.max(lastNumber, number)
+      current = {
+        number,
+        heading: parseHeadingFields(sceneMatch.rest),
+        cast: [],
+        blocks: [],
+        startLine: lineNo,
+        endLine: lineNo,
+        words: 0,
+      }
+      continue
+    }
+
+    // 以「场」开头但解析失败：给出明确错误，按动作兜底，不静默吞内容
+    if (/^场(?:景)?\s*\S/.test(line)) {
+      issue(issues, 'error', 'scene-heading-invalid', '场次头格式无效，应为「场N 内景/外景 地点 时间」', lineNo)
+    }
+
+    if (!current) {
+      if (!header.title) header.title = line
+      else issue(issues, 'warning', 'preamble-ignored', '首个场次前的非元数据行将被忽略', lineNo)
+      continue
+    }
+
+    const castMatch = line.match(/^(人物|角色|出场人物)[：:]\s*(.*)$/)
+    if (castMatch) {
+      for (const name of splitCast(castMatch[2] ?? '')) {
+        if (!current.cast.includes(name)) current.cast.push(name)
+      }
+      continue
+    }
+
+    if (line.startsWith('→')) {
+      current.blocks.push({ type: 'transition', text: line.replace(/^→\s*/, ''), line: lineNo })
+      continue
+    }
+    const transitionMatch = line.match(/^(?:切至|转场)[：:]\s*(.*)$/)
+    if (transitionMatch) {
+      current.blocks.push({ type: 'transition', text: transitionMatch[1] ?? '', line: lineNo })
+      continue
+    }
+
+    const parenthetical = line.match(PARENTHETICAL_RE)
+    if (parenthetical) {
+      current.blocks.push({ type: 'parenthetical', text: parenthetical[1]?.trim() ?? '', line: lineNo })
+      continue
+    }
+
+    if (line.startsWith('△')) {
+      current.blocks.push({ type: 'action', text: line.replace(/^△\s*/, ''), line: lineNo })
+      continue
+    }
+
+    // 结构编辑器新建的对白块可以先空着角色（甚至整块为空）：`：台词` / `（提示）：台词` / `：`
+    // 仍应回读为对白块，否则一次保存/重开就会被误判成动作并破坏块序列
+    const emptyCue = line.match(/^(?:[（(]([^）)]*)[）)])?\s*[：:]\s*(.*)$/)
+    if (emptyCue) {
+      const parenthetical = emptyCue[1]?.trim() ?? ''
+      const speech = (emptyCue[2] ?? '').trim()
+      current.blocks.push({
+        type: 'dialogue',
+        character: '',
+        text: speech,
+        ...(parenthetical ? { parenthetical } : {}),
+        line: lineNo,
+      })
+      continue
+    }
+
+    const dialogue = line.match(DIALOGUE_RE)
+    if (dialogue && isDialogueCue(dialogue[1].trim())) {
+      const character = dialogue[1].trim()
+      const cueParenthetical = dialogue[2]?.trim() ?? ''
+      const speech = dialogue[3] ?? ''
+      const innerParenthetical = speech.match(PARENTHETICAL_RE)
+      const block: ScriptBlock = {
+        type: 'dialogue',
+        character,
+        text: innerParenthetical ? speech.slice(innerParenthetical[0].length).trim() : speech.trim(),
+        ...(cueParenthetical || innerParenthetical
+          ? { parenthetical: cueParenthetical || (innerParenthetical?.[1]?.trim() ?? '') }
+          : {}),
+        line: lineNo,
+      }
+      if (current.cast.length > 0 && !current.cast.includes(character)) {
+        issue(issues, 'warning', 'dialogue-character-not-in-cast', `角色「${character}」不在本场人物表中`, lineNo)
+      }
+      if (block.text.length > 300) {
+        issue(issues, 'warning', 'dialogue-too-long', `对白超过 300 字（${block.text.length} 字），建议拆成多句或分场`, lineNo)
+      }
+      current.blocks.push(block)
+      continue
+    }
+
+    current.blocks.push({ type: 'action', text: line, line: lineNo })
+  }
+
+  finaliseCurrent(lines.length)
+
+  if (!header.title) {
+    const fallback = options.defaultTitle?.trim()
+      || (options.fileName ? splitChapterFileName(options.fileName).title : '')
+    if (fallback) header.title = fallback
+    else issue(issues, 'warning', 'missing-title', '缺少剧本标题（在文件首行写「〔集〕第N集 标题」）', 1)
+  }
+  if (scenes.length === 0) {
+    issue(issues, 'error', 'no-scenes', '剧本没有任何场次（至少需要一场「场1 内景 地点 时间」）', 1)
+  }
+  for (const scene of scenes) {
+    if (scene.blocks.length === 0) {
+      issue(issues, 'warning', 'scene-empty', `场${scene.number} 没有动作或对白`, scene.startLine)
+    }
+  }
+
+  const stats = computeStats(scenes)
+  return { header, scenes, issues, stats }
+}
+
+function isDialogueCue(value: string): boolean {
+  if (STRUCTURAL_LABELS.has(value)) return false
+  if (/[。！？，、；：〔〕（）()]/.test(value)) return false
+  if (/^(场|▲|△|→)/.test(value)) return false
+  return true
+}
+
+function computeStats(scenes: ScriptScene[]): ScriptStats {
+  const characters = new Set<string>()
+  const locations = new Set<string>()
+  let words = 0
+  let dialogueWords = 0
+  let actionWords = 0
+  let interiorScenes = 0
+  let exteriorScenes = 0
+  for (const scene of scenes) {
+    words += scene.words
+    for (const name of scene.cast) characters.add(name)
+    if (scene.heading.location) locations.add(scene.heading.location)
+    if (scene.heading.interior.includes('内')) interiorScenes++
+    if (scene.heading.interior.includes('外')) exteriorScenes++
+    for (const block of scene.blocks) {
+      if (block.type === 'dialogue') {
+        dialogueWords += blockWords(block)
+        if (block.character) characters.add(block.character)
+      } else if (block.type === 'action' || block.type === 'parenthetical') {
+        actionWords += blockWords(block)
+      }
+    }
+  }
+  const wpm = Math.max(1, scriptCfg().wordsPerMinute)
+  const estimatedSeconds = words > 0 ? Math.max(1, Math.round((words / wpm) * 60)) : 0
+  return {
+    scenes: scenes.length,
+    words,
+    dialogueWords,
+    actionWords,
+    characters: [...characters].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),
+    locations: [...locations].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),
+    interiorScenes,
+    exteriorScenes,
+    estimatedSeconds,
+    estimatedMinutes: Math.round((estimatedSeconds / 60) * 10) / 10,
+  }
+}
+
+/** 序列化（唯一落盘形态）：头部字段 → 场次 → 块；空行只作可读分隔，解析时忽略 */
+export function serializeScript(doc: ScriptDocument): string {
+  const lines: string[] = []
+  if (doc.header.unitKind && doc.header.title) lines.push(`〔${doc.header.unitKind}〕${doc.header.title}`)
+  else if (doc.header.title) lines.push(doc.header.title)
+  for (const source of doc.header.sources) {
+    lines.push(`〔改编自〕${source.path}${source.hash ? ` ${source.hash}` : ''}`)
+  }
+  for (const target of doc.header.novelized) {
+    lines.push(`〔已小说化〕${target.path}${target.hash ? ` ${target.hash}` : ''}`)
+  }
+  for (const hook of doc.header.hooks) lines.push(`〔钩子〕${hook}`)
+  for (const [key, value] of Object.entries(doc.header.fields)) lines.push(`〔${key}〕${value}`)
+  if (lines.length > 0) lines.push('')
+
+  for (const scene of doc.scenes) {
+    lines.push(sceneHeadingText(scene))
+    if (scene.cast.length > 0) lines.push(`人物：${scene.cast.join('、')}`)
+    for (const block of scene.blocks) {
+      if (block.type === 'action') lines.push(`△ ${block.text}`)
+      else if (block.type === 'dialogue') {
+        lines.push(`${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`)
+      } else if (block.type === 'parenthetical') lines.push(`（${block.text}）`)
+      else if (block.type === 'transition') lines.push(`→ ${block.text}`)
+      else lines.push(`〔注〕${block.text}`)
+    }
+    lines.push('')
+  }
+  return `${lines.join('\n').replace(/[ \t]+$/gm, '').replace(/\n+$/, '')}\n`
+}
+
+/**
+ * 归一化：解析后重排场号、清理空块、统一序列化。
+ * 供 AI 写入工具使用；作者手动编辑不经过本函数（编辑器只做体检，不改作者原文）。
+ */
+export function normalizeScriptContent(content: string, options: ParseScriptOptions & { renumber?: boolean } = {}): string {
+  const doc = parseScript(content, options)
+  const scenes = doc.scenes.map((scene, index) => ({
+    ...scene,
+    number: options.renumber === false ? scene.number : index + 1,
+    blocks: scene.blocks.filter(block => block.text.trim() !== '' || block.type === 'dialogue'),
+  }))
+  return serializeScript({ ...doc, scenes })
+}
+
+/** 区间核对（字数/时长/场数）：工具回执、编辑器状态条与流水线判定共用 */
+export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): ScriptRangeCheck {
+  const item = (range: WordRange | undefined, actual: number): ScriptRangeCheckItem => ({
+    min: range?.min ?? null,
+    max: range?.max ?? null,
+    actual,
+    ok: !range || (actual >= range.min && actual <= range.max),
+  })
+  const words = item(ranges.words, stats.words)
+  const seconds = item(ranges.seconds, stats.estimatedSeconds)
+  const scenes = item(ranges.scenes, stats.scenes)
+  return { words, seconds, scenes, ok: words.ok && seconds.ok && scenes.ok }
+}
+
+/** 生效区间：落盘值合法时使用，否则回退出厂默认；出厂默认损坏时按无上限兜底 */
+export function effectiveScriptRanges(
+  rawWords?: string | null,
+  rawSeconds?: string | null,
+  rawScenes?: string | null,
+): ScriptRanges {
+  const cfg = scriptCfg()
+  const words = parseWordRange(rawWords) ?? parseWordRange(cfg.defaultEpisodeWords) ?? undefined
+  const seconds = parseWordRange(rawSeconds) ?? parseWordRange(cfg.defaultEpisodeSeconds) ?? undefined
+  const scenes = parseWordRange(rawScenes) ?? parseWordRange(cfg.defaultSceneCount) ?? undefined
+  return { words, seconds, scenes }
+}
+
+/** 时长展示：90 秒 → 1 分 30 秒；只用于状态条/体检回执 */
+export function formatScriptDuration(seconds: number): string {
+  if (seconds <= 0) return '0 秒'
+  if (seconds < 60) return `${seconds} 秒`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`
+}
+
+/** 剧本文件名 → 集/场号（复用章节号契约；解析不出返回 null） */
+export function parseScriptUnitNumber(fileName: string): number | null {
+  return splitChapterFileName(fileName).number
+}
+
+/** 剧本文件名 → 标题段（`0001-夜雨.script` → 夜雨） */
+export function parseScriptUnitTitle(fileName: string): string {
+  return splitChapterFileName(fileName).title
+}
+
+/** 剧本文件渲染标题：优先头部标题，缺省按集号+文件名标题装配 */
+export function scriptDisplayTitle(doc: ScriptDocument, fileName?: string): string {
+  if (doc.header.title) return doc.header.title
+  if (!fileName) return ''
+  const number = parseScriptUnitNumber(fileName)
+  const title = parseScriptUnitTitle(fileName)
+  const unit = number === null ? '' : scriptCfg().unitLabel.replace('{n}', String(number))
+  return [unit, title].filter(part => part !== '').join(' ')
+}

@@ -138,7 +138,7 @@ async function seedWorkspaceConfig(workspaceRoot: string, cipher: string): Promi
 async function openWorkspace(): Promise<void> {
   const listPage = session.page
   await listPage.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-  const dialog = listPage.getByRole('dialog', { name: '创建新小说' })
+  const dialog = listPage.getByRole('dialog', { name: '创建新作品' })
   await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
   await dialog.getByRole('button', { name: '创建' }).click()
   const card = listPage.locator('.novel-card').filter({ hasText: novelName })
