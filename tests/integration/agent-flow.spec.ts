@@ -153,7 +153,7 @@ beforeEach(async () => {
     writeFile(join(root, '.inkmind', 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
+        writer: ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
         worldview: ['read', 'write'],
       },
     }), 'utf-8'),

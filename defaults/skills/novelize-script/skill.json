@@ -8,6 +8,7 @@
     "script_patch",
     "script_inspect",
     "count_words",
+    "writing_params",
     "inspect_body"
   ]
 }

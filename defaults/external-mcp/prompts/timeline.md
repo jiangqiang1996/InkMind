@@ -1,10 +1,10 @@
 # 时间轴创建/编辑
 
-1. 调 `get_format_spec({ kind: "timeline", novelId: "{{novelId}}", purpose: "outline", name: "{{name}}" })`。
+1. 先确认小说、取得 novelId，再调 `get_format_spec({ kind: "timeline", novelId: novelId, purpose: 用途, name: 用户给出的名称 })`。
    - 全书时间线用 `"outline"`；卷内用 `"volume"`；世界观历史用 `"worldview"`；资料用 `"research"`。
 2. 按返回的 `schema` / `example` / `rules` 生成 JSON。
 3. 用你自己的文件工具写到 `target.dirAbs` + `target.exampleFileName`。
-4. 调 `validate_file({ path: "..." })`；有错误就修正再校验。
+4. 调 `validate_file`，路径用你自己刚写入的绝对路径；有错误就修正再校验。
 
 硬规则：
 
@@ -15,4 +15,4 @@
 - 墨灵会按章节视图/编年视图渲染；写得合法才能可视化看到。
 - 外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+名称与用途以对话内容为准；没有给出时先询问用户。

@@ -1,6 +1,6 @@
 /**
  * 内置工具（降得快 humanize_text / 朱雀检测 detect_ai_text）与写作参数面板 e2e（离线；不触发云端调用）：
- *  T1 面板形态：模型工具页出现「内置工具」两个卡片（出厂缺省开启 + 未配置密钥态）且标注裸工具名，截图留档。
+ *  T1 面板形态：模型工具页出现「内置工具与写作参数」三个卡片（出厂缺省开启 + 未配置密钥态）且标注裸工具名，截图留档。
  *  T2 密钥往返：填写密钥保存 → 卡片转「已就绪」、加密落盘 auth.json（永不回传明文）、
  *     开关往返 → settings.yaml 意图段实时更新。
  *  T3 清除密钥：清除后回到「未配置密钥」，auth.json 条目被删除。
@@ -80,7 +80,7 @@ test.afterAll(async () => {
   await rm(workspaceRoot, { recursive: true, force: true }).catch(() => undefined)
 })
 
-test('T1 内置工具区两个卡片：出厂开启 + 未配置密钥 + 裸工具名', async () => {
+test('T1 内置工具区三个卡片：出厂开启 + 未配置密钥 + 裸工具名', async () => {
   const settings = await openSettings()
   await settings.locator('[data-testid="settings-nav-model-tools"]').click()
   const zhuque = settings.locator('[data-testid="builtin-tool-zhuque"]')
@@ -137,34 +137,35 @@ test('T3 清除密钥回到未配置态，auth.json 条目删除', async () => {
   }, { timeout: 15_000 }).toBe(false)
 })
 
-test('T4 写作参数：默认区间回显、合法保存落盘、非法区间行内报错', async () => {
+test('T4 写作参数：在模型工具页回显、保存落盘、非法区间保存时报错', async () => {
   const settings = await openSettings()
-  await settings.locator('[data-testid="settings-nav-writing"]').click()
-  const min = settings.locator('[data-testid="writing-min"] input')
-  const max = settings.locator('[data-testid="writing-max"] input')
+  await settings.locator('[data-testid="settings-nav-model-tools"]').click()
+  const min = settings.locator('[data-testid="builtin-var-writing_params-chapterWords-min"] input')
+  const max = settings.locator('[data-testid="builtin-var-writing_params-chapterWords-max"] input')
+  const save = settings.locator('[data-testid="builtin-var-save-writing_params"]')
   await expect(min).toBeVisible({ timeout: 15_000 })
   await expect(min).toHaveValue('2100')
   await expect(max).toHaveValue('2500')
 
-  // 非法区间：行内报错且保存禁用（下限不小于上限）
+  // 非法区间：点击保存后行内报错且不落盘（下限不小于上限）
   await min.fill('2600')
   await min.blur()
-  await expect(settings.locator('[data-testid="writing-error"]')).toBeVisible()
-  await expect(settings.locator('[data-testid="writing-save"]')).toBeDisabled()
+  await save.click()
+  await expect(settings.locator('[data-testid="builtin-var-error-writing_params"]')).toBeVisible()
+  await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBeUndefined()
 
   // 合法区间：保存后落盘（乐观断言以磁盘为准）
   await min.fill('1800')
   await max.fill('2200')
   await max.blur()
-  await settings.locator('[data-testid="writing-save"]').click()
+  await save.click()
   await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBe('1800-2200')
-  await expect(settings.locator('[data-testid="writing-preview"]')).toContainText('1800-2200')
 
   // 复原默认（串行用例收尾，保持工作空间干净）
   await min.fill('2100')
   await max.fill('2500')
   await max.blur()
-  await settings.locator('[data-testid="writing-save"]').click()
+  await save.click()
   await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBe('2100-2500')
 })
 

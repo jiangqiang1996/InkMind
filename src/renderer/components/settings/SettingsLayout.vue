@@ -111,9 +111,6 @@
         <SettingsSection v-else-if="store.activePanel === 'skills'" :title="UI.sections.skills">
           <SkillPanel />
         </SettingsSection>
-        <SettingsSection v-else-if="store.activePanel === 'writing'" :title="UI.sections.writing">
-          <WritingPanel />
-        </SettingsSection>
         <SettingsSection v-else-if="store.activePanel === 'global'" :title="UI.sections.global">
           <GlobalInstructionsPanel />
         </SettingsSection>
@@ -191,7 +188,6 @@ const ModelGatewayPanel = defineAsyncComponent(() => import('./ModelGatewayPanel
 const AgentsPromptPanel = defineAsyncComponent(() => import('./AgentsPromptPanel.vue'))
 const CustomAgentsPanel = defineAsyncComponent(() => import('./CustomAgentsPanel.vue'))
 const SkillPanel = defineAsyncComponent(() => import('./SkillPanel.vue'))
-const WritingPanel = defineAsyncComponent(() => import('./WritingPanel.vue'))
 const GlobalInstructionsPanel = defineAsyncComponent(() => import('./GlobalInstructionsPanel.vue'))
 const ModelToolsPanel = defineAsyncComponent(() => import('./ModelToolsPanel.vue'))
 const McpAccessPanel = defineAsyncComponent(() => import('./McpAccessPanel.vue'))

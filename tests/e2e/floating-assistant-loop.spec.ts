@@ -55,10 +55,10 @@ function mockReply(userText: string): string {
     // 「慢速长窗」是给「关闭再打开看进度」这类用例留的更长流式窗口（普通慢速用例 8 段够用）
     return '这是一段用于停止按钮测试的超长流式回复内容。'.repeat(userText.includes('慢速长窗') ? 30 : 8)
   }
-  const selectedMatch = userText.match(/选中文本：\n([\s\S]*?)(?:\n\n操作类型|$)/)
-  if (selectedMatch) {
-    // 替换文本不逐字回显原文：回显会让原选中段仍是替换结果的子串，
-    // 「原段已被替换」这条断言就无法判定
+  // 选区不再拼进提示词：快捷动作以 get_selection 说明选区，输入框改写以「选中内容」指代。
+  // 替换文本不逐字回显原文：回显会让原选中段仍是替换结果的子串，
+  // 「原段已被替换」这条断言就无法判定。
+  if (userText.includes('get_selection') || userText.includes('选中')) {
     return POLISHED_PARAGRAPH
   }
   if (userText.includes('请重写')) {
@@ -112,7 +112,8 @@ const slowDelay = (ms: number): Promise<void> => {
   return promise
 }
 
-/** 已发过 write 的剧本桶：key = 本轮提示词全文（同一请求的续轮据此收尾，不重复发工具） */
+/** 已发过 write 的剧本桶：不再按提示词全文去重（零变量后同一动作的提示词恒同）；
+ *  改为按「本轮最后一条消息不是 tool 结果」判定是否新回合，续轮只收尾不再发工具。 */
 const issuedWrites = new Set<string>()
 
 function startMockServer(): Promise<http.Server> {
@@ -136,7 +137,10 @@ function startMockServer(): Promise<http.Server> {
         const rewriteTarget = rewriteTargetOf(messages)
         const reply = mockReply(userText)
         const slow = isSlowRequest(userText)
-        const sendWrite = rewriteTarget !== null && !issuedWrites.has(userText)
+        // 新回合（最后一条是 user/system）才发 write；工具结果续轮只收尾，避免重复写盘。
+        // 不能按提示词全文去重：零变量后同一快捷动作每一轮的提示词完全相同。
+        const lastRole = messages[messages.length - 1]?.role
+        const sendWrite = rewriteTarget !== null && lastRole !== 'tool'
         if (sendWrite) issuedWrites.add(userText)
         if (parsed.stream) {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
@@ -200,7 +204,7 @@ async function seedProviderConfig() {
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, 'mock'), null, 2), 'utf-8')
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词' })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: ['read', 'write'] }),
+    await factoryToolBindingsWith({ writer: ['read', 'write', 'get_selection'] }),
     null, 2), 'utf-8')
 }
 
@@ -557,7 +561,7 @@ test('G1: 选中正文 → 选区栏点「润色」→ 悬浮窗自动打开、�
 
   // 全自动：浮窗自己开起来，提示词已提交、对话已开跑（用户不必再点发送）
   await expect(dock).toBeVisible({ timeout: 10_000 })
-  await expect(dock.locator('.dock-messages')).toContainText('润色以下内容', { timeout: 20_000 })
+  await expect(dock.locator('.dock-messages')).toContainText('get_selection', { timeout: 20_000 })
 
   // 直写落盘：仅选中段被替换，其余段落保持原样
   await expect.poll(async () => readFile(chapterFile2(), 'utf-8'), { timeout: 60_000 })
@@ -578,12 +582,14 @@ test('G2: 换一段再优化 → 悬浮窗只剩本轮对话与状态（上一�
   // 浮窗已开着：选区栏被抑制，改用浮窗内的选区卡片（拉式入口）
   await selectLineWithText('第二段')
   await expect(dock.locator('.dock-selection')).toBeVisible({ timeout: 10_000 })
+  // 选区事实只在本轮选区卡片里展示（提示词零变量，不再把原文拼进用户气泡）
+  await expect(dock.locator('.dock-selection')).toContainText('第二段：他独自走在回家的路上，心里想着白天发生的事情。')
   await dock.locator('.selection-btn', { hasText: '润色' }).first().click()
 
   // 新一轮 = 全新会话：上一轮的对话记录不残留（本轮两条：用户气泡 + 助手气泡）
   await expect(dock.locator('.message-item')).toHaveCount(2, { timeout: 20_000 })
   await expect(dock.locator('.dock-messages')).not.toContainText('第一段：夜色像墨汁一样浸透了整条街道。')
-  await expect(dock.locator('.dock-messages')).toContainText('第二段：他独自走在回家的路上，心里想着白天发生的事情。')
+  await expect(dock.locator('.dock-messages')).toContainText('get_selection')
 
   // 本轮直写落盘：第二段被替换（第一段的上一轮改写内容保留，说明磁盘按选区逐段改写）
   await expect.poll(async () => readFile(chapterFile2(), 'utf-8'), { timeout: 60_000 })

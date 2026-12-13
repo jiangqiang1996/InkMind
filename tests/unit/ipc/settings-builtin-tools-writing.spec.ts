@@ -1,4 +1,4 @@
-// 内置工具与写作参数的 IPC 契约单测（settings:builtin-tools:get/save、settings:writing:get/save）。
+// 内置工具与写作参数的 IPC 契约单测（settings:builtin-tools:get/save；写作参数作为工具变量）。
 //
 // 覆盖：
 // - 内置工具 GET：工作空间就绪后返回逐工具状态（开关/密钥状态/工具名）；
@@ -106,16 +106,26 @@ afterEach(async () => {
 })
 
 describe('settings:builtin-tools:get', () => {
-  it('返回逐服务状态（出厂缺省开启、未配置密钥）', async () => {
-    const response = await getHandler<{ tools: Array<{ id: string; enabled: boolean; hasKey: boolean; toolName: string }> }>(CH().SETTINGS_BUILTIN_TOOLS_GET)({})
-    expect(response.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque'])
-    expect(response.tools.every(tool => tool.enabled === C().builtinTools.defaultEnabled)).toBe(true)
-    expect(response.tools.every(tool => tool.hasKey === false)).toBe(true)
+  it('返回逐工具状态（出厂缺省开启、未配置密钥；写作参数返回四个变量默认值）', async () => {
+    const response = await getHandler<{ tools: Array<{ id: string; enabled: boolean; hasKey: boolean; toolName: string; variables: Record<string, string> }> }>(CH().SETTINGS_BUILTIN_TOOLS_GET)({})
+    expect(response.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
+    expect(response.tools.find(tool => tool.id === 'jiang_de_kuai')?.enabled).toBe(C().builtinTools.defaultEnabled)
+    expect(response.tools.find(tool => tool.id === 'zhuque')?.hasKey).toBe(false)
+    expect(response.tools.find(tool => tool.id === 'writing_params')).toMatchObject({
+      enabled: true,
+      hasKey: false,
+      variables: {
+        chapterWords: C().writing.defaultChapterWords,
+        episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
+        episodeWords: C().writing.screenplay.defaultEpisodeWords,
+        sceneCount: C().writing.screenplay.defaultSceneCount,
+      },
+    })
   })
 })
 
 describe('settings:builtin-tools:save', () => {
-  const save = (data: unknown) => getHandler<{ success: boolean; tools: Array<{ id: string; enabled: boolean; hasKey: boolean }> }>(CH().SETTINGS_BUILTIN_TOOLS_SAVE)({}, data)
+  const save = (data: unknown) => getHandler<{ success: boolean; tools: Array<{ id: string; enabled: boolean; hasKey: boolean; variables: Record<string, string> }> }>(CH().SETTINGS_BUILTIN_TOOLS_SAVE)({}, data)
 
   it('保存密钥：加密落盘 auth.json（内容不回传，仅 hasKey 置位）', async () => {
     const response = await save({ id: 'zhuque', apiKey: '  sk-live-1  ' })
@@ -146,82 +156,48 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({ id: 'zhuque', apiKey: 42 })).rejects.toThrow()
     await expect(save({ enabled: true })).rejects.toThrow()
   })
-})
 
-describe('settings:writing:get', () => {
-  const get = () => getHandler<{ chapterWords: string; screenplay: { seconds: string; words: string; scenes: string } }>(CH().SETTINGS_WRITING_GET)({})
-  const screenplayDefaults = () => ({
-    seconds: C().writing.screenplay.defaultEpisodeSeconds,
-    words: C().writing.screenplay.defaultEpisodeWords,
-    scenes: C().writing.screenplay.defaultSceneCount,
-  })
-
-  it('落盘区间可解析时原样返回（规范形态）', async () => {
-    await mkdir(INKMIND(), { recursive: true })
-    const { writeFile } = await import('node:fs/promises')
-    await writeFile(settingsPath(), YAML.stringify({ [C().writing.settingsNamespace]: { [C().writing.chapterWordsKey]: '1800-2200' } }), 'utf8')
-    await expect(get()).resolves.toEqual({ chapterWords: '1800-2200', screenplay: screenplayDefaults() })
-  })
-
-  it('段缺失回退出厂默认区间', async () => {
-    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords, screenplay: screenplayDefaults() })
-  })
-
-  it('落盘值非法同样回退出厂默认（硬约束区恒可用）', async () => {
-    const { writeFile } = await import('node:fs/promises')
-    await writeFile(settingsPath(), YAML.stringify({ [C().writing.settingsNamespace]: { [C().writing.chapterWordsKey]: 'oops' } }), 'utf8')
-    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords, screenplay: screenplayDefaults() })
-  })
-})
-
-describe('settings:writing:save', () => {
-  const save = (data: unknown) => getHandler<{ success: boolean; chapterWords: string }>(CH().SETTINGS_WRITING_SAVE)({}, data)
-
-  it('合法区间格式化落盘 settings.yaml（其他 namespace 段保留）', async () => {
+  it('写作参数变量：四个区间一次落盘 settings.yaml，其他 namespace 段保留', async () => {
+    const keys = C().writing
     const { writeFile } = await import('node:fs/promises')
     await writeFile(settingsPath(), YAML.stringify({ 'inkmind-other': { keep: true } }), 'utf8')
-    const response = await save({ min: 2100, max: 2500 })
-    expect(response).toEqual({ success: true, chapterWords: '2100-2500' })
-    const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, unknown>
-    expect(doc['inkmind-other']).toEqual({ keep: true })
-    expect((doc[C().writing.settingsNamespace] as Record<string, unknown>)[C().writing.chapterWordsKey]).toBe('2100-2500')
-  })
-
-  it('非法载荷（下限不小于上限 / 缺项 / 类型不符 / 非记录）中文拒绝且不落盘', async () => {
-    await expect(save({ min: 2500, max: 2000 })).rejects.toThrow()
-    await expect(save({ min: 2100 })).rejects.toThrow()
-    await expect(save({ min: '2100', max: '2500' })).rejects.toThrow()
-    await expect(save([])).rejects.toThrow()
-    await expect(readFile(settingsPath(), 'utf8')).rejects.toThrow()
-  })
-
-  it('同时保存短剧三区间；非法短剧区间整次拒绝', async () => {
-    const keys = C().writing.screenplay
     const response = await save({
-      min: 2100,
-      max: 2500,
-      screenplay: {
-        seconds: { min: 60, max: 120 },
-        words: { min: 300, max: 600 },
-        scenes: { min: 3, max: 6 },
+      id: 'writing_params',
+      variables: {
+        chapterWords: '1800-2200',
+        episodeSeconds: '90-150',
+        episodeWords: '350-650',
+        sceneCount: '4-7',
       },
-    }) as { success: boolean; chapterWords: string; screenplay: { seconds: string; words: string; scenes: string } }
-    expect(response).toMatchObject({
-      success: true,
-      chapterWords: '2100-2500',
-      screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
+    })
+    expect(response.tools.find(tool => tool.id === 'writing_params')?.variables).toEqual({
+      chapterWords: '1800-2200',
+      episodeSeconds: '90-150',
+      episodeWords: '350-650',
+      sceneCount: '4-7',
     })
     const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
-    expect(doc[C().writing.settingsNamespace]).toMatchObject({
-      [keys.episodeSecondsKey]: '60-120',
-      [keys.episodeWordsKey]: '300-600',
-      [keys.sceneCountKey]: '3-6',
+    expect(doc['inkmind-other']).toEqual({ keep: true })
+    expect(doc[keys.settingsNamespace]).toMatchObject({
+      [keys.chapterWordsKey]: '1800-2200',
+      [keys.screenplay.episodeSecondsKey]: '90-150',
+      [keys.screenplay.episodeWordsKey]: '350-650',
+      [keys.screenplay.sceneCountKey]: '4-7',
     })
+  })
+
+  it('写作参数变量非法（区间反了 / 未知变量 / 常驻工具关闭）整次拒绝且不落盘', async () => {
     await expect(save({
-      min: 2100,
-      max: 2500,
-      screenplay: { seconds: { min: 120, max: 60 }, words: { min: 300, max: 600 }, scenes: { min: 3, max: 6 } },
+      id: 'writing_params',
+      variables: { chapterWords: '2500-2100' },
     })).rejects.toThrow()
+    await expect(save({
+      id: 'writing_params',
+      variables: { nope: '1-2' },
+    })).rejects.toThrow()
+    await expect(save({ id: 'writing_params', enabled: false })).rejects.toThrow()
+    await expect(save({ id: 'writing_params', variables: [] })).rejects.toThrow()
+    await expect(readFile(settingsPath(), 'utf8')).rejects.toThrow()
   })
 })
 

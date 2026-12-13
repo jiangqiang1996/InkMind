@@ -15,7 +15,7 @@ import {
   skeletonKindFor,
 } from '@shared/outline-formats'
 import type { OutlineFormatOption } from '@shared/outline-formats'
-import { C } from '@shared/app-config'
+import { C, setAppConstants } from '@shared/app-config'
 
 describe('outlineFormatOf', () => {
   it('登记扩展名映射到对应格式', () => {
@@ -64,7 +64,7 @@ describe('outlineExtensions / 规格与骨架', () => {
     expect(outlineSkeleton('markdown')).toBe('')
     const mind = JSON.parse(outlineSkeleton('mind')) as { version: number; title: string; children: unknown[] }
     expect(mind.version).toBe(1)
-    expect(mind.title).toBe('{{name}}')
+    expect(mind.title).toBe('')
     expect(Array.isArray(mind.children)).toBe(true)
     const timeline = JSON.parse(outlineSkeleton('timeline')) as { version: number; axis: string; items: unknown[] }
     expect(timeline.version).toBe(1)
@@ -72,11 +72,23 @@ describe('outlineExtensions / 规格与骨架', () => {
     expect(Array.isArray(timeline.items)).toBe(true)
   })
 
-  it('思维导图骨架的根标题占位按 JSON 字符串上下文转义后替换', () => {
+  it('思维导图骨架的根标题由代码写入并保持 JSON 合法', () => {
     const filled = outlineSkeleton('mind', '林潜"测试')
     const mind = JSON.parse(filled) as { title: string }
     expect(mind.title).toBe('林潜"测试')
     expect(filled).not.toContain('{{name}}')
+  })
+
+  it('骨架损坏（非 JSON）时原样返回，不抛错', () => {
+    const original = C()
+    const overridden = structuredClone(original)
+    overridden.outlineFormats.mind.skeleton = 'not-json'
+    setAppConstants(overridden)
+    try {
+      expect(outlineSkeleton('mind', '任意')).toBe('not-json')
+    } finally {
+      setAppConstants(original)
+    }
   })
 })
 
@@ -211,12 +223,12 @@ describe('角色设计域（角色卡 / 角色关系图）', () => {
     expect(outlineFormatOptions('设计/角色设计/主要人物')!.map(option => option.ext)).toEqual(['.md', '.mind', '.rel'])
   })
 
-  it('角色卡骨架：{{name}} 占位在传入名字时替换、未传时保留；关系图骨架为合法 JSON', () => {
+  it('角色卡骨架：传入名字时写 id/name，未传时保留空值；关系图骨架为合法 JSON', () => {
     const withName = outlineSkeleton('characterCard', '陆沉')
     expect(withName).toContain('id: "陆沉"')
     expect(withName).toContain('name: "陆沉"')
     expect(withName).not.toContain('{{name}}')
-    expect(outlineSkeleton('characterCard')).toContain('{{name}}')
+    expect(outlineSkeleton('characterCard')).toContain('id: ""')
     const graph = JSON.parse(outlineSkeleton('characterGraph')) as { version: number }
     expect(graph.version).toBe(1)
   })

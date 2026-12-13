@@ -53,6 +53,7 @@ const {
   builtinToolStatuses,
   builtinToolDef,
   saveBuiltinToolKey,
+  saveBuiltinToolVariables,
 } = await import('../../../src/main/tools/builtin-tools.js')
 const { writeLog } = await import('../../../src/main/logger.js')
 const { saveBuiltinToolIntent } = await import('../../../src/main/settings/runtime-settings.js')
@@ -69,7 +70,11 @@ const {
   requireStringMap,
 } = await import('../../../src/main/tools/runtime-config.js')
 
-const factoryConstants = structuredClone(C())
+const allConstants = structuredClone(C())
+const factoryConstants = structuredClone(allConstants)
+// 本套件只覆盖「开关 × 密钥」型外部服务工具的生命周期；本地常驻 writing_params 另有
+// 状态/变量用例（builtin-tools.spec.ts + settings IPC 套件），这里移除以保持故障注入断言单义。
+factoryConstants.builtinTools.tools = factoryConstants.builtinTools.tools.filter(tool => tool.id !== 'writing_params')
 
 let root = ''
 let lastRegistered: string[] = []
@@ -287,6 +292,55 @@ describe('内置工具注册生命周期', () => {
     // 故障是一次性的：下一次同步恢复注册面
     await saveBuiltinToolIntent('zhuque', true)
     await vi.waitFor(() => expect(registeredBuiltinToolNames()).toEqual(['detect_ai_text']))
+  })
+})
+
+describe('常驻写作参数工具', () => {
+  it('无密钥也注册，dispose 后整体下线', async () => {
+    setAppConstants(structuredClone(allConstants))
+    try {
+      await attachBuiltinTools(makeRegistry() as never)
+      expect(registeredBuiltinToolNames()).toContain('writing_params')
+      disposeBuiltinTools()
+      expect(registeredBuiltinToolNames()).not.toContain('writing_params')
+    } finally {
+      setAppConstants(structuredClone(factoryConstants))
+    }
+  })
+})
+
+describe('工具变量（通用段）', () => {
+  function withVariableTool(): void {
+    const next = structuredClone(factoryConstants)
+    next.builtinTools.tools.push({
+      id: 'vars_tool',
+      toolName: 'vars_tool',
+      displayName: '变量工具',
+      description: '测试变量',
+      runtime: {},
+      keyLabel: 'k',
+      keyPlaceholder: 'p',
+      variables: [
+        { key: 'level', label: '等级', kind: 'number', default: '2', min: 1, max: 5 },
+        { key: 'enabled', label: '开关', kind: 'boolean', default: 'true' },
+        { key: 'label', label: '标签', kind: 'text', default: '默认' },
+      ],
+    } as never)
+    setAppConstants(next)
+  }
+
+  it('合法变量整组落盘并回读；未知工具/未知变量/非法数字与布尔一律拒绝', async () => {
+    withVariableTool()
+    await saveBuiltinToolVariables('vars_tool', { level: '3', enabled: 'false', label: '自定义' })
+    const status = (await builtinToolStatuses()).find(item => item.id === 'vars_tool')
+    expect(status?.variables).toEqual({ level: '3', enabled: 'false', label: '自定义' })
+
+    await expect(saveBuiltinToolVariables('no-such', {})).rejects.toThrow('未知的内置工具')
+    await expect(saveBuiltinToolVariables('vars_tool', { nope: 'x' })).rejects.toThrow('不支持变量')
+    await expect(saveBuiltinToolVariables('vars_tool', { level: 'abc' })).rejects.toThrow('必须是数字')
+    await expect(saveBuiltinToolVariables('vars_tool', { level: '0' })).rejects.toThrow('不能小于')
+    await expect(saveBuiltinToolVariables('vars_tool', { level: '9' })).rejects.toThrow('不能大于')
+    await expect(saveBuiltinToolVariables('vars_tool', { enabled: 'maybe' })).rejects.toThrow('必须是 true 或 false')
   })
 })
 

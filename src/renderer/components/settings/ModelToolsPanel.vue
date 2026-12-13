@@ -1,14 +1,13 @@
-<!-- 模型工具面板（设置「模型工具」页）：内置工具（降得快 / 朱雀检测，开关意图 + 密钥）。
+<!-- 模型工具面板（设置「模型工具」页）：内置工具（降得快 / 朱雀检测 / 写作参数）的开关、密钥与工具变量。
      · 工具可见性唯一真源 = 「代理配置 → 工具绑定」逐代理勾选（含官方 workflow 编排工具）；
-     · 开关/密钥经 main 侧热重挂即时生效，密钥内容永不回传。
-     联网搜索与编排工作流都没有独立设置面：前者常驻挂载、后者恒注册，可见性一律按绑定表逐代理开放。 -->
+     · 写作参数不再是独立设置页：四个区间是该工具的变量，由 writing_params 工具读取，不注入提示词；
+     · 开关/密钥经 main 侧热重挂即时生效；变量保存后下一次工具调用即生效；密钥内容永不回传。 -->
 <template>
   <div class="model-tools-panel">
     <n-alert :title="UI.introTitle" type="info" :closable="false" show-icon>
       {{ UI.introBody }}
     </n-alert>
 
-    <!-- 内置工具：降得快 humanize_text / 朱雀检测 detect_ai_text -->
     <section class="mt-section">
       <div class="mt-section-head">
         <h3 class="mt-section-title">{{ builtinUi.sectionTitle }}</h3>
@@ -29,6 +28,7 @@
             <div class="mt-card-actions">
               <n-tag size="tiny" :bordered="false" :type="builtinStateType(tool)">{{ builtinStateLabel(tool) }}</n-tag>
               <n-switch
+                v-if="!toolDef(tool.id)?.alwaysEnabled"
                 :value="tool.enabled"
                 :disabled="builtinBusyId !== null"
                 :aria-label="builtinUi.enableLabel"
@@ -38,7 +38,7 @@
             </div>
           </div>
           <p class="mt-hint">{{ tool.description }}</p>
-          <div class="mt-key-block">
+          <div v-if="toolDef(tool.id)?.keyLabel" class="mt-key-block">
             <span class="mt-key-label">{{ builtinKeyLabel(tool.id) }}{{ builtinUi.keyLabelSuffix }}</span>
             <div class="mt-key-row">
               <n-input
@@ -70,6 +70,70 @@
               </n-button>
             </div>
           </div>
+
+          <div v-if="toolDef(tool.id)?.variables?.length" class="mt-vars-block">
+            <div v-for="spec in toolDef(tool.id)?.variables ?? []" :key="spec.key" class="mt-var-row">
+              <div class="mt-var-label">
+                <span>{{ spec.label }}</span>
+                <span v-if="spec.hint" class="mt-var-hint">{{ spec.hint }}</span>
+              </div>
+              <div v-if="spec.kind === 'range'" class="mt-range-row">
+                <n-input-number
+                  v-model:value="rangeDraft(tool.id, spec.key).min"
+                  class="mt-range-input"
+                  :min="0"
+                  :max="rangeMaxValue"
+                  :show-button="false"
+                  :disabled="builtinBusyId !== null"
+                  :aria-label="`${spec.label}下限`"
+                  :data-testid="`builtin-var-${tool.id}-${spec.key}-min`"
+                  @update:value="onVariableInput(tool.id)"
+                />
+                <span class="mt-range-sep">-</span>
+                <n-input-number
+                  v-model:value="rangeDraft(tool.id, spec.key).max"
+                  class="mt-range-input"
+                  :min="0"
+                  :max="rangeMaxValue"
+                  :show-button="false"
+                  :disabled="builtinBusyId !== null"
+                  :aria-label="`${spec.label}上限`"
+                  :data-testid="`builtin-var-${tool.id}-${spec.key}-max`"
+                  @update:value="onVariableInput(tool.id)"
+                />
+              </div>
+              <n-switch
+                v-else-if="spec.kind === 'boolean'"
+                :value="boolDraft(tool.id, spec.key)"
+                :disabled="builtinBusyId !== null"
+                :data-testid="`builtin-var-${tool.id}-${spec.key}`"
+                @update:value="(value: boolean) => setBoolDraft(tool.id, spec.key, value)"
+              />
+              <n-input
+                v-else
+                v-model:value="textDrafts[tool.id]![spec.key]"
+                :disabled="builtinBusyId !== null"
+                :placeholder="spec.default"
+                :data-testid="`builtin-var-${tool.id}-${spec.key}`"
+                @update:value="onVariableInput(tool.id)"
+              />
+            </div>
+            <div v-if="variableErrors[tool.id]" class="mt-error-text" :data-testid="`builtin-var-error-${tool.id}`">
+              {{ variableErrors[tool.id] }}
+            </div>
+            <div class="mt-var-actions">
+              <n-button
+                size="small"
+                type="primary"
+                :loading="builtinBusyId === tool.id"
+                :disabled="!variablesDirty(tool.id) || builtinBusyId !== null"
+                :data-testid="`builtin-var-save-${tool.id}`"
+                @click="handleSaveVariables(tool)"
+              >
+                {{ builtinUi.variablesSave }}
+              </n-button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -81,6 +145,7 @@ import { computed, ref, onMounted, reactive } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { BuiltinToolStatus } from '@shared/types/plan-features'
 import { C } from '@shared/app-config'
+import { validateWordRange, parseWordRange } from '@shared/writing-range'
 import { describeThrown } from '../../utils/errors'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { usePanelDirtyFlag } from './useDraftPanel'
@@ -92,9 +157,11 @@ const builtinUi = C().builtinTools.ui
 const settingsUi = C().settings.ui
 /** 模型工具页文案（顶部说明） */
 const UI = C().settings.ui.modelTools
+/** 区间上限的合法最大值（与章节写入/体检共用同一取值域） */
+const rangeMaxValue = C().writing.rangeMaxValue
 
-// ── 内置工具（降得快 / 朱雀检测）：开关意图 + 密钥 ──
-/** 内置服务声明（密钥标签/占位等静态文案按 id 索引；状态面不回传静态声明） */
+// ── 内置工具（降得快 / 朱雀检测 / 写作参数）：开关、密钥与变量 ──
+/** 内置服务声明（密钥标签/变量 schema 等静态文案按 id 索引；状态面不回传静态声明） */
 const builtinDefs = C().builtinTools.tools
 const builtinTools = ref<BuiltinToolStatus[]>([])
 const builtinState = ref<'loading' | 'loaded' | 'error'>('loading')
@@ -102,16 +169,129 @@ const builtinError = ref('')
 const builtinBusyId = ref<string | null>(null)
 /** 密钥草稿（按 id）：只存未保存的新值；已配置状态由 hasKey 承担，密钥内容永不回传 */
 const keyDrafts = reactive<Record<string, string>>({})
-// 未保存的密钥草稿同样纳入面板离开守卫：切面板/关窗时不得静默丢掉用户刚输入的 Key
+/** 变量草稿（按工具 id → 变量 key）：range 用 min/max，其余用文本/布尔 */
+const rangeDrafts = reactive<Record<string, Record<string, { min: number | null; max: number | null }>>>({})
+const textDrafts = reactive<Record<string, Record<string, string>>>({})
+const boolDrafts = reactive<Record<string, Record<string, boolean>>>({})
+/** 变量校验错误（按工具 id）：保存前逐项校验，非法值行内报错并禁用保存 */
+const variableErrors = reactive<Record<string, string | undefined>>({})
+
+/** 单个工具的声明（缺失回落 undefined） */
+function toolDef(id: string) {
+  return builtinDefs.find(def => def.id === id)
+}
+
+/** 取/建某工具的区间草稿（模板 v-model 需要稳定对象） */
+function rangeDraft(toolId: string, key: string): { min: number | null; max: number | null } {
+  const tool = (rangeDrafts[toolId] ??= {})
+  return (tool[key] ??= { min: null, max: null })
+}
+
+function boolDraft(toolId: string, key: string): boolean {
+  return boolDrafts[toolId]?.[key] ?? false
+}
+
+function setBoolDraft(toolId: string, key: string, value: boolean): void {
+  ;(boolDrafts[toolId] ??= {})[key] = value
+  onVariableInput(toolId)
+}
+
+/** 输入即清除旧错误：校验留给保存动作，避免用户刚改第一笔就看到「区间反了」 */
+function onVariableInput(toolId: string): void {
+  variableErrors[toolId] = undefined
+}
+
+/** 用后端状态重填全部草稿（加载/保存后唯一入口；不保留旧草稿，避免半保存态残留） */
+function applyStatuses(tools: BuiltinToolStatus[]): void {
+  builtinTools.value = tools
+  for (const tool of tools) {
+    const def = toolDef(tool.id)
+    if (!def?.variables?.length) continue
+    const ranges: Record<string, { min: number | null; max: number | null }> = {}
+    const texts: Record<string, string> = {}
+    const bools: Record<string, boolean> = {}
+    for (const spec of def.variables) {
+      const value = tool.variables[spec.key] ?? spec.default ?? ''
+      if (spec.kind === 'range') {
+        const parsed = parseWordRange(value)
+        ranges[spec.key] = parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
+      } else if (spec.kind === 'boolean') {
+        bools[spec.key] = value === 'true'
+      } else {
+        texts[spec.key] = value
+      }
+    }
+    rangeDrafts[tool.id] = ranges
+    textDrafts[tool.id] = texts
+    boolDrafts[tool.id] = bools
+    variableErrors[tool.id] = undefined
+  }
+}
+
+/** 校验单工具全部变量（range 用共享 validateWordRange；保存按钮与行内错误共用） */
+function validateTool(toolId: string): string | null {
+  const def = toolDef(toolId)
+  if (!def?.variables?.length) return null
+  for (const spec of def.variables) {
+    if (spec.kind === 'range') {
+      const draft = rangeDraft(toolId, spec.key)
+      const reason = validateWordRange(draft.min ?? undefined, draft.max ?? undefined)
+      if (reason) {
+        variableErrors[toolId] = `${spec.label}：${reason}`
+        return reason
+      }
+    } else if (spec.kind === 'number') {
+      const raw = textDrafts[toolId]?.[spec.key] ?? ''
+      const num = Number(raw)
+      if (!raw.trim() || !Number.isFinite(num)) {
+        variableErrors[toolId] = `${spec.label}必须填写数字`
+        return variableErrors[toolId]
+      }
+      if (spec.min !== undefined && num < spec.min) {
+        variableErrors[toolId] = `${spec.label}不能小于 ${spec.min}`
+        return variableErrors[toolId]
+      }
+      if (spec.max !== undefined && num > spec.max) {
+        variableErrors[toolId] = `${spec.label}不能大于 ${spec.max}`
+        return variableErrors[toolId]
+      }
+    }
+  }
+  variableErrors[toolId] = undefined
+  return null
+}
+
+/** 变量是否有未保存改动（range 比较 min/max，其余比较文本/布尔） */
+function variablesDirty(toolId: string): boolean {
+  const tool = builtinTools.value.find(item => item.id === toolId)
+  const def = toolDef(toolId)
+  if (!tool || !def?.variables?.length) return false
+  for (const spec of def.variables) {
+    const saved = tool.variables[spec.key] ?? spec.default ?? ''
+    if (spec.kind === 'range') {
+      const draft = rangeDraft(toolId, spec.key)
+      const parsed = parseWordRange(saved)
+      if (!parsed || draft.min !== parsed.min || draft.max !== parsed.max) return true
+    } else if (spec.kind === 'boolean') {
+      if (boolDraft(toolId, spec.key) !== (saved === 'true')) return true
+    } else if ((textDrafts[toolId]?.[spec.key] ?? '') !== saved) {
+      return true
+    }
+  }
+  return false
+}
+
 const keyDraftDirty = computed(() => Object.values(keyDrafts).some(value => value.trim() !== ''))
-usePanelDirtyFlag('model-tools', () => keyDraftDirty.value)
+const variablesAnyDirty = computed(() => builtinTools.value.some(tool => variablesDirty(tool.id)))
+// 未保存的密钥/变量草稿同样纳入面板离开守卫：切面板/关窗时不得静默丢掉用户刚输入的值
+usePanelDirtyFlag('model-tools', () => keyDraftDirty.value || variablesAnyDirty.value)
 
 async function loadBuiltin(): Promise<void> {
   builtinState.value = 'loading'
   builtinError.value = ''
   try {
     const response = await window.inkmind.builtinTools.get()
-    builtinTools.value = response.tools
+    applyStatuses(response.tools)
     builtinState.value = 'loaded'
   } catch (error) {
     builtinError.value = describeThrown(error)
@@ -130,11 +310,13 @@ function builtinKeyPlaceholder(id: string): string {
 }
 
 function builtinStateLabel(tool: BuiltinToolStatus): string {
+  if (toolDef(tool.id)?.alwaysEnabled === true) return builtinUi.stateAlwaysOn
   if (!tool.enabled) return builtinUi.stateDisabled
   return tool.hasKey ? builtinUi.stateReady : builtinUi.stateNeedsKey
 }
 
-function builtinStateType(tool: BuiltinToolStatus): 'success' | 'warning' | 'default' {
+function builtinStateType(tool: BuiltinToolStatus): 'success' | 'warning' | 'default' | 'info' {
+  if (toolDef(tool.id)?.alwaysEnabled === true) return 'info'
   if (!tool.enabled) return 'default'
   return tool.hasKey ? 'success' : 'warning'
 }
@@ -144,12 +326,12 @@ function keyDraftReady(id: string): boolean {
   return (keyDrafts[id] ?? '').trim().length > 0
 }
 
-/** 保存内置服务（开关/密钥同通道）：以后端回执为准更新清单 */
-async function saveBuiltin(id: string, payload: { enabled?: boolean; apiKey?: string }): Promise<boolean> {
+/** 保存内置服务（开关/密钥/变量同通道）：以后端回执为准更新清单 */
+async function saveBuiltin(id: string, payload: { enabled?: boolean; apiKey?: string; variables?: Record<string, string> }): Promise<boolean> {
   builtinBusyId.value = id
   try {
     const response = await window.inkmind.builtinTools.save({ id, ...payload })
-    builtinTools.value = response.tools
+    applyStatuses(response.tools)
     return true
   } catch (error) {
     message.error(describeThrown(error))
@@ -186,6 +368,25 @@ async function handleClearBuiltinKey(tool: BuiltinToolStatus): Promise<void> {
   }
 }
 
+/** 变量保存：range 拼回「下限-上限」，其余按 kind 转换；校验不过不发请求 */
+async function handleSaveVariables(tool: BuiltinToolStatus): Promise<void> {
+  const def = toolDef(tool.id)
+  if (!def?.variables?.length) return
+  if (validateTool(tool.id)) return
+  const variables: Record<string, string> = {}
+  for (const spec of def.variables) {
+    if (spec.kind === 'range') {
+      const draft = rangeDraft(tool.id, spec.key)
+      variables[spec.key] = `${draft.min}-${draft.max}`
+    } else if (spec.kind === 'boolean') {
+      variables[spec.key] = boolDraft(tool.id, spec.key) ? 'true' : 'false'
+    } else {
+      variables[spec.key] = textDrafts[tool.id]?.[spec.key] ?? ''
+    }
+  }
+  if (await saveBuiltin(tool.id, { variables })) message.success(builtinUi.variablesSaved)
+}
+
 onMounted(() => {
   void loadBuiltin()
 })
@@ -201,7 +402,7 @@ onMounted(() => {
 .mt-loading { padding: var(--ink-sp-2) 0; }
 .mt-error { display: grid; gap: var(--ink-sp-2); }
 
-/* 内置工具：逐工具卡片（名称 + 裸工具名 + 状态 + 开关一行；密钥行输入铺满） */
+/* 内置工具：逐工具卡片（名称 + 裸工具名 + 状态 + 开关一行；密钥/变量行输入铺满） */
 .mt-list { display: grid; gap: var(--ink-sp-3); }
 .mt-card { display: grid; gap: var(--ink-sp-2); padding: var(--ink-sp-3); border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); }
 .mt-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ink-sp-2); }
@@ -214,4 +415,13 @@ onMounted(() => {
 .mt-key-label { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .mt-key-row { display: flex; align-items: center; gap: var(--ink-sp-2); }
 .mt-key-row :deep(.n-input) { flex: 1; min-width: 0; }
+.mt-vars-block { display: grid; gap: var(--ink-sp-2); padding-top: var(--ink-sp-2); border-top: 1px solid var(--ink-line); }
+.mt-var-row { display: grid; gap: var(--ink-sp-1); }
+.mt-var-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ink-sp-2); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.mt-var-hint { color: var(--ink-text-muted); font-size: var(--ink-text-xs); }
+.mt-range-row { display: flex; align-items: center; gap: var(--ink-sp-2); }
+.mt-range-input { width: 140px; }
+.mt-range-sep { color: var(--ink-text-sub); }
+.mt-error-text { color: var(--ink-error); font-size: var(--ink-fs-xs); }
+.mt-var-actions { display: flex; justify-content: flex-end; }
 </style>

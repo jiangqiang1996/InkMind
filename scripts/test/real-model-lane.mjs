@@ -28,10 +28,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** 凭据文件唯一落点 */
 const ENV_FILE = join(ROOT, 'tests', 'real-model.env')
 /** 真实模型测试唯一允许的文本目标（AGENTS.md「真实模型测试」）。
- *  网关上游把 opencode-go 提供方关闭后（`provider switched off`），固定目标改为网关当前服务的
- *  免费目录模型（`commandcode/*:free`，pricing 0）；模型 id 含冒号，走 providerId:modelId 首冒号切分。 */
+ *  固定为网关当前服务的免费模型 `opencode-go/subq-savant-1.4-free`（pricing 0，`-free` 后缀）；
+ *  模型 id 含斜杠与连字符，绑定串按 providerId:modelId 首冒号切分。 */
 export const REAL_MODEL_TEXT_BASE_URL = 'http://127.0.0.1:3425/v1'
-export const REAL_MODEL_TEXT_MODEL_ID = 'commandcode/stealth/glyph-cluster:free'
+export const REAL_MODEL_TEXT_MODEL_ID = 'opencode-go/subq-savant-1.4-free'
 
 /**
  * real-model.env 键 → 测试进程环境变量映射（单一真源）。
@@ -111,7 +111,7 @@ function usable(value) {
 
 /** 自定义供应商文本档位必须带明确免费标识；图片/封面档位不参与名称或价格猜测 */
 export function isExplicitlyFreeTextModel(value) {
-  // 免费档标识有两种真实形态：`-free` 后缀（如 hy4-flash-free）与 `:free` 后缀
+  // 免费档标识有两种真实形态：`-free` 后缀（如 subq-savant-1.4-free）与 `:free` 后缀
   // （网关模型名，如 commandcode/...:free）。两者都明确表示免费档，不得用价格猜测。
   return typeof value === 'string' && /[-:]free$/i.test(value.trim())
 }

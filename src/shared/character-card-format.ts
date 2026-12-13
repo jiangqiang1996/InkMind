@@ -64,7 +64,7 @@ const RESERVED_SCALARS = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'o
 /** front matter 围栏行（允许行尾空白） */
 const FENCE = '---'
 
-/** 双引号标量转义（骨架 `{{name}}` 占位替换与序列化共用） */
+/** 双引号标量转义（骨架 id/name 写入与序列化共用） */
 export function escapeYamlDoubleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }

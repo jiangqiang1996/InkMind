@@ -267,7 +267,7 @@ export function useContextMenu(options: WorkspaceContextMenuOptions) {
         // 所选格式与最终后缀一致时以所选格式为准（角色设计域的 .md 是角色卡，其它域的 .md 是普通文档）
         const skeletonKind = skeletonKindFor(name, data.formatKind)
         if (skeletonKind) {
-          // 传入文件名主体（去扩展名）供 `{{name}}` 占位替换（角色卡 id/name 与导图根标题注入）
+          // 传入文件名主体（去扩展名）供骨架写入（角色卡 id/name 与导图根标题注入）
           skeleton = outlineSkeleton(skeletonKind, name.replace(/\.[^.]+$/, ''))
         }
       }

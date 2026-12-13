@@ -1,18 +1,18 @@
 # 世界观设计
 
-先读项目 `AGENTS.md` 与 `{{projectInstructionsPath}}`；只写支撑本书当前创作的最核心设定。
+先确认小说并用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md；只写支撑本书当前创作的最核心设定。
 
 ## 路径
 
-- 叙述性设定：`{{novelPath}}/设计/世界观/*.md`
-- 层级/力量体系：`{{novelPath}}/设计/世界观/*.mind`
-- 历史/年表：`{{novelPath}}/设计/世界观/*.tl`
+- 叙述性设定：`novelPath` 下的 `设计/世界观/*.md`
+- 层级/力量体系：`novelPath` 下的 `设计/世界观/*.mind`
+- 历史/年表：`novelPath` 下的 `设计/世界观/*.tl`
 
 ## 格式
 
-- 写 `.mind` 前调 `get_format_spec({ kind: "mindmap", novelId: "{{novelId}}", purpose: "worldview" })`。
-- 写 `.tl` 前调 `get_format_spec({ kind: "timeline", novelId: "{{novelId}}", purpose: "worldview" })`。
-- 写完调 `validate_file`。
+- 写 `.mind` 前调 `get_format_spec({ kind: "mindmap", novelId: novelId, purpose: "worldview" })`。
+- 写 `.tl` 前调 `get_format_spec({ kind: "timeline", novelId: novelId, purpose: "worldview" })`。
+- 写完调 `validate_file`，路径用你自己刚写入的绝对路径。
 
 ## 规则
 
@@ -35,4 +35,4 @@
 
 建议在每个世界观文件末尾维护一节「已写死的设定」：年龄、距离、时间线、谁知道秘密、能力效果、货币兑换比这类一旦写进正文就不该再变的事实，一行一条。它只记不可变的事实，不记剧情状态，正文与后续规划都以此为准核对；没有新增事实时不写这一节。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确要求时先询问用户。

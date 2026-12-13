@@ -11,6 +11,8 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import type { Stats } from 'node:fs'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { createGetSelectionTool } from './selection-tool.js'
+import { createWritingParamsTool } from '../tools/writing-params.js'
 import type { AgentError, AgentPersonaConfig } from '../../shared/types/agent.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
@@ -353,6 +355,8 @@ export function registerInkMindGlobalTools(ctx: {
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
+  disposers.push(ctx.tools.register(createGetSelectionTool() as never))
+  disposers.push(ctx.tools.register(createWritingParamsTool() as never))
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
   // 正文体检（格式 / 字数 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
@@ -1130,7 +1134,7 @@ export function createScriptInspectTool() {
 }
 
 /** 章节字数区间（读写作参数设置；落盘缺失/非法回退出厂默认值——硬约束区恒可用）。
- *  用户在「设置 → 写作参数」调整区间后下一次提交即刻生效 */
+ *  用户在「设置 → 模型工具 → 写作参数」调整区间后下一次提交即刻生效 */
 async function readChapterWordsRange(): Promise<{ min: number; max: number }> {
   const raw = await getChapterWordsSetting().catch(error => {
     console.warn(`[dsh-tools] 读取章节字数区间失败，按出厂默认值处理：${describeError(error)}`)

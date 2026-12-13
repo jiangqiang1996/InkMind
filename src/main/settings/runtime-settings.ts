@@ -22,7 +22,8 @@ import { writeLog } from '../logger.js'
 import type { McpServerMode } from '../../shared/types/mcp.js'
 import type { ModelGatewaySettings } from '../../shared/types/model-gateway.js'
 import { isApprovalMode, type ApprovalMode } from '../../shared/types/approval.js'
-import { formatWordRange, parseWordRange } from '../../shared/writing-range.js'
+import { effectiveChapterWords, formatWordRange, parseWordRange } from '../../shared/writing-range.js'
+import { effectiveScriptRanges } from '../../shared/script-format.js'
 
 import { createSerialQueue } from '../fs/serial-queue.js'
 import { describeError } from '../../shared/error-text.js'
@@ -63,6 +64,30 @@ export function mcpNamespace(): string {
 /** 内置工具启停意图段名（真源 constants builtinTools.settingsNamespace） */
 export function builtinToolsNamespace(): string {
   return C().builtinTools.settingsNamespace
+}
+
+/** 通用工具变量段名（真源 constants builtinTools.variablesNamespace；writing_params 走 inkmind-writing） */
+function toolVariablesNamespace(): string {
+  return C().builtinTools.variablesNamespace
+}
+
+/** 读某工具的通用变量（仅非 writing_params 工具；writing_params 走 readWritingParams） */
+export async function getStoredToolVariables(id: string): Promise<Record<string, string>> {
+  const section = await getSection(toolVariablesNamespace())
+  const raw = section[id]
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const values: Record<string, string> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string') values[key] = value
+  }
+  return values
+}
+
+/** 写某工具的通用变量（整工具替换；调用方已完成变量名与取值域校验） */
+export async function saveStoredToolVariables(id: string, values: Record<string, string>): Promise<void> {
+  await updateSection(toolVariablesNamespace(), section => {
+    section[id] = values
+  })
 }
 
 /** 免密搜索后端覆盖段名（真源 constants websearch.freeSearch.settingsNamespace） */
@@ -278,7 +303,15 @@ const FREE_SEARCH_PUBLIC_KEYS = ['provider', 'bingMarket', 'lang'] as const
 
 /** 设置段允许的键（整段替换前先拒绝未知键：静默写没人读的键等于欺骗调用方） */
 function allowedSectionKeys(label: string): string[] {
-  if (label === 'writing') return [C().writing.chapterWordsKey]
+  if (label === 'writing') {
+    const cfg = C().writing
+    return [
+      cfg.chapterWordsKey,
+      cfg.screenplay.episodeSecondsKey,
+      cfg.screenplay.episodeWordsKey,
+      cfg.screenplay.sceneCountKey,
+    ]
+  }
   if (label === 'websearch') return [...FREE_SEARCH_PUBLIC_KEYS, 'searxngInstances']
   if (label === 'builtin-tools') return ['enabled']
   return ['servers']
@@ -294,12 +327,25 @@ export async function savePublicSettingsSection(label: string, section: Record<s
     throw new Error(`设置段「${label}」不支持键 ${unknown.join('、')}（可用键：${[...allowed].join('、')}）`)
   }
   if (label === 'writing') {
-    const raw = section[C().writing.chapterWordsKey]
-    const parsed = typeof raw === 'string' ? parseWordRange(raw) : null
-    if (parsed === null) {
-      throw new Error(`写作参数 ${C().writing.chapterWordsKey} 必须是「下限-上限」形式的章节字数区间（如 ${C().writing.defaultChapterWords}）`)
+    const cfg = C().writing
+    /** 段内提供哪一项就校验/写哪一项（缺省不改）：与设置页的「只改一个变量」同口径 */
+    const readable = (key: string, fallback: string): string | undefined => {
+      const raw = section[key]
+      if (raw === undefined) return undefined
+      const parsed = typeof raw === 'string' ? parseWordRange(raw) : null
+      if (parsed === null) throw new Error(`写作参数 ${key} 必须是「下限-上限」形式的区间（如 ${fallback}）`)
+      return formatWordRange(parsed)
     }
-    await saveChapterWordsSetting(formatWordRange(parsed))
+    const chapterWords = readable(cfg.chapterWordsKey, cfg.defaultChapterWords)
+    const seconds = readable(cfg.screenplay.episodeSecondsKey, cfg.screenplay.defaultEpisodeSeconds)
+    const words = readable(cfg.screenplay.episodeWordsKey, cfg.screenplay.defaultEpisodeWords)
+    const scenes = readable(cfg.screenplay.sceneCountKey, cfg.screenplay.defaultSceneCount)
+    await saveWritingParams({
+      ...(chapterWords !== undefined ? { chapterWords } : {}),
+      ...(seconds !== undefined ? { seconds } : {}),
+      ...(words !== undefined ? { words } : {}),
+      ...(scenes !== undefined ? { scenes } : {}),
+    })
     return
   }
   if (label === 'builtin-tools') {
@@ -439,6 +485,57 @@ export interface ScreenplayRangeSettings {
   seconds: string | null
   words: string | null
   scenes: string | null
+}
+
+/** 生效写作参数（工具读写单一入口）：章节字数 + 短剧三区间，规范化「下限-上限」文本 */
+export interface WritingParamsValue {
+  chapterWords: string
+  screenplay: { seconds: string; words: string; scenes: string }
+}
+
+/** 读取当前生效写作参数：落盘缺失/非法逐项回退出厂默认值（工具与设置面共用）。 */
+export async function readWritingParams(): Promise<WritingParamsValue> {
+  const section = await getSection(writingNamespace())
+  const cfg = C().writing
+  const rawChapter = section[cfg.chapterWordsKey]
+  const chapterWords = formatWordRange(effectiveChapterWords(typeof rawChapter === 'string' ? rawChapter : null))
+  const screenplayCfg = cfg.screenplay
+  const readRaw = (key: string): string | null => {
+    const raw = section[key]
+    return typeof raw === 'string' ? raw : null
+  }
+  const effective = effectiveScriptRanges(
+    readRaw(screenplayCfg.episodeWordsKey),
+    readRaw(screenplayCfg.episodeSecondsKey),
+    readRaw(screenplayCfg.sceneCountKey),
+  )
+  const defaults = effectiveScriptRanges(null, null, null)
+  const textOf = (range: { min: number; max: number } | undefined, fallback: string): string =>
+    range ? formatWordRange(range) : fallback
+  return {
+    chapterWords,
+    screenplay: {
+      seconds: textOf(effective.seconds ?? defaults.seconds, '60-120'),
+      words: textOf(effective.words ?? defaults.words, '300-600'),
+      scenes: textOf(effective.scenes ?? defaults.scenes, '3-6'),
+    },
+  }
+}
+
+/** 写入写作参数（键缺省 = 不改；调用方已完成取值域校验；四键一次落盘）。 */
+export async function saveWritingParams(patch: Partial<{
+  chapterWords: string
+  seconds: string
+  words: string
+  scenes: string
+}>): Promise<void> {
+  const cfg = C().writing
+  await updateSection(writingNamespace(), section => {
+    if (patch.chapterWords !== undefined) section[cfg.chapterWordsKey] = patch.chapterWords
+    if (patch.seconds !== undefined) section[cfg.screenplay.episodeSecondsKey] = patch.seconds
+    if (patch.words !== undefined) section[cfg.screenplay.episodeWordsKey] = patch.words
+    if (patch.scenes !== undefined) section[cfg.screenplay.sceneCountKey] = patch.scenes
+  })
 }
 
 export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSettings> {

@@ -201,8 +201,9 @@ const ranges = ref(effectiveScriptRanges())
 const rangeCheck = computed(() => checkScriptRanges(doc.value.stats, ranges.value))
 onMounted(async () => {
   try {
-    const response = await window.inkmind.writing.get()
-    ranges.value = effectiveScriptRanges(response.screenplay?.words, response.screenplay?.seconds, response.screenplay?.scenes)
+    const response = await window.inkmind.builtinTools.get()
+    const variables = response.tools.find((tool: { id: string }) => tool.id === 'writing_params')?.variables
+    ranges.value = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount)
   } catch {
     // 读取失败保留出厂区间；体检/写入工具仍会按宿主持久化值裁决
   }

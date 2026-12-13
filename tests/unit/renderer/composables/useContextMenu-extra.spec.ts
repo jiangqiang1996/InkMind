@@ -27,6 +27,7 @@ vi.stubGlobal('window', {
 import { useContextMenu } from '@/renderer/composables/useContextMenu'
 import type { FileTreeNodeData } from '@shared/types'
 import { C } from '@shared/app-config'
+import { outlineSkeleton } from '@shared/outline-formats'
 
 function createMockNode(overrides: Partial<FileTreeNodeData> = {}): FileTreeNodeData {
   return {
@@ -373,7 +374,6 @@ describe('useContextMenu', () => {
   // ── 大纲域新建格式（createFormatOptions）与格式骨架落盘（confirmCreate）──
   describe('大纲格式新建', () => {
     const formats = C().outlineFormats
-    const mindSkeleton = formats.mind.skeleton
     const timelineSkeleton = formats.timeline.skeleton
 
     /** 打开目录右键菜单（open 会为目录预取 catalogChildren，桩已 resolve） */
@@ -474,7 +474,7 @@ describe('useContextMenu', () => {
         expect(mockInkmindApi.editor.createEntry).toHaveBeenCalledWith({ parentPath: '章纲', name: '0002-转折.mind', type: 'file' })
         expect(mockInkmindApi.editor.writeFile).toHaveBeenCalledWith({
           filePath: '章纲/0002-转折.mind',
-          content: mindSkeleton.split('{{name}}').join('0002-转折'),
+          content: outlineSkeleton('mind', '0002-转折'),
         })
         expect(menu.createDialogVisible.value).toBe(false)
       })
@@ -573,7 +573,7 @@ describe('useContextMenu', () => {
         expect(mockInkmindApi.editor.createEntry).toHaveBeenCalledWith({ parentPath: '', name: 'root.mind', type: 'file' })
         expect(mockInkmindApi.editor.writeFile).toHaveBeenCalledWith({
           filePath: 'root.mind',
-          content: mindSkeleton.split('{{name}}').join('root'),
+          content: outlineSkeleton('mind', 'root'),
         })
       })
 
@@ -595,7 +595,7 @@ describe('useContextMenu', () => {
         expect(mockInkmindApi.editor.createEntry).toHaveBeenCalledWith({ parentPath: '设计/角色设计', name: '林潜.md', type: 'file' })
         expect(mockInkmindApi.editor.writeFile).toHaveBeenCalledWith({
           filePath: '设计/角色设计/林潜.md',
-          content: formats.characterCard.skeleton.split('{{name}}').join('林潜'),
+          content: outlineSkeleton('characterCard', '林潜'),
         })
       })
 

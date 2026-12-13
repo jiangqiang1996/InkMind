@@ -1487,7 +1487,9 @@ export class SessionManager {
     const sessionPersona: AgentPersonaConfig = rewriteInstruction
       ? { ...persona, prefix: [persona.prefix, rewriteInstruction].filter(Boolean).join('\n\n') }
       : persona
-    const prompt = [handoffBlock, contextText, data.selectedText ? `选中文本：\n${data.selectedText}` : '', data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
+    // 选区不再拼进提示词：模型需要时调用 get_selection 读取（提示词零变量/零文本注入）。
+    // selectedText 仍随身份下发，供 get_selection 与 write 的选区回填使用。
+    const prompt = [handoffBlock, contextText, data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
     /** 同一任务同一目标的显式写入串行：并发工具调用共享观察台账，后到者只能基于前一次成功结果继续。 */
     const directWriteQueues = new Map<string, Promise<unknown>>()
     // 文件写入的任务归属引用：runChat 内指向宿主任务；保留句柄上的 goal 续行轮由观察者
@@ -1621,7 +1623,9 @@ export class SessionManager {
       // 改写会话登记改写目标：文章重写/打字机/浮窗选区动作的落盘目标本就是某一章正文，
       // 正文路径据此对 write 放行（裁决见 dsh-tools refuseBodyPathWrite），其余会话照常改道到章节事务
       ...(contentMutation && data.sourcePath ? { rewriteTargetPath: data.sourcePath } : {}),
-      ...(data.floating && data.selectedText ? { selection: { text: data.selectedText, range: data.selectionRange } } : {}),
+      // 选区随身份下发（浮窗快捷动作与右栏选区改写同口径）：模型经 get_selection 工具读取，
+      // 提示词不再拼接选中文本。
+      ...(data.selectedText ? { selection: { text: data.selectedText, range: data.selectionRange } } : {}),
       persona: sessionPersona,
       ...(readGrant ? { readGrant } : {}),
       feature: usageFeature,
@@ -1896,7 +1900,7 @@ export class SessionManager {
   private buildRewriteInstruction(contentMutation: boolean, data: ChatRequestData): string {
     if (!contentMutation) return ''
     if (data.selectedText) {
-      return `这是针对源文件 ${data.sourcePath} 选中片段的内容改写请求。只生成选中片段的最终替换文本，不要解释、标题或 Markdown 围栏。调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须只是选中片段的替换文本（宿主会把片段拼回原选区，不要输出整篇内容）。`
+      return `这是针对源文件 ${data.sourcePath} 选中片段的内容改写请求。先调用 get_selection 读取用户当前选中的片段，只生成该片段的最终替换文本，不要解释、标题或 Markdown 围栏。调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须只是选中片段的替换文本（宿主会把片段拼回原选区，不要输出整篇内容）。`
     }
     return `这是针对源文件 ${data.sourcePath} 的内容写入请求。只生成最终替换文本，不要解释、标题或 Markdown 围栏。调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须是最终替换文本。`
   }

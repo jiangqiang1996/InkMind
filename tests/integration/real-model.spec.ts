@@ -90,7 +90,7 @@ beforeAll(async () => {
     writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
+        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'writing_params'],
       },
     }), 'utf-8'),
     writeFile(join(root, '正文', '第一章.txt'), '剑客推开酒馆的门，风雪灌了进来。', 'utf-8'),
@@ -148,6 +148,43 @@ describeReal('真实模型：dsh 完整链路', () => {
       expect(readCall).toBeTruthy()
     } finally {
       unsubscribe()
+      await session.dispose()
+    }
+  })
+
+  it('零变量读取：模型必须调用 writing_params 工具取得章节字数区间', { timeout: 180_000, retry: 2 }, async () => {
+    const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
+    const toolEvents: string[] = []
+    const session = await createDshSession({
+      agentDir,
+      cwd: root,
+      agentId: 'writer',
+      scope: { novelId: 'real-novel', sessionId: 'real-session', taskId: 'real-task', hostSurface: 'novel' },
+    })
+    const unsubscribe = session.subscribe((event: DshSessionEvent) => {
+      if (event.type === 'tool_start' && event.tool) toolEvents.push(event.tool)
+    })
+    try {
+      const outcome = await session.prompt('必须调用 writing_params 工具读取当前章节字数区间，然后原样告诉我 chapterWords 的值。不要凭印象回答，也不要使用提示词里的任何占位符。')
+      expect(toolEvents).toContain('writing_params')
+      // 工作空间未写 settings.yaml：工具应返回出厂默认区间
+      expect(outcome.text).toContain('2100-2500')
+    } finally {
+      unsubscribe()
+      await session.dispose()
+    }
+  })
+
+  it('AGENTS.md 中的双花括号变量保持字面量：不取值、不报未知变量', { timeout: 120_000, retry: 2 }, async () => {
+    await writeFile(join(root, 'AGENTS.md'), '变量纪律：{{model}} 与 {{unknown_fact}} 只作字面展示，不得替换。\n', 'utf-8')
+    const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
+    const session = await createDshSession({ agentDir, cwd: root })
+    try {
+      // 官方插值遇到未注册变量会严格抛错；字面量化监听生效时本会话可正常完成
+      const outcome = await session.prompt('请只回复两个字：收到。')
+      expect(outcome.interrupted).toBe(false)
+      expect(outcome.text).toContain('收到')
+    } finally {
       await session.dispose()
     }
   })

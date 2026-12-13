@@ -49,7 +49,7 @@ async function seedRealProviderConfig() {
   // 目录映射沿用种子副本（defaults/agents/directory-mapping.json 已含 正文/→writer），无需夹具。
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词', factoryAgents: true })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: ['read', 'write'] }),
+    await factoryToolBindingsWith({ writer: ['read', 'write', 'get_selection'] }),
     null, 2), 'utf-8')
 }
 

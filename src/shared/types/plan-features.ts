@@ -2,57 +2,44 @@
 import type { AgentScope } from './agent.js'
 import type { McpServerMode } from './mcp.js'
 
-// ── 内置工具（降得快 / 朱雀检测；settings:builtin-tools:get/save）──
-/** 单个内置工具的状态（降得快 / 朱雀检测）：开关意图 + 密钥是否已配置 + 模型侧工具名 */
+// ── 内置工具（降得快 / 朱雀检测 / 写作参数；settings:builtin-tools:get/save）──
+
+/** 工具变量类型：range = 「下限-上限」区间；其余为普通标量（当前写作参数只用 range） */
+export type ToolVariableKind = 'range' | 'number' | 'text' | 'boolean'
+
+/** 一个内置工具可配置变量的声明（渲染层按 kind 生成控件；主进程按 kind 校验） */
+export interface ToolVariableSpec {
+  key: string
+  label: string
+  kind: ToolVariableKind
+  /** 出厂缺省值（字符串形态；数字/布尔在 UI 侧转换） */
+  default?: string
+  hint?: string
+  min?: number
+  max?: number
+}
+
+/** 单个内置工具的状态：开关意图 + 密钥是否已配置 + 当前工具变量值 */
 export interface BuiltinToolStatus {
   id: string
   /** 模型侧工具名（官方注册表直注，无 mcp__ 前缀） */
   toolName: string
   name: string
   description: string
-  /** 开关意图（出厂缺省开启；关闭即整体下线） */
+  /** 开关意图（出厂缺省开启；关闭即整体下线；alwaysEnabled 工具恒为 true） */
   enabled: boolean
-  /** API Key 是否已配置（密钥内容永不回传渲染层） */
+  /** API Key 是否已配置（无密钥工具恒为 false；密钥内容永不回传渲染层） */
   hasKey: boolean
+  /** 当前工具变量值（键 = ToolVariableSpec.key；无变量工具为空对象） */
+  variables: Record<string, string>
 }
 
-/** save 请求：三态载荷（只改开关 / 只改密钥 / 两者同改）；apiKey 空串 = 清除 */
+/** save 请求：四态载荷（开关 / 密钥 / 变量 / 任意组合）；apiKey 空串 = 清除 */
 export interface BuiltinToolsSaveRequest {
   id: string
   enabled?: boolean
   apiKey?: string
-}
-
-// ── 写作参数（settings:writing:get/save）──
-
-/** 剧本/短剧三区间（规范形态「下限-上限」） */
-export interface ScreenplayRangeParams {
-  seconds: string
-  words: string
-  scenes: string
-}
-
-/** get/save 响应：章节字数区间 + 剧本/短剧三区间 */
-export interface WritingParamsResponse {
-  chapterWords: string
-  screenplay: ScreenplayRangeParams
-}
-
-/** 三区间的一端（非负整数、下限小于上限） */
-export interface RangePair {
-  min: number
-  max: number
-}
-
-/** save 请求：章节区间两端；screenplay 缺省 = 不改剧本参数 */
-export interface WritingParamsSaveRequest {
-  min: number
-  max: number
-  screenplay?: {
-    seconds: RangePair
-    words: RangePair
-    scenes: RangePair
-  }
+  variables?: Record<string, string>
 }
 
 // ── 上下文压缩摘要模型（settings:compaction:get/save）──

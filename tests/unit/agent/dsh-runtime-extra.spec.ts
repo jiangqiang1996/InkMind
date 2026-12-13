@@ -17,7 +17,6 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll, type Mock } from 'vitest'
 import { C, setAppConstants } from '../../../src/shared/app-config'
-import { effectiveChapterWords, formatWordRange } from '../../../src/shared/writing-range'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import { appendUsage } from '../../../src/main/usage/usage-ledger'
@@ -1316,6 +1315,25 @@ describe('bootstrapRuntime 引导', () => {
     }
   })
 
+  it('system-prompt/assemble：挂载期监听把 {{变量}} 固定成字面量（不取值、不抛未知变量）', async () => {
+    const dir = nextDir()
+    await getDshRuntime(dir)
+    const ctx = h.state.contexts.find(item => {
+      const listeners = (item as unknown as { listeners?: Map<string, Array<(...args: never[]) => unknown>> }).listeners
+      return listeners?.has('system-prompt/assemble') === true
+    }) as unknown as { listeners: Map<string, Array<(assembly: unknown, context: unknown, next: () => Promise<unknown>) => Promise<unknown>>> }
+    const listener = ctx.listeners.get('system-prompt/assemble')?.[0]
+    expect(listener).toBeTruthy()
+    const assembly = {
+      sections: [{ name: 's', text: '{{model}} 与 {{unknown_fact}}' }],
+      contexts: [],
+      variables: { model: 'deepseek' } as Record<string, string | undefined>,
+    }
+    const final = await listener!(assembly, {}, async () => assembly) as typeof assembly
+    expect(final.variables.model).toBe('{{model}}')
+    expect(final.variables.unknown_fact).toBe('{{unknown_fact}}')
+  })
+
   it('工作空间迁移释放运行时：dispose 当前代并清空驻留快照', async () => {
     const dir = nextDir()
     await getDshRuntime(dir)
@@ -2082,8 +2100,8 @@ describe('createDshSession 装配', () => {
   })
 
   it('会话装配：sessionId 前缀、meta.cwd、模型引用、身份注册与提示注入', async () => {
-    // 本章节用例的绑定面含 count_words：字数硬约束只在工具已授权时注入
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'generate_image', 'count_words'])
+    // 本章节用例的绑定面含 writing_params + count_words：字数硬约束只在两个工具都已授权时注入
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'generate_image', 'writing_params', 'count_words'])
     const onWrite = vi.fn()
     const { dir, session, opts, agent, agentCtx } = await openSession({
       allowedTargetPath: '/ws/novel/a.md',
@@ -2100,7 +2118,7 @@ describe('createDshSession 装配', () => {
       cwd: '/ws/novel',
       agentDir: dir,
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
-      allowedTools: ['read', 'write', 'generate_image', 'count_words'],
+      allowedTools: ['read', 'write', 'generate_image', 'writing_params', 'count_words'],
       allowedTargetPath: '/ws/novel/a.md',
       selection: { text: '选区' },
       onWrite,
@@ -2114,8 +2132,8 @@ describe('createDshSession 装配', () => {
     expect(identity.readPolicyText).toContain('正文/')
     // 目录指南与字数政策注入（setup 内）
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(agentCtx.systemPrompt, '目录指南文本')
-    // buildWordCountPolicy 只收区间（是否注入由工具面 count_words 裁决，与代理身份无关）
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith('2100-2500')
+    // buildWordCountPolicy 已是静态文案（区间由 writing_params 工具读取；是否注入由工具面裁决）
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, mockBuildWordCountPolicy.mock.results[0].value)
     // 书名/作者名块（order 来自配置）
     const novelMeta = agentCtx.contextCalls.find(c => c.name === 'inkmind:novel-meta')
@@ -2172,7 +2190,7 @@ describe('createDshSession 装配', () => {
     await narrowed.session.dispose()
 
     // 已授权 write 时注入文件产出规则；chapter_write 一并授权时追加整篇正文写入规则
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'count_words'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'writing_params', 'count_words'])
     const full = await openSession()
     const injected = full.agentCtx.contextCalls.find(c => c.name === 'inkmind:file-output')
     expect(injected?.text).toContain(C().fileOutputInstructions.chat)
@@ -2255,7 +2273,7 @@ describe('createDshSession 装配', () => {
     expect(agentCtx.contextCalls).toHaveLength(0)
     expect(mockInjectReadPolicy).not.toHaveBeenCalledWith(agentCtx.systemPrompt, expect.any(String))
     // 无 agentId → 无身份故不发生字数政策注入；区间照常组装（buildWordCountPolicy 只收 range，与代理身份无关）
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith('2100-2500')
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, null)
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(agentCtx.systemPrompt, '目录指南文本')
     expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
@@ -2942,7 +2960,7 @@ describe('createDshSession 门面方法', () => {
 // ============================================================
 describe('官方子代理身份桥', () => {
   it('子代理继承父身份：任务键、subagent 剥离、目标/选区下沉、指南与字数政策', async () => {
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'subagent', 'write', 'count_words', 'workflow'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'subagent', 'write', 'writing_params', 'count_words', 'workflow'])
     const selection = { text: '选区' }
     const onWrite = vi.fn(async (params: { relPath: string }) => ({ filePath: params.relPath }))
     const onRead = vi.fn()
@@ -2965,7 +2983,7 @@ describe('官方子代理身份桥', () => {
       directoryGuide: '目录指南文本',
     })
     // 子代理工具面 = 父工具面剔除委派族（委派与工作流取 constants delegationToolNames 单一真源）
-    expect(childIdentity.allowedTools).toEqual(['read', 'write', 'count_words', 'workflow'])
+    expect(childIdentity.allowedTools).toEqual(['read', 'write', 'writing_params', 'count_words', 'workflow'])
     // 本轮只读票据属整棵任务树：子代理沿用同一不可变 grant 视图（子会话不得被收窄或丢弃）
     expect(childIdentity.readGrant).toBe(readGrant)
     // 工具可见即可执行：write 仍在子代理工具面里 → 直写回调随父继承（任务键归父任务，文件卡挂在发起委派的那轮）
@@ -4167,19 +4185,15 @@ describe('会话门面待送达投递（steer/followup/removePending/pending）'
   })
 })
 
-describe('章节字数区间读取失败降级', () => {
-  it('写作参数读取抛错：本次会话按出厂默认区间注入并留痕（硬约束区恒可用）', async () => {
-    mockGetChapterWordsSetting.mockRejectedValueOnce(new Error('settings.yaml 读取失败'))
-    // count_words 已授权：字数硬约束照常注入系统提示（读取失败不放开字数口径）
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'count_words'])
+describe('章节字数政策不再读设置（零变量）', () => {
+  it('装配期不读写作参数：注入静态政策文本，区间由 writing_params 工具在调用时读取', async () => {
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'writing_params', 'count_words'])
 
     const { agentCtx, session } = await openSession()
 
-    expect(logSpies.warn).toHaveBeenCalledWith('[dsh-runtime] 章节字数区间读取失败，本次按出厂默认区间注入:', expect.any(Error))
-    // 读取失败不放开字数口径：按出厂默认区间组装硬约束文本
-    const expectedRange = formatWordRange(effectiveChapterWords(null))
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith(expectedRange)
-    expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, `【章节字数硬约束】${expectedRange}`)
+    expect(mockGetChapterWordsSetting).not.toHaveBeenCalled()
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
+    expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, mockBuildWordCountPolicy.mock.results[0]?.value)
     await session.dispose()
   })
 })

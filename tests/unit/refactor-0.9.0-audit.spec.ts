@@ -113,11 +113,14 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
     }
   })
 
-  it('写作参数：纯逻辑单源 + 面板 + IPC 通道', () => {
+  it('写作参数工具化：纯逻辑单源 + writing_params 工具 + 模型工具页变量；独立面板与 IPC 已退役', () => {
     expect(appFileExists('src/shared/writing-range.ts')).toBe(true)
-    expect(appFileExists('src/renderer/components/settings/WritingPanel.vue')).toBe(true)
-    expect(ipcText).toContain('settings:writing:get')
-    expect(ipcText).toContain('settings:writing:save')
+    expect(appFileExists('src/main/tools/writing-params.ts')).toBe(true)
+    expect(appFileExists('src/renderer/components/settings/WritingPanel.vue')).toBe(false)
+    expect(ipcText).not.toContain('settings:writing:get')
+    expect(ipcText).not.toContain('settings:writing:save')
+    expect(scanSources(/writing_params/).length).toBeGreaterThan(0)
+    expect(scanSources(/get_selection/).length).toBeGreaterThan(0)
   })
 
   it('内置工具：宿主自实现目录齐备，旧 MCP 服务形态整体退役（不得复辟）', () => {
@@ -139,12 +142,22 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
       const hits = scanSources(pattern)
       expect(hits, `${String(pattern)} → ${formatHits(hits)}`).toHaveLength(0)
     }
-    // 出厂常量：两项声明 + 运行时配置段；工具名是裸名（无 mcp__ 前缀）
-    expect(constants.builtinTools.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque'])
-    expect(constants.builtinTools.tools.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text'])
-    for (const tool of constants.builtinTools.tools) {
-      expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
+    // 出厂常量：三项声明（两项外部服务 + 本地写作参数工具）；工具名是裸名（无 mcp__ 前缀）
+    const builtinDecls = constants.builtinTools.tools as unknown as Array<{
+      id: string
+      toolName: string
+      runtime?: Record<string, unknown>
+      requiresKey?: boolean
+      variables?: Array<{ key: string }>
+    }>
+    expect(builtinDecls.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
+    expect(builtinDecls.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
+    for (const tool of builtinDecls) {
+      // 外部服务工具必须有运行时配置；本地写作参数工具无 runtime，四变量在 variables 里
+      if (tool.requiresKey !== false) expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
     }
+    expect(builtinDecls.find(tool => tool.id === 'writing_params')?.variables?.map(variable => variable.key))
+      .toEqual(['chapterWords', 'episodeSeconds', 'episodeWords', 'sceneCount'])
     // 构建接线：内置工具随主进程打包，不再有独立服务入口与解包目录
     const viteConfig = readApp('electron.vite.config.ts')
     expect(viteConfig).not.toContain('mcp/jiang_de_kuai')
@@ -403,8 +416,10 @@ describe('0.9.0 重构审计 · 全链反向对账（防「静默断链」类功
       // 工作空间级能力工具（与对外 MCP 同一份能力清单；能力名在此声明）
       'src/main/workspace-tools/capabilities.ts',
       'src/main/agent/rename-tools.ts',
+      'src/main/agent/selection-tool.ts',
       'src/main/tools/humanize-text.ts',
       'src/main/tools/detect-ai-text.ts',
+      'src/main/tools/writing-params.ts',
     ].map(readApp).join('\n')
     const factoryNames = new Set([...factorySources.matchAll(/name:\s*'([a-z_]+)'/g)].map(match => match[1] ?? ''))
     const agentsConstants = constants.agents as unknown as {

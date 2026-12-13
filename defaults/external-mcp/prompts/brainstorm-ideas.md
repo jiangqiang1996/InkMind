@@ -1,6 +1,6 @@
 # 创意发散
 
-先读项目 `AGENTS.md` 与相关设定/大纲（在 `{{novelPath}}` 下）。
+先确认小说、取得 novelId，用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md，再读相关设定/大纲。
 
 ## 交付
 
@@ -12,8 +12,8 @@
 
 ## 写入
 
-- 用户明确要保存时，用你自己的文件工具写入 `{{novelPath}}/资料库/灵感/`（可自建子目录）。
+- 用户明确要保存时，用你自己的文件工具写入 `novelPath` 下的 `资料库/灵感/`（可自建子目录）。
 - 不把讨论过程写进正文；不写助手痕迹。
 - 外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确方向时先询问用户。

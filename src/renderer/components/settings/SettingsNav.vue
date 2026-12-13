@@ -96,7 +96,6 @@ const NAV_META: Record<SettingsPanel, { group: NavGroupId; label: string }> = {
   global: { group: 'agents-tools', label: NAV.items.global },
   'model-tools': { group: 'agents-tools', label: NAV.items['model-tools'] },
   'mcp-access': { group: 'agents-tools', label: NAV.items['mcp-access'] },
-  writing: { group: 'writing', label: NAV.items.writing },
   'selection-actions': { group: 'writing', label: NAV.items['selection-actions'] },
   'agent-suggestions': { group: 'writing', label: NAV.items['agent-suggestions'] },
   usage: { group: 'data', label: NAV.items.usage },

@@ -141,11 +141,6 @@ export function outlineFormatSpec(kind: FileFormatKind): OutlineFormatSpec {
   return C().outlineFormats[kind]
 }
 
-/** JSON 字符串内容转义（骨架占位落在 JSON 上下文时用）：去掉外层引号，只留转义后的内容 */
-function escapeJsonStringContent(value: string): string {
-  return JSON.stringify(value).slice(1, -1)
-}
-
 /** 初始骨架的格式裁决：按最终文件名的扩展名走——用户手动指定后缀时以手写格式为准
  *  （在正文里写 .tl 就得到一份可用的时间轴文件，而不是空壳）；
  *  所选格式的扩展名与最终名一致时以所选格式为准——角色设计域的 .md 是「角色卡」，
@@ -160,13 +155,24 @@ export function skeletonKindFor(fileName: string, selectedKind?: FileFormatKind)
   return fileFormatKindOf(fileName)
 }
 
-/** 指定格式的初始骨架（新建文件落盘内容）；name 提供时替换骨架内 `{{name}}` 占位。
- *  占位按所在上下文转义：角色卡在 YAML 双引号上下文、思维导图在 JSON 字符串上下文，其余格式原样替换。
- *  （三段转义写在同一行：兜底段「原样替换」当前无格式命中，属占位扩展位——工作空间覆盖层可给
- *   其它格式的骨架加 `{{name}}`，故不可删，也不得为凑行覆盖率把它拆成独立分支行。） */
+/** 指定格式的初始骨架（新建文件落盘内容）。
+ *  name 提供时按格式语义写入：思维导图设置根节点 title，角色卡填 id/name 的 YAML 双引号值；
+ *  其它格式保持骨架原样。不再使用任何 `{{name}}` 占位符。 */
 export function outlineSkeleton(kind: FileFormatKind, name?: string): string {
   const skeleton = C().outlineFormats[kind].skeleton
-  if (name === undefined || !skeleton.includes('{{name}}')) return skeleton
-  const escaped = kind === 'characterCard' ? escapeYamlDoubleQuoted(name) : kind === 'mind' ? escapeJsonStringContent(name) : name
-  return skeleton.split('{{name}}').join(escaped)
+  if (name === undefined) return skeleton
+  if (kind === 'mind') {
+    try {
+      const parsed = JSON.parse(skeleton) as { title?: string }
+      parsed.title = name
+      return `${JSON.stringify(parsed, null, 2)}\n`
+    } catch {
+      return skeleton
+    }
+  }
+  if (kind === 'characterCard') {
+    const escaped = escapeYamlDoubleQuoted(name)
+    return skeleton.replace('id: ""', `id: "${escaped}"`).replace('name: ""', `name: "${escaped}"`)
+  }
+  return skeleton
 }

@@ -8,6 +8,7 @@
 import type { AgentId, AgentScope } from './types/agent.js'
 import type { McpServerMode } from './types/mcp.js'
 import type { CatalogNode } from './catalog-types.js'
+import type { ToolVariableSpec } from './types/plan-features.js'
 
 /** 正则源（pattern 为 RegExp 源文本，flags 缺省空串）：载入时 new RegExp 编译并校验 */
 export interface RegexSpec {
@@ -43,12 +44,20 @@ interface BuiltinToolConfig {
   keyLabel: string
   /** 密钥输入框占位 */
   keyPlaceholder: string
+  /** false = 无密钥工具（如 writing_params），注册不要求密钥 */
+  requiresKey?: boolean
+  /** true = 常驻工具，开关只读 */
+  alwaysEnabled?: boolean
+  /** 可配置变量声明（写作参数工具用） */
+  variables?: ToolVariableSpec[]
 }
 
 /** 内置工具段（降得快 / 朱雀检测；真源 defaults/constants.json builtinTools 段） */
 interface BuiltinToolsConfig {
   /** settings.yaml 分节键（开关意图；密钥走 local/auth.json 加密存储） */
   settingsNamespace: string
+  /** settings.yaml 通用工具变量分节键（writing_params 走 inkmind-writing 兼容存量） */
+  variablesNamespace: string
   /** auth.json 中密钥条目名前缀（keyRefPrefix + id） */
   keyRefPrefix: string
   /** 出厂缺省开关（true = 装好填密钥即可用） */
@@ -923,8 +932,6 @@ export interface IpcChannelNames {
   SETTINGS_CUSTOMAGENT_DELETE: string
   SETTINGS_BUILTIN_TOOLS_GET: string
   SETTINGS_BUILTIN_TOOLS_SAVE: string
-  SETTINGS_WRITING_GET: string
-  SETTINGS_WRITING_SAVE: string
   SETTINGS_APPROVAL_GET: string
   SETTINGS_APPROVAL_SET: string
   SETTINGS_TRAY_GET: string
@@ -2153,7 +2160,7 @@ interface ScreenplayWritingConfig {
   ui: Record<string, string>
 }
 
-/** 写作段（章节字数区间硬约束：区间在「设置 → 写作参数」维护，注入写作类代理系统提示） */
+/** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 writing_params 工具读取） */
 interface WritingConfig {
   /** settings.yaml 分节键（写作参数；章节字数区间） */
   settingsNamespace: string
@@ -2165,7 +2172,7 @@ interface WritingConfig {
   rangeSeparator: string
   /** 区间上限的合法最大值（防误填撑爆提示词与自检语义） */
   rangeMaxValue: number
-  /** 字数硬约束注入文案模板（{range} 占位替换） */
+  /** 字数硬约束注入文案（静态政策；区间由 writing_params 工具读取） */
   wordCountInstruction: string
   /** 正文格式与产物冲突优先级硬规则文案（全代理系统提示段） */
   writingPolicyInstruction: string
@@ -2175,7 +2182,7 @@ interface WritingConfig {
   chapterTitle: ChapterTitleConfig
   /** 剧本/短剧写作参数（单集时长、字数、场数区间与时长估算语速） */
   screenplay: ScreenplayWritingConfig
-  /** 写作参数面板文案（真源 defaults/constants.json writing.ui 段） */
+  /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页） */
   ui: Record<string, string>
 }
 
@@ -2756,7 +2763,7 @@ interface AboutUiText {
 export type SettingsNavGroupId = 'general' | 'models' | 'agents-tools' | 'writing' | 'data'
 
 /** 设置窗口面板 id（settings.ui.nav.items 与 subtitles 键集合；与 stores/settings SettingsPanel 同清单） */
-type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'image-generation' | 'agents' | 'custom-agents' | 'skills' | 'writing' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
+type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'image-generation' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 
 /** 设置窗口导航文案（分组标题与面板标签；SettingsLayout 区块标题复用 items） */
 interface SettingsNavText {
@@ -2830,7 +2837,6 @@ interface SettingsUiText {
     imageGeneration: string
     compaction: string
     skills: string
-    writing: string
     global: string
     modelTools: string
     mcpAccess: string
@@ -3269,7 +3275,7 @@ export interface OutlineFormatSpec {
   label: string
   /** 一句话用途（创建向导的格式说明） */
   description: string
-  /** 新建该格式文件时的初始骨架内容（其余为空串）；骨架内 `{{name}}` 占位在创建时替换为文件名 */
+  /** 新建该格式文件时的初始骨架内容（其余为空串）；创建时由 outlineSkeleton 按格式写入文件名 */
   skeleton: string
 }
 

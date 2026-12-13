@@ -21,6 +21,10 @@ vi.mock('../../../../src/main/settings/runtime-settings', () => ({
     if (rangeState.fail) throw new Error('settings read failed')
     return '1-100'
   }),
+  readWritingParams: vi.fn(async () => ({
+    chapterWords: '2100-2500',
+    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
+  })),
 }))
 
 const flavorState = vi.hoisted(() => ({ available: true }))
@@ -124,10 +128,13 @@ describe('外部驱动模式能力集', () => {
     expect(instructions.project.exists).toBe(true)
     expect(typeof instructions.global.path).toBe('string')
 
-    const workflow = await tool('get_workflow').run({ workflow: 'inkmind_workspace_guide', novelId: created.novelId }) as { text: string }
+    const workflow = await tool('get_workflow').run({ workflow: 'inkmind_workspace_guide' }) as { text: string }
     expect(workflow.text).toContain('工作空间')
     expect(workflow.text).not.toContain('{{')
     await expect(tool('get_workflow').run({ workflow: 'nope' })).rejects.toThrow('未知流程')
+    const writingParams = await tool('get_writing_params').run({}) as { chapterWords: string; screenplay: { seconds: string } }
+    expect(writingParams.chapterWords).toBe(C().writing.defaultChapterWords)
+    expect(writingParams.screenplay.seconds).toBe(C().writing.screenplay.defaultEpisodeSeconds)
 
     for (const kind of formatSpecKinds) {
       const spec = await tool('get_format_spec').run({ kind, novelId: created.novelId, name: '示例' }) as {
@@ -315,10 +322,9 @@ describe('外部驱动模式能力集', () => {
   })
 
   it('全部流程文件可渲染，且不出现内部模型/文件 IO/版本工具名', async () => {
-    const [novel] = await tool('list_novels').run({}) as Array<{ id: string }>
     const forbidden = ['chat_status', 'chat_abort', 'run_pipeline', 'pause_pipeline', 'resume_pipeline', 'chapter_write', 'chapter_commit', 'snapshot_files', 'list_versions', 'rollback_version', 'write_file', 'read_file', 'list_files', 'update_tool_bindings', 'create_skill', 'install_plugin']
     for (const spec of externalPromptSpecs) {
-      const text = await renderWorkflow(spec.name, { novelId: novel.id, title: '示例', path: '/tmp/x', instruction: '示例要求' })
+      const text = await renderWorkflow(spec.name)
       expect(text.length, spec.name).toBeGreaterThan(0)
       expect(text, spec.name).not.toContain('{{')
       for (const name of forbidden) expect(text, `${spec.name} 不应出现 ${name}`).not.toContain(name)
@@ -326,25 +332,25 @@ describe('外部驱动模式能力集', () => {
   })
 
   it('写正文流程内嵌完整质量闭环：写前体检、落盘校验与 AI 味自查；可选参数不得内嵌进调用示例', async () => {
-    const [novel] = await tool('list_novels').run({}) as Array<{ id: string }>
-    const body = await renderWorkflow('inkmind_write_body', { novelId: novel.id, title: '开端', instruction: '写' })
+    const body = await renderWorkflow('inkmind_write_body')
     expect(body).toContain('check_body_text')
     expect(body).toContain('inspect_body')
     expect(body).toContain('"mode": "flavor"')
     expect(body).toContain('validate_file')
+    expect(body).toContain('get_writing_params')
     // 可选参数（如 volume）只能作为说明出现，不得内嵌进 JSON 调用示例——占位文本会被外部模型照抄进工具调用
     expect(body).not.toContain('"volume"')
-    const golden = await renderWorkflow('inkmind_golden_three_chapters', { novelId: novel.id, instruction: '改' })
+    const golden = await renderWorkflow('inkmind_golden_three_chapters')
     expect(golden).toContain('inspect_body')
-    const style = await renderWorkflow('inkmind_webnovel_style', { novelId: novel.id, instruction: '改' })
+    const style = await renderWorkflow('inkmind_webnovel_style')
     expect(style).toContain('inspect_body')
     // 平台作家课堂的投稿前口径必须落到外部流程里，外部接入与内置技能同面
     expect(body).toContain('动笔前想清五件事')
     expect(body).toContain('章首不进现场就是失分')
-    const deai = await renderWorkflow('inkmind_deai_flavor', { novelId: novel.id, instruction: '改' })
+    const deai = await renderWorkflow('inkmind_deai_flavor')
     expect(deai).toContain('基础硬伤清底')
     expect(deai).toContain('章尾升华')
-    const check = await renderWorkflow('inkmind_consistency_guard', { novelId: novel.id, instruction: '查' })
+    const check = await renderWorkflow('inkmind_consistency_guard')
     expect(check).toContain('前后设定矛盾')
     expect(check).toContain('金手指太万能')
     expect(check).toContain('基础文字硬伤')
@@ -497,24 +503,22 @@ describe('外部驱动模式能力集', () => {
     }
     registerExternalPrompts(server as never)
     expect(registered.length).toBe(externalPromptSpecs.length)
-    const [novel] = await tool('list_novels').run({}) as Array<{ id: string }>
-    const create = await registered.find(item => item.name === 'inkmind_create_novel')!.callback({ name: '提示词书' })
+    const create = await registered.find(item => item.name === 'inkmind_create_novel')!.callback({})
     expect(create.messages[0].content.text).toContain('create_novel')
-    const write = await registered.find(item => item.name === 'inkmind_write_body')!.callback({ novelId: novel.id, title: '开端' })
+    const write = await registered.find(item => item.name === 'inkmind_write_body')!.callback({})
     expect(write.messages[0].content.text).toContain('plan_chapter')
     expect(write.messages[0].content.text).not.toContain('{{')
-    const missing = await registered.find(item => item.name === 'inkmind_write_body')!.callback({})
-    expect(missing.messages[0].content.text).toContain('当前未指定小说')
+    const again = await registered.find(item => item.name === 'inkmind_write_body')!.callback({})
+    expect(again.messages[0].content.text).toBe(write.messages[0].content.text)
   })
 
-  it('缺省小说 id 返回结构化选择引导（工具与提示词两条路径）', async () => {
+  it('流程提示词不接受参数：缺省小说时由工具引导，文本本身保持静态', async () => {
     await expect(tool('get_novel_layout').run({})).rejects.toThrow('必须指定小说')
-    const workflow = await renderWorkflow('inkmind_write_body', {})
-    expect(workflow).toContain('当前未指定小说')
+    const workflow = await renderWorkflow('inkmind_write_body')
+    expect(workflow).toContain('resolve_novel')
     expect(workflow).toContain('list_novels')
-    const missing = await renderWorkflow('inkmind_write_body', { novelId: 'not-exist' })
-    expect(missing).toContain('不存在')
-    const prompt = await renderWorkflow('inkmind_create_novel', { name: '新书' })
+    expect(workflow).not.toContain('{{')
+    const prompt = await renderWorkflow('inkmind_create_novel')
     expect(prompt).toContain('create_novel')
     expect(prompt).not.toContain('{{')
   })
@@ -652,7 +656,7 @@ describe('外部驱动模式能力集', () => {
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, '不存在') })).rejects.toThrow('目录不存在')
   }, 60000)
 
-  it('AGENTS.md 内联：布局回执 / 流程提示词 / get_instructions 缺省内容', async () => {
+  it('AGENTS.md 由工具读取：布局回执 / get_instructions 有内容；流程提示词保持静态', async () => {
     await writeFile(join(root, 'AGENTS.md'), '全局规则令牌 GLOBAL_RULE_TOKEN\n', 'utf-8')
     const created = await tool('create_novel').run({ name: '指令书' }) as { novelId: string; novelPath: string }
     await writeFile(join(created.novelPath, 'AGENTS.md'), '项目规则令牌 PROJECT_RULE_TOKEN\n', 'utf-8')
@@ -664,13 +668,13 @@ describe('外部驱动模式能力集', () => {
     expect(layout.instructions.global.content).toContain('GLOBAL_RULE_TOKEN')
     expect(layout.instructions.project.content).toContain('PROJECT_RULE_TOKEN')
 
-    const workflow = await tool('get_workflow').run({ workflow: 'inkmind_write_body', novelId: created.novelId }) as { text: string }
-    expect(workflow.text).toContain('AGENTS.md 自动注入')
-    expect(workflow.text).toContain('GLOBAL_RULE_TOKEN')
-    expect(workflow.text).toContain('PROJECT_RULE_TOKEN')
+    const workflow = await tool('get_workflow').run({ workflow: 'inkmind_write_body' }) as { text: string }
+    expect(workflow.text).toContain('get_instructions')
+    expect(workflow.text).not.toContain('GLOBAL_RULE_TOKEN')
+    expect(workflow.text).not.toContain('PROJECT_RULE_TOKEN')
 
     const globalOnly = await tool('get_workflow').run({ workflow: 'inkmind_create_novel' }) as { text: string }
-    expect(globalOnly.text).toContain('GLOBAL_RULE_TOKEN')
+    expect(globalOnly.text).not.toContain('GLOBAL_RULE_TOKEN')
 
     const instructions = await tool('get_instructions').run({ novelId: created.novelId }) as {
       global: { content?: string; path: string }

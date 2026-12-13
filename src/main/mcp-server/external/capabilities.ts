@@ -32,7 +32,7 @@ import { newMcpTaskId } from '../task-id.js'
 import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
-import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
+import { getChapterWordsSetting, readWritingParams } from '../../settings/runtime-settings.js'
 import { writeLog } from '../../logger.js'
 import { compareNaturalName } from '../../../shared/natural-sort.js'
 import { describeError } from '../../../shared/error-text.js'
@@ -800,8 +800,13 @@ async function getFormatSpecTool(args: Record<string, unknown>): Promise<unknown
 async function getWorkflowTool(args: Record<string, unknown>): Promise<unknown> {
   const workflow = typeof args.workflow === 'string' ? args.workflow : ''
   if (!externalPromptNames.includes(workflow)) throw new Error(`未知流程：${workflow}；可用：${externalPromptNames.join(' / ')}`)
-  const text = await renderWorkflow(workflow, args)
+  const text = await renderWorkflow(workflow)
   return { workflow, text }
+}
+
+/** 写作参数（工作空间级）：与内置 writing_params 工具同源，供外部流程读取。 */
+async function getWritingParamsTool(): Promise<unknown> {
+  return readWritingParams()
 }
 
 /** 技能启用态单点裁决（list/read/run 共用）：停用 = 全局完全不可见，与代理绑定相互独立 */
@@ -1086,7 +1091,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'get_instructions',
     title: '读取指令文件',
-    description: '返回全局/项目 AGENTS.md 的绝对路径、存在性、大小与内容（缺省附带内容，超上限只给大小；includeContent=false 只取路径）。布局回执与流程提示词已自动内联其内容，本工具用于读取最新全文。',
+    description: '返回全局/项目 AGENTS.md 的绝对路径、存在性、大小与内容（缺省附带内容，超上限只给大小；includeContent=false 只取路径）。流程提示词不再自动内联指令内容，开始任何流程前调用本工具读取全文。',
     parameters: {
       novelId: { type: 'string', description: '小说 ID（可选；提供时返回项目 AGENTS.md）' },
       includeContent: { type: 'boolean', description: '是否附带文件内容（缺省附带；传 false 只给路径与大小）' },
@@ -1100,19 +1105,17 @@ export const externalCapabilities: readonly ToolCapability[] = [
     description: '按流程名返回内置提示词文本（给不支持 MCP Prompts 的客户端兜底）。',
     parameters: {
       workflow: { type: 'string', required: true, enum: [...externalPromptNames], description: '流程名（inkmind_*）' },
-      novelId: { type: 'string', description: '小说 ID（创作类流程建议提供）' },
-      instruction: { type: 'string', description: '用户当轮补充要求' },
-      path: { type: 'string', description: '相关文件路径（如去 AI 味/参考拆解）' },
-      query: { type: 'string', description: '选书查询' },
-      name: { type: 'string', description: '示例名称（如导图/时间轴名称）' },
-      author: { type: 'string', description: '作者名（建书流程）' },
-      kind: { type: 'string', description: '格式种类（格式总览流程）' },
-      relPath: { type: 'string', description: '.rel 路径（关系图流程）' },
-      sources: { type: 'string', description: '原稿绝对路径清单（导入流程，逗号分隔）' },
-      chapterNumber: { type: 'string', description: '章号（写作流程）' },
     },
     mutation: 'direct',
     run: getWorkflowTool,
+  },
+  {
+    name: 'get_writing_params',
+    title: '读取写作参数',
+    description: '返回当前生效写作参数：章节字数区间 chapterWords，短剧单集时长/字数/场数区间。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
+    parameters: {},
+    mutation: 'direct',
+    run: getWritingParamsTool,
   },
   {
     name: 'list_skills',

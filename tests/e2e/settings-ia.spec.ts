@@ -7,7 +7,7 @@
  * C. 空态一致性：供应商（无双重 padding）/绑定（居中引导 + 跳转）/自定义代理（空态内联 CTA、页脚隐藏）/
  *    用量（count=0 隐藏表格只留单一空态文案）/建议（删空后引导 + 恢复默认）；
  * D. 拆分面板：代理指令（外层标题「代理指令」+ 内层「指令内容」去重）/
- *    模型工具（仅两项内置工具卡；联网搜索与 workflow 无设置面）与 MCP 接入（textarea
+ *    模型工具（内置工具与写作参数卡；联网搜索与 workflow 无设置面）与 MCP 接入（textarea
  *    铺满面板、外部服务器/对外服务两段分工、双向接入说明）；
  * E. 默认作者名迁入图像生成面板：保存落盘 config.json defaultAuthorName、重开回显、清除；
  * F. 列表控件尺度与层级：删除/卸载钮 small 档（高度 ≥26px）、不可点击卡片无 hover 反馈（背景/边框均不变）、
@@ -44,7 +44,7 @@ const NAV_GROUPS: Array<{ title: string; panels: string[] }> = [
   { title: '通用', panels: ['小说存放目录', '字体大小', '主题', '托盘', '关于作者'] },
   { title: '模型与图像', panels: ['供应商配置', '模型与代理绑定', '上下文压缩', '图像生成'] },
   { title: '代理与工具', panels: ['代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入'] },
-  { title: '写作辅助', panels: ['写作参数', '选区快捷操作', '代理快捷建议'] },
+  { title: '写作辅助', panels: ['选区快捷操作', '代理快捷建议'] },
   { title: '数据', panels: ['用量统计', '备份与迁移'] },
 ]
 const ALL_LABELS = NAV_GROUPS.flatMap(group => group.panels)
@@ -61,7 +61,6 @@ const PANEL_ROOTS: Record<string, string> = {
   代理配置: '.agents-prompt-panel',
   自定义代理: '.custom-agents-panel',
   技能管理: '.skill-panel',
-  写作参数: '.writing-panel',
   代理指令: '.global-instructions-panel',
   模型工具: '.model-tools-panel',
   'MCP 接入': '.mcp-access-panel',
@@ -247,14 +246,15 @@ test('B2: 拆分与迁移面板的副标题文案准确', async () => {
 
 // ==================== C. 空态一致性 ====================
 
-test('B3: 写作参数面板可挂载并显示短剧参数（不触发 node:path 渲染错误）', async () => {
-  await gotoPanel('写作参数')
-  const panel = settings.locator('.writing-panel')
+test('B3: 写作参数已并入模型工具页，章节与短剧区间变量可见', async () => {
+  await gotoPanel('模型工具')
+  const panel = settings.locator('.model-tools-panel')
   await expect(panel).toBeVisible({ timeout: 15_000 })
-  await expect(panel.getByTestId('screenplay-seconds-min')).toBeVisible()
-  await expect(panel.getByTestId('screenplay-words-min')).toBeVisible()
-  await expect(panel.getByTestId('screenplay-scenes-min')).toBeVisible()
-  await expect(panel.getByTestId('screenplay-preview')).toContainText('单集场数')
+  await expect(panel.getByTestId('builtin-tool-writing_params')).toBeVisible()
+  await expect(panel.getByTestId('builtin-var-writing_params-chapterWords-min')).toBeVisible()
+  await expect(panel.getByTestId('builtin-var-writing_params-episodeSeconds-min')).toBeVisible()
+  await expect(panel.getByTestId('builtin-var-writing_params-episodeWords-min')).toBeVisible()
+  await expect(panel.getByTestId('builtin-var-writing_params-sceneCount-min')).toBeVisible()
 })
 
 test('C1: 供应商空态无双重 padding（外层 margin 归零）', async () => {
@@ -349,13 +349,14 @@ test('D2: MCP 接入页：外部服务器 JSON 配置铺满面板，双向接入
   await expect(panel.locator('[data-testid="mcp-config-path"]')).toContainText('settings.yaml')
 })
 
-test('D3: 模型工具页：仅两项内置工具卡，联网搜索与 workflow 无设置面', async () => {
+test('D3: 模型工具页：三项工具卡（含写作参数），联网搜索与 workflow 无设置面', async () => {
   await gotoPanel('模型工具')
   const panel = settings.locator('.model-tools-panel')
   await expect(panel.locator('.n-spin-body, .mt-loading')).toHaveCount(0, { timeout: 15_000 })
-  // 内置工具两个卡片与裸工具名在场（功能未随页面拆分减少）
+  // 三个工具卡片与裸工具名在场（写作参数并入后仍无独立设置页）
   await expect(panel.locator('[data-testid="builtin-tool-zhuque"]')).toBeVisible()
   await expect(panel.locator('[data-testid="builtin-tool-jiang_de_kuai"]')).toBeVisible()
+  await expect(panel.locator('[data-testid="builtin-tool-writing_params"]')).toBeVisible()
   // 联网搜索无设置面（描述段已移除）：没有可保存状态，可见性一律走工具绑定
   await expect(panel.getByText('联网搜索')).toHaveCount(0)
   await expect(panel.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
@@ -411,9 +412,9 @@ test('F1: 选区面板 alert 长说明在正文槽、删除钮 small 档、卡�
   await gotoPanel('选区快捷操作')
   const panel = settings.locator('.actions-panel')
   const alert = panel.locator('.n-alert').first()
-  // 标题槽只留短标题，长说明在正文（正文槽含 {selection} 语义句）
+  // 标题槽只留短标题，长说明在正文（正文槽说明选区由 get_selection 工具读取）
   await expect(alert.locator('.n-alert-body__title')).toContainText('快捷按钮说明')
-  await expect(alert).toContainText('{selection}')
+  await expect(alert).toContainText('get_selection')
 
   // 删除钮 small 档（≥26px）
   const delBox = await panel.locator('.action-item').first().getByRole('button', { name: '删除' }).boundingBox()

@@ -129,13 +129,11 @@ const api = {
     onQuestionSettled: subscribe(IPC_CHANNELS.AGENT_QUESTION_SETTLED)
   },
 
-  // 10-writing 增强写作 + 写作参数（章节字数区间）
+  // 10-writing 增强写作（批量生成 / 文章重写）
   writing: {
     batchGenerate: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_BATCH_GENERATE, data),
     onBatchProgress: subscribe(IPC_CHANNELS.AGENT_BATCH_PROGRESS),
-    articleRewrite: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_ARTICLE_REWRITE, data),
-    get: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WRITING_GET),
-    save: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WRITING_SAVE, data)
+    articleRewrite: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_ARTICLE_REWRITE, data)
   },
 
   // 上下文压缩（摘要模型设置；官方 dsh-compaction-basic 的 summarization 对）

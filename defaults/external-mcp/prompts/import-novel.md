@@ -4,7 +4,7 @@
 
 ## 第 1 步：置备
 
-调用：
+先向用户确认原稿路径；用户给出多个路径时一并传入。调用：
 
 ```json
 import_novel({ "sources": ["C:\\绝对路径\\原稿.txt"] })
@@ -13,8 +13,6 @@ import_novel({ "sources": ["C:\\绝对路径\\原稿.txt"] })
 - `sources` 必须是绝对路径；文件或目录都可以。
 - 回执给出 `novelId`、`sourceArchiveDir`、`candidateFile`、`manifestFile`、`planFile`、`candidateCount`。
 - 书已经建好，**禁止再调 create_novel**。
-
-用户当轮给出的来源：`{{sources}}`。如果为空，先问用户原稿在哪里。
 
 ## 第 2 步：识别与写计划
 
@@ -49,7 +47,7 @@ import_novel({ "sources": ["C:\\绝对路径\\原稿.txt"] })
 调用：
 
 ```json
-import_place({ "novelId": "...", "planPath": "C:\\...\\资料库\\导入原稿\\搬运计划.json" })
+import_place({ "novelId": 导入置备返回的 novelId, "planPath": "C:\\...\\资料库\\导入原稿\\搬运计划.json" })
 ```
 
 - 程序按行区间取原文、装配正文、逐条回读校验。
@@ -65,7 +63,7 @@ import_place({ "novelId": "...", "planPath": "C:\\...\\资料库\\导入原稿\\
 ## 第 5 步：收口
 
 ```json
-import_finish({ "novelId": "...", "outcome": "done", "note": "可选" })
+import_finish({ "novelId": 导入置备返回的 novelId, "outcome": "done", "note": "可选" })
 ```
 
 - `done` 前会核对搬运台账；有失败/空洞/缺失会拒绝，先修计划重跑。

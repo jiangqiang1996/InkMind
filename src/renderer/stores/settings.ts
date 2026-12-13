@@ -13,7 +13,7 @@ import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinki
 import { normalizeAgentTemperature } from '@shared/model-temperature'
 import { describeThrown } from '../utils/errors'
 
-export type SettingsPanel = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'image-generation' | 'agents' | 'custom-agents' | 'skills' | 'writing' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
+export type SettingsPanel = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'image-generation' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 type FormState = 'empty' | 'submitting' | 'success' | 'error'
 type ListState = 'loading' | 'loaded' | 'empty' | 'error'
 export type DiscoverState = 'idle' | 'fetching' | 'success' | 'error'

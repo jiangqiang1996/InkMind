@@ -1218,7 +1218,7 @@ describe('runChat (via chat)', () => {
     expect(promptText).not.toContain('AGENTS.md')
   })
 
-  it('selectedText 加入 prompt', async () => {
+  it('selectedText 不再拼进 prompt：改随身份下发，由 get_selection 工具读取', async () => {
     let promptText = ''
     mockCreateDshSession.mockImplementation(async () => makePromptCapturingSession(text => { promptText = text }))
 
@@ -1228,8 +1228,12 @@ describe('runChat (via chat)', () => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
     }, { timeout: 5000 })
 
-    expect(promptText).toContain('选中文本')
-    expect(promptText).toContain('selected portion')
+    // 提示词只保留用户指令：选中文本不进入 user prompt，避免成为隐式变量
+    expect(promptText).toContain('improve')
+    expect(promptText).not.toContain('selected portion')
+    // 选区事实仍随会话选项下沉到身份，get_selection 工具据此返回
+    const options = mockCreateDshSession.mock.calls.at(-1)?.[0] as { selection?: { text: string; range?: unknown } }
+    expect(options.selection).toMatchObject({ text: 'selected portion' })
   })
 
   it('sessionId 即持久会话键：createDshSession 收到稳定 persistentId', async () => {

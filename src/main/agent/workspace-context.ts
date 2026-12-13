@@ -1,7 +1,6 @@
 import { join, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { C } from '../../shared/app-config.js'
-import { replacePlaceholder } from '../../shared/text-template.js'
 import { getAppConfigDir, getWorkspaceRoot } from '../fs/workspace-init.js'
 
 /** 在上下文边界统一归一化路径，使等价写法共享同一个键。
@@ -79,14 +78,13 @@ export function injectReadPolicy(
 }
 
 /**
- * 构建章节字数硬约束文本（区间文本由调用方经 shared/writing-range 从写作参数解析后传入）：
- * 模板占位 {range} 全量替换。range 缺失返回 null：宁可不注入，也不注入无区间文本让模型自行猜测。
- * 不再按代理身份裁决适用范围：全部小说域代理能力对等，能否写正文由工具面（count_words / chapter_*）
- * 裁决，注入方只负责把区间讲清楚。
+ * 构建章节字数硬约束文本：静态文案，不再携带区间数值。
+ * 区间是运行期事实，由模型在需要时调用 writing_params 工具读取；宿主只负责讲清口径与工具用法。
+ * 文案为空返回 null（宁可不注入，也不注入没有可执行内容的空段）。
  */
-export function buildWordCountPolicy(range: string | null): string | null {
-  if (!range) return null
-  return replacePlaceholder(C().writing.wordCountInstruction, '{range}', range)
+export function buildWordCountPolicy(): string | null {
+  const text = C().writing.wordCountInstruction
+  return text ? text : null
 }
 
 /** 共享注入点：把章节字数硬约束注册为系统提示上下文（优先级 limits.wordCountPolicyOrder）。 */

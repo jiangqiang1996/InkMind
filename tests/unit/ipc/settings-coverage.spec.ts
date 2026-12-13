@@ -24,7 +24,6 @@ import type { WindowManager } from '../../../src/main/window-manager.js'
 import { C } from '../../../src/shared/app-config.js'
 import { INKMIND_DIR } from '../../../src/shared/protocol.js'
 import { agentIds } from '../../../src/shared/types/agent.js'
-import { SELECTION_PLACEHOLDER } from '../../../src/shared/selection-actions.js'
 import { clampFontSize, defaultFontSizes } from '../../../src/shared/font-sizes.js'
 import {
   DEEPSEEK_NATIVE_API,
@@ -725,7 +724,7 @@ describe('选区快捷操作配置（settings:selection-actions:get / save）', 
   })
 
   it('读取已配置清单；文件缺失/损坏回退出厂默认', async () => {
-    const action = { id: 'a1', label: '缩句', prompt: `把下面这段缩成一句：${SELECTION_PLACEHOLDER}` }
+    const action = { id: 'a1', label: '缩句', prompt: '先调用 get_selection，再把选中内容缩成一句。' }
     seedFiles({ [selectionSuffix()]: [action] })
     const loaded = await getActions()
     expect(loaded.actions).toEqual([action])
@@ -743,12 +742,12 @@ describe('选区快捷操作配置（settings:selection-actions:get / save）', 
   })
 
   it('保存归一化后落盘并广播（非法项被剔除，空表回退出厂默认）', async () => {
-    const valid = { id: 'a1', label: ' 扩写 ', prompt: `扩写：${SELECTION_PLACEHOLDER}` }
-    await expect(saveActions({ actions: [valid, { id: 'bad', label: '', prompt: `x${SELECTION_PLACEHOLDER}` }] }))
+    const valid = { id: 'a1', label: ' 扩写 ', prompt: '先调用 get_selection，再扩写选中内容。' }
+    await expect(saveActions({ actions: [valid, { id: 'bad', label: '', prompt: 'x' }] }))
       .resolves.toMatchObject({ success: true, actions: [{ id: 'a1', label: '扩写' }] })
 
     const written = writtenTo<Array<{ id: string; label: string }>>(selectionSuffix())
-    expect(written).toEqual([{ id: 'a1', label: '扩写', prompt: `扩写：${SELECTION_PLACEHOLDER}` }])
+    expect(written).toEqual([{ id: 'a1', label: '扩写', prompt: '先调用 get_selection，再扩写选中内容。' }])
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'selectionActions' })
   })
 })

@@ -11,16 +11,26 @@
 // 注册返回的 disposer 即「整体下线」的唯一实现，不存在「注册了但在调用时报错」的半成品态。
 import { join } from 'node:path'
 import { C } from '../../shared/app-config.js'
-import type { BuiltinToolStatus } from '../../shared/types/plan-features.js'
+import type { BuiltinToolStatus, ToolVariableSpec } from '../../shared/types/plan-features.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { loadAuthMap, saveAuthMap } from '../fs/local-credentials.js'
 import { SafeStorageHelper } from '../safe-storage.js'
 import { withSettingsFileLock } from '../settings/settings-write-queue.js'
-import { builtinToolsNamespace, getBuiltinToolIntents, onSettingsUpdated } from '../settings/runtime-settings.js'
+import {
+  builtinToolsNamespace,
+  getBuiltinToolIntents,
+  getStoredToolVariables,
+  onSettingsUpdated,
+  readWritingParams,
+  saveStoredToolVariables,
+  saveWritingParams,
+} from '../settings/runtime-settings.js'
 import { writeLog } from '../logger.js'
 import { createHumanizeTextTool } from './humanize-text.js'
 import { createDetectAiTextTool } from './detect-ai-text.js'
+import { createWritingParamsTool } from './writing-params.js'
+import { parseWordRange } from '../../shared/writing-range.js'
 
 import { describeError } from '../../shared/error-text.js'
 /** 内置工具声明（constants builtinTools.tools 的形状） */
@@ -32,6 +42,12 @@ interface BuiltinToolDef {
   runtime: Record<string, unknown>
   keyLabel: string
   keyPlaceholder: string
+  /** false = 无密钥工具（如 writing_params），注册不要求 auth.json 条目 */
+  requiresKey?: boolean
+  /** true = 常驻工具（开关只读，不可关闭） */
+  alwaysEnabled?: boolean
+  /** 可配置变量声明（写作参数工具用；空/缺省 = 无变量） */
+  variables?: ToolVariableSpec[]
 }
 
 /** 声明清单（真源 defaults/constants.json 的 builtinTools.tools） */
@@ -105,11 +121,85 @@ export async function builtinToolStatuses(): Promise<BuiltinToolStatus[]> {
       toolName: def.toolName,
       name: def.displayName,
       description: def.description,
-      enabled: intents[def.id] ?? C().builtinTools.defaultEnabled,
-      hasKey: inkmindDir ? await builtinToolKeyConfigured(inkmindDir, def.id) : false,
+      enabled: def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled,
+      hasKey: def.requiresKey === false ? false : inkmindDir ? await builtinToolKeyConfigured(inkmindDir, def.id) : false,
+      variables: await builtinToolVariablesOf(def),
     })
   }
   return statuses
+}
+
+/** 变量声明里的出厂默认值（读盘失败时的兜底，保证设置面永远可渲染） */
+function defaultVariablesOf(def: BuiltinToolDef): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const spec of def.variables ?? []) values[spec.key] = spec.default ?? ''
+  return values
+}
+
+/** 当前工具变量值（writing_params 读 inkmind-writing；其它工具读通用变量段；无声明返回空对象）。
+ *  工作空间未就绪/设置文件损坏时回退出厂默认值，状态面不因读盘失败整体抛错。 */
+async function builtinToolVariablesOf(def: BuiltinToolDef): Promise<Record<string, string>> {
+  if (!def.variables || def.variables.length === 0) return {}
+  try {
+    if (def.id === 'writing_params') {
+      const params = await readWritingParams()
+      return {
+        chapterWords: params.chapterWords,
+        episodeSeconds: params.screenplay.seconds,
+        episodeWords: params.screenplay.words,
+        sceneCount: params.screenplay.scenes,
+      }
+    }
+    const stored = await getStoredToolVariables(def.id)
+    const values: Record<string, string> = {}
+    for (const spec of def.variables) values[spec.key] = stored[spec.key] ?? spec.default ?? ''
+    return values
+  } catch {
+    return defaultVariablesOf(def)
+  }
+}
+
+/** 校验并落盘工具变量（单工具整组替换；未知变量/非法值点名拒绝，不静默丢弃） */
+export async function saveBuiltinToolVariables(id: string, variables: Record<string, unknown>): Promise<void> {
+  const def = builtinToolDef(id)
+  if (!def) throw new Error('未知的内置工具')
+  const specs = def.variables ?? []
+  const specByKey = new Map(specs.map(spec => [spec.key, spec]))
+  const unknown = Object.keys(variables).filter(key => !specByKey.has(key))
+  if (unknown.length > 0) throw new Error(`工具「${def.displayName}」不支持变量 ${unknown.join('、')}`)
+  const next: Record<string, string> = {}
+  for (const spec of specs) {
+    const raw = variables[spec.key]
+    if (raw === undefined) continue
+    const value = typeof raw === 'string' ? raw.trim() : String(raw)
+    if (spec.kind === 'range') {
+      const parsed = parseWordRange(value)
+      if (parsed === null) throw new Error(`${spec.label}必须是「下限-上限」形式的区间（如 ${spec.default ?? '3000-5000'}）`)
+      next[spec.key] = `${parsed.min}-${parsed.max}`
+    } else if (spec.kind === 'number') {
+      const num = Number(value)
+      if (!Number.isFinite(num)) throw new Error(`${spec.label}必须是数字`)
+      if (spec.min !== undefined && num < spec.min) throw new Error(`${spec.label}不能小于 ${spec.min}`)
+      if (spec.max !== undefined && num > spec.max) throw new Error(`${spec.label}不能大于 ${spec.max}`)
+      next[spec.key] = String(num)
+    } else if (spec.kind === 'boolean') {
+      if (value !== 'true' && value !== 'false') throw new Error(`${spec.label}必须是 true 或 false`)
+      next[spec.key] = value
+    } else {
+      next[spec.key] = value
+    }
+  }
+  if (def.id === 'writing_params') {
+    await saveWritingParams({
+      ...(next.chapterWords !== undefined ? { chapterWords: next.chapterWords } : {}),
+      ...(next.episodeSeconds !== undefined ? { seconds: next.episodeSeconds } : {}),
+      ...(next.episodeWords !== undefined ? { words: next.episodeWords } : {}),
+      ...(next.sceneCount !== undefined ? { scenes: next.sceneCount } : {}),
+    })
+    return
+  }
+  const merged = { ...(await builtinToolVariablesOf(def)), ...next }
+  await saveStoredToolVariables(def.id, merged)
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -123,6 +213,8 @@ type RegisterFn = (definition: never) => () => void
 const factories: Record<string, (apiKey: string) => unknown> = {
   jiang_de_kuai: key => createHumanizeTextTool(key),
   zhuque: key => createDetectAiTextTool(key),
+  // 无密钥工具：变量在调用时实时读取，UI 改值不需要重挂
+  writing_params: () => createWritingParamsTool(),
 }
 
 let registerFn: RegisterFn | null = null
@@ -144,8 +236,12 @@ async function wantedTools(): Promise<Array<{ def: BuiltinToolDef; key: string }
   })
   const wanted: Array<{ def: BuiltinToolDef; key: string }> = []
   for (const def of builtinToolDefs()) {
-    const enabled = intents[def.id] ?? C().builtinTools.defaultEnabled
+    const enabled = def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled
     if (!enabled) continue
+    if (def.requiresKey === false) {
+      wanted.push({ def, key: '' })
+      continue
+    }
     const key = await readBuiltinToolKey(inkmindDir, def)
     if (!key.trim()) continue
     wanted.push({ def, key })
