@@ -15,10 +15,17 @@
     ],
     "writer": [
       "write-body",
+      "novelize-script",
       "webnovel-style",
       "golden-three-chapters",
       "de-ai-flavor",
       "plot-threads",
+      "consistency-guard"
+    ],
+    "screenwriter": [
+      "write-script",
+      "adapt-to-script",
+      "script-doctor",
       "consistency-guard"
     ],
     "research": [
@@ -37,6 +44,10 @@
       "build-character",
       "build-outline",
       "write-body",
+      "write-script",
+      "adapt-to-script",
+      "novelize-script",
+      "script-doctor",
       "webnovel-style",
       "golden-three-chapters",
       "de-ai-flavor",

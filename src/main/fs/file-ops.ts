@@ -14,6 +14,7 @@ import { compareNaturalName } from '../../shared/natural-sort.js'
 import { isTextFileName, isImageFileName, editorFileModeOf, isBodyFileName } from '../../shared/text-files.js'
 import { isOutlineGraphFormat, outlineFormatOf, isCharacterDesignDir } from '../../shared/outline-formats.js'
 import { isCharacterGraphFileName } from '../../shared/character-graph-format.js'
+import { isScriptFileName } from '../../shared/script-format.js'
 import { readCharacterCardGender } from '../../shared/character-card-format.js'
 import { getCatalogChildren } from '../../shared/design-catalog.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
@@ -190,6 +191,9 @@ async function buildSubTree(cwd: string, dirPath: string, skipWordCount: boolean
         } else if (isCharacterGraphFileName(entry.name)) {
           // 角色关系图（.rel）：与大纲图格式共用树图标/徽章通道（shared/character-graph-format）
           node.outlineKind = 'characterGraph'
+        } else if (isScriptFileName(entry.name)) {
+          // 剧本正文（.script）：目录树图标与打开路由共用同一判定（shared/script-format）
+          node.outlineKind = 'screenplay'
         }
         // 文本文件计算字数（skipWordCount 消费方跳过：字数非其所需）。
         // 体积闸门：超过读取上限的文件不整份解码进主进程（几百 MB 的合集会在大目录刷新时

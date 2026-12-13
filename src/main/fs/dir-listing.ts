@@ -68,6 +68,20 @@ export async function listTextFiles(cwd: string, dir: string): Promise<string[]>
   return result.sort(compareNaturalName)
 }
 
+/** 列出 dir 子树下的剧本正文（.script，相对小说根的 POSIX 路径，自然序）：
+ *  剧本上下文的前后集推导与流水线 scripts 工作集共用；目录不存在/围栏拒绝返回空数组。 */
+export async function listScriptFiles(cwd: string, dir: string): Promise<string[]> {
+  const ext = C().dirNames.screenplayBodyFileExt.toLowerCase()
+  const result: string[] = []
+  try {
+    await walkTree(join(cwd, fencedDirOf(cwd, dir)), cwd, name => name.toLowerCase().endsWith(ext), rel => result.push(rel))
+  } catch (error) {
+    logListSkipped(`script_file_list_skipped dir=${dir}`, error)
+    return []
+  }
+  return result.sort(compareNaturalName)
+}
+
 /** 列出 dir 子树下的大纲文件（.md/.mind/.tl，相对小说根的 POSIX 路径，自然序）：
  *  写作上下文的章纲/卷纲/总纲必须与章节枚举共用同一扩展名表，否则 .mind/.tl 章纲
  *  会在「章纲存在」与「写作上下文缺章纲」之间自相矛盾。 */

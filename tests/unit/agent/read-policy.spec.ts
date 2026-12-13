@@ -44,9 +44,17 @@ describe('buildReadPolicyText', () => {
 
   it('正文代理默认域覆盖正文/设定/大纲/伏笔', () => {
     const scope = scopeBlock(buildReadPolicyText('writer'))
-    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/']) {
+    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/', '剧本/']) {
       expect(scope, `writer 默认域应包含 ${path}`).toContain(path)
     }
+  })
+
+  it('编剧代理改编可读正文来源，上下文注入覆盖编剧/小说化双向', () => {
+    const scope = scopeBlock(buildReadPolicyText('screenwriter'))
+    expect(scope).toContain('正文/')
+    expect(scope).toContain('剧本/')
+    expect(C().agents.readPolicy.scriptContextAgentIds).toEqual(expect.arrayContaining(['screenwriter', 'writer']))
+    expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['writer', 'screenwriter']))
   })
 
   it('所有内置代理都有默认读取域（漏配即红）', () => {

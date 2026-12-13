@@ -34,8 +34,10 @@ import { authorizeSkillScriptPath } from './skill-script-access.js'
 import { resolveNovelTarget, novelProductPathRoot } from './novel-path.js'
 import { currentSandboxPolicy, sandboxWriteVerdict } from './sandbox-enforcement.js'
 import { effectiveChapterWords } from '../../shared/writing-range.js'
+import { effectiveScriptRanges, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
 import { mcpServerOf } from '../../shared/tool-catalog.js'
-import { getChapterWordsSetting } from '../settings/runtime-settings.js'
+import { getChapterWordsSetting, getScreenplayRangesSetting } from '../settings/runtime-settings.js'
+import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
 import {
   appendChapterBlocks,
@@ -342,6 +344,10 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createChapterCommitTool() as never))
   disposers.push(ctx.tools.register(createChapterPatchTool() as never))
   disposers.push(ctx.tools.register(createChapterAbortTool() as never))
+  // 剧本事务：整集写入 / 按行修补 / 体检；格式与场次由宿主归一，写盘共用版本历史
+  disposers.push(ctx.tools.register(createScriptWriteTool() as never))
+  disposers.push(ctx.tools.register(createScriptPatchTool() as never))
+  disposers.push(ctx.tools.register(createScriptInspectTool() as never))
   disposers.push(ctx.tools.register(createRunSkillScriptTool() as never))
   // 系统命令工具族（shell）由官方插件直注（dsh-pwsh-local/dsh-tool-pwsh 或 bash 对）：
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
@@ -891,6 +897,234 @@ export function createChapterAbortTool() {
         return errorText('EAGENT_PERM', C().uiMessages.chapterDraftNotOwned)
       }
       return result('章节草稿已放弃，磁盘文件保持原样。')
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 剧本事务：script_write / script_patch / script_inspect
+// ---------------------------------------------------------------------------
+
+/** 短剧区间（读写作参数设置；缺失/非法回退出厂默认值——硬约束区恒可用） */
+async function readScriptRanges() {
+  const raw = await getScreenplayRangesSetting().catch(error => {
+    console.warn(`[dsh-tools] 读取短剧参数失败，按出厂默认值处理：${describeError(error)}`)
+    return { seconds: null, words: null, scenes: null }
+  })
+  return effectiveScriptRanges(raw.words, raw.seconds, raw.scenes)
+}
+
+function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
+  const stats = written.stats
+  const notes: string[] = []
+  if (written.historyWarning) notes.push(written.historyWarning)
+  if (written.range && !written.range.ok) {
+    const misses: string[] = []
+    if (!written.range.words.ok) misses.push(`字数 ${written.range.words.actual} 不在 ${written.range.words.min ?? '-'}–${written.range.words.max ?? '-'} 区间`)
+    if (!written.range.seconds.ok) misses.push(`时长 ${written.range.seconds.actual} 秒 不在 ${written.range.seconds.min ?? '-'}–${written.range.seconds.max ?? '-'} 秒区间`)
+    if (!written.range.scenes.ok) misses.push(`场数 ${written.range.scenes.actual} 不在 ${written.range.scenes.min ?? '-'}–${written.range.scenes.max ?? '-'} 场区间`)
+    notes.push(...misses)
+  }
+  return {
+    filePath: written.filePath,
+    scenes: stats?.scenes ?? 0,
+    words: stats?.words ?? 0,
+    dialogueWords: stats?.dialogueWords ?? 0,
+    actionWords: stats?.actionWords ?? 0,
+    estimatedSeconds: stats?.estimatedSeconds ?? 0,
+    estimatedMinutes: stats?.estimatedMinutes ?? 0,
+    characters: stats?.characters ?? [],
+    locations: stats?.locations ?? [],
+    range: written.range,
+    addedLines: written.addedLines,
+    removedLines: written.removedLines,
+    ...(notes.length ? { notes } : {}),
+  }
+}
+
+export function createScriptWriteTool() {
+  return defineTool({
+    name: 'script_write',
+    description: '整集剧本一次写入（只接受 剧本/正文/ 目录下的 .script 路径）。这是新写一集、整集重写的主车道：file_path 按 集号-标题 命名（如 剧本/正文/0001-夜雨.script，集号四位零填充），content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头，一段一个；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script_patch。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
+    parameters: {
+      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
+      content: { type: 'string', required: true, description: '整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(args, exec) {
+      const identity = getAgentIdentity(exec.agent)
+      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+      const input = { ...args } as { file_path?: unknown; content?: unknown }
+      if (typeof input.file_path !== 'string' || input.file_path.trim() === '') return errorText('EAGENT_MODEL', '缺少 file_path 参数')
+      if (typeof input.content !== 'string' || input.content.trim() === '') return errorText('EAGENT_MODEL', '缺少 content 参数（整集剧本）')
+      try {
+        const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
+        if (!isScriptPath(filePath)) {
+          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_write' })
+        }
+        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_write' })
+        const denied = await enforceWritePermission(identity, auditTarget, 'script_write', writeDomain.cwd)
+        if (denied) return denied
+        const ranges = await readScriptRanges()
+        const baseline = await writeBaseline(identity, displayPath)
+        const written = await writeWholeScript(writeDomain, filePath, input.content, {
+          agentId: identity.agentId,
+          taskId: identity.scope.taskId,
+          ranges,
+          baseline,
+        })
+        if (!written.ok) return errorText('EAGENT_MODEL', written.reason ?? '剧本写入失败')
+        if (written.fileChange) {
+          notifyFileCommitted(identity, {
+            relPath: displayPath,
+            filePath: written.filePath ?? filePath,
+            cwd: writeDomain.cwd,
+            content: written.content ?? '',
+            operation: written.operation ?? 'replace',
+            fileChange: written.fileChange,
+          })
+        }
+        return result(JSON.stringify(scriptReceipt(written)))
+      } catch (error) {
+        if (error instanceof WorkspaceBoundaryError) {
+          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 剧本/正文/ 目录。`)
+        }
+        return errorText('EAGENT_MODEL', `剧本写入失败: ${errorMessageOf(error)}`)
+      }
+    },
+  })
+}
+
+export function createScriptPatchTool() {
+  return defineTool({
+    name: 'script_patch',
+    description: '按行区间定向修补已落盘剧本（只改 剧本/正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。替换文本按剧本行语法给出（场次头、△动作、角色：台词、→转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script_write。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
+    parameters: {
+      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 剧本/正文/0001-夜雨.script）' },
+      patches: {
+        type: 'array',
+        required: true,
+        description: '补丁数组，每项形如 { start_line: 12, end_line: 13, text: "替换后的剧本行" }；区间数不限',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            start_line: { type: 'number', description: '起始行号（1 起、含端点）' },
+            end_line: { type: 'number', description: '结束行号（1 起、含端点）' },
+            text: { type: 'string', description: '替换后的剧本行/多行文本' },
+          },
+        },
+      },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(args, exec) {
+      const identity = getAgentIdentity(exec.agent)
+      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+      const input = { ...args } as ChapterPatchParams
+      if (typeof input.file_path !== 'string') return errorText('EAGENT_MODEL', '缺少 file_path 参数')
+      const parsed = readPatchRanges(input.patches)
+      if (!parsed.ok) return errorText('EAGENT_MODEL', parsed.reason)
+      try {
+        const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
+        if (!isScriptPath(filePath)) {
+          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_patch' })
+        }
+        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_patch' })
+        const denied = await enforceWritePermission(identity, auditTarget, 'script_patch', writeDomain.cwd)
+        if (denied) return denied
+        const ranges = await readScriptRanges()
+        const patched = await patchScript(writeDomain, filePath, parsed.ranges, {
+          agentId: identity.agentId,
+          taskId: identity.scope.taskId,
+          ranges,
+        })
+        if (!patched.ok) return errorText('EAGENT_MODEL', patched.reason ?? '剧本修补失败')
+        if (patched.fileChange) {
+          notifyFileCommitted(identity, {
+            relPath: displayPath,
+            filePath: patched.filePath ?? filePath,
+            cwd: writeDomain.cwd,
+            content: patched.content ?? '',
+            operation: 'replace',
+            fileChange: patched.fileChange,
+          })
+        }
+        return result(JSON.stringify(scriptReceipt(patched)))
+      } catch (error) {
+        if (error instanceof WorkspaceBoundaryError) {
+          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 剧本/正文/ 目录。`)
+        }
+        return errorText('EAGENT_MODEL', `剧本修补失败: ${errorMessageOf(error)}`)
+      }
+    },
+  })
+}
+
+export function createScriptInspectTool() {
+  return defineTool({
+    name: 'script_inspect',
+    description: '剧本体检（只读）：解析 剧本/正文/ 下的 .script，返回场数、字数、对白/动作字数、预计时长、角色/地点清单、场次列表与格式问题（带行号），并按短剧参数核对字数/时长/场数区间。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, scenes, words, estimatedSeconds, dialogueWords, actionWords, characters, locations, range, issues, sceneList }], range }。',
+    parameters: {
+      paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 剧本/正文/0001-夜雨.script）' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(args, exec) {
+      const identity = getAgentIdentity(exec.agent)
+      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+      const raw = args as { paths?: unknown }
+      if (typeof raw.paths !== 'string' || raw.paths.trim() === '') return errorText('EAGENT_MODEL', '缺少 paths 参数')
+      const paths = raw.paths.split(',').map(item => item.trim()).filter(item => item !== '')
+      if (paths.length === 0) return errorText('EAGENT_MODEL', 'paths 为空')
+      if (paths.length > 20) return errorText('EAGENT_MODEL', '单次最多检查 20 个剧本文件')
+      const ranges = await readScriptRanges()
+      const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
+      const files: Array<Record<string, unknown>> = []
+      for (const rawPath of paths) {
+        const resolvedNovel = await resolveNovelTarget(identity.cwd, rawPath, globalSession ? null : identity.scope.novelId)
+        const scriptRel = resolvedNovel?.relPath ?? rawPath
+        if (!isScriptPath(scriptRel)) {
+          files.push({ path: rawPath, error: '只接受 剧本/正文/ 目录下的 .script 路径' })
+          continue
+        }
+        const target = await resolveReadableTarget(identity, rawPath, 'script_inspect')
+        if ('error' in target) {
+          files.push({ path: rawPath, error: target.error.message })
+          continue
+        }
+        const read = await readTextWithinLimits(identity, target, rawPath)
+        if ('code' in read) {
+          files.push({ path: rawPath, error: read.message })
+          continue
+        }
+        const doc = parseScript(read.content, { fileName: scriptRel })
+        const range = checkScriptRanges(doc.stats, ranges)
+        files.push({
+          path: rawPath,
+          scenes: doc.stats.scenes,
+          words: doc.stats.words,
+          dialogueWords: doc.stats.dialogueWords,
+          actionWords: doc.stats.actionWords,
+          estimatedSeconds: doc.stats.estimatedSeconds,
+          estimatedMinutes: doc.stats.estimatedMinutes,
+          characters: doc.stats.characters,
+          locations: doc.stats.locations,
+          interiorScenes: doc.stats.interiorScenes,
+          exteriorScenes: doc.stats.exteriorScenes,
+          range,
+          issues: doc.issues,
+          sceneList: doc.scenes.map(scene => ({
+            number: scene.number,
+            heading: scene.heading,
+            cast: scene.cast,
+            words: scene.words,
+            startLine: scene.startLine,
+            endLine: scene.endLine,
+          })),
+        })
+      }
+      return result(JSON.stringify({ files, range: ranges }))
     },
   })
 }

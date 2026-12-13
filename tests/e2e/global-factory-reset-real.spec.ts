@@ -70,7 +70,7 @@ test('FR-0 前置：建一本带正文的小说，并在工作空间铺自定义
   const { page } = session
   // 建书（走产品 UI，与设置页恢复出厂用例同款：产物必须原样保留）
   await page.getByRole('button', { name: '新建小说' }).first().click()
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   await dialog.locator('input').first().fill(NOVEL_NAME)
   await dialog.getByRole('button', { name: /创建/ }).click()

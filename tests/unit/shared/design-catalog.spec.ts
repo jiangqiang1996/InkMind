@@ -23,7 +23,7 @@ describe('getCatalogChildren', () => {
     it('顶层清单恰为规格认定的七项（顺序同出厂常量）', () => {
       // toEqual 钉住完整集合与顺序：目录级别清单是固定契约，多一项、少一项或换序即失败
       expect(getCatalogChildren('.').map(c => c.name)).toEqual([
-        '设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库',
+        '设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '剧本', '资料库',
       ])
     })
 
@@ -124,7 +124,7 @@ describe('getAllCatalogDescriptions', () => {
     // 软件只认定两级目录（顶层 + 设计 下四项），映射里不得出现第三级路径
     const result = getAllCatalogDescriptions()
     expect(Object.keys(result).sort()).toEqual([
-      '卷纲', '伏笔', '总纲', '正文', '章纲', '资料库',
+      '卷纲', '伏笔', '总纲', '正文', '章纲', '剧本', '剧本/大纲', '剧本/正文', '资料库',
       '设计', '设计/世界观', '设计/角色设计', '设计/封面设计', '设计/发版介绍',
     ].sort())
   })

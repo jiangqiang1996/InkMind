@@ -13,6 +13,10 @@
  * 一并删除，本文件不再有对应分支；路径台账登记只落版本仓库，不再改写提案目标路径。
  */
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { mkdir as fsMkdir, mkdtemp, rm as fsRm, writeFile as fsWriteFileReal } from 'node:fs/promises'
+import { hashString } from '../../../src/shared/pipeline/fingerprint.js'
+import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { WindowManager } from '../../../src/main/window-manager.js'
 
@@ -24,6 +28,16 @@ vi.mock('electron', () => ({
     handle: vi.fn((channel: string, handler: IpcHandler) => {
       handlers.set(channel, handler)
     })
+  },
+  // PDF 导出车道：隐藏窗口加载 HTML 后 printToPDF；测试只验证装配与写盘
+  BrowserWindow: class {
+    webContents = {
+      printToPDF: vi.fn().mockResolvedValue(Buffer.from('%PDF-1.4 test')),
+      executeJavaScript: vi.fn().mockResolvedValue(true),
+    }
+    loadURL = vi.fn().mockResolvedValue(undefined)
+    isDestroyed = vi.fn(() => false)
+    destroy = vi.fn()
   }
 }))
 
@@ -981,6 +995,89 @@ describe('registerEditorIpc 补充覆盖', () => {
       })
       expect(mockCollectBookChapters).toHaveBeenCalledWith('/mock/cwd')
       expect(mockWriteBookTxt).toHaveBeenCalledWith('D:/downloads/我的书.txt', '我的书', EXPECTED_CHAPTERS)
+    })
+  })
+
+  // 剧本导出与血缘（editor:export-script / editor:script-lineage）：TXT/HTML/PDF 三格式、
+  // 路径准入、空场拒绝与来源指纹状态
+  describe('export-script 剧本导出与血缘', () => {
+    const SCRIPT_REL = '剧本/正文/0001-夜雨.script'
+    const SAMPLE = '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt hash01\n\n场1 内景 房间 夜\n△ 甲。\n'
+    let dir = ''
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'inkmind-export-script-'))
+      mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
+      mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', name: '我的书', author: '作者甲' })
+      mockWindowManager.getNovelCwdByEvent.mockReturnValue(dir)
+      mockWindowManager.getNovelIdByWebContents.mockReturnValue('novel-1')
+      mockResolveEntryAbsPath.mockImplementation((_cwd: string, rel: string) => ({ absPath: join(dir, rel) }))
+      // 本 spec 全局 mock 了 node:fs/promises.readFile（供图片/大纲用例注入故障）；
+      // 本组用例需要真实读盘，改为同步读文件桥接，避免污染其它用例的失败注入。
+      mockFsReadFile.mockImplementation((path: string, encoding?: BufferEncoding) => Promise.resolve(readFileSync(path, encoding ?? 'utf-8')))
+      await fsMkdir(join(dir, '剧本/正文'), { recursive: true })
+      await fsMkdir(join(dir, '正文'), { recursive: true })
+      await fsWriteFileReal(join(dir, SCRIPT_REL), SAMPLE, 'utf-8')
+    })
+    afterEach(async () => {
+      await fsRm(dir).catch(() => {})
+    })
+
+    it('TXT/HTML/PDF 三种格式写盘（PDF 经隐藏窗口 printToPDF）', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      for (const format of ['txt', 'html', 'pdf'] as const) {
+        const out = join(dir, `out-${format}.${format}`)
+        mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
+        await expect(handler({ sender: {} }, { path: SCRIPT_REL, format })).resolves.toMatchObject({ canceled: false, success: true, format })
+        if (format === 'pdf') {
+          expect(readFileSync(out).toString()).toContain('%PDF')
+        } else if (format === 'html') {
+          expect(readFileSync(out, 'utf-8')).toContain('class="scene-heading"')
+        } else {
+          expect(readFileSync(out, 'utf-8')).toContain('第1集 夜雨')
+        }
+      }
+    })
+
+    it('守卫：窗口/路径/格式/空场/工作空间/记录/取消', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
+      mockWindowManager.getNovelIdByWebContents.mockReturnValueOnce(null)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('剧本/正文')
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf2' })).rejects.toThrow('导出格式无效')
+      await fsWriteFileReal(join(dir, '剧本/正文/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
+      await expect(handler({ sender: {} }, { path: '剧本/正文/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
+      mockGetWorkspaceRoot.mockResolvedValue(null)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('工作空间未初始化')
+      mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
+      mockGetNovelRecord.mockResolvedValue(null)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说不存在')
+      mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', name: '我的书' })
+      mockShowSaveDialogFor.mockResolvedValue({ canceled: true })
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).resolves.toEqual({ canceled: true })
+    })
+
+    it('血缘：来源文件同步/变更/缺失/未记录版本', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_SCRIPT_LINEAGE)
+      mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL })).rejects.toThrow('小说窗口未打开')
+      const sourceRel = '正文/0001-开端.txt'
+      await fsWriteFileReal(join(dir, sourceRel), '源内容', 'utf-8')
+      const currentHash = hashString('源内容').slice(0, 8)
+      const doc = `〔集〕第1集 夜雨\n〔改编自〕${sourceRel} ${currentHash}\n〔已小说化〕正文/0009-成品.txt deadbeef\n\n场1 内景 房间 夜\n△ 甲。\n`
+      const inSync = await handler({ sender: {} }, { path: SCRIPT_REL, content: doc }) as { sources: Array<{ state: string }>; novelized: Array<{ state: string }> }
+      expect(inSync.sources[0].state).toBe('in-sync')
+      expect(inSync.novelized[0].state).toBe('missing')
+      const stale = await handler({ sender: {} }, { path: SCRIPT_REL, content: doc.replace(currentHash, 'deadbeef') }) as { sources: Array<{ state: string }> }
+      expect(stale.sources[0].state).toBe('stale')
+      const unknown = await handler({ sender: {} }, { path: SCRIPT_REL, content: doc.replace(` ${currentHash}`, '') }) as { sources: Array<{ state: string }> }
+      expect(unknown.sources[0].state).toBe('unknown')
+      // 未传 content 时从磁盘读取剧本正文
+      await fsWriteFileReal(join(dir, SCRIPT_REL), doc, 'utf-8')
+      const fromDisk = await handler({ sender: {} }, { path: SCRIPT_REL }) as { sources: Array<{ state: string }> }
+      expect(fromDisk.sources[0].state).toBe('in-sync')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('剧本/正文')
     })
   })
 

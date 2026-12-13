@@ -149,23 +149,28 @@ describe('settings:builtin-tools:save', () => {
 })
 
 describe('settings:writing:get', () => {
-  const get = () => getHandler<{ chapterWords: string }>(CH().SETTINGS_WRITING_GET)({})
+  const get = () => getHandler<{ chapterWords: string; screenplay: { seconds: string; words: string; scenes: string } }>(CH().SETTINGS_WRITING_GET)({})
+  const screenplayDefaults = () => ({
+    seconds: C().writing.screenplay.defaultEpisodeSeconds,
+    words: C().writing.screenplay.defaultEpisodeWords,
+    scenes: C().writing.screenplay.defaultSceneCount,
+  })
 
   it('落盘区间可解析时原样返回（规范形态）', async () => {
     await mkdir(INKMIND(), { recursive: true })
     const { writeFile } = await import('node:fs/promises')
     await writeFile(settingsPath(), YAML.stringify({ [C().writing.settingsNamespace]: { [C().writing.chapterWordsKey]: '1800-2200' } }), 'utf8')
-    await expect(get()).resolves.toEqual({ chapterWords: '1800-2200' })
+    await expect(get()).resolves.toEqual({ chapterWords: '1800-2200', screenplay: screenplayDefaults() })
   })
 
   it('段缺失回退出厂默认区间', async () => {
-    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords })
+    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords, screenplay: screenplayDefaults() })
   })
 
   it('落盘值非法同样回退出厂默认（硬约束区恒可用）', async () => {
     const { writeFile } = await import('node:fs/promises')
     await writeFile(settingsPath(), YAML.stringify({ [C().writing.settingsNamespace]: { [C().writing.chapterWordsKey]: 'oops' } }), 'utf8')
-    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords })
+    await expect(get()).resolves.toEqual({ chapterWords: C().writing.defaultChapterWords, screenplay: screenplayDefaults() })
   })
 })
 
@@ -188,6 +193,35 @@ describe('settings:writing:save', () => {
     await expect(save({ min: '2100', max: '2500' })).rejects.toThrow()
     await expect(save([])).rejects.toThrow()
     await expect(readFile(settingsPath(), 'utf8')).rejects.toThrow()
+  })
+
+  it('同时保存短剧三区间；非法短剧区间整次拒绝', async () => {
+    const keys = C().writing.screenplay
+    const response = await save({
+      min: 2100,
+      max: 2500,
+      screenplay: {
+        seconds: { min: 60, max: 120 },
+        words: { min: 300, max: 600 },
+        scenes: { min: 3, max: 6 },
+      },
+    }) as { success: boolean; chapterWords: string; screenplay: { seconds: string; words: string; scenes: string } }
+    expect(response).toMatchObject({
+      success: true,
+      chapterWords: '2100-2500',
+      screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
+    })
+    const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
+    expect(doc[C().writing.settingsNamespace]).toMatchObject({
+      [keys.episodeSecondsKey]: '60-120',
+      [keys.episodeWordsKey]: '300-600',
+      [keys.sceneCountKey]: '3-6',
+    })
+    await expect(save({
+      min: 2100,
+      max: 2500,
+      screenplay: { seconds: { min: 120, max: 60 }, words: { min: 300, max: 600 }, scenes: { min: 3, max: 6 } },
+    })).rejects.toThrow()
   })
 })
 

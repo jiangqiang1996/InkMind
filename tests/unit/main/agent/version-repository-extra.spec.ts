@@ -87,7 +87,7 @@ describe('路径与标识校验', () => {
   })
 
   it('requireVersionPath 拒绝隐藏段与控制字符并归一化分隔符', () => {
-    const message = '版本历史仅支持工作区内的正文、Markdown 与 JSON 档案文本'
+    const message = '版本历史仅支持工作区内的正文、剧本、Markdown 与 JSON 档案文本'
     expect(() => requireVersionPath('.hidden/x.txt')).toThrow(message)
     expect(() => requireVersionPath('a\rb.txt')).toThrow(message)
     expect(() => requireVersionPath('a\nb.txt')).toThrow(message)

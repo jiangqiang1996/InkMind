@@ -407,6 +407,10 @@ a.md-link:hover {
   background: var(--ink-cat-amber-soft);
   color: var(--ink-cat-amber);
 }
+.ink-doc-badge--script {
+  background: var(--ink-cat-orange-soft);
+  color: var(--ink-cat-orange);
+}
 .ink-doc-badge--image {
   background: var(--ink-cat-pink-soft);
   color: var(--ink-cat-pink);
@@ -421,3 +425,11 @@ a.md-link:hover {
   background: color-mix(in srgb, var(--ink-accent) 55%, transparent);
   color: inherit;
 }
+
+/* 剧本源码高亮（EditorCanvas 的 .script 装饰类） */
+.cm-script-meta { color: var(--ink-text-sub); }
+.cm-script-scene { color: var(--ink-cat-orange); font-weight: 700; }
+.cm-script-cast { color: var(--ink-cat-sky); }
+.cm-script-action { color: var(--ink-text); }
+.cm-script-dialogue { color: var(--ink-accent); font-weight: 600; }
+.cm-script-transition { color: var(--ink-cat-violet); font-weight: 600; }

@@ -119,13 +119,16 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
     // 模板的唯一作用是快速初始化阶段序列（§10.1/§10.3）：模板内不含任何小说内容，
     // 也不据模板名决定目录结构。出厂模板在档位卡里齐备即契约兑现（档位卡：与样式样本一致的单选卡组）
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('模板建书目录验证')
     const group = dialog.getByTestId('novel-create-template-group')
     await expect(group).toBeVisible()
-    // 模板候选在 @after-enter 后异步加载：等磁盘交付的模板齐备再断言（卡数 = 交付条数）
-    const delivered = await ctx.page.evaluate(async () => (await window.inkmind.pipeline.templates()).templates.length)
-    await expect(group.locator('.template-card')).toHaveCount(delivered, { timeout: 10_000 })
+    // 模板候选在 @after-enter 后异步加载：等磁盘交付的模板齐备再断言。
+    // 小说形态只展示小说轨模板：剧本专用模板（短剧改编/原创、剧本小说化）按创作形态过滤。
+    const SCRIPT_TEMPLATE_IDS = ['template-short-drama-adapt', 'template-short-drama-original', 'template-script-novelize']
+    const delivered = await ctx.page.evaluate(async () => (await window.inkmind.pipeline.templates()).templates)
+    const novelTemplates = delivered.filter(template => !SCRIPT_TEMPLATE_IDS.includes(template.id))
+    await expect(group.locator('.template-card')).toHaveCount(novelTemplates.length, { timeout: 10_000 })
     // 按档位名（strong）精确匹配：描述会互相引用档位名（如中短的说明含「单卷长篇」），
     // 整卡 hasText 会同时命中两张卡
     const named = (name: string) => group.locator('.template-card').filter({ has: ctx.page.locator('strong', { hasText: name }) })
@@ -149,7 +152,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
   test('SC2-003: 空名称创建回落占位名（书名设计后移到工作台）', async () => {
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('')
     await dialog.getByRole('button', { name: '创建' }).click()
     // 书号解耦：书名可选，空值落占位名（constants app.untitledNovelName 出厂值）并正常建书
@@ -161,7 +164,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
   test('SC2-004: 取消操作不创建', async () => {
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('取消测试')
     await dialog.getByRole('button', { name: '取消' }).click()
     await expect(dialog).toBeHidden()
@@ -171,7 +174,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
   test('SC2-005: Esc 关闭对话框', async () => {
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     await ctx.page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     expect(await ctx.page.locator('.novel-card').count()).toBe(before)
@@ -181,7 +184,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
     await createNovelViaUI(ctx.page, '同名冲突')
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('同名冲突')
     await dialog.getByRole('button', { name: '创建' }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })
@@ -193,7 +196,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
   test('SC2-007: 名称输入限制为 50 字符', async () => {
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
     const input = dialog.getByPlaceholder('可选，留空稍后在工作台命名')
     await input.fill('测'.repeat(60))
     await expect(input).toHaveValue('测'.repeat(50))

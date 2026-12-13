@@ -48,13 +48,14 @@ describe('AgentId', () => {
     'character',
     'outline',
     'writer',
+    'screenwriter',
     'research',
     'publish',
     'global',
   ]
 
-  it('全部 8 个代理 ID', () => {
-    expect(allAgentIds).toHaveLength(8)
+  it('全部 9 个代理 ID', () => {
+    expect(allAgentIds).toHaveLength(9)
   })
 
   it('AGENT_LABELS 涵盖全部 AgentId', () => {

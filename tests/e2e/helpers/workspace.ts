@@ -30,7 +30,7 @@ export async function createNovelViaUI(page: Page, name: string, options: { auth
   // 的工作空间窗仍持焦点时必现）。建书是全 e2e 最常用的入口，统一在此置前台一次。
   await page.bringToFront()
   await page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   // 弹窗进场过渡期间内容会被重渲染：先等过渡落定再碰模板下拉，避免元素脱离 DOM 的竞态
   await page.waitForTimeout(400)

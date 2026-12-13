@@ -11,9 +11,8 @@
  * - toPosixRelativePath：把反斜杠归一为 '/'（调用方拼 POSIX 分隔路径不会失配），
  *   与 isSafeRelativePath 的归一口径同源。
  */
-import { describe, expect, it } from 'vitest'
-import { isAbsolute } from 'node:path'
-import { isSafePathSegment, isSafeRelativePath, toPosixRelativePath } from '../../../src/shared/rel-path'
+import { describe, expect, it, vi } from 'vitest'
+import { isSafePathSegment, isSafeRelativePath, normalizePathForCompare, normalizePathSegmentForCompare, toPosixRelativePath } from '../../../src/shared/rel-path'
 
 describe('isSafeRelativePath 的七道词法关', () => {
   it('非字符串一律拒（入口拿到的可能是 undefined / null / 数字 / 对象 / 数组）', () => {
@@ -35,13 +34,11 @@ describe('isSafeRelativePath 的七道词法关', () => {
     expect(isSafeRelativePath('正文/')).toBe(false)
   })
 
-  it('平台绝对路径形态一律拒（isAbsolute 分支：Windows 上是盘符与 \\ 根路径）', () => {
-    const rooted = '\\rooted\\正文.txt'
-    // 该判据走 node:path 的 isAbsolute（平台相关）：Windows 上为真，POSIX 上 \\rooted
-    // 只是普通相对文件名，由下面的路径段形态关单独兜住——两平台的判定结果都是 false
-    expect(isAbsolute(rooted)).toBe(process.platform === 'win32')
-    expect(isSafeRelativePath(rooted)).toBe(false)
+  it('跨平台绝对路径形态一律拒（盘符、POSIX 根与反斜杠/UNC 根）', () => {
+    expect(isSafeRelativePath('\\rooted\\正文.txt')).toBe(false)
+    expect(isSafeRelativePath('\\\\server\\share\\正文.txt')).toBe(false)
     expect(isSafeRelativePath('C:\\novels\\正文.txt')).toBe(false)
+    expect(isSafeRelativePath('/rooted/正文.txt')).toBe(false)
   })
 
   it('. / .. / 空段一律拒（`..` 会被 resolve 吃掉形成上溯逃逸）', () => {
@@ -105,6 +102,29 @@ describe('isSafePathSegment 的单级段词法关', () => {
   it('普通单级名字放行（中文、内嵌空格、内嵌点与扩展名）', () => {
     for (const value of ['第一卷', '第一 卷', '0001-起风', 'a.txt', '第1..2章合并']) {
       expect(isSafePathSegment(value), value).toBe(true)
+    }
+  })
+})
+
+describe('normalizePathSegmentForCompare', () => {
+  it('宿主平台按文件系统身份归一（Windows/macOS 去尾随点空格 + 小写）', () => {
+    const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin'
+    expect(normalizePathSegmentForCompare('剧本.')).toBe(caseInsensitive ? '剧本' : '剧本.')
+    expect(normalizePathSegmentForCompare('ABC ')).toBe(caseInsensitive ? 'abc' : 'ABC ')
+  })
+
+  it('整段路径逐段归一并保持 / 分隔', () => {
+    const result = normalizePathForCompare('正文\\卷1\\A.TXT')
+    expect(result.split('/')).toHaveLength(3)
+    expect(result).not.toContain('\\')
+  })
+
+  it('没有 process 全局时退回词法比较，不抛 ReferenceError', () => {
+    vi.stubGlobal('process', undefined)
+    try {
+      expect(normalizePathSegmentForCompare('剧本.')).toBe('剧本.')
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 })

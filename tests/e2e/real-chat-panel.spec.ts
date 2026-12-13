@@ -226,7 +226,7 @@ async function launchWorkspace(name: string) {
   // 节流，naive-ui 弹窗的进出场过渡会停在中间态（对话框「不消失」类失败），故每次建会话前置前台
   await page.bringToFront()
   await page.getByRole('button', { name: '新建小说' }).first().click()
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   await dialog.locator('input').first().fill(novelName)
   await dialog.getByRole('button', { name: /创建/ }).click()

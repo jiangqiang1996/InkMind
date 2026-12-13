@@ -76,7 +76,7 @@ async function launchWorkspace(name: string) {
 
   await expect(page.locator('.novel-list-view')).toBeVisible({ timeout: 20_000 })
   await page.getByRole('button', { name: '新建小说' }).first().click()
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   await dialog.locator('input').first().fill(name)
   await dialog.getByRole('button', { name: /创建/ }).click()

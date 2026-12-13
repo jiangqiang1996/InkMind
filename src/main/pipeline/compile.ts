@@ -39,6 +39,7 @@ import type {
   PipelineWorkSetSource,
 } from '../../shared/types/pipeline.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
+import { scriptBodyPathForOutline } from '../../shared/script-format.js'
 import { filesystemPathKey, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
@@ -130,6 +131,8 @@ interface Cursor {
   incoming: Span | undefined
   /** 章节域标记（父循环来源为 chapters/manifest/volumes）：写作上下文注入的判据之一 */
   chapterDomain: boolean
+  /** 剧本域标记（父循环来源为 scripts）：剧本上下文注入的判据之一 */
+  scriptDomain: boolean
 }
 
 function warn(state: CompileState, blockPath: readonly string[], message: string): void {
@@ -212,6 +215,9 @@ function deriveAcceptance(writes: readonly string[], chapterWords: WordRange): P
   }
   // 正文类判定只对「章节正文」派生：成篇稿不套单章字数区间。正文不一定在 writes 首位
   // （例如同时回填台账与写正文），按首条正文产物判定，与 unit-runner 的主产物取法同源。
+  // 剧本正文：格式判定走 script-format（场次/单元/块结构），不套章节字数区间
+  const scriptWrite = writes.find(path => path.startsWith(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/`))
+  if (scriptWrite !== undefined) push({ kind: 'script-format', path: scriptWrite })
   const bodyWrite = writes.find(path => path.startsWith(`${C().dirNames.mainText}/`))
   const isChapterBody = bodyWrite !== undefined
     && parseChapterNumber(bodyWrite.slice(bodyWrite.lastIndexOf('/') + 1)) !== null
@@ -236,6 +242,21 @@ function deriveBodyAnchor(writes: readonly string[], item: PipelineWorkItem | un
   if (!itemPath?.startsWith(`${C().dirNames.chapterOutline}/`)) return undefined
   const rel = itemPath.slice(C().dirNames.chapterOutline.length + 1).replace(/\.[^./]+$/, '')
   return `${C().dirNames.mainText}/${rel}${C().dirNames.bodyFileExt}`
+}
+
+/** 剧本上下文锚点：首条剧本正文产物优先；剧本大纲循环写正文时按同集号映射 剧本/正文/NNNN-标题.script */
+function deriveScriptAnchor(writes: readonly string[], item: PipelineWorkItem | undefined): string | undefined {
+  const d = C().dirNames
+  const bodyPrefix = `${d.screenplay}/${d.screenplayBody}/`
+  const direct = writes.find(path => path.startsWith(bodyPrefix))
+  if (direct) return direct
+  const itemPath = item?.path
+  if (!itemPath) return undefined
+  // 剧本循环项本身就是来源：剧本正文直接用；剧本大纲映射到同名正文
+  if (itemPath.startsWith(`${d.screenplay}/${d.screenplayBody}/`)) return itemPath
+  const outlinePrefix = `${d.screenplay}/${d.screenplayOutline}/`
+  if (!itemPath.startsWith(outlinePrefix)) return undefined
+  return scriptBodyPathForOutline(itemPath) ?? undefined
 }
 
 async function compileTask(
@@ -287,10 +308,22 @@ async function compileTask(
   // 章节域判定：父循环来源为章节类，或任一产物落在 正文/（作者手写正文任务无循环也命中；
   // 正文不必是首条声明产物，例如同时回填台账与写正文）
   const chapterDomain = cursor.chapterDomain || writes.some(path => path.startsWith(`${C().dirNames.mainText}/`))
-  const reads = chapterDomain ? [{ of: 'writing-context' } as const] : []
-  // 写作上下文锚点与是否只读无关：只读审阅单元同样需要总纲/卷纲/本章章纲/前后章正文，
-  // 否则一致性巡查只剩创作宪章（并且会为每条只读单元误报「章纲缺失」）。
-  const bodyAnchor = deriveBodyAnchor(writes, cursor.item)
+  // 剧本域：父循环来源为剧本类，或产物落在 剧本/正文/。剧本循环内的正文改写在编译期
+  // 由 cursor.scriptDomain 继承（剧本小说化单元同时需要剧本上下文与小说上下文），
+  // 因此这里不再按 writes 二次推断章节域。
+  const scriptDomain = cursor.scriptDomain === true
+    || writes.some(path => path.startsWith(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/`))
+  const reads = scriptDomain && chapterDomain
+    ? [{ of: 'script-context' } as const, { of: 'writing-context' } as const]
+    : scriptDomain
+      ? [{ of: 'script-context' } as const]
+      : chapterDomain
+        ? [{ of: 'writing-context' } as const]
+        : []
+  // 上下文锚点与是否只读无关：只读审阅单元同样需要设定/大纲/前后集材料，
+  // 否则一致性巡查只剩创作宪章（并且会为每条只读单元误报「缺少大纲」）。
+  const bodyAnchor = chapterDomain ? deriveBodyAnchor(writes, cursor.item) : undefined
+  const scriptAnchor = scriptDomain ? deriveScriptAnchor(writes, cursor.item) : undefined
   const acceptance = readonly
     ? { hard: [], style: [], maxQualityRepairs: 1 as const }
     : deriveAcceptance(writes, state.chapterWords)
@@ -298,6 +331,7 @@ async function compileTask(
     cwd: state.cwd,
     ...(cursor.item ? { item: cursor.item } : {}),
     ...(bodyAnchor ? { bodyAnchor } : {}),
+    ...(scriptAnchor ? { scriptAnchor } : {}),
   }
   // 编译期现读声明输入：既是指纹输入项，也供干跑预览展示「这一单元要读什么」
   const resolved = await resolveDeclaredInputs(reads, context)
@@ -306,8 +340,10 @@ async function compileTask(
   if (resolved.length === 0 && reads.length > 0) {
     warn(state, [...cursor.blockPath, task.id], '单元声明的参考材料当前均不存在（按缺省继续）')
   }
-  if (reads.length > 0 && !bodyAnchor && !(cursor.item?.path?.startsWith(`${C().dirNames.mainText}/`))) {
-    warn(state, [...cursor.blockPath, task.id], '章节域单元未能推导正文锚点（章纲或正文文件缺失），写作上下文只含创作宪章')
+  if (reads.length > 0 && !bodyAnchor && !scriptAnchor
+    && !(cursor.item?.path?.startsWith(`${C().dirNames.mainText}/`))
+    && !(cursor.item?.path?.startsWith(`${C().dirNames.screenplay}/`))) {
+    warn(state, [...cursor.blockPath, task.id], '上下文单元未能推导锚点（章纲/正文或剧本大纲/正文缺失），只含创作宪章')
   }
   const key = unitKeyOf(
     cursor.blockPath,
@@ -424,8 +460,9 @@ async function compileLoop(
       itemSourceKind: loop.source.kind,
       // 并行循环的每一项都接外层入边（只连首项会让第 2..N 项在上游未达成时就可开跑）
       incoming: serial ? incoming : cursor.incoming,
-      // 章节域标记逐层叠加：外层是章节循环时，内层即使换来源仍按章节域注入写作上下文
+      // 章节域/剧本域标记逐层叠加：外层是章节或剧本循环时，内层即使换来源仍按对应域注入上下文
       chapterDomain: cursor.chapterDomain || isChapterDomainSource(loop),
+      scriptDomain: cursor.scriptDomain || loop.source.kind === 'scripts',
     }
     const itemSpan = await compileChildren(loop.children, itemCursor, state)
     if (!itemSpan) continue
@@ -596,6 +633,7 @@ async function compileGroup(
       itemSourceKind: cursor.itemSourceKind,
       incoming,
       chapterDomain: cursor.chapterDomain,
+      scriptDomain: cursor.scriptDomain,
     }
     const span = await compileBlock(child, childCursor, state)
     if (!span) continue
@@ -710,7 +748,7 @@ export async function compilePlan(
     },
   }
 
-  const span = await compileChildren(enabled, { blockPath: [], scope: [], scopeKinds: [], item: undefined, itemSourceKind: undefined, incoming: undefined, chapterDomain: false }, state)
+  const span = await compileChildren(enabled, { blockPath: [], scope: [], scopeKinds: [], item: undefined, itemSourceKind: undefined, incoming: undefined, chapterDomain: false, scriptDomain: false }, state)
   // 空计划是合法结果而非错误：范围数据（select.limit = 0、工作项源枚举为空）表达的是
   // 「本次不写任何章节」，运行应立即以 completed 收口、零模型调用。全停用已由上面的
   // 「流水线没有启用的区块」拦掉，这里只拒「有单元但推不出依赖区间」的内部不一致。

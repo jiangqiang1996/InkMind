@@ -8,6 +8,7 @@ export type AgentId =
   | 'character'
   | 'outline'
   | 'writer'
+  | 'screenwriter'
   | 'research'
   | 'publish'
   | 'global'

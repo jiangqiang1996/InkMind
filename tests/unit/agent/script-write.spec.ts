@@ -1,0 +1,201 @@
+// 剧本事务（main/agent/script-write）单元契约：
+// 整集写入的路径准入、结构校验、场号归一、版本落盘、区间核对；按行修补的越界/重叠拒绝。
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { writeWholeScript, patchScript, inspectScriptFile } from '../../../src/main/agent/script-write.js'
+import { releaseVersionRepository } from '../../../src/main/agent/version-repository.js'
+import { C } from '../../../src/shared/app-config.js'
+import { parseScript } from '../../../src/shared/script-format.js'
+import { hashString } from '../../../src/shared/pipeline/fingerprint.js'
+import { rmWithRetry } from '../../helpers/cleanup'
+
+vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() } }))
+
+const NOVEL_ID = 'novel-script'
+const SCRIPT = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+const BROKEN = '\uFFFD'
+
+const SAMPLE = `〔集〕第1集 夜雨
+〔改编自〕正文/0001-开端.txt 9f2c8a1d
+
+场1 内景 老宅书房 夜
+人物：沈砚、管家
+
+△ 雨点砸在窗棂上。
+
+沈砚（低声）：把灯点上。
+管家：是。
+
+→ 切至：外景 老宅院 夜
+
+场2 外景 老宅院 夜
+人物：沈砚
+
+△ 沈砚站在雨里。
+`
+
+let cwd = ''
+
+function domain() {
+  return { novelId: NOVEL_ID, cwd }
+}
+
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-write-'))
+  await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+})
+
+afterEach(async () => {
+  releaseVersionRepository(cwd, NOVEL_ID)
+  await rmWithRetry(cwd)
+})
+
+describe('script-write / 整集写入', () => {
+  it('写入后落盘为规范格式，返回场数/字数/时长与区间', async () => {
+    const result = await writeWholeScript(domain(), SCRIPT, SAMPLE, {
+      agentId: 'screenwriter',
+      taskId: 't1',
+      ranges: { words: { min: 1, max: 100000 }, seconds: { min: 1, max: 100000 }, scenes: { min: 1, max: 100 } },
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.filePath).toBe(SCRIPT)
+    expect(result.stats?.scenes).toBe(2)
+    expect(result.stats?.words).toBeGreaterThan(0)
+    expect(result.range?.ok).toBe(true)
+    expect(result.fileChange?.filePath).toBe(SCRIPT)
+
+    const disk = await readFile(join(cwd, SCRIPT), 'utf-8')
+    const doc = parseScript(disk)
+    expect(doc.header.unitKind).toBe('集')
+    expect(doc.scenes.map(scene => scene.number)).toEqual([1, 2])
+    expect(doc.scenes[0].cast).toEqual(['沈砚', '管家'])
+    expect(disk.endsWith('\n')).toBe(true)
+  })
+
+  it('写入时为缺失的血缘指纹补来源/产物 hash，已有指纹不覆盖', async () => {
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    const source = '来源正文。\n'
+    await writeFile(join(cwd, '正文', '0001-开端.txt'), source, 'utf-8')
+    const expectedHash = hashString(source).slice(0, 8)
+    const header = `〔集〕第1集 血缘\n〔改编自〕正文/0001-开端.txt\n〔已小说化〕正文/0001-开端.txt\n`
+    const body = `\n场1 内景 房间 夜\n△ 甲。\n`
+    const written = await writeWholeScript(domain(), SCRIPT, `${header}${body}`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(written.ok).toBe(true)
+    const doc = parseScript(await readFile(join(cwd, SCRIPT), 'utf-8'))
+    expect(doc.header.sources[0].hash).toBe(expectedHash)
+    expect(doc.header.novelized[0].hash).toBe(expectedHash)
+
+    // 整集重写 = 重新改编：已有来源指纹刷新到当前源内容，状态从「源已更新」回到「已同步」
+    const refreshed = await writeWholeScript(domain(), SCRIPT, `〔集〕第1集 血缘\n〔改编自〕正文/0001-开端.txt deadbeef\n${body}`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(refreshed.ok).toBe(true)
+    expect(parseScript(await readFile(join(cwd, SCRIPT), 'utf-8')).header.sources[0].hash).toBe(expectedHash)
+
+    const missing = await writeWholeScript(domain(), SCRIPT, `〔集〕第1集 血缘\n〔改编自〕正文/9999-缺失.txt\n${body}`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(missing.ok).toBe(true)
+    expect(parseScript(await readFile(join(cwd, SCRIPT), 'utf-8')).header.sources[0].hash).toBe('')
+  })
+
+  it('拒绝非剧本路径', async () => {
+    const result = await writeWholeScript(domain(), '正文/0001-开端.txt', SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('剧本/正文')
+  })
+
+  it('拒绝越界路径与没有场次的空剧本', async () => {
+    const traversal = await writeWholeScript(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
+    expect(traversal.ok).toBe(false)
+    const empty = await writeWholeScript(domain(), SCRIPT, '〔集〕第1集 空\n', { agentId: 'screenwriter', taskId: 't1' })
+    expect(empty.ok).toBe(false)
+    expect(empty.reason).toContain('没有任何场次')
+  })
+
+  it('结构错误整集拒收，磁盘保持原样', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const result = await writeWholeScript(domain(), SCRIPT, '〔集〕第1集 测试\n\n场X 内景 房间 夜\n△ 内容。\n', { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('剧本格式错误')
+    expect(await readFile(join(cwd, SCRIPT), 'utf-8')).toBe(SAMPLE)
+  })
+
+  it('字符完整性闸门拒收', async () => {
+    const result = await writeWholeScript(domain(), SCRIPT, `〔集〕第1集 测试\n\n场1 内景 房间 夜\n△ 坏${BROKEN}字。\n`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('字符完整性')
+  })
+
+  it('缺场号/重复场号在落盘前归一重排', async () => {
+    const result = await writeWholeScript(domain(), SCRIPT, `〔集〕第1集 测试\n\n场 内景 房间 日\n△ 甲。\n\n场9 外景 街道 夜\n△ 乙。\n`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(true)
+    const disk = await readFile(join(cwd, SCRIPT), 'utf-8')
+    const doc = parseScript(disk)
+    expect(doc.scenes.map(scene => scene.number)).toEqual([1, 2])
+  })
+})
+
+describe('script-write / 按行修补', () => {
+  it('局部修补保留已有来源指纹，不把「源已更新」误刷成「已同步」', async () => {
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    await writeFile(join(cwd, '正文', '0001-开端.txt'), '来源正文。\n', 'utf-8')
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const result = await patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: '△ 雨点砸在窗棂上，灯影摇晃。' }], { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(true)
+    expect(parseScript(await readFile(join(cwd, SCRIPT), 'utf-8')).header.sources[0].hash).toBe('9f2c8a1d')
+  })
+
+  it('按行替换并保持结构，写入版本历史', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const result = await patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: '△ 雨点砸在窗棂上，灯影摇晃。' }], { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(true)
+    const disk = await readFile(join(cwd, SCRIPT), 'utf-8')
+    expect(disk).toContain('灯影摇晃')
+    expect(parseScript(disk).scenes).toHaveLength(2)
+  })
+
+  it('越界/重叠补丁拒绝且不改盘', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const outOfRange = await patchScript(domain(), SCRIPT, [{ startLine: 999, endLine: 1000, text: 'x' }], { agentId: 'screenwriter', taskId: 't1' })
+    expect(outOfRange.ok).toBe(false)
+    const overlap = await patchScript(domain(), SCRIPT, [
+      { startLine: 8, endLine: 9, text: 'a' },
+      { startLine: 9, endLine: 10, text: 'b' },
+    ], { agentId: 'screenwriter', taskId: 't1' })
+    expect(overlap.ok).toBe(false)
+    expect(await readFile(join(cwd, SCRIPT), 'utf-8')).toBe(SAMPLE)
+  })
+
+  it('路径/空补丁/非整数行号/文件缺失/结构错误/完整性错误都拒绝', async () => {
+    const base = { agentId: 'screenwriter', taskId: 't1' }
+    expect((await patchScript(domain(), '正文/0001-开端.txt', [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
+    expect((await patchScript(domain(), SCRIPT, [], base)).ok).toBe(false)
+    expect((await patchScript(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
+    expect((await patchScript(domain(), SCRIPT, [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    expect((await patchScript(domain(), SCRIPT, [{ startLine: 1.5, endLine: 2, text: 'x' }], base)).ok).toBe(false)
+    // 结构错误：把场次头改坏
+    await writeFile(join(cwd, SCRIPT), SAMPLE.replace('场1 内景', '场X 内景'), 'utf-8')
+    expect((await patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: '△ 改。' }], base)).ok).toBe(false)
+    // 完整性错误
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    expect((await patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: `△ 坏\uFFFD字。` }], base)).ok).toBe(false)
+  })
+})
+
+describe('script-write / 体检', () => {
+  it('读取并返回统计与区间', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const result = await inspectScriptFile(domain(), SCRIPT, { words: { min: 1, max: 100000 } })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.doc.stats.scenes).toBe(2)
+    expect(result.range.words.ok).toBe(true)
+  })
+
+  it('非剧本路径/越界路径/文件缺失返回可读原因', async () => {
+    expect((await inspectScriptFile(domain(), '正文/0001-开端.txt')).ok).toBe(false)
+    expect((await inspectScriptFile(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`)).ok).toBe(false)
+    expect((await inspectScriptFile(domain(), SCRIPT)).ok).toBe(false)
+  })
+})

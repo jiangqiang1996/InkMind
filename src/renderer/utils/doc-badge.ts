@@ -5,7 +5,7 @@ import { C } from '@shared/app-config'
 import type { EditorFileMode, FileTreeNodeData } from '@shared/types'
 
 /** 分类色位（对应 global.scss 的 .ink-doc-badge--<kind>） */
-type DocBadgeKind = 'txt' | 'md' | 'json' | 'mind' | 'tl' | 'rel'
+type DocBadgeKind = 'txt' | 'md' | 'json' | 'mind' | 'tl' | 'rel' | 'script'
 
 /** 文本模式 → 色位（.txt 正文 / .md 文档 / .json 数据） */
 const MODE_KIND: Record<EditorFileMode, DocBadgeKind> = {
@@ -15,10 +15,11 @@ const MODE_KIND: Record<EditorFileMode, DocBadgeKind> = {
 }
 
 /** 大纲图格式 → 色位（.mind 导图 / .tl 时间轴 / .rel 角色关系图） */
-const OUTLINE_KIND: Record<'mind' | 'timeline' | 'characterGraph', DocBadgeKind> = {
+const OUTLINE_KIND: Record<'mind' | 'timeline' | 'characterGraph' | 'screenplay', DocBadgeKind> = {
   mind: 'mind',
   timeline: 'tl',
   characterGraph: 'rel',
+  screenplay: 'script',
 }
 
 interface DocBadge {
@@ -31,6 +32,7 @@ interface DocBadge {
 export function docBadgeOf(node: Pick<FileTreeNodeData, 'fileType' | 'outlineKind'>): DocBadge | null {
   const outlineKind = node.outlineKind
   // outlineKind 类型含 markdown（大纲三格式之一），但它走 .md 的文本模式色位，不属图格式
+  if (outlineKind === 'screenplay') return { kind: 'script', label: '剧' }
   if (outlineKind === 'mind' || outlineKind === 'timeline' || outlineKind === 'characterGraph') {
     return { kind: OUTLINE_KIND[outlineKind], label: C().outlineFormats[outlineKind].ext.replace(/^\./, '').toUpperCase() }
   }

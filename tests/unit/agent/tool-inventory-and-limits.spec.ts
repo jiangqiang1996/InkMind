@@ -47,14 +47,15 @@ import { rememberCallIdentity } from '../../../src/main/agent/fs-context'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-describe('工具清册（52 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
-  it('12（dsh-tools）+ 39（global）+ 1（rename）= 52，名字无重复', () => {
+describe('工具清册（55 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
+  it('15（dsh-tools）+ 39（global）+ 1（rename）= 55，名字无重复', () => {
     const dsh = [
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
       dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
       dshTools.createGetCurrentFileTool(), dshTools.createCheckChapterTitlesTool(),
+      dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
     ]
     const globals = [
       globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
@@ -68,10 +69,10 @@ describe('工具清册（52 个自研工具在册且名字唯一；read/write/ed
       ...createGlobalCapabilityTools(),
     ]
     const all = [...dsh, ...globals, renameTools.createRenameScanTool()]
-    expect([dsh.length, globals.length]).toEqual([12, 39])
-    expect(all).toHaveLength(52)
+    expect([dsh.length, globals.length]).toEqual([15, 39])
+    expect(all).toHaveLength(55)
     const names = all.map(tool => tool.name)
-    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(52)
+    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(55)
   })
 
   it('工具清册与出厂绑定表的可用子集自洽（绑定表里的自研名都能找到定义）', () => {
@@ -81,6 +82,7 @@ describe('工具清册（52 个自研工具在册且名字唯一；read/write/ed
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
       dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
       dshTools.createGetCurrentFileTool(), dshTools.createCheckChapterTitlesTool(),
+      dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
       globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
       globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),
       globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(),

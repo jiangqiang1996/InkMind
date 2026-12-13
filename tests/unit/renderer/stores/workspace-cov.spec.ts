@@ -35,6 +35,8 @@ function makeNovel(overrides: Partial<NovelItem> = {}): NovelItem {
 interface WorkspaceApiMock {
   listNovels: Mock
   createNovel: Mock
+  ensureNovelTrack: Mock
+  ensureScreenplayTrack: Mock
   deleteNovels: Mock
   openNovel: Mock
   getPath: Mock
@@ -48,6 +50,8 @@ function setupWorkspaceMock(overrides: Partial<WorkspaceApiMock> = {}): Workspac
   const api: WorkspaceApiMock = {
     listNovels: vi.fn().mockResolvedValue({ novels: [] }),
     createNovel: vi.fn().mockResolvedValue({}),
+    ensureNovelTrack: vi.fn().mockResolvedValue({ created: ['正文'] }),
+    ensureScreenplayTrack: vi.fn().mockResolvedValue({ created: ['剧本/00-剧本设定.md'] }),
     deleteNovels: vi.fn().mockResolvedValue({ deleted: [], failed: [] }),
     openNovel: vi.fn().mockResolvedValue({}),
     getPath: vi.fn().mockResolvedValue({ path: null }),
@@ -68,6 +72,42 @@ describe('workspace store — 覆盖率补充', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  describe('ensureNovelTrack', () => {
+    it('开启成功提示并后台刷新列表', async () => {
+      const api = setupWorkspaceMock()
+      const store = useWorkspaceStore()
+      await expect(store.ensureNovelTrack('novel-1')).resolves.toBe(true)
+      expect(api.ensureNovelTrack).toHaveBeenCalledWith({ novelId: 'novel-1' })
+      expect(discreteMessage.success).toHaveBeenCalledWith('小说创作已开启')
+    })
+
+    it('失败提示并返回 false', async () => {
+      const api = setupWorkspaceMock({ ensureNovelTrack: vi.fn().mockRejectedValue(new Error('boom')) })
+      const store = useWorkspaceStore()
+      await expect(store.ensureNovelTrack('novel-1')).resolves.toBe(false)
+      expect(api.ensureNovelTrack).toHaveBeenCalled()
+      expect(discreteMessage.error).toHaveBeenCalled()
+    })
+  })
+
+  describe('ensureScreenplayTrack', () => {
+    it('开启成功提示并后台刷新列表', async () => {
+      const api = setupWorkspaceMock()
+      const store = useWorkspaceStore()
+      await expect(store.ensureScreenplayTrack('novel-1')).resolves.toBe(true)
+      expect(api.ensureScreenplayTrack).toHaveBeenCalledWith({ novelId: 'novel-1' })
+      expect(discreteMessage.success).toHaveBeenCalledWith('剧本创作已开启')
+    })
+
+    it('失败提示并返回 false', async () => {
+      const api = setupWorkspaceMock({ ensureScreenplayTrack: vi.fn().mockRejectedValue(new Error('boom')) })
+      const store = useWorkspaceStore()
+      await expect(store.ensureScreenplayTrack('novel-1')).resolves.toBe(false)
+      expect(api.ensureScreenplayTrack).toHaveBeenCalled()
+      expect(discreteMessage.error).toHaveBeenCalled()
+    })
   })
 
   describe('loadNovels 形态兜底', () => {

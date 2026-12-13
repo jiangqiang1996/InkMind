@@ -218,6 +218,9 @@ declare global {
     workspace: {
       listNovels: () => Promise<{ novels: NovelItem[] }>
       createNovel: (data: CreateNovelRequest) => Promise<CreateNovelResponse>
+      /** 已有作品显式开启剧本轨（幂等；返回本次新建的种子文件，已存在不覆盖） */
+      ensureNovelTrack: (data: { novelId: string }) => Promise<{ created: string[] }>
+      ensureScreenplayTrack: (data: { novelId: string }) => Promise<{ created: string[] }>
       /** 批量删除小说（单本删除 = 长度为 1 的 novelIds）；deleteFiles=false 只移除列表记录，
        *  工作空间目录文件保留，可用 scanNovels 重新加入列表 */
       deleteNovels: (data: DeleteNovelsRequest) => Promise<DeleteNovelsResponse>
@@ -265,6 +268,15 @@ declare global {
       deleteEntry: (data: { path: string }) => Promise<{ success: boolean }>
       /** 整书导出为单 txt（保存对话框由主进程弹出，取消返回 canceled） */
       exportBook: () => Promise<ExportBookResponse>
+      /** 导出单集/单幕剧本：txt/html/pdf；保存对话框由主进程弹出 */
+      exportScript: (data: { path: string; format: 'txt' | 'html' | 'pdf' }) => Promise<
+        { canceled: true } | { canceled: false; success: boolean; path: string; format: 'txt' | 'html' | 'pdf' }
+      >
+      /** 剧本血缘状态：〔改编自〕与〔已小说化〕的源文件是否存在、内容指纹是否已变化 */
+      scriptLineage: (data: { path: string; content?: string }) => Promise<{
+        sources: Array<{ path: string; recordedHash: string; currentHash: string | null; state: 'in-sync' | 'stale' | 'missing' | 'unknown' }>
+        novelized: Array<{ path: string; recordedHash: string; currentHash: string | null; state: 'in-sync' | 'stale' | 'missing' | 'unknown' }>
+      }>
       /** 移动文件/目录到目标目录；finalPath 为主进程物化的最终相对路径（渲染层权威值） */
       moveEntry: (data: { srcPath: string; destDirPath: string }) => Promise<{ success: boolean; finalPath: string }>
       /** 复制文件/目录到目标目录（粘贴-复制语义）；同名冲突自动派生副本名，finalPath 为最终相对路径 */
@@ -371,7 +383,7 @@ declare global {
       articleRewrite: (data: ArticleRewriteRequest) => Promise<AgentTurnResponse>
       /** 写作参数：章节字数区间（写作硬约束与正文体检共用） */
       get: () => Promise<WritingParamsResponse>
-      save: (data: WritingParamsSaveRequest) => Promise<{ success: boolean; chapterWords: string }>
+      save: (data: WritingParamsSaveRequest) => Promise<{ success: boolean; chapterWords: string; screenplay?: { seconds: string; words: string; scenes: string } }>
     }
     /** 上下文压缩摘要模型（官方 dsh-compaction-basic 的 summarization 对）：
      *  空对 = 跟随会话路由；save 后运行时已驻留则热重载压缩引擎 */

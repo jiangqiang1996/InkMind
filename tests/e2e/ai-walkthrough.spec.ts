@@ -198,14 +198,14 @@ test('W2: 全状态遍历采集', async () => {
     // ── 创建小说对话框（打开 + 填名即采集；创建动作在采集点外完成） ──
     await walk('novel-create-dialog', async () => {
       await list.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-      const dialog = list.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+      const dialog = list.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
       await expect(dialog).toBeVisible({ timeout: 10_000 })
       await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(NOVEL)
       return list
     })
     // 创建落卡：对话框可能已开着（上一采集点成功）或需要走 helper 全路径（上一采集点失败）
     try {
-      const dialog = list.locator('[role="dialog"]').filter({ hasText: '创建新小说' }).first()
+      const dialog = list.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
       if (await dialog.isVisible().catch(() => false)) {
         await dialog.getByRole('button', { name: '创建' }).click()
         await expect(dialog).toBeHidden({ timeout: 10_000 })

@@ -68,7 +68,7 @@ async function seedProviderConfig() {
 async function openWorkspace() {
   const card = session.page.locator('.novel-card').filter({ hasText: novelName })
   await session.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-  const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+  const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
   await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
   await dialog.getByRole('button', { name: '创建' }).click()
   await expect(card).toBeVisible()

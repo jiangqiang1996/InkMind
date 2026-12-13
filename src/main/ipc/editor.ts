@@ -1,7 +1,7 @@
 // 02-editor 文件系统 IPC 处理器
-import { ipcMain } from 'electron'
+import { ipcMain, BrowserWindow } from 'electron'
 import { join, basename, extname, dirname } from 'node:path'
-import { readFile as fsReadFile, readdir, stat as fsStat } from 'node:fs/promises'
+import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, resolveEntryAbsPath } from '../fs/file-ops.js'
@@ -10,6 +10,10 @@ import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
 import { getCatalogChildren, getAllCatalogDescriptions } from '../../shared/design-catalog.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
+import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
+import { scriptToHtml, scriptToText } from '../../shared/script-export.js'
+import { scriptLineageRefStatus, type ScriptLineageRefStatus } from '../../shared/script-lineage.js'
+import { hashString } from '../../shared/pipeline/fingerprint.js'
 import { loadVersionRepository } from '../agent/version-repository-loader.js'
 import { StatusStore, lockKey as statusLockKey } from '../fs/status-store.js'
 import type { LockSnapshot, LockStatusEntry } from '../../shared/types/status.js'
@@ -341,6 +345,88 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (save.canceled || !save.filePath) return { canceled: true }
     await writeBookTxt(save.filePath, novel.name, chapters)
     return { canceled: false as const, success: true, path: save.filePath, chapterCount: chapters.length }
+  })
+
+  // EP-02-export-script：导出单集/单幕剧本（TXT / 可打印 HTML / PDF，标题页与场次版式共用 shared/script-export）
+  ipcMain.handle(C().ipcChannels.EDITOR_EXPORT_SCRIPT, async (event, data: unknown) => {
+    const cwd = windowManager.getNovelCwdByEvent(event)
+    if (!cwd) throw new Error('小说窗口未打开')
+    const novelId = windowManager.getNovelIdByWebContents(event.sender)
+    if (!novelId) throw new Error('小说窗口未打开')
+    const input = requireRecord(data, '导出剧本参数无效')
+    const scriptPath = requireRelativePath(input.path, '剧本路径无效')
+    if (!isScriptPath(scriptPath)) throw new Error('只能导出 剧本/正文/ 下的 .script 文件')
+    const format = input.format
+    if (format !== 'txt' && format !== 'html' && format !== 'pdf') throw new Error('导出格式无效')
+    const root = await getWorkspaceRoot()
+    if (!root) throw new Error('工作空间未初始化')
+    const novel = await getNovelRecord(root, novelId, getAppConfigPath())
+    if (!novel) throw new Error('小说不存在')
+    const content = await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
+    const doc = parseScript(content, { fileName: basename(scriptPath) })
+    if (doc.scenes.length === 0) throw new Error('剧本没有任何场次，无法导出')
+    const author = novel.author?.trim() || ''
+    const stem = basename(scriptPath, extname(scriptPath))
+    const base = sanitizeFileName(stem, novelId)
+    const formats = {
+      txt: { extension: 'txt', name: '剧本文本' },
+      html: { extension: 'html', name: '剧本网页' },
+      pdf: { extension: 'pdf', name: '剧本 PDF' },
+    } as const
+    const target = formats[format]
+    const save = await showSaveDialogFor(event, {
+      title: '导出剧本',
+      defaultPath: `${base}.${target.extension}`,
+      filters: [{ name: target.name, extensions: [target.extension] }],
+    })
+    if (save.canceled || !save.filePath) return { canceled: true }
+    if (format === 'txt') {
+      await fsWriteFile(save.filePath, scriptToText(doc, { title: doc.header.title, author }), 'utf-8')
+    } else if (format === 'html') {
+      await fsWriteFile(save.filePath, scriptToHtml(doc, { title: doc.header.title, author }), 'utf-8')
+    } else {
+      const html = scriptToHtml(doc, { title: doc.header.title, author })
+      const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } })
+      try {
+        await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+        await win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true')
+        const pdf = await win.webContents.printToPDF({
+          printBackground: true,
+          pageSize: 'A4',
+          margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
+        })
+        await fsWriteFile(save.filePath, pdf)
+      } finally {
+        if (!win.isDestroyed()) win.destroy()
+      }
+    }
+    return { canceled: false as const, success: true, path: save.filePath, format }
+  })
+
+  // EP-02-script-lineage：剧本〔改编自〕/〔已小说化〕血缘状态（源文件是否存在/是否已变化）
+  ipcMain.handle(C().ipcChannels.EDITOR_SCRIPT_LINEAGE, async (event, data: unknown) => {
+    const cwd = windowManager.getNovelCwdByEvent(event)
+    if (!cwd) throw new Error('小说窗口未打开')
+    const input = requireRecord(data, '读取剧本血缘参数无效')
+    const scriptPath = requireRelativePath(input.path, '剧本路径无效')
+    if (!isScriptPath(scriptPath)) throw new Error('只能检查 剧本/正文/ 下的 .script 文件')
+    const content = typeof input.content === 'string'
+      ? input.content
+      : await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
+    const doc = parseScript(content, { fileName: basename(scriptPath) })
+    const statusOf = async (ref: ScriptLinkRef): Promise<ScriptLineageRefStatus> => {
+      try {
+        const target = resolveEntryAbsPath(cwd, ref.path.replace(/\\/g, '/'))
+        const current = await fsReadFile(target.absPath, 'utf-8')
+        return scriptLineageRefStatus(ref, hashString(current))
+      } catch {
+        return scriptLineageRefStatus(ref, null)
+      }
+    }
+    return {
+      sources: await Promise.all(doc.header.sources.map(statusOf)),
+      novelized: await Promise.all(doc.header.novelized.map(statusOf)),
+    }
   })
 
   // EP-02-create-entry：新建文件/目录（IDEA 同构：任意层级与名称，无扩展名收敛）

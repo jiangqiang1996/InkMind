@@ -1580,6 +1580,94 @@ describe('写作上下文四件', () => {
     return promptText
   }
 
+  it('screenwriter 在剧本锚点上注入剧本设定/本集大纲/角色表/连续性/来源章节', async () => {
+    stubReaddir({
+      '剧本/正文': [fileEnt('0001-夜雨.script')],
+      '剧本/大纲': [fileEnt('0001-夜雨.md')],
+      '剧本': [fileEnt('00-剧本设定.md'), fileEnt('角色表.md'), fileEnt('连续性台账.md')],
+      '总纲': [fileEnt('主线.md')],
+      '正文': [fileEnt('0001-开端.txt')],
+    })
+    stubReadFile([
+      { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n' },
+      { includes: '00-剧本设定.md', result: '剧本设定内容' },
+      { includes: '0001-夜雨.md', result: '本集大纲内容' },
+      { includes: '角色表.md', result: '角色表内容' },
+      { includes: '连续性台账.md', result: '连续性内容' },
+      { includes: '主线.md', result: '总纲内容' },
+      { includes: '0001-开端.txt', result: '来源章节内容' },
+    ])
+    const prompt = await promptOf({
+      agentId: 'screenwriter' as AgentId,
+      text: 'go',
+      sourcePath: '剧本/正文/0001-夜雨.script',
+    })
+    expect(prompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
+    expect(prompt).toContain('剧本设定内容')
+    expect(prompt).toContain('【episodeOutline｜剧本/大纲/0001-夜雨.md】')
+    expect(prompt).toContain('本集大纲内容')
+    expect(prompt).toContain('【scriptCharacters｜剧本/角色表.md】')
+    expect(prompt).toContain('角色表内容')
+    expect(prompt).toContain('【scriptContinuity｜剧本/连续性台账.md】')
+    expect(prompt).toContain('连续性内容')
+    expect(prompt).toContain('【scriptSources｜正文/0001-开端.txt】')
+    expect(prompt).toContain('来源章节内容')
+    expect(prompt).toContain('【mainOutline｜总纲/主线.md】')
+  })
+
+  it('writer 在剧本锚点上注入剧本上下文（小说化），并过滤头部越界/.inkmind 来源', async () => {
+    stubReaddir({
+      '剧本/正文': [fileEnt('0001-夜雨.script')],
+      '剧本/大纲': [fileEnt('0001-夜雨.md')],
+      '剧本': [fileEnt('00-剧本设定.md'), fileEnt('角色表.md'), fileEnt('连续性台账.md')],
+      '总纲': [fileEnt('主线.md')],
+      '正文': [fileEnt('0001-开端.txt')],
+    })
+    stubReadFile([
+      { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt abc12345\n〔改编自〕../../越界.txt\n〔改编自〕.inkmind/local/auth.json\n\n场1 内景 房间 夜\n△ 甲。\n' },
+      { includes: '00-剧本设定.md', result: '剧本设定内容' },
+      { includes: '0001-夜雨.md', result: '本集大纲内容' },
+      { includes: '角色表.md', result: '角色表内容' },
+      { includes: '连续性台账.md', result: '连续性内容' },
+      { includes: '主线.md', result: '总纲内容' },
+      { includes: '0001-开端.txt', result: '来源章节内容' },
+    ])
+    const prompt = await promptOf({
+      agentId: WRITER,
+      text: '小说化',
+      sourcePath: '剧本/正文/0001-夜雨.script',
+    })
+    expect(prompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
+    expect(prompt).toContain('【episodeOutline｜剧本/大纲/0001-夜雨.md】')
+    expect(prompt).toContain('【scriptSources｜正文/0001-开端.txt】')
+    expect(prompt).not.toContain('越界.txt')
+    expect(prompt).not.toContain('auth.json')
+  })
+
+  it('screenwriter 大纲锚点：按同集号取剧本正文读取来源；来源/局部文件缺失不阻断', async () => {
+    stubReaddir({
+      '剧本/正文': [fileEnt('0001-夜雨.script')],
+      '剧本/大纲': [fileEnt('0001-夜雨.md')],
+    })
+    stubReadFile([
+      { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/9999-缺失.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n' },
+    ])
+    const outlinePrompt = await promptOf({
+      agentId: 'screenwriter' as AgentId,
+      text: 'go',
+      sourcePath: '剧本/大纲/0001-夜雨.md',
+    })
+    expect(outlinePrompt).toContain('【scriptNeighbors｜剧本/正文/0001-夜雨.script】')
+
+    const missingPrompt = await promptOf({
+      agentId: 'screenwriter' as AgentId,
+      text: 'go',
+      sourcePath: '剧本/正文/9999-不存在.script',
+    })
+    expect(missingPrompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
+    expect(missingPrompt).not.toContain('来源章节内容')
+  })
+
   it('general 代理（读范围 *）注入创作宪章', async () => {
     const prompt = await promptOf({ agentId: 'general' as AgentId, text: 'go' })
     expect(prompt).toContain(`【charter｜设计/${C().dirNames.designCharterFile}】`)

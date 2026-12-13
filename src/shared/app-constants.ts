@@ -730,6 +730,8 @@ interface UsageConfig {
 export interface IpcChannelNames {
   WORKSPACE_LIST_NOVELS: string
   WORKSPACE_CREATE_NOVEL: string
+  WORKSPACE_ENSURE_NOVEL: string
+  WORKSPACE_ENSURE_SCREENPLAY: string
   WORKSPACE_DELETE_NOVELS: string
   WORKSPACE_OPEN_NOVEL: string
   WORKSPACE_UPDATE_NOVEL_META: string
@@ -754,6 +756,8 @@ export interface IpcChannelNames {
   EDITOR_DELETE_ENTRY: string
   /** 整书导出为单 txt（保存对话框与落盘在主进程） */
   EDITOR_EXPORT_BOOK: string
+  EDITOR_EXPORT_SCRIPT: string
+  EDITOR_SCRIPT_LINEAGE: string
   EDITOR_MOVE_ENTRY: string
   EDITOR_COPY_ENTRY: string
   EDITOR_RESOLVE_ABS_PATH: string
@@ -1030,6 +1034,7 @@ interface FileOutputInstructionsConfig {
   chat: string
   pipeline: string
   bodyWhole: string
+  scriptWhole: string
   readBeforeWrite: string
 }
 
@@ -1046,8 +1051,10 @@ interface AgentReadPolicyConfig {
   fallbackDefault: string
   /** 自定义代理缺省条目时的回退读取域 */
   customAgentDefault: string
-  /** 对话轮注入写作上下文（创作宪章/四件材料）的代理：只给写作类代理，且只在正文锚点上推导 */
+  /** 对话轮注入写作上下文（创作宪章/四件材料）的代理：写作与改编类代理，且只在非剧本锚点上推导 */
   writingContextAgentIds: AgentId[]
+  /** 对话轮注入剧本上下文（剧本设定/本集大纲/前后集/角色表/来源）的代理：只在剧本锚点上推导 */
+  scriptContextAgentIds: AgentId[]
 }
 
 interface AgentRegistryConfig {
@@ -1224,6 +1231,20 @@ interface DirNamesConfig {
   characterIndexFile: string
   /** 伏笔目录名（工作空间根顶层） */
   foreshadow: string
+  /** 剧本轨道目录名（工作空间根顶层；不随建书自动创建） */
+  screenplay: string
+  /** 剧本大纲子目录名（剧本/ 下） */
+  screenplayOutline: string
+  /** 剧本正文子目录名（剧本/ 下） */
+  screenplayBody: string
+  /** 剧本正文扩展名 */
+  screenplayBodyFileExt: string
+  /** 剧本设定文件名（剧本/ 下；目标形态、集数、时长、改编尺度） */
+  screenplaySettingsFile: string
+  /** 剧本角色表文件名（剧本/ 下） */
+  screenplayCharacterFile: string
+  /** 剧本连续性台账文件名（剧本/ 下） */
+  screenplayContinuityFile: string
   /** 全局助手临时文件目录（工作空间根顶层；代理临时产物落点） */
   temp: string
 }
@@ -2001,6 +2022,8 @@ interface UiMessagesConfig {
   chapterWriteBlocked: string
   /** write 工具收到正文路径时的改道提示（指向章节事务动词） */
   writeRefusesBodyPath: string
+  /** write 收到剧本正文路径时的改道提示（指向剧本事务动词） */
+  writeRefusesScriptPath: string
   /** chapter_patch 命中同路径在途草稿（两条写入车道会互相覆盖） */
   chapterPatchDraftInFlight: string
   /** 补丁数组为空 */
@@ -2101,6 +2124,35 @@ interface CompactionConfig {
   }
 }
 
+/** 剧本轨道种子文件（首次开启剧本创作时落盘；已存在不覆盖） */
+interface ScreenplaySeedConfig {
+  settingsTemplate: string
+  characterTemplate: string
+  continuityTemplate: string
+}
+
+/** 短剧/剧本写作参数（单集时长、字数、场数区间；剧本工具、体检与流水线判定共用） */
+interface ScreenplayWritingConfig {
+  /** 集序显示模板（{n} 为集号） */
+  unitLabel: string
+  /** settings.yaml 分节内单集时长区间的键名（值恒为「下限-上限」秒） */
+  episodeSecondsKey: string
+  /** 出厂缺省单集时长区间（秒） */
+  defaultEpisodeSeconds: string
+  /** settings.yaml 分节内单集字数区间的键名 */
+  episodeWordsKey: string
+  /** 出厂缺省单集字数区间 */
+  defaultEpisodeWords: string
+  /** settings.yaml 分节内单集场数区间的键名 */
+  sceneCountKey: string
+  /** 出厂缺省单集场数区间 */
+  defaultSceneCount: string
+  /** 时长估算语速（字/分钟） */
+  wordsPerMinute: number
+  /** 短剧参数面板文案 */
+  ui: Record<string, string>
+}
+
 /** 写作段（章节字数区间硬约束：区间在「设置 → 写作参数」维护，注入写作类代理系统提示） */
 interface WritingConfig {
   /** settings.yaml 分节键（写作参数；章节字数区间） */
@@ -2121,6 +2173,8 @@ interface WritingConfig {
   bodyIndent: string
   /** 章节标题行装配（序号取自文件名的章号，标题取自文件名标题段或模型首行） */
   chapterTitle: ChapterTitleConfig
+  /** 剧本/短剧写作参数（单集时长、字数、场数区间与时长估算语速） */
+  screenplay: ScreenplayWritingConfig
   /** 写作参数面板文案（真源 defaults/constants.json writing.ui 段） */
   ui: Record<string, string>
 }
@@ -3155,6 +3209,10 @@ interface NovelListUiConfig {
     authorAddTitle: string
     authorAddLabel: string
     chapterCountLabel: string
+    /** 剧本轨徽章文案（卡片进度行） */
+    screenplayLabel: string
+    /** 剧本轨徽章提示 */
+    screenplayTitle: string
     createdLabel: string
     lastOpenedLabel: string
   }
@@ -3200,6 +3258,9 @@ export type OutlineFormatKind = 'markdown' | 'mind' | 'timeline'
  *  两者与大纲格式共用 constants.outlineFormats 注册表与新建向导，但不参与大纲扩展名路由 */
 export type CharacterFileFormatKind = 'characterCard' | 'characterGraph'
 
+/** 剧本格式种类：screenplay=剧本正文（.script，纯文本结构化剧本，由剧本编辑器读写） */
+export type ScriptFileFormatKind = 'screenplay'
+
 /** 单种大纲格式的出厂规格（真源 defaults/constants.json outlineFormats 段，工作空间可覆盖） */
 export interface OutlineFormatSpec {
   /** 扩展名（含点、小写） */
@@ -3221,6 +3282,7 @@ interface OutlineFormatsConfig {
   characterCard: OutlineFormatSpec
   characterGraph: OutlineFormatSpec
   text: OutlineFormatSpec
+  screenplay: OutlineFormatSpec
 }
 
 /** 角色关系图段（真源 defaults/constants.json characterGraph，工作空间可覆盖）：
@@ -3416,6 +3478,8 @@ export interface AppConstants {
   factoryReset: FactoryResetConfig
   /** 写作段（章节字数范围硬约束） */
   writing: WritingConfig
+  /** 剧本轨道种子（设定/角色表/连续性台账模板） */
+  screenplay: ScreenplaySeedConfig
   /** 审批段（工具调用逐次批准） */
   approval: ApprovalConfig
   /** 上下文压缩段（摘要模型设置入口；官方 dsh-compaction-basic 的 summarization 对） */

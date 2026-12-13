@@ -17,7 +17,7 @@ export function requireVersionPath(value: unknown): string {
   if (!isSafeRelativePath(value) || value.length > C().validation.versionPathMaxLength) throw new Error('版本文件路径无效')
   const path = value.replace(/\\/g, '/')
   if (path.split('/').some(part => part.startsWith('.') || /[\r\n]/.test(part)) || !compiledRegex(C().validation.versionRepositoryExtensions).test(path)) {
-    throw new Error('版本历史仅支持工作区内的正文、Markdown 与 JSON 档案文本')
+    throw new Error('版本历史仅支持工作区内的正文、剧本、Markdown 与 JSON 档案文本')
   }
   return path
 }

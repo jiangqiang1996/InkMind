@@ -50,6 +50,9 @@ const FACTORY_TEMPLATE_IDS = [
   'template-genre-benchmark',
   'template-blank-skeleton',
   'template-auto-authoring',
+  'template-short-drama-adapt',
+  'template-short-drama-original',
+  'template-script-novelize',
 ]
 
 /** 出厂模板总数（列表与编译用例共用一份，新增模板只改这里） */
@@ -181,6 +184,27 @@ describe('出厂模板全量编译（defaults 真身逐套过 compilePlan）', (
     expect(compiledCount).toBe(FACTORY_TEMPLATE_COUNT - 1)
   })
 
+  it('剧本小说化单元同时注入剧本上下文与小说上下文（来源集 + 目标章纲/前后章）', async () => {
+    const templates = await readFactory()
+    const template = templates.find(item => item.id === 'template-script-novelize')!
+    const caseDir = join(cwd, 'script-novelize-context')
+    await mkdir(join(caseDir, '剧本', '正文'), { recursive: true })
+    await mkdir(join(caseDir, '剧本', '大纲'), { recursive: true })
+    await writeFile(join(caseDir, '剧本', '正文', '0001-开端.script'), '〔集〕第1集 开端\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
+    await writeFile(join(caseDir, '剧本', '大纲', '0001-开端.md'), '# 大纲\n', 'utf-8')
+    const compiled = await compilePlan({
+      id: template.id,
+      novelId: 'n1',
+      name: template.name,
+      blocks: template.blocks,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }, caseDir, undefined)
+    const unit = compiled.plan.units.find(entry => entry.blockPath.includes('draft-novel-chapter'))
+    expect(unit?.reads).toEqual([{ of: 'script-context' }, { of: 'writing-context' }])
+    expect(unit?.bodyAnchor).toBe('正文/0001-开端.txt')
+  })
+
   it('全部模板中的每个循环都至少展开一个真实工作项', async () => {
     const templates = await readFactory()
     const loopsOf = (blocks: PipelineBlock[]): Array<Extract<PipelineBlock, { kind: 'loop' }>> => {
@@ -206,6 +230,17 @@ describe('出厂模板全量编译（defaults 真身逐套过 compilePlan）', (
       if (needsBody) {
         await mkdir(join(caseDir, '正文'), { recursive: true })
         await writeFile(join(caseDir, '正文', '0001-开端.txt'), '只有半段，必须进入返工工作集。', 'utf-8')
+      }
+      // 剧本循环种子：大纲循环与正文循环各自需要至少一个 NNNN-标题 契约文件
+      const needsScriptOutline = loops.some(loop => loop.source.kind === 'scripts' && loop.source.from === 'outline')
+      if (needsScriptOutline) {
+        await mkdir(join(caseDir, '剧本', '大纲'), { recursive: true })
+        await writeFile(join(caseDir, '剧本', '大纲', '0001-开端.md'), '# 本集大纲\n\n真实工作项。\n', 'utf-8')
+      }
+      const needsScriptBody = loops.some(loop => loop.source.kind === 'scripts' && loop.source.from === 'body')
+      if (needsScriptBody) {
+        await mkdir(join(caseDir, '剧本', '正文'), { recursive: true })
+        await writeFile(join(caseDir, '剧本', '正文', '0001-开端.script'), '〔集〕第1集 开端\n\n场1 内景 房间 夜\n△ 真实工作项。\n', 'utf-8')
       }
       const compiled = await compilePlan({
         id: template.id,

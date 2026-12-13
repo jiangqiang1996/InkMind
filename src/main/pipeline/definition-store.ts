@@ -132,8 +132,9 @@ function validateTask(raw: unknown): PipelineTaskBlock {
 
 function validateSource(raw: unknown): PipelineWorkSetSource {
   const record = requireRecord(raw, '工作项来源无效')
-  const kind = enumOf(record.kind, { chapters: true, volumes: true, files: true, manifest: true, catalog: true, items: true } as const, '工作项来源无效')
+  const kind = enumOf(record.kind, { chapters: true, scripts: true, volumes: true, files: true, manifest: true, catalog: true, items: true } as const, '工作项来源无效')
   if (kind === 'chapters') return { kind, from: enumOf(record.from, CHAPTER_SOURCES, '工作项来源无效') }
+  if (kind === 'scripts') return { kind, from: enumOf(record.from, CHAPTER_SOURCES, '工作项来源无效') }
   if (kind === 'volumes') return { kind }
   if (kind === 'files') {
     const match = requirePathValue(record.match, '工作项来源匹配式无效', C().pipeline.pathMaxLength)

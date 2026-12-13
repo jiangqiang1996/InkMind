@@ -173,7 +173,7 @@ test('设置页可通过图形界面配置供应商、模型和默认绑定', as
 test('工作台对话可选择代理、发送消息并中止进行中的任务', async () => {
   await session.page.evaluate(() => { window.location.hash = '#/' })
   await session.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-  const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+  const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
   await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('图形对话测试小说')
   await dialog.getByRole('button', { name: '创建' }).click()
   await expect(session.page.locator('.novel-card')).toContainText('图形对话测试小说')

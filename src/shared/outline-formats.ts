@@ -12,7 +12,7 @@
 import { C } from './app-config.js'
 import { escapeYamlDoubleQuoted } from './character-card-format.js'
 import { fileExtension } from './file-name.js'
-import type { CharacterFileFormatKind, OutlineFormatKind, OutlineFormatSpec } from './app-constants.js'
+import type { CharacterFileFormatKind, OutlineFormatKind, OutlineFormatSpec, ScriptFileFormatKind } from './app-constants.js'
 
 /** 扩展名 → 格式种类的反查表（键为 constants 里的 ext，惰性构建，不在模块顶层读常量） */
 function extToKind(): Record<string, OutlineFormatKind> {
@@ -44,7 +44,7 @@ export function outlineExtensions(): readonly string[] {
 
 /** 新建文件的格式快捷项种类：大纲三格式 + 角色域两格式 + 正文纯文本（text）；
  *  选择只是补齐后缀的快捷方式，用户也可不选、直接输入完整后缀创建文件 */
-export type FileFormatKind = OutlineFormatKind | CharacterFileFormatKind | 'text'
+export type FileFormatKind = OutlineFormatKind | CharacterFileFormatKind | ScriptFileFormatKind | 'text'
 
 /** 全部登记格式的扩展名 → 种类映射（惰性构建）。
  *  角色卡与 Markdown 同为 .md，二者靠「所选格式」区分，故此表只登记 .md → markdown；
@@ -57,6 +57,7 @@ function registeredKindByExt(): Record<string, FileFormatKind> {
     [f.timeline.ext]: 'timeline',
     [f.characterGraph.ext]: 'characterGraph',
     [f.text.ext]: 'text',
+    [f.screenplay.ext]: 'screenplay',
   }
 }
 
@@ -86,6 +87,19 @@ export function isOutlineFormatDir(relPath: string): boolean {
   return first === dirs.mainOutline || first === dirs.volumeOutline || first === dirs.chapterOutline
 }
 
+/** 剧本轨道判定：路径落在 剧本/（含子目录）时返回 true。 */
+export function isScreenplayDir(relPath: string): boolean {
+  const first = relPath.replace(/\\/g, '/').split('/').find(segment => segment !== '' && segment !== '.')
+  return first === C().dirNames.screenplay
+}
+
+/** 剧本正文域判定：路径落在 剧本/正文（含其子目录）时返回 true。 */
+export function isScreenplayBodyDir(relPath: string): boolean {
+  const dirNames = C().dirNames
+  const segments = relPath.replace(/\\/g, '/').split('/').filter(segment => segment !== '' && segment !== '.')
+  return segments[0] === dirNames.screenplay && segments[1] === dirNames.screenplayBody
+}
+
 /** 角色设计域判定：路径落在 设计/角色设计（含其子目录）时返回 true。
  *  角色卡/角色关系图的推荐格式只在此域出现（与大纲域并列的第二个格式域）。 */
 export function isCharacterDesignDir(relPath: string): boolean {
@@ -111,6 +125,8 @@ export function outlineFormatOptions(parentPath: string): OutlineFormatOption[] 
     ext: f[kind].ext,
   })
   if (first === dirs.mainText) return [optionOf('text')]
+  if (isScreenplayBodyDir(parentPath)) return [optionOf('screenplay')]
+  if (isScreenplayDir(parentPath)) return [optionOf('markdown'), optionOf('mind'), optionOf('timeline')]
   if (isCharacterDesignDir(parentPath)) {
     return [optionOf('characterCard'), optionOf('mind'), optionOf('characterGraph')]
   }

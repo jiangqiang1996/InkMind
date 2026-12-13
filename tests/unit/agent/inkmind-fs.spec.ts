@@ -659,6 +659,15 @@ describe('InkMindFileSystem.writeText（写执法与直写车道）', () => {
     expect(outcome.after).toBe('甲\n乙')
   })
 
+  it('剧本正文路径改道：writeText 拒绝整集覆盖并指向剧本事务', async () => {
+    await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite: makeDirectWrite(cwd).onWrite }))
+    const target = await fs.resolve(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`, { cwd, signal })
+    const error = await rejection(fs.writeText(target, '△ x。', undefined, signal)) as FsError
+    expect(error.code).toBe('FS_PERMISSION_DENIED')
+    expect(error.message).toContain('剧本正文只接受剧本事务写入')
+  })
+
   it('目标不是常规文件：按官方语义以 FS_NOT_REGULAR_FILE 拒绝，不进入直写车道', async () => {
     const { calls, onWrite } = makeDirectWrite(cwd)
     const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))

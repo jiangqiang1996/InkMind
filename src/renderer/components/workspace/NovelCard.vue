@@ -125,6 +125,7 @@
     </div>
     <div class="novel-card-progress">
       <span class="novel-progress-text">{{ fill(CARD.chapterCountLabel, '{count}', String(novel.chapterCount)) }}</span>
+      <span v-if="hasScreenplay" class="novel-track-badge" :title="CARD.screenplayTitle">{{ CARD.screenplayLabel }}</span>
     </div>
     <div class="novel-card-meta">
       <!-- 日期为空/非法时隐藏整项，避免「创建」标签悬空 -->
@@ -273,6 +274,7 @@ const formatDate = (dateStr: string): string => {
 const createdAtText = computed(() => formatDate(props.novel.createdAt))
 const lastOpenedText = computed(() => formatDate(props.novel.lastOpenedAt ?? ''))
 /** 封面占位（无真封面时）：双色渐变端点 + 书名首字，均由书名/id 确定性派生（同一本书恒同色） */
+const hasScreenplay = computed(() => props.novel.tracks?.includes('screenplay') === true)
 const tone = computed(() => coverToneOf(props.novel))
 const coverGlyph = computed(() => coverGlyphOf(props.novel.name))
 
@@ -515,6 +517,16 @@ input.novel-card-title-edit {
   font-size: var(--ink-fs-meta);
   color: var(--ink-text);
   font-weight: 600;
+}
+.novel-track-badge {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--ink-cat-orange) 42%, var(--ink-line));
+  border-radius: 999px;
+  background: var(--ink-cat-orange-soft);
+  color: var(--ink-cat-orange);
+  font-size: var(--ink-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 /* 元信息行：创建 / 最近打开并排一行，用中点分隔（原纵向两行在横排卡片里会挤掉书名行高） */
 .novel-card-meta {

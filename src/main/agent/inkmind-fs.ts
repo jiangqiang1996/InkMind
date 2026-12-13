@@ -37,6 +37,7 @@ import type { GrantReadTarget } from './task-read-grant.js'
 import {
   assembleWriteContent,
   bodyPathViolationFor,
+  scriptPathViolationFor,
   isConfigPath,
   resolveReadableTarget,
   writePermissionViolation,
@@ -354,6 +355,8 @@ export class InkMindFileSystem extends LocalFileSystem {
     if (violation) throw new FsError(violation.message, 'FS_PERMISSION_DENIED')
     const bodyViolation = await bodyPathViolationFor(identity, fenced.normalizedRel)
     if (bodyViolation) throw new FsError(bodyViolation.message, 'FS_PERMISSION_DENIED')
+    const scriptViolation = await scriptPathViolationFor(identity, fenced.normalizedRel)
+    if (scriptViolation) throw new FsError(scriptViolation.message, 'FS_PERMISSION_DENIED')
     if (!identity.onWrite) throw new FsError('当前会话为只读会话，无权写入文件', 'FS_PERMISSION_DENIED')
     return { fenced, absPath: fenced.absPath }
   }

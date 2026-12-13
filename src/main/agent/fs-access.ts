@@ -17,6 +17,7 @@ import type { AgentError } from '../../shared/types/agent.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { isBodyPath } from '../../shared/body-format.js'
+import { isScriptPath } from '../../shared/script-format.js'
 import { normalizePathForCompare } from '../../shared/rel-path.js'
 import { spliceSelection } from '../../shared/content-splice.js'
 import { pathIsWithin, toNativePosix as toPosix, validatePath } from '../fs/path-fence.js'
@@ -112,7 +113,7 @@ export interface ReadableTargetFailure {
 export async function resolveReadableTarget(
   identity: AgentIdentity,
   rawPath: string,
-  tool: 'read' | 'count_words' | 'inspect_body',
+  tool: 'read' | 'count_words' | 'inspect_body' | 'script_inspect',
 ): Promise<ReadableTarget | { error: ReadableTargetFailure }> {
   const skillResource = await locateBoundSkillResource(identity, rawPath)
   if (skillResource !== null) {
@@ -161,6 +162,7 @@ function errorMessageOf(error: unknown): string {
 export type WriteToolName =
   | 'write' | 'edit'
   | 'chapter_write' | 'chapter_begin' | 'chapter_append' | 'chapter_commit' | 'chapter_patch'
+  | 'script_write' | 'script_patch'
   | 'generate_image'
 
 /**
@@ -227,6 +229,20 @@ export async function bodyPathViolationFor(identity: AgentIdentity, relPath: str
   const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
   const resolved = await resolveNovelTarget(identity.cwd, relPath, globalSession ? null : identity.scope.novelId)
   return bodyPathViolation(identity, resolved?.relPath ?? relPath)
+}
+
+/** 剧本写入改道：write/edit 收到 剧本/正文/*.script 时拒绝并指向 script_write / script_patch。
+ *  与正文同理，剧本格式、场次与完整性必须在宿主车道内校验；作者手编走编辑器，不经模型 write。 */
+function scriptPathViolation(relPath: string): AccessViolation | undefined {
+  if (!isScriptPath(relPath)) return undefined
+  writeLog('warn', 'agent', `[fs-access] script_path_write_refused path=${relPath}`)
+  return { code: 'EAGENT_PATH', message: C().uiMessages.writeRefusesScriptPath }
+}
+
+export async function scriptPathViolationFor(identity: AgentIdentity, relPath: string): Promise<AccessViolation | undefined> {
+  const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
+  const resolved = await resolveNovelTarget(identity.cwd, relPath, globalSession ? null : identity.scope.novelId)
+  return scriptPathViolation(resolved?.relPath ?? relPath)
 }
 
 /** 直写内容装配结果：最终内容 + 合并依据（显式基线的来源） */

@@ -262,7 +262,7 @@ test.describe('多主题与现代化界面验收', () => {
   test('AT-07 欢迎页与建书弹窗的表面（截图归档）', async () => {
     // 欢迎页：强制走一次首启门禁不可行（工作空间已配置），改以「设置窗预览 + 列表窗弹窗」两条实际可达面归档
     await session.page.locator('[data-testid="header-create-novel-btn"]').click()
-    const dialog = session.page.getByRole('dialog', { name: '创建新小说' })
+    const dialog = session.page.getByRole('dialog', { name: '创建新作品' })
     await expect(dialog).toBeVisible()
     await shot(session.page, 'AT-07-create-dialog')
     await session.page.keyboard.press('Escape')
