@@ -2202,6 +2202,8 @@ interface ApprovalConfig {
    *  实测免费推理模型在 32/128 token 下把预算全花在思考上、正文为空 → 裁决恒解析失败、
    *  整档静默退化为「每次都转人工」；512 起正文稳定产出） */
   autoReviewMaxTokens: number
+  /** auto 档审查调用的硬超时：审查器与主任务共用模型通道，卡死时不能拖住整个工具派发 */
+  autoReviewTimeoutMs: number
   /** 选择器、风险确认与保存回执文案 */
   ui: Record<string, string>
   /** 审批卡文案（工具名/原因/允许/拒绝） */

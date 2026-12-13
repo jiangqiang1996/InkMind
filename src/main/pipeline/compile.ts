@@ -431,8 +431,9 @@ async function compileLoop(
       // 续跑时失败/中断单元拥有最高优先级：首任务已写出非空产物、下游失败时，
       // only=missing 不得把整个循环项判为满足并把失败单元过滤出计划。
       const retryItem = state.retryableUnits.some(unit => unit.itemLabel === candidate.label
-        && unit.blockPath.length === blockPath.length
-        && unit.blockPath.every((segment, position) => segment === blockPath[position]))
+        // 单元 blockPath = 循环 blockPath + 内层块 id + task id（含内层循环），只能是前缀关系
+        && unit.blockPath.length >= blockPath.length
+        && blockPath.every((segment, position) => unit.blockPath[position] === segment))
       if (retryItem) return false
       return only === 'unsatisfied'
         ? candidateChecksSatisfied(state.cwd, loopPrimaryWriteTemplates(loop), candidate, index, total, state, blockPath)

@@ -1,11 +1,12 @@
-// 导入置备层（单一真源）：外部源 → 原件/（逐字节全量镜像）+ 文本/（规范化 UTF-8 投影）+ 清单.json + 编码与转换报告.md。
+﻿// 导入置备层（单一真源）：外部源 → 原件/（逐字节全量镜像）+ 文本/（规范化 UTF-8 投影）+ 清单.json + 编码与转换报告.md。
 // 规则全文见仓库根 AGENTS.md §3 的「外部小说导入」段。
 // 三条硬不变式：
 //   ① 原件/ 全量镜像：外部选中的每个文件都逐字节复制进来，保留来源目录结构（支持任意目录形态）；
 //   ② 文本/ 是模型与搬运的唯一读取面（编码归一 + docx/epub 解包），原件永不被改写；
 //   ③ 同内容副本按 sha256 标注（不同格式的同一份稿不重复进入模型裁决，也不重复导入）。
 
-import { constants as fsConstants } from 'node:fs'
+import { constants as fsConstants, createReadStream } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { C } from '../../shared/app-config.js'
@@ -19,6 +20,13 @@ import { toPosixPath as toPosix } from '../fs/posix-path.js'
 import { describeError } from '../../shared/error-text.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 type FidelityLevel = 'L1' | 'L2' | 'archive'
+
+/** 流式 sha256：超大原件不整份读入内存（分块喂 hasher） */
+async function sha256File(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
+}
 
 interface ManifestEntry {
   /** 相对来源根的 posix 路径（文件源=文件名；目录源=相对该目录根的路径） */
@@ -292,19 +300,21 @@ export async function collectSources(
     const originalAbs = join(originalRoot, ...originalRel.split('/'))
     await mkdir(dirname(originalAbs), { recursive: true })
     await copyFile(candidate.abs, originalAbs, fsConstants.COPYFILE_EXCL)
-    const originalBytes = await readFile(originalAbs)
-    const originalSha = sha256Hex(originalBytes)
+    // 先判大小再读：超大文件（视频/PDF/整库）只保留原件，不能为了算哈希把整份内容读进主进程内存
+    const oversized = info.size > limits.maxFileBytes
+    const originalBytes = oversized ? null : await readFile(originalAbs)
+    const originalSha = originalBytes ? sha256Hex(originalBytes) : await sha256File(originalAbs)
     const base = {
       sourcePath: rel,
       sourceRoot: candidate.sourceRoot,
       originalPath: originalRel,
-      bytes: originalBytes.length,
+      bytes: info.size,
       sha256: originalSha,
       provablyLossless: true,
     }
 
     // 超大文件只留原件、不做文本投影（投影会把整本书再读一遍，收益低于风险）
-    if (info.size > limits.maxFileBytes) {
+    if (oversized) {
       skipped.push({ sourcePath: rel, reason: 'size_exceed' })
       entries.push(archiveEntry(base, 'archive', null, null, 0))
       continue
@@ -312,7 +322,7 @@ export async function collectSources(
 
     const originalName = basename(rel)
     const ext = extname(originalName).toLowerCase()
-    const kind = detectContainerKind(originalName, originalBytes, config.containerFormats)
+    const kind = detectContainerKind(originalName, originalBytes!, config.containerFormats)
     if (kind === 'rejected') {
       rejected.push({ sourcePath: rel, reason: ext === '.pdf' ? 'pdf_unsupported' : 'unsupported_type' })
       entries.push(archiveEntry(base, 'archive', null, null, 0))
@@ -322,7 +332,7 @@ export async function collectSources(
     if (kind === 'docx' || kind === 'epub') {
       let convertedText: string
       try {
-        convertedText = convertContainer(kind, originalBytes).text
+        convertedText = convertContainer(kind, originalBytes!).text
       } catch (error) {
         rejected.push({ sourcePath: rel, reason: 'container_convert_failed' })
         writeLog('warn', 'main', `[import-collect] 容器转换失败 source=${rel} kind=${kind}: ${describeError(error)}`)
@@ -350,7 +360,7 @@ export async function collectSources(
     }
 
     // 文本类：编码检测 + 二进制闸门 + 规范化投影
-    const decoded = detectAndDecode(originalBytes, {
+    const decoded = detectAndDecode(originalBytes!, {
       candidates: config.encodings,
       cjkRatioFloor: config.decode.cjkRatioFloor,
     })

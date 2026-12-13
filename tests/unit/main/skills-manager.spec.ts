@@ -299,7 +299,7 @@ describe('installSkillsFromDirectory', () => {
     const result = await installSkillsFromDirectory(agentDir, source)
     expect(result.skipped).toHaveLength(1)
     expect(result.skipped[0].name).toBe('invalid@id')
-    expect(result.skipped[0].reason).toContain('名称无效')
+    expect(result.skipped[0].reason).toContain('kebab-case')
   })
 
   it('技能包清单非普通文件时 readSkillFile 拒绝并记录缺少指令文件的 skipped 原因', async () => {

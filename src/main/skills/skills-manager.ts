@@ -379,11 +379,6 @@ function isSkillDirWithinRoot(agentDir: string, skillDir: string): boolean {
   }
 }
 
-/** 技能 ID 形态（允许中文）：真源 validation.skillIdPattern，使用点经 compiledRegex 惰性编译 */
-function safeSkillId(): RegExp {
-  return compiledRegex(C().validation.skillIdPattern)
-}
-
 // 安装/卸载串行化队列（共享小件 fs/serial-queue）：
 // 同 id 并发安装会交错「备份-替换-回滚」的 rename 序列落盘半复制损坏包，安装与卸载共用一把锁；
 // 队列保证顺序执行，rejection 语义保留给调用方
@@ -782,10 +777,6 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
     // 名称安全校验先行：id 将用作安装目录/文件名，跳过原因需区分「名称无效」与「指令文件缺失/不可读」
     // 与 readSkillFile 的判定同为大小写敏感（isMdEntry 由 endsWith('.md') 得出，.MD 条目进不了该分支）
     const nameKey = isMdEntry ? entry.replace(/\.md$/, '') : entry
-    if (!safeSkillId().test(nameKey)) {
-      skipped.push({ name: entry, reason: '名称无效（仅允许字母、数字、下划线、连字符与中文）' })
-      continue
-    }
     if (!isKebabSkillId(nameKey)) {
       skipped.push({ name: entry, reason: '技能 ID 须为 kebab-case' })
       continue

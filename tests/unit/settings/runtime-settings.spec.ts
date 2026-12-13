@@ -775,6 +775,22 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
       searxngInstances: ['http://127.0.0.1:8080'],
     })
   })
+
+  it('联网搜索段只更新提交的键，不覆盖未提交的同段键', async () => {
+    await savePublicSettingsSection('websearch', {
+      provider: 'bing',
+      bingMarket: 'zh-CN',
+      lang: 'zh',
+      searxngInstances: ['http://127.0.0.1:8080'],
+    })
+    await savePublicSettingsSection('websearch', { provider: 'searxng' })
+    expect(await readFreeSearchSettings()).toEqual({
+      provider: 'searxng',
+      bingMarket: 'zh-CN',
+      lang: 'zh',
+      searxngInstances: ['http://127.0.0.1:8080'],
+    })
+  })
 })
 
 

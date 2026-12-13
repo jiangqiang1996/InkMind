@@ -216,7 +216,9 @@ export const useEditorStore = defineStore('editor', () => {
     // 固定区与未固定区不可互相穿插
     if (pinnedIds.value.has(fromId) !== pinnedIds.value.has(toId)) return
     const [moved] = tabs.value.splice(fromIdx, 1)
-    tabs.value.splice(toIdx, 0, moved)
+    // 拖拽高亮画在目标标签左缘（插入到目标之前）：移除源后目标索引左移一位，
+    // 向右拖时必须按 toIdx - 1 插入，否则会落到目标之后（与指示线相反）
+    tabs.value.splice(fromIdx < toIdx ? toIdx - 1 : toIdx, 0, moved)
   }
 
   /** 重命名/移动后迁移标签路径：目录整体迁移其下所有文件标签。

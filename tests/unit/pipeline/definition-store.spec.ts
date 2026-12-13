@@ -130,6 +130,19 @@ describe('区块树校验', () => {
     expect(() => validatePipelineBlocks([{ kind: 'task' }])).toThrow()
   })
 
+  it('输出声明路径在保存期即拒绝绝对路径、盘符与上溯（与编译期同一把尺）', () => {
+    for (const bad of ['../越界.md', '/绝对.md', 'C:\\tmp\\x.md', 'a\\..\\b.md']) {
+      expect(() => validatePipelineBlocks([task('a', { writes: [bad] })])).toThrow(/必须是工作空间相对路径/)
+    }
+    expect(() => validatePipelineBlocks([task('a', { writes: ['.inkmind/x.md'] })])).toThrow(/配置目录/)
+  })
+
+  it('工作项来源目录/匹配式同样拒绝越界路径', () => {
+    expect(() => validatePipelineBlocks([
+      { kind: 'loop', id: 'l', source: { kind: 'files', baseDir: '../外', match: '*.md' }, children: [task('a')] },
+    ])).toThrow(/必须是工作空间相对路径/)
+  })
+
   it('未知 kind 即拒绝（不静默丢弃）', () => {
     expect(() => validatePipelineBlocks([{ kind: 'subroutine', id: 'x' }])).toThrow()
   })

@@ -8,7 +8,7 @@
  * 起止行区间；不可折叠返回 null。`markdownFoldExtension` 是把它接到 CM6 foldService 的薄壳。
  */
 import { foldService } from '@codemirror/language'
-import type { Extension } from '@codemirror/state'
+import type { Extension, Text } from '@codemirror/state'
 
 /** 可折叠行区间（行下标，含首尾） */
 interface MarkdownFoldLines {
@@ -64,11 +64,70 @@ export function computeMarkdownFoldLines(lines: readonly string[], index: number
 export function markdownFoldExtension(): Extension {
   return foldService.of((state, lineStart) => {
     const start = state.doc.lineAt(lineStart)
-    const folded = computeMarkdownFoldLines(state.doc.toString().split('\n'), start.number - 1)
+    let folds = foldMapCache.get(state.doc)
+    if (!folds) {
+      folds = computeMarkdownFoldMap(state.doc.toString().split('\n'))
+      foldMapCache.set(state.doc, folds)
+    }
+    const folded = folds.get(start.number - 1)
     if (!folded) return null
     return {
       from: state.doc.line(folded.startLine + 1).to,
       to: state.doc.line(folded.endLine + 1).to,
     }
   })
+}
+
+/** 每份不可变 Text 文档的折叠索引：foldService 每可见行调用一次，逐行扫描到文末会让
+ *  长文档在每次重绘时退化为 O(n²)；一次线性构建后按行查找。 */
+const foldMapCache = new WeakMap<Text, Map<number, MarkdownFoldLines>>()
+
+/**
+ * 一次线性扫描生成所有可折叠行的索引（与 computeMarkdownFoldLines 同语义）：
+ * 标题按层级栈收束到下一个同级/更高级标题前，列表项按缩进栈收束到空行或同级/更浅缩进前。
+ */
+export function computeMarkdownFoldMap(lines: readonly string[]): Map<number, MarkdownFoldLines> {
+  const folds = new Map<number, MarkdownFoldLines>()
+  const headings: Array<{ level: number; index: number }> = []
+  const lists: Array<{ indent: number; index: number }> = []
+
+  const closeHeadings = (endLine: number, minLevel: number): void => {
+    while (headings.length > 0 && headings[headings.length - 1].level >= minLevel) {
+      const top = headings.pop()!
+      if (endLine > top.index) folds.set(top.index, { startLine: top.index, endLine })
+    }
+  }
+  const closeLists = (endLine: number, minIndent: number): void => {
+    while (lists.length > 0 && lists[lists.length - 1].indent >= minIndent) {
+      const top = lists.pop()!
+      if (endLine > top.index) folds.set(top.index, { startLine: top.index, endLine })
+    }
+  }
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    const heading = HEADING_RE.exec(line)
+    if (heading) {
+      closeHeadings(i - 1, heading[1].length)
+      closeLists(i - 1, 0)
+      headings.push({ level: heading[1].length, index: i })
+      continue
+    }
+    const item = LIST_RE.exec(line)
+    if (item) {
+      const indent = item[1].length
+      closeLists(i - 1, indent)
+      lists.push({ indent, index: i })
+      continue
+    }
+    if (line.trim() === '') {
+      // 空行只终止列表（标题小节可跨空行继续）
+      closeLists(i - 1, 0)
+      continue
+    }
+    closeLists(i - 1, leadingSpaces(line))
+  }
+  closeHeadings(lines.length - 1, 0)
+  closeLists(lines.length - 1, 0)
+  return folds
 }

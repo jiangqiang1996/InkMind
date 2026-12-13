@@ -104,6 +104,9 @@
             v-show="effectiveMode !== 'edit'"
             ref="markdownPreview"
             class="markdown-preview"
+            role="region"
+            aria-label="Markdown 预览"
+            tabindex="0"
             v-html="renderedMarkdown"
             @wheel.passive="activeSide = 'preview'"
             @touchmove.passive="activeSide = 'preview'"
@@ -1554,6 +1557,7 @@ defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, f
 .canvas-codemirror :deep(.cm-content ::selection) { background: var(--ink-focus-ring) !important; }
 .canvas-codemirror :deep(.cm-placeholder) { color: var(--ink-placeholder); }
 .markdown-preview { width: 100%; min-width: 0; min-height: 0; flex: 1 1 0; padding: 36px 52px 72px; overflow: auto; background: var(--ink-canvas-sub); color: var(--ink-text); font-size: calc(var(--ink-fs-lg) * var(--ink-editor-zoom, 1)); line-height: 1.85; }
+.markdown-preview:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: -2px; }
 .markdown-preview :deep(h1) { margin: 0.8em 0 0.4em; padding-bottom: 0.3em; border-bottom: 2px solid var(--ink-border); font-size: 1.8em; }
 .markdown-preview :deep(h2) { margin: 0.8em 0 0.4em; padding-bottom: 0.3em; border-bottom: 1px solid var(--ink-border-light); font-size: 1.5em; }
 .markdown-preview :deep(h3) { margin: 0.8em 0 0.4em; font-size: 1.25em; }

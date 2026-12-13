@@ -218,6 +218,7 @@ import { useOutlineCasPersist } from '../../composables/useOutlineCasPersist'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { useLocalHistory } from '../../composables/useLocalHistory'
 import { registerEscapeLayer } from '../../utils/escape-layers'
+import { describeThrown } from '../../utils/errors'
 import { isImeComposing } from '../../utils/ime'
 import { clampMenuPosition } from '../../utils/context-menu-position'
 import { normalizeChapterKey, type ChapterIndexEntry } from '../../utils/outline-chapters'
@@ -912,7 +913,7 @@ async function load(preserveMode = false): Promise<void> {
     mode.value = 'canvas'
     if (!silent) void nextTick(revealContent)
   } catch (cause) {
-    readError.value = cause instanceof Error ? cause.message : String(cause)
+    readError.value = describeThrown(cause)
   } finally {
     if (!silent) loading.value = false
   }

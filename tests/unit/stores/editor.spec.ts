@@ -355,7 +355,7 @@ describe('02-editor store', () => {
   })
 
   describe('reorderTabs：拖拽排序', () => {
-    it('将 Tab 从位置0拖到位置2（c 之后）', () => {
+    it('将 Tab 从位置0拖到位置2（插到 c 之前）', () => {
       const store = useEditorStore()
       store.openTab(makeFileNode('a.md', '设计/a.md'))
       store.openTab(makeFileNode('b.md', '设计/b.md'))
@@ -364,8 +364,8 @@ describe('02-editor store', () => {
       store.reorderTabs('设计/a.md', '设计/c.md')
 
       expect(store.tabs[0].id).toBe('设计/b.md')
-      expect(store.tabs[1].id).toBe('设计/c.md')
-      expect(store.tabs[2].id).toBe('设计/a.md')
+      expect(store.tabs[1].id).toBe('设计/a.md')
+      expect(store.tabs[2].id).toBe('设计/c.md')
     })
 
     it('无效的 fromId 不执行任何操作', () => {

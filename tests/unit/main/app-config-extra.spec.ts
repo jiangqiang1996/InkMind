@@ -354,6 +354,8 @@ describe('数组元素形状校验与安全锚点', () => {
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames')).toBe(true)
     // 命中更深层键（前缀语义：锚点整棵子树都不可写）
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames.0')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('paths.workspaceInstructionsFile')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('dirNames.temp')).toBe(false)
     expect(main.isLoaderProtectedConfigPath('ipcChannels.agentChat')).toBe(true)
     // agents 段其余键不连坐（词表面只保护 webToolNames 那一条路径）
     expect(main.isLoaderProtectedConfigPath('agents.toolLabels')).toBe(false)

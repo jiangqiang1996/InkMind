@@ -46,10 +46,11 @@ export function attachUserQuestionsWindowManager(manager: WindowManager): void {
   windowManager = manager
 }
 
-/** 窗口关闭收口：该小说的全部在途问答按取消结算。 */
+/** 窗口关闭收口：该小说的在途问答按取消结算。列表窗宿主的跨书委派不因目标书窗口关闭被误杀
+ *  （与 approval-host 同口径：只取消宿主面为小说窗的请求）。 */
 export function cancelQuestionsForNovel(novelId: string): void {
   for (const [requestId, entry] of [...pending]) {
-    if (entry.novelId !== novelId) continue
+    if (entry.novelId !== novelId || entry.hostSurface !== 'novel') continue
     const settled = settleEntry(requestId, 'cancelled')
     settled?.reject(abortError())
   }

@@ -766,8 +766,9 @@ describe('SessionManager', () => {
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
       const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 's1' }))
       const result = await manager.discardSessions('novel1', ['s1'])
-      // 产物在途时不能剪，但删除请求不得静默丢弃：受理并登记，任务收口后补剪
-      expect(result.discarded).toEqual(['s1'])
+      // 产物在途时不能剪，但删除请求不得静默丢弃：受理并登记，任务收口后补剪；
+      // 对调用方而言本次未销毁任何会话（discarded 为空），挂载授权不得提前释放
+      expect(result.discarded).toEqual([])
       expect(mockPrunePersistedSession).not.toHaveBeenCalled()
       await manager.abort('novel1', chatResult.taskId)
       promptResolve({ text: '', interrupted: true })

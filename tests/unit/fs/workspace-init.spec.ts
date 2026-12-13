@@ -231,6 +231,15 @@ describe('initWorkspace', () => {
       'utf-8',
     )
 
+    if (process.platform !== 'win32') {
+      // POSIX 卷根恒为 /，无法区分「目录被删」与「外接卷未挂载」：按暂时不可达保留配置
+      await expect(initWorkspace()).rejects.toThrow(/工作空间目录暂时不可达/)
+      const preserved = JSON.parse(await readFile(join(tmpDir, 'config.json'), 'utf-8'))
+      expect(preserved.workspaceRoot).toBe(goneRoot)
+      expect(preserved.novels).toHaveLength(1)
+      return
+    }
+
     await expect(initWorkspace()).resolves.toBeUndefined()
 
     // 配置被清空回未初始化状态并落盘（workspaceRoot null、novels 空）

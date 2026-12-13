@@ -2933,8 +2933,8 @@ async function closeTab(tabId: string) {
   if (await prepareCloseTabs([tabId])) editor.closeTab(tabId)
 }
 
-// 批量关闭时 store 会保留 pinned 标签：防抖定时器清理须与实际关闭集合对齐，
-// 否则仍打开的 pinned dirty 标签在途排程被清掉，防抖窗口内的内容不再自动落盘
+// 批量关闭入口（closeOtherTabs/closeTabsToLeft/... 的调用方）会保留 pinned 标签：防抖定时器清理
+// 须与实际关闭集合对齐，否则仍打开的 pinned dirty 标签在途排程被清掉，防抖窗口内的内容不再自动落盘
 function closableIds(ids: string[]): string[] {
   return ids.filter(id => !editor.isPinned(id))
 }

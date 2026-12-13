@@ -868,7 +868,9 @@ export class SessionManager {
       for (const key of keys) queued.add(key)
       this.pendingSessionDiscards.set(novelId, queued)
       writeLog('info', 'agent', `history_discard_deferred novel=${novelId} keys=${keys.length} activeTasks=${state.activeTaskIds.size}`)
-      return { discarded: keys }
+      // 契约：discarded 只含本次真正销毁的键；延后补剪的键不得回给调用方（调用方据此释放挂载授权，
+      // 在途任务仍有挂载依赖）。补剪由 pendingSessionDiscards 在任务收口后完成。
+      return { discarded: [] }
     }
     // 被销毁会话的待送达消息一并清退：模型上下文已被修剪，续投会造成归属漂移
     if (state) this.purgePending(novelId, state, entry => keys.includes(entry.historyKey), 'history-discard')
@@ -1926,6 +1928,7 @@ export class SessionManager {
       state?.liveSessions.delete(key)
       state?.persistKeyAgent.delete(key)
       state?.slotForks.delete(key)
+      state?.writeTaskRefs.delete(key)
       // 空闲保留句柄属被销毁会话：一并释放，避免其继续占用持久会话文件
       await disposeRetainedEntry(state, key)
       // 跨代理接力会重铸持久键：剪产物必须剪当前生效的那把（默认键只是从未切换过的形态；

@@ -676,7 +676,7 @@ describe('持久会话修剪链', () => {
       expect(mockCreateDshSession).toHaveBeenCalled()
     }, { timeout: 5000 })
     // 运行中删除历史：受理但延后（产物在途时不能剪），不得静默丢弃
-    expect(await manager.discardSessions('novel1', ['busy'])).toEqual({ discarded: ['busy'] })
+    expect(await manager.discardSessions('novel1', ['busy'])).toEqual({ discarded: [] })
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
     expect(await manager.newSession('novel1')).toEqual({ agentId: WRITER, rotated: false, reason: 'task_running' })
     expect(await manager.switchAgent('novel1', 'character' as AgentId)).toEqual({ agentId: 'character', switched: false, reason: 'task_running' })

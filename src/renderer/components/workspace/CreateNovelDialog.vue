@@ -98,6 +98,7 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { C } from '@shared/app-config'
 import { isImeComposing } from '../../utils/ime'
+import { describeThrown } from '../../utils/errors'
 import type { FormInst, InputInst } from 'naive-ui'
 import type { PipelineTemplate } from '@shared/types/pipeline'
 import type { WorkTrack } from '@shared/types'
@@ -171,7 +172,7 @@ async function loadTemplates(): Promise<void> {
     if (seq !== templatesSeq) return
     // 「读取失败」与「确实没有模板」是两种事实：静默塌成空白骨架会让用户以为模板本来就不存在
     templateOptions.value = []
-    templatesError.value = error instanceof Error ? `模板读取失败：${error.message}` : '模板读取失败'
+    templatesError.value = `模板读取失败：${describeThrown(error)}`
   } finally {
     if (seq === templatesSeq) templatesLoading.value = false
   }

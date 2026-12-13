@@ -458,7 +458,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       selectionRange: ctx.options?.selectionRange,
       modelId: ctx.options?.modelId,
     }, index >= 0, ctx.sessionId).then(result => {
-      if (result === 'rejected' && index >= 0) {
+      if (result === 'rejected' && index >= 0 && sessionIds.value[path] === ctx.sessionId && !list.some(item => item.id === message.id)) {
         list.splice(Math.min(index, list.length), 0, message)
         markTranscriptDirty()
       }

@@ -14,9 +14,6 @@
 /** 权限模式（与 constants approval.modes 的键同源，取值即官方 preset 机器值） */
 export type ApprovalMode = 'read-only' | 'workspace-write' | 'danger-full-access' | 'auto'
 
-/** 官方三档沙箱模式（`auto` 不在此列：它是无沙箱 + 模型审查，映射到 danger-full-access） */
-export type PermissionSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
-
 /** 按常量真源校验权限模式取值。 */
 export function isApprovalMode(value: unknown, modes: Readonly<Record<string, string>>): value is ApprovalMode {
   return typeof value === 'string' && Object.hasOwn(modes, value)

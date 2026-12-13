@@ -118,6 +118,7 @@ import type { InputInst } from 'naive-ui'
 import { C } from '@shared/app-config'
 import type { RenameApplyResponse, RenameFileResult, RenameHit, RenameSkippedFile } from '@shared/types/rename'
 import { isImeComposing } from '../../utils/ime'
+import { describeThrown } from '../../utils/errors'
 import { useEscapeClose } from '../../composables/useEscapeClose'
 import { useModalAutofocus } from '../../composables/useModalAutofocus'
 
@@ -210,7 +211,7 @@ async function handleScan() {
     excludedIds.value = []
   } catch (error) {
     scan.value = null
-    errorText.value = mapReason(error instanceof Error ? error.message : undefined)
+    errorText.value = mapReason(describeThrown(error))
   } finally {
     scanning.value = false
   }
@@ -276,7 +277,7 @@ async function handleApply() {
     scan.value = null
     excludedIds.value = []
   } catch (error) {
-    errorText.value = mapReason(error instanceof Error ? error.message : undefined)
+    errorText.value = mapReason(describeThrown(error))
     scan.value = null
     excludedIds.value = []
   } finally {

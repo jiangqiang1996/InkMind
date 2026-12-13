@@ -257,6 +257,18 @@ describe('作答与收口', () => {
     expect(otherWc.sent[1].payload).toEqual({ requestId: secondId, reason: 'cancelled' })
   })
 
+  it('列表窗宿主的跨书提问不因目标小说窗口关闭被取消', async () => {
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't-list', hostSurface: 'list' } })
+    const ctx = fakeCtx()
+    const pendingPromise = ctx.handler(request())
+    await vi.waitFor(() => expect(listWc.sent).toHaveLength(1))
+    const requestId = (listWc.sent[0].payload as QuestionAskedPayload).requestId
+    cancelQuestionsForNovel('nv-1')
+    expect(pendingNovelOf(requestId)).toBe('nv-1')
+    expect(resolveQuestion(requestId, [{ id: 'q1', selected: ['甲'] }])).toBe(true)
+    await expect(pendingPromise).resolves.toEqual({ answers: [{ id: 'q1', selected: ['甲'] }] })
+  })
+
   it('结算时窗口已销毁：跳过终态推送但作答仍回填', async () => {
     mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()

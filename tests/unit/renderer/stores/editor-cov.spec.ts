@@ -207,10 +207,10 @@ describe('editor store — 覆盖率补齐', () => {
     store.reorderTabs('b.md', 'a.md')
     expect(store.tabs.map(t => t.path)).toEqual(['a.md', 'b.md'])
 
-    // 同为固定：允许
+    // 同为固定：允许（拖到目标之前）
     store.toggleTabPin('b.md')
     expect(store.tabs.map(t => t.path)).toEqual(['a.md', 'b.md'])
-    store.reorderTabs('a.md', 'b.md')
+    store.reorderTabs('b.md', 'a.md')
     expect(store.tabs.map(t => t.path)).toEqual(['b.md', 'a.md'])
   })
 

@@ -128,7 +128,8 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   placeholder: '',
-  maxlength: undefined,
+  // 与主进程 AGENT_CHAT 的 requireString 上限同源：输入侧先截断，避免发送后只收到通用「对话内容无效」
+  maxlength: () => C().validation.chatTextMaxLength,
   showCount: false,
   inputMinRows: 3,
   inputMaxRows: 8,

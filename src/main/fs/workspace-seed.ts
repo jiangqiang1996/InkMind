@@ -21,7 +21,7 @@ import { mkdir, readFile, rm, rename } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { C } from '../../shared/app-config.js'
-import { listBundledSkills, readBundledSkillBindings, readBundledToolBindings, readBundleText } from './builtin-defaults.js'
+import { listBundledSkills, readBundledSkillBindings, readBundledToolBindings, readBundleText, resolveBundledDefaultsDir } from './builtin-defaults.js'
 import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { copyTree } from './tree-copy.js'
 import { persistSkillBindings, persistToolBindings } from './agent-config.js'
@@ -160,8 +160,8 @@ export async function replaceSkillPackage(rootPath: string, source: string, targ
 
 /**
  * 出厂技能种子：捆绑 defaults/skills/<id>/ 逐个复制进 .inkmind/skills/<id>/。
- * 按目录名判定缺失才复制；返回已交付（本次复制或已在盘）的技能 ID 清单与本次复制落盘的
- * 内容摘要供种子标记记录——已在盘的遗留目录不记摘要（内容基线未知），交由更新交付一次性归一；
+ * 按目录名判定缺失才复制；返回已交付（本次复制或已在盘）的技能 ID 清单与本次落盘/盘上
+ * 内容摘要供种子标记记录——已在盘的遗留目录按用户所有记录其当前摘要，后续更新交付不会覆盖。
  * 用户删除的技能由标记清单保护，重启不复活。
  */
 async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; digests: Record<string, string> }> {
@@ -181,7 +181,9 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     try {
       if (existsSync(target)) {
         assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
-        return { id: skill.id, digest: null }
+        // 已在盘的遗留目录按用户所有：记录其当前摘要，让后续出厂更新把它视为「内容一致」而跳过。
+        // 旧口径记 null 会在下一次启动被当成待更新包整体替换，静默删除用户对同名技能的修改。
+        return { id: skill.id, digest: digestSkillPackage(target) }
       }
       await replaceSkillPackage(inkmindDir, skill.dir, target)
       return { id: skill.id, digest: digestSkillPackage(skill.dir) }
@@ -562,8 +564,16 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
   await mkdir(inkmindDir, { recursive: true })
   // 各捆绑文件相互独立（不同目标路径），并行复制
   await Promise.all(copyFiles().map(file => copyBundledFile(inkmindDir, file.from, join(inkmindDir, file.to))))
-  // 工作空间级代理指令（AGENTS.md 指令插件的项目根基线）：种子到工作空间根
-  await copyBundledFile(workspaceRoot, C().paths.workspaceInstructionsFile, join(workspaceRoot, C().paths.workspaceInstructionsFile))
+  // 工作空间级代理指令（AGENTS.md 指令插件的项目根基线）：种子到工作空间根。
+  // 这是所有代理的环境契约，种子失败必须在写标记前暴露，不能吞成「下次启动看起来已交付」的永久缺文件。
+  const instructionsPath = join(workspaceRoot, C().paths.workspaceInstructionsFile)
+  await copyBundledFile(workspaceRoot, C().paths.workspaceInstructionsFile, instructionsPath)
+  // 只在出厂捆绑确实带 AGENTS.md 时校验：测试/精简捆绑可以没有该文件（此时不伪装成成功，
+  // 但也不把缺源当成目标写入失败）；生产包里存在源文件却写不出来，才必须中止种子。
+  const bundledInstructions = join(resolveBundledDefaultsDir(), C().paths.workspaceInstructionsFile)
+  if (existsSync(bundledInstructions) && (!existsSync(instructionsPath) || !lstatSync(instructionsPath).isFile())) {
+    throw new Error(`工作空间指令文件种子失败：${instructionsPath}`)
+  }
   const { delivered: seededSkills, digests: seededSkillDigests } = await seedSkills(inkmindDir)
   // 工具台账与矩阵种子同源：首种子副本即出厂全量，台账记出厂矩阵；
   // 读取失败留空（下次启动经增量路径以出厂为基线补齐台账）

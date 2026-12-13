@@ -168,7 +168,7 @@ const unreadCount = ref(0)
 watch(() => props.messages.length, (count, previous) => {
   // 悬浮窗切换绑定文件会换整列数组：length 可能变小，旧会话的未读计数对新会话无意义
   if (count <= (previous ?? 0)) unreadCount.value = 0
-  else if (!isAtBottom.value) unreadCount.value++
+  else if (!isAtBottom.value) unreadCount.value += count - (previous ?? 0)
   // 编辑目标被删除（树内删除/回退截断/撤回等原地增删）：编辑面失去宿主，一并撤下
   if (editingMessageId.value && !props.messages.some(item => item.id === editingMessageId.value)) {
     editingMessageId.value = null

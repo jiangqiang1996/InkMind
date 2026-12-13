@@ -337,7 +337,9 @@ describe('干跑预览与运行共用同一条编译路径', () => {
   })
 
   it('PLAN 对非法编排的拒绝与 RUN 完全一致（同一 compilePlan，不允许口径分叉）', async () => {
-    const id = await createPipeline([task('a', { writes: ['../越界.txt'] })], '坏编排')
+    // 定义层可接受的路径（相对路径形态合法），但编译期发现占位符不在白名单：
+    // 用来钉住 PLAN 与 RUN 共用同一条 compilePlan、拒绝文案不得分叉
+    const id = await createPipeline([task('a', { writes: ['资料库/{{bad}}.md'] })], '坏编排')
     const planError = await call(CH.PIPELINE_PLAN, { novelId: 'n1', pipelineId: id }).catch((error: Error) => error.message)
     const runError = await call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id }).catch((error: Error) => error.message)
     expect(typeof planError).toBe('string')

@@ -2951,6 +2951,7 @@
     ],
     "expBadge": "EXP",
     "autoReviewMaxTokens": 512,
+    "autoReviewTimeoutMs": 30000,
     "ui": {
       "label": "权限模式",
       "aria": "选择权限模式",
@@ -3361,8 +3362,6 @@
       "catalogAddedTag": "已添加",
       "catalogKeyRequiredTag": "需 Key",
       "catalogKeyRequiredHint": "该供应商只支持 API Key 认证，保存前需填写。",
-      "catalogKeyRequired": "该供应商需要 API Key，请填写后重试。",
-      "modelProviderDisabled": "供应商已停用，不能新增或修改模型绑定。",
       "catalogKeyOptionalTag": "免 Key",
       "catalogEnvCountTag": "{count} 项环境值",
       "catalogBaseUrlTag": "需端点",
@@ -3400,6 +3399,8 @@
       }
     },
     "form": {
+      "catalogKeyRequired": "该供应商需要 API Key，请填写后重试。",
+      "modelProviderDisabled": "供应商已停用，不能新增或修改模型绑定。",
       "nameLabel": "名称",
       "namePlaceholder": "供应商名称",
       "apiKeyLabel": "API Key",

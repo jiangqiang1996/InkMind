@@ -360,6 +360,17 @@ describe('humanize_text 边界分支', () => {
     expect(blanks).toHaveLength(1)
   })
 
+  it('单段硬切后的续行接缝不得插入段落空行（正文格式门禁）', () => {
+    const config = { chunkMaxChars: 6, paragraphJoiner: '\n\n', sentenceEnd: '。' }
+    const long = '甲'.repeat(10)
+    const chunks = chunkHumanize(`开头。\n\n${long}`, config)
+    const rebuilt = chunks.map(chunk => chunk.joiner + chunk.text).join('')
+    expect(rebuilt).toBe(`开头。\n\n${long}`)
+    // 硬切内部的续行 joiner 必为空串；只有上一段到本段首块的接缝是段落分隔
+    expect(chunks[1]?.joiner).toBe('\n\n')
+    expect(chunks.slice(2).every(chunk => chunk.joiner === '')).toBe(true)
+  })
+
   it('合法 level 与 type 被采纳（不落回缺省）', () => {
     const config = readHumanizeRuntimeConfig()
     const normalized = normalizeHumanizeArgs({ text: '正文', level: config.levelMax, type: config.textTypes[1] ?? config.textTypes[0] }, config)
