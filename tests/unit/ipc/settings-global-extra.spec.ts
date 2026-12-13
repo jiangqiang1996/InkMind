@@ -888,6 +888,13 @@ describe('settings:global:save', () => {
     expect(mockWriteTextAtomically).not.toHaveBeenCalled()
   })
 
+  it('指令超过注入上限时拒绝保存（不制造「保存成功但整份指令被丢弃」）', async () => {
+    const overLimit = '字'.repeat(Math.ceil(C().agentInstructions.maxBytes / 3) + 1)
+    await expect(getHandler(CH.SETTINGS_GLOBAL_SAVE)({}, { instructions: overLimit }))
+      .rejects.toThrow(/超过注入上限/)
+    expect(mockWriteTextAtomically).not.toHaveBeenCalled()
+  })
+
   it('mcp 非法 JSON 时拒绝且校验先于任何落盘', async () => {
     await expect(getHandler(CH.SETTINGS_GLOBAL_SAVE)({}, { instructions: 'x', mcp: 'not json' }))
       .rejects.toThrow(/MCP 配置不是合法 JSON/)

@@ -230,6 +230,17 @@ describe('seedWorkspaceDefaults 失败降级路径', () => {
     expect(existsSync(seedMarkerPath(inkmindDir))).toBe(true)
   }, 60_000)
 
+  it('工作空间 AGENTS.md 种子写入失败：不写种子标记并上抛（不留下永久缺文件的工作空间）', async () => {
+    mockRename.mockImplementation((async (from: Parameters<typeof Fsp.rename>[0], to: Parameters<typeof Fsp.rename>[1]) => {
+      if (String(to).endsWith(C().paths.workspaceInstructionsFile)) {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return fsp.real.rename(from, to)
+    }) as typeof Fsp.rename)
+    await expect(seedWorkspaceDefaults(wsRoot, inkmindDir)).rejects.toThrow('工作空间指令文件种子失败')
+    expect(existsSync(seedMarkerPath(inkmindDir))).toBe(false)
+  }, 60_000)
+
   it('出厂文件在复制后校验阶段发现路径身份异常：fail-closed 上抛（不按 I/O 故障静默跳过）', async () => {
     // agent-presets.yml 落盘后，提交前 canonical 复核（kind: file）判为目录形态
     // → copyBundledFile 识别为路径身份异常并原样上抛（与普通 I/O 故障的「留痕跳过」分流）

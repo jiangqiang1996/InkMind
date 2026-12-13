@@ -765,7 +765,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     const accepted = await sendMessage(context.text, context, true)
     // 仅守卫拒绝（互斥/在途，未推入任何新消息）时恢复原位，避免误删用户可见历史；
     // 等待期间会话已轮换时旧气泡同样不得恢复到新会话
-    if (!accepted && sessionId.value === sessionAtRetry && !messages.value.some(m => m.id === message.id)) {
+    if (!accepted && sessionId.value === sessionAtRetry) {
       messages.value.splice(Math.min(index, messages.value.length), 0, message)
       markTranscriptDirty()
     }
