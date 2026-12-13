@@ -14,7 +14,7 @@ import type { NovelItem } from '../../shared/types/index.js'
 import { writeJson } from './json-ops.js'
 import { withConfigWriteLock } from '../settings/settings-write-queue.js'
 import { seedWorkspaceDefaults } from './workspace-seed.js'
-import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates } from './novel-ops.js'
+import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates, assertNovelPath } from './novel-ops.js'
 
 import { describeError } from '../../shared/error-text.js'
 /** 配置目录回退（app.getPath 不可用时的兜底）：惰性函数——模块顶层固化 homedir 会在
@@ -432,7 +432,8 @@ export async function migrateWorkspace(oldRoot: string | null, newRoot: string):
         moved.push({ from, to })
       }
       const resolvedOldRoot = resolve(oldRoot)
-      for (const novel of configNext.novels) {
+      // 遍历快照：分支内用 filter 原地清除无效记录，直接遍历原数组会跳过紧邻的下一条
+      for (const novel of [...configNext.novels]) {
         // 与 novel-ops validateNovelId 同口径消毒：config.json 可被手工改坏，id/path 可能为非字符串
         // （?? 只挡 null/undefined），直接 join/existsSync 会抛英文 TypeError 穿透迁移流程；
         // id 还须不含分隔符/遍历符/保留名——含 '..\' 的 id 会让 join(newRoot, id) 逃出工作空间，
@@ -455,6 +456,15 @@ export async function migrateWorkspace(oldRoot: string | null, newRoot: string):
         }
         const from = novel.path
         const to = join(newRoot, novel.id)
+        try {
+          // 与列表/打开链路同一把尺：拒绝符号链接、非目录、保留子目录与 id/目录名不一致，
+          // 避免迁移把链接目标或工作空间日志目录整体搬进小说目录。
+          assertNovelPath(resolvedOldRoot, from, novel.id)
+        } catch (error) {
+          configNext.novels = configNext.novels.filter(item => item !== novel)
+          console.warn(`[workspace-init] 小说 ${novel.id} 的 path 不符合小说目录契约，迁移时清除: ${from} (${describeError(error)})`)
+          continue
+        }
         if (existsSync(from)) {
           if (existsSync(to)) throw new Error(`目标小说目录已存在：${novel.id}`)
           await moveDirectory(from, to)

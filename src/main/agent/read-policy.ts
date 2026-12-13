@@ -7,8 +7,8 @@
 // - 默认域与目标之外不主动读取，需要时先说明并请求确认。
 //
 // 本模块只生成系统提示词文本，不改变工具权限：文件仍按会话 cwd 围栏可达，
-// 读取范围是模型行为约束，不是权限白名单。默认域与规则文本真源 = defaults/constants.json
-// 的 agents.readPolicy 段（工作空间 .inkmind/constants.json 可覆盖）。
+// 读取范围是模型行为约束，不是权限白名单。规则文本真源 = defaults/constants.json
+// 的 agents.readPolicy 段；该段属宿主硬规则，装载期禁止工作空间覆盖。
 import { C } from '../../shared/app-config.js'
 
 interface ReadPolicyOptions {

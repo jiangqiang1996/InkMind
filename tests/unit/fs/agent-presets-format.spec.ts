@@ -20,6 +20,7 @@ import {
   defaultPersona,
   parseAgentPresetsText,
   serializeAgentPresets,
+  updateAgentPresetsText,
 } from '../../../src/main/fs/agent-presets-format'
 import { agentIds, type AgentId } from '../../../src/shared/types/agent'
 
@@ -222,6 +223,87 @@ describe('serializeAgentPresets', () => {
     const text = serializeAgentPresets({ base: '仅基础', agents: {} })
     expect(text).toContain('inkmind-system-prompt')
     expect(text).not.toContain(AGENT_PRESET_ROW)
+  })
+
+  it('updateAgentPresetsText 保留注释、未知行与 persona 额外字段，只更新受管值', () => {
+    const raw = [
+      '# 作者注释：这一行必须保留',
+      '- id: inkmind-system-prompt',
+      `  name: '${SYSTEM_PROMPT_ROW}'`,
+      '  config:',
+      "    personaSuffix: '旧基础'",
+      '    authorExtra: keep-me',
+      `- id: inkmind-agent-${AGENT_A}`,
+      `  name: '${AGENT_PRESET_ROW}'`,
+      '  config:',
+      `    id: ${AGENT_A}`,
+      '    plugins:',
+      `      - name: '${PERSONA_ROW}'`,
+      '        config:',
+      "          prefix: '旧身份'",
+      "          suffix: ''",
+      '          complete: false',
+      '          includeRuntimeContext: true',
+      '          authorNote: keep-note',
+      '- id: author-plugin',
+      "  name: '@author/custom-plugin'",
+      '  config:',
+      '    keep: true',
+    ].join('\n')
+    const updated = updateAgentPresetsText(raw, {
+      base: '新基础',
+      agents: {
+        [AGENT_A]: { prefix: '新身份', suffix: '收尾', complete: true, includeRuntimeContext: false },
+        [AGENT_B]: defaultPersona(),
+      },
+    })
+    expect(updated).toContain('# 作者注释：这一行必须保留')
+    expect(updated).toContain('authorExtra: keep-me')
+    expect(updated).toContain('authorNote: keep-note')
+    expect(updated).toContain('@author/custom-plugin')
+    const parsed = parseAgentPresetsText(updated)
+    expect(parsed.base).toBe('新基础')
+    expect(parsed.agents[AGENT_A]).toEqual({ prefix: '新身份', suffix: '收尾', complete: true, includeRuntimeContext: false })
+    expect(parsed.agents[AGENT_B]).toEqual(defaultPersona())
+  })
+
+  it('updateAgentPresetsText 边界：损坏/非列表回退、缺行追加、缺 plugins 补建、全量移除内置代理', () => {
+    const config = { base: '新基础', agents: { [AGENT_A]: defaultPersona() } }
+    // 非法 YAML / 顶层非列表：回退固定序列化
+    expect(updateAgentPresetsText('{{{', config)).toBe(serializeAgentPresets(config))
+    expect(updateAgentPresetsText('foo: bar', config)).toBe(serializeAgentPresets(config))
+    // 只有代理行（缺 system-prompt）：追加 system-prompt；plugins 缺失：补 persona
+    const onlyAgent = [
+      `- id: inkmind-agent-${AGENT_A}`,
+      `  name: '${AGENT_PRESET_ROW}'`,
+      '  config:',
+      `    id: ${AGENT_A}`,
+    ].join('\n')
+    const missingParts = parseAgentPresetsText(updateAgentPresetsText(onlyAgent, config))
+    expect(missingParts.base).toBe('新基础')
+    expect(missingParts.agents[AGENT_A]).toEqual(defaultPersona())
+    // 已有 plugins 数组但没有 persona 行：追加 persona 而不是覆盖整个 plugins
+    const emptyPlugins = [
+      `- id: inkmind-agent-${AGENT_A}`,
+      `  name: '${AGENT_PRESET_ROW}'`,
+      '  config:',
+      `    id: ${AGENT_A}`,
+      '    plugins: []',
+    ].join('\n')
+    const repaired = parseAgentPresetsText(updateAgentPresetsText(emptyPlugins, config))
+    expect(repaired.agents[AGENT_A]).toEqual(defaultPersona())
+    // 全量保存省略 AGENT_B：其内置代理行被移除
+    const twoAgents = [
+      minimalPresets('旧基础'),
+      agentPresetRow(AGENT_A, { ...defaultPersona() }),
+      agentPresetRow(AGENT_B, { ...defaultPersona() }),
+    ].join('\n')
+    expect(Object.keys(parseAgentPresetsText(updateAgentPresetsText(twoAgents, config)).agents)).toEqual([AGENT_A])
+    // 非映射行原样保留（更新循环跳过；parse 严格拒绝该形态，只断言文本不被吞掉）
+    const withLegacyRow = `- 旧格式残留\n${twoAgents}`
+    const updated = updateAgentPresetsText(withLegacyRow, config)
+    expect(updated).toContain('旧格式残留')
+    expect(updated).not.toContain(AGENT_B)
   })
 
   it('serialize → parse 往返等价（全体字段与空 persona 均保留）', () => {

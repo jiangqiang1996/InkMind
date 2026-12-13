@@ -65,6 +65,11 @@ const LOADER_PROTECTED_PATHS: ReadonlySet<string> = new Set([
   'ipcChannels',
   'agents.webToolNames',
   'paths',
+  // 宿主硬规则段：旧工作空间的全量 constants 覆盖层不得把升级后的格式闸门/读取范围/产出指令
+  // 固定在旧版本（这三段是权限与格式执法口径，不是用户偏好）。
+  'agents.readPolicy',
+  'writing.writingPolicyInstruction',
+  'fileOutputInstructions',
 ])
 
 /**

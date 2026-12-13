@@ -130,6 +130,26 @@ function needsApproval(toolName: string): boolean {
   return approval.manualToolNames.includes(toolName)
 }
 
+/** auto 档无需模型审查的只读/纯交互工具：其余原生工具（含 delegate/import/保存草稿等
+ *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。 */
+const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
+  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body', 'script_inspect',
+  'writing_params', 'get_current_file', 'get_selection', 'get_goal',
+  'web_search', 'web_fetch', 'platform_search', 'advanced_search', 'free_search_test',
+  'multi_search', 'video_search', 'weather', 'research', 'cache_search', 'domain_search',
+  'detect_ai_text', 'humanize_text', 'rename_scan',
+  'skill', 'ask_user_question',
+  'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'get_format_spec',
+  'validate_file', 'book_stats', 'check_body_text', 'plan_chapter', 'get_workflow',
+  'list_novel_files', 'list_files', 'list_agents', 'list_pipelines', 'pipeline_status', 'list_pipeline_runs',
+  'list_versions', 'read_version_diff', 'list_skills', 'read_skill_file', 'list_custom_agents',
+  'list_plugins', 'get_settings', 'chat_status',
+])
+
+function autoReviewRequired(toolName: string): boolean {
+  return !AUTO_REVIEW_EXEMPT_TOOLS.has(toolName)
+}
+
 /** 该会话是否进入审批面：有身份、非无人值守、工具已绑定（模式差异由应答者处理） */
 function shouldAsk(agent: Agent | undefined, toolName: string): boolean {
   if (!agent) return false
@@ -152,10 +172,14 @@ type PreExecuteApproval = {
 
 /** 工具派发前：按四档权限模式裁决（沙箱轴已由文件系统写入口执法，这里只管审批轴）。 */
 async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteApproval | null> {
-  if (!needsApproval(exec.name)) return null
+  const manual = needsApproval(exec.name)
+  // 非 manual 工具只有 auto 档才进入审查面；先按工具名快速排除，再判会话资格。
+  // 顺序很重要：无人值守/未授权会话不该为一次注定不审查的调用去读权限设置（读盘故障会被当成裁决失败）。
+  if (!manual && !autoReviewRequired(exec.name)) return null
   if (!await shouldAsk(exec.agent, exec.name)) return null
-  const identity = getAgentIdentity(exec.agent)!
   const mode = await currentMode()
+  if (!manual && mode !== 'auto') return null
+  const identity = getAgentIdentity(exec.agent)!
   // 完全权限：一律放行，不推审批卡
   if (mode === 'danger-full-access') return null
   // 仅可查看：文件写入由沙箱在落盘入口无条件拒绝，审批面不再重复询问

@@ -26,6 +26,20 @@ function stableWorkspaceShot(page: Page) {
   }
 }
 
+/** 工作台首帧收敛：AI 消息列表挂载后在 nextTick 回底，窗口尺寸调整后浏览器会保留旧
+ *  scrollTop，滚动未收敛时「回到底部」悬浮按钮会进入整窗截图并造成内容纵向位移
+ *  （VR-011/013/019 在整套串行负载下 flaky）。截图前显式贴底并等瞬态入口消失。 */
+async function settleChatList(page: Page): Promise<void> {
+  const list = page.locator('.chat-message-list')
+  if (await list.count()) {
+    await list.evaluate(el => {
+      el.scrollTop = el.scrollHeight
+      el.dispatchEvent(new Event('scroll'))
+    })
+  }
+  await expect(page.locator('.scroll-bottom-anchor')).toHaveCount(0, { timeout: 10_000 })
+}
+
 /** VR-014/VR-020 截图前的版本面板收敛等待：保存触发的版本库写入与 watcher 回流会让版本列表
  *  经历「首载→刷新」两次渲染，并可能弹出一次性外部变更 toast（与截图时机竞态，VR-014/015/020 曾 flaky）。
  *  收敛条件全为条件等待：底栏展开 → toast 若出现则等其退场 → 文件导航可见 → 面板 DOM 静默 800ms，
@@ -303,6 +317,7 @@ test.describe('Visual Regression - Workspace', () => {
     workspace = await opened
     await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
     await setViewport(session.app, workspace, VISUAL_VIEWPORT)
+    await settleChatList(workspace)
   })
 
   test.afterAll(async () => {
@@ -424,6 +439,7 @@ test.describe('Visual Regression - Dark Theme', () => {
     await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
     await setTheme(workspace, 'dark')
     await setViewport(session.app, workspace, VISUAL_VIEWPORT)
+    await settleChatList(workspace)
   })
 
   test.afterAll(async () => {

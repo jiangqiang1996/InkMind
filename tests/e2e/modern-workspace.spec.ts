@@ -130,6 +130,9 @@ test.describe('InkMind 现代化工作台', () => {
     await expect.poll(() =>
       readFile(join(novelDir(session, NOVEL_NAME), '总纲', '00-总纲.md'), 'utf-8')
     ).toContain('现代化测试自动保存内容')
+    // 磁盘先落盘、渲染层回执后到：等保存状态收口再进入下一条编辑，
+    // 否则下一条会在上一条的保存回执/文件事件仍在途时进入 dirty，出现「外部更新」假分叉横幅
+    await expect(workspace.locator('.save-indicator')).toHaveText('已保存')
   })
 
   // ==================== 键盘快捷键 ====================

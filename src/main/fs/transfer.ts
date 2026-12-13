@@ -8,6 +8,7 @@
 // 条目路径守卫（拒绝绝对路径/盘符/冒号/..遍历/空段，落盘前做 realpath 包含性与链接复核）；符号链接导出一律跳过。
 import { join, dirname, resolve, relative, sep } from 'node:path'
 import { createWriteStream, existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { readFile, readdir, mkdir, writeFile, rm, stat, lstat, realpath, rename } from 'node:fs/promises'
 import { once } from 'node:events'
 import { Zip, ZipDeflate, Unzip, UnzipInflate, strToU8, strFromU8 } from 'fflate'
@@ -461,18 +462,68 @@ async function writeEntryFile(destRoot: string, relPath: string, data: Uint8Arra
   await mkdir(dirname(target), { recursive: true })
   // mkdir 可能与外部替换竞态，落盘前再次逐段复核。
   await assertNoLinkBelowRoot(root, target)
-  try {
-    const targetInfo = await lstat(target)
-    if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) throw new Error('导出包条目目标是链接或非普通文件，已拒绝导入')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
-  }
+  // 小说导入目标根是本次新建的空目录、条目名已在 readArchive 去重并校验
+  // 「同名路径不能既是文件又是目录」，因此不存在需要在此复核的既有目标身份。
   const parentReal = await realpath(dirname(target))
   const rootReal = await realpath(root)
   if (!pathContains(rootReal, parentReal)) {
     throw new Error('导出包条目父目录包含链接，已拒绝导入')
   }
   await writeFile(target, data)
+}
+
+/**
+ * 设置包原子导入：先逐条校验并写同目录临时文件，全部成功后再 rename 提交；
+ * 提交中任一失败按备份回滚已覆盖的旧文件（旧文件不存在则删除新文件）。
+ * 这样不会出现「前半包已覆盖、后半包失败」的半套设置。
+ */
+async function writeSettingsEntriesAtomically(
+  destRoot: string,
+  entries: ReadonlyArray<{ rel: string; data: Uint8Array }>,
+): Promise<void> {
+  const root = resolve(destRoot)
+  const staged: Array<{ target: string; temp: string; previous: Buffer | null; committed: boolean }> = []
+  try {
+    for (const item of entries) {
+      const target = resolve(root, item.rel.split('/').join(sep))
+      await mkdir(root, { recursive: true })
+      await assertNoLinkBelowRoot(root, target)
+      await mkdir(dirname(target), { recursive: true })
+      await assertNoLinkBelowRoot(root, target)
+      let previous: Buffer | null = null
+      try {
+        const info = await lstat(target)
+        if (info.isSymbolicLink() || !info.isFile()) throw new Error('导出包条目目标是链接或非普通文件，已拒绝导入')
+        previous = await readFile(target)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const parentReal = await realpath(dirname(target))
+      if (!pathContains(await realpath(root), parentReal)) throw new Error('设置导入目标父目录包含链接，已拒绝导入')
+      const temp = `${target}${C().paths.atomicWriteTmpPrefix}${randomUUID()}`
+      await writeFile(temp, item.data, { flag: 'wx' })
+      staged.push({ target, temp, previous, committed: false })
+    }
+    for (const entry of staged) {
+      await rename(entry.temp, entry.target)
+      entry.committed = true
+    }
+  } catch (error) {
+    // 回滚：已提交的恢复旧内容（不存在则删除），未提交的删临时文件；回滚失败如实留痕
+    for (const entry of staged.reverse()) {
+      try {
+        if (entry.committed) {
+          if (entry.previous === null) await rm(entry.target, { force: true })
+          else await writeFile(entry.target, entry.previous)
+        } else {
+          await rm(entry.temp, { force: true })
+        }
+      } catch (rollbackError) {
+        console.error('[transfer] 设置导入回滚失败，请检查目标文件:', entry.target, rollbackError)
+      }
+    }
+    throw error
+  }
 }
 
 // ── 小说包 ──────────────────────────────────────────────────────────────
@@ -689,9 +740,7 @@ export async function importSettingsArchive(archivePath: string, workspaceRoot: 
     pending.push({ rel, data })
   }
 
-  for (const item of pending) {
-    await writeEntryFile(inkmindDir, item.rel, item.data)
-  }
+  await writeSettingsEntriesAtomically(inkmindDir, pending)
   const skippedCount = skippedUnsafeCount + skippedExcludedCount
   console.log(`[transfer] 设置导入完成 写入文件数=${pending.length} 跳过=${skippedCount} 不安全=${skippedUnsafeCount} 排除=${skippedExcludedCount}`)
   return {

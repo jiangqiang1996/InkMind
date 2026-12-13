@@ -114,11 +114,24 @@ function configSpecs(): ConfigSpec[] {
 }
 
 
-/** 出厂已删常量键收敛：工作空间 constants 覆盖层里出厂已无的键整键剔除。
- *  深合并下未知键本就在加载时被忽略并 warn 留痕，滞留只会让每次启动重复告警。
- *  裁剪按出厂键空间逐层递归：出厂没有的键删除；数组与标量在键存在时按整值保留。 */
-function pruneToFactoryKeys(overlay: Record<string, unknown>, factory: unknown, path: string, removed: string[]): void {
-  if (!isPlainObject(factory)) return
+/** 值级深比较（覆盖层裁剪用；数组按顺序、对象按键集比较，不含 undefined 语义） */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => sameJsonValue(item, b[index]))
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const aKeys = Object.keys(a)
+    const bKeys = Object.keys(b)
+    return aKeys.length === bKeys.length && aKeys.every(key => Object.hasOwn(b, key) && sameJsonValue(a[key], b[key]))
+  }
+  return false
+}
+
+/** 出厂已删/未改常量键收敛：出厂已无的键整键剔除；与当前出厂值完全相同的键也剔除
+ *  （旧版全量快照里的默认值不是用户定制，删掉后升级可拿到新值；用户改过的键原样保留）。
+ *  深合并下未知键本就在加载时被忽略并 warn 留痕，滞留只会让每次启动重复告警。 */
+function pruneToFactoryKeys(overlay: Record<string, unknown>, factory: Record<string, unknown>, path: string, removed: string[]): void {
   for (const key of Object.keys(overlay)) {
     const child = `${path}${path ? '.' : ''}${key}`
     if (!(key in factory)) {
@@ -127,7 +140,18 @@ function pruneToFactoryKeys(overlay: Record<string, unknown>, factory: unknown, 
       continue
     }
     if (isPlainObject(overlay[key]) && isPlainObject(factory[key])) {
-      pruneToFactoryKeys(overlay[key], factory[key], child, removed)
+      const nested = overlay[key] as Record<string, unknown>
+      pruneToFactoryKeys(nested, factory[key] as Record<string, unknown>, child, removed)
+      // 整段都回归出厂默认（或只剩被删键）：整段剔除，避免留空壳段
+      if (Object.keys(nested).length === 0) {
+        delete overlay[key]
+        removed.push(child)
+      }
+      continue
+    }
+    if (sameJsonValue(overlay[key], factory[key])) {
+      delete overlay[key]
+      removed.push(child)
     }
   }
 }
@@ -159,7 +183,7 @@ async function pruneOverlayKeys(inkmindDir: string): Promise<boolean> {
     return false
   }
   const removed: string[] = []
-  pruneToFactoryKeys(overlay, factory, '', removed)
+  pruneToFactoryKeys(overlay, factory as Record<string, unknown>, '', removed)
   if (removed.length === 0) return false
   assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'file', blockConfig: false })
   await writeTextAtomically(target, `${JSON.stringify(overlay, null, 2)}\n`)

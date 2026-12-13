@@ -1,11 +1,12 @@
 /**
  * transfer 落盘防线补充覆盖（-extra4，与 transfer/transfer-extra/transfer-errors/transfer-extra3 配套）
  *
- * 覆盖 zip-slip 第二防线（writeEntryFile）与设置导入分类的缺口分支：
+ * 覆盖 zip-slip 第二防线（writeEntryFile）与设置导入原子落盘的身份复核缺口分支：
  * - 第二遍扫描：前一条目已置 guardError 后，后续条目直接跳过（不做解压）；
- * - 已存在目标是目录/链接时拒绝覆盖（不把文件写穿目录、不经链接写到目标外）；
+ * - 设置导入已存在目标是目录/链接时拒绝覆盖（不把文件写穿目录、不经链接写到目标外）；
  * - 落盘目标 lstat 非 ENOENT 故障（EACCES）原样上抛（不得当作「目标不存在」继续写）；
  * - 父目录真实路径复核：父目录在两次守卫之间被换成指向根外的路径时拒绝；
+ * - 设置导入事务提交失败按备份回滚，回滚本身失败时保留原始错误并留痕；
  * - 设置导入：根指令文件条目与白名单内非法 JSON 条目均计入不安全跳过（不写进运行环境），
  *   并以合法条目作对照组钉住跳过计数口径。
  *
@@ -32,6 +33,10 @@ const ctl = vi.hoisted(() => ({
   /** realpath 改写：命中后缀的第 nth 次 realpath 返回 to（模拟父目录被换成根外路径） */
   realpathRewrite: null as null | { suffix: string; nth: number; to: string },
   realpathCounts: new Map<string, number>(),
+  /** rename 目标后缀命中时抛错（事务回滚用例） */
+  renameFaultSuffix: null as string | null,
+  /** writeFile 目标与给定路径完全相等时抛错（回滚失败留痕用例） */
+  writeFaultTarget: null as string | null,
 }))
 
 function pathKey(value: unknown): string {
@@ -72,6 +77,22 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.realpath(target)
     }) as typeof actual.realpath,
+    rename: (async (from: Parameters<typeof actual.rename>[0], to: Parameters<typeof actual.rename>[1]) => {
+      if (ctl.renameFaultSuffix && pathKey(to).endsWith(ctl.renameFaultSuffix)) {
+        throw errno('EACCES', 'EACCES: permission denied')
+      }
+      return actual.rename(from, to)
+    }) as typeof actual.rename,
+    writeFile: (async (
+      target: Parameters<typeof actual.writeFile>[0],
+      data: Parameters<typeof actual.writeFile>[1],
+      options?: Parameters<typeof actual.writeFile>[2],
+    ) => {
+      if (ctl.writeFaultTarget && pathKey(target) === pathKey(ctl.writeFaultTarget)) {
+        throw errno('EACCES', 'EACCES: permission denied')
+      }
+      return actual.writeFile(target, data, options)
+    }) as typeof actual.writeFile,
   }
 })
 
@@ -85,6 +106,8 @@ beforeEach(async () => {
   ctl.lstatAsLink = null
   ctl.realpathRewrite = null
   ctl.realpathCounts.clear()
+  ctl.renameFaultSuffix = null
+  ctl.writeFaultTarget = null
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -154,7 +177,7 @@ describe('第二遍扫描：guardError 置位后跳过其余条目', () => {
   })
 })
 
-describe('writeEntryFile 落盘目标身份复核', () => {
+describe('设置导入落盘目标身份复核', () => {
   it('已存在目标是目录：拒绝覆盖（不把文件写穿目录）', async () => {
     const safeName = C().paths.fontSizesFile
     // 目标路径被占位成同名目录：逐段守卫按 any 形态放行，落盘前 lstat 复核判非普通文件即拒绝
@@ -279,4 +302,57 @@ describe('设置导入分类', () => {
     expect(await readFile(join(workspaceRoot, '.inkmind', safeName), 'utf-8')).toBe(payload)
     expect(result.uiPreferences).toEqual({ themeVariant: 'dark' })
   })
+})
+
+describe('设置导入事务提交', () => {
+  it('第二条 rename 失败：第一条已覆盖的文件按备份回滚，临时文件清理', async () => {
+    const workspaceRoot = await makeWorkspace('ws-rollback')
+    const first = C().paths.modelBindingsFile
+    const second = C().paths.fontSizesFile
+    await writeFile(join(workspaceRoot, '.inkmind', first), '{"default":"old"}', 'utf-8')
+    await writeFile(join(workspaceRoot, '.inkmind', second), '{"正文":12}', 'utf-8')
+    const zipPath = await makeSettingsZip('rollback.zip', {
+      [inkmindEntry(first)]: JSON.stringify({ default: 'new' }),
+      [inkmindEntry(second)]: JSON.stringify({ 正文: 20 }),
+    })
+    ctl.renameFaultSuffix = second
+
+    await expect(importSettingsArchive(zipPath, workspaceRoot)).rejects.toThrow('EACCES')
+    expect(await readFile(join(workspaceRoot, '.inkmind', first), 'utf-8')).toBe('{"default":"old"}')
+    expect(await readFile(join(workspaceRoot, '.inkmind', second), 'utf-8')).toBe('{"正文":12}')
+    const leftovers = (await readdir(join(workspaceRoot, '.inkmind'))).filter(name => name.includes(C().paths.atomicWriteTmpPrefix))
+    expect(leftovers).toEqual([])
+  }, 60_000)
+
+  it('回滚写入失败：保留原始错误并留痕，不把回滚故障当成导入结果', async () => {
+    const workspaceRoot = await makeWorkspace('ws-rollback-fail')
+    const first = C().paths.modelBindingsFile
+    const second = C().paths.fontSizesFile
+    const firstPath = join(workspaceRoot, '.inkmind', first)
+    await writeFile(firstPath, '{"default":"old"}', 'utf-8')
+    await writeFile(join(workspaceRoot, '.inkmind', second), '{"正文":12}', 'utf-8')
+    const zipPath = await makeSettingsZip('rollback-fail.zip', {
+      [inkmindEntry(first)]: JSON.stringify({ default: 'new' }),
+      [inkmindEntry(second)]: JSON.stringify({ 正文: 20 }),
+    })
+    ctl.renameFaultSuffix = second
+    ctl.writeFaultTarget = firstPath
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await expect(importSettingsArchive(zipPath, workspaceRoot)).rejects.toThrow('EACCES')
+    expect(errorSpy.mock.calls.some(call => String(call[0]).includes('设置导入回滚失败'))).toBe(true)
+    // 回滚本身失败：已提交文件保持新内容并留痕（错误如实上抛，不静默吞掉）
+    expect(await readFile(firstPath, 'utf-8')).toBe('{"default":"new"}')
+  }, 60_000)
+
+  it('覆盖白名单内已有文件：读取旧内容作备份并成功提交新内容', async () => {
+    const workspaceRoot = await makeWorkspace('ws-overwrite')
+    const rel = C().paths.modelBindingsFile
+    await writeFile(join(workspaceRoot, '.inkmind', rel), '{"default":"old"}', 'utf-8')
+    const zipPath = await makeSettingsZip('overwrite.zip', {
+      [inkmindEntry(rel)]: JSON.stringify({ default: 'new' }),
+    })
+    await expect(importSettingsArchive(zipPath, workspaceRoot)).resolves.toMatchObject({ fileCount: 1 })
+    expect(await readFile(join(workspaceRoot, '.inkmind', rel), 'utf-8')).toBe('{"default":"new"}')
+  }, 60_000)
 })

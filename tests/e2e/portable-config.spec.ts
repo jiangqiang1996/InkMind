@@ -226,8 +226,9 @@ test('PT-004: 带预设的设置页提供恢复默认并落盘内置预设', asy
   await expectToast(session.page, '代理配置已保存')
   // 定制先落盘：保存入口全量重写工作空间真源 agent-presets.yml
   const presetsPath = join(session.workspaceRoot, '.inkmind', 'agent-presets.yml')
-  const presetsBefore = await readFileText(presetsPath)
-  expect(presetsBefore).toContain('E2E 恢复默认前的自定义')
+  // 全量套件串行长跑时磁盘回执可能晚于 IPC 成功帧：轮询到内容可见再断言，
+  // 失败仍会在超时后暴露真实的「保存未落盘」，不吞问题
+  await expect.poll(async () => readFileText(presetsPath)).toContain('E2E 恢复默认前的自定义')
 
   await panel.getByRole('button', { name: '恢复默认' }).click()
   await session.page.locator('.n-dialog').getByRole('button', { name: '恢复默认' }).click()
@@ -237,9 +238,10 @@ test('PT-004: 带预设的设置页提供恢复默认并落盘内置预设', asy
 
   // 恢复默认 = 从出厂捆绑重种子：agent-presets.yml 内容回到出厂（全局基础含出厂原文「只完成用户当前请求」，定制被清除），
   // 工具绑定表回到出厂（writer 带 write）；恢复后「保存全部配置」以出厂等值全量落盘，真源文件保持出厂值
-  const presetsAfter = await readFileText(presetsPath)
-  expect(presetsAfter).toContain('只完成用户当前请求')
-  expect(presetsAfter).not.toContain('E2E 恢复默认前的自定义')
+  await expect.poll(async () => readFileText(presetsPath)).toContain('只完成用户当前请求')
+  const presetsRestored = await readFileText(presetsPath)
+  expect(presetsRestored).toContain('只完成用户当前请求')
+  expect(presetsRestored).not.toContain('E2E 恢复默认前的自定义')
   const restoredBindings = await readJson<FactoryToolBindings>(
     join(session.workspaceRoot, '.inkmind', 'agents', 'tool-bindings.json'),
   )
