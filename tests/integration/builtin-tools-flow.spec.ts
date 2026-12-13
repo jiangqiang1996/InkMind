@@ -134,7 +134,8 @@ describe('内置工具全链', () => {
     await saveBuiltinToolKey(join(root, '.inkmind'), 'zhuque', '')
     await saveBuiltinToolIntent('zhuque', true)
     await vi.waitFor(() => expect(registryNames()).not.toContain('detect_ai_text'), { timeout: 30_000, interval: 100 })
-    expect(registeredBuiltinToolNames()).toEqual([])
+    // 常驻 writing_params 不依赖密钥，保持注册
+    expect(registeredBuiltinToolNames()).toEqual(['writing_params'])
   }, 60_000)
 
   it('B4: 出厂绑定表里的内置工具名与本通道注册名同源', async () => {
@@ -160,6 +161,6 @@ describe('内置工具全链', () => {
     expect(registryNames().filter(name => name === 'humanize_text' || name === 'detect_ai_text')).toEqual([])
     const statuses = await builtinToolStatuses()
     expect(statuses.every(status => status.hasKey === false)).toBe(true)
-    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text'])
+    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
   }, 60_000)
 })

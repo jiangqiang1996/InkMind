@@ -890,7 +890,6 @@ import type {
 } from '@shared/types/agent'
 import { countWords } from '@shared/word-count'
 import type { SelectionActionConfig } from '@shared/selection-actions'
-import { instantiatePrompt } from '@shared/selection-actions'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 // 常量真源 defaults/constants.json（C() 配置读取）；多点消费键就近别名（模板绑定亦依赖）
@@ -3056,8 +3055,7 @@ async function handleCustomAssist(action: SelectionActionConfig, selected: Edito
     message.warning(C().uiMessages.aiMutexEntry)
     return
   }
-  const prompt = instantiatePrompt(action.prompt, selected.text)
-  await floating.runSelectionAction(prompt, selected)
+  await floating.runSelectionAction(action.prompt, selected)
 }
 /** 确保 path 对应标签存在且缓冲已载入磁盘内容；activate=false 时保持当前激活标签（diff 审阅等场景焦点不得被抢）；
  *  missingAsEmpty=true 时磁盘文件不存在（已被删除/移动）按空内容接管——版本时间线「查看当前版本」语义：

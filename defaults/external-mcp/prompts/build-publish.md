@@ -1,10 +1,10 @@
 # 发版资料
 
-先读 `{{projectInstructionsPath}}`、正文与大纲，提取真实卖点。
+先确认小说、取得 novelId，用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md，再读正文与大纲，提取真实卖点。
 
 ## 写入
 
-目录：`{{novelPath}}/设计/发版介绍/`，用你自己的文件工具写 `.md`。
+目录：`novelPath` 下的 `设计/发版介绍/`，用你自己的文件工具写 `.md`。
 
 用户没指定平台时按番茄小说字段交付（书名、简介、目标读者与主分类、阅读标签与内容标签、短篇作品分类与试读比例）；指定其它平台或要通用版时按对应口径产出：
 
@@ -21,4 +21,4 @@
 - 写完可用 `validate_file` 做文本完整性检查。
 - 外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出时先询问用户。

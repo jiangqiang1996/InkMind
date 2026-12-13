@@ -1,19 +1,19 @@
 # 编写大纲
 
-先读项目 `AGENTS.md` 与 `{{projectInstructionsPath}}`，再按用户要的跨度交付：总纲 / 卷纲 / 章纲，层级可省。
+先确认小说并用 `get_novel_layout` 取 `novelPath` 与 `projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md；再按用户要的跨度交付：总纲 / 卷纲 / 章纲，层级可省。
 
 ## 路径
 
-- 总纲：`{{novelPath}}/总纲/`
-- 卷纲：`{{novelPath}}/卷纲/`（一卷一个条目，条目名与卷子目录同名）
-- 章纲：`{{novelPath}}/章纲/`（文件名 `NNNN-标题.md/.mind/.tl`，与正文同 stem、同卷子目录）
+- 总纲：`novelPath` 下的 `总纲/`
+- 卷纲：`novelPath` 下的 `卷纲/`（一卷一个条目，条目名与卷子目录同名）
+- 章纲：`novelPath` 下的 `章纲/`（文件名 `NNNN-标题.md/.mind/.tl`，与正文同 stem、同卷子目录）
 
 ## 格式
 
 - 叙述性大纲用 `.md`。
-- 需要层级拆分用 `.mind`：先调 `get_format_spec({ kind: "mindmap", novelId: "{{novelId}}", purpose: "outline" })`。
-- 需要时间线用 `.tl`：先调 `get_format_spec({ kind: "timeline", novelId: "{{novelId}}", purpose: "outline" })`。
-- 写完调用 `validate_file({ path: "..." })`。
+- 需要层级拆分用 `.mind`：先调 `get_format_spec({ kind: "mindmap", novelId: novelId, purpose: "outline" })`。
+- 需要时间线用 `.tl`：先调 `get_format_spec({ kind: "timeline", novelId: novelId, purpose: "outline" })`。
+- 写完调用 `validate_file`，路径用你自己刚写入的绝对路径。
 
 ## 规则
 
@@ -31,4 +31,4 @@
 - 「谁在拦」要立刻上场：可以是具体的人，也可以是一个足够强的悬念。
 - 本章功能写「过渡」时警惕：一章只承担过渡，正文就很难有看点，尽量把过渡压进有冲突的场景里。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确要求时先询问用户。

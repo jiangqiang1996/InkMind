@@ -72,7 +72,7 @@ test.describe('V1-V10 修复验证（串行）', () => {
     await page.getByRole('button', { name: '新建小说' }).first().click()
     const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
     await expect(dialog).toBeVisible()
-    await dialog.locator('input').first().fill('修复验证小说')
+    await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('修复验证小说')
     await dialog.getByRole('button', { name: /创建/ }).click()
     const card = page.locator('.novel-card').filter({ hasText: '修复验证小说' })
     await expect(card).toBeVisible({ timeout: 10_000 })
@@ -272,8 +272,8 @@ test.describe('V1-V10 修复验证（串行）', () => {
     const novelAgentDir = join(workspaceRoot, '.inkmind')
     await mkdir(novelAgentDir, { recursive: true })
     await writeFile(join(novelAgentDir, 'selection-actions.json'), JSON.stringify([
-      { id: 'a1', label: '魔法润色', prompt: '请用魔法风格润色：{selection}' },
-      { id: 'a2', label: '极简缩写', prompt: '缩到最短：{selection}' },
+      { id: 'a1', label: '魔法润色', prompt: '先调用 get_selection，再用魔法风格润色。' },
+      { id: 'a2', label: '极简缩写', prompt: '先调用 get_selection，再缩到最短。' },
     ]), 'utf-8')
     // 关闭工作区窗口并从列表重开（新挂载组件经 IPC 重读配置，规避重载竞态）
     const listWin = app.windows().find(w => w !== page)
@@ -324,7 +324,7 @@ test.describe('V1-V10 修复验证（串行）', () => {
     const firstItem = panel.locator('.action-item').first()
     await firstItem.locator('.label-input input').fill('魔法润色')
     // prompt-input class 已随组件清理删除：每个 action-item 仅一个 textarea，直接定位
-    await firstItem.locator('textarea').fill('请用魔法风格润色：{selection}')
+    await firstItem.locator('textarea').fill('先调用 get_selection，再用魔法风格润色。')
     // 排序：第二项「扩写」上移到首位
     await panel.locator('.action-item').nth(1).getByRole('button', { name: '上移' }).click()
     // 保存
@@ -335,7 +335,7 @@ test.describe('V1-V10 修复验证（串行）', () => {
     const persisted = JSON.parse(await readFile(join(workspaceRoot, '.inkmind', 'selection-actions.json'), 'utf-8')) as unknown[]
     expect(persisted).toHaveLength(8)
     expect(persisted[0]).toMatchObject({ label: '扩写' })
-    expect(persisted[1]).toMatchObject({ label: '魔法润色', prompt: '请用魔法风格润色：{selection}' })
+    expect(persisted[1]).toMatchObject({ label: '魔法润色', prompt: '先调用 get_selection，再用魔法风格润色。' })
 
     await settingsWin.close()
   })

@@ -721,8 +721,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'get_settings',
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
-      + '返回的是真实落盘内容（写作段含 chapterWords，内置工具段含 enabled，MCP 段含 servers）。'
-      + '密钥类设置不在此暴露（加密存储，永不回传明文）。',
+      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
+      + '写作参数的生效值以 writing_params 工具为准；密钥类设置不在此暴露（加密存储，永不回传明文）。',
     parameters: {
       namespace: {
         type: 'string',
@@ -746,7 +746,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'set_setting',
     title: '修改软件设置',
-    description: '按段写入工作空间设置：writing 段只接受 chapterWords（「下限-上限」区间，如 2000-3000）；'
+    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds / episodeWords / sceneCount（均为「下限-上限」区间，如 2000-3000，缺省不改）；'
       + 'builtin-tools 段接受 enabled（工具 id → 布尔开关）；websearch 段接受 provider / bingMarket / lang / searxngInstances；'
       + 'mcp 段接受 servers（与设置页同源的条目校验，非法条目整单拒绝）。未知键与非法值一律拒绝，不静默落盘。',
     parameters: {

@@ -100,8 +100,8 @@ beforeEach(async () => {
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      worldview: ['read', 'write'],
-      'outline': ['read', 'write'],
+      worldview: ['read', 'write', 'get_selection'],
+      'outline': ['read', 'write', 'get_selection'],
     },
   }), 'utf-8')
   // 全量代理配置文件 agent-presets.yml：base 与 worldview 人设按用例覆盖，其余代理沿用出厂

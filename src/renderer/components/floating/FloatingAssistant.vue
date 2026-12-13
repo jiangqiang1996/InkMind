@@ -142,7 +142,6 @@ import { Wand, Eraser, X, File, Lock, Send, PlayerPause } from '@vicons/tabler'
 import type { ChatMessage } from '@shared/types'
 import type { SelectionActionConfig } from '@shared/selection-actions'
 import ContextUsage from '../chat/ContextUsage.vue'
-import { instantiatePrompt } from '@shared/selection-actions'
 import ChatMessageList from '../chat/ChatMessageList.vue'
 import SessionModelSelect from '../chat/SessionModelSelect.vue'
 import ThinkingLevelSelect from '../settings/ThinkingLevelSelect.vue'
@@ -562,15 +561,14 @@ function handleEnter(event: KeyboardEvent) {
   void handleSend()
 }
 
-/** 快捷操作：把配置的提示词模板实例化（{selection} → 选中文本）后发送。
+/** 快捷操作：发送静态动作指令（选区由模型调用 get_selection 读取，不再拼进提示词）。
  *  与选区工具栏/右键菜单同一条链路（store.runSelectionAction）：一轮快捷动作 = 一次全新的使用，
  *  上一轮的对话与状态不残留；浮窗已开着时也照常开跑，不需先关再开 */
 function runAction(action: SelectionActionConfig) {
   const selected = floating.selection
   if (!selected) return
   if (!guardSend()) return
-  const prompt = instantiatePrompt(action.prompt, selected.text)
-  void floating.runSelectionAction(prompt, selected)
+  void floating.runSelectionAction(action.prompt, selected)
 }
 
 function clearSelection() {

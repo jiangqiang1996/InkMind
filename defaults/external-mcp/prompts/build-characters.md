@@ -1,15 +1,15 @@
 # 角色设计
 
-先读项目 `AGENTS.md`、`{{projectInstructionsPath}}` 与相关世界观/大纲。
+先确认小说并用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读 AGENTS.md，再读相关世界观/大纲。
 
 ## 文件
 
-- 目录：`{{novelPath}}/设计/角色设计/`
+- 目录：`novelPath` 下的 `设计/角色设计/`
 - 一个角色一篇 `.md`，文件名 `<角色名>.md`。
 - front matter 字段与 `relations` 结构先调：
 
 ```text
-get_format_spec({ kind: "character-card", novelId: "{{novelId}}", purpose: "character" })
+get_format_spec({ kind: "character-card", novelId: novelId, purpose: "character" })
 ```
 
 ## 内容
@@ -22,8 +22,8 @@ get_format_spec({ kind: "character-card", novelId: "{{novelId}}", purpose: "char
 
 ## 校验
 
-- 每张卡写完调 `validate_file({ path: "..." })`。
+- 每张卡写完调 `validate_file`，路径用你自己刚写入的绝对路径。
 - 所有相关卡写完后，按角色关系图规范创建/更新 `.rel`（`.rel` 只存取景/排除，节点与边来自卡片），并调 `read_character_graph` 核对节点与边。
 - 外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确要求时先询问用户。

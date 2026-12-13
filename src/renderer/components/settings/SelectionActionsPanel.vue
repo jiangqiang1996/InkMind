@@ -78,7 +78,6 @@
                   :maxlength="SELECTION_ACTION_PROMPT_MAX_LENGTH"
                   :placeholder="SA_UI.promptPlaceholder"
                 />
-                <div v-if="!hasSelectionPlaceholder(action)" class="ink-field-error">{{ SA_UI.missingPlaceholder }}</div>
               </div>
             </div>
             <n-popconfirm @positive-click="handleRemove(index)">
@@ -101,7 +100,7 @@
 import { computed, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { SelectionActionConfig } from '@shared/selection-actions'
-import { builtinPolishRewriteAction, defaultSelectionActions, SELECTION_PLACEHOLDER, normalizeSelectionActions } from '@shared/selection-actions'
+import { builtinPolishRewriteAction, defaultSelectionActions, normalizeSelectionActions } from '@shared/selection-actions'
 import { replacePlaceholder } from '@shared/text-template'
 import { C } from '@shared/app-config'
 import { useSelectionActionsStore } from '../../stores/selectionActions'
@@ -152,10 +151,6 @@ const {
   setList: list => { draft.value = list }
 })
 
-function hasSelectionPlaceholder(action: SelectionActionConfig): boolean {
-  return action.prompt.includes(SELECTION_PLACEHOLDER)
-}
-
 function handleAdd() {
   // 「新增快捷操作」按钮 :disabled="draft.length >= 上限" 原生阻断超限点击，无需重复守卫
   draft.value = [...draft.value, {
@@ -192,18 +187,11 @@ async function handleSave() {
     message.error(SA_UI.minOneItem)
     return
   }
-  // 本地校验：名称非空、提示词含 {selection}；按违规类型分组一次性报出，避免多条违规时多轮往返。
-  // 缺名称项无法具名（名称本身缺失），按条数提示；缺占位符项按名称点名（两者皆违规的条目在占位符组以「未命名」兜底）
+  // 本地校验：名称非空；缺名称项无法具名，按条数提示。提示词不再要求占位符，
+  // 选区由模型调用 get_selection 工具读取。
   const noNameItems = draft.value.filter(a => !a.label.trim())
-  const noPlaceholderItems = draft.value.filter(a => !hasSelectionPlaceholder(a))
-  if (noNameItems.length > 0 || noPlaceholderItems.length > 0) {
-    const parts: string[] = []
-    if (noNameItems.length > 0) parts.push(fill(SA_UI.missingNames, '{count}', String(noNameItems.length)))
-    if (noPlaceholderItems.length > 0) {
-      const names = noPlaceholderItems.map(a => fill(SA_UI.nameQuoteTemplate, '{name}', a.label.trim() || SA_UI.unnamed)).join(SA_UI.nameListSeparator)
-      parts.push(fill(SA_UI.missingPlaceholderNames, '{names}', names))
-    }
-    message.error(parts.join('；'))
+  if (noNameItems.length > 0) {
+    message.error(fill(SA_UI.missingNames, '{count}', String(noNameItems.length)))
     return
   }
   // 归一化去重交给主进程；本地先去重 id 防冲突

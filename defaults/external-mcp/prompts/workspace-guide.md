@@ -1,9 +1,9 @@
 # 工作空间与指令总览
 
-先调用 `get_workspace_layout` 与 `get_novel_layout({ novelId })`，然后用你自己的文件工具读：
+先调用 `get_workspace_layout` 取工作空间根与全局 AGENTS.md 路径；确认小说后再调用 `get_novel_layout({ novelId: novelId })` 取小说目录、项目 AGENTS.md 路径与写作参数。需要最新全文时调用 `get_instructions`，再用你自己的文件工具读。
 
-- 全局指令：`{{globalInstructionsPath}}`
-- 项目指令：`{{projectInstructionsPath}}`
+- 全局指令：`get_instructions` 返回的 global 路径与内容
+- 项目指令：`get_instructions` 返回的 project 路径与内容
 
 项目级 AGENTS.md 是这本书的差异来源；两者冲突时以项目级为准，用户当轮指令优先于两者。
 
@@ -23,5 +23,6 @@
 - 软件内技能包：`list_skills` 列出、`read_skill_file` 读取、`run_skill_script` 执行声明过的脚本；技能正文引用的内部会话工具按你自己的工具改编。
 - 外部写入不记版本历史。
 - 不修改 `.inkmind/`。
+- 本服务不支持提示词变量：小说 ID、路径、写作参数一律调用工具读取。
 
-当前小说：`{{novelName}}`（`{{novelId}}`）；字数区间：`{{chapterWords}}`。
+当前小说与当轮要求以对话内容为准；未确定小说时先调用 `list_novels` / `resolve_novel`，不要猜。

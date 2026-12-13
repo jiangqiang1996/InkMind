@@ -65,8 +65,8 @@ describe('选区快捷操作 IPC', () => {
     const get = handlers.get('settings:selection-actions:get')!
     const saved = await save(null, {
       actions: [
-        { id: 'custom-1', label: '武侠化', prompt: '用武侠风格改写：{selection}' },
-        { id: 'builtin-condense', label: '极度精简', prompt: '极限压缩：{selection}' },
+        { id: 'custom-1', label: '武侠化', prompt: '先调用 get_selection，再用武侠风格改写。' },
+        { id: 'builtin-condense', label: '极度精简', prompt: '先调用 get_selection，再极限压缩。' },
       ],
     }) as { success: boolean }
     expect(saved.success).toBe(true)
@@ -79,15 +79,15 @@ describe('选区快捷操作 IPC', () => {
     // 真实落盘验证
     const onDisk = JSON.parse(await readFile(join(root, '.inkmind', 'selection-actions.json'), 'utf-8'))
     expect(onDisk).toHaveLength(2)
-    expect(onDisk[0].prompt).toBe('用武侠风格改写：{selection}')
+    expect(onDisk[0].prompt).toBe('先调用 get_selection，再用武侠风格改写。')
   })
 
-  it('save 过滤非法项（缺 {selection} 占位符）并归一化', async () => {
+  it('save 过滤空字段项并归一化（提示词不再要求占位符）', async () => {
     const save = handlers.get('settings:selection-actions:save')!
     const result = await save(null, {
       actions: [
-        { id: 'ok', label: '有效', prompt: '改：{selection}' },
-        { id: 'bad', label: '无效', prompt: '没有占位符' },
+        { id: 'ok', label: '有效', prompt: '先调用 get_selection，再改写。' },
+        { id: 'bad', label: '', prompt: '没有名称' },
       ],
     }) as { actions: Array<{ id: string }> }
     expect(result.actions).toHaveLength(1)
@@ -96,7 +96,7 @@ describe('选区快捷操作 IPC', () => {
 
   it('save 全部非法时回退默认配置', async () => {
     const save = handlers.get('settings:selection-actions:save')!
-    const result = await save(null, { actions: [{ label: '坏', prompt: '坏' }] }) as { actions: Array<{ label: string }> }
+    const result = await save(null, { actions: [{ label: '', prompt: '' }] }) as { actions: Array<{ label: string }> }
     expect(result.actions.some(a => a.label === '润色')).toBe(true)
   })
 

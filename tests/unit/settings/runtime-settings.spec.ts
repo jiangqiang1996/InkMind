@@ -64,6 +64,10 @@ import {
   settingsFilePath,
   getPublicSettingsSection,
   savePublicSettingsSection,
+  getStoredToolVariables,
+  saveStoredToolVariables,
+  readWritingParams,
+  saveWritingParams,
 } from '../../../src/main/settings/runtime-settings.js'
 import { INKMIND_DIR } from '../../../src/shared/protocol.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
@@ -220,6 +224,68 @@ describe('文件通道（宿主唯一读写入口）', () => {
 
     await saveScreenplayRangesSetting({ seconds: null, words: null, scenes: null })
     expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
+  })
+
+  it('写作参数生效值：四键读写、缺省回退、非法项逐项回退', async () => {
+    expect(await readWritingParams()).toEqual({
+      chapterWords: C().writing.defaultChapterWords,
+      screenplay: {
+        seconds: C().writing.screenplay.defaultEpisodeSeconds,
+        words: C().writing.screenplay.defaultEpisodeWords,
+        scenes: C().writing.screenplay.defaultSceneCount,
+      },
+    })
+
+    await saveWritingParams({
+      chapterWords: '1800-2200',
+      seconds: '90-150',
+      words: '350-650',
+      scenes: '4-7',
+    })
+    expect(await readWritingParams()).toEqual({
+      chapterWords: '1800-2200',
+      screenplay: { seconds: '90-150', words: '350-650', scenes: '4-7' },
+    })
+
+    const path = await settingsFilePath()
+    const keys = C().writing
+    await writeFile(path, YAML.stringify({
+      [keys.settingsNamespace]: {
+        [keys.chapterWordsKey]: 'bad',
+        [keys.screenplay.episodeSecondsKey]: '120-60',
+        [keys.screenplay.episodeWordsKey]: '350-650',
+        [keys.screenplay.sceneCountKey]: 6,
+      },
+    }), 'utf-8')
+    expect(await readWritingParams()).toEqual({
+      chapterWords: C().writing.defaultChapterWords,
+      screenplay: {
+        seconds: C().writing.screenplay.defaultEpisodeSeconds,
+        words: '350-650',
+        scenes: C().writing.screenplay.defaultSceneCount,
+      },
+    })
+  })
+
+  it('通用工具变量段：缺省/形状非法回空、字符串过滤、整工具替换与段内其它工具保留', async () => {
+    expect(await getStoredToolVariables('ghost')).toEqual({})
+    const path = await settingsFilePath()
+    await writeFile(path, YAML.stringify({
+      [C().builtinTools.variablesNamespace]: {
+        ghost: 'not-a-map',
+        keep: { a: '1', b: 2 },
+      },
+    }), 'utf-8')
+    expect(await getStoredToolVariables('ghost')).toEqual({})
+    expect(await getStoredToolVariables('keep')).toEqual({ a: '1' })
+
+    await saveStoredToolVariables('ghost', { level: '3', enabled: 'true' })
+    expect(await getStoredToolVariables('ghost')).toEqual({ level: '3', enabled: 'true' })
+    const doc = await readYamlFile()
+    expect(doc?.[C().builtinTools.variablesNamespace]).toMatchObject({
+      ghost: { level: '3', enabled: 'true' },
+      keep: { a: '1', b: 2 },
+    })
   })
 
   it('内置工具启停意图段：逐工具往返、同段手写键保留、并发保存互不覆盖', async () => {

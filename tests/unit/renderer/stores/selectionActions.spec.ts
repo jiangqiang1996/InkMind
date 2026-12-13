@@ -86,7 +86,7 @@ describe('选区快捷操作 store', () => {
   })
 
   it('load 非法响应归一化回退默认（自愈）', async () => {
-    mockIpc({ actions: [{ label: '坏', prompt: '无占位符' } as unknown as SelectionActionConfig] })
+    mockIpc({ actions: [{ label: '', prompt: '' } as unknown as SelectionActionConfig] })
     const store = useSelectionActionsStore()
     await store.load()
     expect(store.actions).toEqual(defaultSelectionActions())

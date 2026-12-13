@@ -99,12 +99,6 @@
       "reason": "外部模式的 IO/异常边界（5 行 + 3 个错误路径回调）：目录枚举失败回空（目录在枚举与递归之间被删除或权限变化）、正文文件在 stat 后不是普通文件、单文件读取在 stat 之后失败时按 skipped 逐文件回报、技能脚本执行器抛出的非边界异常原样上抛。这些都是外部文件系统竞态/第三方脚本故障的收口，单测临时目录无法稳定构造「stat 后消失/变成目录」与「脚本运行器内部非边界异常」，保留为逐文件容错与错误透传的纵深。"
     },
     {
-      "file": "src/main/mcp-server/external/prompts.ts",
-      "maxUncoveredLines": 3,
-      "maxUncoveredFunctions": 0,
-      "reason": "指令上下文的两处可读性兜底（3 行）：指令文件存在但读取失败时流程提示标注「读取失败」而不是静默丢段，以及指令上下文装配自身抛错时的整段兜底 catch。readInstructionPair 已把常规缺失/不可读收敛成结构化回执，剩余分支只在句柄/权限故障与编程性异常下可达；删掉会让一次 IO 异常掀翻整条流程提示。"
-    },
-    {
       "file": "src/main/mcp-server/external/instructions-inline.ts",
       "maxUncoveredLines": 1,
       "maxUncoveredFunctions": 0,

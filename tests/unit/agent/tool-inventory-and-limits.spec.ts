@@ -30,6 +30,8 @@ vi.mock('electron', () => ({
 }))
 
 import * as dshTools from '../../../src/main/agent/dsh-tools'
+import { createGetSelectionTool } from '../../../src/main/agent/selection-tool'
+import { createWritingParamsTool } from '../../../src/main/tools/writing-params'
 import * as globalTools from '../../../src/main/agent/global-tools'
 import { createGlobalCapabilityTools } from '../../../src/main/agent/global-capability-tools'
 import * as renameTools from '../../../src/main/agent/rename-tools'
@@ -54,7 +56,8 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
       dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
-      dshTools.createGetCurrentFileTool(), dshTools.createCheckChapterTitlesTool(),
+      dshTools.createGetCurrentFileTool(), createGetSelectionTool(), createWritingParamsTool(),
+      dshTools.createCheckChapterTitlesTool(),
       dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
     ]
     const globals = [
@@ -69,10 +72,10 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
       ...createGlobalCapabilityTools(),
     ]
     const all = [...dsh, ...globals, renameTools.createRenameScanTool()]
-    expect([dsh.length, globals.length]).toEqual([15, 39])
-    expect(all).toHaveLength(55)
+    expect([dsh.length, globals.length]).toEqual([17, 39])
+    expect(all).toHaveLength(57)
     const names = all.map(tool => tool.name)
-    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(55)
+    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(57)
   })
 
   it('工具清册与出厂绑定表的可用子集自洽（绑定表里的自研名都能找到定义）', () => {
@@ -81,7 +84,8 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
       dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
-      dshTools.createGetCurrentFileTool(), dshTools.createCheckChapterTitlesTool(),
+      dshTools.createGetCurrentFileTool(), createGetSelectionTool(), createWritingParamsTool(),
+      dshTools.createCheckChapterTitlesTool(),
       dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
       globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
       globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),

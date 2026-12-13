@@ -4,8 +4,8 @@
 
 ## 流程
 
-1. 调 `read_character_graph({ novelId: "{{novelId}}" })` 看现有图、损坏/悬空引用。
-2. 如果还没有 `.rel`，调 `get_format_spec({ kind: "character-graph", novelId: "{{novelId}}" })`，在 `{{novelPath}}/设计/角色设计/` 下创建一个最小文件：
+1. 调 `read_character_graph({ novelId: novelId })` 看现有图、损坏/悬空引用。
+2. 如果还没有 `.rel`，调 `get_format_spec({ kind: "character-graph", novelId: novelId })`，在 `get_novel_layout` 返回的 `novelPath` 下的 `设计/角色设计/` 创建一个最小文件：
    ```json
    { "version": 1, "exclude": [] }
    ```
@@ -22,4 +22,4 @@
 - `.rel` 与角色卡必须同目录（`设计/角色设计/` 或其子目录）；否则图看不到卡。
 - 关系图是派生视图：改 `.rel` 不会改变关系。
 
-当前指定 `.rel`：`{{relPath}}`。用户要求：`{{instruction}}`。
+用户指定的 `.rel` 路径与当轮要求都以对话内容为准；没有给出时先询问用户。

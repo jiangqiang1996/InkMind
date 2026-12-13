@@ -60,6 +60,7 @@ import {
 import { discardDraftsForTask } from './chapter-draft.js'
 import { bootHarnessTree } from './harness-profile.js'
 import { buildWordCountPolicy, injectDirectoryGuide, injectReadPolicy, injectWordCountPolicy, injectWritingPolicy } from './workspace-context.js'
+import { literalizePromptVariables } from './prompt-literal.js'
 import { isRecord } from '../../shared/record.js'
 import { buildReadPolicyText } from './read-policy.js'
 import { fileOutputInstructionFor } from './file-output-instruction.js'
@@ -67,8 +68,6 @@ import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { attachMcpSupervisor, disposeMcpSupervisor, mcpSupervisorGeneration } from '../mcp/mcp-supervisor.js'
 import { attachBuiltinTools, disposeBuiltinTools } from '../tools/builtin-tools.js'
 import { onSkillsChanged, resolveSkillsForAgent, type SkillFile } from '../skills/skills-manager.js'
-import { getChapterWordsSetting } from '../settings/runtime-settings.js'
-import { effectiveChapterWords, formatWordRange } from '../../shared/writing-range.js'
 import { invalidateSkillCatalog, createInkMindSkillProvider } from '../skills/skill-provider.js'
 import { buildDirectoryGuide } from './directory-guide.js'
 import { readFreeSearchSettings, type FreeSearchOverrides } from '../settings/runtime-settings.js'
@@ -1266,10 +1265,17 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // 桥接插件：等全部核心服务可用后 resolve（避免在服务未就绪时读取 ctx.llm 等）
   let resolveCore: (core: DshRuntime['core']) => void
   const coreReady = new Promise<DshRuntime['core']>(resolve => { resolveCore = resolve })
+  /** 提示词变量字面量化监听（最外层 waterfall：等全部贡献方装配完再扫最终 assembly） */
+  let disposePromptLiteral: (() => void) | undefined
   ctx.plugin({
     name: 'inkmind-bridge',
     inject: ['llm', 'sessions', 'agents', 'tools', 'systemPrompt', 'subagents'],
     apply(host: DshRuntime['core']) {
+      disposePromptLiteral = ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+        const finalAssembly = await next()
+        literalizePromptVariables(finalAssembly)
+        return finalAssembly
+      })
       disposeTools = registerInkMindGlobalTools({
         tools: {
           register: host.tools.register.bind(host.tools),
@@ -1392,6 +1398,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
       },
       mountedConfigFingerprint: () => mountedFingerprint,
       async dispose() {
+        disposePromptLiteral?.()
         disposeTools?.()
         // 代际守卫（与下方 runtimePromise 清空同款）：工作空间迁移时旧代 dispose 可能在新代
         // 引导写入模块级引用之后才执行——MCP 挂载、web fiber、宿主 ctx 与技能订阅此时已属新代，
@@ -1429,6 +1436,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
     // 引导中途失败（如 reloadProviders 对手工改坏的 models.json 强校验）：工具注册的注销闭包
     // 不挂在 Cordis fiber 树上，外层 bootstrap 的 ctx.fiber.dispose() 不会代为执行，
     // 必须在 fiber dispose 前显式调用（若桥接插件已注册），否则每次重试都泄漏一层全局工具注册
+    disposePromptLiteral?.()
     disposeTools?.()
     // 技能订阅不挂在 Cordis fiber 树上（外层 ctx.fiber.dispose 不代退订）：引导失败即拆除本次
     // 引导的订阅，否则重试循环每次覆盖模块级引用、旧回调永久泄漏。代际守卫：仅当模块级引用
@@ -1582,8 +1590,10 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
     mountAgentWorkflowHint(agent.ctx, childPromptTools)
     // 章节字数硬约束随父代理身份注入（子代理执行父代理的写作委派，字数口径必须一致）：
     // 父会话装配期已算好的文本直接复用，agent/created 是同步回调不能再读 settings.yaml；
-    // 子会话没有 count_words 时整段不注入（提示词不得提不可见工具）。
-    injectWordCountPolicy(agent.ctx.systemPrompt, childPromptTools.includes('count_words') ? parentIdentity.wordCountPolicyText ?? null : null)
+    // 子会话没有 writing_params / count_words 时整段不注入（提示词不得提不可见工具）。
+    injectWordCountPolicy(agent.ctx.systemPrompt, childPromptTools.includes('writing_params') && childPromptTools.includes('count_words')
+      ? parentIdentity.wordCountPolicyText ?? null
+      : null)
     // 文件产出规则同款继承：父会话按实际工具面生成，子会话工具面是父面的子集（删委派族），
     // write / chapter_write 不在删除名单内，文本仍然成立且不含子会话看不到的工具名
     if (parentIdentity.fileOutputInstructionText && childPromptTools.includes('write')) {
@@ -2346,14 +2356,6 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     }).catch(error => console.warn('[dsh-runtime] 用量记录失败:', error))
   }
 
-  // 章节字数硬约束文本：区间取自写作参数设置（「设置 → 写作参数」，缺省为出厂默认区间）。
-  // 读取失败按出厂默认区间降级（warn 留痕）：硬约束区恒可用，不让一次读盘故障放开字数口径。
-  const chapterWordRange = await getChapterWordsSetting()
-    .then(raw => effectiveChapterWords(raw))
-    .catch((error: unknown) => {
-      console.warn('[dsh-runtime] 章节字数区间读取失败，本次按出厂默认区间注入:', error)
-      return effectiveChapterWords(null)
-    })
   // 工具面裁决先行：文件产出规则与字数指令是否注入取决于本会话真实可见的工具面。
   // 「未授权工具对代理完全不可见」是硬契约——提示词里提及其名字同样算感知，故一律按名单过滤。
   // 作用域硬闸随会话域生效：小说域会话剔除列表页专用工具组（建书/导入/全局设置），
@@ -2382,10 +2384,12 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const readPolicyText = agentId && promptTools.length > 0
     ? buildReadPolicyText(agentId, { interactive: !unattended })
     : null
-  // 章节字数硬约束：count_words 未授权时注入点收 null（原文案会教授该工具用法，属越权感知）。
-  // 文本本身恒组装（调用形状稳定，便于诊断与测试），是否进系统提示由工具面裁决。
-  const rawWordCountPolicy = buildWordCountPolicy(formatWordRange(chapterWordRange))
-  const wordCountPolicyText = promptTools.includes('count_words') ? rawWordCountPolicy : null
+  // 章节字数硬约束：writing_params / count_words 未授权时注入点收 null（原文案会教授工具用法，
+  // 属越权感知）。文本本身恒组装（调用形状稳定，便于诊断与测试），是否进系统提示由工具面裁决。
+  const rawWordCountPolicy = buildWordCountPolicy()
+  const wordCountPolicyText = promptTools.includes('writing_params') && promptTools.includes('count_words')
+    ? rawWordCountPolicy
+    : null
   // 文件产出规则：write 未授权为空串；chapter_write 已授权时含整篇正文写入规则
   const fileOutputInstructionText = fileOutputInstructionFor(
     options.feature ?? identityFeature(agentId),
@@ -2426,7 +2430,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       ...(readPolicyText ? { readPolicyText } : {}),
       // 代理采样温度：随身份下发，子代理身份桥同步继承（同一 agentId 的委派会话同温度）
       ...(modelCall.temperature === undefined ? {} : { temperature: modelCall.temperature }),
-      // 章节字数硬约束文本：区间取自写作参数设置，装配期算好后随身份下发（子代理身份桥同步复用）
+      // 章节字数硬约束文本：静态政策（区间由 writing_params 工具读取），随身份下发供子代理同步复用
       ...(wordCountPolicyText ? { wordCountPolicyText } : {}),
       ...(fileOutputInstructionText ? { fileOutputInstructionText } : {}),
       depth: 0,
@@ -2607,8 +2611,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         mountAgentPersona(agentCtx, identity?.persona)
         mountAgentWriteHint(agentCtx, promptTools)
         mountAgentWorkflowHint(agentCtx, promptTools)
-        // 章节字数硬约束（区间取自写作参数设置）：按 count_words 绑定裁决（未授权该工具时注入点收
-        // null 且原文案会教授工具用法，见 workspace-context.buildWordCountPolicy 的能力对等口径）
+        // 章节字数硬约束（静态政策，区间由 writing_params 工具读取）：按 writing_params + count_words
+        // 绑定裁决（未授权时注入点收 null，原文案会教授工具用法，见 workspace-context.buildWordCountPolicy）
         injectWordCountPolicy(agentCtx.systemPrompt, wordCountPolicyText)
         // 文件产出规则：按本会话实际工具面生成（write 未授权为空 → 不注入，模型无从感知该工具）
         if (fileOutputInstructionText) {

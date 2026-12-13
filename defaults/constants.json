@@ -116,6 +116,8 @@
       "update_goal": "更新长期目标",
       "ask_user_question": "向用户提问",
       "get_current_file": "读取当前选中文件",
+      "get_selection": "读取当前选区",
+      "writing_params": "读取写作参数",
       "count_words": "统计字数",
       "check_chapter_titles": "检查章节标题重复",
       "list_novels": "列出小说",
@@ -201,7 +203,7 @@
       {
         "id": "host",
         "label": "宿主交互",
-        "hint": "向用户提问、图片生成与长期目标"
+        "hint": "向用户提问、读取当前文件/选区/写作参数、图片生成与长期目标"
       },
       {
         "id": "builtin",
@@ -252,6 +254,8 @@
       "humanize_text": "builtin",
       "detect_ai_text": "builtin",
       "get_current_file": "host",
+      "get_selection": "host",
+      "writing_params": "host",
       "count_words": "files",
       "check_chapter_titles": "files",
       "web_search": "web",
@@ -1015,7 +1019,7 @@
     "tooltipMaxLength": 80,
     "ui": {
       "alertTitle": "快捷按钮说明",
-      "alertBody": "快捷按钮即“快捷发送固定提示词”：出现在选区工具栏与编辑器右键菜单。提示词中的 {selection} 会被替换为选中内容。",
+      "alertBody": "快捷按钮即“快捷发送固定提示词”：出现在选区工具栏与编辑器右键菜单。模型会先调用 get_selection 工具读取当前选中内容，再按提示词处理；提示词本身不再做变量替换。",
       "countSummary": "共 {count} 项（上限 {max}）",
       "save": "保存",
       "restoreDefaults": "恢复默认",
@@ -1028,13 +1032,12 @@
       "labelField": "按钮名",
       "promptField": "提示词",
       "labelPlaceholder": "如：缩句",
-      "promptPlaceholder": "给模型的完整指令，{selection} 会被替换为选中内容",
-      "missingPlaceholder": "提示词必须包含 {selection} 占位符",
+      "promptPlaceholder": "给模型的完整指令；选区由模型通过 get_selection 工具读取",
       "remove": "删除",
       "removeConfirm": "删除「{label}」？",
       "unnamed": "未命名",
       "newItemLabel": "新操作",
-      "newItemPrompt": "请对以下内容执行你期望的操作：\n\n{selection}",
+      "newItemPrompt": "先调用 get_selection 读取用户当前选中的内容，再执行：",
       "builtinPolishNote": "另有内置「{label}」入口（选区工具栏 ⚡ 按钮与编辑器右键菜单共用），不可在此删改。",
       "restoreConfirmTitle": "恢复默认快捷操作",
       "restoreConfirmContent": "将覆盖当前配置（含未保存的修改）并写入磁盘，确定继续？",
@@ -1046,7 +1049,6 @@
       "retrySave": "重试保存",
       "minOneItem": "至少保留一项快捷操作",
       "missingNames": "{count} 项缺少名称",
-      "missingPlaceholderNames": "{names}缺少 {selection} 占位符",
       "nameQuoteTemplate": "「{name}」",
       "nameListSeparator": "、"
     },
@@ -1054,48 +1056,48 @@
       {
         "id": "builtin-polish",
         "label": "润色",
-        "prompt": "润色以下内容：保留原意与信息量，删掉冗余与套话，动词与名词写具体，句式长短错落。只输出替换后的文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，然后润色：保留原意与信息量，删掉冗余与套话，动词与名词写具体，句式长短错落。只输出替换后的文本。"
       },
       {
         "id": "builtin-expand",
         "label": "扩写",
-        "prompt": "扩写以下内容：补充具体的动作、感官与对话细节，情节走向与信息量不变，禁止靠环境描写与内心独白凑字数。只输出替换后的文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，然后扩写：补充具体的动作、感官与对话细节，情节走向与信息量不变，禁止靠环境描写与内心独白凑字数。只输出替换后的文本。"
       },
       {
         "id": "builtin-condense",
         "label": "缩句",
-        "prompt": "压缩以下内容：保留核心信息与人物声线，删掉重复表述与低密度描写，句子更短更硬。只输出替换后的文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，然后压缩：保留核心信息与人物声线，删掉重复表述与低密度描写，句子更短更硬。只输出替换后的文本。"
       },
       {
         "id": "builtin-rewrite",
         "label": "重写",
-        "prompt": "换一种写法重写以下内容，保留原意、事实与信息量，改动句法与叙述角度。只输出替换后的文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，再换一种写法重写：保留原意、事实与信息量，改动句法与叙述角度。只输出替换后的文本。"
       },
       {
         "id": "builtin-continue",
         "label": "续写",
-        "prompt": "紧接以下内容续写，保持文风、人称与人物声线一致，不重复已写内容。只输出续写部分。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，再紧接其后续写：保持文风、人称与人物声线一致，不重复已写内容。只输出续写部分。"
       },
       {
         "id": "builtin-hook",
         "label": "强化钩子",
-        "prompt": "把以下内容的收尾改写成让读者产生追问的章末钩子。钩子类型从六类中选型并标注：悬念（抛出未解释的异常）、危机（主角陷入即时威胁）、反转（推翻刚建立的认知）、期待（预告即将到来的兑现）、情感（关系推到未落定的临界点）、谜团（抛出长周期未解问题）。类型须与内容内生一致。只输出替换后的收尾文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，再把其收尾改写成让读者产生追问的章末钩子。钩子类型从六类中选型并标注：悬念（抛出未解释的异常）、危机（主角陷入即时威胁）、反转（推翻刚建立的认知）、期待（预告即将到来的兑现）、情感（关系推到未落定的临界点）、谜团（抛出长周期未解问题）。类型须与内容内生一致。只输出替换后的收尾文本。"
       },
       {
         "id": "builtin-foreshadow",
         "label": "植入伏笔",
-        "prompt": "在以下内容中植入一处不显眼的伏笔，伏笔须服务本作既有主线，并给出明确的回收方向。埋设手法取细节化（伪装成环境或动作细节）、误导化（让读者朝错误方向理解）、闲笔化（借对话随口带过）、多段式（拆成多次露出）之一。只输出替换后的全文，并标注伏笔点与回收方向。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，再在其中植入一处不显眼的伏笔，伏笔须服务本作既有主线，并给出明确的回收方向。埋设手法取细节化（伪装成环境或动作细节）、误导化（让读者朝错误方向理解）、闲笔化（借对话随口带过）、多段式（拆成多次露出）之一。只输出替换后的全文，并标注伏笔点与回收方向。"
       },
       {
         "id": "builtin-imitate",
         "label": "仿写改写",
-        "prompt": "改写以下内容的语言质感。以工作空间指令文风基线（AGENTS.md「文风基线」节，作者维护）为语言标尺，对齐句长节奏、对话密度、描写配比与用词习惯；情节、人物、设定、章节结构与信息量保持原样。只输出替换后的文本。\n\n{selection}"
+        "prompt": "先调用 get_selection 读取用户当前选中的内容，再改写其语言质感。以工作空间指令文风基线（AGENTS.md「文风基线」节，作者维护）为语言标尺，对齐句长节奏、对话密度、描写配比与用词习惯；情节、人物、设定、章节结构与信息量保持原样。只输出替换后的文本。"
       }
     ],
     "builtinPolishRewriteAction": {
       "id": "builtin-polish-rewrite",
       "label": "润色重写",
-      "prompt": "润色重写选中的段落：保留原意与信息量，动词与名词写具体，句式长短错落，删掉套话与解释性旁白。只输出替换文本。\n\n{selection}"
+      "prompt": "先调用 get_selection 读取用户当前选中的段落，再润色重写：保留原意与信息量，动词与名词写具体，句式长短错落，删掉套话与解释性旁白。只输出替换文本。"
     }
   },
   "agentSuggestions": {
@@ -1565,6 +1567,7 @@
   },
   "builtinTools": {
     "settingsNamespace": "inkmind-builtin-tools",
+    "variablesNamespace": "inkmind-tool-variables",
     "keyRefPrefix": "builtin-tool:",
     "defaultEnabled": true,
     "tools": [
@@ -1636,15 +1639,59 @@
         },
         "keyLabel": "API Key",
         "keyPlaceholder": "EdgeOne Makers 网关的 API Key"
+      },
+      {
+        "id": "writing_params",
+        "toolName": "writing_params",
+        "displayName": "写作参数",
+        "description": "读取当前章节字数区间与短剧单集时长、字数、场数区间；写作前由模型调用，不再向提示词注入变量。",
+        "runtime": {},
+        "requiresKey": false,
+        "alwaysEnabled": true,
+        "keyLabel": "",
+        "keyPlaceholder": "",
+        "variables": [
+          {
+            "key": "chapterWords",
+            "label": "章节字数区间",
+            "kind": "range",
+            "default": "2100-2500",
+            "hint": "单章正文的合法字数区间；章节写入、正文体检与流水线判定共用。"
+          },
+          {
+            "key": "episodeSeconds",
+            "label": "单集时长（秒）",
+            "kind": "range",
+            "default": "60-120",
+            "hint": "短剧/剧集单集时长的合法区间。"
+          },
+          {
+            "key": "episodeWords",
+            "label": "单集字数",
+            "kind": "range",
+            "default": "300-600",
+            "hint": "短剧/剧集单集字数的合法区间。"
+          },
+          {
+            "key": "sceneCount",
+            "label": "单集场数",
+            "kind": "range",
+            "default": "3-6",
+            "hint": "短剧/剧集单集场数的合法区间。"
+          }
+        ]
       }
     ],
     "ui": {
-      "sectionTitle": "内置工具",
-      "sectionHint": "以下两项为软件内置工具（非 MCP 服务）：填写密钥并开启后注册到模型侧，关闭即整体下线。",
+      "sectionTitle": "内置工具与写作参数",
+      "sectionHint": "降得快与朱雀检测填写密钥并开启后注册到模型侧；写作参数由模型通过 writing_params 工具读取，四个区间在卡片内直接编辑。",
       "stateReady": "已就绪",
       "stateNeedsKey": "未配置密钥",
       "stateDisabled": "已关闭",
+      "stateAlwaysOn": "常驻",
       "enableLabel": "开启",
+      "variablesSave": "保存变量",
+      "variablesSaved": "工具变量已保存",
       "keyLabelSuffix": "（保存后立即生效）",
       "keyConfigured": "密钥已配置",
       "keySave": "保存密钥",
@@ -2185,7 +2232,7 @@
       "ext": ".mind",
       "label": "思维导图",
       "description": "分支层级图：内容要拆成分支层级时用（世界观层级、力量体系、多线支线、人物脉络）",
-      "skeleton": "{\n  \"version\": 1,\n  \"title\": \"{{name}}\",\n  \"children\": [\n    { \"title\": \"第一个分支\" }\n  ]\n}\n"
+      "skeleton": "{\n  \"version\": 1,\n  \"title\": \"\",\n  \"children\": [\n    { \"title\": \"第一个分支\" }\n  ]\n}\n"
     },
     "timeline": {
       "ext": ".tl",
@@ -2197,7 +2244,7 @@
       "ext": ".md",
       "label": "角色卡",
       "description": "角色设定文档：带元数据头部（含性别、关系），可汇入角色关系图",
-      "skeleton": "---\nid: \"{{name}}\"\nname: \"{{name}}\"\n---\n\n"
+      "skeleton": "---\nid: \"\"\nname: \"\"\n---\n\n"
     },
     "characterGraph": {
       "ext": ".rel",
@@ -2852,7 +2899,7 @@
         "rangeInvalid": "区间格式应为「下限-上限」，且下限须小于上限"
       }
     },
-    "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，本章字数必须落在 {range} 字范围内（区间在「设置 → 写作参数」中维护）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
+    "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，先调用 writing_params 工具读取当前章节字数区间，本章字数必须落在该区间内（区间在「设置 → 模型工具 → 写作参数」中维护）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
     "writingPolicyInstruction": "【正文与产物冲突硬规则】\n1. 正文格式：正文（正文/ 下 .txt）第 1 行章节标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进，段落之间不得出现任何空白行；LF 换行、末尾一个换行。\n2. 产物冲突：只有同一事实的明确对立才算冲突；一方有、另一方未涉及不算。优先级（高 → 低）：世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔。低优先级修改以符合高优先级，不得反向修改。同类型靠前者优先：章纲/正文按章号，卷纲按卷序，其它多文件按文件名自然序，单文件内条目按出现顺序。作者当轮明确指定裁决时以作者指令为准。\n3. 导入保真例外：导入搬运不改写原稿正文，设计层归纳以原稿正文为准；导入完成后的新生成内容按上表。\n本段为宿主硬规则，优先于工作空间指令、项目指令与技能正文中的旧口径。",
     "settingsNamespace": "inkmind-writing",
     "chapterWordsKey": "chapterWords",
@@ -3136,7 +3183,6 @@
           "agents": "代理配置",
           "custom-agents": "自定义代理",
           "skills": "技能管理",
-          "writing": "写作参数",
           "global": "代理指令",
           "model-tools": "模型工具",
           "mcp-access": "MCP 接入",
@@ -3163,7 +3209,6 @@
         "imageGeneration": "图像生成",
         "compaction": "上下文压缩",
         "skills": "技能管理",
-        "writing": "写作参数",
         "global": "代理指令",
         "modelTools": "模型工具",
         "mcpAccess": "MCP 接入",
@@ -3187,9 +3232,8 @@
         "agents": "按代理集中配置人设提示词、工具绑定与启用技能（集中落盘、可迁移）；工具绑定不决定读取范围，默认读取域由系统提示词约束",
         "custom-agents": "注册自定义代理：人设、工具绑定、启用技能与绑定模型",
         "skills": "安装与卸载技能包",
-        "writing": "章节字数区间与写作硬约束",
         "global": "编辑工作空间根 AGENTS.md：作为全部代理每个会话的基线指令（读写后按需刷新）",
-        "model-tools": "配置降得快与朱雀检测两项内置工具的开关与密钥",
+        "model-tools": "配置内置工具（降得快、朱雀检测）与写作参数：工具变量由模型经工具读取，不注入提示词",
         "mcp-access": "连接外部 MCP 服务器，或把本机能力以 MCP 服务对外开放",
         "selection-actions": "自定义选区快捷按钮的名称、顺序与提示词",
         "transfer": "导出/导入界面偏好（模型绑定、快捷操作、代理建议、字号），或恢复出厂设置（清除工作空间全部自定义设置并自动重启）",
@@ -3723,8 +3767,6 @@
     "WORKSPACE_UPDATE_NOVEL_META": "workspace:update-novel-meta",
     "SETTINGS_BUILTIN_TOOLS_GET": "settings:builtin-tools:get",
     "SETTINGS_BUILTIN_TOOLS_SAVE": "settings:builtin-tools:save",
-    "SETTINGS_WRITING_GET": "settings:writing:get",
-    "SETTINGS_WRITING_SAVE": "settings:writing:save",
     "SETTINGS_APPROVAL_GET": "settings:approval:get",
     "SETTINGS_APPROVAL_SET": "settings:approval:set",
     "SETTINGS_TRAY_GET": "settings:tray:get",

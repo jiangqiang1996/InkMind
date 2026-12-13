@@ -1,6 +1,6 @@
 # 黄金三章
 
-按用户要求优化开篇三章。先读 `{{projectInstructionsPath}}` 与现有章节/章纲。
+按用户要求优化开篇三章。先确认小说、取得 novelId，用 `get_novel_layout` 取 `novelPath` 与 `projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md，再读现有章节/章纲。
 
 ## 第一章硬指标
 
@@ -33,9 +33,9 @@
 ## 流程
 
 1. 检查第 1–3 章的冲突前置、人物出场、世界信息投放、章末钩子与信息密度。
-2. 需要重写时，逐章调用 `plan_chapter({ "novelId": "{{novelId}}", "title": "<本章标题>", "chapterPath": "<已有章节绝对路径，可选>" })` 取正文路径（已有章节传 `chapterPath`）。
+2. 需要重写时，逐章调用 `plan_chapter({ novelId: novelId, title: 本章标题, chapterPath: 已有章节绝对路径 })` 取正文路径（已有章节传 `chapterPath`）。
 3. 用你自己的文件工具写正文；严格按 `bodyFormat` 的标题行、标题后唯一空行、段首缩进与 LF；段落之间不得出现任何空白行。
-4. 每章写完 `validate_file`，必要时 `count_words`；交付前对三章各跑 `inspect_body({ "path": "<正文绝对路径>", "mode": "flavor" })` 自查 AI 味，命中偏高先改写再交付（返回 `unavailable: true` 就跳过，不要凭空下结论）。
+4. 每章写完 `validate_file`，必要时 `count_words` 并用 `get_writing_params` 核对章节区间；交付前对三章各跑 `inspect_body({ path: 正文绝对路径, mode: "flavor" })` 自查 AI 味，命中偏高先改写再交付（返回 `unavailable: true` 就跳过，不要凭空下结论）。
 5. 报告：每章改了什么、为什么、字数变化；逐条按上列硬指标说明达标情况，不要用「基本符合」含糊过关，不要写助手痕迹。
 
-外部写入不记版本历史。用户要求：`{{instruction}}`。
+外部写入不记版本历史。用户当轮要求以对话内容为准；没有给出时先询问用户。

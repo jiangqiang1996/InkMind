@@ -40,8 +40,6 @@ import type {
   McpServerStatus,
   BuiltinToolsStatusResponse,
   BuiltinToolsSaveRequest,
-  WritingParamsResponse,
-  WritingParamsSaveRequest,
   CompactionSettingsResponse,
   CompactionSettingsSaveRequest
 } from './shared/types/plan-features.js'
@@ -381,9 +379,6 @@ declare global {
       batchGenerate: (data: BatchGenerateRequest) => Promise<BatchGenerateResponse>
       onBatchProgress: (callback: (data: BatchProgressPayload) => void) => (() => void)
       articleRewrite: (data: ArticleRewriteRequest) => Promise<AgentTurnResponse>
-      /** 写作参数：章节字数区间（写作硬约束与正文体检共用） */
-      get: () => Promise<WritingParamsResponse>
-      save: (data: WritingParamsSaveRequest) => Promise<{ success: boolean; chapterWords: string; screenplay?: { seconds: string; words: string; scenes: string } }>
     }
     /** 上下文压缩摘要模型（官方 dsh-compaction-basic 的 summarization 对）：
      *  空对 = 跟随会话路由；save 后运行时已驻留则热重载压缩引擎 */

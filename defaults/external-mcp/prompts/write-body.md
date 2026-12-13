@@ -2,10 +2,12 @@
 
 ## 1. 取路径与上下文
 
-调用：
+先确认当前小说：用 `list_novels` 查看全部小说，或用 `resolve_novel` 按书名/id/路径查找，或沿用当前对话已经确认并记住的 novelId。
+
+然后调用（`title` 取用户当轮给出的章节标题；没有就先问用户）：
 
 ```json
-plan_chapter({ "novelId": "{{novelId}}", "title": "{{title}}" })
+plan_chapter({ "novelId": novelId, "title": 章节标题 })
 ```
 
 - 回执给出正文绝对路径、章纲期望路径、标题行、段落缩进、字数区间，以及总纲/卷纲/章纲/前后章/创作宪章/AGENTS.md 路径。
@@ -13,12 +15,13 @@ plan_chapter({ "novelId": "{{novelId}}", "title": "{{title}}" })
 - 如果返回 `TITLE_REQUIRED`：先让用户给出章节标题。
 - 如果返回其它错误：按 message 修正参数，不要猜。
 - `chapter.exists` 为 true（覆写已有章节）时，先用你自己的文件工具读原文：外部写入不记版本历史，覆写不可回滚；保留有效剧情与既定事实再动笔。
+- 字数区间以 `get_writing_params` 返回的 `chapterWords` 为准，不要向提示词索取变量。
 
 ## 2. 读材料
 
 用你自己的文件工具读回执里的路径，至少读：
 
-- `projectInstructionsPath`（本书 AGENTS.md）
+- 回执里的 `projectInstructionsPath`（本书 AGENTS.md；需要最新全文时调 `get_instructions`）
 - 总纲 / 当前卷纲 / 当前章纲
 - 前后章正文（存在时）
 - 创作宪章（存在时）
@@ -52,7 +55,7 @@ plan_chapter({ "novelId": "{{novelId}}", "title": "{{title}}" })
 先在本地起草，再把准备写盘的全文交给写前体检（不落盘、不记版本，与落盘同一装配器求值）：
 
 ```json
-check_body_text({ "path": "<chapter.absPath>", "content": "<正文全文>" })
+check_body_text({ "path": chapter.absPath, "content": 正文全文 })
 ```
 
 - 返回 `ok: true`：把 `content` 原样写到 `chapter.absPath`。
@@ -64,11 +67,11 @@ check_body_text({ "path": "<chapter.absPath>", "content": "<正文全文>" })
 ## 6. 落盘后校验与自查
 
 ```json
-validate_file({ "path": "<正文绝对路径>" })
+validate_file({ "path": 正文绝对路径 })
 ```
 
-- 有错误就按 `errors` / `format.firstMismatchLine` 修正并再次校验；需要单独取字数用 `count_words`。
-- AI 味自查：`inspect_body({ "path": "<正文绝对路径>", "mode": "flavor" })`，命中偏高先改写再复测；返回 `unavailable: true` 表示词库被停用或缺失，此时跳过，不要凭空下 AI 味结论。
+- 有错误就按 `errors` / `format.firstMismatchLine` 修正并再次校验；需要单独取字数用 `count_words`，区间用 `get_writing_params` 的 `chapterWords`。
+- AI 味自查：`inspect_body({ "path": 正文绝对路径, "mode": "flavor" })`，命中偏高先改写再复测；返回 `unavailable: true` 表示词库被停用或缺失，此时跳过，不要凭空下 AI 味结论。
 - 交稿前逐项过一遍：章首是不是一个具体的人在一件具体的事里动起来？说得出「谁、要什么、谁在拦」吗？章尾是用动作收的、还是用道理收的？有没有把一场戏写成一句结果？有没有整段删掉、对后续毫无影响的段落？同一条信息有没有两处重复？有没有超过 30 字或缺主语的长句？错别字与同音词清了吗？
 
 ## 7. 完成
@@ -78,4 +81,4 @@ validate_file({ "path": "<正文绝对路径>" })
 - 向用户报告：章节路径、标题、字数、AI 味自查结论（如做了）、是否新建了章纲。
 - 不要写「全书完」、变更记录或助手痕迹。
 
-用户当轮要求：`{{instruction}}`。
+用户当轮要求以对话内容为准；没有给出明确要求时先询问用户，不要自行猜测。

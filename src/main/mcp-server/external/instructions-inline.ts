@@ -1,8 +1,8 @@
 // 外部驱动模式的 AGENTS.md 内联读取（单一真源）：
 // - novelLayout（get_novel_layout / create_novel / resolve_novel 的选中布局）随回执附带全局与项目指令；
-// - renderWorkflow（MCP Prompts 与 get_workflow）在流程文本末尾追加指令节；
+// - 流程提示词不再追加指令节：流程文本是静态的，指令由 get_instructions 工具读取；
 // - 全部有界（mcpServer.external.instructionsInlineMaxChars），读取失败降级为占位说明——
-//   指令文件缺失/损坏绝不能让布局或流程渲染失败（外部创作的路径契约优先）。
+//   指令文件缺失/损坏绝不能让布局渲染失败（外部创作的路径契约优先）。
 import { readFile, stat } from 'node:fs/promises'
 import { describeError } from '../../../shared/error-text.js'
 

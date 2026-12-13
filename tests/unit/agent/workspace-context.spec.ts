@@ -42,25 +42,18 @@ describe('contextPathKey 去重键', () => {
 })
 
 describe('buildWordCountPolicy（章节字数硬约束注入）', () => {
-  it('区间在位时注入区间文本，占位全量替换', () => {
-    const text = buildWordCountPolicy('2100-2500')
+  it('静态文案不再携带区间数值，改为指引调用 writing_params 工具', () => {
+    const text = buildWordCountPolicy()
     expect(text).not.toBeNull()
-    expect(text).toContain('2100-2500')
-    expect(text).toContain('写作参数')
+    expect(text).toContain('writing_params')
+    expect(text).toContain('count_words')
     expect(text).not.toContain('{range}')
     expect(text).not.toContain('{userVar}')
   })
 
-  it('注入与代理身份无关：取值只由区间决定（是否进系统提示由工具面在 dsh-runtime 裁决）', () => {
-    const first = buildWordCountPolicy('2100-2500')
+  it('注入与代理身份无关：同一份静态文本重复求值恒等（是否进系统提示由工具面在 dsh-runtime 裁决）', () => {
+    const first = buildWordCountPolicy()
     expect(first).not.toBeNull()
-    // 同一区间重复求值恒等（无隐藏状态）
-    expect(buildWordCountPolicy('2100-2500')).toBe(first)
-    expect(buildWordCountPolicy('1800-2200')).not.toBe(first)
-  })
-
-  it('区间缺失（读失败降级）时不注入：空区间文本会误导模型', () => {
-    expect(buildWordCountPolicy(null)).toBeNull()
-    expect(buildWordCountPolicy('')).toBeNull()
+    expect(buildWordCountPolicy()).toBe(first)
   })
 })

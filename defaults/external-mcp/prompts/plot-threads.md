@@ -1,10 +1,10 @@
 # 伏笔与章末钩子台账
 
-先读 `{{projectInstructionsPath}}` 与用户指定的章纲/正文。
+先确认小说并用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读 AGENTS.md，再读用户指定的章纲/正文。
 
 ## 唯一台账
 
-- 文件：`{{novelPath}}/伏笔/伏笔台账.md`（UTF-8，Markdown 严格结构）；条目标题即主键，按名称引用，不建逐章摘要卡。
+- 文件：`novelPath` 下的 `伏笔/伏笔台账.md`（UTF-8，Markdown 严格结构）；条目标题即主键，按名称引用，不建逐章摘要卡。
 - 固定结构：一级标题 + `## 伏笔` + `## 钩子` 两个二级节（无内容也保留空节，缺节即结构错误）；条目 = 三级标题 `### 标题`，标题全台账唯一。
 - 字段行写成 `- 键：值`（全角冒号），选填字段留空即省略整行；未知字段行不消费、不报错。
 - 伏笔字段：`类型`（短线/中线/长线）、`埋设章`（正整数章号）、`状态`（未回收/部分回收/已回收/废弃）、`计划回收章`（选填；长篇默认留空顺延，禁止钉死绝对章号）、`实际回收章`（选填；已回收必填）、`备注`（选填；废弃必填原因）。
@@ -34,8 +34,8 @@
 
 ## 校验
 
-- 写完先调 `validate_file({ path: "{{novelPath}}/伏笔/伏笔台账.md" })` 做文本完整性检查。
-- 再调 `run_skill_script({ skillId: "plot-threads", script: "scripts/ledger-check.mjs", args: ["{{novelPath}}/伏笔/伏笔台账.md"] })` 做结构对账（脚本按台账路径推导同书 `正文/` 扫描最新章节）。`exitCode=1` 表示台账存在 error 级结构问题，按返回的 `issues` 逐条修正；`overdue` 项是候选线索，结合剧情判断后再更新计划字段或安排回收。
+- 写完先调 `validate_file`，路径用你自己刚写入的台账绝对路径，做文本完整性检查。
+- 再调 `run_skill_script({ skillId: "plot-threads", script: "scripts/ledger-check.mjs", args: [台账绝对路径] })` 做结构对账（脚本按台账路径推导同书 `正文/` 扫描最新章节）。`exitCode=1` 表示台账存在 error 级结构问题，按返回的 `issues` 逐条修正；`overdue` 项是候选线索，结合剧情判断后再更新计划字段或安排回收。
 
 ## 边界
 
@@ -43,4 +43,4 @@
 - 这是 Markdown 台账，不是正文；不把台账内容抄进正文，也不在正文里写「伏笔说明」。
 - 外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确要求时先询问用户。

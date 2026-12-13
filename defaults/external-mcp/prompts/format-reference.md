@@ -15,11 +15,11 @@
 
 ## 通用流程
 
-1. `get_format_spec({ kind, novelId: "{{novelId}}", purpose, name })`
-2. 按 `schema` / `example` / `rules` 生成内容
-3. 用你自己的文件工具写到 `target.dirAbs` + `target.exampleFileName`
-4. `validate_file({ path: "..." })`
-5. 有错误就修正再校验；墨灵会从磁盘读取并可视化
+1. 先确认 novelId（`resolve_novel` / `list_novels` / 当前对话上下文），再调 `get_format_spec({ kind: 目标种类, novelId: novelId, purpose: 用途, name: 名称 })`。
+2. 按 `schema` / `example` / `rules` 生成内容。
+3. 用你自己的文件工具写到 `target.dirAbs` + `target.exampleFileName`。
+4. 调 `validate_file`，路径用你自己刚写入的绝对路径。
+5. 有错误就修正再校验；墨灵会从磁盘读取并可视化。
 
 ## 通用边界
 
@@ -28,4 +28,4 @@
 - 章纲/正文的文件名保持 `NNNN-标题` 契约。
 - 外部写入不记版本历史。
 
-当前指定 kind：`{{kind}}`。
+用户当轮指定的格式种类以对话内容为准；没有指定就先列出可用 kind 让用户选。

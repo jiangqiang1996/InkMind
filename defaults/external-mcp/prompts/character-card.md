@@ -1,9 +1,9 @@
 # 角色卡格式
 
-先调用：
+先确认小说并取得 novelId，然后调用：
 
 ```text
-get_format_spec({ kind: "character-card", novelId: "{{novelId}}", purpose: "character" })
+get_format_spec({ kind: "character-card", novelId: novelId, purpose: "character" })
 ```
 
 按返回的 `frontMatterSchema`、`example`、`rules` 与目标目录创建/编辑 `.md`。
@@ -36,6 +36,6 @@ relations:
 - 一个角色一个文件；不要写 `.rel` 的节点/边。
 - 角色卡与正文明确对立时以角色卡为准（角色设定 > 正文），报告并建议修正正文；与世界观冲突时以世界观为准。
 
-写完调用 `validate_file({ path: "..." })`；有错误就修正。文件由你自己的工具写，外部写入不记版本历史。
+写完调用 `validate_file`，路径用你自己刚写入的绝对路径；有错误就修正。文件由你自己的工具写，外部写入不记版本历史。
 
-用户要求：`{{instruction}}`。
+用户要求以对话内容为准；没有给出明确要求时先询问用户。
