@@ -12,7 +12,6 @@ import { basename, join, relative, resolve } from 'node:path'
 import type { Stats } from 'node:fs'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { createGetSelectionTool } from './selection-tool.js'
-import { createWritingParamsTool } from '../tools/writing-params.js'
 import type { AgentError, AgentPersonaConfig } from '../../shared/types/agent.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
@@ -201,8 +200,9 @@ export interface AgentIdentity {
   readPolicyText?: string
   /** 预构建的目录指南文本（系统提示词注入；无文件能力时为 undefined） */
   directoryGuide?: string
-  /** 预构建的章节字数硬约束文本（区间取自写作参数设置；仅写作类代理有值）。
-   *  装配期异步读取后随身份下发：子代理身份桥是同步回调，父文本是同一份区间 */
+  /** 预构建的章节字数硬约束文本（静态政策：区间由模型调用 writing_params 读取；
+   *  仅当本会话同时绑定 writing_params 与 count_words 时有值）。
+   *  装配期算好后随身份下发：子代理身份桥是同步回调，父文本原样复用 */
   wordCountPolicyText?: string
   /** 嵌套委派深度（顶层代理=0；sub_session 事件 depth=代理 depth+1，即根会话直子=1） */
   depth?: number
@@ -356,7 +356,8 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
-  disposers.push(ctx.tools.register(createWritingParamsTool() as never))
+  // writing_params 的注册归 builtin-tools（它同时是设置卡与变量的所有者）：
+  // 此处再注册会以「tool already registered」失败并在每次引导留下 ERROR 日志。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
   // 正文体检（格式 / 字数 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))

@@ -1488,7 +1488,8 @@ export class SessionManager {
       ? { ...persona, prefix: [persona.prefix, rewriteInstruction].filter(Boolean).join('\n\n') }
       : persona
     // 选区不再拼进提示词：模型需要时调用 get_selection 读取（提示词零变量/零文本注入）。
-    // selectedText 仍随身份下发，供 get_selection 与 write 的选区回填使用。
+    // selectedText 仍随身份下发，供 get_selection 工具读取；写入目标由 rewriteTargetPath 裁决，
+    // 渲染层收到写回结果后再用同一份选区把替换文本拼回原文。
     const prompt = [handoffBlock, contextText, data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
     /** 同一任务同一目标的显式写入串行：并发工具调用共享观察台账，后到者只能基于前一次成功结果继续。 */
     const directWriteQueues = new Map<string, Promise<unknown>>()

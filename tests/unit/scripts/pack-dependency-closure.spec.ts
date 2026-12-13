@@ -183,7 +183,7 @@ describe('打包依赖闭包契约（peer 声明的运行时依赖必须显式�
     expect(
       report,
       `以下包在运行时被导入，但不在打包闭包内（打包产物启动即 ERR_MODULE_NOT_FOUND）：${report}。` +
-        '修法：在 apps/desktop/package.json 的 dependencies 显式声明该包并刷新锁文件（不要改本用例，也不要在打包脚本里手工补拷贝）。',
+        '修法：在 package.json 的 dependencies 显式声明该包并刷新锁文件（不要改本用例，也不要在打包脚本里手工补拷贝）。',
     ).toBe('')
   })
 

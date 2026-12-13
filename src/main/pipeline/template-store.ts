@@ -82,7 +82,7 @@ function parseTemplateList(raw: unknown, label: string): ParsedTemplateList {
 }
 
 /** 出厂清单逐条过校验：任一非法或重复条目都使整份清单失败，不能把合法子集当作出厂全集。 */
-export function validatePipelineTemplateList(raw: unknown, label = '出厂模板'): PipelineTemplate[] {
+function validatePipelineTemplateList(raw: unknown, label = '出厂模板'): PipelineTemplate[] {
   const parsed = parseTemplateList(raw, label)
   if (parsed.issues.length > 0) throw new Error(`${label}存在无效条目：${parsed.issues.join('；')}`)
   return parsed.templates

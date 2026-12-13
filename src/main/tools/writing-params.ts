@@ -9,7 +9,8 @@ import { readWritingParams } from '../settings/runtime-settings.js'
 export function createWritingParamsTool() {
   return defineTool({
     name: 'writing_params',
-    description: '读取当前生效写作参数：章节字数区间 chapterWords、短剧单集时长 seconds、单集字数 words、单集场数 scenes（均为「下限-上限」字符串）。'
+    description: '读取当前生效写作参数，返回 JSON：{ chapterWords, screenplay: { seconds, words, scenes } }（均为「下限-上限」字符串）。'
+      + 'chapterWords = 章节字数区间；screenplay.seconds / words / scenes = 短剧单集时长（秒）/ 单集字数 / 单集场数。'
       + '触发条件：撰写/改写章节正文前确认字数区间，写剧本前确认短剧区间，或用户询问当前写作参数时。'
       + '参数由用户在「设置 → 模型工具 → 写作参数」中配置；本工具只读，不要尝试修改。',
     parameters: {},

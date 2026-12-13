@@ -231,13 +231,14 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     }
   }
 
-  it('注册自研工具 17 个（含当前选中文件/选区/写作参数、正文/剧本事务动词、体检与章节标题查重；read/write/edit 为官方工具）+ 全局助手工具 39 个（含工作空间级能力工具）+ 改名扫描工具 1 个 + guard 1 个；dispose 逐一调用', () => {
+  it('注册自研工具 16 个（含当前选中文件/选区、正文/剧本事务动词、体检与章节标题查重；read/write/edit 为官方工具）+ 全局助手工具 39 个（含工作空间级能力工具）+ 改名扫描工具 1 个 + guard 1 个；dispose 逐一调用', () => {
     const ctx = setupRegistration()
     // 改名车道只向模型注册扫描工具（实际替换由宿主确认 IPC 独占）；系统命令工具由官方
-    // shell 插件直注（不占 InkMind 注册位，见 dsh-runtime 的 shell 工具族挂载）
-    expect(ctx.register).toHaveBeenCalledTimes(57)
+    // shell 插件直注（不占 InkMind 注册位，见 dsh-runtime 的 shell 工具族挂载）；
+    // writing_params 归 builtin-tools 注册（设置卡与变量所有者），不在本注册位
+    expect(ctx.register).toHaveBeenCalledTimes(56)
     expect(ctx.guard).toHaveBeenCalledTimes(1)
-    expect(ctx.registerDisposers).toHaveLength(57)
+    expect(ctx.registerDisposers).toHaveLength(56)
     for (const disposer of ctx.registerDisposers) expect(disposer).not.toHaveBeenCalled()
     expect(ctx.getGuardDisposer()).not.toHaveBeenCalled()
     ctx.dispose()

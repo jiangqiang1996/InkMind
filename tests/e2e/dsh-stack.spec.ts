@@ -426,11 +426,17 @@ test('S5 命令面：/goal 状态条与 /compact 转录', async () => {
   await expect(bar).toBeVisible({ timeout: 30_000 })
   await expect(bar).toContainText('完成本套生态栈验收')
   await expect(bar).toContainText('轮')
-  // /goal 命令 IPC 返回时会清空输入框：等转录上屏（命令完成）再填 /compact，避免清框竞态
-  await expect(workspace.locator('.chat-message.assistant').last()).toContainText('Goal', { timeout: 15_000 })
-  await panel.locator('.chat-textarea textarea').fill('/compact')
-  // goal 轮驱动期间会话处于活跃态（handleSend 早退守卫）：等发送按钮回归（流式结束）再发 /compact
+  // /goal 命令 IPC 返回时会清空输入框：等转录上屏（命令完成）再填 /compact，避免清框竞态。
+  // 断言全部 assistant 消息而非 .last()：goal 续行轮的模型回复可能先于/晚于命令转录到达，
+  // 只盯末条会在轮次回复插到后面时假红（mock 模型对本轮回复 CONTEXT_OK）
+  await expect(workspace.locator('.chat-message.assistant').filter({ hasText: 'Goal' }).last()).toBeVisible({ timeout: 15_000 })
+  // goal 续行轮会持续占用会话互斥（/compact 会被 beginCommand 拒为忙）。先经状态条暂停：
+  // 该动作直连命令面、不受对话忙闸限制，主进程暂停时同时叫停在途轮；等轮次收口再压缩。
+  const pauseBtn = bar.getByTestId('goal-pause-btn')
+  if (await pauseBtn.count() > 0) await pauseBtn.click()
+  await expect(bar.getByTestId('goal-resume-btn')).toBeVisible({ timeout: 30_000 })
   await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 30_000 })
+  await panel.locator('.chat-textarea textarea').fill('/compact')
   await panel.locator('.send-btn').click()
   // 命令转录即时上屏（不经模型轮次）；失败时把 toast 文本带进报错便于定位（如压缩摘要不可用）
   try {

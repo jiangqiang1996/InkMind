@@ -214,7 +214,7 @@ test('A6: 中窄窗外壳保持左右分栏（仅极窄才堆叠）', async () =
 test('A7: 侧栏底部常驻当前版本号（与 package.json 版本一致）', async () => {
   const footer = settings.locator('[data-testid="settings-app-version"]')
   await expect(footer).toBeVisible()
-  // 版本真源 = apps/desktop/package.json 的 version（主进程经 app.getVersion() 读取）
+  // 版本真源 = package.json 的 version（主进程经 app.getVersion() 读取）
   const pkg = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf-8')) as { version: string }
   await expect(footer).toContainText(pkg.version)
   // 版本号是应用自身标识信息，不占导航分组位（不进面板清单与过滤检索）

@@ -12,7 +12,7 @@
 //
 // 用法（两个入参都可用环境变量给）：
 //   INKMIND_MCP_URL=http://127.0.0.1:31415/mcp INKMIND_MCP_TOKEN=<令牌> \
-//     node apps/desktop/scripts/test/mcp-opencode-acceptance.mjs [--json <输出文件>]
+//     node scripts/test/mcp-opencode-acceptance.mjs [--json <输出文件>]
 //
 // 纯 ESM JavaScript（无 TypeScript 语法）：本脚本由 node 直接执行，且要能在仓库外的
 // 机器上独立跑；依赖只有官方 MCP SDK 与 node 内置模块。

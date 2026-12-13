@@ -2156,8 +2156,6 @@ interface ScreenplayWritingConfig {
   defaultSceneCount: string
   /** 时长估算语速（字/分钟） */
   wordsPerMinute: number
-  /** 短剧参数面板文案 */
-  ui: Record<string, string>
 }
 
 /** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 writing_params 工具读取） */
@@ -2170,7 +2168,7 @@ interface WritingConfig {
   defaultChapterWords: string
   /** 区间分隔符（值恒为「下限<sep>上限」） */
   rangeSeparator: string
-  /** 区间上限的合法最大值（防误填撑爆提示词与自检语义） */
+  /** 区间上限的合法最大值（防误填撑爆体检与工具回执语义） */
   rangeMaxValue: number
   /** 字数硬约束注入文案（静态政策；区间由 writing_params 工具读取） */
   wordCountInstruction: string
@@ -2182,7 +2180,8 @@ interface WritingConfig {
   chapterTitle: ChapterTitleConfig
   /** 剧本/短剧写作参数（单集时长、字数、场数区间与时长估算语速） */
   screenplay: ScreenplayWritingConfig
-  /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页） */
+  /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页，
+   *  仅保留 writing-range 区间校验实际消费的消息） */
   ui: Record<string, string>
 }
 

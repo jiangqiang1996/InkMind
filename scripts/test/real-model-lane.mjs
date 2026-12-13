@@ -23,7 +23,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawn } from 'node:child_process'
 
-/** 应用根（本文件在 apps/desktop/scripts/test/ 下，上溯两级到 apps/desktop） */
+/** 应用根（本文件在 scripts/test/ 下，上溯两级到仓库根） */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** 凭据文件唯一落点 */
 const ENV_FILE = join(ROOT, 'tests', 'real-model.env')

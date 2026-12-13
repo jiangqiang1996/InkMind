@@ -95,11 +95,13 @@ function decideReply(lastUserText: string, hasToolResult: boolean, probeTurn = f
   const match = [...lastUserText.matchAll(/【建书:([^\]】|]+)(?:\|([^\]】]+))?】/g)].at(-1)
   if (match) return { toolCall: { name: 'create_novel', args: { name: match[1], ...(match[2] ? { author: match[2] } : {}), drafts: [] } } }
   const importMatch = [...lastUserText.matchAll(/【导入:([^\]】]+)】/g)].at(-1)
-  // 多源：弹窗的等价指令把来源用「、」连接，逐项拆回绝对路径清单（与 intent 逐项匹配同口径）
-  const promptPaths = (lastUserText.match(/[A-Za-z]:\\[^\s，。；;]*/g) ?? [])
-    .flatMap(candidate => candidate.split('、'))
+  // 多源：弹窗的等价指令把来源用「、」连接，逐项拆回绝对路径清单（与 intent 逐项匹配同口径）。
+  // 只取「原稿：」那一行：lastUserText 还拼着运行时上下文消息（含 cwd 等工作空间路径），
+  // 全串抓盘符路径会把 cwd 也当成导入来源，授权按逐项精确命中即必然失败。
+  const promptPaths = (/原稿：([^\n]*)/.exec(lastUserText)?.[1] ?? '')
+    .split('、')
     .map(candidate => candidate.trim().replace(/[）)】\]]$/, ''))
-    .filter(candidate => candidate.length > 3)
+    .filter(candidate => /^[A-Za-z]:\\/.test(candidate) && candidate.length > 3)
   const importSources = importMatch?.[1] ? [importMatch[1].trim()] : (/导入/.test(lastUserText) ? promptPaths : [])
   if (importSources.length > 0) return { toolCall: { name: 'import_novel', args: { sources: importSources } } }
   return { text: '这是全局助手的 mock 回复。' }
@@ -234,6 +236,10 @@ test('列表页全局助手面板开合与代理选择器', async () => {
   await expect(panel.locator('.slash-menu')).toBeVisible()
   await expect(panel.locator('.slash-cmd')).toContainText('/import-novel')
   await globalTextarea.press('Escape')
+  await expect(panel.locator('.slash-menu')).toBeHidden()
+  // 清空残留查询：面板收起再打开时草稿仍在，斜杠菜单会自动重开并遮住下方挂载按钮，
+  // 后续用例点击「添加外部文件夹」会被 .slash-desc 拦截（跨用例污染，非产品缺陷）
+  await globalTextarea.fill('')
   await expect(panel.locator('.slash-menu')).toBeHidden()
   // 挂载入口两枚（外部文件 / 外部文件夹）：定位走 class + aria-label，
   // 不用 getByRole(name)——「添加外部文件」是「添加外部文件夹」的前缀，子串匹配会同时命中两枚
@@ -518,13 +524,25 @@ test('弹窗导入即一句等价指令：选稿确定 → 对话轮 → 三工�
     expect(await panel.locator('.action-card').filter({ hasText: '导入' }).count()).toBe(0)
 
     // 三工具链真跑：置备台账 + 候选表 + 搬运计划（模型产出）+ 搬运校验（程序产出）
-    const novelRoot = await pollImportedNovelRoot(
-      session.workspaceRoot,
-      root => existsSync(join(root, '资料库', '导入原稿', '清单.json'))
-        && existsSync(join(root, '资料库', '导入原稿', '章节候选.json'))
-        && existsSync(join(root, '资料库', '导入原稿', '搬运计划.json'))
-        && existsSync(join(root, '资料库', '导入原稿', '搬运校验.json')),
-    )
+    let novelRoot: string
+    try {
+      novelRoot = await pollImportedNovelRoot(
+        session.workspaceRoot,
+        root => existsSync(join(root, '资料库', '导入原稿', '清单.json'))
+          && existsSync(join(root, '资料库', '导入原稿', '章节候选.json'))
+          && existsSync(join(root, '资料库', '导入原稿', '搬运计划.json'))
+          && existsSync(join(root, '资料库', '导入原稿', '搬运校验.json')),
+      )
+    } catch (error) {
+      // 失败取证：面板最近消息 + 最近模型请求（导入链断在哪一步一眼可见，不靠二次复跑猜）
+      const recent = await panel.locator('.chat-message').allTextContents().catch(() => [] as string[])
+      const requests = (mockServer?.requests ?? []).slice(-8).map(request => ({
+        lastUserText: request.lastUserText.slice(0, 240),
+        hasToolResult: request.hasToolResult,
+        tools: request.toolNames.slice(0, 40),
+      }))
+      throw new Error(`${String(error)}\n最近消息：${JSON.stringify(recent.slice(-6), null, 2)}\n最近模型请求：${JSON.stringify(requests, null, 2)}`)
+    }
     const importDir = join(novelRoot, '资料库', '导入原稿')
     // 原件全量镜像保留来源目录结构（目录源以目录名为首段）：此处是文件直选，故不套壳
     expect(existsSync(join(importDir, '原件', '原稿.txt'))).toBe(true)

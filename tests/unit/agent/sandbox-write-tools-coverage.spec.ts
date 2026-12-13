@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// vitest 以 apps/desktop 为根运行：直接按 cwd 定位源码
+// vitest 以仓库根为根运行：直接按 cwd 定位源码
 const DSH_TOOLS = join(process.cwd(), 'src', 'main', 'agent', 'dsh-tools.ts')
 
 /** 从一个函数定义起取到配平的函数体（够用即可：这些 execute 都是对象方法） */

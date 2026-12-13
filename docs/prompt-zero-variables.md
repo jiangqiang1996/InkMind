@@ -36,8 +36,8 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 写作参数不再有独立设置页，也不再注入系统提示。
 
 - 数据源仍是 `settings.yaml` 的 `inkmind-writing` 段：`chapterWords`、`episodeSeconds`、`episodeWords`、`sceneCount`，存量数据无需迁移。
-- `readWritingParams()` 是读取单一入口，逐项归一化并在缺失/非法时回退出厂默认值。
-- `saveWritingParams()` 是写入单一入口，四键一次落盘。
+- `readWritingParams()` 是工具与设置面的规范化读取入口，逐项归一化并在缺失/非法时回退出厂默认值；章节事务、流水线与对外 MCP 等内部消费点读同一段并按各自缺省回退。
+- `saveWritingParams()` 是唯一写入入口，四键一次落盘（原分键写入函数已删除）。
 - 章节写入、正文体检、剧本体检、流水线与对外 MCP 都读同一份生效值。
 - 「模型工具」页把写作参数作为 `writing_params` 工具卡片展示：卡片内编辑四个区间变量，保存走 `settings:builtin-tools:save` 的 `variables` 载荷；工具调用时实时读取，改完立即生效。
 
@@ -47,7 +47,8 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 
 - 快捷操作只保存静态指令；
 - 模型先调用 `get_selection` 读取当前选区，再执行改写；
-- 宿主仍把选区文本与行号随会话身份下发，供 `write` 的选区拼接使用；
+- 宿主仍把选区文本与行号随会话身份下发，供 `get_selection` 读取；写入目标由改写会话的目标路径裁决，
+  渲染层收到写回结果后再用同一份选区把替换文本拼回原文；
 - 提示词里不再出现选中文本，避免形成隐式变量。
 
 ## 文件骨架

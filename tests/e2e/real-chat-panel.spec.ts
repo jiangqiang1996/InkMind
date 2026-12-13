@@ -228,7 +228,7 @@ async function launchWorkspace(name: string) {
   await page.getByRole('button', { name: '新建小说' }).first().click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
-  await dialog.locator('input').first().fill(novelName)
+  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
   await dialog.getByRole('button', { name: /创建/ }).click()
   await expect(dialog).toBeHidden({ timeout: 10_000 })
   const card = page.locator('.novel-card').filter({ hasText: novelName })

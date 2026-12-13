@@ -1112,7 +1112,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'get_writing_params',
     title: '读取写作参数',
-    description: '返回当前生效写作参数：章节字数区间 chapterWords，短剧单集时长/字数/场数区间。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
+    description: '返回当前生效写作参数 JSON：{ chapterWords, screenplay: { seconds, words, scenes } }。chapterWords = 章节字数区间；screenplay.seconds / words / scenes = 短剧单集时长（秒）/ 单集字数 / 单集场数。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
     parameters: {},
     mutation: 'direct',
     run: getWritingParamsTool,

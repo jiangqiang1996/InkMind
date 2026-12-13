@@ -13,7 +13,7 @@ import { readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// vitest 以 apps/desktop 为根运行：直接按 cwd 定位源码，避免 __dirname 在 ESM/vitest 下的解析差异
+// vitest 以仓库根为根运行：直接按 cwd 定位源码，避免 __dirname 在 ESM/vitest 下的解析差异
 const SRC = join(process.cwd(), 'src')
 
 /** 递归收集全部 .ts 源码（排除生成文件） */

@@ -92,7 +92,7 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     await page.getByRole('button', { name: '新建小说' }).first().click()
     const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
     await expect(dialog).toBeVisible()
-    await dialog.locator('input').first().fill('子会话视图测试')
+    await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('子会话视图测试')
     await dialog.getByRole('button', { name: /创建/ }).click()
     const card = page.locator('.novel-card').filter({ hasText: '子会话视图测试' })
     await expect(card).toBeVisible({ timeout: 10_000 })

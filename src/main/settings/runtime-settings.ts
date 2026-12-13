@@ -473,13 +473,6 @@ export async function getChapterWordsSetting(): Promise<string | null> {
   return raw
 }
 
-/** 写入写作参数（章节字数区间；调用方已完成取值域校验；段内其它键原样保留） */
-export async function saveChapterWordsSetting(value: string): Promise<void> {
-  await updateSection(writingNamespace(), section => {
-    section[C().writing.chapterWordsKey] = value
-  })
-}
-
 /** 剧本/短剧三区间（单集时长秒/单集字数/单集场数）：段缺失或形状非法返回 null，由调用方回退出厂缺省 */
 export interface ScreenplayRangeSettings {
   seconds: string | null
@@ -551,16 +544,6 @@ export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSetti
     return raw
   }
   return { seconds: read(cfg.episodeSecondsKey), words: read(cfg.episodeWordsKey), scenes: read(cfg.sceneCountKey) }
-}
-
-/** 写入剧本/短剧参数（调用方已完成区间校验；段内章节字数等其它键原样保留） */
-export async function saveScreenplayRangesSetting(value: ScreenplayRangeSettings): Promise<void> {
-  const cfg = C().writing.screenplay
-  await updateSection(writingNamespace(), section => {
-    if (value.seconds !== null) section[cfg.episodeSecondsKey] = value.seconds
-    if (value.words !== null) section[cfg.episodeWordsKey] = value.words
-    if (value.scenes !== null) section[cfg.sceneCountKey] = value.scenes
-  })
 }
 
 /** 审批模式段的 namespace 名（真源 constants approval.settingsNamespace） */

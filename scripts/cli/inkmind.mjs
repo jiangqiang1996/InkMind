@@ -20,7 +20,7 @@ try {
   electronPath = null
 }
 if (!electronPath || typeof electronPath !== 'string') {
-  process.stderr.write('未找到 Electron 运行时：请先在 apps/desktop 执行 npm install 后重试\n')
+  process.stderr.write('未找到 Electron 运行时：请先在项目根目录执行 npm install 后重试\n')
   process.exit(1)
 }
 

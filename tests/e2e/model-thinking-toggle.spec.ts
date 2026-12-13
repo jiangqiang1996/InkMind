@@ -313,7 +313,7 @@ test('E 会话临时变体：对话输入区可选且不落盘；初始回显生
   await session.page.getByRole('button', { name: '新建小说' }).first().click()
   const createDialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(createDialog).toBeVisible()
-  await createDialog.locator('input').first().fill('思考变体一致性探针')
+  await createDialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('思考变体一致性探针')
   await createDialog.getByRole('button', { name: /创建/ }).click()
   await expect(createDialog).toBeHidden({ timeout: 15_000 })
   const novelCard = session.page.locator('.novel-card').filter({ hasText: '思考变体一致性探针' })

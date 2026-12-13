@@ -60,13 +60,13 @@ try {
 }
 
 // ---------- 许可协议随包校验（fail-closed） ----------
-// electron-builder.yml 以 extraResources 把应用根（apps/desktop）LICENSE 拷进产物 resources/；缺失时
+// electron-builder.yml 以 extraResources 把仓库根 LICENSE 拷进产物 resources/；缺失时
 // electron-builder 只 warn 并继续出包，产物缺协议会让用户拿不到完整的开源许可条款。
 // 快照阶段先校验，缺失/空壳即拒绝打包。
 {
   const licensePath = join(ROOT, 'LICENSE')
   if (!existsSync(licensePath)) {
-    console.error('[stage-pack] ✖ 应用根（apps/desktop）缺少 LICENSE：许可协议必须随软件分发（electron-builder.yml extraResources）')
+    console.error('[stage-pack] ✖ 仓库根缺少 LICENSE：许可协议必须随软件分发（electron-builder.yml extraResources）')
     process.exit(1)
   }
   const license = await readFile(licensePath, 'utf8')

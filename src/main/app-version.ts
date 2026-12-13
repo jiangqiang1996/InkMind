@@ -1,4 +1,4 @@
-// 应用版本解析（单一来源）：版本真源 = apps/desktop/package.json 的 version。
+// 应用版本解析（单一来源）：版本真源 = package.json 的 version。
 // 导出清单 appVersion 字段、CLI version 命令、对外 MCP 服务版本、设置窗版本号展示共用本模块。
 //
 // 两级取数：

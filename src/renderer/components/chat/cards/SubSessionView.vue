@@ -68,6 +68,7 @@ import { STATE_LABELS, formatElapsed, turnStatusClockAfterMs } from '../../../ut
 import { toolSignature } from '../tool-signature'
 import { normalizeTimelineOrder } from '../../../utils/chat-timeline'
 import { discreteMessage } from '../../../composables/discrete'
+import { copyTextToClipboard } from '../../../utils/clipboard'
 import { C } from '@shared/app-config'
 import type { ChatTimelineItem, SubSessionCard } from '@shared/types'
 
@@ -134,12 +135,9 @@ async function copyTranscript(): Promise<void> {
     discreteMessage.info(UI.copyEmpty)
     return
   }
-  try {
-    await navigator.clipboard.writeText(text)
-    discreteMessage.success(UI.copyDone)
-  } catch {
-    discreteMessage.warning(C().ui.chatMessageActions.copyFailed)
-  }
+  const outcome = await copyTextToClipboard(text)
+  if (outcome === 'ok') discreteMessage.success(UI.copyDone)
+  else if (outcome === 'failed') discreteMessage.warning(C().ui.chatMessageActions.copyFailed)
 }
 
 /** 答复提交：交宿主发往主会话（子会话自身无提问/收答通道）。

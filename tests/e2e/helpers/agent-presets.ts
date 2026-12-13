@@ -2,7 +2,7 @@
 // 工作空间真源架构下，应用启动已完成出厂种子，夹具写入 = 直接覆盖种子副本；全量文件不再与出厂合并，
 // 夹具须携带会被消费的全部条目——最稳妥做法是以出厂为基底、仅覆盖目标条目（本助手的 factoryAgents 开关）。
 // E2E Node 上下文不能 import src/main（electron 依赖），故这里只按文件格式直接读写：
-// 用 yaml 包（apps/desktop 直依赖）解析/序列化，出厂内容直读仓库 defaults/agent-presets.yml。
+// 用 yaml 包（应用直依赖）解析/序列化，出厂内容直读仓库 defaults/agent-presets.yml。
 // 文件结构（官方 dsh 组合条目，与 src/main/fs/agent-presets-format.ts 同口径）：
 //   - { id: inkmind-system-prompt, name: '@deepseek-ai/dsh-system-prompt', config: { personaSuffix } }
 //   - { id: inkmind-agent-<id>, name: '@deepseek-ai/dsh-agent-preset',
