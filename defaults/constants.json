@@ -826,7 +826,6 @@
       "runListLimit": 30,
       "runRetentionLimit": 50,
       "abortDrainMs": 5000,
-      "startLockGraceMs": 2000,
       "startLockResumeGraceMs": 15000
     },
     "instructionVariables": {
@@ -910,7 +909,6 @@
       "itemsPlaceholder": "逐行一个条目",
       "selectLabel": "范围",
       "selectAll": "全部",
-      "selectLimit": "前 N 项",
       "selectOnlyMissing": "仅缺失的项",
       "selectOnlyUnsatisfied": "仅未满足判定的项",
       "hintAgent": "选择执行本任务的代理：模型绑定决定它能用哪个模型，技能与工具决定它能做什么。",
@@ -1048,9 +1046,7 @@
       "saveFailed": "保存失败",
       "retrySave": "重试保存",
       "minOneItem": "至少保留一项快捷操作",
-      "missingNames": "{count} 项缺少名称",
-      "nameQuoteTemplate": "「{name}」",
-      "nameListSeparator": "、"
+      "missingNames": "{count} 项缺少名称"
     },
     "defaultActions": [
       {
