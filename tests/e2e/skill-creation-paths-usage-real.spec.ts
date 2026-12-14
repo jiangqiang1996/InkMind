@@ -34,6 +34,7 @@ import {
   waitTurnIdle,
 } from './helpers/global-assistant'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
+import { allowApprovalIfAsked } from './helpers/approval'
 
 test.describe.configure({ mode: 'serial', retries: 1 })
 test.setTimeout(1_800_000)
@@ -189,6 +190,7 @@ test('SK-A 对话框途径：对话创建技能 → 同会话加载并使用', a
     `read 技能包内的 references/checklist.md（file_path 指向该 .md 文件本身），`,
     `再 run_skill_script 执行 scripts/token.mjs，最后把脚本 stdout 原样贴出来。`,
   ].join('\n'))
+  await allowApprovalIfAsked(panel)
   await waitTurnIdle(panel, 600_000)
   await shot(listPage, '02-dialog-skill-used.png')
   await expectSkillUsed(listPage, panel, token)
@@ -221,6 +223,7 @@ test('SK-B 手动投放途径：技能包放进工作空间技能目录 → 小�
     `read 技能包内的 references/checklist.md（file_path 指向该 .md 文件本身），`,
     `再 run_skill_script 执行 scripts/token.mjs，最后把脚本 stdout 原样贴出来。`,
   ].join('\n'))
+  await allowApprovalIfAsked(novelPage.locator('.workspace-panel'))
   await waitNovelTurnIdle()
   await shot(novelPage, '03-manual-skill-used.png')
   await expectSkillUsed(novelPage, novelPage.locator('.workspace-panel'), token)
@@ -266,6 +269,7 @@ test('SK-C 安装途径：设置页从目录安装 → 小说对话直接使用'
     `read 技能包内的 references/checklist.md（file_path 指向该 .md 文件本身），`,
     `再 run_skill_script 执行 scripts/token.mjs，最后把脚本 stdout 原样贴出来。`,
   ].join('\n'))
+  await allowApprovalIfAsked(novelPage.locator('.workspace-panel'))
   await waitNovelTurnIdle()
   await shot(novelPage, '05-installed-skill-used.png')
   await expectSkillUsed(novelPage, novelPage.locator('.workspace-panel'), token)

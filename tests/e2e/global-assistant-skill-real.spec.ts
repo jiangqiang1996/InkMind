@@ -19,6 +19,7 @@ import { existsSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, type ElectronSession } from './helpers/electron-session'
 import { seedRealModelConfig } from './helpers/real-model'
+import { allowApprovalIfAsked } from './helpers/approval'
 import {
   confirmActionCard,
   expandTreeDir,
@@ -155,6 +156,9 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
     .last()
   await waitForRowWithQuestions(readRow, panel, 240_000)
   await expect(readRow).toBeVisible()
+
+  // run_skill_script 在默认 workspace-write 档下需要一次人工批准：先闭环审批再等工具终态
+  await allowApprovalIfAsked(panel)
 
   // 执行技能脚本（run_skill_script 的清单声明 + 子进程链路）
   const scriptRow = panel.locator('.tool-row[data-state="ok"]').filter({ hasText: toolLabels.run_skill_script ?? '执行技能脚本' }).last()
