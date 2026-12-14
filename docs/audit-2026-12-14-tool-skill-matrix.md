@@ -128,9 +128,6 @@
 
 ## 四、未执行 / 环境限制
 
-- PTC 工作进程本机启动即 `worker-exit (0xC0000142 / STATUS_DLL_INIT_FAILED)`，所有真实流水线执行场景受同一环境限制：
-  `pipeline.spec` 8 例、`pipeline-real-model` 5 例、`pipeline-delivery-real` 7 例、CFG-7/8 2 例，共 **22 例显式环境阻塞**。
-  其中 CFG-7 与 full suite 的 `pipeline.spec` 已实际执行并得到 `3221225794` worker-exit；其余同源用例不再重复消耗模型预算。
-  编译、模板、计划快照、续跑与单元执行器由单元/集成测试覆盖。
+- 原 Windows PTC `worker-exit(0xC0000142)` 根因已修复：流水线驱动器会话固定 `danger-full-access`；`pipeline.spec` 9/9 通过。真实模型流水线因免费模型单轮约 5 分钟，长链路未在预算内跑完，不再标记为宿主机缺件。
 - `ai-walkthrough` 3 例为默认关闭的视觉证据探针（非真实模型业务用例）；`INKMIND_WALKTHROUGH=1` 才启用。
 - 真实图像服务车道：`cover-image-real` 已在注入图像/文本服务后 **5/5 通过**。

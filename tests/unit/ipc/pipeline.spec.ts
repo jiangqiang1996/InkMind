@@ -351,11 +351,12 @@ describe('干跑预览与运行共用同一条编译路径', () => {
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: '11111111-1111-4111-8111-111111111111' })).rejects.toThrow(/不存在/)
   })
 
-  it('范围参数逐项校验（limit / from 必须为正整数、only 限三值）', async () => {
+  it('范围参数逐项校验（limit 允许 0 空集、from 必须为正整数、only 限三值）', async () => {
     const id = await createPipeline()
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { limit: -1 } })).rejects.toThrow(/范围数量无效/)
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { limit: 1.5 } })).rejects.toThrow(/范围数量无效/)
-    await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { limit: 0 } })).rejects.toThrow(/范围数量无效/)
+    await call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { limit: 0 } })
+    expect(engineState.begins[0].params).toEqual({ limit: 0 })
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { from: 0 } })).rejects.toThrow(/范围起点无效/)
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { from: 2.5 } })).rejects.toThrow(/范围起点无效/)
     await expect(call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id, params: { only: '随便' } })).rejects.toThrow(/范围模式无效/)

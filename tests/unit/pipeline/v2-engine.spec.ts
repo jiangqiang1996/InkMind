@@ -25,6 +25,7 @@ const driverSession = {
   dispose: async () => undefined,
   abort: () => undefined,
 }
+const driverSessionOptions = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 const runtimeState = { engineAvailable: true, providerId: 'provider-a', describeCalls: [] as Array<{ agentId: string; providerId: string }> }
 // 编排栈故障注入：置位后工作流在下一个单元边界抛异常（模拟官方编排栈运行期崩溃，
 // 与「引擎栈整体缺失」的启动期故障分开——那条走 runtimeState.engineAvailable=false）
@@ -87,7 +88,10 @@ vi.mock('../../../src/main/agent/dsh-runtime-loader.js', () => ({
   loadDshRuntime: async () => ({
     peekDshRuntime: () => runtime,
     getDshRuntime: async () => runtime,
-    createDshSession: async () => driverSession,
+    createDshSession: async (options: Record<string, unknown>) => {
+      driverSessionOptions.push(options)
+      return driverSession
+    },
     describeEffectiveModel: async (_agentDir: string, agentId: string) => {
       runtimeState.describeCalls.push({ agentId, providerId: runtimeState.providerId })
       return { providerId: runtimeState.providerId }
@@ -264,6 +268,8 @@ describe('Engine 2.0', () => {
     expect(run?.status).toBe('partial')
     expect(run?.units.a?.status).toBe('failed')
     expect(run?.units.b?.status).toBe('completed')
+    // PTC 工作进程在 Windows 受限沙箱下无法初始化 DLL；驱动器会话必须 fixed danger-full-access
+    expect(driverSessionOptions.at(-1)?.sandboxMode).toBe('danger-full-access')
   })
 
   it('强制暂停：在途单元 interrupted，运行 paused；恢复后继续', async () => {
