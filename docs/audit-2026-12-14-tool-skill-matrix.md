@@ -106,8 +106,11 @@
 - `global-assistant-skill-real.spec.ts`、`real-skill-script.spec.ts`、`skill-creation-paths-usage-real.spec.ts`：5/5 通过。
 - 覆盖：真实模型建多文件技能 → 确认落盘 → 同会话加载 → 读取包内 reference → 执行包内脚本 → 回传脚本 stdout；
   以及对话框创建、手动投放、设置页安装三条技能来源路径。
-- 纯指令技能（无脚本）不做逐个模型“自由创作”验收：它们没有可独立执行的进程入口，已由结构门禁、
-  斜杠注册、绑定门控与内容规则测试覆盖；真实模型实际执行的是 `plot-threads` 等带脚本包与技能创建/加载链路。
+- 逐个技能真实加载（临时验收探针，未入库）：全局助手对 20 个出厂技能依次调用 `skill` 工具：
+  **19/20 加载成功**（`adapt-to-script` … `write-script`）；`build-cover` 因未注入图像模型、`generate_image`
+  依赖被技能门控，显式环境跳过。日志：`[all-skills] loaded=19 skipped=1 skippedIds=build-cover`。
+- 纯指令技能已完成「真实模型逐个加载」验收，但不以“自由写作成品”作为门禁：它们没有独立进程入口；
+  带脚本包的脚本执行证据见 `skill-scripts-correctness.spec.ts`（86 断言）与 `plot-threads` 真实脚本车道。
 
 ## 三、真实车道汇总
 
@@ -117,10 +120,10 @@
 | 技能三文件 | 5/5 |
 | `mcp-outbound-all-tools-real.spec.ts` | 对外 MCP 33/33 工具逐个真调用；OpenCode 客户端连接探针因共享后台服务缓存显式跳过 |
 | 自动审查 / 权限沙箱 / goal / 悬浮窗 / 子会话 / 外部导入 | 17/17 |
-| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway | 22 通过 / 2 跳过 / 8 未跑 / 2 失败：CFG-7 与本机 PTC worker 环境限制同源；missing-dirs T2 的目录清单断言已按新增“剧本”目录修正并隔离复跑通过 |
+| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway | 30 通过 / 4 环境跳过：CFG-7/8 与 PTC 同源；model-switch 2 例需 CUSTOM_TEXT_*；missing-dirs 6/6、CFG 其余 9/9 均在最终代码上通过 |
 
 ## 四、未执行 / 环境限制
 
 - PTC 工作进程本机启动即 `worker-exit (0xC0000142 / STATUS_DLL_INIT_FAILED)`，所有真实流水线执行场景（含 CFG-7、pipeline 套件）受同一环境限制；编译、模板、计划快照、续跑与单元执行器由单元/集成测试覆盖。
 - 真实图像服务车道（`cover-image-real`）未在本轮执行；`generate_image` 的参数/路径/权限由单元、集成与工具清册覆盖。
-- 纯指令技能没有独立的进程级执行入口，逐个“自由写作”验收不作为门禁；本矩阵给出结构、注册表、内容与带脚本包的执行证据。
+- 纯指令技能已完成逐个 `skill` 工具加载（19/20，`build-cover` 图像依赖环境跳过）；但不把“自由写作成品”作为逐技能门禁，成品行为由技能正文与真实创作车道覆盖。
