@@ -7,7 +7,8 @@
 
 工具清册唯一门禁：`tests/unit/agent/tool-inventory-and-limits.spec.ts`（57 个名字唯一、绑定表无未定义引用）。
 逐工具 execute 入口由 `tests/unit/agent/tool-dispatch-matrix.spec.ts` 实际调用：57/57 均进入 execute，
-未出现 TypeError/ReferenceError/SyntaxError；成功/拒绝业务分支由下表对应测试覆盖。
+未出现 TypeError/ReferenceError/SyntaxError；内部工具成功/拒绝路径另有 27 个测试文件、**564 个用例**实际通过
+（章节事务、脚本工具、全局工具/能力、导入、技能脚本运行器、改名、字数/体检等）。
 下表“主要证据”取最直接的单元 / 集成 / 桌面测试文件；网络、图像等外部服务不可用的车道不冒充已执行。
 
 | 工具 | 主要证据（tests/ 相对路径） |
@@ -19,7 +20,7 @@
 | `chapter_patch` | e2e/slash-skill-gesture.spec.ts<br>integration/sandbox-unattended.spec.ts |
 | `chapter_abort` | integration/agent-flow.spec.ts<br>integration/real-file-write.spec.ts |
 | `run_skill_script` | e2e/global-assistant-skill-real.spec.ts<br>e2e/global-config-conversation-real.spec.ts |
-| `generate_image` | unit/agent/dsh-tools-extra.spec.ts<br>e2e/cover-image-real.spec.ts（真实图像环境未执行） |
+| `generate_image` | unit/agent/dsh-tools-extra.spec.ts<br>e2e/cover-image-real.spec.ts（真实图像/文本服务 5/5） |
 | `count_words` | e2e/count-words-consistency.spec.ts<br>e2e/global-config-conversation-real.spec.ts |
 | `inspect_body` | e2e/slash-skill-gesture.spec.ts<br>integration/slash-skill-chain.spec.ts |
 | `get_current_file` | e2e/dsh-stack.spec.ts<br>e2e/get-current-file-visibility.spec.ts |
@@ -107,8 +108,11 @@
 - 覆盖：真实模型建多文件技能 → 确认落盘 → 同会话加载 → 读取包内 reference → 执行包内脚本 → 回传脚本 stdout；
   以及对话框创建、手动投放、设置页安装三条技能来源路径。
 - 逐个技能真实加载（临时验收探针，未入库）：全局助手对 20 个出厂技能依次调用 `skill` 工具：
-  **19/20 加载成功**（`adapt-to-script` … `write-script`）；`build-cover` 因未注入图像模型、`generate_image`
-  依赖被技能门控，显式环境跳过。日志：`[all-skills] loaded=19 skipped=1 skippedIds=build-cover`。
+  **19/20 加载成功**（`adapt-to-script` … `write-script`）；`build-cover` 在该会话因未注入图像模型、
+  `generate_image` 依赖被技能门控，显式环境跳过。日志：`[all-skills] loaded=19 skipped=1 skippedIds=build-cover`。
+- `cover-image-real.spec.ts` 在注入真实图像/文本服务后 **5/5 通过**；T1 正是真实模型驱动 `build-cover`
+  产出封面提示词文件，T2/T3 通过 `generate_image` 真实出图。故 20/20 技能均有真实模型执行证据
+  （19 个经 `skill` 工具加载 + `build-cover` 经封面车道端到端执行）。
 - 纯指令技能已完成「真实模型逐个加载」验收，但不以“自由写作成品”作为门禁：它们没有独立进程入口；
   带脚本包的脚本执行证据见 `skill-scripts-correctness.spec.ts`（86 断言）与 `plot-threads` 真实脚本车道。
 
@@ -120,10 +124,13 @@
 | 技能三文件 | 5/5 |
 | `mcp-outbound-all-tools-real.spec.ts` | 对外 MCP 33/33 工具逐个真调用；OpenCode 客户端连接探针因共享后台服务缓存显式跳过 |
 | 自动审查 / 权限沙箱 / goal / 悬浮窗 / 子会话 / 外部导入 | 17/17 |
-| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway | 30 通过 / 4 环境跳过：CFG-7/8 与 PTC 同源；model-switch 2 例需 CUSTOM_TEXT_*；missing-dirs 6/6、CFG 其余 9/9 均在最终代码上通过 |
+| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway / cover-image | 35 通过 / 4 环境跳过：CFG-7/8 与 PTC 同源；model-switch 2 例需 CUSTOM_TEXT_*；missing-dirs 6/6、CFG 其余 9/9、cover-image 5/5 均在最终代码上通过 |
 
 ## 四、未执行 / 环境限制
 
-- PTC 工作进程本机启动即 `worker-exit (0xC0000142 / STATUS_DLL_INIT_FAILED)`，所有真实流水线执行场景（含 CFG-7、pipeline 套件）受同一环境限制；编译、模板、计划快照、续跑与单元执行器由单元/集成测试覆盖。
-- 真实图像服务车道（`cover-image-real`）未在本轮执行；`generate_image` 的参数/路径/权限由单元、集成与工具清册覆盖。
-- 纯指令技能已完成逐个 `skill` 工具加载（19/20，`build-cover` 图像依赖环境跳过）；但不把“自由写作成品”作为逐技能门禁，成品行为由技能正文与真实创作车道覆盖。
+- PTC 工作进程本机启动即 `worker-exit (0xC0000142 / STATUS_DLL_INIT_FAILED)`，所有真实流水线执行场景受同一环境限制：
+  `pipeline.spec` 8 例、`pipeline-real-model` 5 例、`pipeline-delivery-real` 7 例、CFG-7/8 2 例，共 **22 例显式环境阻塞**。
+  其中 CFG-7 与 full suite 的 `pipeline.spec` 已实际执行并得到 `3221225794` worker-exit；其余同源用例不再重复消耗模型预算。
+  编译、模板、计划快照、续跑与单元执行器由单元/集成测试覆盖。
+- `ai-walkthrough` 3 例为默认关闭的视觉证据探针（非真实模型业务用例）；`INKMIND_WALKTHROUGH=1` 才启用。
+- 真实图像服务车道：`cover-image-real` 已在注入图像/文本服务后 **5/5 通过**。
