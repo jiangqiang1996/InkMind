@@ -31,7 +31,7 @@ const KEEP_FILES_B = '批量删除保留乙'
 const DROP_FILES = '批量删除删文件'
 const RESTART_GUARD = '删本不删文件不复活'
 /** 确认对话框离场预算：naive-ui 的 mask/对话框离场过渡走 rAF，后台窗与重负载下可被节流 */
-const DIALOG_CLOSE_TIMEOUT = 15_000
+const DIALOG_CLOSE_TIMEOUT = 30_000
 
 let session: ElectronSession
 

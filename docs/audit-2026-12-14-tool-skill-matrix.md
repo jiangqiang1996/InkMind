@@ -6,6 +6,8 @@
 ## 一、57 个自研工具
 
 工具清册唯一门禁：`tests/unit/agent/tool-inventory-and-limits.spec.ts`（57 个名字唯一、绑定表无未定义引用）。
+逐工具 execute 入口由 `tests/unit/agent/tool-dispatch-matrix.spec.ts` 实际调用：57/57 均进入 execute，
+未出现 TypeError/ReferenceError/SyntaxError；成功/拒绝业务分支由下表对应测试覆盖。
 下表“主要证据”取最直接的单元 / 集成 / 桌面测试文件；网络、图像等外部服务不可用的车道不冒充已执行。
 
 | 工具 | 主要证据（tests/ 相对路径） |
