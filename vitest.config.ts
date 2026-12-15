@@ -31,7 +31,6 @@ export default defineConfig({
         'src/shared/types/pipeline.ts',
         'src/shared/types/skills.ts',
         'src/shared/types/status.ts',
-        'src/shared/types/license.ts',
         'src/shared/types/plan-features.ts',
         'src/shared/types/rename.ts',
         'src/shared/types/usage.ts',

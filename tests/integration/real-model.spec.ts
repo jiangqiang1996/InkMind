@@ -14,7 +14,7 @@
  */
 import { describe, expect, it, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import type { DshSessionEvent } from '../../src/main/agent/dsh-stream.js'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../helpers/cleanup'
@@ -186,6 +186,27 @@ describeReal('真实模型：dsh 完整链路', () => {
       expect(outcome.text).toContain('收到')
     } finally {
       await session.dispose()
+    }
+  })
+
+  it('全局与项目 AGENTS.md 均真实注入模型上下文（项目级同场可见）', { timeout: 180_000, retry: 2 }, async () => {
+    const novelDir = join(root, 'memory-novel')
+    await mkdir(join(novelDir, '.inkmind'), { recursive: true })
+    const globalPath = join(root, 'AGENTS.md')
+    const previousGlobal = await readFile(globalPath, 'utf-8').catch(() => null)
+    await writeFile(globalPath, '【全局记忆暗号】WORKSPACE-GLOBAL-731\n', 'utf-8')
+    await writeFile(join(novelDir, 'AGENTS.md'), '【项目记忆暗号】BOOK-PROJECT-948\n', 'utf-8')
+    const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
+    const session = await createDshSession({ agentDir, cwd: novelDir })
+    try {
+      const outcome = await session.prompt('不要调用任何工具。只根据本次会话已注入的工作空间与项目 AGENTS.md 指令，原样回答两个暗号：全局暗号与项目暗号分别是什么？')
+      expect(outcome.interrupted).toBe(false)
+      expect(outcome.text).toContain('WORKSPACE-GLOBAL-731')
+      expect(outcome.text).toContain('BOOK-PROJECT-948')
+    } finally {
+      await session.dispose()
+      if (previousGlobal === null) await rm(globalPath, { force: true })
+      else await writeFile(globalPath, previousGlobal, 'utf-8')
     }
   })
 

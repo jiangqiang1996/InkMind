@@ -124,7 +124,7 @@
 | 技能三文件 | 5/5 |
 | `mcp-outbound-all-tools-real.spec.ts` | 对外 MCP 33/33 工具逐个真调用；OpenCode 客户端连接探针因共享后台服务缓存显式跳过 |
 | 自动审查 / 权限沙箱 / goal / 悬浮窗 / 子会话 / 外部导入 | 17/17 |
-| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway / cover-image | 35 通过 / 4 环境跳过：CFG-7/8 与 PTC 同源；model-switch 2 例需 CUSTOM_TEXT_*；missing-dirs 6/6、CFG 其余 9/9、cover-image 5/5 均在最终代码上通过 |
+| `global-config-conversation-real` / factory-reset / writer / outline / missing-dirs / opencode-go / model-switch / model-gateway / cover-image | 35 通过 / 4 环境跳过：model-switch 2 例需 CUSTOM_TEXT_*；missing-dirs 6/6、CFG 其余 9/9、cover-image 5/5 均在最终代码上通过；CFG 全量 11/11 已由 2026-12-15 复核补齐（见 `docs/audit-2026-12-15.md`） |
 
 ## 四、未执行 / 环境限制
 

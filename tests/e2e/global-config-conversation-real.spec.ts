@@ -267,7 +267,8 @@ test('CFG-7 对话运行流水线：确认卡终态给出执行结果，产物�
     `请调用 list_novels 工具查到小说「${NOVEL_NAME}」的 id，`,
     `再调用 list_pipelines 工具查到该书里名为「${PIPELINE_NAME}」的流水线 id，`,
     `然后调用 run_pipeline 工具运行它。`,
-    `运行完成后请把执行结果（终态、单元状态、产物清单）告诉我。`,
+    `运行完成后请把执行结果（终态、单元状态、产物清单）告诉我；`,
+    `只报告工具回执里的结果，不要再调用其它工具、不要额外验证或修改文件。`,
   ].join('\n'))
   // 只认在途卡（终态卡收成单行回执后预览不再渲染，按文案定位会误命中上一张卡的摘要）
   const card = panel.locator('.action-card:not(.action-card-settled)').filter({ hasText: PIPELINE_NAME })
@@ -278,7 +279,7 @@ test('CFG-7 对话运行流水线：确认卡终态给出执行结果，产物�
   // 执行器异步跑完整轮后落终态（终态回执里必须含执行结果）
   const settled = await confirmActionCard(card, 900_000)
   const message = await readSettledResult(settled)
-  expect(message, '流水线执行结果必须回报运行状态').toMatch(/^流水线「.+」运行(等待中|进行中|已暂停|已完成|完成（有警告）|部分完成|失败|已中止|已截止)$/m)
+  expect(message, '流水线执行结果必须回报运行状态').toMatch(/^流水线「.+」运行(等待中|运行中|已暂停|已完成|完成（有警告）|部分完成|失败|已中止|已截止)$/m)
   expect(message, '流水线执行结果必须回报单元统计').toMatch(/单元：\d+ 个/)
   const succeeded = /运行(已完成|完成（有警告）)/.test(message)
   if (succeeded) {

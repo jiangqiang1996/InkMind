@@ -6,7 +6,8 @@
  * 表现不一致而误判产品缺陷）。
  *
  * 无人值守约定：真实模型回合可能弹问答卡征询参数，按「第一项=推荐项」自动应答；
- * 自由输入题填「按推荐方案执行」。
+ * 自由输入题填「按推荐方案执行」；模型额外调用需人工审批的工具（如 pwsh）时，
+ * 在等回合收口期间按「允许本次」闭环，避免把审批等待误判成模型回合卡死。
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { waitForWithRateLimitRetry } from './real-model.js'
@@ -73,11 +74,17 @@ export async function waitForRowWithQuestions(target: Locator, panel: Locator, t
     + `｜面板最近回复：${((await panel.locator('.chat-message.assistant').last().innerText().catch(() => '')) ?? '').slice(0, 300)}`)
 }
 
-/** 等整轮收口：abort 钮消失且没有待作答卡 */
+/** 等整轮收口：处理待作答问答卡与工具审批卡，直到 abort 钮消失 */
 export async function waitTurnIdle(panel: Locator, timeoutMs = 300_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await answerQuestionCardsIfAny(panel.page())
+    const approval = panel.page().locator('[data-testid="approval-card"]').first()
+    if (await approval.isVisible().catch(() => false)) {
+      await approval.getByTestId('approval-allow').click().catch(() => undefined)
+      await approval.waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined)
+      continue
+    }
     if (await panel.locator('.abort-btn').count() === 0) return
     await panel.page().waitForTimeout(500)
   }

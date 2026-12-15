@@ -13,7 +13,7 @@
     "type": "git",
     "url": "https://gitee.com/jiangqiang1996/ink-mind.git"
   },
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "desktopName": "inkmind.desktop",
   "type": "module",
   "bin": {

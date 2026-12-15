@@ -741,6 +741,18 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(body).toContain('扩写不是加戏')
     expect(body).toContain('不把剧本动作行逐条翻成叙述')
   })
+
+  it('剧本技能共享同一口径：开场 3 秒钩子；短剧区间走 writing_params，其他形态按剧本设定执行', async () => {
+    for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
+      const { body } = await readSkill(id)
+      expect(body, `${id} 不应残留 15 秒开场口径`).not.toContain('15 秒')
+      expect(body, `${id} 应统一使用开场 3 秒钩子`).toMatch(/3 秒/)
+    }
+    const { body: writeBody } = await readSkill('write-script')
+    const { body: doctorBody } = await readSkill('script-doctor')
+    expect(writeBody).toContain('不套用短剧区间')
+    expect(doctorBody).toContain('其他形态核对 `剧本/00-剧本设定.md` 的目标时长与篇幅')
+  })
 })
 
 describe('技能合并与下线的出厂形态', () => {

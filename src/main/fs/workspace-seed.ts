@@ -320,7 +320,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   const known = new Set(marker.seededSkills)
   const digests: Record<string, string> = { ...(marker.seededSkillDigests ?? {}) }
   // 摘要缓存只在同一应用版本内复用：捆绑技能包随安装包发布，版本不变即内容不变。
-  // 没有它时每次启动都要同步遍历读完整 16 个技能包（asar 逐文件读取），首窗前的启动热路径白付一次 I/O。
+  // 没有它时每次启动都要同步遍历完整套出厂技能包（asar 逐文件读取，当前 20 个），首窗前的启动热路径白付一次 I/O。
   const cachedDigests = marker.appVersion === resolveAppVersion() ? digests : {}
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })

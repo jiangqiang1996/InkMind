@@ -48,8 +48,8 @@ export interface SkillManifest {
    *  对该代理不可见——授权了技能就等于该技能的每条指引都可用，不出现「看得到、用不了」） */
   tools?: string[]
   /** 技能来源：workspace=小说工作空间 .inkmind/skills（含出厂种子技能，与用户自装技能同权）。
-   *  历史全局层（~/.inkmind/skills）已在路径统一时收编入工作空间（启动时一次性迁移），
-   *  生产侧 skills-manager 的类型同为 'workspace' 单变体，不再存在 global 来源 */
+   *  历史全局层（~/.inkmind/skills）已随路径统一并入工作空间，不再存在 global 来源；
+   *  生产侧 skills-manager 的类型同为 'workspace' 单变体。 */
   source?: 'workspace'
 }
 

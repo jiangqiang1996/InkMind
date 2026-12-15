@@ -38,8 +38,8 @@ asarUnpack:
   # 传给 dsh-ptc-runtime-node，缺解包即 workflow/pipeline 全链 worker-exit MODULE_NOT_FOUND。
   - node_modules/@deepseek-ai/dsh-ptc-runtime-node/**
 
-# 许可协议随软件分发（软件内 EULA 摘要末句「完整条款以随软件分发的 LICENSE 文件与商品页购买条款为准」
-# 的落地）：拷到安装目录 resources/ 下，用户无需解包 asar 即可读到被要求同意的文本
+# 开源许可协议（AGPL-3.0，与仓库根 LICENSE 及 package.json license 同口径）随软件分发：
+# 拷到安装目录 resources/ 下，用户无需解包 asar 即可读到完整条款
 extraResources:
   - from: LICENSE
     to: LICENSE

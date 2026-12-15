@@ -1214,7 +1214,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // ---------------------------------------------------------------------------
   // 官方 AGENTS.md 指令插件（@deepseek-ai/dsh-agent-instructions）：
   // 代理指令固定读 dshHome/AGENTS.md（= 工作空间根，设置页「代理指令」维护；历史全局层
-  // 已收编入工作空间，启动时一次性迁移）；项目指令从 session cwd 向上找 projectRootMarkers
+  // 已并入工作空间，不再存在独立全局来源）；项目指令从 session cwd 向上找 projectRootMarkers
   // 定位根（小说目录无 .git，以 .inkmind 为标记），基线以持久 user 角色 <system-reminder>
   // 消息注入首轮请求，模板内明示「更具体的指令优先于更宽泛的指令」。嵌套目录 AGENTS.md
   // 动态发现依赖工具名 read/write/edit 且参数名 file_path——官方 dsh-tool-fs 工具
