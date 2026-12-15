@@ -278,9 +278,10 @@ test('CFG-7 对话运行流水线：确认卡终态给出执行结果，产物�
   // 执行器异步跑完整轮后落终态（终态回执里必须含执行结果）
   const settled = await confirmActionCard(card, 900_000)
   const message = await readSettledResult(settled)
-  expect(message, '流水线执行结果必须回报运行状态').toMatch(/运行(完成|结束)/)
+  expect(message, '流水线执行结果必须回报运行状态').toMatch(/^流水线「.+」运行(等待中|进行中|已暂停|已完成|完成（有警告）|部分完成|失败|已中止|已截止)$/m)
   expect(message, '流水线执行结果必须回报单元统计').toMatch(/单元：\d+ 个/)
-  if (/运行完成/.test(message)) {
+  const succeeded = /运行(已完成|完成（有警告）)/.test(message)
+  if (succeeded) {
     expect(message, '流水线执行结果必须回报产物清单').toContain(PIPELINE_PRODUCT)
   } else {
     // 未跑通也是合法结论，但必须说清失败单元与原因（结果可获取是本用例的契约）
@@ -293,7 +294,7 @@ test('CFG-7 对话运行流水线：确认卡终态给出执行结果，产物�
   const config = JSON.parse(await readFile(session.configFile, 'utf-8')) as { novels: Array<{ name: string; path: string }> }
   const record = config.novels.find(novel => novel.name === NOVEL_NAME)!
   const product = join(record.path, ...PIPELINE_PRODUCT.split('/'))
-  if (/运行完成/.test(message)) {
+  if (succeeded) {
     await expect.poll(() => existsSync(product), { timeout: 60_000 }).toBe(true)
     expect((await readFile(product, 'utf-8')).length).toBeGreaterThan(0)
   }
