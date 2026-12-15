@@ -995,7 +995,7 @@ describe('卸载后绑定清理失败降级', () => {
 describe('安装 kebab-case 硬校验', () => {
   it('合法名但非 kebab 的源目录跳过并记录原因，kebab 源照常安装', async () => {
     const source = join(workDir, 'src-kebab-gate')
-    await writeSkill(source, 'My_Skill', '大写技能') // safeSkillId 合法但非 kebab
+    await writeSkill(source, 'My_Skill', '大写技能') // 路径安全但非 kebab，官方注册表不认
     await writeSkill(source, 'ok-kebab', '合法技能')
 
     const result = await installSkillsFromDirectory(agentDir, source)
@@ -1392,7 +1392,7 @@ describe('安装入口补边', () => {
     await writeSkill(source, 'bad.name')
     const response = await installSkillsFromDirectory(agentDir, source)
     expect(response.installed).toEqual([])
-    expect(response.skipped).toEqual([{ name: 'bad.name', reason: '名称无效（仅允许字母、数字、下划线、连字符与中文）' }])
+    expect(response.skipped).toEqual([{ name: 'bad.name', reason: '技能 ID 须为 kebab-case' }])
   })
 
   it('安装入口 kebab 守卫不变量：非法名全在前置两道守卫被拒，readSkillFile 出口的 id 恒为 kebab', async () => {
@@ -1402,7 +1402,7 @@ describe('安装入口补边', () => {
     await writeSkillWithManifestId(source, 'kebab-dir', 'Bad_Id')
     // 单文件形态：`.md` 后缀在两处守卫之前已被剥掉，故单文件 id 同样不带点
     await writeFile(join(source, 'good-single.md'), '单文件形态指令', 'utf-8')
-    // 以下三类分别在「名称无效」（含点/含空格）与「kebab-case」两道前置守卫上被拒，
+    // 以下三类都因不符合官方 kebab-case（含点/含空格/大写）被前置守卫拒绝，
     // 走不到 readSkillFile 之后的第三道守卫
     await writeFile(join(source, 'weird.name.md'), '含点单文件', 'utf-8')
     await writeFile(join(source, 'UPPER.md'), '大写单文件', 'utf-8')
@@ -1419,9 +1419,9 @@ describe('安装入口补边', () => {
     // 拒绝原因逐条对应前置守卫（readdir 序不保证，按名字排序后比对）
     const skipped = [...response.skipped].sort((a, b) => a.name.localeCompare(b.name))
     expect(skipped).toEqual([
-      { name: 'Not Kebab', reason: '名称无效（仅允许字母、数字、下划线、连字符与中文）' },
+      { name: 'Not Kebab', reason: '技能 ID 须为 kebab-case' },
       { name: 'UPPER.md', reason: '技能 ID 须为 kebab-case' },
-      { name: 'weird.name.md', reason: '名称无效（仅允许字母、数字、下划线、连字符与中文）' },
+      { name: 'weird.name.md', reason: '技能 ID 须为 kebab-case' },
     ])
   })
 

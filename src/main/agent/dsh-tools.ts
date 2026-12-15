@@ -1,4 +1,4 @@
-// DeepSeek Harness 工具层：InkMind 文件工具注册 + 代理身份注册表 + 绑定 guard。
+﻿// DeepSeek Harness 工具层：InkMind 文件工具注册 + 代理身份注册表 + 绑定 guard。
 // 工具通过 dsh ToolRuntime 分发，调用方代理身份由 ToolRunContext.agent 提供。
 //
 // 权限模型只有两个正交维度，本文件是它们的执法点：
@@ -12,7 +12,6 @@ import { basename, join, relative, resolve } from 'node:path'
 import type { Stats } from 'node:fs'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { createGetSelectionTool } from './selection-tool.js'
-import { createWritingParamsTool } from '../tools/writing-params.js'
 import type { AgentError, AgentPersonaConfig } from '../../shared/types/agent.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
@@ -34,7 +33,7 @@ import { resolveSkillDir, resolveSkillsForAgent } from '../skills/skills-manager
 import { runSkillScript, SkillScriptBoundaryError } from './skill-script-runner.js'
 import { authorizeSkillScriptPath } from './skill-script-access.js'
 import { resolveNovelTarget, novelProductPathRoot } from './novel-path.js'
-import { currentSandboxPolicy, sandboxWriteVerdict } from './sandbox-enforcement.js'
+import { currentSandboxPolicy, fallbackSandboxPolicy, sandboxWriteVerdict } from './sandbox-enforcement.js'
 import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { effectiveScriptRanges, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
 import { mcpServerOf } from '../../shared/tool-catalog.js'
@@ -201,8 +200,9 @@ export interface AgentIdentity {
   readPolicyText?: string
   /** 预构建的目录指南文本（系统提示词注入；无文件能力时为 undefined） */
   directoryGuide?: string
-  /** 预构建的章节字数硬约束文本（区间取自写作参数设置；仅写作类代理有值）。
-   *  装配期异步读取后随身份下发：子代理身份桥是同步回调，父文本是同一份区间 */
+  /** 预构建的章节字数硬约束文本（静态政策：区间由模型调用 writing_params 读取；
+   *  仅当本会话同时绑定 writing_params 与 count_words 时有值）。
+   *  装配期算好后随身份下发：子代理身份桥是同步回调，父文本原样复用 */
   wordCountPolicyText?: string
   /** 嵌套委派深度（顶层代理=0；sub_session 事件 depth=代理 depth+1，即根会话直子=1） */
   depth?: number
@@ -356,7 +356,8 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
-  disposers.push(ctx.tools.register(createWritingParamsTool() as never))
+  // writing_params 的注册归 builtin-tools（它同时是设置卡与变量的所有者）：
+  // 此处再注册会以「tool already registered」失败并在每次引导留下 ERROR 日志。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
   // 正文体检（格式 / 字数 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
@@ -404,13 +405,13 @@ export function registerInkMindGlobalTools(ctx: {
  * 与官方 fs 闸门同一个源；策略服务未装配时 undefined → 判据按「不限制」放行
  * （与官方「无约束后端不声称约束」同口径）。
  */
-function sandboxWriteDenial(
+async function sandboxWriteDenial(
   exec: Readonly<ToolExecution>,
   identity: AgentIdentity,
   absTarget: string,
-): string | undefined {
-  const policy = currentSandboxPolicy(exec.agent?.session)
-  if (!policy) return undefined
+): Promise<string | undefined> {
+  // 官方策略服务缺席（插件未装配/升级失败）时按工作空间权限模式兜底，而不是当作「无限制」
+  const policy = currentSandboxPolicy(exec.agent?.session) ?? await fallbackSandboxPolicy()
   const inside = pathIsWithin(identity.cwd, absTarget)
   const verdict = sandboxWriteVerdict(policy, inside)
   return verdict.allowed ? undefined : verdict.reason
@@ -554,7 +555,7 @@ export function createChapterWriteTool() {
       if (typeof input.content !== 'string' || input.content.trim() === '') return errorText('EAGENT_MODEL', '缺少 content 参数（整章文本）')
       try {
         const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
-        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'chapter_write' })
         const denied = await enforceWritePermission(identity, auditTarget, 'chapter_write', writeDomain.cwd)
         if (denied) return denied
@@ -626,7 +627,7 @@ export function createChapterBeginTool() {
         const { owner, writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
         // 写权限与 .inkmind 黑名单、文件锁在提交时逐块复核；此处先判路径与权限面，
         // 避免模型对着无权路径写完一整章才被拒
-        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'chapter_begin' })
         const denied = await enforceWritePermission(identity, auditTarget, 'chapter_begin', writeDomain.cwd)
         if (denied) return denied
@@ -721,7 +722,7 @@ export function createChapterCommitTool() {
         }
         return errorText('EAGENT_MODEL', `提交章节失败: ${errorMessageOf(error)}`)
       }
-      const sandboxDenied = sandboxWriteDenial(exec, identity, fenced.absPath)
+      const sandboxDenied = await sandboxWriteDenial(exec, identity, fenced.absPath)
       if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: target.normalizedRel, tool: 'chapter_commit' })
       const denied = await enforceWritePermission(identity, fenced, 'chapter_commit', target.cwd)
       if (denied) return denied
@@ -835,7 +836,7 @@ export function createChapterPatchTool() {
         const parsed = readPatchRanges(input.patches)
         if (!parsed.ok) return errorText('EAGENT_MODEL', parsed.reason)
         const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
-        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'chapter_patch' })
         const denied = await enforceWritePermission(identity, auditTarget, 'chapter_patch', writeDomain.cwd)
         if (denied) return denied
@@ -966,7 +967,7 @@ export function createScriptWriteTool() {
         if (!isScriptPath(filePath)) {
           return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_write' })
         }
-        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_write' })
         const denied = await enforceWritePermission(identity, auditTarget, 'script_write', writeDomain.cwd)
         if (denied) return denied
@@ -1034,7 +1035,7 @@ export function createScriptPatchTool() {
         if (!isScriptPath(filePath)) {
           return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_patch' })
         }
-        const sandboxDenied = sandboxWriteDenial(exec, identity, auditTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_patch' })
         const denied = await enforceWritePermission(identity, auditTarget, 'script_patch', writeDomain.cwd)
         if (denied) return denied
@@ -1304,7 +1305,7 @@ export function createGenerateImageTool() {
         const outputDir = outputTarget.normalizedRel
         // 出图也是「往磁盘写产物」：权限模式的沙箱轴对它与正文同一条尺，
         // 否则「仅可查看」下仍能生成封面文件
-        const sandboxDenied = sandboxWriteDenial(exec, identity, outputTarget.absPath)
+        const sandboxDenied = await sandboxWriteDenial(exec, identity, outputTarget.absPath)
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: outputDir, tool: 'generate_image' })
         console.log(`[dsh-tools] generate_image novelId=${targetNovelId} model=${input.model ?? '(默认)'} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
         if (!(await hasImageModelConfigured(identity.agentDir))) {

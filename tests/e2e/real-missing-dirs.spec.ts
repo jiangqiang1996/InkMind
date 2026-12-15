@@ -161,7 +161,7 @@ test.beforeAll(async () => {
   await page.getByRole('button', { name: '新建小说' }).first().click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
-  await dialog.locator('input').first().fill(novelName)
+  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
   await dialog.getByRole('button', { name: /创建/ }).click()
   await expect(dialog).toBeHidden({ timeout: 10_000 })
   const card = page.locator('.novel-card').filter({ hasText: novelName })
@@ -216,9 +216,9 @@ test('T2 手动重建：预设快捷方式与自由命名同口径落盘', async
   const dirDialog = workspace.getByRole('dialog', { name: '新建目录' })
   await expect(dirDialog).toBeVisible()
   expect(await dirDialog.locator('.directory-option-name').allTextContents())
-    // 目录级别清单固定七项（含伏笔，落在三层规划之外）：契约主断言在
-    // tests/unit/shared/design-catalog.spec.ts（顶层清单恰为七项），此处只钉同一份集合与顺序
-    .toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库'])
+    // 顶层清单固定八项（含剧本轨，落在三层规划之外）：契约主断言在
+    // tests/unit/shared/design-catalog.spec.ts（顶层清单恰为八项），此处只钉同一份集合与顺序
+    .toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '剧本', '资料库'])
   // 按目录名精确命中：整 chip 的 hasText 子串匹配会连带命中「章纲」（描述含「与正文同构同 stem」），
   // 卡片自身是 button，用 role+name 一次定位到唯一项
   await dirDialog.getByRole('button', { name: /^正文/ }).click()

@@ -325,6 +325,24 @@ describe('数组元素形状校验与安全锚点', () => {
     expect(warnMessages().some(message => message.includes('agents.webToolNames：治理词表禁止覆盖，已回退内置值'))).toBe(true)
   })
 
+  it('宿主硬规则段（读取范围/写作政策/产出指令）禁止覆盖：旧工作空间全量快照不得固化旧版本', async () => {
+    await useOverride({
+      agents: { readPolicy: { rules: '旧读取规则', defaultScopes: {}, fallbackDefault: 'x', customAgentDefault: 'y' } },
+      writing: { writingPolicyInstruction: '旧写作政策' },
+      fileOutputInstructions: { chat: '旧产出指令' },
+    })
+    const main = await loadMain()
+
+    const snapshot = main.loadAppConstants()
+    expect(snapshot.agents.readPolicy).toEqual(FACTORY.agents.readPolicy)
+    expect(snapshot.writing.writingPolicyInstruction).toBe(FACTORY.writing.writingPolicyInstruction)
+    expect(snapshot.fileOutputInstructions).toEqual(FACTORY.fileOutputInstructions)
+    const warnings = warnMessages()
+    expect(warnings.some(message => message.includes('agents.readPolicy：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnings.some(message => message.includes('writing.writingPolicyInstruction：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnings.some(message => message.includes('fileOutputInstructions：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+  })
+
   it('agents 段其余键仍是可覆盖偏好：委派族与技能族名不纳入保护名单', async () => {
     // delegationToolNames 只用于子会话工具面收窄，skillToolNames 只用于面板分组：
     // 两者都不与「运行时注册集」同刻同源，覆盖它们不产生「出厂新增工具到不了用户」那类失效。
@@ -352,8 +370,14 @@ describe('数组元素形状校验与安全锚点', () => {
     // 命中自身
     expect(main.isLoaderProtectedConfigPath('ipcChannels')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents.readPolicy')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents.readPolicy.defaultScopes.general')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('writing.writingPolicyInstruction')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('fileOutputInstructions.chat')).toBe(true)
     // 命中更深层键（前缀语义：锚点整棵子树都不可写）
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames.0')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('paths.workspaceInstructionsFile')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('dirNames.temp')).toBe(false)
     expect(main.isLoaderProtectedConfigPath('ipcChannels.agentChat')).toBe(true)
     // agents 段其余键不连坐（词表面只保护 webToolNames 那一条路径）
     expect(main.isLoaderProtectedConfigPath('agents.toolLabels')).toBe(false)

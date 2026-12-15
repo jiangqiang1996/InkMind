@@ -17,7 +17,7 @@ export interface InlineInstruction {
 }
 
 /** 读取一份指令文件（绝不抛错：存在性/读取失败都降级为结构化占位） */
-export async function readInlineInstruction(path: string, maxChars: number): Promise<InlineInstruction> {
+async function readInlineInstruction(path: string, maxChars: number): Promise<InlineInstruction> {
   const info = await stat(path).catch(() => null)
   if (!info?.isFile()) return { path, exists: false }
   const base: InlineInstruction = { path, exists: true, bytes: info.size }

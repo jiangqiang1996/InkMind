@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { foldable } from '@codemirror/language'
-import { computeMarkdownFoldLines, markdownFoldExtension } from '../../../../src/renderer/utils/markdown-fold'
+import { computeMarkdownFoldLines, computeMarkdownFoldMap, markdownFoldExtension } from '../../../../src/renderer/utils/markdown-fold'
 
 const lines = (text: string): string[] => text.split('\n')
 
@@ -56,6 +56,30 @@ describe('computeMarkdownFoldLines：非折叠行与越界', () => {
 
   it('越界下标返回 null', () => {
     expect(computeMarkdownFoldLines(lines('# A'), 5)).toBeNull()
+  })
+})
+
+describe('computeMarkdownFoldMap：一次扫描与逐行结果等价', () => {
+  it('混合标题/列表/空行/续行文档逐行一致', () => {
+    const doc = lines([
+      '# T',
+      '## A',
+      'text',
+      '### A1',
+      '- item',
+      '  - child',
+      '    continuation',
+      '',
+      '## B',
+      '- x',
+      '  - y',
+      '- z',
+      'tail',
+    ].join('\n'))
+    const map = computeMarkdownFoldMap(doc)
+    for (let i = 0; i < doc.length; i += 1) {
+      expect(map.get(i) ?? null).toEqual(computeMarkdownFoldLines(doc, i))
+    }
   })
 })
 

@@ -3,8 +3,9 @@
 // - read-only           写入被沙箱挡死，审批面基本不会触发（正文工具等仍按常规闸门）；
 // - workspace-write     会话工作区内的写由沙箱放行，其余副作用照常询问；
 // - danger-full-access  全部放行，不推审批卡；
-// - auto                每次原生工具调用前由同一模型审查（auto-review.ts），
-//                       审查拒绝的调用再交用户批准；审查放行的直接执行。
+// - auto                每次需审批的原生工具调用前由同一模型审查（auto-review.ts），
+//                       审查拒绝的调用再交用户批准；需审批面 = MCP / 工作流 / approval.manualToolNames
+//                       与官方「每次原生调用」的差异见 needsApproval：只读/无副作用工具不审查。
 // 无人值守会话（CLI/流水线/纯模型）带 approvalExempt。
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -40,6 +41,8 @@ interface ToolExecutionLike {
   agent?: Agent
   callId?: string
   arguments?: unknown
+  /** 工具调用的中止信号（任务中止/超时）；auto 档审查必须跟随同一信号，不能留下孤儿请求 */
+  signal?: AbortSignal
 }
 
 interface PendingApproval {
@@ -53,6 +56,8 @@ interface PendingApproval {
 let windowManager: WindowManager | null = null
 /** 运行时 ctx（auto 档要给审查器取 llm 服务）：attachApprovalAnswerer 时登记 */
 let runtimeContext: Context | undefined
+/** 设置监听的退订函数：每次引导都会重新 attach，必须退订上一代，否则监听器随引导次数累积 */
+let settingsUnsubscribe: (() => void) | undefined
 const pending = new Map<string, PendingApproval>()
 /** 模式缓存：审批在工具派发热路径上，不能每次读盘；settings.yaml 变更即失效 */
 let cachedMode: ApprovalMode | undefined
@@ -125,6 +130,26 @@ function needsApproval(toolName: string): boolean {
   return approval.manualToolNames.includes(toolName)
 }
 
+/** auto 档无需模型审查的只读/纯交互工具：其余原生工具（含 delegate/import/保存草稿等
+ *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。 */
+const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
+  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body', 'script_inspect',
+  'writing_params', 'get_current_file', 'get_selection', 'get_goal',
+  'web_search', 'web_fetch', 'platform_search', 'advanced_search', 'free_search_test',
+  'multi_search', 'video_search', 'weather', 'research', 'cache_search', 'domain_search',
+  'detect_ai_text', 'humanize_text', 'rename_scan',
+  'skill', 'ask_user_question',
+  'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'get_format_spec',
+  'validate_file', 'book_stats', 'check_body_text', 'plan_chapter', 'get_workflow',
+  'list_novel_files', 'list_files', 'list_agents', 'list_pipelines', 'pipeline_status', 'list_pipeline_runs',
+  'list_versions', 'read_version_diff', 'list_skills', 'read_skill_file', 'list_custom_agents',
+  'list_plugins', 'get_settings', 'chat_status',
+])
+
+function autoReviewRequired(toolName: string): boolean {
+  return !AUTO_REVIEW_EXEMPT_TOOLS.has(toolName)
+}
+
 /** 该会话是否进入审批面：有身份、非无人值守、工具已绑定（模式差异由应答者处理） */
 function shouldAsk(agent: Agent | undefined, toolName: string): boolean {
   if (!agent) return false
@@ -147,10 +172,14 @@ type PreExecuteApproval = {
 
 /** 工具派发前：按四档权限模式裁决（沙箱轴已由文件系统写入口执法，这里只管审批轴）。 */
 async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteApproval | null> {
-  if (!needsApproval(exec.name)) return null
+  const manual = needsApproval(exec.name)
+  // 非 manual 工具只有 auto 档才进入审查面；先按工具名快速排除，再判会话资格。
+  // 顺序很重要：无人值守/未授权会话不该为一次注定不审查的调用去读权限设置（读盘故障会被当成裁决失败）。
+  if (!manual && !autoReviewRequired(exec.name)) return null
   if (!await shouldAsk(exec.agent, exec.name)) return null
-  const identity = getAgentIdentity(exec.agent)!
   const mode = await currentMode()
+  if (!manual && mode !== 'auto') return null
+  const identity = getAgentIdentity(exec.agent)!
   // 完全权限：一律放行，不推审批卡
   if (mode === 'danger-full-access') return null
   // 仅可查看：文件写入由沙箱在落盘入口无条件拒绝，审批面不再重复询问
@@ -158,11 +187,15 @@ async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteAp
   if (mode === 'read-only' && isFileWriteTool(exec.name)) return null
   // 自动审查：先让同一模型审一次；审查放行即执行，拒绝才转人工
   if (mode === 'auto') {
+    const paramsSummary = summarizeToolArgs(exec.arguments)
+    const timeout = AbortSignal.timeout(C().approval.autoReviewTimeoutMs)
+    const signal = exec.signal ? AbortSignal.any([exec.signal, timeout]) : timeout
     const verdict = await reviewToolCall(runtimeContext, {
       toolName: exec.name,
-      ...(summarizeToolArgs(exec.arguments) ? { paramsSummary: summarizeToolArgs(exec.arguments) } : {}),
+      ...(paramsSummary ? { paramsSummary } : {}),
       workspaceRoot: approvalWorkspaceRoot(identity),
       agentId: identity.agentId,
+      signal,
     })
     if (verdict === 'allow') {
       writeLog('info', 'agent', `[approval] 自动审查放行 tool=${exec.name} agent=${identity.agentId}`)
@@ -305,7 +338,8 @@ export function attachApprovalAnswerer(ctx: Context): void {
     return next()
   })
 
-  onSettingsUpdated(namespace => {
+  settingsUnsubscribe?.()
+  settingsUnsubscribe = onSettingsUpdated(namespace => {
     if (namespace === C().approval.settingsNamespace) invalidateApprovalModeCache()
   })
 }
@@ -314,5 +348,7 @@ export function attachApprovalAnswerer(ctx: Context): void {
 export function resetApprovalHostForTests(): void {
   windowManager = null
   pending.clear()
+  settingsUnsubscribe?.()
+  settingsUnsubscribe = undefined
   invalidateApprovalModeCache()
 }

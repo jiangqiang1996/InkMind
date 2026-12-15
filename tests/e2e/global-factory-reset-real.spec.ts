@@ -72,7 +72,7 @@ test('FR-0 前置：建一本带正文的小说，并在工作空间铺自定义
   await page.getByRole('button', { name: '新建小说' }).first().click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
-  await dialog.locator('input').first().fill(NOVEL_NAME)
+  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(NOVEL_NAME)
   await dialog.getByRole('button', { name: /创建/ }).click()
   await expect(dialog).toBeHidden({ timeout: 10_000 })
 

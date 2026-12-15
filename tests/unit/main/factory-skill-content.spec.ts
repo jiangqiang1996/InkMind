@@ -711,6 +711,50 @@ describe('技能正文承载平台作家课堂的投稿前自查口径', () => {
   })
 })
 
+describe('剧本相关技能的交付、诊断与改编边界', () => {
+  it('编写剧本写明目标形态节奏、短剧密度与本集结算', async () => {
+    const { body } = await readSkill('write-script')
+    expect(body).toContain('## 按目标形态定节奏')
+    expect(body).toContain('四拍密度参考')
+    expect(body).toContain('本集要有结算')
+    expect(body).toContain('不可替代的功能')
+  })
+
+  it('剧本体检写明问题卡、分级、保护性反例与修后复检', async () => {
+    const { body } = await readSkill('script-doctor')
+    expect(body).toContain('## 诊断—修复协议')
+    expect(body).toContain('P0 阻断')
+    expect(body).toContain('保护性反例')
+    expect(body).toContain('修后复检')
+  })
+
+  it('小说改编写明事件单元、逐集反制结算与逐场变化', async () => {
+    const { body } = await readSkill('adapt-to-script')
+    expect(body).toContain('先切「事件单元」')
+    expect(body).toContain('可见反制')
+    expect(body).toContain('场次目标、阻碍、变化')
+  })
+
+  it('剧本小说化写明不新增因果事件、扩写不加戏与不逐条翻动作行', async () => {
+    const { body } = await readSkill('novelize-script')
+    expect(body).toContain('不得新增改变因果的事件')
+    expect(body).toContain('扩写不是加戏')
+    expect(body).toContain('不把剧本动作行逐条翻成叙述')
+  })
+
+  it('剧本技能共享同一口径：开场 3 秒钩子；短剧区间走 writing_params，其他形态按剧本设定执行', async () => {
+    for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
+      const { body } = await readSkill(id)
+      expect(body, `${id} 不应残留 15 秒开场口径`).not.toContain('15 秒')
+      expect(body, `${id} 应统一使用开场 3 秒钩子`).toMatch(/3 秒/)
+    }
+    const { body: writeBody } = await readSkill('write-script')
+    const { body: doctorBody } = await readSkill('script-doctor')
+    expect(writeBody).toContain('不套用短剧区间')
+    expect(doctorBody).toContain('其他形态核对 `剧本/00-剧本设定.md` 的目标时长与篇幅')
+  })
+})
+
 describe('技能合并与下线的出厂形态', () => {
   it('改名判断并入 build-character：独立改名技能已下线', async () => {
     const ids = await factorySkillIds()

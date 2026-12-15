@@ -226,10 +226,18 @@ describe('saveMcpConfigText 落盘 settings.yaml', () => {
     })
   })
 
-  it('非法条目静默剔除后落盘（宽容口径与解析一致，仅合法条目进 yaml）', async () => {
-    await saveMcpConfigText(JSON.stringify({
+  it('非法条目拒绝落盘（fail-closed），已有配置原样保留', async () => {
+    await saveMcpConfigText(JSON.stringify({ servers: { ok: { command: 'c' } } }))
+    await expect(saveMcpConfigText(JSON.stringify({
       servers: { ok: { command: 'c' }, bad: { args: [] } },
-    }))
+    }))).rejects.toThrow('MCP 服务器 bad 配置无效')
+    const section = await readMcpSection()
+    expect(Object.keys(section.servers as Record<string, unknown>)).toEqual(['ok'])
+  })
+
+  it('非法 JSON 拒绝落盘，不把全部服务器清空', async () => {
+    await saveMcpConfigText(JSON.stringify({ servers: { ok: { command: 'c' } } }))
+    await expect(saveMcpConfigText('{ broken')).rejects.toThrow('MCP 配置不是合法 JSON')
     const section = await readMcpSection()
     expect(Object.keys(section.servers as Record<string, unknown>)).toEqual(['ok'])
   })

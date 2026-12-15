@@ -405,6 +405,25 @@ describe('migrateWorkspace 小说记录消毒', () => {
     expect(config.novels).toEqual([])
   }, 30_000)
 
+  it('小说路径是普通文件/非目录时清除记录，不把文件搬进新根', async () => {
+    const oldRoot = join(tmpDir, 'old-ws')
+    const newRoot = join(tmpDir, 'new-ws')
+    await mkdir(oldRoot, { recursive: true })
+    await writeFile(join(oldRoot, 'not-a-dir'), 'x', 'utf-8')
+    await writeConfigRaw({
+      workspaceRoot: oldRoot,
+      novels: [novel('not-a-dir', join(oldRoot, 'not-a-dir'))],
+      uiPreferences: {},
+    })
+
+    await migrateWorkspace(oldRoot, newRoot)
+
+    expect(consoleSpies.warn.mock.calls.some(call => String(call[0]).includes('不符合小说目录契约'))).toBe(true)
+    expect(existsSync(join(oldRoot, 'not-a-dir'))).toBe(true)
+    expect(existsSync(join(newRoot, 'not-a-dir'))).toBe(false)
+    expect((await readAppConfigStrict()).novels).toEqual([])
+  }, 30_000)
+
   it('源目录缺失的记录迁移即清除：新根配置不留断链孤儿', async () => {
     const oldRoot = join(tmpDir, 'old-ws')
     const newRoot = join(tmpDir, 'new-ws')

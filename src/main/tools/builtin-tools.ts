@@ -159,8 +159,8 @@ async function builtinToolVariablesOf(def: BuiltinToolDef): Promise<Record<strin
   }
 }
 
-/** 校验并落盘工具变量（单工具整组替换；未知变量/非法值点名拒绝，不静默丢弃） */
-export async function saveBuiltinToolVariables(id: string, variables: Record<string, unknown>): Promise<void> {
+/** 校验并归一工具变量（不落盘）：设置页保存前可先校验，避免「密钥已写、变量被拒」的半保存 */
+function normalizeBuiltinToolVariables(id: string, variables: Record<string, unknown>): { def: NonNullable<ReturnType<typeof builtinToolDef>>; next: Record<string, string> } {
   const def = builtinToolDef(id)
   if (!def) throw new Error('未知的内置工具')
   const specs = def.variables ?? []
@@ -189,6 +189,17 @@ export async function saveBuiltinToolVariables(id: string, variables: Record<str
       next[spec.key] = value
     }
   }
+  return { def, next }
+}
+
+/** 只校验不落盘（settings 保存入口在写密钥前调用，保证整次保存原子性语义） */
+export function validateBuiltinToolVariables(id: string, variables: Record<string, unknown>): void {
+  normalizeBuiltinToolVariables(id, variables)
+}
+
+/** 校验并落盘工具变量（单工具整组替换；未知变量/非法值点名拒绝，不静默丢弃） */
+export async function saveBuiltinToolVariables(id: string, variables: Record<string, unknown>): Promise<void> {
+  const { def, next } = normalizeBuiltinToolVariables(id, variables)
   if (def.id === 'writing_params') {
     await saveWritingParams({
       ...(next.chapterWords !== undefined ? { chapterWords: next.chapterWords } : {}),
@@ -313,6 +324,8 @@ export function disposeBuiltinTools(): void {
   unsubscribe?.()
   unsubscribe = null
   for (const [toolName, dispose] of [...live]) {
+    // 整体销毁语义：旧运行时注册表随 fiber 树一并销毁，所有权必须清空（否则下一次 attach
+    // 会因 live 仍有同名条目而跳过注册）；单个 disposer 抛错只留痕，不影响其余注销与清表。
     live.delete(toolName)
     try {
       dispose()

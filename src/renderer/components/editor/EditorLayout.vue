@@ -990,6 +990,7 @@ import { scriptToHtml } from '@shared/script-export'
 import { isCharacterGraphFileName } from '@shared/character-graph-format'
 import { isImeComposing } from '../../utils/ime'
 import { describeThrown, isMissingFileError } from '../../utils/errors'
+import { copyTextToClipboard } from '../../utils/clipboard'
 import { formatElapsed } from '../../utils/chat-cards'
 import { truncatePath } from '../../utils/text-truncate'
 import { findTreeNode } from '../../utils/tree'
@@ -2044,15 +2045,11 @@ function handleTabPin(tabId: string) {
   message.info(editor.isPinned(tabId) ? '已固定标签页' : '已取消固定')
 }
 
-function handleTabCopyPath(tabId: string) {
+async function handleTabCopyPath(tabId: string) {
   const tab = editor.tabs.find(t => t.id === tabId)
-  if (tab) {
-    navigator.clipboard.writeText(tab.path).then(() => {
-      message.success(C().uiMessages.pathCopied)
-    }).catch(() => {
-      message.error(C().uiMessages.pathCopyFailed)
-    })
-  }
+  if (!tab) return
+  if (await copyTextToClipboard(tab.path) === 'ok') message.success(C().uiMessages.pathCopied)
+  else message.error(C().uiMessages.pathCopyFailed)
 }
 
 function handleTabRevealInTree(tabId: string) {
@@ -2936,8 +2933,8 @@ async function closeTab(tabId: string) {
   if (await prepareCloseTabs([tabId])) editor.closeTab(tabId)
 }
 
-// 批量关闭时 store 会保留 pinned 标签：防抖定时器清理须与实际关闭集合对齐，
-// 否则仍打开的 pinned dirty 标签在途排程被清掉，防抖窗口内的内容不再自动落盘
+// 批量关闭入口（closeOtherTabs/closeTabsToLeft/... 的调用方）会保留 pinned 标签：防抖定时器清理
+// 须与实际关闭集合对齐，否则仍打开的 pinned dirty 标签在途排程被清掉，防抖窗口内的内容不再自动落盘
 function closableIds(ids: string[]): string[] {
   return ids.filter(id => !editor.isPinned(id))
 }
@@ -3819,12 +3816,8 @@ async function handleCopyPath(kind: 'relative' | 'absolute' | 'name', nodeArg?: 
     }
   }
   closeContextMenu()
-  try {
-    await navigator.clipboard.writeText(text)
-    message.success(C().uiMessages.pathCopied)
-  } catch {
-    message.error(C().uiMessages.pathCopyFailed)
-  }
+  if (await copyTextToClipboard(text) === 'ok') message.success(C().uiMessages.pathCopied)
+  else message.error(C().uiMessages.pathCopyFailed)
 }
 // 新建对话框兄弟条目清单随树与对话框父目录响应式收敛：重名即时校验输入源
 // （主进程 createEntry 的 existsSync 拒绝是最终防线，本清单仅提前给出可见反馈）

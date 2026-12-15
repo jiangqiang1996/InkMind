@@ -245,6 +245,8 @@ test.describe('Layout — 编辑器', () => {
     await session.page.locator('.novel-card').filter({ hasText: novelName }).getByRole('button', { name: '打开' }).click()
     const workspace = await opened
     await expect(workspace.locator('.workspace-shell')).toBeVisible()
+    // 工作台 shell 先于三栏子树挂载：等画布节点出现再做 DOM 结构断言，避免空窗期假失败
+    await expect(workspace.locator('.editor-canvas')).toBeVisible({ timeout: 10_000 })
 
     const layout = await workspace.evaluate(() => ({
       hasSidebar: document.querySelector('.workspace-sidebar') !== null,

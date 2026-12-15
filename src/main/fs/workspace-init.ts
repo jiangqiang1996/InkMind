@@ -14,7 +14,7 @@ import type { NovelItem } from '../../shared/types/index.js'
 import { writeJson } from './json-ops.js'
 import { withConfigWriteLock } from '../settings/settings-write-queue.js'
 import { seedWorkspaceDefaults } from './workspace-seed.js'
-import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates } from './novel-ops.js'
+import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates, assertNovelPath } from './novel-ops.js'
 
 import { describeError } from '../../shared/error-text.js'
 /** 配置目录回退（app.getPath 不可用时的兜底）：惰性函数——模块顶层固化 homedir 会在
@@ -76,9 +76,11 @@ function normalizeConfig(parsed: Partial<InkMindConfig>): InkMindConfig {
  * 工作空间所在卷是否可达：stat 工作空间返回 ENOENT 有两种成因——目录被删（卷仍在）与
  * 卷本身不存在（Windows 盘符拔出、网络盘断开时卷根的 stat 同样是 ENOENT）。
  * 卷根可达才允许按「用户删除工作空间」恢复出厂；卷根不可达一律按暂时不可用保留配置。
- * POSIX 的卷根恒为 /（挂载点随卷卸载一起消失，无通用探测面），该判定对盘符/UNC 形态生效。
+ * POSIX 的卷根恒为 /（挂载点随卷卸载一起消失，无通用探测面）：一律按暂时不可用处理，
+ * 保留配置交给用户重新选择，绝不因一次掉盘把 novels/uiPreferences 清成空库。
  */
 async function isWorkspaceVolumeReachable(target: string): Promise<boolean> {
+  if (process.platform !== 'win32') return false
   const volumeRoot = parse(resolve(target)).root
   try {
     await stat(volumeRoot)
@@ -101,8 +103,9 @@ export async function initWorkspace(options: { healImportStates?: boolean } = {}
   try {
     const raw = await readFile(configFile, 'utf-8')
     const parsed = JSON.parse(raw) as Partial<InkMindConfig>
-    // 字面量 null 等非对象配置在 normalizeConfig 读取字段时抛 TypeError，
-    // 由本 catch 转为中文友好错误（与拆分前行为一致）
+    // 字面量 null / 数组等非对象配置在 normalizeConfig 读取字段时会被静默归一成空配置
+    // （数组展开成数字键），必须在入口拒绝，避免后续写回时覆盖原内容
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('配置根不是对象')
     config = normalizeConfig(parsed)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -275,7 +278,7 @@ export async function readAppConfigStrict(): Promise<InkMindConfig> {
   }
   // 字面量 null / 非对象（合法 JSON 但结构损坏）：同样转中文友好错误，
   // 防止 null 取属性抛英文 TypeError 绕过本契约、经 IPC rejection 原样抵达渲染端 toast
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('工作空间配置文件损坏，请手动检查或删除后重新初始化')
   }
   // 与 initWorkspace 的最小结构校验同源（normalizeConfig）：非字符串 workspaceRoot / 非对象 uiPreferences 不得流向调用方（settings 迁移入口、theme）
@@ -429,7 +432,8 @@ export async function migrateWorkspace(oldRoot: string | null, newRoot: string):
         moved.push({ from, to })
       }
       const resolvedOldRoot = resolve(oldRoot)
-      for (const novel of configNext.novels) {
+      // 遍历快照：分支内用 filter 原地清除无效记录，直接遍历原数组会跳过紧邻的下一条
+      for (const novel of [...configNext.novels]) {
         // 与 novel-ops validateNovelId 同口径消毒：config.json 可被手工改坏，id/path 可能为非字符串
         // （?? 只挡 null/undefined），直接 join/existsSync 会抛英文 TypeError 穿透迁移流程；
         // id 还须不含分隔符/遍历符/保留名——含 '..\' 的 id 会让 join(newRoot, id) 逃出工作空间，
@@ -452,6 +456,15 @@ export async function migrateWorkspace(oldRoot: string | null, newRoot: string):
         }
         const from = novel.path
         const to = join(newRoot, novel.id)
+        try {
+          // 与列表/打开链路同一把尺：拒绝符号链接、非目录、保留子目录与 id/目录名不一致，
+          // 避免迁移把链接目标或工作空间日志目录整体搬进小说目录。
+          assertNovelPath(resolvedOldRoot, from, novel.id)
+        } catch (error) {
+          configNext.novels = configNext.novels.filter(item => item !== novel)
+          console.warn(`[workspace-init] 小说 ${novel.id} 的 path 不符合小说目录契约，迁移时清除: ${from} (${describeError(error)})`)
+          continue
+        }
         if (existsSync(from)) {
           if (existsSync(to)) throw new Error(`目标小说目录已存在：${novel.id}`)
           await moveDirectory(from, to)

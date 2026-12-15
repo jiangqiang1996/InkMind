@@ -24,7 +24,7 @@ import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { agentLabels } from '../../shared/types/agent.js'
-import { assertUniqueBlockIds, blockTreeDepth } from '../../shared/pipeline/plan.js'
+import { assertUniqueBlockIds, blockTreeDepth, isRelativeWorkspacePath } from '../../shared/pipeline/plan.js'
 import { writeJson } from '../fs/json-ops.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { defaultScopeFor, effectiveScopes } from '../fs/agent-config.js'
@@ -93,6 +93,9 @@ function requireAgentId(value: unknown, message: string): string {
 function requirePathValue(value: unknown, message: string, maxLength: number): string {
   const path = requireString(value, message, maxLength)
   if (path.includes('\0')) throw new Error(message)
+  // 与编译期 assertReadablePath 同一把尺：保存/读盘阶段就拒绝绝对路径、盘符、上溯与段尾点/空格，
+  // 不能等 run 编译时才失败（那时模板已保存、预览也显示合法）。
+  if (!isRelativeWorkspacePath(path)) throw new Error(`${message}：必须是工作空间相对路径`)
   // 配置目录黑名单：产物/输入/清单都不允许指向 .inkmind（编译期后的读盘与修复摘录会绕过词法校验）
   if (path.split(/[\\/]+/).some(isInkmindPathSegment)) throw new Error(`${message}：不得指向工作空间配置目录`)
   return path

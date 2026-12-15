@@ -43,7 +43,7 @@ import {
   writePermissionViolation,
 } from './fs-access.js'
 import { identityForSignal } from './fs-context.js'
-import { sandboxWriteVerdict, type SandboxMode } from './sandbox-enforcement.js'
+import { fallbackSandboxPolicy, sandboxWriteVerdict, type SandboxMode } from './sandbox-enforcement.js'
 import { validatePath, WorkspaceBoundaryError, type FencedPath } from '../fs/path-fence.js'
 
 import { describeError } from '../../shared/error-text.js'
@@ -349,7 +349,10 @@ export class InkMindFileSystem extends LocalFileSystem {
     // 与工具是否已绑定、审批模式为何无关——官方沙箱后端的位置就在这之前。
     // `workspace-write` 的边界由紧随其后的 requireWritableTarget（cwd 围栏）承担，
     // 两处口径同一条会话工作区根，故这里只需判定「是否已在围栏内」。
-    const sandbox = sandboxWriteVerdict(sandboxPolicy, isPathInside(identity.cwd, absPath))
+    // 官方逐调用策略缺席（沙箱插件未装配）时按工作空间权限模式兜底：不能把「无约束后端」
+    // 解释成「用户选了仅可查看也可以写」。
+    const effectivePolicy = sandboxPolicy ?? await fallbackSandboxPolicy()
+    const sandbox = sandboxWriteVerdict(effectivePolicy, isPathInside(identity.cwd, absPath))
     if (!sandbox.allowed) throw new FsError(sandbox.reason, sandbox.code)
     const violation = await writePermissionViolation(identity, fenced, tool)
     if (violation) throw new FsError(violation.message, 'FS_PERMISSION_DENIED')

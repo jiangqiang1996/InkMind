@@ -64,7 +64,7 @@ test('保存正文：目录树静默刷新（无 loading 闪烁）且字数更�
   await expect(page.locator('.novel-list-view')).toBeVisible({ timeout: 20_000 })
   await page.getByRole('button', { name: '新建小说' }).first().click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
-  await dialog.locator('input').first().fill(novelName)
+  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(novelName)
   await dialog.getByRole('button', { name: /创建/ }).click()
   const card = page.locator('.novel-card').filter({ hasText: novelName })
   await expect(card).toBeVisible({ timeout: 10_000 })

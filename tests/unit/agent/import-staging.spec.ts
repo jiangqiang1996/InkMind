@@ -286,11 +286,11 @@ describe('import-staging / 收口', () => {
     expect(holders.updateNovelImportState).toHaveBeenCalled()
   })
 
-  it('收口写态失败只留 warn 痕（书不该卡在「导入中」进不去）', async () => {
+  it('收口写态失败：拒绝并向模型报错，在途登记保留以便重试（不谎报成功）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
     holders.updateNovelImportState.mockRejectedValueOnce(new Error('配置写盘失败'))
-    await expect(finishImport('nv-abc', 'done')).resolves.toBeUndefined()
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('导入态收口失败'))
-    expect(isImportRunning('nv-abc')).toBe(false)
+    await expect(finishImport('nv-abc', 'done')).rejects.toThrow('配置写盘失败')
+    expect(isImportRunning('nv-abc')).toBe(true)
   })
 
   it('done 且台账有未成功条目：拒绝收口（导入态不动、在途登记不摘）', async () => {

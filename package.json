@@ -1,8 +1,8 @@
 {
   "name": "inkmind-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "墨灵 InkMind 桌面端 - AI 辅助小说创作桌面应用（apps/desktop）",
+  "description": "墨灵 InkMind 桌面端 - AI 辅助小说创作桌面应用",
   "main": "out/main/index.js",
   "author": {
     "name": "随心",
@@ -13,7 +13,7 @@
     "type": "git",
     "url": "https://gitee.com/jiangqiang1996/ink-mind.git"
   },
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "desktopName": "inkmind.desktop",
   "type": "module",
   "bin": {

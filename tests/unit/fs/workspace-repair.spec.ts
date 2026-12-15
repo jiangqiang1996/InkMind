@@ -324,15 +324,11 @@ describe('repairWorkspaceConfig · 出厂已删常量键收敛', () => {
 
     expect(report.failures).toEqual([])
     const after = JSON.parse(await readFile(target(CONSTANTS_FILE), 'utf-8')) as Record<string, unknown>
-    const afterDirs = after.dirNames as Record<string, unknown>
-    expect(afterDirs.recap).toBeUndefined()
-    expect(after.retiredKey).toBeUndefined()
-    // 出厂键空间内一个键都不能少（收敛只删键不重置结构）
-    const factory = JSON.parse(await readBundleText(CONSTANTS_FILE)) as { dirNames: Record<string, unknown> }
-    expect(Object.keys(afterDirs).sort()).toEqual(Object.keys(factory.dirNames).sort())
+    // 全量旧快照 = 出厂默认 + 两个陈旧键：默认键全部剔除后覆盖层回到空对象（升级拿新值）
+    expect(after).toEqual({})
   }, 60_000)
 
-  it('出厂键空间内的覆盖值原样保留（收敛只删键不重置值）', async () => {
+  it('只保留用户真正改过的键（同段其余默认键剔除，段内不再固化旧版）', async () => {
     await seedWorkspace()
     const overlay = JSON.parse(await readFile(target(CONSTANTS_FILE), 'utf-8')) as Record<string, unknown>
     ;(overlay.dirNames as Record<string, unknown>).mainOutline = '自定义总纲'
@@ -341,7 +337,17 @@ describe('repairWorkspaceConfig · 出厂已删常量键收敛', () => {
     await repairWorkspaceConfig(inkmindDir)
 
     const after = JSON.parse(await readFile(target(CONSTANTS_FILE), 'utf-8')) as Record<string, unknown>
-    expect((after.dirNames as Record<string, unknown>).mainOutline).toBe('自定义总纲')
+    expect(after).toEqual({ dirNames: { mainOutline: '自定义总纲' } })
+  }, 60_000)
+
+  it('空对象段（无任何有效覆盖）整段剔除', async () => {
+    await seedWorkspace()
+    await writeFile(target(CONSTANTS_FILE), JSON.stringify({ app: {} }), 'utf-8')
+
+    await repairWorkspaceConfig(inkmindDir)
+
+    const after = JSON.parse(await readFile(target(CONSTANTS_FILE), 'utf-8')) as Record<string, unknown>
+    expect(after).toEqual({})
   }, 60_000)
 
   it('覆盖层损坏不动本路径（交给配置修复备份恢复）', async () => {
@@ -350,9 +356,9 @@ describe('repairWorkspaceConfig · 出厂已删常量键收敛', () => {
 
     const report = await repairWorkspaceConfig(inkmindDir)
 
-    // 损坏由配置修复路径备份恢复，收敛路径不接管
+    // 损坏由配置修复路径备份恢复；恢复出的全量出厂副本随后被覆盖层归一为空（默认值直接走出厂）
     expect(report.restoredFiles).toContain(CONSTANTS_FILE)
     const after = JSON.parse(await readFile(target(CONSTANTS_FILE), 'utf-8')) as Record<string, unknown>
-    expect(after.dirNames).toBeDefined()
+    expect(after).toEqual({})
   }, 60_000)
 })

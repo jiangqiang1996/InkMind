@@ -168,7 +168,7 @@ let perfPreviousAt = 0
 /**
  * 记录一个阶段边界（启动链、窗口首帧等）：距上一条标记的耗时 + 自进程启动的累计，落一条 `[perf]` 日志。
  * 仅测量——取时走 perf_hooks，落盘走 writeLog 既有缓冲/微批链，不调度、不改变调用方行为。
- * 行形态 `stage=<id> delta=<ms> total=<ms>[ note=<文本>]` 供 `tests/e2e/perf-baseline.spec.ts` 抽取。
+ * 行形态 `stage=<id> delta=<ms> total=<ms>[ note=<文本>]` 供 `tests/e2e/render-performance.spec.ts` 的 P8 门禁抽取。
  */
 export function perfMark(stage: string, note?: string): void {
   const at = performance.now()

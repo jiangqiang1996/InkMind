@@ -37,13 +37,13 @@ describe('editor store — 补充', () => {
   })
 
   // ── reorderTabs 边界 ────────────────────────────────────
-  it('reorderTabs：正常移动到目标位置', () => {
+  it('reorderTabs：正常移动到目标位置（插到目标之前）', () => {
     const store = useEditorStore()
     store.openTab(mkFile('a.md'))
     store.openTab(mkFile('b.md'))
     store.openTab(mkFile('c.md'))
     store.reorderTabs('a.md', 'c.md')
-    expect(store.tabs.map(t => t.path)).toEqual(['b.md', 'c.md', 'a.md'])
+    expect(store.tabs.map(t => t.path)).toEqual(['b.md', 'a.md', 'c.md'])
   })
 
   it('reorderTabs：fromId 不存在时忽略', () => {

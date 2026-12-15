@@ -17,6 +17,7 @@ import {
   defaultPersona,
   parseAgentPresetsText,
   serializeAgentPresets,
+  updateAgentPresetsText,
   type AgentPresetsConfig,
 } from '../fs/agent-presets-format.js'
 
@@ -44,9 +45,17 @@ export async function readAgentPresetsFile(inkmindDir: string): Promise<AgentPre
   }
 }
 
-/** 保存代理配置：全量重写工作空间 agent-presets.yml（工作空间文件即真源，无差量计算） */
+/** 保存代理配置：在原文件上就地更新受管字段，保留注释、未知插件行与 persona 额外字段 */
 export async function writeAgentPresetsFile(inkmindDir: string, config: AgentPresetsConfig): Promise<void> {
-  await writeTextAtomically(agentPresetsFilePath(inkmindDir), serializeAgentPresets(config))
+  const path = agentPresetsFilePath(inkmindDir)
+  let raw: string | null = null
+  try {
+    raw = await readFile(path, 'utf-8')
+  } catch (error) {
+    // 缺失 = 首次写入，按固定序列化创建；其它读故障不得静默覆盖（可能是权限/句柄问题）
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  await writeTextAtomically(path, raw === null ? serializeAgentPresets(config) : updateAgentPresetsText(raw, config))
 }
 
 /**

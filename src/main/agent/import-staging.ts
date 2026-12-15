@@ -250,11 +250,12 @@ export async function finishImport(novelId: string, outcome: 'done' | 'unfinishe
     const blocked = await inspectPlaceLedger(root, novelId)
     if (blocked) throw new Error(blocked)
   }
-  activeImports.delete(novelId)
   if (root) {
+    // 先落状态再摘在途登记：写盘失败时保持「导入中」，模型重试可修复；先摘登记会向模型
+    // 谎报成功，而磁盘记录永久停在 importing（只能等启动自愈）。
     await updateNovelImportState(root, novelId, outcome === 'done' ? undefined : 'unfinished', getAppConfigPath())
-      .catch(error => writeLog('warn', 'main', `[import-staging] 导入态收口失败 novel=${novelId}: ${describeError(error)}`))
   }
+  activeImports.delete(novelId)
   writeLog('info', 'main', `[import-staging] 导入收口 novel=${novelId} outcome=${outcome}${note ? ` note=${note}` : ''}`)
   windowManager?.broadcastNovelsChanged()
 }

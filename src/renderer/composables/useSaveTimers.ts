@@ -1,5 +1,6 @@
 import { C } from '@shared/app-config'
 import { getCurrentScope, onScopeDispose } from 'vue'
+import { describeThrown } from '../utils/errors'
 
 type TimerHandle = number
 
@@ -60,7 +61,7 @@ export function useSaveTimers(): SaveScheduler {
         await task(version)
       } catch (error) {
         // 任务失败不得产生未捕获 rejection；版本号已固定，调用方可经 isCurrent 检测过期写入
-        const message = error instanceof Error ? error.message : String(error)
+        const message = describeThrown(error)
         console.error(`[useSaveTimers] 防抖保存任务失败 key=${key} version=${version}:`, error)
         void Promise.resolve(window.inkmind?.log?.write?.('error', `防抖保存任务失败 key=${key} version=${version}: ${message}`, 'use-save-timers')).catch(() => undefined)
       }

@@ -868,7 +868,9 @@ export class SessionManager {
       for (const key of keys) queued.add(key)
       this.pendingSessionDiscards.set(novelId, queued)
       writeLog('info', 'agent', `history_discard_deferred novel=${novelId} keys=${keys.length} activeTasks=${state.activeTaskIds.size}`)
-      return { discarded: keys }
+      // 契约：discarded 只含本次真正销毁的键；延后补剪的键不得回给调用方（调用方据此释放挂载授权，
+      // 在途任务仍有挂载依赖）。补剪由 pendingSessionDiscards 在任务收口后完成。
+      return { discarded: [] }
     }
     // 被销毁会话的待送达消息一并清退：模型上下文已被修剪，续投会造成归属漂移
     if (state) this.purgePending(novelId, state, entry => keys.includes(entry.historyKey), 'history-discard')
@@ -985,8 +987,11 @@ export class SessionManager {
    *  - 文件写入改道到该轮 taskId（activeTaskIdRef），不再污染旧消息的变更卡。
    *
    *  与官方驱动器的分工：驱动器负责**何时**再来一轮，本观察者只负责**这一轮在界面上是什么**。 */
-  private startGoalRoundWatch(novelId: string, historyKey: string, session: DshSession, state: SessionState): void {
+  private startGoalRoundWatch(novelId: string, historyKey: string, session: DshSession, state: SessionState, ownerTaskId?: string): void {
     if (state.goalWatches.has(historyKey)) return
+    /** 草稿归属的宿主任务 id：goal 续行轮沿用会话身份（identity.scope.taskId），
+     *  轮任务 id 只是渲染层气泡；收轮时两者都要清，否则 goal 轮开始的章节草稿永久占位。 */
+    const draftOwnerTaskId = ownerTaskId ?? state.writeTaskRefs.get(historyKey)?.taskId
     /** 当前在途的 goal 轮（null = 两轮之间，官方尚未开新轮） */
     let active: {
       taskId: string
@@ -1011,6 +1016,10 @@ export class SessionManager {
       if (!active) return
       const round = active
       active = null
+      // 章节草稿只有内存态：goal 轮收尾未提交的草稿必须释放，否则同一文件后续写入会被
+      // 「draft in flight」永久拒绝。同时清会话宿主任务 id（identity.scope.taskId）。
+      if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
+      if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
       state.activeTaskIds.delete(round.taskId)
       state.taskControllers.delete(round.taskId)
       state.taskAbortSessions.delete(round.taskId)
@@ -1086,53 +1095,18 @@ export class SessionManager {
       round.sawEvent = true
       if (event.type === 'text_delta') {
         round.text += event.delta
-        this.forward(novelId, C().ipcChannels.AGENT_TEXT_DELTA, { taskId: round.taskId, delta: event.delta, cumulativeOffset: round.text.length })
+        this.forwardTextDelta(novelId, round.taskId, event.delta, round.text.length)
       } else if (event.type === 'reasoning_delta') {
         round.reasoning += event.delta.length
-        this.forward(novelId, C().ipcChannels.AGENT_REASONING, { taskId: round.taskId, delta: event.delta })
+        this.forwardReasoning(novelId, round.taskId, event.delta)
       } else if (event.type === 'context_usage') {
         this.forwardContextUsage(novelId, round.taskId, event)
       } else if (event.type === 'tool_start' || event.type === 'tool_end') {
-        this.forward(novelId, C().ipcChannels.AGENT_TOOL_EVENT, {
-          taskId: round.taskId,
-          tool: event.tool,
-          phase: event.type === 'tool_start' ? 'start' : 'end',
-          ...(event.callId ? { callId: event.callId } : {}),
-          ...(event.type === 'tool_start' && event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
-          ...(event.type === 'tool_end' && event.resultSummary ? { resultSummary: event.resultSummary } : {}),
-          ...(event.type === 'tool_end' && typeof event.success === 'boolean' ? { success: event.success } : {}),
-        })
+        this.forwardToolEvent(novelId, round.taskId, event)
       } else if (event.type === 'sub_session') {
-        this.forward(novelId, C().ipcChannels.AGENT_SUB_SESSION_EVENT, {
-          taskId: round.taskId,
-          subTaskId: event.subTaskId,
-          agentId: event.agentId,
-          phase: event.phase,
-          ...(typeof event.depth === 'number' ? { depth: event.depth } : {}),
-          ...(event.parentSubTaskId ? { parentSubTaskId: event.parentSubTaskId } : {}),
-          ...(event.phase === 'delta' && event.delta !== undefined ? { delta: event.delta } : {}),
-          ...(event.phase === 'reasoning' && event.delta !== undefined ? { delta: event.delta } : {}),
-          ...(event.phase === 'tool' ? {
-            tool: event.tool,
-            toolPhase: event.toolPhase,
-            ...(event.callId ? { callId: event.callId } : {}),
-            ...(event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
-            ...(event.resultSummary ? { resultSummary: event.resultSummary } : {}),
-            ...(typeof event.success === 'boolean' ? { success: event.success } : {}),
-          } : {}),
-          ...(event.phase === 'done' ? { summary: event.summary } : {}),
-          ...(event.phase === 'error' ? { error: event.error } : {}),
-        })
+        this.forwardSubSession(novelId, round.taskId, event)
       } else if (event.type === 'compaction') {
-        this.forward(novelId, C().ipcChannels.AGENT_COMPACTION, {
-          sessionId: historyKey,
-          taskId: round.taskId,
-          compactionId: event.compactionId,
-          shadowedCount: event.shadowedCount,
-          shadowedTokens: event.shadowedTokens,
-          provider: event.provider,
-          model: event.model,
-        })
+        this.forwardCompaction(novelId, historyKey, round.taskId, event)
       } else if (event.type === 'turn_end') {
         finishRound(event.reason)
       }
@@ -1148,6 +1122,8 @@ export class SessionManager {
           active.controller.abort()
           const round = active
           active = null
+          if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
+          if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
           state.activeTaskIds.delete(round.taskId)
           state.taskControllers.delete(round.taskId)
           state.taskAbortSessions.delete(round.taskId)
@@ -1488,7 +1464,8 @@ export class SessionManager {
       ? { ...persona, prefix: [persona.prefix, rewriteInstruction].filter(Boolean).join('\n\n') }
       : persona
     // 选区不再拼进提示词：模型需要时调用 get_selection 读取（提示词零变量/零文本注入）。
-    // selectedText 仍随身份下发，供 get_selection 与 write 的选区回填使用。
+    // selectedText 仍随身份下发，供 get_selection 工具读取；写入目标由 rewriteTargetPath 裁决，
+    // 渲染层收到写回结果后再用同一份选区把替换文本拼回原文。
     const prompt = [handoffBlock, contextText, data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
     /** 同一任务同一目标的显式写入串行：并发工具调用共享观察台账，后到者只能基于前一次成功结果继续。 */
     const directWriteQueues = new Map<string, Promise<unknown>>()
@@ -1718,55 +1695,18 @@ export class SessionManager {
       } else if (event.type === 'text_delta') {
         assistantText += event.delta
         turnTextByTask.set(turnTaskId, (turnTextByTask.get(turnTaskId) ?? '') + event.delta)
-        this.forward(novelId, C().ipcChannels.AGENT_TEXT_DELTA, { taskId: turnTaskId, delta: event.delta, cumulativeOffset: assistantText.length })
+        this.forwardTextDelta(novelId, turnTaskId, event.delta, assistantText.length)
       } else if (event.type === 'reasoning_delta') {
         reasoningChars += event.delta.length
-        this.forward(novelId, C().ipcChannels.AGENT_REASONING, { taskId: turnTaskId, delta: event.delta })
+        this.forwardReasoning(novelId, turnTaskId, event.delta)
       } else if (event.type === 'tool_start' || event.type === 'tool_end') {
-        this.forward(novelId, C().ipcChannels.AGENT_TOOL_EVENT, {
-          taskId: turnTaskId,
-          tool: event.tool,
-          phase: event.type === 'tool_start' ? 'start' : 'end',
-          ...(event.callId ? { callId: event.callId } : {}),
-          ...(event.type === 'tool_start' && event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
-          ...(event.type === 'tool_end' && event.resultSummary ? { resultSummary: event.resultSummary } : {}),
-          // 与 sub_session 分支（下方）及 dsh-runtime 转发同用 typeof 守卫：success 缺失时省略字段而非伪造「成功」
-          ...(event.type === 'tool_end' && typeof event.success === 'boolean' ? { success: event.success } : {}),
-        })
+        this.forwardToolEvent(novelId, turnTaskId, event)
       } else if (event.type === 'sub_session') {
-        this.forward(novelId, C().ipcChannels.AGENT_SUB_SESSION_EVENT, {
-          taskId: turnTaskId,
-          subTaskId: event.subTaskId,
-          agentId: event.agentId,
-          phase: event.phase,
-          // 嵌套委派深度与直接父级透传（dsh-runtime sub_session 事件同源产出）：渲染层嵌套卡片缩进
-          ...(typeof event.depth === 'number' ? { depth: event.depth } : {}),
-          ...(event.parentSubTaskId ? { parentSubTaskId: event.parentSubTaskId } : {}),
-          ...(event.phase === 'delta' && event.delta !== undefined ? { delta: event.delta } : {}),
-          ...(event.phase === 'reasoning' && event.delta !== undefined ? { delta: event.delta } : {}),
-          ...(event.phase === 'tool' ? {
-            tool: event.tool,
-            toolPhase: event.toolPhase,
-            ...(event.callId ? { callId: event.callId } : {}),
-            ...(event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
-            ...(event.resultSummary ? { resultSummary: event.resultSummary } : {}),
-            ...(typeof event.success === 'boolean' ? { success: event.success } : {}),
-          } : {}),
-          ...(event.phase === 'done' ? { summary: event.summary } : {}),
-          ...(event.phase === 'error' ? { error: event.error } : {}),
-        })
+        this.forwardSubSession(novelId, turnTaskId, event)
       } else if (event.type === 'compaction') {
         // 上下文压缩检查点：按会话键归属（压缩发生在轮次 pre-step，可能早于本轮任务
         // 在渲染层登记 activeTaskId；taskId 仅作诊断字段）
-        this.forward(novelId, C().ipcChannels.AGENT_COMPACTION, {
-          sessionId: historyKey,
-          taskId: turnTaskId,
-          compactionId: event.compactionId,
-          shadowedCount: event.shadowedCount,
-          shadowedTokens: event.shadowedTokens,
-          provider: event.provider,
-          model: event.model,
-        })
+        this.forwardCompaction(novelId, historyKey, turnTaskId, event)
       } else if (event.type === 'turn_end') {
         // 只记宿主轮的收尾原因：排队轮的原因会被后续轮覆盖，混进来会让空产出报错的归因指向错误的轮
         if (turnTaskId === taskId) lastTurnEndReason = event.reason
@@ -1851,7 +1791,7 @@ export class SessionManager {
           const previous = state.retainedSessions.get(historyKey)
           state.retainedSessions.set(historyKey, session)
           // 保留句柄上挂 goal 续行轮观察者：官方驱动器的后续轮次不再静默跑
-          this.startGoalRoundWatch(novelId, historyKey, session, state)
+          this.startGoalRoundWatch(novelId, historyKey, session, state, taskId)
           if (previous && previous !== session) {
             await previous.dispose().catch((err: unknown) => {
               console.warn(`[agent:runChat] taskId=${taskId} 旧保留会话释放失败（留痕）:`, err)
@@ -1925,6 +1865,7 @@ export class SessionManager {
       state?.liveSessions.delete(key)
       state?.persistKeyAgent.delete(key)
       state?.slotForks.delete(key)
+      state?.writeTaskRefs.delete(key)
       // 空闲保留句柄属被销毁会话：一并释放，避免其继续占用持久会话文件
       await disposeRetainedEntry(state, key)
       // 跨代理接力会重铸持久键：剪产物必须剪当前生效的那把（默认键只是从未切换过的形态；
@@ -2351,6 +2292,79 @@ export class SessionManager {
         ...(usage.cacheWriteTokens !== undefined ? { cacheWriteTokens: usage.cacheWriteTokens } : {}),
         ...(usage.reasoningTokens !== undefined ? { reasoningTokens: usage.reasoningTokens } : {}),
       } : {}),
+    })
+  }
+
+  /** 流式正文（runChat 与 goal 续行轮共用同一载荷形状） */
+  private forwardTextDelta(novelId: string, taskId: string, delta: string, cumulativeOffset: number): void {
+    this.forward(novelId, C().ipcChannels.AGENT_TEXT_DELTA, { taskId, delta, cumulativeOffset })
+  }
+
+  /** 思考增量 */
+  private forwardReasoning(novelId: string, taskId: string, delta: string): void {
+    this.forward(novelId, C().ipcChannels.AGENT_REASONING, { taskId, delta })
+  }
+
+  /** 工具开始/结束（success 缺失时省略字段而非伪造成功） */
+  private forwardToolEvent(
+    novelId: string,
+    taskId: string,
+    event: Extract<DshSessionEvent, { type: 'tool_start' | 'tool_end' }>,
+  ): void {
+    this.forward(novelId, C().ipcChannels.AGENT_TOOL_EVENT, {
+      taskId,
+      tool: event.tool,
+      phase: event.type === 'tool_start' ? 'start' : 'end',
+      ...(event.callId ? { callId: event.callId } : {}),
+      ...(event.type === 'tool_start' && event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
+      ...(event.type === 'tool_end' && event.resultSummary ? { resultSummary: event.resultSummary } : {}),
+      ...(event.type === 'tool_end' && typeof event.success === 'boolean' ? { success: event.success } : {}),
+    })
+  }
+
+  /** 子代理事件（嵌套委派深度与直接父级透传） */
+  private forwardSubSession(
+    novelId: string,
+    taskId: string,
+    event: Extract<DshSessionEvent, { type: 'sub_session' }>,
+  ): void {
+    this.forward(novelId, C().ipcChannels.AGENT_SUB_SESSION_EVENT, {
+      taskId,
+      subTaskId: event.subTaskId,
+      agentId: event.agentId,
+      phase: event.phase,
+      ...(typeof event.depth === 'number' ? { depth: event.depth } : {}),
+      ...(event.parentSubTaskId ? { parentSubTaskId: event.parentSubTaskId } : {}),
+      ...(event.phase === 'delta' && event.delta !== undefined ? { delta: event.delta } : {}),
+      ...(event.phase === 'reasoning' && event.delta !== undefined ? { delta: event.delta } : {}),
+      ...(event.phase === 'tool' ? {
+        tool: event.tool,
+        toolPhase: event.toolPhase,
+        ...(event.callId ? { callId: event.callId } : {}),
+        ...(event.paramsSummary ? { paramsSummary: event.paramsSummary } : {}),
+        ...(event.resultSummary ? { resultSummary: event.resultSummary } : {}),
+        ...(typeof event.success === 'boolean' ? { success: event.success } : {}),
+      } : {}),
+      ...(event.phase === 'done' ? { summary: event.summary } : {}),
+      ...(event.phase === 'error' ? { error: event.error } : {}),
+    })
+  }
+
+  /** 上下文压缩检查点（按会话键归属，taskId 仅作诊断） */
+  private forwardCompaction(
+    novelId: string,
+    historyKey: string,
+    taskId: string,
+    event: Extract<DshSessionEvent, { type: 'compaction' }>,
+  ): void {
+    this.forward(novelId, C().ipcChannels.AGENT_COMPACTION, {
+      sessionId: historyKey,
+      taskId,
+      compactionId: event.compactionId,
+      shadowedCount: event.shadowedCount,
+      shadowedTokens: event.shadowedTokens,
+      provider: event.provider,
+      model: event.model,
     })
   }
 

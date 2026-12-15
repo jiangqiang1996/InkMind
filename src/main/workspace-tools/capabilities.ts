@@ -336,6 +336,11 @@ function opt(name: string, description: string): Record<string, { type: 'string'
   return { [name]: { type: 'string', description } }
 }
 
+/** 参数规格简写：可选数字（整数语义由 run 侧校验） */
+function optNumber(name: string, description: string): Record<string, { type: 'number'; description: string }> {
+  return { [name]: { type: 'number', description } }
+}
+
 /** 能力清单（顺序 = 对外 MCP 的暴露顺序；全局助手侧同序注册） */
 export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
@@ -674,14 +679,16 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'list_versions',
     title: '列出版本历史',
     description: '列出某本小说的版本历史（版本 id、文件、操作、来源、时间）。',
-    parameters: { ...req('novelId', '小说 ID'), ...opt('limit', '返回条数上限') },
+    parameters: { ...req('novelId', '小说 ID'), ...optNumber('limit', '返回条数上限（正整数）') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
       const { getVersionRepository } = await loadVersionRepository()
-      const response = await getVersionRepository(cwd, novelId).listVersions({
-        limit: typeof args.limit === 'number' ? args.limit : C().mcpServer.versionListDefaultLimit,
-      })
+      // 兼容旧调用方传字符串；非法值回退默认上限（不把 NaN 传进仓库层）
+      const raw = args.limit
+      const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN
+      const limit = Number.isInteger(parsed) && parsed > 0 ? parsed : C().mcpServer.versionListDefaultLimit
+      const response = await getVersionRepository(cwd, novelId).listVersions({ limit })
       return response.items
     },
   },

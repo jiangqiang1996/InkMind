@@ -152,7 +152,8 @@ function paragraphSpans(text: string): Array<{ start: number; end: number }> {
   let match: RegExpExecArray | null
   while ((match = separator.exec(text)) !== null) {
     if (match.index > start) spans.push({ start, end: match.index })
-    start = match.index + match[0].length
+    // 分隔符归入后一段：下一段从分隔符起点开始，前一段在其起点结束，区间首尾相接
+    start = match.index
   }
   if (start < text.length) spans.push({ start, end: text.length })
   return spans

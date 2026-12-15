@@ -98,7 +98,9 @@ test('S4: 列表页 GLOBAL_SWITCH_AGENT 切 novel 域代理被拒', async () => 
 })
 
 test('S5: 全 list 触发 noNovelAgent 警示；恢复默认后矩阵与目录映射绑定回出厂', async () => {
-  const agentIds = ['general', 'worldview', 'character', 'outline', 'writer', 'research', 'publish', 'global'] as const
+  // 全量出厂代理（9 个）：漏掉任何一个（如剧本创作）都会让它保持 novel 域，
+  // noNovelAgent 警示便不会触发，用例失去意义
+  const agentIds = ['general', 'worldview', 'character', 'outline', 'writer', 'screenwriter', 'research', 'publish', 'global'] as const
   const saved = await session.page.evaluate(async (ids) => window.inkmind.settings.scopesSave({
     rows: ids.map(agentId => ({ agentId, agentName: agentId, scope: 'list' as const })),
   }), [...agentIds])

@@ -9,6 +9,7 @@ import { C } from '@shared/app-config'
 import type { SearchMatchOptions } from '@shared/types/search'
 import { collectPreviewSearchRanges } from '../utils/preview-search'
 import { registerEscapeLayer } from '../utils/escape-layers'
+import { describeThrown } from '../utils/errors'
 
 const HIGHLIGHT_ALL = 'ink-preview-search'
 const HIGHLIGHT_CURRENT = 'ink-preview-search-current'
@@ -98,8 +99,9 @@ export function usePreviewSearch(
     }
   }
 
-  function refresh(): void {
+  function refresh(keepCurrent = false): void {
     cancelScheduledRefresh()
+    const previousIndex = keepCurrent ? currentIndex : -1
     clearHighlights()
     total.value = 0
     current.value = 0
@@ -116,21 +118,23 @@ export function usePreviewSearch(
       total.value = ranges.length
       capped.value = found.capped
       if (ranges.length > 0) {
-        currentIndex = 0
-        current.value = 1
+        // 内容热刷新保留用户当前正在看的命中（按新命中数收敛）；查询/选项变化才回到第一处
+        currentIndex = previousIndex >= 0 && previousIndex < ranges.length ? previousIndex : 0
+        current.value = currentIndex + 1
       }
       applyHighlights()
-      scrollToCurrent()
+      // 后台内容刷新不主动滚动：用户正在阅读的位置不因一次重渲染被拽走
+      if (!keepCurrent) scrollToCurrent()
     } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : '查找表达式无效'
+      error.value = describeThrown(cause, '查找表达式无效')
     }
   }
 
-  function scheduleRefresh(): void {
+  function scheduleRefresh(keepCurrent = false): void {
     cancelScheduledRefresh()
     refreshTimer = window.setTimeout(() => {
       refreshTimer = null
-      if (!destroyed) refresh()
+      if (!destroyed) refresh(keepCurrent)
     }, C().editor.refreshCountDebounceMs)
   }
 
@@ -177,7 +181,7 @@ export function usePreviewSearch(
 
   // 预览内容随编辑/流式写入变化：面板打开时重算命中（去抖，避免每帧全文 DOM 扫描）
   watch(renderedMarkdown, () => {
-    if (open.value) scheduleRefresh()
+    if (open.value) scheduleRefresh(true)
   })
 
   const unregisterEscape = registerEscapeLayer(() => {

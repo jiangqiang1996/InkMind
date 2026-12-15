@@ -305,12 +305,12 @@ test('D1: 预设快捷方式隐藏已存在目录，手动同名输入被校验�
   const input = dialog.getByPlaceholder('输入自定义目录名（可选）')
   const createBtn = dialog.getByRole('button', { name: '创建' })
 
-  // 夹具已建满 helpers/workspace 的 NOVEL_DIRS 六项；清单里非 autoCreate 的 伏笔/ 仍可选，
-  // 故根级快捷方式恰余 伏笔 一项（期望值不与实现同源：按目录认定清单的十项逐条推出）
+  // 夹具已建满 helpers/workspace 的 NOVEL_DIRS 六项；清单里未落盘的顶层目录仍可选，
+  // 故根级快捷方式恰余 伏笔、剧本 两项（期望值不与实现同源：按目录认定清单逐条推出）
   let menu = await openRootMenu()
   await menu.getByRole('menuitem', { name: '新建目录' }).click()
   await expect(dialog).toBeVisible()
-  expect(await dialog.locator('.directory-option-name').allTextContents()).toEqual(['伏笔'])
+  expect(await dialog.locator('.directory-option-name').allTextContents()).toEqual(['伏笔', '剧本'])
   await dialog.getByRole('button', { name: '取消' }).click()
   await expect(dialog).toBeHidden()
 
@@ -320,8 +320,8 @@ test('D1: 预设快捷方式隐藏已存在目录，手动同名输入被校验�
   await menu.getByRole('menuitem', { name: '新建目录' }).click()
   await expect(dialog).toBeVisible()
   const chipNames = await dialog.locator('.directory-option-name').allTextContents()
-  // 快捷方式顺序 = designCatalog 清单原序（现行清单把「伏笔」排在「卷纲」之前）
-  expect(chipNames).toEqual(['伏笔', '卷纲'])
+  // 快捷方式顺序 = designCatalog 清单原序（现行清单「伏笔 → 卷纲 → 剧本」）
+  expect(chipNames).toEqual(['伏笔', '卷纲', '剧本'])
 
   // 手动输入已存在的正文：行内校验反馈 + 提交禁用
   await input.fill('正文')
@@ -353,9 +353,9 @@ test('D2: 全部顶层条目可删除，删空后可经预设与手动重建', a
   await menu.getByRole('menuitem', { name: '新建目录' }).click()
   const dialog = workspace.getByRole('dialog', { name: '新建目录' })
   await expect(dialog).toBeVisible()
-  // 认定清单的七项顶层目录全开（按目录认定清单逐条推出，不与实现同源）
+  // 认定清单的八项顶层目录全开（按目录认定清单逐条推出，不与实现同源）
   const chipNames = await dialog.locator('.directory-option-name').allTextContents()
-  expect(chipNames).toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库'])
+  expect(chipNames).toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '剧本', '资料库'])
   // 按目录名精确取 chip：作用描述里也可能出现同名片段（如 章纲 的描述含「与正文同构」），
   // 按整块 chip 文本过滤会同时命中多枚（strict mode 违规）；可访问名以目录名开头，按前缀锚定唯一一枚
   await dialog.getByRole('button', { name: /^正文 / }).click()

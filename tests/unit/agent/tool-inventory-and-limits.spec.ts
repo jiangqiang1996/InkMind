@@ -2,7 +2,7 @@
  * 工具清册与写入规模闸门的承重契约（跨工具面的回归守卫）。
  *
  * 两条需求在此钉死，别处没有同等守卫：
- *   1. **工具清册**：28 个自研工具（13 + 14 + 1）在册且名字唯一。任何一次误删或重命名都会
+ *   1. **工具清册**：57 个自研工具（17 + 39 + 1，与 tool-dispatch-matrix 同口径）在册且名字唯一。任何一次误删或重命名都会
  *      让「绑定表 × 注册表求交」静默从模型可见目录里滤掉它——没有报错、没有日志，
  *      只是模型永远看不到这个工具。逐工具行为见各自的 spec，本文件只管「还在不在、重不重名」。
  *   2. **「一次写完」**：文件创建/编辑工具不限行数、段落数、区间数。这里守两件事——
@@ -49,8 +49,8 @@ import { rememberCallIdentity } from '../../../src/main/agent/fs-context'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-describe('工具清册（55 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
-  it('15（dsh-tools）+ 39（global）+ 1（rename）= 55，名字无重复', () => {
+describe('工具清册（57 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
+  it('17（dsh-tools）+ 39（global）+ 1（rename）= 57，名字无重复', () => {
     const dsh = [
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),

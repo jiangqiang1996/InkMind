@@ -14,7 +14,7 @@
 
 ## 2. 工具面（external）
 
-全局：`list_novels`、`resolve_novel`、`create_novel`、`get_workspace_layout`、`get_instructions`、`get_workflow`、`get_format_spec`。
+全局：`list_novels`、`resolve_novel`、`create_novel`、`get_workspace_layout`、`get_instructions`、`get_workflow`、`get_format_spec`、`get_writing_params`。
 
 小说级（必须显式 `novelId`）：`get_novel_layout`、`list_novel_files`、`plan_chapter`、`read_character_graph`、`import_place`、`import_finish`。
 
@@ -48,7 +48,7 @@ schema 是提示用描述；运行时硬校验仍由现有解析器承担：
 
 ## 4. 提示词
 
-`defaults/external-mcp/instructions.md` 由 `initialize.instructions` 下发；`defaults/external-mcp/prompts/*.md` 同时供 MCP Prompts 与 `get_workflow` 使用（同一渲染器，不复制文案）。创作类 prompt 的 `novelId` 可选：缺省只返回“先选小说”的引导，不渲染完整流程；无效 id 返回不存在提示。
+`defaults/external-mcp/instructions.md` 由 `initialize.instructions` 下发；`defaults/external-mcp/prompts/*.md` 同时供 MCP Prompts 与 `get_workflow` 使用（同一渲染器，不复制文案）。提示词零变量：流程文本静态、不接受参数，小说 ID、路径、写作参数与 AGENTS.md 全文一律由外部软件调用对应工具读取（`resolve_novel` / `get_novel_layout` / `get_instructions` / `get_writing_params`）。
 
 覆盖：选择/切换小说、工作空间指南、建书、导入、大纲、伏笔、创意、世界观、角色、角色卡、关系图、思维导图、时间轴、正文、网文风格、黄金三章、去 AI 味、一致性巡查、参考拆解、资料研究、联网研究、封面、发版资料、格式总览。
 

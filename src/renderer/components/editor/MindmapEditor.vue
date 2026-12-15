@@ -164,6 +164,7 @@ import { escapeHtml } from '../../utils/markdown'
 import { categoricalHueAt } from '../../utils/categorical-color'
 import { mindPathKey, neighborMindPath, visibleMindPaths } from '../../utils/mindmap-nav'
 import { registerEscapeLayer } from '../../utils/escape-layers'
+import { describeThrown } from '../../utils/errors'
 import { isImeComposing } from '../../utils/ime'
 import { clampMenuPosition } from '../../utils/context-menu-position'
 import JsonSourcePane from './JsonSourcePane.vue'
@@ -1279,7 +1280,7 @@ async function load(preserveMode = false): Promise<void> {
       validateSource(sourceDraft.value)
     }
   } catch (cause) {
-    readError.value = cause instanceof Error ? cause.message : String(cause)
+    readError.value = describeThrown(cause)
   } finally {
     if (!silent) loading.value = false
   }

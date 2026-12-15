@@ -171,7 +171,7 @@ describe('已满足判定', () => {
     expect((await compile(blocks)).plan.units).toEqual([])
     const retryable: PipelineUnitResult = {
       key: 'later::甲::polish', status: 'failed', label: '润色', agentId: 'writer',
-      blockPath: ['later'], itemLabel: '甲',
+      blockPath: ['later', 'polish'], itemLabel: '甲',
     }
     const compiled = await compilePlan(definition(blocks), cwd, undefined, { retryableUnits: [retryable] })
     expect(compiled.plan.units.map(unit => unit.key)).toEqual(['later::甲::draft', 'later::甲::polish'])
@@ -180,7 +180,7 @@ describe('已满足判定', () => {
   it('续跑单元已不在当前工作集/定义时 fail-closed，不空计划假完成', async () => {
     const retryable: PipelineUnitResult = {
       key: 'gone::polish', status: 'failed', label: '润色', agentId: 'writer',
-      blockPath: ['gone'], itemLabel: '甲',
+      blockPath: ['gone', 'polish'], itemLabel: '甲',
     }
     await expect(compilePlan(definition([task('a')]), cwd, undefined, { retryableUnits: [retryable] }))
       .rejects.toThrow(/续跑单元已不在当前计划中/)

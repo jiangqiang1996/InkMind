@@ -36,8 +36,9 @@ export type SandboxWriteVerdict =
  * 判断本次写操作是否被沙箱策略放行。
  *
  * 语义与官方沙箱后端一致：`workspace-write` 的边界就是会话工作区根（`cwd`），
- * 越界即拒；`read-only` 是无条件拒绝。缺失策略（策略服务未挂载）按「不限制」处理——
- * 这是官方 `ctx.fs.sandboxMode === undefined` 的同一口径（无约束后端不声称约束）。
+ * 越界即拒；`read-only` 是无条件拒绝。缺失策略（策略服务未挂载）时本纯函数按「不限制」处理
+ * （与官方 `ctx.fs.sandboxMode === undefined` 同口径）；宿主写入口必须先经
+ * `fallbackSandboxPolicy()` 用工作空间权限模式补齐，不得把缺失策略直接当放行。
  *
  * @param policy 官方逐调用策略（`ctx.sandboxPolicy.resolve()` 的返回值）
  * @param insideWorkspace 目标是否落在会话工作区之内（调用方已做路径归一与包含性判定）
@@ -122,5 +123,14 @@ export async function currentSessionSandboxMode(): Promise<string> {
     C().approval.sandboxMode,
     C().dsh.sandbox.defaultMode,
   )
+}
+
+/**
+ * 官方策略服务缺席时的兜底策略（fail-closed）：把工作空间级权限模式映射成同一套沙箱档位，
+ * 而不是把「服务没装配」解释成「没有限制」。官方策略在场时调用方应优先使用官方逐调用策略。
+ */
+export async function fallbackSandboxPolicy(): Promise<SandboxExecutionPolicy> {
+  const mode = await currentSessionSandboxMode()
+  return { mode: isSandboxMode(mode) ? mode : C().dsh.sandbox.defaultMode } as SandboxExecutionPolicy
 }
 

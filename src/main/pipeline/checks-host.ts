@@ -28,7 +28,7 @@ import { writeLog } from '../logger.js'
 
 /** 目录内普通文件相对路径（递归）：dir-nonempty 与章纲标题查重共用同一枚举——空子目录不算产出，
  *  链接不跟随，并按目录扫描上限止损。返回相对该目录的 POSIX 路径；空目录返回空数组。 */
-export async function listRegularFilesInDir(dir: string): Promise<string[]> {
+async function listRegularFilesInDir(dir: string): Promise<string[]> {
   const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: dir, rel: '', depth: 0 }]
   const files: string[] = []
   let dirs = 0

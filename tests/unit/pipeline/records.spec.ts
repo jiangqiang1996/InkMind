@@ -289,6 +289,24 @@ describe('写盘失败只留痕不中断运行', () => {
     expect(await readPlanSnapshot(cwd, 'r-plan-bad')).toBeNull()
   })
 
+  it('计划快照支持剧本上下文与剧本格式判定（剧本流水线可恢复）', async () => {
+    const plan = crashPlan()
+    plan.units[0]!.reads = [{ of: 'script-context' }]
+    plan.units[0]!.acceptance = {
+      hard: [{ kind: 'script-format' }, { kind: 'script-format', path: '剧本/正文/0001-开端.script' }],
+      style: [],
+      maxQualityRepairs: 1,
+    }
+    await writePlanSnapshot(cwd, 'r-plan-script', plan)
+    expect(await readPlanSnapshot(cwd, 'r-plan-script')).toEqual(plan)
+    // path 非字符串属损坏形状：恢复侧 fail-closed
+    const broken = crashPlan()
+    broken.units[0]!.acceptance = { hard: [{ kind: 'script-format', path: 1 } as never], style: [], maxQualityRepairs: 1 }
+    await mkdir(runDir(cwd, 'r-plan-script-bad'), { recursive: true })
+    await writeFile(join(runDir(cwd, 'r-plan-script-bad'), 'plan.json'), JSON.stringify(broken), 'utf-8')
+    expect(await readPlanSnapshot(cwd, 'r-plan-script-bad')).toBeNull()
+  })
+
   it('计划快照的验收契约支持 chapter-title-unique（章纲标题唯一）判定项', async () => {
     const plan = crashPlan()
     plan.units[0]!.acceptance = {

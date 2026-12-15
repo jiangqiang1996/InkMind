@@ -214,7 +214,7 @@ test('A6: 中窄窗外壳保持左右分栏（仅极窄才堆叠）', async () =
 test('A7: 侧栏底部常驻当前版本号（与 package.json 版本一致）', async () => {
   const footer = settings.locator('[data-testid="settings-app-version"]')
   await expect(footer).toBeVisible()
-  // 版本真源 = apps/desktop/package.json 的 version（主进程经 app.getVersion() 读取）
+  // 版本真源 = package.json 的 version（主进程经 app.getVersion() 读取）
   const pkg = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf-8')) as { version: string }
   await expect(footer).toContainText(pkg.version)
   // 版本号是应用自身标识信息，不占导航分组位（不进面板清单与过滤检索）
@@ -591,10 +591,14 @@ test('H2: 关于作者面板展示作者信息、仓库链接与四张支持方�
   await expect(panel).toBeVisible({ timeout: 15_000 })
   await expect(panel.locator('[data-testid="about-author-name"]')).toHaveText('随心')
   await expect(panel.locator('.about-repo-link')).toHaveAttribute('href', /gitee\.com/)
-  // 四张随包图片：全部成功解码（naturalWidth > 0 才算真正可见，不用仅看 <img> 是否存在）
+  // 四张随包图片：全部成功解码（naturalWidth > 0 才算真正可见，不用仅看 <img> 是否存在）；
+  // 图片解码是异步的，整套串行负载下「面板已可见」不代表四张都完成，逐张轮询到解码完成
   const images = panel.locator('.about-support-image')
   await expect(images).toHaveCount(4)
   for (const image of await images.all()) {
-    expect(await image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+    await expect.poll(
+      () => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0),
+      { timeout: 10_000 },
+    ).toBe(true)
   }
 })

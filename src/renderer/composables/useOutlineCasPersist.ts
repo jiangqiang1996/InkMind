@@ -3,6 +3,7 @@
 // 写后重读刷新版本戳、STALE 识别与保留模式重载——三件事任何一处调整都要双处同步。
 import type { Ref } from 'vue'
 import { C } from '@shared/app-config'
+import { describeThrown } from '../utils/errors'
 import { discreteMessage } from './discrete'
 
 /** 大纲版本戳（readOutline 随读下发；applyOutline 回写携带） */
@@ -54,11 +55,11 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
     } catch (cause) {
       // IPC 拒绝经 Electron 序列化后只剩 message/stack，自定义 code 不会保留：
       // 只认主进程错误文案（outline-store 的 STALE_OUTLINE 文案单源 uiMessages.outlineStaleConflict）
-      if ((cause instanceof Error ? cause.message : '').includes(C().uiMessages.outlineStaleConflict)) {
+      if (describeThrown(cause).includes(C().uiMessages.outlineStaleConflict)) {
         discreteMessage.warning(C().uiMessages.outlineStaleConflict)
         await reloadKeepMode()
       } else {
-        error.value = cause instanceof Error ? cause.message : String(cause)
+        error.value = describeThrown(cause)
         saveState.value = 'dirty'
       }
       return false

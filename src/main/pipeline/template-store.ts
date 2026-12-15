@@ -4,7 +4,7 @@
 // 空区块树是合法模板（空白骨架：作者自建全部区块），建书时只建书不建流水线。
 // 缺失/损坏/任意条目非法一律先备份原档再恢复出厂捆绑，杜绝「把合法子集交给 save/delete 后再全量覆盖」。
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { PipelineBlock, PipelineTemplate } from '../../shared/types/pipeline.js'
 import { C } from '../../shared/app-config.js'
 import { writeJson, writeTextAtomically } from '../fs/json-ops.js'
@@ -82,7 +82,7 @@ function parseTemplateList(raw: unknown, label: string): ParsedTemplateList {
 }
 
 /** 出厂清单逐条过校验：任一非法或重复条目都使整份清单失败，不能把合法子集当作出厂全集。 */
-export function validatePipelineTemplateList(raw: unknown, label = '出厂模板'): PipelineTemplate[] {
+function validatePipelineTemplateList(raw: unknown, label = '出厂模板'): PipelineTemplate[] {
   const parsed = parseTemplateList(raw, label)
   if (parsed.issues.length > 0) throw new Error(`${label}存在无效条目：${parsed.issues.join('；')}`)
   return parsed.templates
@@ -131,6 +131,8 @@ async function restoreFactory(filePath: string, raw: string | null): Promise<Pip
     try {
       await writeFile(filePath, JSON.stringify({ templates: factory }, null, 2), { encoding: 'utf8', flag: 'wx' })
     } catch (error) {
+      // 并发首读：另一实例/种子流程已创建该文件时，直接读取对方刚写入的版本，而不是把 EEXIST 当失败
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return await loadTemplates(dirname(filePath))
       writeLog('error', 'pipeline', `template_missing_restore_failed path=${filePath} detail=${describeErrorDetail(error)}`)
       throw error
     }

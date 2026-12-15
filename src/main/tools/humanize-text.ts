@@ -63,12 +63,19 @@ export function chunkHumanizeText(
   const chunks: Array<{ text: string; joiner: string }> = []
   let pending: string[] = []
   let pendingChars = 0
+  /** pending 块与上一块之间是否该用段落分隔（false = 上一块是本段硬切后的续行） */
+  let pendingStartsParagraph = true
   const closePending = (): void => {
     if (pending.length === 0) return
     const body = pending.join(config.paragraphJoiner)
     pending = []
     pendingChars = 0
-    if (body.trim()) chunks.push({ text: body, joiner: chunks.length === 0 ? '' : config.paragraphJoiner })
+    if (body.trim()) {
+      chunks.push({
+        text: body,
+        joiner: chunks.length === 0 ? '' : (pendingStartsParagraph ? config.paragraphJoiner : ''),
+      })
+    }
   }
   for (const paragraph of text.split(/\n{2,}/)) {
     if (!paragraph.trim()) continue
@@ -76,21 +83,29 @@ export function chunkHumanizeText(
       closePending()
     }
     if (paragraph.length <= config.chunkMaxChars) {
+      if (pending.length === 0) pendingStartsParagraph = true
       pending.push(paragraph)
       pendingChars += (pending.length > 1 ? config.paragraphJoiner.length : 0) + paragraph.length
       continue
     }
     closePending()
     let rest = paragraph
+    let firstPiece = true
     while (rest.length > config.chunkMaxChars) {
       let cut = rest.lastIndexOf(config.sentenceEnd, config.chunkMaxChars)
       if (cut < 0) cut = config.chunkMaxChars
-      chunks.push({ text: rest.slice(0, cut + 1), joiner: '' })
+      chunks.push({
+        text: rest.slice(0, cut + 1),
+        // 首段硬切与上一块的接缝仍是段落边界；段内后续硬切用空串，不能凭空插空行
+        joiner: firstPiece && chunks.length > 0 ? config.paragraphJoiner : '',
+      })
+      firstPiece = false
       rest = rest.slice(cut + 1)
     }
     if (rest.trim()) {
       pending = [rest]
       pendingChars = rest.length
+      pendingStartsParagraph = false
     }
   }
   closePending()

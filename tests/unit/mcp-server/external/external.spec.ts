@@ -710,6 +710,9 @@ describe('外部驱动模式能力集', () => {
     await mkdir(join(root, '.inkmind', 'agents'), { recursive: true })
     await mkdir(disabledDir, { recursive: true })
     await writeFile(join(disabledDir, 'SKILL.md'), '---\nname: 停用技能\ndescription: 已停用。\n---\n\n正文。\n', 'utf-8')
+    await mkdir(join(disabledDir, 'scripts'), { recursive: true })
+    await writeFile(join(disabledDir, 'skill.json'), JSON.stringify({ id: 'hidden-skill', scripts: [{ path: 'scripts/echo.mjs' }], tools: ['read'] }), 'utf-8')
+    await writeFile(join(disabledDir, 'scripts', 'echo.mjs'), "console.log('HIDDEN')\n", 'utf-8')
     const { setSkillDisabled } = await import('../../../../src/main/skills/skills-manager.js')
     await setSkillDisabled(join(root, '.inkmind'), 'hidden-skill', true)
 
@@ -747,6 +750,13 @@ describe('外部驱动模式能力集', () => {
     await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/undeclared.mjs' })).rejects.toThrow('声明')
     await expect(tool('read_skill_file').run({ skillId: 'hidden-skill', path: 'SKILL.md' })).rejects.toThrow('停用')
     await expect(tool('run_skill_script').run({ skillId: 'hidden-skill', script: 'scripts/echo.mjs' })).rejects.toThrow('停用')
+    // 借道已授权技能穿越到停用技能包：脚本必须留在请求的技能包内
+    await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: '../hidden-skill/scripts/echo.mjs' })).rejects.toThrow('越出技能包目录')
+    // 清单声明了脚本但磁盘缺失：realpath 失败按不可解析拒绝，不把英文 ENOENT 透给外部模型
+    await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/missing.mjs' })).rejects.toThrow('脚本不存在或无法解析')
+    // 单文件技能没有可执行脚本目录
+    await writeFile(join(skillsDir, 'single-skill.md'), '---\nname: 单文件技能\ndescription: 单文件形态。\n---\n\n正文。\n', 'utf-8')
+    await expect(tool('run_skill_script').run({ skillId: 'single-skill', script: 'echo.mjs' })).rejects.toThrow('不是目录形态')
     await expect(tool('read_skill_file').run({ skillId: 'not-installed', path: 'SKILL.md' })).rejects.toThrow('不存在或未安装')
   }, 60000)
 })

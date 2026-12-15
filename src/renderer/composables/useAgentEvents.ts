@@ -12,6 +12,7 @@ import type {
   ToolEventPayload,
 } from '@shared/types/agent'
 import type { FileChangeSummary } from '@shared/types'
+import { describeThrown } from '../utils/errors'
 
 interface TreeChangedPayload {
   changedPaths: string[]
@@ -50,7 +51,7 @@ function logBridgeFailure(message: string, error?: unknown): void {
   try {
     const write = window.inkmind?.log?.write
     if (typeof write === 'function') {
-      const detail = error === undefined ? '' : `: ${error instanceof Error ? error.message : String(error)}`
+      const detail = error === undefined ? '' : `: ${describeThrown(error)}`
       Promise.resolve(write('error', `${message}${detail}`, 'use-agent-events')).catch(() => {})
     }
   } catch {

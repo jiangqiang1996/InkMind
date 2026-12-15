@@ -566,7 +566,8 @@ export function identityCipher(plain: string): string {
   return Buffer.from(plain, 'utf-8').toString('base64')
 }
 
-/** 读 JSON 对象（文件缺失或损坏一律回空对象，交由调用方按缺省形状重建） */async function readJsonObject(path: string): Promise<Record<string, unknown>> {
+/** 读 JSON 对象（文件缺失或损坏一律回空对象，交由调用方按缺省形状重建） */
+async function readJsonObject(path: string): Promise<Record<string, unknown>> {
   try {
     const parsed = JSON.parse(await readFile(path, 'utf-8')) as unknown
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>

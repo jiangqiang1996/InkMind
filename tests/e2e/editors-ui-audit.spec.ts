@@ -8,7 +8,7 @@
  *   空态按钮、右键菜单全项、面板按钮、刻度面板全按钮、检查器全按钮、布局面板等），
  *   并对每个编辑面做 UI 布局不变量断言与亮/暗两套截图取证。
  *
- * 截图产物：`apps/desktop/logs/editors-audit-evidence/*.png`（每次运行覆盖，供人工复核 UI 布局与配色；
+ * 截图产物：`logs/editors-audit-evidence/*.png`（每次运行覆盖，供人工复核 UI 布局与配色；
  * 不作为像素基线——基线口径归 visual-regression.spec.ts；放 logs/ 而非 Playwright 的 test-results/
  * 输出目录：后者每次运行起始会被 Playwright 清空，取证图留不下来）。
  * 颜色断言：元素计算样式必须等于当前主题 token 的解析值（禁硬编码色的运行时执法）。

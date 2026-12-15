@@ -15,6 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { seedRealModelConfig } from './helpers/real-model'
+import { allowApprovalIfAsked } from './helpers/approval'
 import { readFactoryAgentLabels, type FactoryAgentLabels } from './fixtures/factory-json'
 let AGENT: FactoryAgentLabels
 
@@ -110,6 +111,9 @@ test('SKILL-SCRIPT-01: 写作代理调用 run_skill_script 执行格式检查脚
     '请使用 run_skill_script 工具执行 plot-threads 技能包内的 scripts/ledger-check.mjs 脚本，参数为 正文/第一章.txt。执行完成后把工具返回的 JSON 原样贴给我，不要做其他事情。',
   )
   await panel.locator('.send-btn').click()
+  // run_skill_script 在默认 workspace-write 档下需要一次人工批准；先闭环审批，
+  // 再等工具行终态（否则「等用户批准」会被 180s 终态等待误判成脚本卡死）。
+  await allowApprovalIfAsked(panel)
 
   // 工具行进入成功终态（running→ok；超时/失败会落 error 态并在摘要含「超时」）
   const toolRow = panel.locator('.tool-row').filter({ hasText: '执行技能脚本' }).first()

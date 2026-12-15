@@ -55,8 +55,6 @@ import {
   readFreeSearchSettings,
   saveApprovalMode,
   saveBuiltinToolIntent,
-  saveChapterWordsSetting,
-  saveScreenplayRangesSetting,
   saveCompactionSummarizer,
   saveMcpServerSettings,
   saveMcpServers,
@@ -203,7 +201,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
 
   it('短剧三区间读写：落盘、读回、形状非法按缺省回退', async () => {
     const keys = C().writing.screenplay
-    await saveScreenplayRangesSetting({ seconds: '60-120', words: '300-600', scenes: '3-6' })
+    await saveWritingParams({ seconds: '60-120', words: '300-600', scenes: '3-6' })
     expect(await getScreenplayRangesSetting()).toEqual({ seconds: '60-120', words: '300-600', scenes: '3-6' })
     const doc = await readYamlFile()
     expect(doc?.[C().writing.settingsNamespace]).toMatchObject({
@@ -220,9 +218,6 @@ describe('文件通道（宿主唯一读写入口）', () => {
         [keys.sceneCountKey]: '3-6',
       },
     }), 'utf-8')
-    expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
-
-    await saveScreenplayRangesSetting({ seconds: null, words: null, scenes: null })
     expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
   })
 
@@ -373,7 +368,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
     ].join('\n'))
 
     await saveMcpServers({ s1: { command: 'node' } })
-    await saveChapterWordsSetting('2100-2500')
+    await saveWritingParams({ chapterWords: '2100-2500' })
 
     const doc = (await readYamlFile()) ?? {}
     // 免密搜索覆盖段仍可被读出复用（联网后端引擎覆盖不受影响）
@@ -405,7 +400,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
 
     await Promise.all([
       saveMcpServers({ s1: { command: 'node' } }),
-      saveChapterWordsSetting('2100-2500'),
+      saveWritingParams({ chapterWords: '2100-2500' }),
     ])
 
     const doc = await readYamlFile()
@@ -631,7 +626,7 @@ describe('宿主监听者广播', () => {
     expect(first).toHaveBeenCalledWith(mcpNamespace())
     expect(second).toHaveBeenCalledWith(mcpNamespace())
 
-    await saveChapterWordsSetting('2100-2500')
+    await saveWritingParams({ chapterWords: '2100-2500' })
     expect(first).toHaveBeenLastCalledWith(C().writing.settingsNamespace)
 
     offFirst()
@@ -775,6 +770,22 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
     })
     expect(await readFreeSearchSettings()).toEqual({
       provider: 'bing',
+      bingMarket: 'zh-CN',
+      lang: 'zh',
+      searxngInstances: ['http://127.0.0.1:8080'],
+    })
+  })
+
+  it('联网搜索段只更新提交的键，不覆盖未提交的同段键', async () => {
+    await savePublicSettingsSection('websearch', {
+      provider: 'bing',
+      bingMarket: 'zh-CN',
+      lang: 'zh',
+      searxngInstances: ['http://127.0.0.1:8080'],
+    })
+    await savePublicSettingsSection('websearch', { provider: 'searxng' })
+    expect(await readFreeSearchSettings()).toEqual({
+      provider: 'searxng',
       bingMarket: 'zh-CN',
       lang: 'zh',
       searxngInstances: ['http://127.0.0.1:8080'],

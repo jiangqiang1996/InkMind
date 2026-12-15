@@ -326,13 +326,26 @@ describe('approval host', () => {
       expect(summary.length).toBeLessThan(600)
     })
 
-    it('工具不在审批面（如 read）时根本不进入审查', async () => {
+    it('工具不在审批面（read/list_files 等只读工具）时根本不进入审查', async () => {
       mocks.mode = 'auto'
       mocks.review = 'ask'
-      const { result, next } = await preExecute(registerAgent(), 'read', { file_path: '资料库/设定.md' })
-      expect(next).toHaveBeenCalledOnce()
-      expect(result).toEqual({ kind: 'allow' })
-      expect(mocks.lastReviewParams).toBeNull()
+      for (const tool of ['read', 'list_files']) {
+        const { result, next } = await preExecute(registerAgent(), tool, { file_path: '资料库/设定.md' })
+        expect(next, tool).toHaveBeenCalledOnce()
+        expect(result, tool).toEqual({ kind: 'allow' })
+        expect(mocks.lastReviewParams, tool).toBeNull()
+      }
+    })
+
+    it('非 manualToolNames 的写入族（delegate_task/import_novel）在 auto 档也必须审查', async () => {
+      mocks.mode = 'auto'
+      mocks.review = 'ask'
+      for (const tool of ['delegate_task', 'import_novel', 'save_draft']) {
+        const agent = registerAgent(identity({ allowedTools: [tool] }))
+        const { result, next } = await preExecute(agent, tool, {})
+        expect(result.kind, tool).toBe('ask')
+        expect(next, tool).not.toHaveBeenCalled()
+      }
     })
   })
 

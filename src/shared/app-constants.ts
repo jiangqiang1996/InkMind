@@ -544,9 +544,6 @@ interface PipelineRuntimeConfig {
   runRetentionLimit: number
   /** 中止时等待在途单元收口的宽限（毫秒）：让单元把已生成的对话与文件变更写进结果再收口 */
   abortDrainMs: number
-  /** 启动锁文件刚创建、内容尚未写完的宽限（毫秒）：窗口内按「另一进程正在起跑」拒绝，
-   *  不得当成损坏锁删除（删除会把对方刚取得的锁一并偷走） */
-  startLockGraceMs: number
   /** 启动锁取得后多久内仍视为可能的活持有者（毫秒）：崩溃恢复器回收「租约已死」运行的
    *  启动锁前，先看锁龄——宽限窗内的锁可能是刚取得锁、租约尚未被观察到的活续跑（跨进程
    *  检查与落盘之间的窗口），一律不回收；陈旧锁 + 死租约才是崩溃残留（含 PID 复用假活） */
@@ -2156,8 +2153,6 @@ interface ScreenplayWritingConfig {
   defaultSceneCount: string
   /** 时长估算语速（字/分钟） */
   wordsPerMinute: number
-  /** 短剧参数面板文案 */
-  ui: Record<string, string>
 }
 
 /** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 writing_params 工具读取） */
@@ -2170,7 +2165,7 @@ interface WritingConfig {
   defaultChapterWords: string
   /** 区间分隔符（值恒为「下限<sep>上限」） */
   rangeSeparator: string
-  /** 区间上限的合法最大值（防误填撑爆提示词与自检语义） */
+  /** 区间上限的合法最大值（防误填撑爆体检与工具回执语义） */
   rangeMaxValue: number
   /** 字数硬约束注入文案（静态政策；区间由 writing_params 工具读取） */
   wordCountInstruction: string
@@ -2182,7 +2177,8 @@ interface WritingConfig {
   chapterTitle: ChapterTitleConfig
   /** 剧本/短剧写作参数（单集时长、字数、场数区间与时长估算语速） */
   screenplay: ScreenplayWritingConfig
-  /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页） */
+  /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页，
+   *  仅保留 writing-range 区间校验实际消费的消息） */
   ui: Record<string, string>
 }
 
@@ -2206,6 +2202,8 @@ interface ApprovalConfig {
    *  实测免费推理模型在 32/128 token 下把预算全花在思考上、正文为空 → 裁决恒解析失败、
    *  整档静默退化为「每次都转人工」；512 起正文稳定产出） */
   autoReviewMaxTokens: number
+  /** auto 档审查调用的硬超时：审查器与主任务共用模型通道，卡死时不能拖住整个工具派发 */
+  autoReviewTimeoutMs: number
   /** 选择器、风险确认与保存回执文案 */
   ui: Record<string, string>
   /** 审批卡文案（工具名/原因/允许/拒绝） */

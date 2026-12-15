@@ -10,8 +10,10 @@
 // 体积、格式与导入落点合法性检查。
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { lstat, readFile, readdir, stat } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { C } from '../../../shared/app-config.js'
 import { INKMIND_DIR } from '../../../shared/protocol.js'
+import { pathIsWithin } from '../../fs/path-fence.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
@@ -875,11 +877,25 @@ async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknow
   await assertSkillUsable(agentDir, skillId)
   const skillDir = await resolveSkillDir(agentDir, skillId)
   if (!skillDir) throw new Error(`技能 ${skillId} 不是目录形态（单文件技能没有可执行脚本）`)
+  // 脚本必须留在被授权的技能包内：runSkillScript 会按 scriptPath 反推技能上下文，
+  // 允许 `../other-skill/...` 会绕过 assertSkillUsable（执行停用/未授权技能包里的脚本）。
+  const scriptPath = resolve(skillDir, script)
+  let realSkillDir: string
+  let realScriptPath: string
+  try {
+    realSkillDir = realpathSync(skillDir)
+    realScriptPath = realpathSync(scriptPath)
+  } catch {
+    throw new Error(`脚本不存在或无法解析：skill=${skillId} script=${script}`)
+  }
+  if (!pathIsWithin(realSkillDir, realScriptPath)) {
+    throw new Error(`脚本越出技能包目录：skill=${skillId} script=${script}`)
+  }
   const tunables = C().skillScript
   writeLog('info', 'mcp-server', `external_skill_script start skill=${skillId} script=${script} args=${JSON.stringify(scriptArgs)}`)
   try {
     const outcome = await runSkillScript({
-      scriptPath: resolve(skillDir, script),
+      scriptPath: realScriptPath,
       args: scriptArgs,
       cwd: root,
       timeoutMs: tunables.timeoutMs,
@@ -1112,7 +1128,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'get_writing_params',
     title: '读取写作参数',
-    description: '返回当前生效写作参数：章节字数区间 chapterWords，短剧单集时长/字数/场数区间。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
+    description: '返回当前生效写作参数 JSON：{ chapterWords, screenplay: { seconds, words, scenes } }。chapterWords = 章节字数区间；screenplay.seconds / words / scenes = 短剧单集时长（秒）/ 单集字数 / 单集场数。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
     parameters: {},
     mutation: 'direct',
     run: getWritingParamsTool,

@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
+import { closeElectronSession, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, NOVEL_SETUP_TIMEOUT_MS, novelDir } from './helpers/workspace'
 import { collapseVersionDrawer, openWorkspaceFile } from './helpers/editor-nav'
 
@@ -276,15 +276,33 @@ test('CW-04 时间轴（竖轴）：单独滚轮上下滚动、Ctrl+滚轮缩放
 })
 
 test('CW-05 思维导图：平移到边即停、滚动条随内容溢出出现并可点轨道跳转', async () => {
+  // 只在本用例固定中等视口：保证「大图」在 100% 时横纵都溢出、适应画布时又能整体装下；
+  // 前序用例（滚轮/时间轴/关系图）沿用宿主默认窗口，避免改变它们的缩放与滚动断言。
+  await setViewport(session.app, page, { width: 1280, height: 800 })
   await openWorkspaceFile(page, BIG_MIND_REL)
   const canvas = page.locator('.mindmap-canvas')
   await expect(canvas).toBeVisible()
+  // 前序用例可能把右栏 AI 面板留开：画布只剩半宽时「大图适应画布」也可能溢出。
+  // 本用例验证画布自身，先收起面板再取景，避免把宿主布局状态误判成画布滚动条缺陷。
+  const collapsePanel = page.locator('[data-testid="chat-panel-collapse"]')
+  if (await collapsePanel.isVisible().catch(() => false)) {
+    await collapsePanel.click()
+    await expect(page.locator('.workspace-panel.open')).toHaveCount(0, { timeout: 5_000 })
+  }
+  // 窗口尺寸刚变更时布局仍在收敛：等两帧让 canvas 的 clientWidth 稳定，再显式适应一次。
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  // 前序用例可能改变编辑器/面板宽度：首开自动 fit 可能发生在布局收敛前。显式再适应一次，
+  // 让取景基于稳定视口（不改用户状态：这是本用例要验证的「适应画布」路径）。
+  await page.getByRole('button', { name: '适应画布' }).click()
   // 首开取景完成后内容完整可见：滚动条不出现（没有可滚的余量，不让用户以为还能滚）
   await expect.poll(async () => scaleOf(await transformOf(page, '.mindmap-canvas svg > g'))).toBeLessThan(1)
   const vertical = page.locator('.mindmap-scrollbar.is-vertical')
   const horizontal = page.locator('.mindmap-scrollbar.is-horizontal')
   await expect(vertical).toHaveClass(/is-hidden/)
   await expect(horizontal).toHaveClass(/is-hidden/)
+  // fit 是 d3 过渡：整套串行负载下过渡可能比独立运行慢，等它完全收尾再点「实际大小」，
+  // 否则在途 fit 会把缩放回写成适应倍率。
+  await page.waitForTimeout(700)
 
   // 100%：大图横纵都溢出 → 两条滚动条出现
   await page.getByRole('button', { name: '实际大小' }).click()

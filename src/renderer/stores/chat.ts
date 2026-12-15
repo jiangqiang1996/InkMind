@@ -923,9 +923,13 @@ export const useChatStore = defineStore('chat', () => {
     // 未受理（守卫拒绝，未推入任何新消息）时原位恢复；失败路径已推入带同款 retryContext 的错误消息则不恢复
     const index = messages.value.findIndex(item => item.id === message.id)
     if (index >= 0) messages.value.splice(index, 1)
+    const sessionAtRetry = sessionId.value
     void sendMessage(message.retryContext.text, message.retryContext.options, message.retryContext, index >= 0)
       .then(accepted => {
-        if (!accepted && index >= 0) messages.value.splice(Math.min(index, messages.value.length), 0, message)
+        // 会话在重试在途期间轮换（newSession/切历史）时不得把旧气泡恢复进新会话
+        if (!accepted && index >= 0 && sessionId.value === sessionAtRetry && !messages.value.some(item => item.id === message.id)) {
+          messages.value.splice(Math.min(index, messages.value.length), 0, message)
+        }
       })
   }
 

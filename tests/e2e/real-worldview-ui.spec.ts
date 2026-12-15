@@ -78,7 +78,7 @@ test.describe('真实模型 UI 全流程：世界观生成', () => {
     await page.getByRole('button', { name: '新建小说' }).first().click()
     const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
     await expect(dialog).toBeVisible()
-    await dialog.locator('input').first().fill('世界观测试小说')
+    await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('世界观测试小说')
     await dialog.getByRole('button', { name: /创建/ }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     const card = page.locator('.novel-card').filter({ hasText: '世界观测试小说' })

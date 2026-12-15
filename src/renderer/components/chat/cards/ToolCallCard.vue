@@ -43,7 +43,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { discreteMessage } from '../../../composables/discrete'
+import { copyTextToClipboard } from '../../../utils/clipboard'
 import { toolRowModel, type ToolRowModel } from '../../../utils/chat-cards'
+import { C } from '@shared/app-config'
 import type { ToolEventSummary } from '@shared/types'
 
 const props = defineProps<{ tool: ToolEventSummary }>()
@@ -67,12 +69,10 @@ function toggle() {
 
 /** 复制 OUT 区工具输出文本（对齐 EditorLayout 复制路径惯例：clipboard + 成功/失败离散提示） */
 async function handleCopyOutput() {
-  try {
-    await navigator.clipboard.writeText(model.value.output ?? '')
-    discreteMessage.success('已复制')
-  } catch {
-    discreteMessage.warning('复制失败')
-  }
+  const ui = C().ui.chatMessageActions
+  const outcome = await copyTextToClipboard(model.value.output ?? '')
+  if (outcome === 'ok') discreteMessage.success(ui.copyDone)
+  else if (outcome === 'failed') discreteMessage.warning(ui.copyFailed)
 }
 
 // dsh-web：错误行折叠摘要 = 失败输出首行

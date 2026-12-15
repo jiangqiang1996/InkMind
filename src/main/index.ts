@@ -18,6 +18,7 @@ import { markAppQuitting } from './lifecycle-state.js'
 import type { WindowManager } from './window-manager.js'
 import { setActiveWindowManager } from './active-window-manager.js'
 import { describeError } from '../shared/error-text.js'
+import { withSettingsFileLock } from './settings/settings-write-queue.js'
 let windowManager: WindowManager | undefined
 /** 电源事件监听卸载器（安装于 whenReady；退出清理时摘除） */
 let uninstallPowerMonitor: (() => void) | null = null
@@ -211,7 +212,8 @@ if (!gotTheLock) {
         const root = await currentRootIfUnchanged()
         if (!root) return
         const { repairWorkspaceConfig } = await import('./fs/workspace-repair.js')
-        const report = await repairWorkspaceConfig(join(root, INKMIND_DIR))
+        // 与其他设置写入同一把可重入锁：修复读到的旧快照不得覆盖用户同时保存的配置
+        const report = await withSettingsFileLock(() => repairWorkspaceConfig(join(root, INKMIND_DIR)))
         if (report.restoredFiles.length > 0 || report.restoredSkills.length > 0) {
           writeLog('info', 'main', `[workspace-repair] 后台修复完成: 文件=${report.restoredFiles.length} 技能=${report.restoredSkills.length}`)
           wm.broadcastRendererConfigChanged({ kind: 'skillBindings' })

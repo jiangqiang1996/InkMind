@@ -73,14 +73,16 @@ function optionalRunInput(value: unknown): string | undefined {
  *  `limit` = 数量（前 N / 后 N / 区间长度），`from` = 1 基起点（只给 from 不给 limit = 后 N 项）。 */
 function optionalRange(value: Record<string, unknown>): { limit?: number; from?: number; only?: PipelineRunParams['only'] } {
   const out: { limit?: number; from?: number; only?: PipelineRunParams['only'] } = {}
-  const positiveInt = (raw: unknown, label: string): number | undefined => {
+  const intAtLeast = (raw: unknown, minimum: number, label: string): number | undefined => {
     if (raw === undefined) return undefined
-    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) throw new Error(label)
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < minimum) throw new Error(label)
     return raw
   }
-  const limit = positiveInt(value.limit, '运行范围数量无效')
+  // limit=0 是合法的「本次不写任何章节」（D1 先产设计层），不得按正数拒绝；
+  // from 仍是 1 基起点，必须 >=1。
+  const limit = intAtLeast(value.limit, 0, '运行范围数量无效')
   if (limit !== undefined) out.limit = limit
-  const from = positiveInt(value.from, '运行范围起点无效')
+  const from = intAtLeast(value.from, 1, '运行范围起点无效')
   if (from !== undefined) out.from = from
   const only = value.only
   if (only !== undefined) {

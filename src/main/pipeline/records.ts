@@ -371,6 +371,7 @@ function isPipelineCheck(value: unknown): boolean {
     case 'chapter-title-unique': return typeof value.path === 'string'
     case 'word-count': return isNonNegativeInteger(value.min) && isNonNegativeInteger(value.max)
     case 'body-format': return true
+    case 'script-format': return value.path === undefined || typeof value.path === 'string'
     case 'no-placeholder': return typeof value.path === 'string' && isStringArray(value.patterns)
     default: return false
   }
@@ -385,7 +386,7 @@ function isPipelineUnitPlan(value: unknown): value is PipelineUnitPlanSet['units
   if (!isRecord(value) || typeof value.key !== 'string' || value.key === '') return false
   if (!isStringArray(value.blockPath) || !isPipelineTask(value.task)
     || typeof value.agentId !== 'string' || value.agentId === ''
-    || !Array.isArray(value.reads) || !value.reads.every(item => isRecord(item) && item.of === 'writing-context')
+    || !Array.isArray(value.reads) || !value.reads.every(item => isRecord(item) && (item.of === 'writing-context' || item.of === 'script-context'))
     || !Array.isArray(value.inputs) || !value.inputs.every(item => isRecord(item) && typeof item.path === 'string' && typeof item.hash === 'string')
     || !isRecord(value.acceptance)
     || !Array.isArray(value.acceptance.hard) || !value.acceptance.hard.every(isPipelineCheck)

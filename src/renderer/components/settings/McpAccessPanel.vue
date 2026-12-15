@@ -137,6 +137,7 @@ import { useSettingsStore } from '../../stores/settings'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { describeThrown } from '../../utils/errors'
+import { copyTextToClipboard } from '../../utils/clipboard'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { useDraftPanel } from './useDraftPanel'
 
@@ -305,12 +306,14 @@ async function handleCopyEndpoint() {
   if (!status) return
   // 免认证模式下令牌不参与校验：只复制地址，避免把「必须带令牌」的错觉带给外部软件
   const text = requireAuth.value ? `${status.endpoint}\nBearer ${status.token}` : status.endpoint
-  try {
-    await navigator.clipboard.writeText(text)
+  const outcome = await copyTextToClipboard(text)
+  if (outcome === 'ok') {
     message.success(mcpUi.copied)
-  } catch (error) {
+    return
+  }
+  if (outcome === 'failed') {
     // 剪贴板权限被拒/不可用：给出可见失败反馈，不产生未处理的 Promise rejection
-    console.warn('[mcp] 复制接入信息失败:', error)
+    console.warn('[mcp] 复制接入信息失败：剪贴板不可用')
     message.error(mcpUi.copyFailed)
   }
 }

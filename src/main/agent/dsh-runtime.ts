@@ -1214,7 +1214,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // ---------------------------------------------------------------------------
   // 官方 AGENTS.md 指令插件（@deepseek-ai/dsh-agent-instructions）：
   // 代理指令固定读 dshHome/AGENTS.md（= 工作空间根，设置页「代理指令」维护；历史全局层
-  // 已收编入工作空间，启动时一次性迁移）；项目指令从 session cwd 向上找 projectRootMarkers
+  // 已并入工作空间，不再存在独立全局来源）；项目指令从 session cwd 向上找 projectRootMarkers
   // 定位根（小说目录无 .git，以 .inkmind 为标记），基线以持久 user 角色 <system-reminder>
   // 消息注入首轮请求，模板内明示「更具体的指令优先于更宽泛的指令」。嵌套目录 AGENTS.md
   // 动态发现依赖工具名 read/write/edit 且参数名 file_path——官方 dsh-tool-fs 工具
@@ -1438,6 +1438,9 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
     // 必须在 fiber dispose 前显式调用（若桥接插件已注册），否则每次重试都泄漏一层全局工具注册
     disposePromptLiteral?.()
     disposeTools?.()
+    // 内置工具不在 Cordis fiber 树上：引导失败若不注销，模块级 live 仍指向已销毁 ctx，
+    // 下一次成功引导会因同名工具已在册而不再注册（humanize_text / detect_ai_text 永久缺席）
+    if (generation === runtimeGeneration) disposeBuiltinTools()
     // 技能订阅不挂在 Cordis fiber 树上（外层 ctx.fiber.dispose 不代退订）：引导失败即拆除本次
     // 引导的订阅，否则重试循环每次覆盖模块级引用、旧回调永久泄漏。代际守卫：仅当模块级引用
     // 仍指向本次引导的退订函数时拆除（新代引导已接管时不得误拆新代订阅）
@@ -1736,6 +1739,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
         ? (subTaskId, subAgentId, event) => relay(subTaskId, subAgentId, { ...event, parentSubTaskId: event.parentSubTaskId ?? childTaskId })
         : undefined,
       directoryGuide: parentIdentity.directoryGuide,
+      ...(parentIdentity.fileOutputInstructionText ? { fileOutputInstructionText: parentIdentity.fileOutputInstructionText } : {}),
       ...(parentIdentity.wordCountPolicyText ? { wordCountPolicyText: parentIdentity.wordCountPolicyText } : {}),
       depth: childDepth,
     })
@@ -2901,6 +2905,9 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     },
     async dispose() {
       goalUnsubscribe?.()
+      goalActivationUnsubscribe?.()
+      goalUnsubscribe = undefined
+      goalActivationUnsubscribe = undefined
       // 持久会话先冲刷再销毁：dispose 会移除会话并释放句柄，未冲刷的尾段日志将不可恢复。
       // flush 是会话门面契约的可选能力（测试替身的 core.sessions 未必实现）：缺失即跳过
       const sessionStore = runtime.core.sessions as { flush?: (session: unknown) => Promise<unknown> }

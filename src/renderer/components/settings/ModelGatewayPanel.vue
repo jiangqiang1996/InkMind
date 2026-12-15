@@ -70,6 +70,7 @@ import { useMessage } from 'naive-ui'
 import { C } from '@shared/app-config'
 import { useModelGatewayStore } from '../../stores/model-gateway'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
+import { copyTextToClipboard } from '../../utils/clipboard'
 
 const UI = C().modelGateway.ui
 const store = useModelGatewayStore()
@@ -113,11 +114,7 @@ async function rotate(): Promise<void> {
 }
 
 async function copy(value: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value)
-  } catch {
-    message.error(UI.copyFailed)
-  }
+  if (await copyTextToClipboard(value) === 'failed') message.error(UI.copyFailed)
 }
 
 onMounted(() => { void store.load() })

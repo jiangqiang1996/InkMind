@@ -7,6 +7,15 @@
     "deploy/**": "deny"
   },
   "mcp": {
+    "servers": {
+      "inkmind": {
+        "type": "remote",
+        "url": "http://127.0.0.1:31415/mcp",
+        "headers": {
+          "Authorization": "Bearer {env:INKMIND_MCP_TOKEN}"
+        }
+      }
+    }
 
   }
 }

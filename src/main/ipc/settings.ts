@@ -63,7 +63,7 @@ import { readGlobalInstructions } from '../agent/workspace-context.js'
 import { reinitFileLogging, resolveLogsDir, writeLog } from '../logger.js'
 import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings, saveModelGatewaySettings } from '../settings/runtime-settings.js'
 import { applyModelGateway, modelGatewayOptions, modelGatewayState, rotateModelGatewayKey } from '../agent/model-gateway.js'
-import { builtinToolDef, builtinToolDefs, builtinToolStatuses, saveBuiltinToolKey, saveBuiltinToolVariables } from '../tools/builtin-tools.js'
+import { builtinToolDef, builtinToolDefs, builtinToolStatuses, saveBuiltinToolKey, saveBuiltinToolVariables, validateBuiltinToolVariables } from '../tools/builtin-tools.js'
 import { loadDshRuntime } from '../agent/dsh-runtime-loader.js'
 import { readModelsFile, readBindingsFile, DEEPSEEK_NATIVE_API, DEEPSEEK_NATIVE_ROUTE_ID, type ModelsFile, type ProviderEntry, type ProviderModelEntry } from '../fs/models-config.js'
 /** 官方目录供应商按需加载（连到 pi-ai 供应商目录，模块求值 ~0.6s，不得进入入口 chunk） */
@@ -1928,6 +1928,13 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         const instructionsRelPath = C().paths.workspaceInstructionsFile
         const instructionsAbsPath = join(root, instructionsRelPath)
         const content = (input.instructions as string).trim()
+        // 与官方 agent-instructions 的装载预算同源：超限时插件会先丢更宽的全局文件，
+        // 不能让用户「保存成功」却在下次会话静默丢失整份工作空间指令。
+        const maxBytes = C().agentInstructions.maxBytes
+        const contentBytes = Buffer.byteLength(content, 'utf8')
+        if (contentBytes > maxBytes) {
+          throw invalidSettingsInput(`代理指令 ${contentBytes} 字节，超过注入上限 ${maxBytes} 字节；请精简后再保存`)
+        }
         // AGENTS.md 写入/删除纳入工作空间变更锁（与模型写车道同锁串行）：全局助手会话
         // （cwd=工作空间根）可并发写同一文件，绕开锁就失去「先比较再写」的覆盖保护。
         // CAS 基线 = 设置页装载时刻的磁盘原文（渲染层随保存回传）；装载时文件缺失/为空
@@ -1985,6 +1992,10 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       throw invalidSettingsInput(`${def.displayName}是常驻工具，不能关闭`)
     }
     const agentDir = await requireInkmindDir()
+    // 先校验变量再写任何文件：否则非法变量会在密钥已落盘后才报错，UI 显示「保存失败」而凭据已变
+    if (input.variables !== undefined) {
+      validateBuiltinToolVariables(id, input.variables as Record<string, unknown>)
+    }
     if (typeof input.apiKey === 'string') {
       await saveBuiltinToolKey(agentDir, id, input.apiKey)
     }

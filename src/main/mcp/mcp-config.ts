@@ -110,9 +110,31 @@ export function parseMcpConfig(raw: string): Record<string, McpServerConfig> {
   return normalizeServerMap(servers as Record<string, unknown>)
 }
 
+/** 严格解析（保存入口唯一接受口径）：任何解析/形状/条目错误都抛出中文原因，绝不把
+ *  「解析失败」折成空映射再覆盖落盘——一次手误不能清空全部 MCP 服务器配置。 */
+export function parseMcpConfigStrict(raw: string): Record<string, McpServerConfig> {
+  if (!raw.trim()) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    throw new Error(`MCP 配置不是合法 JSON：${error instanceof Error ? error.message : '解析失败'}`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('MCP 配置必须是 JSON 对象')
+  const servers = (parsed as Record<string, unknown>).servers
+  if (servers === undefined) throw new Error('MCP 配置缺少 servers 字段')
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('MCP 配置 servers 必须是对象')
+  const accepted = normalizeServerMap(servers as Record<string, unknown>)
+  const dropped = Object.keys(servers as Record<string, unknown>).filter(name => !Object.hasOwn(accepted, name))
+  if (dropped.length) {
+    throw new Error(`MCP 服务器 ${dropped.join('、')} 配置无效：stdio 型须含非空 command 字段，streamable-http 型须含 http(s) url 字段，disabled 须为布尔`)
+  }
+  return accepted
+}
+
 /** 校验设置页文本并落盘 settings.yaml（返回接受口径的解析结果；保存后 settings 事件驱动热重载） */
 export async function saveMcpConfigText(raw: string): Promise<Record<string, McpServerConfig>> {
-  const accepted = parseMcpConfig(raw)
+  const accepted = parseMcpConfigStrict(raw)
   await saveMcpServers(accepted)
   return accepted
 }

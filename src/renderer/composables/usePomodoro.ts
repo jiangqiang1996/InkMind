@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { C } from '@shared/app-config'
+import { describeThrown } from '../utils/errors'
 
 interface PomodoroCallbacks {
   onTick?: (timeLeft: number, isBreak: boolean) => void
@@ -104,7 +105,7 @@ function logPomodoroFailure(message: string, cause: unknown): void {
   try {
     const write = typeof window === 'undefined' ? undefined : window.inkmind?.log?.write
     if (typeof write === 'function') {
-      Promise.resolve(write('warn', `${message}: ${cause instanceof Error ? cause.message : String(cause)}`, 'use-pomodoro')).catch(() => {})
+      Promise.resolve(write('warn', `${message}: ${describeThrown(cause)}`, 'use-pomodoro')).catch(() => {})
     }
   } catch {
     // 日志桥不可用时计时器继续运行。

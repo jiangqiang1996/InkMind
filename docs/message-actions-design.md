@@ -230,7 +230,7 @@
 
 ## 7. 实施规格（逐文件）
 
-### 7.1 constants（`apps/desktop/defaults/constants.json` + `src/shared/app-constants.ts`）
+### 7.1 constants（`defaults/constants.json` + `src/shared/app-constants.ts`）
 
 - `ui.chatMessageActions` 增/改 §7.7 列出的键；删除 `branchNoPrefix`。
 - `ChatMessageActionsConfig` 接口同步增删（新增键全部为 string；几何键保留）。
@@ -447,7 +447,6 @@ finally: actionInFlight = false
 grep 验收命令（PowerShell 示例）：
 
 ```powershell
-cd apps/desktop
 Select-String -Path "src/**/*.ts","src/**/*.vue","tests/**/*.ts","defaults/constants.json" -Pattern "forkFrom|forkable|regenerateMessage|branchNoPrefix|taskTurnEndSeqs|mode: 'after'|'after' \|" 
 ```
 
@@ -509,7 +508,6 @@ Select-String -Path "src/**/*.ts","src/**/*.vue","tests/**/*.ts","defaults/const
 ### 9.3 验收门禁（执行完成后必须全绿）
 
 ```powershell
-cd apps/desktop
 npm run typecheck:main
 npm run typecheck
 npm run test:unit

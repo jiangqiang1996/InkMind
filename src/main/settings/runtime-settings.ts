@@ -29,7 +29,7 @@ import { createSerialQueue } from '../fs/serial-queue.js'
 import { describeError } from '../../shared/error-text.js'
 // settings.yaml 读改写串行队列：MCP 服务器配置与内置工具开关两个保存入口并发时，无锁的
 // 「读全文档→改 namespace 段→整档写回」会互相覆盖丢段（后写者以旧文档为基线）。
-// 队列为本模块私有：settings.yaml 唯一写入口 writeSectionToFile（MCP 与内置工具两保存入口）；
+// 队列为本模块私有：settings.yaml 唯一写入口 updateSection（MCP、联网搜索与内置工具保存入口）；
 // 注意与 settings/settings-write-queue.ts 的 withSettingsFileLock 是两条互不相干的队列
 //（那把锁护 config.json 与 .inkmind 下的设置文件，本锁只护 .inkmind/settings.yaml），故此处刻意异名
 const withSettingsYamlLock = createSerialQueue().run
@@ -110,7 +110,7 @@ export async function settingsFilePath(): Promise<string> {
   return join(root, INKMIND_DIR, C().paths.settingsFile)
 }
 
-/** 订阅 settings 变更（namespace 粒度；写盘成功后由 setSection 广播，返回退订函数） */
+/** 订阅 settings 变更（namespace 粒度；写盘成功后统一广播，返回退订函数） */
 export function onSettingsUpdated(listener: SettingsListener): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
@@ -210,26 +210,6 @@ async function readDocumentForWrite(path: string): Promise<Record<string, unknow
   }
 }
 
-/** 直写 settings.yaml 的 namespace 段（保留其他 namespace）：整段读改写经模块级写队列串行化，
- *  落盘走 writeTextAtomically（tmp+rename 原子替换——裸 writeFile 中途崩溃会留截断 YAML，
- *  致 MCP 与搜索配置读取归零）。本函数是「已持锁」的写段实现，调用方须自行套 withSettingsYamlLock。 */
-async function writeSectionToFileUnlocked(namespace: string, section: Record<string, unknown>): Promise<void> {
-  const path = await settingsFilePath()
-  // 文件缺失（全新安装/首次保存）以空文档起步；解析失败（YAML 损坏）不得静默整档覆盖——
-  // 其余 namespace 段的用户手写内容会随本次读-改-写销毁，readDocumentForWrite 先备份 .bak 并留痕
-  const doc = await readDocumentForWrite(path)
-  doc[namespace] = section
-  const YAML = await import('yaml')
-  await writeTextAtomically(path, YAML.stringify(doc))
-  // 写入后失效缓存：下一次读按新 mtime 重解析（不在这里手算缓存，避免与原子替换的 mtime 竞态）
-  if (documentCache?.path === path) documentCache = null
-}
-
-/** 直写 settings.yaml 的 namespace 段（保留其他 namespace）：整段读改写经模块级写队列串行化 */
-function writeSectionToFile(namespace: string, section: Record<string, unknown>): Promise<void> {
-  return withSettingsYamlLock(() => writeSectionToFileUnlocked(namespace, section))
-}
-
 /** 读 namespace 段（直读文件；返回值恒为浅拷贝，调用方原地修改不会污染下一次读取）。
  *  对外 MCP 自服务面（get_settings）经 getPublicSettingsSection 读同一段：外部软件与设置页看到
  *  同一份配置。本函数是模块内各具名读取口的公共底座，导出面仅供单测直调（浅拷贝缓存契约的
@@ -240,16 +220,9 @@ export async function getSection(namespace: string): Promise<Record<string, unkn
   return { ...(await readSectionFromFile(namespace)) }
 }
 
-/** 写 namespace 段（直写文件后广播监听者，触发 MCP / 联网搜索热重载）。
- *  对外 MCP 自服务面（set_setting）写同一段：外部软件改配置与设置页改配置等价。 */
-async function setSection(namespace: string, section: Record<string, unknown>): Promise<void> {
-  await writeSectionToFile(namespace, section)
-  for (const listener of [...listeners]) listener(namespace)
-}
-
 /** 读改写 namespace 段（整段读-改-写在同一把 yaml 写队列内完成：并发写不互相覆盖）。
- *  同段多键共存时必须走这里——分两次 getSection/setSection 的读改写会让后写者以旧文档为基线、丢掉对方的键。
- *  读与写共用同一次文档解析：损坏档同样先备份 .bak 再拒绝覆盖（与 setSection 的写入错误面一致）。
+ *  同段多键共存时必须走这里——分两次 getSection + 整段覆盖的读改写会让后写者以旧文档为基线、丢掉对方的键。
+ *  读与写共用同一次文档解析：损坏档同样先备份 .bak 再拒绝覆盖。
  *  mutate 返回 false 表示本次没有实际改动（例如轮次令牌已过期）：跳过写盘与监听广播——
  *  否则被取代的后台任务仍会改 mtime、失效读缓存并触发一次无意义的热重载。 */
 async function updateSection(namespace: string, mutate: (section: Record<string, unknown>) => boolean | void): Promise<void> {
@@ -264,7 +237,7 @@ async function updateSection(namespace: string, mutate: (section: Record<string,
     doc[namespace] = section
     const YAML = await import('yaml')
     await writeTextAtomically(path, YAML.stringify(doc))
-    // 与 writeSectionToFileUnlocked 同口径：写入后失效缓存，下一次读按新 mtime 重解析。
+    // 与原子写入口同口径：写入后失效缓存，下一次读按新 mtime 重解析。
     // 漏掉这一步时，原子替换若产出相同 (mtimeMs, size)（同长内容 + 粗粒度时间源）会让
     // getSection 返回写前快照——网关/通道开关等意图写入被静默吞掉。
     if (documentCache?.path === path) documentCache = null
@@ -376,7 +349,9 @@ export async function savePublicSettingsSection(label: string, section: Record<s
       }
       next.searxngInstances = (section.searxngInstances as string[]).map(item => item.trim())
     }
-    await setSection(freeSearchNamespace(), next)
+    await updateSection(freeSearchNamespace(), target => {
+      Object.assign(target, next)
+    })
     return
   }
   // mcp：servers 由 parseMcpConfig 做与设置页同源的条目级校验；被剔除的条目点名拒绝落盘
@@ -473,13 +448,6 @@ export async function getChapterWordsSetting(): Promise<string | null> {
   return raw
 }
 
-/** 写入写作参数（章节字数区间；调用方已完成取值域校验；段内其它键原样保留） */
-export async function saveChapterWordsSetting(value: string): Promise<void> {
-  await updateSection(writingNamespace(), section => {
-    section[C().writing.chapterWordsKey] = value
-  })
-}
-
 /** 剧本/短剧三区间（单集时长秒/单集字数/单集场数）：段缺失或形状非法返回 null，由调用方回退出厂缺省 */
 export interface ScreenplayRangeSettings {
   seconds: string | null
@@ -551,16 +519,6 @@ export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSetti
     return raw
   }
   return { seconds: read(cfg.episodeSecondsKey), words: read(cfg.episodeWordsKey), scenes: read(cfg.sceneCountKey) }
-}
-
-/** 写入剧本/短剧参数（调用方已完成区间校验；段内章节字数等其它键原样保留） */
-export async function saveScreenplayRangesSetting(value: ScreenplayRangeSettings): Promise<void> {
-  const cfg = C().writing.screenplay
-  await updateSection(writingNamespace(), section => {
-    if (value.seconds !== null) section[cfg.episodeSecondsKey] = value.seconds
-    if (value.words !== null) section[cfg.episodeWordsKey] = value.words
-    if (value.scenes !== null) section[cfg.sceneCountKey] = value.scenes
-  })
 }
 
 /** 审批模式段的 namespace 名（真源 constants approval.settingsNamespace） */

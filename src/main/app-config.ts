@@ -54,6 +54,9 @@ function assertCompilable(spec: RegexSpec, keyPath: string): void {
  *  - ipcChannels.*：决定 main 已注册的频道契约，放行覆盖会造成主进程与 renderer 频道分叉；
  *  - agents.webToolNames：联网工具族名清单，面板分组归类与联网检索技能的门控判定都按它分族，
  *    放行覆盖会让免密后端插件注入的工具落不进任何分组（面板不显示、检索技能判为未绑定）。
+ *  - paths：工作空间配置与产物的物理落点；这些键被设置页、迁移、版本仓库与写盘围栏共用，
+ *    放行覆盖会让「配置目录/正文目录」指向围栏之外（路径常量即契约，不是用户偏好）。
+ *    dirNames 仍可覆盖（作者可改目录展示名），由写盘道自己的相对路径围栏兜底。
  *  工具面另有 globalAssistant.protectedConfigKeys 拦截，双层防御。
  *
  *  工具目录本身已无出厂词表（工具全集来自本次运行的注册表），故 agents.allTools 随该退役一并移除；
@@ -61,6 +64,12 @@ function assertCompilable(spec: RegexSpec, keyPath: string): void {
 const LOADER_PROTECTED_PATHS: ReadonlySet<string> = new Set([
   'ipcChannels',
   'agents.webToolNames',
+  'paths',
+  // 宿主硬规则段：旧工作空间的全量 constants 覆盖层不得把升级后的格式闸门/读取范围/产出指令
+  // 固定在旧版本（这三段是权限与格式执法口径，不是用户偏好）。
+  'agents.readPolicy',
+  'writing.writingPolicyInstruction',
+  'fileOutputInstructions',
 ])
 
 /**

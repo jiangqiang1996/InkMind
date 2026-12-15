@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="cgraph-editor" :aria-label="`角色关系图：${path}`">
     <header class="cgraph-header">
       <span class="cgraph-title">{{ path }}</span>
@@ -369,6 +369,7 @@ import type { CharacterGraphCardNode, CharacterGraphEdgeRecord } from '@shared/t
 import { discreteMessage } from '../../composables/discrete'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { clampZoom, wheelDeltaPx, wheelZoomFactor } from '../../utils/canvas-wheel'
+import { describeThrown } from '../../utils/errors'
 import { forceLayout, gridLayout, orderByAdjacency, ringLayout, type GraphLayoutNode } from '../../utils/graph-layout'
 import { layoutGraphLabels } from '../../utils/graph-label-layout'
 import { registerEscapeLayer } from '../../utils/escape-layers'
@@ -719,13 +720,10 @@ const renderedEdges = computed<Edge[]>(() => flowEdges.value.map(edge => {
   }
 }))
 
-function describeError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause)
-}
 function isStaleError(cause: unknown): boolean {
   // IPC 拒绝经 Electron 序列化后只剩 message/stack，自定义 code 不会保留；只认主进程文案
   // （outline-store 的 STALE_OUTLINE 文案单源 uiMessages.outlineStaleConflict，与 .mind/.tl 画布同口径）。
-  return describeError(cause).includes(C().uiMessages.outlineStaleConflict)
+  return describeThrown(cause).includes(C().uiMessages.outlineStaleConflict)
 }
 function cardNameById(id: string): string {
   const path = cardPathById.value.get(id)
@@ -830,7 +828,7 @@ async function load(preserve = false): Promise<void> {
     // 节点对象已换：等 Vue Flow 完成下一帧测量后抓矩形，标签避让按新布局重算
     scheduleNodeRectCapture()
   } catch (cause) {
-    readError.value = describeError(cause)
+    readError.value = describeThrown(cause)
   } finally {
     if (!preserve) loading.value = false
   }
@@ -878,7 +876,7 @@ async function doWriteCard(node: CharacterGraphCardNode): Promise<boolean> {
       discreteMessage.warning(C().uiMessages.outlineStaleConflict)
       await load(true)
     } else {
-      error.value = `写入失败：${describeError(cause)}`
+      error.value = `写入失败：${describeThrown(cause)}`
     }
     return false
   } finally {
@@ -941,7 +939,7 @@ async function doPersistGraphContent(content: string): Promise<boolean> {
       discreteMessage.warning('关系图文件已被其他位置修改，已重新加载')
       await load(true)
     } else {
-      error.value = `写入失败：${describeError(cause)}`
+      error.value = `写入失败：${describeThrown(cause)}`
     }
     return false
   } finally {
@@ -1127,7 +1125,7 @@ async function doSaveViewNow(viewport: { x: number; y: number; zoom: number } | 
       return true
     } catch (cause) {
       if (!isStaleError(cause)) {
-        console.warn('[cgraph] 取景保存失败:', describeError(cause))
+        console.warn('[cgraph] 取景保存失败:', describeThrown(cause))
         return false
       }
       // 重载刷新版本戳；仅第一笔失败时重试（第二笔再陈旧说明外部持续写入，留给下一次取景变更）

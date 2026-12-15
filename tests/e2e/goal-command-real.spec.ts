@@ -16,7 +16,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI } from './helpers/workspace'
-import { probeRealModel, resolveRealModelTarget, isRateLimitErrorText, type RealModelTarget } from '../helpers/model-preflight'
+import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { seedRealModelConfig, waitForWithRateLimitRetry } from './helpers/real-model'
 
 test.describe.configure({ mode: 'serial' })
@@ -176,12 +176,4 @@ test('G6 目标文本可编辑（edit 动作走命令面）', async () => {
     await dialog.getByRole('button', { name: '清除目标' }).click()
   }
   await expect(bar).toBeHidden({ timeout: 60_000 })
-})
-
-test('G7 限流诊断：整组若因额度中断，应给出可读原因而非静默通过', async () => {
-  // 该用例只做终局核对：若前序因限流重试耗尽而失败，这里给出明确分类，避免被误判成产品缺陷
-  const hints = await page.locator('.workspace-panel.open .error-hint').allInnerTexts()
-  const rateLimited = hints.some(text => isRateLimitErrorText(text))
-  if (rateLimited) test.skip(true, '真实模型限流（环境问题，非产品缺陷）')
-  expect(true).toBe(true)
 })
