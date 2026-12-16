@@ -329,6 +329,16 @@ describe('resolveSkillsForAgent', () => {
     expect(skills[0].id).toBe('real-skill')
   })
 
+  it('传入 projectKind 时按技能适用面过滤（shared 技能在两轨均可见）', async () => {
+    const sourceDir = join(workDir, 'source-kind')
+    await writeSkill(sourceDir, 'shared-skill', '通用技能')
+    await installSkillsFromDirectory(agentDir, sourceDir)
+    await saveSkillBindings(agentDir, { screenwriter: ['shared-skill'] })
+
+    const skills = await resolveSkillsForAgent(agentDir, 'screenwriter', { projectKind: 'screenplay' })
+    expect(skills.map(skill => skill.id)).toEqual(['shared-skill'])
+  })
+
   it('空绑定返回空数组', async () => {
     const sourceDir = join(workDir, 'source')
     await writeSkill(sourceDir, 'skill-1', '技能1')

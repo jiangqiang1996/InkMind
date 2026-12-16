@@ -206,6 +206,20 @@ function createTestManager(): { wm: MockWindowManager; manager: SessionManager }
 
 
 // ============================================================
+// 命令面临时会话登记
+// ============================================================
+describe('registerCommandSession', () => {
+  it('登记会话代理与稳定持久键，currentPersistKey 读出稳定键且不重复覆盖', async () => {
+    const { manager } = createTestManager()
+    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'general')
+    await expect(manager.currentPersistKey('novel-cmd', 'cmd-session-1')).resolves.toContain('cmd-session-1')
+    // 已登记稳定键的会话再次登记不覆盖原有持久键
+    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'writer')
+    await expect(manager.currentPersistKey('novel-cmd', 'cmd-session-1')).resolves.toContain('cmd-session-1')
+  })
+})
+
+// ============================================================
 // 2. toAgentError — 直接测试
 // ============================================================
 describe('toAgentError', () => {

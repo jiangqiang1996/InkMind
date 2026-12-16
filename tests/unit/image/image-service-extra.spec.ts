@@ -353,6 +353,11 @@ describe('imageAuthKey / listConfiguredImageModels / hasImageModelConfigured', (
     // 空模型清单 → 不注入
     mockReadModelsFile.mockResolvedValue({ providers: [], imageProviders: [{ id: 'p1', api: 'openai-images', models: [] }] } as unknown as ModelsFile)
     await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
+
+    // 凭据文件读取失败 → 视为未配置，不抛异常（工具不可见由调用方按缺省处理）
+    mockReadModelsFile.mockResolvedValue(modelsFile())
+    mockLoadAuthMap.mockRejectedValueOnce(new Error('auth.json 损坏'))
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
   })
 })
 
@@ -508,6 +513,18 @@ describe('generateImages 参数与前置校验', () => {
   it('size 不在白名单抛中文错误并列出可选值', async () => {
     await expect(generateImages({ novelId: 'n1', prompt: '一幅封面', size: '999x999' }))
       .rejects.toThrow(`图片尺寸无效：999x999（可选：${C().imageGeneration.sizePresets.join('、')}）`)
+  })
+
+  it('OpenAI 官方参数非法值统一中文拒绝（质量/压缩率/用户标识/封面开关）', async () => {
+    await expect(generateImages({ novelId: 'n1', prompt: '一幅封面', quality: 'ultra' as never }))
+      .rejects.toThrow('图片质量参数无效：ultra（可选：auto、low、medium、high、xhigh、max、standard、hd）')
+    await expect(generateImages({ novelId: 'n1', prompt: '一幅封面', outputCompression: 101 }))
+      .rejects.toThrow('输出压缩率参数无效（须为 0-100 的整数）')
+    await expect(generateImages({ novelId: 'n1', prompt: '一幅封面', user: 'u'.repeat(257) }))
+      .rejects.toThrow('用户标识参数无效')
+    await expect(generateImages({ novelId: 'n1', prompt: '一幅封面', coverText: 'yes' as never }))
+      .rejects.toThrow('封面文字开关参数无效')
+    expect(mockGenerateImage).not.toHaveBeenCalled()
   })
 
   it('n 非整数/越界抛中文错误；缺省按 1 张', async () => {

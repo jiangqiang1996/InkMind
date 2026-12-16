@@ -12,6 +12,9 @@
  * mock 说明：本文件直调导出函数（不经 IPC），桩化工作空间就绪、作用域矩阵与自定义代理清单三个真源，
  * 只验证 agent-scope 自身的裁决与回退语义；矩阵文件解析与注册表解析由各自模块的 spec 覆盖。
  */
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { WindowManager } from '../../../src/main/window-manager'
 import { C } from '../../../src/shared/app-config'
@@ -84,6 +87,21 @@ describe('作用域矩阵读取失败回退', () => {
     await expect(assertAgentScopeForList(GLOBAL_ID)).resolves.toBeUndefined()
     expect(mockEffectiveScopes).not.toHaveBeenCalled()
     expect(mockListCustomAgents).not.toHaveBeenCalled()
+  })
+
+  it('代理不适用于当前作品类型时拒绝（剧本项目不可用小说专属 writer）', async () => {
+    const screenplayDir = await mkdtemp(join(tmpdir(), 'inkmind-scope-kind-'))
+    try {
+      await mkdir(join(screenplayDir, C().dirNames.screenplay), { recursive: true })
+      const scopedWindowManager = {
+        ...windowManager,
+        getNovelCwd: (novelId: string) => (novelId === 'novel-1' ? screenplayDir : null),
+      } as unknown as WindowManager
+      await expect(assertAgentScopeForSender(scopedWindowManager, { sender: novelWc as never }, 'writer'))
+        .rejects.toThrow(`代理「${agentLabels().writer}」不适用于当前剧本项目`)
+    } finally {
+      await rm(screenplayDir, { recursive: true, force: true })
+    }
   })
 })
 

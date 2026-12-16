@@ -87,12 +87,6 @@
       "reason": "loadForRead 的两处窗口分支：①台账路径存在但 stat 被权限/句柄故障拒绝时的重抛（Windows 单测无法稳定构造 ACL/句柄拒绝；该分支必须重抛而不是回空表，否则锁台账读失败会被误判为「无锁」而放行写入）；②首次 stat 通过、装载读取已消失窗口的收口残留句（noCreate 主链已由受控注入用例覆盖，剩余为同窗口内的语句级残差）。两处都保证「查锁不落盘、读失败不放行」。"
     },
     {
-      "file": "src/main/ipc/editor.ts",
-      "maxUncoveredLines": 2,
-      "maxUncoveredFunctions": 0,
-      "reason": "目录树状态合并时目录条目自身与继承两路的边界：单测已覆盖文件直接锁定与目录继承主链，剩余两行是「目录节点无 children 字段」的防御回退；保留为读取半截树（外部并发删除）时不抛错的收口。"
-    },
-    {
       "file": "src/main/mcp-server/external/capabilities.ts",
       "maxUncoveredLines": 5,
       "maxUncoveredFunctions": 3,
@@ -121,12 +115,6 @@
       "maxUncoveredLines": 40,
       "maxUncoveredFunctions": 5,
       "reason": "启动锁的 FS 故障纵深：mkdir 失败、open/write 的非 EEXIST 错误、死 PID 锁清理失败与 release 删除失败，以及残缺锁内容清理的 unlink catch 与非 ENOENT 清理/释放留痕。它们只在目录被文件占位、权限/句柄故障、杀软锁定或「读锁与清锁之间文件被外部替换」的窗口内可达，运行间调度差异会让个别纵深行在覆盖统计上浮动；主路径（抢占/同 PID 拒绝/死 PID 接管/按 runId 释放）已由真实临时目录用例覆盖。保留这些分支保证锁故障按拒绝起跑而非静默放行或抛穿。"
-    },
-    {
-      "file": "src/main/agent/dsh-tools.ts",
-      "maxUncoveredLines": 1,
-      "maxUncoveredFunctions": 0,
-      "reason": "新增章节标题查重工具在全局助手逐书扫描路径上的一处异常兜底：工作空间小说记录读取失败时按空清单回报。单测已覆盖小说域工具与逐书聚合主链，真实异常只在配置目录被外部锁定/损坏时可达；保留为不把一次 IO 故障掀翻整轮对话的纵深。"
     },
     {
       "file": "src/main/fs/chapter-title-check.ts",

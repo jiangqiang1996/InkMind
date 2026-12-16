@@ -173,6 +173,8 @@ describe('只读执行单元的工具面（auditOnly）', () => {
     for (const name of ['read', 'count_words', 'skill', 'run_skill_script']) {
       expect(deny.has(name), `${name} 是只读工具，不该进拒绝名单`).toBe(false)
     }
+    // 统一 script 工具含只读 inspect：不进名称级拒绝名单，write/patch 由 dsh-tools guard 按 action 拒绝
+    expect(C().agents.auditDenyToolNames, 'script 需按 action 分权，不得整工具封禁').not.toContain('script')
   })
 })
 

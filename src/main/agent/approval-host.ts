@@ -123,17 +123,28 @@ export function resolveApproval(requestId: string, decision: ApprovalDecision): 
   return true
 }
 
-function needsApproval(toolName: string): boolean {
+/** 2.0 起剧本写入/修补统一在 `script` 工具的 action 里：只有 write/patch 是落盘写，inspect 只读。 */
+function scriptMutation(toolName: string, args: unknown): boolean {
+  if (toolName !== 'script' || !args || typeof args !== 'object') return false
+  const action = (args as { action?: unknown }).action
+  return action === 'write' || action === 'patch'
+}
+
+function needsApproval(toolName: string, args: unknown): boolean {
   const approval = C().approval
   if (toolName.startsWith(C().mcp.toolNamePrefix)) return true
   if (toolName === C().dsh.workflow.toolName) return true
+  // 统一 script 工具按 action 分权，不依赖工作空间 constants 覆盖层（旧工作空间仍可能带
+  // script_write/script_patch 或 script 伪名）：write/patch 恒按写入口进入审批面，inspect 免审。
+  if (toolName === 'script') return scriptMutation(toolName, args)
   return approval.manualToolNames.includes(toolName)
 }
 
 /** auto 档无需模型审查的只读/纯交互工具：其余原生工具（含 delegate/import/保存草稿等
- *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。 */
+ *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。
+ *  `script` 按 action 分权（不在固定白名单里）：inspect 只读免审，write/patch 按写入口审查。 */
 const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
-  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body', 'script',
+  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body',
   'get_current_file', 'get_selection', 'get_goal',
   'web_search', 'web_fetch',
   'detect_ai_text', 'humanize_text', 'rename_scan',
@@ -145,7 +156,8 @@ const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'list_plugins', 'get_settings', 'chat_status',
 ])
 
-function autoReviewRequired(toolName: string): boolean {
+function autoReviewRequired(toolName: string, args: unknown): boolean {
+  if (toolName === 'script') return scriptMutation(toolName, args)
   return !AUTO_REVIEW_EXEMPT_TOOLS.has(toolName)
 }
 
@@ -171,10 +183,10 @@ type PreExecuteApproval = {
 
 /** 工具派发前：按四档权限模式裁决（沙箱轴已由文件系统写入口执法，这里只管审批轴）。 */
 async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteApproval | null> {
-  const manual = needsApproval(exec.name)
+  const manual = needsApproval(exec.name, exec.arguments)
   // 非 manual 工具只有 auto 档才进入审查面；先按工具名快速排除，再判会话资格。
   // 顺序很重要：无人值守/未授权会话不该为一次注定不审查的调用去读权限设置（读盘故障会被当成裁决失败）。
-  if (!manual && !autoReviewRequired(exec.name)) return null
+  if (!manual && !autoReviewRequired(exec.name, exec.arguments)) return null
   if (!await shouldAsk(exec.agent, exec.name)) return null
   const mode = await currentMode()
   if (!manual && mode !== 'auto') return null

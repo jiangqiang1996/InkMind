@@ -135,6 +135,30 @@ describe('guard 技能族可见性执法', () => {
     // 只读读取不受影响
     expect(guardFn({ name: 'read', agent } as unknown as Readonly<ToolExecution>)).toBeUndefined()
   })
+
+  it('只读会话：统一 script 按 action 分权，inspect 放行、write/patch 拒绝', () => {
+    const guardFn = captureGuard()
+    const agent = bindAgent('/ws', { allowedTools: ['read', 'script'], readonlySession: true })
+    expect(guardFn({
+      name: 'script',
+      arguments: { action: 'inspect', paths: '剧本/正文/0001-开端.script' },
+      agent,
+    } as unknown as Readonly<ToolExecution>)).toBeUndefined()
+    for (const action of ['write', 'patch', 'unknown', undefined]) {
+      expect(guardFn({
+        name: 'script',
+        arguments: { action, file_path: '剧本/正文/0001-开端.script' },
+        agent,
+      } as unknown as Readonly<ToolExecution>)).toBe('EAGENT_PERM: 只读会话无权使用工具 script')
+    }
+  })
+
+  it('代理不适用于当前作品类型时 guard 拒绝（作品类型隔离先于工具绑定）', () => {
+    const guardFn = captureGuard()
+    const agent = bindAgent('/ws', { agentId: 'writer', projectKind: 'screenplay' })
+    expect(guardFn({ name: 'read', agent } as unknown as Readonly<ToolExecution>))
+      .toBe('EAGENT_PERM: 代理 writer 不适用于当前作品类型')
+  })
 })
 
 describe('generate_image 参考图配置目录黑名单', () => {
@@ -175,5 +199,7 @@ describe('只读会话硬拒绝工具族', () => {
     expect(readonlyDeniedTool('write')).toBe(true)
     expect(readonlyDeniedTool('chapter_write')).toBe(true)
     expect(readonlyDeniedTool('pwsh')).toBe(true)
+    // 统一 script 工具不整项封禁：inspect 供只读审查单元使用，write/patch 由 guard 调参拒绝
+    expect(readonlyDeniedTool('script')).toBe(false)
   })
 })

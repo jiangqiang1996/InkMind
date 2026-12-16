@@ -267,12 +267,16 @@ function selectSlashItem(item: SlashEntry) {
 // 通道分权：父级传入 prefillRequest（含显式 null = 受控）时优先走父级通道并由父级清空；
 // 未提供（undefined）时回落 chat store（小说窗口右栏现状）
 function consumePrefill() {
+  // 文本非空才回填草稿；空文本是「只聚焦输入框」的轻量请求（如顶栏「问 AI」），不得清掉已有草稿
+  const applyPrefill = (request: { text: string }): void => {
+    if (request.text !== '') messageText.value = request.text
+    void nextTick(() => inputRef.value?.focus())
+  }
   if (props.prefillRequest !== undefined) {
     const request = props.prefillRequest
     if (!request) return
     emit('prefill-consumed')
-    messageText.value = request.text
-    void nextTick(() => inputRef.value?.focus())
+    applyPrefill(request)
     return
   }
   // 外部发送宿（sendHandler）与 chat store 无预填契约，不再回落读取
@@ -280,8 +284,7 @@ function consumePrefill() {
   const request = chatStore.prefillRequest
   if (!request) return
   chatStore.clearPrefill()
-  messageText.value = request.text
-  void nextTick(() => inputRef.value?.focus())
+  applyPrefill(request)
 }
 watch(() => [props.prefillRequest, chatStore.prefillRequest], consumePrefill, { immediate: true })
 

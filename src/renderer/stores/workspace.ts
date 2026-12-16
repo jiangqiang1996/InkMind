@@ -23,7 +23,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return 'novel'
     }
   }
-  const listKind = ref<WorkTrack>(typeof localStorage !== 'undefined' ? readSavedListKind() : 'novel')
+  const listKind = ref<WorkTrack>(readSavedListKind())
   function setListKind(kind: WorkTrack): void {
     listKind.value = kind
     try {

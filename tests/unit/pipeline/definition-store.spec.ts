@@ -466,6 +466,14 @@ describe('模板管理', () => {
     expect(await listPipelines(cwd, 'n1')).toEqual([])
   })
 
+  it('专用模板与目标作品类型不匹配时拒绝实例化', async () => {
+    await mkdir(join(cwd, C().dirNames.mainText), { recursive: true })
+    await saveTemplate(inkmindDir, { id: 'screenplay-only', name: '剧本专用模板', kind: 'screenplay', blocks: [task('sp')] })
+    await expect(createPipelineFromTemplate(cwd, inkmindDir, 'n1', '测试小说', 'screenplay-only'))
+      .rejects.toThrow('模板「剧本专用模板」不适用于当前作品类型')
+    expect(await listPipelines(cwd, 'n1')).toEqual([])
+  })
+
   it('模板校验拒绝缺字段与未知字段形态', () => {
     expect(() => validatePipelineTemplate({ id: 'a', name: '甲' })).toThrow()
     expect(() => validatePipelineTemplate({ id: 'a', name: '甲', blocks: '不是数组' })).toThrow()

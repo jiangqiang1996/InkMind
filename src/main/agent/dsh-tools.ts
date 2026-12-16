@@ -281,16 +281,27 @@ export function errorText(code: AgentError['code'], message: string, details?: A
  *  技能加载器 `skill` 不在其列：只读审阅（一致性巡查、伏笔对账）仍要能读取技能正文，
  *  收回的是可写盘的 `run_skill_script`（skillScriptToolNames）。
  *  `edit` 与 `generate_image` 字面量 = 固定注册名（前者属官方 dsh-tool-fs、后者由本文件注册表固定），
- *  非可配置项；可配置的委派工具名一律走 C().agents.delegationToolName，常量改名后只读面照常命中。 */
+ *  非可配置项；可配置的委派工具名一律走 C().agents.delegationToolName，常量改名后只读面照常命中。
+ *  合并后的 `script` 不在名称级拒绝名单（其中 action=inspect 只读、只读审查单元仍需要）：
+ *  write/patch 由 guard 按调用参数 action 拒绝（`readonlyScriptDenied`）。 */
 export function readonlyDeniedTool(name: string): boolean {
   return mcpServerOf(name) !== null
-    || C().agents.auditDenyToolNames.includes(name)
+    // 旧工作空间 constants 覆盖层可能仍把 `script` 列入 auditDenyToolNames（script_write/
+    // script_patch 退役合并的残留）：名称级拒绝对 script 失效，改由 readonlyScriptDenied 按 action 裁决
+    || (name !== 'script' && C().agents.auditDenyToolNames.includes(name))
     || C().agents.shellToolNames.includes(name)
     || C().agents.skillScriptToolNames.includes(name)
     || name === C().dsh.workflow.toolName
     || name === 'edit'
     || isImageToolName(name)
     || name === C().agents.delegationToolName
+}
+
+/** 只读会话对统一 `script` 工具的按动作裁决：inspect 只读放行，write/patch 与无效动作一律拒绝 */
+function readonlyScriptDenied(name: string, args: unknown): boolean {
+  if (name !== 'script') return false
+  const action = args && typeof args === 'object' ? (args as { action?: unknown }).action : undefined
+  return action !== 'inspect'
 }
 
 function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined {
@@ -307,7 +318,9 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   }
   // 只读会话的硬边界先于 MCP 早退：MCP（外部副作用不可枚举）、系统命令、技能脚本、
   // 会落盘的写作/编辑/出图工具与跨会话委派一律拒绝——它们都能绕过只读会话的写入执法（onWrite）。
-  if (identity.readonlySession === true && readonlyDeniedTool(exec.name)) {
+  // 统一 `script` 工具按 action 分权：inspect 只读放行，write/patch 与其它动作拒绝。
+  if (identity.readonlySession === true
+    && (readonlyDeniedTool(exec.name) || readonlyScriptDenied(exec.name, exec.arguments))) {
     return `EAGENT_PERM: 只读会话无权使用工具 ${exec.name}`
   }
   // MCP 工具无权限配置面：外部 MCP（mcp__<服务器>__<工具>）的授权唯一来源就是代理工具绑定
@@ -360,9 +373,9 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
-  // 写作参数已融入具体工具（count_words / 章节事务 / script_inspect），不再有独立读取工具。
+  // 写作参数已融入具体工具（count_words / 章节事务 / script（action=inspect）），不再有独立读取工具。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
-  // 正文体检（格式 / 字数 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
+  // 正文体检（格式 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
   // 章节标题查重：章纲/正文分域扫描，global 会话按工作空间小说记录逐书检查。
   disposers.push(ctx.tools.register(createCheckChapterTitlesTool() as never))
@@ -910,7 +923,7 @@ export function createChapterAbortTool() {
 }
 
 // ---------------------------------------------------------------------------
-// 剧本事务：script / script / script_inspect
+// 剧本事务：script（action=write / patch / inspect）
 // ---------------------------------------------------------------------------
 
 /** 短剧区间（读写作参数设置；缺失/非法回退出厂默认值——硬约束区恒可用） */
@@ -950,6 +963,12 @@ function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): R
   }
 }
 
+/** 统一 `script` 工具各动作共用的文本输出投影（三动作只由外层 defineTool 对外暴露，共用一份 render 避免重复未调用箭头） */
+const SCRIPT_TEXT_OUTPUT = {
+  schema: { type: 'string' as const },
+  render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: String(value) }],
+}
+
 function createScriptWriteAction() {
   return defineTool({
     name: 'script',
@@ -958,7 +977,7 @@ function createScriptWriteAction() {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
       content: { type: 'string', required: true, description: '整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
     },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
       const identity = getAgentIdentity(exec.agent)
       if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
@@ -1025,7 +1044,7 @@ function createScriptPatchAction() {
         },
       },
     },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
       const identity = getAgentIdentity(exec.agent)
       if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
@@ -1077,7 +1096,7 @@ function createScriptInspectAction() {
     parameters: {
       paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 剧本/正文/0001-夜雨.script）' },
     },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
       const identity = getAgentIdentity(exec.agent)
       if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
@@ -1170,7 +1189,7 @@ export function createScriptTool() {
       },
       paths: { type: 'string', description: 'inspect：剧本文件路径，多个用逗号分隔（如 剧本/正文/0001-夜雨.script）' },
     },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
       const action = (args as { action?: unknown }).action
       if (action === 'write') return await actions.write.execute(args as never, exec) as string
@@ -1269,7 +1288,7 @@ export function createRunSkillScriptTool() {
 }
 
 // ---------------------------------------------------------------------------
-// generate_image / edit_image：文生图、图生图与图片编辑落盘工作空间
+// generate_image：文生图、图生图与图片编辑（mode=image-edit）落盘工作空间
 // ---------------------------------------------------------------------------
 
 interface ImageToolArgs {
@@ -1306,14 +1325,15 @@ const IMAGE_TOOL_ENUM_OPTIONS: Record<string, string[]> = {
   input_fidelity: ['high', 'low'],
 }
 
-/** 图像工具公共执行链（generate_image / edit_image 共用）：参数守卫 + 路径围栏 + 沙箱闸门 + 服务调用 + 事件推送 */
-export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unknown, exec: CouldBeToolExec): Promise<string> {
+/** 图像工具执行链（generate_image 统一入口；编辑模式由 mode=image-edit / mask_image 推导）：参数守卫 + 路径围栏 + 沙箱闸门 + 服务调用 + 事件推送 */
+async function executeImageTool(rawInput: unknown, exec: CouldBeToolExec): Promise<string> {
   const toolName = 'generate_image'
   const identity = getAgentIdentity(exec.agent)
   if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
   try {
     const input = rawInput as ImageToolArgs
-    const isEdit = kind === 'edit' || input.mode === 'image-edit'
+    // 与服务侧 resolveImageOperation 同一口径：显式 image-edit 或携带蒙版图都按编辑模式处理（cover_text 缺省 false）
+    const isEdit = input.mode === 'image-edit' || (typeof input.mask_image === 'string' && input.mask_image.trim() !== '')
     if (typeof input.prompt !== 'string' || !input.prompt.trim()) return errorText('EAGENT_MODEL', '缺少 prompt 参数')
     if (input.prompt.length > C().misc.promptMaxLength) return errorText('EAGENT_MODEL', '图片提示词超长')
     // 目标小说：小说工作台会话恒为当前小说（显式 novel_id 只允许同书）；列表页会话必须显式指定。
@@ -1391,7 +1411,7 @@ export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unkn
     }
     // 封面文字约束：generate_image 缺省按封面口径（自动补齐书名/作者名）；
     // cover_text=false 时按普通出图（角色/场景/道具等）处理，不强制作者名也不追加书名文字。
-    // edit_image 缺省按普通图片编辑（不追加书名文字），只有显式 cover_text=true 时才走封面口径。
+    // 图片编辑（mode=image-edit 或携带 mask_image）缺省按普通图片编辑（不追加书名文字），只有显式 cover_text=true 时才走封面口径。
     const coverText = isEdit
       ? input.cover_text === true
       : input.cover_text !== false
@@ -1474,7 +1494,7 @@ export function createGenerateImageTool() {
       schema: { type: 'string' },
       render: (_args, value) => [{ type: 'text', text: String(value) }],
     },
-    execute: (args, exec) => executeImageTool('generate', args, exec),
+    execute: (args, exec) => executeImageTool(args, exec),
   })
 }
 
@@ -1650,8 +1670,8 @@ export function createCountWordsTool() {
         if (min === undefined && max === undefined && counted.length === 1 && candidates === null) {
           const rel = normalizedRel.replace(/\\/g, '/')
           if (isScriptPath(rel) || /(^|\/)剧本\/正文\/[^/]+\.script$/i.test(rel)) {
-            const ranges = await readScriptRanges().catch(() => null)
-            if (ranges?.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
+            const ranges = await readScriptRanges()
+            if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
           } else if (/(^|\/)正文\/[^/]+\.txt$/i.test(rel)) {
             autoRange = await readChapterWordsRange()
             autoRangeKind = 'chapter'

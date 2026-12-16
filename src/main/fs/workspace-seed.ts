@@ -339,7 +339,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   const cacheReusable = marker.appVersion === currentAppVersion && typeof marker.skillBundleDigest === 'string'
   const currentBundleDigests: Record<string, string> = {}
   // 摘要缓存只在同一应用版本内复用：捆绑技能包随安装包发布，版本不变即内容不变。
-  // 没有它时每次启动都要同步遍历完整套出厂技能包（asar 逐文件读取，当前 20 个），首窗前的启动热路径白付一次 I/O。
+  // 没有它时每次启动都要同步遍历完整套出厂技能包（asar 逐文件读取），首窗前的启动热路径白付一次 I/O。
   const cachedDigests = cacheReusable ? digests : {}
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
@@ -386,8 +386,8 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   const retired = await retireFactorySkills(inkmindDir, bundledIds, known, digests)
   // 稳态（无新交付、无更新、无下线、清单无变化）不回写，避免每次启动的无谓写盘；
   // 但 appVersion 落后时必须推进一次（一次小写盘，之后整个版本周期回到零写盘）：
-  // 摘要缓存按 appVersion 判定复用，停在旧版本会让升级后每次启动都全量重算 16+ 个
-  // 捆绑包摘要（asar 逐文件同步读，启动热路径）
+  // 摘要缓存按 appVersion / 包集合摘要判定复用，停在旧版本会让升级后每次启动都全量重算
+  // 全部捆绑包摘要（asar 逐文件同步读，启动热路径）
   if (delivered.length === 0 && updated.length === 0 && retired.length === 0 && known.size === marker.seededSkills.length) {
     if (marker.appVersion !== currentAppVersion || marker.skillBundleDigest !== nextBundleDigest) {
       try {

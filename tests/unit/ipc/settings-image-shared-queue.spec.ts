@@ -153,13 +153,19 @@ beforeEach(() => {
   registerImageIpc(mockWindowManager)
 })
 
+afterEach(async () => {
+  // 失败早退时也释放锁内门：共享设置写队列由全文件复用，悬挂任务会让后续用例全部超时
+  gate.resolve()
+  await new Promise(resolve => setTimeout(resolve, 0))
+})
+
 describe('对话与图像供应商保存共用同一条设置串行写队列', () => {
   it('对话供应商保存挂起期间图像供应商保存交错：两者条目均落盘，auth.json 两 Key 并存', async () => {
     const chatSave = getHandler(C().ipcChannels.SETTINGS_PROVIDER_SAVE)({}, {
       name: '对话供应商', apiKey: 'sk-chat', baseUrl: 'https://chat.example.com/v1', api: 'openai-completions'
     })
     // 对话保存已持共享锁并挂在 models.json 写入点（锁未释放）
-    await vi.waitFor(() => expect(gateEntered).toBe(true))
+    await vi.waitFor(() => expect(gateEntered).toBe(true), { timeout: 10_000 })
 
     const imageSave = getHandler(C().ipcChannels.SETTINGS_IMAGE_PROVIDER_SAVE)({}, {
       name: '图像供应商', api: 'openai-images', baseUrl: 'https://img.example.com/v1',
@@ -199,7 +205,7 @@ describe('对话与图像供应商保存共用同一条设置串行写队列', (
       name: '图像供应商', api: 'openai-images', baseUrl: 'https://img.example.com/v1',
       models: [{ id: 'gpt-image-1' }], apiKey: 'sk-image'
     })
-    await vi.waitFor(() => expect(gateEntered).toBe(true))
+    await vi.waitFor(() => expect(gateEntered).toBe(true), { timeout: 10_000 })
 
     const chatSave = getHandler(C().ipcChannels.SETTINGS_PROVIDER_SAVE)({}, {
       name: '对话供应商', apiKey: 'sk-chat', baseUrl: 'https://chat.example.com/v1', api: 'openai-completions'

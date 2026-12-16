@@ -63,7 +63,6 @@
       "chapter_commit",
       "chapter_patch",
       "chapter_abort",
-      "script",
       "create_goal",
       "update_goal"
     ],
@@ -2920,8 +2919,7 @@
       "chapter_write",
       "chapter_commit",
       "chapter_patch",
-      "script（action=write）",
-      "script（action=patch）",
+      "script",
       "run_skill_script",
       "generate_image",
       "pwsh",

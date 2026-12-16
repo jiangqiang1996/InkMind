@@ -186,4 +186,22 @@ describe('generate_image 参数守卫补充', () => {
     expect(JSON.parse(text).code).toBe('EAGENT_PATH')
     expect(text).toContain('必须在当前工作空间内')
   })
+
+  it('非法 mode / 枚举参数 / output_compression → EAGENT_MODEL 中文校验错误', async () => {
+    const badMode = await runImage({ prompt: '图', mode: 'bogus' })
+    expect(JSON.parse(badMode).code).toBe('EAGENT_MODEL')
+    expect(badMode).toContain('图片模式参数无效')
+    const badQuality = await runImage({ prompt: '图', quality: 'ultra' })
+    expect(JSON.parse(badQuality).code).toBe('EAGENT_MODEL')
+    expect(badQuality).toContain('图像参数 quality 无效')
+    const badCompression = await runImage({ prompt: '图', output_compression: 101 })
+    expect(JSON.parse(badCompression).code).toBe('EAGENT_MODEL')
+    expect(badCompression).toContain('output_compression 无效')
+  })
+
+  it('mask_image 指向配置目录 → EAGENT_PERM 配置目录不可读取', async () => {
+    const text = await runImage({ prompt: '图', mask_image: `${INKMIND_DIR}/mask.png` })
+    expect(JSON.parse(text)).toMatchObject({ code: 'EAGENT_PERM' })
+    expect(text).toContain('配置目录不可读取')
+  })
 })

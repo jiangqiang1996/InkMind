@@ -1369,7 +1369,7 @@ it('web 工具栈常驻挂载（web seam + tool-web + fetch 传输 + 免密搜�
     // 工具面与抓取传输的调用参数取自 constants.json 真源（结果上限与超时同源，禁止就地硬编码）
     const websearch = C().websearch
     // seam 显式钉选搜索 provider：多个可用 provider 且未钉选时报 WEB_PROVIDER_AMBIGUOUS
-    // fetch provider 同样显式钉选（dsh-free-search 0.9 起自带 fetch provider）
+    // fetch provider 同样显式钉选（官方 dsh-web-fetch-http 提供 fetch 能力，避免多提供方歧义）
     expect(mountsOf('dsh-web')[0].config).toEqual({
       searchProvider: websearch.freeSearch.providerId,
       fetchProvider: websearch.fetchProviderId,
@@ -2107,8 +2107,8 @@ describe('createDshSession 装配', () => {
   })
 
   it('会话装配：sessionId 前缀、meta.cwd、模型引用、身份注册与提示注入', async () => {
-    // 本章节用例的绑定面含 writing_params + count_words：字数硬约束只在两个工具都已授权时注入
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'generate_image', 'writing_params', 'count_words'])
+    // 本章节用例的绑定面含 count_words：字数硬约束只在 count_words 已授权时注入
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'generate_image', 'count_words'])
     const onWrite = vi.fn()
     const { dir, session, opts, agent, agentCtx } = await openSession({
       allowedTargetPath: '/ws/novel/a.md',
@@ -2125,7 +2125,7 @@ describe('createDshSession 装配', () => {
       cwd: '/ws/novel',
       agentDir: dir,
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
-      allowedTools: ['read', 'write', 'generate_image', 'writing_params', 'count_words'],
+      allowedTools: ['read', 'write', 'generate_image', 'count_words'],
       allowedTargetPath: '/ws/novel/a.md',
       selection: { text: '选区' },
       onWrite,
@@ -2139,7 +2139,7 @@ describe('createDshSession 装配', () => {
     expect(identity.readPolicyText).toContain('正文/')
     // 目录指南与字数政策注入（setup 内）
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(agentCtx.systemPrompt, '目录指南文本')
-    // buildWordCountPolicy 已是静态文案（区间由 writing_params 工具读取；是否注入由工具面裁决）
+    // buildWordCountPolicy 已是静态文案（区间由 count_words 等具体工具在调用时读取；是否注入由工具面裁决）
     expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, mockBuildWordCountPolicy.mock.results[0].value)
     // 书名/作者名块（order 来自配置）
@@ -2197,7 +2197,7 @@ describe('createDshSession 装配', () => {
     await narrowed.session.dispose()
 
     // 已授权 write 时注入文件产出规则；chapter_write 一并授权时追加整篇正文写入规则
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'writing_params', 'count_words'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'count_words'])
     const full = await openSession()
     const injected = full.agentCtx.contextCalls.find(c => c.name === 'inkmind:file-output')
     expect(injected?.text).toContain(C().fileOutputInstructions.chat)
@@ -2963,7 +2963,7 @@ describe('createDshSession 门面方法', () => {
 // ============================================================
 describe('官方子代理身份桥', () => {
   it('子代理继承父身份：任务键、subagent 剥离、目标/选区下沉、指南与字数政策', async () => {
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'subagent', 'write', 'writing_params', 'count_words', 'workflow'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'subagent', 'write', 'count_words', 'workflow'])
     const selection = { text: '选区' }
     const onWrite = vi.fn(async (params: { relPath: string }) => ({ filePath: params.relPath }))
     const onRead = vi.fn()
@@ -2986,7 +2986,7 @@ describe('官方子代理身份桥', () => {
       directoryGuide: '目录指南文本',
     })
     // 子代理工具面 = 父工具面剔除委派族（委派与工作流取 constants delegationToolNames 单一真源）
-    expect(childIdentity.allowedTools).toEqual(['read', 'write', 'writing_params', 'count_words', 'workflow'])
+    expect(childIdentity.allowedTools).toEqual(['read', 'write', 'count_words', 'workflow'])
     // 本轮只读票据属整棵任务树：子代理沿用同一不可变 grant 视图（子会话不得被收窄或丢弃）
     expect(childIdentity.readGrant).toBe(readGrant)
     // 工具可见即可执行：write 仍在子代理工具面里 → 直写回调随父继承（任务键归父任务，文件卡挂在发起委派的那轮）
@@ -3582,6 +3582,39 @@ describe('会话门面补边', () => {
     // 回退新建仍复用持久会话 ID：后续轮次可 resume 到同一 id（历史不断）
     expect(lastCreated().opts.sessionId).toBe('inkmind:n1::s1')
     expect(logSpies.warn).toHaveBeenCalledWith('[dsh-runtime] 持久会话 resume 失败，回退新建会话:', expect.any(Error))
+    await session.dispose()
+  })
+
+  it('持久会话 resume 成功：不新建会话，并按当前路由调用 agent.model.select 落 model/selection 事件', async () => {
+    const dir = nextDir()
+    await describeEffectiveModel(dir)
+    const core = lastCore()
+    const select = vi.fn()
+    core.agents.resume.mockImplementationOnce(async (opts: Record<string, unknown>) => {
+      // 借 create 桩构造完整 agent 句柄（ctx/session/setup 身份登记与真实会话形态一致）
+      const handle = await core.agents.create({
+        sessionId: opts.resumeSessionId,
+        meta: { cwd: '/ws/novel' },
+        agentOptions: opts.agentOptions,
+        setup: opts.setup,
+      })
+      ;(handle.agent as unknown as { model?: { select: typeof select } }).model = { select }
+      return handle
+    })
+    const session = await createDshSession({
+      agentDir: dir,
+      cwd: '/ws/novel',
+      agentId: 'writer',
+      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
+      persistentId: 'inkmind:n1::s1-resumed',
+    } as Parameters<typeof createDshSession>[0])
+    expect(core.agents.resume).toHaveBeenCalledWith(expect.objectContaining({
+      resumeSessionId: 'inkmind:n1::s1-resumed',
+    }))
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    }))
     await session.dispose()
   })
 
@@ -4183,8 +4216,8 @@ describe('会话门面待送达投递（steer/followup/removePending/pending）'
 })
 
 describe('章节字数政策不再读设置（零变量）', () => {
-  it('装配期不读写作参数：注入静态政策文本，区间由 writing_params 工具在调用时读取', async () => {
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'writing_params', 'count_words'])
+  it('装配期不读写作参数：注入静态政策文本，区间由 count_words 等具体工具在调用时读取', async () => {
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'count_words'])
 
     const { agentCtx, session } = await openSession()
 

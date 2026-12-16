@@ -158,6 +158,21 @@ describe('count_words 字数口径', () => {
     expect(out.total).toBeGreaterThan(countWords('他把杯子推到桌子对面。'))
   })
 
+  it('剧本路径未给 min/max 时按短剧单集字数区间自动核对并回执 autoRange=screenplay', async () => {
+    const scriptPath = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+    await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+    await writeFile(join(cwd, scriptPath), '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n△雨落屋檐。\n', 'utf-8')
+    const out = JSON.parse(await runArgs({ path: scriptPath })) as {
+      autoRange?: string
+      range?: { min?: number; max?: number }
+      within?: boolean
+    }
+    expect(out.autoRange).toBe('screenplay')
+    expect(out.range?.min).toBeGreaterThan(0)
+    expect(out.range?.max).toBeGreaterThanOrEqual(out.range?.min ?? 0)
+    expect(typeof out.within).toBe('boolean')
+  })
+
   it('给 min/max 时回 within 与 range；未给时章节正文自动按章节区间核对', async () => {
     const content = '第1章 起风\n\n　　他把杯子推到桌子对面。\n'
     await writeFile(join(cwd, '正文', '0001-开端.txt'), content, 'utf-8')

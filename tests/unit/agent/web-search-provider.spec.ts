@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  apply,
   createFreeWebSearchProvider,
   decodeHtmlEntities,
   parseBingHtml,
@@ -57,6 +58,33 @@ describe('搜索页解析（纯函数）', () => {
     })
     expect(out).toEqual([{ url: 'https://s.example/1', title: 'S1', snippet: '摘要', publishedAt: '2026-01-01' }])
     expect(parseSearxngJson({ results: 'x' })).toEqual([])
+    expect(parseSearxngJson({ results: [{ url: 1, title: 'x' }, { url: 'https://s.example/2', title: 2 }] })).toEqual([])
+  })
+
+  it('边界：非法实体码点、空链接、畸形 URL 与结果上限截断', () => {
+    expect(decodeHtmlEntities('&#x110000;&#999999999;')).toBe('')
+    const html = [
+      '<h2><a href=" ">空链接</a></h2>',
+      '<h2><a href="http://[bad">畸形链接</a></h2>',
+      ...Array.from({ length: 12 }, (_, i) => `<h2><a href="https://b.example/${i}">标题${i}</a></h2><p>摘要${i}</p>`),
+    ].join('')
+    expect(parseBingHtml(html)).toHaveLength(10)
+  })
+
+  it('DuckDuckGo：重复结果去重并在上限截断', () => {
+    const links = [
+      '<a class="result__a" href="https://ddg.example/same">重复</a>',
+      '<a class="result__a" href="https://ddg.example/same">重复</a>',
+      ...Array.from({ length: 12 }, (_, i) => `<a class="result__a" href="https://ddg.example/${i}">结果${i}</a>`),
+    ].join('')
+    const out = parseDuckDuckGoHtml(links)
+    expect(out).toHaveLength(10)
+    expect(out.filter(item => item.url === 'https://ddg.example/same')).toHaveLength(1)
+  })
+
+  it('SearXNG：结果超过上限时截断到 10 条', () => {
+    const results = Array.from({ length: 12 }, (_, i) => ({ url: `https://s.example/${i}`, title: `S${i}` }))
+    expect(parseSearxngJson({ results })).toHaveLength(10)
   })
 })
 
@@ -99,5 +127,58 @@ describe('免密搜索 provider 回退与边界', () => {
     controller.abort(new Error('用户取消'))
     await expect(provider.search({ query: '测试' }, controller.signal)).rejects.toThrow('用户取消')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('首选 DuckDuckGo 无结果时回退 Bing；available 恒为真', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input)
+      if (url.includes('duckduckgo.com')) return new Response('<html></html>', { status: 200 })
+      return new Response('<li class="b_algo"><h2><a href="https://bing.example/">B 结果</a></h2><p>摘要</p></li>', { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'ddg' })
+    expect(provider.available()).toBe(true)
+    const result = await provider.search({ query: '测试' })
+    expect(result.sources[0]).toMatchObject({ url: 'https://bing.example/', title: 'B 结果' })
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('duckduckgo.com')
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('bing.com')
+  })
+
+  it('全部引擎均成功但零结果时返回空 sources，不抛错', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html></html>', { status: 200 })))
+    const provider = createFreeWebSearchProvider({ provider: 'bing' })
+    await expect(provider.search({ query: '空结果' })).resolves.toEqual({ sources: [], truncated: false })
+  })
+
+  it('SearXNG 多实例：首个失败切到下一个，全部失败时聚合错误', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input)
+      if (url.includes('bad.local')) return new Response('bad', { status: 500 })
+      if (url.includes('good.local')) {
+        return new Response(JSON.stringify({ results: [{ url: 'https://searx.example/1', title: 'SearX 命中', content: '摘要' }] }), { status: 200 })
+      }
+      return new Response('bing failed', { status: 503 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'searxng', searxngInstances: ['http://bad.local', 'http://good.local'] })
+    const ok = await provider.search({ query: '测试' })
+    expect(ok.sources[0]).toMatchObject({ url: 'https://searx.example/1', title: 'SearX 命中' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async () => new Response('down', { status: 500 }))
+    const failing = createFreeWebSearchProvider({ provider: 'searxng', searxngInstances: ['http://bad.local', 'http://bad2.local'] })
+    await expect(failing.search({ query: '测试' })).rejects.toThrow(/联网搜索失败/)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('apply 向 ctx.web 注册 provider', () => {
+    const registered: unknown[] = []
+    apply(
+      { web: { registerSearchProvider: (provider: unknown) => { registered.push(provider) } } } as never,
+      { provider: 'bing' },
+    )
+    expect(registered).toHaveLength(1)
+    expect(registered[0]).toMatchObject({ id: 'ddg' })
   })
 })

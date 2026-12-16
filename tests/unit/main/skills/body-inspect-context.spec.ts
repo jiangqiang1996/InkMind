@@ -3,7 +3,7 @@
 // 两条取数面各自 fail-soft，任何一条读不到都只降级并留痕、绝不掀翻流水线判定或对话自检：
 //   1. AI 味词库：路径形态不合法 / 技能被停用 / 单文件形态技能 / 文件缺失 → available:false
 //   2. 繁简字表：出厂数据文件读不到 → 空集合（只影响「繁体占比」候选项）
-// 判定侧的处置（不可用按通过放行）由 tests/unit/pipeline/checks-host.spec.ts 覆盖，
+// 判定侧的处置（不可用按通过放行）由 tests/unit/pipeline/v2-checks-host.spec.ts 覆盖，
 // 本份只钉取数面的判定与留痕。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
@@ -161,8 +161,7 @@ describe('AI 味词库取数面', () => {
 
 describe('繁简字表降级', () => {
   // 字表读取是模块级单例缓存（同一进程只读一次），故降级路径取全新模块实例，
-  // 否则本文件里任何一次成功读取都会把失败路径挡在缓存后面（成功路径由
-  // tests/unit/pipeline/checks-host.spec.ts 的 realFile 一例覆盖）。
+  // 否则本文件里任何一次成功读取都会把失败路径挡在缓存后面（成功路径由本文件上方正常读取用例覆盖）。
   it('出厂字形对照文件读不到：降级为空集合并留痕（只影响繁体占比候选项，不掀翻体检）', async () => {
     vi.resetModules()
     // 重置后 app-config 是新实例，须重新填充出厂常量（取旧实例的冻结快照）

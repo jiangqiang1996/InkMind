@@ -256,6 +256,18 @@ describe('approval host', () => {
       expect(send).not.toHaveBeenCalled()
     })
 
+    it('script 按 action 分权：工作区内 write/patch 直接放行，工作区外转 ask', async () => {
+      const agent = registerAgent(identity({ allowedTools: [...identity().allowedTools, 'script'] }))
+      for (const action of ['write', 'patch'] as const) {
+        const inside = await preExecute(agent, 'script', { action, file_path: '剧本/正文/0001-开端.script', content: 'x' })
+        expect(inside.result, `${action} inside`).toEqual({ kind: 'allow' })
+        expect(inside.next).toHaveBeenCalledOnce()
+      }
+      const outside = await preExecute(agent, 'script', { action: 'write', file_path: resolve(OUTSIDE, '0001-开端.script'), content: 'x' })
+      expect(outside.result.kind).toBe('ask')
+      expect(outside.next).not.toHaveBeenCalled()
+    })
+
     it('pre-execute 的 ask 不自动弹卡，官方 approval/request 应答时才推送', async () => {
       const agent = registerAgent()
       const { result } = await preExecute(agent, 'write', { file_path: resolve(OUTSIDE, '资料.md') })
@@ -337,6 +349,23 @@ describe('approval host', () => {
       }
     })
 
+    it('script action 分权：inspect 只读免审，write/patch 必须进入自动审查且拒绝时转人工', async () => {
+      mocks.mode = 'auto'
+      mocks.review = 'ask'
+      const agent = registerAgent(identity({ allowedTools: [...identity().allowedTools, 'script'] }))
+      const inspect = await preExecute(agent, 'script', { action: 'inspect', paths: '剧本/正文/0001-开端.script' })
+      expect(inspect.result).toEqual({ kind: 'allow' })
+      expect(inspect.next).toHaveBeenCalledOnce()
+      expect(mocks.lastReviewParams).toBeNull()
+      for (const action of ['write', 'patch'] as const) {
+        const result = await preExecute(agent, 'script', { action, file_path: '剧本/正文/0001-开端.script', content: 'x' })
+        expect(result.result.kind, action).toBe('ask')
+        expect(result.result.origin, action).toBe('auto-review')
+        expect(result.next, action).not.toHaveBeenCalled()
+        expect(mocks.lastReviewParams, action).toContain('action=' + action)
+      }
+    })
+
     it('非 manualToolNames 的写入族（delegate_task/import_novel）在 auto 档也必须审查', async () => {
       mocks.mode = 'auto'
       mocks.review = 'ask'
@@ -379,7 +408,7 @@ describe('approval host', () => {
       // 官方工具会为受限后端广告 sandbox_permissions；模型提权重试时走 approval/request。
       // 这类请求既不询问也不放行——否则一次「允许本次」就把硬档位降成了逐次确认。
       mocks.mode = 'read-only'
-      for (const toolName of ['write', 'edit', 'chapter_write', 'chapter_commit', 'chapter_patch', 'generate_image']) {
+      for (const toolName of ['write', 'edit', 'chapter_write', 'chapter_commit', 'chapter_patch', 'script', 'generate_image']) {
         await expect(request({ agent: registerAgent(), toolName, reason: 'escalate sandbox to workspace-write' }))
           .resolves.toBe('rejected')
       }

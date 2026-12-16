@@ -289,6 +289,23 @@ describe('generate_image 非封面与图片参数映射', () => {
     expect(req.author).toBeUndefined()
   })
 
+  it('未显式传 mode 但携带 mask_image：按编辑模式处理且 cover_text 缺省 false', async () => {
+    mockGenerateImages.mockResolvedValue({ files: [], model: 'm', warnings: [] })
+    await run({
+      prompt: '把招牌换掉',
+      reference_images: ['素材/底图.png'],
+      mask_image: '素材/蒙版.png',
+      output_dir: '剧本/视觉资产/图片/场景',
+    })
+    expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
+    expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'image-edit',
+      coverText: false,
+      referencePaths: ['素材/底图.png'],
+      maskPath: ['素材', '蒙版.png'].join('/'),
+    }))
+  })
+
   it('图生图参考图与 OpenAI 官方参数按 snake_case → camelCase 透传', async () => {
     mockGenerateImages.mockResolvedValue({ files: [], model: 'm', warnings: [] })
     await run({

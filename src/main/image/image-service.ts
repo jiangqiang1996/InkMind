@@ -367,11 +367,9 @@ export function resolveImageOperation(input: {
     if (hasReferences) throw new Error('文生图模式（text-to-image）不能传入参考图')
     return 'text-to-image'
   }
-  if (mode === 'image-to-image' || mode === 'image-edit') {
-    if (!hasReferences) throw new Error(`${mode === 'image-to-image' ? '图生图' : '图片编辑'}模式必须提供参考图（referencePaths）`)
-    return mode
-  }
-  return hasReferences ? 'image-to-image' : 'text-to-image'
+  // mode 已校验为 IMAGE_MODES 之一且前两支已返回：此处只可能是 image-to-image / image-edit
+  if (!hasReferences) throw new Error(`${mode === 'image-to-image' ? '图生图' : '图片编辑'}模式必须提供参考图（referencePaths）`)
+  return mode
 }
 
 /** 校验 OpenAI 官方可选参数（值域与官方文档一致；未传/空串视为缺省） */

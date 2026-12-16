@@ -101,6 +101,12 @@ describe('模板参数形态', () => {
     expect(() => validatePipelineTemplate({ id: 't', name: '甲', description: '坏\0描述', blocks: [] })).toThrow('模板描述无效')
   })
 
+  it('模板作品类型只接受 novel / screenplay / shared', () => {
+    expect(() => validatePipelineTemplate({ id: 't', name: '甲', kind: 'mystery', blocks: [] }))
+      .toThrow('模板作品类型无效（只能是 novel、screenplay 或 shared）')
+    expect(validatePipelineTemplate({ id: 't', name: '甲', kind: 'screenplay', blocks: [] }).kind).toBe('screenplay')
+  })
+
   it('描述缺省即空串；超长按上限截断（不因描述过长拒绝整条模板）', () => {
     expect(validatePipelineTemplate({ id: 't', name: '甲', blocks: [] }).description).toBe('')
     const long = 'x'.repeat(5000)

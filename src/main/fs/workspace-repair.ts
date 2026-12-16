@@ -241,7 +241,7 @@ async function inspectSkillPackage(bundleDir: string, target: string): Promise<'
   }
   // 出厂包内每个文件都必须在盘：脚本/引用被删会让技能推迟到执行时才暴露问题。
   // 目标包与出厂包各做一次递归 readdir 后按相对路径集合比对，替代「逐文件 existsSync」
-  // （17 个技能包 × 每包十几个文件 = 数百次 stat；Windows 上这是启动期实打实的 I/O 开销）。
+  // （全部出厂技能包 × 每包多个文件 = 数百次 stat；Windows 上这是启动期实打实的 I/O 开销）。
   const [bundleEntries, targetEntries] = await Promise.all([
     readdir(bundleDir, { recursive: true }),
     readdir(target, { recursive: true }),
@@ -335,7 +335,7 @@ export async function repairWorkspaceConfig(inkmindDir: string): Promise<Workspa
     report.failures.push({ target: C().paths.skillsDir, reason: `出厂技能目录读取失败：${describeError(error)}` })
     writeLog('error', 'main', `[workspace-repair] 出厂技能目录读取失败: ${describeError(error)}`)
   }
-  // 健康检查只读且各技能目录互不依赖：并行探测（17 个包的递归 readdir + 逐文件 existsSync
+  // 健康检查只读且各技能目录互不依赖：并行探测（每个出厂包的递归 readdir + 逐文件统计
   // 是启动期纯 I/O 等待）。恢复仍按出厂清单顺序串行——restoreSkillPackage 会合并
   // skill-bindings.json，并发写同一文件会互相覆盖。
   const inspections = await Promise.all(bundled.map(async skill => {

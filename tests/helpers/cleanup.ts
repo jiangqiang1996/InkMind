@@ -2,7 +2,7 @@
  * 测试共享工具：带重试的临时目录清理。
  *
  * Windows 上文件句柄未释放时 `fs.rm` 会抛 EBUSY/ENOTEMPTY/EPERM；
- * 项目约定（参考 tests/integration/pipeline-auto.spec.ts 的 afterEach）
+ * 项目约定（各测试 afterEach 统一调用 rmWithRetry）
  * 要求退避重试若干次，仍失败才抛出。
  */
 import { rm } from 'node:fs/promises'

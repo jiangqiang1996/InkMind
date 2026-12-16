@@ -436,6 +436,21 @@ describe('registerEditorIpc 补充覆盖', () => {
       expect(mockWindowManager.getNovelCwd).not.toHaveBeenCalled()
     })
 
+    it('台账显式 unlocked 状态合并为 unlocked 且不标直接锁定', async () => {
+      mockReadTree.mockResolvedValue([
+        { name: 'a.md', type: 'file', path: 'a.md' }
+      ])
+      mockStatusStoreInstance.getAllEntries.mockReturnValue({
+        files: { 'a.md': { status: 'unlocked' } },
+        directories: {}
+      })
+      const handler = getHandler(C().ipcChannels.EDITOR_READ_TREE)
+      const result = (await handler({ sender: {} }, 'novel-1')) as {
+        tree: Array<{ status?: string; lockDirect?: boolean }>
+      }
+      expect(result.tree[0]).toMatchObject({ status: 'unlocked', lockDirect: false })
+    })
+
     it('章节状态递归合并到嵌套子节点', async () => {
       mockReadTree.mockResolvedValue([
         { name: '正文', type: 'directory', path: '正文', children: [{ name: 'c1.md', type: 'file', path: '正文/c1.md' }] },
@@ -886,6 +901,20 @@ describe('registerEditorIpc 补充覆盖', () => {
       // 真实故障不再被静默降成「无可选目录」：降级照旧但留痕可查
       expect(result).toEqual({ options: [{ name: '正文', path: '正文' }] })
       expect(mockWriteLog).toHaveBeenCalledWith('warn', 'editor', expect.stringContaining('目录建议读取失败'))
+    })
+
+    it('目录建议按作品记录 kind 过滤；记录读取失败回退目录事实', async () => {
+      mockGetCatalogChildren.mockReturnValue([])
+      mockWindowManager.getNovelIdByWebContents.mockReturnValue('novel-1')
+      mockGetWorkspaceRoot.mockResolvedValue('/mock/ws')
+      mockGetAppConfigPath.mockReturnValue('/mock/ws/config.json')
+      const handler = getHandler(C().ipcChannels.EDITOR_CATALOG_CHILDREN)
+      mockGetNovelRecord.mockResolvedValueOnce({ id: 'novel-1', name: '剧本书', path: '/mock/cwd', kind: 'screenplay' })
+      await handler({ sender: {} }, { parentPath: '.' })
+      expect(mockGetCatalogChildren).toHaveBeenLastCalledWith('.', 'screenplay')
+      mockGetNovelRecord.mockRejectedValueOnce(new Error('记录读取失败'))
+      await handler({ sender: {} }, { parentPath: '.' })
+      expect(mockGetCatalogChildren).toHaveBeenLastCalledWith('.', 'novel')
     })
   })
 

@@ -308,6 +308,22 @@ describe('写作参数仅配置项', () => {
       setAppConstants(structuredClone(factoryConstants))
     }
   })
+
+  it('requiresKey=false 且非 configOnly 的工具无需密钥直接注册', async () => {
+    const next = structuredClone(factoryConstants)
+    const freeTool = next.builtinTools.tools.find(item => item.id === 'zhuque')
+    expect(freeTool).toBeTruthy()
+    freeTool!.requiresKey = false
+    freeTool!.alwaysEnabled = true
+    setAppConstants(next)
+    try {
+      await attachBuiltinTools(makeRegistry() as never)
+      expect(registeredBuiltinToolNames()).toContain('detect_ai_text')
+    } finally {
+      disposeBuiltinTools()
+      setAppConstants(structuredClone(factoryConstants))
+    }
+  })
 })
 
 describe('工具变量（通用段）', () => {

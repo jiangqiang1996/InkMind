@@ -7,8 +7,6 @@
 export type WorkKind = 'novel' | 'screenplay'
 export type ProjectKindScope = WorkKind | 'shared'
 
-export const WORK_KINDS: readonly WorkKind[] = ['novel', 'screenplay']
-
 /** 单个取值归一：仅接受 novel / screenplay，其它返回 null */
 export function normalizeWorkKind(value: unknown): WorkKind | null {
   return value === 'novel' || value === 'screenplay' ? value : null

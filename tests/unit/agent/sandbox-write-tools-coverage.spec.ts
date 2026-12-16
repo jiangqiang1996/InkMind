@@ -49,7 +49,7 @@ describe('沙箱档位覆盖：自定义落盘工具必须接同一个沙箱闸�
   it.each(['createGenerateImageTool'])('%s 的出图/编辑入口统一经 executeImageTool', factory => {
     const start = text.indexOf(`function ${factory}(`)
     expect(start, `${factory} 未找到（改名时同步本用例）`).toBeGreaterThanOrEqual(0)
-    expect(bodyOf(text, start)).toContain(`executeImageTool('`)
+    expect(bodyOf(text, start)).toContain(`executeImageTool(args, exec)`)
   })
 
   it.each(WRITE_TOOL_FACTORIES)('%s 的 execute 内调用 sandboxWriteDenial', factory => {

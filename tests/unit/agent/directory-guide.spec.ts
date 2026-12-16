@@ -39,6 +39,16 @@ describe('buildDirectoryGuide', () => {
     expect(guide).toContain('【内容拆分规则】')
   })
 
+  it('剧本项目输出剧本专属目录结构（不套用小说结构）', async () => {
+    const { C } = await import('../../../src/shared/app-config')
+    await mkdir(join(cwd, C().dirNames.screenplay), { recursive: true })
+    const guide = await buildDirectoryGuide(cwd)
+    expect(guide).toContain('当前是剧本项目')
+    expect(guide).toContain(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}`)
+    expect(guide).toContain(`${C().dirNames.screenplay}/视觉资产/角色`)
+    expect(guide).not.toContain('- 设计/')
+  })
+
   it('文件域范围块声明 cwd 围栏、配置目录例外与外部只读票据三件事', async () => {
     const guide = await buildDirectoryGuide(cwd)
     expect(guide).toContain('read、write 与章节事务的越界读写会被系统强制拒绝')

@@ -21,15 +21,15 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 
 | 事实 | 工具 |
 | --- | --- |
-| 章节字数区间、短剧单集时长/字数/场数 | `writing_params` |
+| 章节字数区间、短剧单集时长/字数/场数 | `count_words`（单章 `.txt` / 剧本 `.script` 自动核对）、章节事务回执、`script`（action=inspect） |
 | 当前选中文本与行号 | `get_selection` |
 | 当前目录树选中文件 | `get_current_file` |
 | 真实字数 | `count_words` |
 | 正文/剧本结构体检 | `inspect_body` / `script`（action=inspect） |
-| 对外 MCP：写作参数 | `get_writing_params` |
+| 对外 MCP：小说布局与写作区间 | `get_novel_layout` / `plan_chapter` |
 | 对外 MCP：小说布局与 AGENTS.md | `get_novel_layout` / `get_instructions` |
 
-`writing_params` 与 `get_selection` 是宿主内置工具，经官方 `defineTool` 注册；可见性仍由「代理配置 → 工具绑定」逐代理裁决。
+`get_selection` 是宿主内置工具，经官方 `defineTool` 注册；`writing_params` 是设置页「模型工具」中的仅配置项（`configOnly`），不注册为模型工具，其四个区间变量由具体工具调用时经 `readWritingParams()` 实时读取。对外 MCP 不提供独立写作参数工具，写作区间随 `get_novel_layout` 等回执下发。可见性仍由「代理配置 → 工具绑定」逐代理裁决（`writing_params` 不在工具绑定面内）。
 
 ## 写作参数工具化
 
@@ -37,9 +37,9 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 
 - 数据源仍是 `settings.yaml` 的 `inkmind-writing` 段：`chapterWords`、`episodeSeconds`、`episodeWords`、`sceneCount`，存量数据无需迁移。
 - `readWritingParams()` 是工具与设置面的规范化读取入口，逐项归一化并在缺失/非法时回退出厂默认值；章节事务、流水线与对外 MCP 等内部消费点读同一段并按各自缺省回退。
-- `saveWritingParams()` 是唯一写入入口，四键一次落盘（原分键写入函数已删除）。
+- `saveWritingParams()` 是唯一写入入口，按补丁键更新四个区间（键缺省不改）并在 settings 写锁内一次落盘（已删除分键写入入口）。
 - 章节写入、正文体检、剧本体检、流水线与对外 MCP 都读同一份生效值。
-- 「模型工具」页把写作参数作为 `writing_params` 工具卡片展示：卡片内编辑四个区间变量，保存走 `settings:builtin-tools:save` 的 `variables` 载荷；工具调用时实时读取，改完立即生效。
+- 「模型工具」页把写作参数作为 `writing_params` 配置卡片展示：卡片内编辑四个区间变量，保存走 `settings:builtin-tools:save` 的 `variables` 载荷；该卡片不注册为模型工具，具体工具调用时实时读取，改完立即生效。
 
 ## 选区快捷操作
 
@@ -65,6 +65,6 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 
 - `tests/unit/agent/prompt-literal.spec.ts`：官方 `renderPrompt` / `renderContextSnapshot` 下的字面量化行为。
 - `tests/unit/prompt-zero-variables.spec.ts`：AGENTS.md、技能、人设、对外 MCP 提示词与技能脚本的零变量审计。
-- `tests/unit/tools/writing-params.spec.ts`、`tests/unit/agent/selection-tool.spec.ts`：工具行为。
+- `tests/unit/shared/writing-range.spec.ts`、`tests/unit/agent/script-tools.spec.ts`、`tests/unit/agent/count-words-tool.spec.ts`：区间归一化与工具自动核对。
 - `tests/unit/ipc/settings-builtin-tools-writing.spec.ts`：工具变量落盘与非法值拒绝。
-- `tests/integration/real-model.spec.ts`：真实模型调用 `writing_params`，以及 AGENTS.md 中 `{{...}}` 不抛错、不取值。
+- `tests/integration/real-model.spec.ts`：真实模型调用写作区间相关工具，以及 AGENTS.md 中 `{{...}}` 不抛错、不取值。

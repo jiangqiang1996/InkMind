@@ -1,4 +1,4 @@
-// 轻量免密联网搜索 provider（替代 dsh-free-search 的完整工具风暴）：
+// 轻量免密联网搜索 provider（替代历史外部搜索插件的整套附加工具）：
 // 只向官方 dsh-web seam 注册一个 WebSearchProvider，模型侧永远只有官方
 // dsh-tool-web 暴露的两个基础工具：web_search / web_fetch。
 // 不注册任何附加检索工具（平台/视频/天气/多源聚合/缓存/垂直检索等一律不提供），
@@ -66,12 +66,9 @@ export function decodeHtmlEntities(input: string): string {
 }
 
 function safeCodePoint(code: number): string {
-  if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return ''
-  try {
-    return String.fromCodePoint(code)
-  } catch {
-    return ''
-  }
+  // parseInt 产出整数或 NaN；校验有限性与码点上限后 String.fromCodePoint 不会再抛 RangeError
+  if (!Number.isFinite(code) || !Number.isInteger(code) || code < 0 || code > 0x10ffff) return ''
+  return String.fromCodePoint(code)
 }
 
 function stripHtml(input: string): string {
@@ -88,12 +85,8 @@ function normalizeHref(raw: string): string | undefined {
     if (/(\.|^)bing\.com$/i.test(url.hostname) && url.pathname.startsWith('/ck/a')) {
       const u = url.searchParams.get('u')
       if (u && u.startsWith('a1')) {
-        try {
-          const decoded = Buffer.from(u.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
-          if (/^https?:\/\//i.test(decoded)) return decoded
-        } catch {
-          // 保留原始包装 URL
-        }
+        const decoded = Buffer.from(u.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+        if (/^https?:\/\//i.test(decoded)) return decoded
       }
     }
     return url.toString()
@@ -109,8 +102,7 @@ export function parseBingHtml(html: string): WebSearchSource[] {
   const heading = /<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h2>/gi
   const matches = [...html.matchAll(heading)]
   for (let index = 0; index < matches.length; index += 1) {
-    const match = matches[index]
-    if (!match) continue
+    const match = matches[index]!
     const url = normalizeHref(match[1] ?? '')
     const title = stripHtml(match[2] ?? '')
     if (!url || !title) continue
@@ -133,8 +125,7 @@ export function parseDuckDuckGoHtml(html: string): WebSearchSource[] {
   const link = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi
   const matches = [...html.matchAll(link)]
   for (let index = 0; index < matches.length; index += 1) {
-    const match = matches[index]
-    if (!match) continue
+    const match = matches[index]!
     let raw = decodeHtmlEntities(match[1] ?? '').trim()
     if (raw.startsWith('//')) raw = `https:${raw}`
     try {

@@ -280,6 +280,15 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     )
   })
 
+  it('代理不适用于当前作品类型时拒绝（剧本项目不可委派小说专属 writer）', async () => {
+    const screenplayDir = join(root, 'nv-screenplay')
+    mkdirSync(join(screenplayDir, C().dirNames.screenplay), { recursive: true })
+    holders.record = { id: 'nv-screenplay', name: '委派剧本', path: screenplayDir }
+    await expect(runDelegatedNovelTask({ novelId: 'nv-screenplay', agentId: 'writer', task: '写' }))
+      .rejects.toThrow('代理「writer」不适用于当前剧本项目')
+    expect(holders.capturedOptions).toBeNull()
+  })
+
   // 委派权口径（重构后）：与其它工具完全一致——绑定表勾了委派工具即可委派，不再限于内置
   // global 身份；没勾即 fail-closed（宿主执行前重读调用方权威工具面复核），且不创建目标
   // 会话、不登记后台 cwd。

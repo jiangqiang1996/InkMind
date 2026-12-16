@@ -2,7 +2,7 @@
  * 工具清册与写入规模闸门的承重契约（跨工具面的回归守卫）。
  *
  * 两条需求在此钉死，别处没有同等守卫：
- *   1. **工具清册**：57 个自研工具（17 + 39 + 1，与 tool-dispatch-matrix 同口径）在册且名字唯一。任何一次误删或重命名都会
+ *   1. **工具清册**：54 个自研工具（14 + 39 + 1，与 tool-dispatch-matrix 同口径）在册且名字唯一。任何一次误删或重命名都会
  *      让「绑定表 × 注册表求交」静默从模型可见目录里滤掉它——没有报错、没有日志，
  *      只是模型永远看不到这个工具。逐工具行为见各自的 spec，本文件只管「还在不在、重不重名」。
  *   2. **「一次写完」**：文件创建/编辑工具不限行数、段落数、区间数。这里守两件事——
@@ -75,6 +75,13 @@ describe('工具清册（54 个自研工具在册且名字唯一；read/write/ed
     expect(all).toHaveLength(54)
     const names = all.map(tool => tool.name)
     expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(54)
+  })
+
+  it('approval.manualToolNames 只列真实工具名（禁止 action 限定或展示文案混入）', () => {
+    for (const name of C().approval.manualToolNames) {
+      expect(name, `approval.manualToolNames 混入非工具名：${name}`).toMatch(/^[a-z][a-z0-9_]*$/)
+    }
+    expect(C().approval.manualToolNames).toContain('script')
   })
 
   it('工具清册与出厂绑定表的可用子集自洽（绑定表里的自研名都能找到定义）', () => {

@@ -454,6 +454,12 @@ describe('外部驱动模式能力集', () => {
     const fallbackLayout = await tool('get_novel_layout').run({ novelId: novel.id }) as { chapterWords: { text: string } }
     expect(fallbackLayout.chapterWords.text).toBe(C().writing.defaultChapterWords)
     await tool('validate_file').run({ path: long })
+    const fallbackCount = await tool('count_words').run({ path: long }) as {
+      chapterWords: { text: string }
+      autoRange?: string
+    }
+    expect(fallbackCount.chapterWords.text).toBe(C().writing.defaultChapterWords)
+    expect(fallbackCount.autoRange).toBe('chapter')
     rangeState.fail = false
 
     const graphWithNodes = join(novel.path, C().dirNames.design, C().dirNames.characterDesign, '非法.rel')

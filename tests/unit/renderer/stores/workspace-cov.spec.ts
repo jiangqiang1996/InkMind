@@ -363,4 +363,37 @@ describe('workspace store — 覆盖率补充', () => {
       expect(store.importing).toBe(false)
     })
   })
+
+  describe('listKind 本地持久化', () => {
+    it('localStorage 不可用时读写均安全降级（读 novel，写入失败不抛）', () => {
+      setupWorkspaceMock()
+      vi.stubGlobal('localStorage', undefined)
+      const store = useWorkspaceStore()
+      expect(store.listKind).toBe('novel')
+      expect(() => store.setListKind('screenplay')).not.toThrow()
+      expect(store.listKind).toBe('screenplay')
+    })
+
+    it('从 localStorage 读取已存清单类型并落盘切换结果', () => {
+      setupWorkspaceMock()
+      const getItem = vi.fn(() => 'screenplay')
+      const setItem = vi.fn()
+      vi.stubGlobal('localStorage', { getItem, setItem })
+      const store = useWorkspaceStore()
+      expect(store.listKind).toBe('screenplay')
+      expect(getItem).toHaveBeenCalledWith('inkmind.listKind')
+      store.setListKind('novel')
+      expect(setItem).toHaveBeenCalledWith('inkmind.listKind', 'novel')
+    })
+
+    it('localStorage 读取抛错时按小说列表兜底', () => {
+      setupWorkspaceMock()
+      vi.stubGlobal('localStorage', {
+        getItem: vi.fn(() => { throw new Error('storage unavailable') }),
+        setItem: vi.fn(),
+      })
+      const store = useWorkspaceStore()
+      expect(store.listKind).toBe('novel')
+    })
+  })
 })

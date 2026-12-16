@@ -231,7 +231,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     }
   }
 
-  it('注册自研工具 17 个（含当前选中文件/选区、正文/剧本事务动词、体检、章节标题查重与文生图/图片编辑）+ 全局助手工具 39 个（含工作空间级能力工具）+ 改名扫描工具 1 个 + guard 1 个；dispose 逐一调用', () => {
+  it('注册自研工具 54 个（14 个 dsh-tools + 39 个全局助手 + 1 个改名扫描）；另注册 guard 1 个，dispose 逐一调用', () => {
     const ctx = setupRegistration()
     // 改名车道只向模型注册扫描工具（实际替换由宿主确认 IPC 独占）；系统命令工具由官方
     // shell 插件直注（不占 InkMind 注册位，见 dsh-runtime 的 shell 工具族挂载）；

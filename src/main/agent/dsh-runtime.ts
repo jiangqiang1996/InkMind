@@ -1759,8 +1759,8 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
 }
 
 // ---------------------------------------------------------------------------
-// 联网搜索工具栈（官方 dsh-web 生态 + 第三方开源免密后端）：tool-web（web_search/web_fetch）+
-// web-fetch-http 传输 + 搜索后端 dsh-free-search。后端为免密引擎（Bing/DuckDuckGo 公共检索面），
+// 联网搜索工具栈（官方 dsh-web 生态 + 宿主内置免密搜索 provider）：tool-web（web_search/web_fetch）+
+// web-fetch-http 传输 + web-search-provider 搜索后端。后端为免密引擎（Bing/DuckDuckGo/SearXNG 公共检索面），
 // 零凭据、零订阅、与对话供应商完全解耦；开关变更经 reloadWebTools 整体重挂。
 // ---------------------------------------------------------------------------
 
@@ -1811,9 +1811,9 @@ async function mountWebToolsNow(ctx: Context): Promise<void> {
   // seam 缺挂会让整栈 fiber 停留待装配（模型永远看不到 web_search/web_fetch）
   // searchProvider 显式钉住：seam 在「多个可用 provider 且未钉选」时报 WEB_PROVIDER_AMBIGUOUS，
   // 选择语义由官方 dsh-web 在调用时裁决，与插件注册顺序无关
-  // fetchProvider 与 searchProvider 同款显式钉住：dsh-free-search 0.9 起自带 fetch provider，
-  // 不钉选就会出现两个可用 fetch provider，官方按歧义拒绝（WEB_PROVIDER_AMBIGUOUS），
-  // 联网抓取整条链路随之不可用。抓取传输恒归官方 dsh-web-fetch-http（SSRF 守卫与体积闸门在他那里）
+  // fetchProvider 与 searchProvider 同款显式钉住：官方 dsh-web-fetch-http 提供 fetch provider，
+  // 钉选避免后续再挂其它抓取提供方时官方按歧义拒绝（WEB_PROVIDER_AMBIGUOUS）。抓取传输恒归
+  // 官方 dsh-web-fetch-http（SSRF 守卫与体积闸门在他那里）
   webFibers.push(await mount(dshWeb, {
     searchProvider: constants.websearch.freeSearch.providerId,
     fetchProvider: constants.websearch.fetchProviderId,
@@ -1833,7 +1833,7 @@ async function mountWebToolsNow(ctx: Context): Promise<void> {
     timeoutMs: constants.websearch.fetchTimeoutMs,
     maxRedirects: constants.dsh.webTools.fetchMaxRedirects,
   }))
-  // 唯一搜索后端：第三方开源 dsh-free-search 的免密引擎（公共检索面直连，零凭据零订阅）。
+  // 唯一搜索后端：宿主内置 web-search-provider 的免密引擎（公共检索面直连，零凭据零订阅）。
   // 引擎/语言/市场出厂值取自 constants websearch.freeSearch；工作空间 settings.yaml 的 free-search
   // 段（namespace 名真源 constants websearch.freeSearch.settingsNamespace）覆盖引擎与 searxng 实例地址
   // ——dsh 0.2 起插件配置只经 Config 传入，该段由 runtime-settings 的文件通道读出后并入下方 Config

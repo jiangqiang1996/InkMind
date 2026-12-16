@@ -200,6 +200,32 @@ describe('IMAGE_GENERATE 校验失败路径', () => {
     await expect(generate({ ...base, referencePaths: ['../逃逸.png'] })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
   })
 
+  it('拒绝非法 mode / 枚举参数 / output_compression / user', async () => {
+    const modes = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
+    await expect(generate({ ...base, mode: 'bogus' })).resolves.toEqual({
+      success: false,
+      reason: `图片模式无效（可选：${modes.join('、')}）`,
+    })
+    await expect(generate({ ...base, mode: 7 })).resolves.toEqual({
+      success: false,
+      reason: `图片模式无效（可选：${modes.join('、')}）`,
+    })
+    await expect(generate({ ...base, quality: 'ultra' })).resolves.toEqual({
+      success: false,
+      reason: '图片质量参数无效：ultra（可选：auto、low、medium、high、xhigh、max、standard、hd）',
+    })
+    await expect(generate({ ...base, outputCompression: 101 })).resolves.toEqual({
+      success: false,
+      reason: '输出压缩率参数无效（须为 0-100 的整数）',
+    })
+    await expect(generate({ ...base, outputCompression: 1.5 })).resolves.toEqual({
+      success: false,
+      reason: '输出压缩率参数无效（须为 0-100 的整数）',
+    })
+    await expect(generate({ ...base, user: 5 })).resolves.toEqual({ success: false, reason: '用户标识参数无效' })
+    await expect(generate({ ...base, user: 'a\0b' })).resolves.toEqual({ success: false, reason: '用户标识参数无效' })
+  })
+
   it('校验失败不注册任务、不推送生命周期事件', async () => {
     await generate({ ...base, size: '999x999' })
     expect(mockRegisterImageTask).not.toHaveBeenCalled()
