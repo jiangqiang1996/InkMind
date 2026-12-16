@@ -27,7 +27,7 @@ export type {
  *  打开裁决只在主进程）：importing = 本次导入仍在途；unfinished = 导入未收口（可进入查看已落盘内容） */
 export type NovelImportState = 'importing' | 'unfinished'
 
-/** 作品创作轨道：小说（正文/）与剧本（剧本/）可并存，轨道由磁盘目录事实派生 */
+/** 作品类型：小说与剧本两套独立项目，创建时固化后不可互换 */
 export type WorkTrack = 'novel' | 'screenplay'
 
 export interface NovelItem {
@@ -36,28 +36,37 @@ export interface NovelItem {
   name: string
   path: string
   createdAt: string
-  /** 上次进入小说工作空间的时刻（ISO 串）；从未打开过为 null */
+  /** 上次进入作品工作空间的时刻（ISO 串）；从未打开过为 null */
   lastOpenedAt: string | null
+  /** 小说项目为章节数（正文/*.txt），剧本项目为集数（剧本/正文/*.script） */
   chapterCount: number
+  /** 作品类型（创建时固化；旧记录按目录事实推导） */
+  kind?: WorkTrack
+  /** 兼容展示：恒为单元素 [kind] */
+  tracks?: WorkTrack[]
+  /** 跨类型转换来源（如剧本项目基于某本小说新建）：记录来源作品信息供展示与追溯 */
+  derivedFrom?: { id: string; name: string; kind: WorkTrack }
   /** 「设计/封面设计」下最新一张封面图的文件名（无封面时缺省）；列表卡片据此决定是否取真封面 */
   coverFileName?: string
-  /** 本小说作者名（封面文字渲染等消费）；空/缺省时回退全局默认作者名 */
+  /** 本作品作者名（封面文字渲染等消费）；空/缺省时回退全局默认作者名 */
   author?: string
   /** 导入态（缺省 = 非导入期） */
   importState?: NovelImportState
-  /** 本作品已开启的创作轨道（由目录事实派生；缺省按小说处理） */
-  tracks?: WorkTrack[]
 }
 
 export interface CreateNovelRequest {
-  /** 展示书名（可选：缺省落占位名 C().app.untitledNovelName，进入工作台后可改；允许重名） */
+  /** 展示名称（可选：缺省落占位名 C().app.untitledNovelName，进入工作台后可改；允许重名） */
   name?: string
-  /** 本小说作者名；留空使用全局默认作者名 */
+  /** 本作品作者名；留空使用全局默认作者名 */
   author?: string
   /** 建书时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；模板可删可增可全删，与作者自建等价） */
   templateId?: string
-  /** 创作轨道：缺省 ['novel']（兼容旧调用）；screenplay 时创建 剧本/ 骨架 */
+  /** 作品类型（novel / screenplay；创建后不可更改） */
+  kind?: WorkTrack
+  /** 兼容旧调用：只接受单一类型数组；同时给两种会被拒绝 */
   tracks?: WorkTrack[]
+  /** 跨类型转换来源作品 ID（新建剧本可选已有小说；新建小说可选已有剧本）；源作品必要产物复制到 资料库/来源小说|来源剧本 */
+  sourceNovelId?: string
 }
 
 export interface CreateNovelResponse {

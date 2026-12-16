@@ -90,7 +90,7 @@ beforeAll(async () => {
     writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'writing_params'],
+        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'count_words'],
       },
     }), 'utf-8'),
     writeFile(join(root, '正文', '第一章.txt'), '剑客推开酒馆的门，风雪灌了进来。', 'utf-8'),
@@ -152,7 +152,7 @@ describeReal('真实模型：dsh 完整链路', () => {
     }
   })
 
-  it('零变量读取：模型必须调用 writing_params 工具取得章节字数区间', { timeout: 180_000, retry: 2 }, async () => {
+  it('写作参数融入工具：模型调用 count_words 自动取得章节字数区间与核对结果', { timeout: 180_000, retry: 2 }, async () => {
     const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
     const toolEvents: string[] = []
     const session = await createDshSession({
@@ -165,10 +165,11 @@ describeReal('真实模型：dsh 完整链路', () => {
       if (event.type === 'tool_start' && event.tool) toolEvents.push(event.tool)
     })
     try {
-      const outcome = await session.prompt('必须调用 writing_params 工具读取当前章节字数区间，然后原样告诉我 chapterWords 的值。不要凭印象回答，也不要使用提示词里的任何占位符。')
-      expect(toolEvents).toContain('writing_params')
+      const outcome = await session.prompt('必须调用 count_words 工具统计 正文/第一章.txt 的字数，它会自动按章节字数区间核对；然后原样告诉我回执中 range.min 与 range.max 的值。不要凭印象回答，也不要使用提示词里的任何占位符。')
+      expect(toolEvents).toContain('count_words')
       // 工作空间未写 settings.yaml：工具应返回出厂默认区间
-      expect(outcome.text).toContain('2100-2500')
+      expect(outcome.text).toContain('2100')
+      expect(outcome.text).toContain('2500')
     } finally {
       unsubscribe()
       await session.dispose()

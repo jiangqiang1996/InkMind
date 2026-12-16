@@ -75,7 +75,7 @@ export function buildAdaptationPrompt(request: AdaptationRequest): string {
   if (clean(request.notes)) lines.push(`- 作者补充：${clean(request.notes)}`)
   lines.push('')
   lines.push('【执行顺序】')
-  lines.push('1. 先读 剧本/00-剧本设定.md（若存在）、总纲/、相关章纲与本次来源章节；把上面的参数合并进 剧本/00-剧本设定.md，已有作者内容保留，只补/改本次涉及项。')
+  lines.push('1. 先读 剧本/00-剧本设定.md（若存在）、资料库/来源小说/（参考的小说设计、总纲、卷纲、章纲与正文；若当前项目为同项目旧结构则读对应路径）与本次来源章节；把上面的参数合并进 剧本/00-剧本设定.md，已有作者内容保留，只补/改本次涉及项。')
   lines.push('2. 建立或更新 剧本/角色表.md：剧本角色 / 来源角色 / 合并或删减说明。')
   lines.push('3. 按「事件单元」拆集，写入 剧本/大纲/NNNN-标题.md，一集一个文件：本集目标、开场 3 秒钩子、3–6 个节拍、至少一次反转、结尾强钩子、来源映射。')
   lines.push('4. 本轮先完成一个可审批次（建议 12–20 集），不要一次写完全部总集数。')
@@ -89,14 +89,14 @@ export function buildAdaptationPrompt(request: AdaptationRequest): string {
   lines.push('- 剧本正文用 .script 格式：〔集〕单元头、场次头「场N 内景/外景 地点 时间」、△动作、角色：台词、→转场；逐集用 script_write 落盘。')
   lines.push('- 每一集剧本头写〔改编自〕来源路径；不知道内容指纹就只写路径，不要编造。')
   lines.push(`- 短剧按每集 ${clean(request.episodeSeconds) || cfg.defaultEpisodeSeconds} 秒、${clean(request.episodeWords) || cfg.defaultEpisodeWords} 字、${clean(request.scenesPerEpisode) || cfg.defaultSceneCount} 场执行；字数、时长、场数以 script_inspect 回执为准。`)
-  lines.push('- 不覆盖或改写原小说正文；改编取舍写进剧本轨自己的设定、角色表与连续性台账。')
+  lines.push('- 不覆盖或改写来源小说与参考资料；改编取舍写进当前剧本项目自己的设定、角色表与连续性台账。')
   lines.push('- 如果来源范围或关键事实不足以做决定，先指出缺什么并停下，不要猜。')
   return lines.join('\n')
 }
 
 /** 剧本小说化指令：逐集读取剧本，章节化扩写为小说正文。 */
 export interface NovelizeRequest {
-  /** 指定来源剧本集（小说根相对 .script 路径）；空 = 由代理按 剧本/正文 顺序处理 */
+  /** 指定来源剧本集（小说根相对 .script 路径，优先 资料库/来源剧本/正文/）；空 = 按来源顺序处理 */
   sources: string[]
   /** 目标章节范围说明（如「接续 正文/ 最大章号」「写到第 12 章」） */
   targetRange: string
@@ -113,7 +113,7 @@ export function buildNovelizePrompt(request: NovelizeRequest): string {
   lines.push('')
   lines.push('【本次小说化参数】')
   const sources = request.sources.map(clean).filter(path => path !== '')
-  lines.push(`- 来源剧本：${sources.length > 0 ? sources.join('、') : '按 剧本/正文 顺序选取本次要处理的集，先说明范围；范围不明确时再向作者确认'}`)
+  lines.push(`- 来源剧本：${sources.length > 0 ? sources.join('、') : '按 资料库/来源剧本/正文/ 顺序选取本次要处理的集（若当前项目直接存在 剧本/正文/ 则优先读取），先说明范围；范围不明确时再向作者确认'}`)
   lines.push(`- 目标章节：${clean(request.targetRange) || '接续 正文/ 已有最大章号，按内容自然拆章'}`)
   lines.push(`- 叙述要求：${clean(request.voice) || '沿用工作空间文风基线与本书创作宪章'}`)
   const chaptersPerEpisode = clean(request.chaptersPerEpisode) || '1–3 章'
@@ -121,11 +121,11 @@ export function buildNovelizePrompt(request: NovelizeRequest): string {
   if (clean(request.notes)) lines.push(`- 作者补充：${clean(request.notes)}`)
   lines.push('')
   lines.push('【执行顺序】')
-  lines.push('1. 读 剧本/00-剧本设定.md、剧本/角色表.md、剧本/连续性台账.md 与来源剧本集；列出场景清单与每场功能。')
+  lines.push('1. 读 资料库/来源剧本/ 下的 00-剧本设定.md、角色表.md、连续性台账.md 与来源剧本集（若当前项目直接存在 剧本/ 设定文件则优先读取）；列出场景清单与每场功能。')
   lines.push(`2. 章节化：一集拆 ${chaptersPerEpisode}，先写清每章视角、目标、转折与来源场景，再动笔。`)
   lines.push('3. 用 chapter_write 写 正文/NNNN-标题.txt：第 1 行只写标题本身，其后每行一个自然段；补足心理、感官、动作过程与叙述声音，不写成场景清单。')
   lines.push('4. 每章用 inspect_body 复核格式与硬性问题，用 count_words 核对字数区间。')
-  lines.push('5. 在来源剧本头部用 script_patch 补一行〔已小说化〕正文/NNNN-标题.txt，不改剧本正文。')
+  lines.push('5. 来源剧本位于 资料库/来源剧本/ 时只读、不回写；仅当当前项目直接存在 剧本/正文/ 且需要登记血缘时，才用 script_patch 在来源剧本头部补一行〔已小说化〕正文/NNNN-标题.txt，不改剧本正文。')
   lines.push('')
   lines.push('【硬性要求】')
   lines.push('- 事件、对白、人物关系与结局不得改变；新增心理与细节不得与角色设定/世界观冲突。')

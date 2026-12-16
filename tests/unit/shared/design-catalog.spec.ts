@@ -105,7 +105,7 @@ describe('getCatalogChildren', () => {
 describe('getAllCatalogDescriptions', () => {
   it('返回所有有描述的目录', () => {
     const result = getAllCatalogDescriptions()
-    expect(result['设计']).toBe('创作设计（世界观/角色/封面/发版）')
+    expect(result['设计']).toBe('小说创作设计（世界观/角色/封面/发版）')
     expect(result['正文']).toBe('章节正文（.txt，文件名 NNNN-标题）')
     expect(result['总纲']).toBe('全书跨度规划（全部文件计入）')
     expect(result['卷纲']).toBe('片段跨度规划（一卷一个条目，条目名与卷子目录同名）')
@@ -124,7 +124,7 @@ describe('getAllCatalogDescriptions', () => {
     // 软件只认定两级目录（顶层 + 设计 下四项），映射里不得出现第三级路径
     const result = getAllCatalogDescriptions()
     expect(Object.keys(result).sort()).toEqual([
-      '卷纲', '伏笔', '总纲', '正文', '章纲', '剧本', '剧本/大纲', '剧本/正文', '资料库',
+      '卷纲', '伏笔', '总纲', '正文', '章纲', '剧本', '剧本/大纲', '剧本/正文', '剧本/视觉资产', '资料库',
       '设计', '设计/世界观', '设计/角色设计', '设计/封面设计', '设计/发版介绍',
     ].sort())
   })
@@ -167,6 +167,29 @@ describe('注入清单（模拟工作空间覆盖）', () => {
     expect(getCatalogTree()).toEqual([
       { path: '设定', depth: 0, description: '' },
       { path: '设定/子目', depth: 1, description: '' },
+    ])
+  })
+})
+
+describe('按作品类型过滤预设目录建议', () => {
+  it('小说项目根建议不含 剧本/；剧本项目根建议仅 剧本/ 与 资料库/，描述映射同步过滤', () => {
+    const novelRoot = getCatalogChildren('.', 'novel').map(item => item.name)
+    expect(novelRoot).not.toContain('剧本')
+    expect(novelRoot).toContain('正文')
+    expect(getCatalogChildren('剧本', 'novel')).toEqual([])
+    expect(Object.keys(getAllCatalogDescriptions('novel')).some(key => key === '剧本' || key.startsWith('剧本/'))).toBe(false)
+    expect(getCatalogTree('novel').some(entry => entry.path === '剧本' || entry.path.startsWith('剧本/'))).toBe(false)
+
+    const screenplayRoot = getCatalogChildren('.', 'screenplay').map(item => item.name)
+    expect(screenplayRoot).toEqual(['剧本', '资料库'])
+    expect(getCatalogChildren('剧本', 'screenplay').map(item => item.name)).toEqual(['大纲', '正文', '视觉资产'])
+    expect(getCatalogChildren('设计', 'screenplay')).toEqual([])
+    const screenplayDesc = getAllCatalogDescriptions('screenplay')
+    expect(screenplayDesc['剧本']).toBeTruthy()
+    expect(screenplayDesc['剧本/视觉资产']).toBeTruthy()
+    expect(screenplayDesc['设计']).toBeUndefined()
+    expect(getCatalogTree('screenplay').map(entry => entry.path)).toEqual([
+      '剧本', '剧本/大纲', '剧本/正文', '剧本/视觉资产', '资料库',
     ])
   })
 })

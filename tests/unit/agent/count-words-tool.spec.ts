@@ -37,6 +37,7 @@ import {
 import { countWords } from '../../../src/shared/word-count'
 import { toolGroupOf, toolLabelOf } from '../../../src/shared/tool-catalog'
 import { C } from '../../../src/shared/app-config'
+import { parseWordRange } from '../../../src/shared/writing-range'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
@@ -157,7 +158,7 @@ describe('count_words 字数口径', () => {
     expect(out.total).toBeGreaterThan(countWords('他把杯子推到桌子对面。'))
   })
 
-  it('给 min/max 时回 within 与 range；未给时两字段缺省', async () => {
+  it('给 min/max 时回 within 与 range；未给时章节正文自动按章节区间核对', async () => {
     const content = '第1章 起风\n\n　　他把杯子推到桌子对面。\n'
     await writeFile(join(cwd, '正文', '0001-开端.txt'), content, 'utf-8')
     const total = countWords(content)
@@ -178,8 +179,9 @@ describe('count_words 字数口径', () => {
     expect(maxOnly.range).toEqual({ max: 1000 })
 
     const noRange = JSON.parse(await run('正文/0001-开端.txt'))
-    expect(noRange.within).toBeUndefined()
-    expect(noRange.range).toBeUndefined()
+    expect(noRange.autoRange).toBe('chapter')
+    expect(noRange.range).toEqual(parseWordRange(C().writing.defaultChapterWords))
+    expect(noRange.within).toBe(false)
   })
 
   it('区间反了（min 大于 max）按 EAGENT_MODEL 拒绝，不给出恒假的 within', async () => {

@@ -290,12 +290,12 @@ describe('registerEditorIpc', () => {
       await expect(handler(null, { parentPath: '/etc/passwd' })).rejects.toThrow('父目录路径无效')
     })
 
-    it('清单查询仅收 parentPath（无类型参数）', async () => {
+    it('清单查询按作品类型过滤（目录不可判定时缺省小说）', async () => {
       mockGetCatalogChildren.mockReturnValue([])
       const handler = getHandler('editor:catalog-children')
       const result = await handler(null, { parentPath: 'dir' })
-      // handler 的真实逻辑：校验输入后单参调用清单查询，数组包装为 options 键
-      expect(mockGetCatalogChildren).toHaveBeenCalledWith('dir')
+      // handler 校验输入后按当前作品类型调用清单查询，数组包装为 options 键
+      expect(mockGetCatalogChildren).toHaveBeenCalledWith('dir', 'novel')
       expect(result).toEqual({ options: [] })
     })
   })
@@ -307,11 +307,11 @@ describe('registerEditorIpc', () => {
       await expect(handler(null)).rejects.toThrow('小说窗口未打开')
     })
 
-    it('无参查询全部目录描述', async () => {
+    it('按当前作品类型查询目录描述', async () => {
       mockGetAllCatalogDescriptions.mockReturnValue({})
       const handler = getHandler('editor:catalog-descriptions')
       await handler(null)
-      expect(mockGetAllCatalogDescriptions).toHaveBeenCalledWith()
+      expect(mockGetAllCatalogDescriptions).toHaveBeenCalledWith('novel')
     })
   })
 

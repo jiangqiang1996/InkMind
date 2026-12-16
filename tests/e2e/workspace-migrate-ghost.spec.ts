@@ -10,7 +10,7 @@
  *      新根 config.json 仅保留存活记录且 path 指向新根；孤儿记录被清除；
  *      列表窗口刷新后仅展示存活小说卡片；存活小说目录整体搬到新根。
  *
- * 口径：迁移经设置窗「小说存放目录」面板真实 UI 链路（选择目录→保存并迁移→确认），
+ * 口径：迁移经设置窗「作品存放目录」面板真实 UI 链路（选择目录→保存并迁移→确认），
  * 系统目录选择器以 app.evaluate 桩替换（finally 恢复防桩泄漏，同 cross-window-broadcast B4）。
  */
 import { test, expect } from '@playwright/test'
@@ -74,7 +74,7 @@ test.describe('工作空间迁移孤儿记录闭环', () => {
       await session.page.locator('.app-header').getByRole('button', { name: '设置' }).click()
       const settingsWin = await opened
       await expect(settingsWin.locator('.settings-layout')).toBeVisible({ timeout: 20_000 })
-      await settingsWin.locator('.settings-nav-item').filter({ hasText: '小说存放目录' }).click()
+      await settingsWin.locator('.settings-nav-item').filter({ hasText: '作品存放目录' }).click()
       const panel = settingsWin.locator('.workspace-panel')
       await expect(panel).toBeVisible({ timeout: 10_000 })
       await panel.getByRole('button', { name: '选择目录' }).click()

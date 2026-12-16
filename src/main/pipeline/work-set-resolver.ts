@@ -93,32 +93,42 @@ async function scriptCandidates(
   from: 'outline' | 'body',
 ): Promise<WorkItemCandidate[]> {
   const dirNames = C().dirNames
-  const baseDir = from === 'outline'
+  // 剧本项目本体目录；小说项目基于已有剧本转换后，参考资料位于 资料库/来源剧本/正文|大纲（回退来源）
+  const primaryDir = from === 'outline'
     ? `${dirNames.screenplay}/${dirNames.screenplayOutline}`
     : `${dirNames.screenplay}/${dirNames.screenplayBody}`
+  const fallbackDir = from === 'outline'
+    ? `${dirNames.material}/来源剧本/${dirNames.screenplayOutline}`
+    : `${dirNames.material}/来源剧本/${dirNames.screenplayBody}`
   const label = from === 'outline' ? '剧本大纲目录' : '剧本正文目录'
   const allowed = from === 'outline'
     ? outlineExtensions()
     : [dirNames.screenplayBodyFileExt]
-  let entries: Awaited<ReturnType<typeof listDirectoryEntryInfos>>
-  try {
-    entries = await listDirectoryEntryInfos(context.cwd, baseDir, label, { maxEntries: C().pipeline.itemsMaxLength })
-  } catch (error) {
-    if (error instanceof PipelineHostReadError && error.code === 'read' && error.message.includes('超过条目上限')) {
-      writeLog('warn', 'pipeline', `work_set_limit block=scripts dir=${baseDir} max=${C().pipeline.itemsMaxLength}`)
-      throw new WorkSetLimitError(`工作项超过上限 ${C().pipeline.itemsMaxLength}，请缩小目录或改用清单来源`)
+  const listItems = async (baseDir: string): Promise<WorkItemCandidate[]> => {
+    let entries: Awaited<ReturnType<typeof listDirectoryEntryInfos>>
+    try {
+      entries = await listDirectoryEntryInfos(context.cwd, baseDir, label, { maxEntries: C().pipeline.itemsMaxLength })
+    } catch (error) {
+      if (error instanceof PipelineHostReadError && error.code === 'read' && error.message.includes('超过条目上限')) {
+        writeLog('warn', 'pipeline', `work_set_limit block=scripts dir=${baseDir} max=${C().pipeline.itemsMaxLength}`)
+        throw new WorkSetLimitError(`工作项超过上限 ${C().pipeline.itemsMaxLength}，请缩小目录或改用清单来源`)
+      }
+      if (error instanceof PipelineHostReadError && error.code === 'missing') return []
+      throw error
     }
-    throw error
+    const items: WorkItemCandidate[] = []
+    for (const entry of entries) {
+      if (entry.kind !== 'file') continue
+      const fileName = entry.path.slice(entry.path.lastIndexOf('/') + 1)
+      if (!allowed.some(ext => fileName.toLowerCase().endsWith(ext.toLowerCase()))) continue
+      if (parseChapterNumber(fileName) === null) continue
+      items.push({ label: normalizeWorkLabel(entry.path), path: `${baseDir}/${entry.path}` })
+    }
+    return items
   }
-  const items: WorkItemCandidate[] = []
-  for (const entry of entries) {
-    if (entry.kind !== 'file') continue
-    const fileName = entry.path.slice(entry.path.lastIndexOf('/') + 1)
-    if (!allowed.some(ext => fileName.toLowerCase().endsWith(ext.toLowerCase()))) continue
-    if (parseChapterNumber(fileName) === null) continue
-    items.push({ label: normalizeWorkLabel(entry.path), path: `${baseDir}/${entry.path}` })
-  }
-  return items
+  const primary = await listItems(primaryDir)
+  if (primary.length > 0) return primary
+  return listItems(fallbackDir)
 }
 
 /** 卷枚举：卷纲 目录直属条目——目录条目取目录名，文件条目去扩展名后算一卷。

@@ -8,7 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NEmpty, NIcon, NInput, NModal, NPopconfirm, NTag, useMessage } from 'naive-ui'
 import { Pencil, Plus, Trash } from '@vicons/tabler'
 import type { AgentMeta } from '@shared/types/agent'
-import type { PipelineAuthoringConfig, PipelineBlock, PipelineTemplate } from '@shared/types/pipeline'
+import type { PipelineAuthoringConfig, PipelineBlock, PipelineTemplate, PipelineTemplateKind } from '@shared/types/pipeline'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { draftBlockId, validateBlockDraft } from '../../utils/block-tree-editor'
@@ -28,6 +28,8 @@ const props = defineProps<{
   agents: readonly AgentMeta[]
   agentsError: string | null
   defaultAgentId: string
+  /** 新建模板的默认适用作品类型（跟随当前项目类型） */
+  defaultKind?: PipelineTemplateKind
 }>()
 
 const emit = defineEmits<{
@@ -56,6 +58,7 @@ interface TemplateDraft {
   id: string
   name: string
   description: string
+  kind?: PipelineTemplateKind
   blocks: PipelineBlock[]
   /** 自动创作配置不在此编辑器展开，但必须随模板原样保留 */
   authoring?: PipelineAuthoringConfig
@@ -86,11 +89,12 @@ function openEditor(template?: PipelineTemplate): void {
         id: template.id,
         name: template.name,
         description: template.description,
+        ...(template.kind ? { kind: template.kind } : {}),
         blocks: clonePlain(template.blocks),
         ...(template.authoring ? { authoring: clonePlain(template.authoring) } : {}),
         isNew: false,
       }
-    : { id: draftBlockId('template', new Set(props.templates.map(item => item.id))), name: '', description: '', blocks: [], isNew: true }
+    : { id: draftBlockId('template', new Set(props.templates.map(item => item.id))), name: '', description: '', kind: props.defaultKind ?? 'shared', blocks: [], isNew: true }
   baseline = JSON.stringify(draft.value)
   editorVisible.value = true
 }
@@ -132,6 +136,7 @@ async function save(): Promise<void> {
         id: current.id,
         name: current.name.trim(),
         description: current.description.trim().slice(0, descriptionMaxLength.value),
+        ...(current.kind ? { kind: current.kind } : {}),
         blocks: clonePlain(current.blocks),
         ...(current.authoring ? { authoring: clonePlain(current.authoring) } : {}),
       }, resolve)

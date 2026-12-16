@@ -40,7 +40,7 @@ async function openWorkspace() {
   }
   await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 10_000 })
   await workspace.getByRole('button', { name: '打开项目导航' }).first().click()
-  await expect(workspace.getByRole('tree', { name: '小说文件树' })).toBeVisible()
+  await expect(workspace.getByRole('tree', { name: '作品文件树' })).toBeVisible()
 }
 
 async function findWorkspaceWindow(windowWaitError: unknown = null): Promise<Page> {
@@ -90,7 +90,7 @@ test('PAGE-002: the approved workspace contract opens files and autosaves', asyn
   await openWorkspace()
   // role="application" 已移除（读屏器浏览模式被整体退出而应用未实现完整键盘漫游）：改钉 aria-label 语义
   await expect(workspace.locator('.workspace-shell')).toHaveAttribute('aria-label', `小说工作空间 - ${novelName}`)
-  const tree = workspace.getByRole('tree', { name: '小说文件树' })
+  const tree = workspace.getByRole('tree', { name: '作品文件树' })
   await expect(tree).toBeVisible()
   // 未打开文件时展示宣纸空态，打开后才是画布
   await expect(workspace.locator('.canvas-empty-state')).toBeVisible()
@@ -137,9 +137,9 @@ test('PAGE-003: settings uses the approved navigation and workspace default', as
   // 出厂代理清单键数（defaults/constants.json agents.labels 单一真源）：绑定行数与代理配置列表行数均由此派生
   const factory = await readFactoryJson<{ agents: { labels: Record<string, unknown> } }>('constants.json')
   await expect(session.page.locator('.settings-layout')).toBeVisible()
-  // 导航宽度是设计令牌决策（232px：容纳「小说存放目录」等最长条目 + 胶囊内衬），非业务常量
+  // 导航宽度是设计令牌决策（232px：容纳「作品存放目录」等最长条目 + 胶囊内衬），非业务常量
   await expect(session.page.locator('.settings-nav')).toHaveCSS('width', '232px')
-  await expect(session.page.locator('.settings-nav-item').filter({ hasText: '小说存放目录' })).toBeVisible()
+  await expect(session.page.locator('.settings-nav-item').filter({ hasText: '作品存放目录' })).toBeVisible()
   await expect(session.page.locator('.workspace-panel')).toContainText(session.workspaceRoot)
   await expect(session.page.getByRole('button', { name: '选择目录' })).toBeVisible()
 

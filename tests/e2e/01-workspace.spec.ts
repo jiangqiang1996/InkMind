@@ -124,10 +124,14 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
     const group = dialog.getByTestId('novel-create-template-group')
     await expect(group).toBeVisible()
     // 模板候选在 @after-enter 后异步加载：等磁盘交付的模板齐备再断言。
-    // 小说形态只展示小说轨模板：剧本专用模板（短剧改编/原创、剧本小说化）按创作形态过滤。
-    const SCRIPT_TEMPLATE_IDS = ['template-short-drama-adapt', 'template-short-drama-original', 'template-script-novelize']
+    // 小说列表只展示小说项目/共用模板：剧本专属模板（短剧与剧本流水线）按作品类型过滤。
+    const SCREENPLAY_TEMPLATE_IDS = [
+      'template-short-drama-adapt', 'template-short-drama-original',
+      'template-script-outline', 'template-script-writing', 'template-script-polish',
+      'template-script-review', 'template-script-assets', 'template-script-continuity',
+    ]
     const delivered = await ctx.page.evaluate(async () => (await window.inkmind.pipeline.templates()).templates)
-    const novelTemplates = delivered.filter(template => !SCRIPT_TEMPLATE_IDS.includes(template.id))
+    const novelTemplates = delivered.filter(template => !SCREENPLAY_TEMPLATE_IDS.includes(template.id))
     await expect(group.locator('.template-card')).toHaveCount(novelTemplates.length, { timeout: 10_000 })
     // 按档位名（strong）精确匹配：描述会互相引用档位名（如中短的说明含「单卷长篇」），
     // 整卡 hasText 会同时命中两张卡
@@ -158,7 +162,7 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
     // 书号解耦：书名可选，空值落占位名（constants app.untitledNovelName 出厂值）并正常建书
     await expect(dialog).toBeHidden({ timeout: 10_000 })
     await expect(ctx.page.locator('.novel-card')).toHaveCount(before + 1)
-    await expect(ctx.page.locator('.novel-card').filter({ hasText: '未命名小说' })).toBeVisible()
+    await expect(ctx.page.locator('.novel-card').filter({ hasText: '未命名作品' })).toBeVisible()
   })
 
   test('SC2-004: 取消操作不创建', async () => {

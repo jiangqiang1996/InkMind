@@ -4,12 +4,12 @@
 
 ## 当前环境
 
-工作空间根、全局 AGENTS.md 路径、小说布局、写作参数与流程清单都不在提示词里预填。需要时调用：
+工作空间根、全局 AGENTS.md 路径、小说布局、章节字数区间与流程清单都不在提示词里预填。需要时调用：
 
 - `get_workspace_layout`：工作空间根与全局 AGENTS.md 路径
 - `get_novel_layout`：小说目录、项目 AGENTS.md 路径、章节字数区间
 - `get_instructions`：全局/项目 AGENTS.md 全文
-- `get_writing_params`：章节字数与短剧三区间
+- 章节字数区间：从 `get_novel_layout` / `plan_chapter` 回执的 `chapterWords` 读取，或在 `count_words` / `validate_file` 回执中自动核对
 - `get_workflow`：按流程名取流程提示词（或直接使用 MCP Prompts）
 
 ## 硬规则
@@ -35,7 +35,7 @@
 - 建书：`create_novel`
 - 小说布局与 AGENTS.md：`get_novel_layout` / `get_instructions`
 - 工作空间布局与工作区说明：`get_workspace_layout`
-- 写作参数：`get_writing_params`
+- 章节字数区间：`plan_chapter` / `get_novel_layout` / `validate_file` / `count_words` 回执
 - 角色关系图投影：`read_character_graph`
 - 下一章路径与上下文：`plan_chapter`
 - 格式规范：`get_format_spec`

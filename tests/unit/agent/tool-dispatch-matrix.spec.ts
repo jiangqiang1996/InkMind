@@ -18,7 +18,6 @@ vi.mock('electron', () => ({
 
 import * as dshTools from '../../../src/main/agent/dsh-tools'
 import { createGetSelectionTool } from '../../../src/main/agent/selection-tool'
-import { createWritingParamsTool } from '../../../src/main/tools/writing-params'
 import * as globalTools from '../../../src/main/agent/global-tools'
 import { createGlobalCapabilityTools } from '../../../src/main/agent/global-capability-tools'
 import * as renameTools from '../../../src/main/agent/rename-tools'
@@ -52,9 +51,9 @@ function minimalArgs(tool: ExecutableTool): Record<string, unknown> {
 const tools: ExecutableTool[] = [
   dshTools.createChapterWriteTool(), dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(),
   dshTools.createChapterCommitTool(), dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(),
-  dshTools.createRunSkillScriptTool(), dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(),
+  dshTools.createRunSkillScriptTool(), dshTools.createGenerateImageTool(), dshTools.createEditImageTool(), dshTools.createCountWordsTool(),
   dshTools.createInspectBodyTool(), dshTools.createGetCurrentFileTool(), createGetSelectionTool(),
-  createWritingParamsTool(), dshTools.createCheckChapterTitlesTool(), dshTools.createScriptWriteTool(),
+  dshTools.createCheckChapterTitlesTool(), dshTools.createScriptWriteTool(),
   dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
   globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
   globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),

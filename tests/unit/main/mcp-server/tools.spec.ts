@@ -581,6 +581,31 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
     ])
   })
 
+  it('列代理传 novelId 时按作品类型过滤；chat 拒绝不适用于当前项目类型的代理', async () => {
+    state.agents = [
+      { agentId: 'writer', label: '执笔', scope: 'novel' },
+      { agentId: 'screenwriter', label: '编剧', scope: 'novel' },
+      { agentId: 'global', label: '全局助手', scope: 'both' },
+    ]
+    // 小说项目：不出现剧本专属代理 screenwriter
+    expect(payload(await call('list_agents', { novelId: 'n1' }))).toEqual([
+      { id: 'writer', label: '执笔' },
+      { id: 'global', label: '全局助手' },
+    ])
+    // 剧本项目：不出现小说专属代理 writer
+    const screenplayDir = join(root, 'sc-1')
+    await mkdir(join(screenplayDir, '剧本'), { recursive: true })
+    state.novelRecords.set('n2', { id: 'n2', name: '剧本甲', author: '', path: screenplayDir })
+    expect(payload(await call('list_agents', { novelId: 'n2' }))).toEqual([
+      { id: 'screenwriter', label: '编剧' },
+      { id: 'global', label: '全局助手' },
+    ])
+    expect(rejection(await call('chat', { novelId: 'n2', agentId: 'writer', text: '在吗' })))
+      .toBe('代理「writer」不适用于当前剧本项目')
+    expect(rejection(await call('chat', { novelId: 'n1', agentId: 'screenwriter', text: '在吗' })))
+      .toBe('代理「screenwriter」不适用于当前小说项目')
+  })
+
   it('列代理失败按拒绝文本回报', async () => {
     state.listAgentsError = new Error('代理清单读取失败')
     expect(rejection(await call('list_agents'))).toBe('代理清单读取失败')
@@ -977,7 +1002,7 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
 
   it('run_pipeline 的并发互斥、定义缺失、编排失败与小说缺失逐条拒绝', async () => {
     state.activeNovels.add('n1')
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('同一本小说同时只允许一条流水线运行')
+    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('同一部作品同时只允许一条流水线运行')
     state.activeNovels.delete('n1')
 
     expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'missing' }))).toBe('流水线不存在')

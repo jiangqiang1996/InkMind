@@ -53,6 +53,12 @@ const FACTORY_TEMPLATE_IDS = [
   'template-short-drama-adapt',
   'template-short-drama-original',
   'template-script-novelize',
+  'template-script-outline',
+  'template-script-writing',
+  'template-script-polish',
+  'template-script-review',
+  'template-script-assets',
+  'template-script-continuity',
 ]
 
 /** 出厂模板总数（列表与编译用例共用一份，新增模板只改这里） */

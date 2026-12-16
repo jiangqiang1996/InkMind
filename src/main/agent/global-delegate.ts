@@ -31,6 +31,8 @@ import { isSafeRelativePath } from '../../shared/rel-path.js'
 import { discardDraftsForTask } from './chapter-draft.js'
 import type { AgentFileCommit, AgentWriteRequest, SubSessionInternalEvent } from './dsh-tools.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
+import { detectProjectKind } from '../fs/project-kind.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
 import { writeLog } from '../logger.js'
 import { writeAgentFile, WriteOkHistoryFailedError } from './agent-write.js'
 import { sendRendererEvent } from '../renderer-events.js'
@@ -191,6 +193,10 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
   )
   if (!novelAgents.some(agent => agent.agentId === input.agentId)) {
     throw new Error(`代理「${input.agentId}」不可在小说工作台使用`)
+  }
+  const projectKind = detectProjectKind(record.path)
+  if (projectKind && !agentMatchesKind(input.agentId, projectKind)) {
+    throw new Error(`代理「${input.agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
 
   const cwd = record.path

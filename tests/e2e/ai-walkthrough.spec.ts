@@ -455,7 +455,7 @@ test('W2: 全状态遍历采集', async () => {
 
     await walk('settings-default', async () => S())
 
-    const settingsTabs = ['小说存放目录', '字体大小', '主题', '供应商配置', '模型与代理绑定', '图像生成', '代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入', '选区快捷操作', '代理快捷建议', '用量统计', '备份与迁移', '关于作者']
+    const settingsTabs = ['作品存放目录', '字体大小', '主题', '供应商配置', '模型与代理绑定', '代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入', '选区快捷操作', '代理快捷建议', '用量统计', '备份与迁移', '关于作者']
     for (const item of settingsTabs) {
       await walk(`settings-${item}`, async () => {
         const s = S()

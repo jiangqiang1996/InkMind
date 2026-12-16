@@ -7,7 +7,7 @@ import type { WindowManager } from '../window-manager.js'
 import type { NovelItem } from '../../shared/types/index.js'
 import { getWorkspaceRoot, getAppConfigPath, adoptUnregisteredNovels } from '../fs/workspace-init.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, ensureNovelTrack, ensureScreenplayTrack, normalizeWorkTracks, type NovelDeletionReport } from '../fs/novel-ops.js'
+import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, normalizeWorkTracks, type NovelDeletionReport } from '../fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from '../fs/novel-busy-guard.js'
 import { findNovelCover } from '../fs/novel-cover.js'
 import { createPipelineFromTemplate } from '../pipeline/template-store.js'
@@ -173,7 +173,7 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.WORKSPACE_CREATE_NOVEL, async (_event, data: unknown) => {
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
-    const input = requireRecord(data, '创建小说参数无效')
+    const input = requireRecord(data, '创建作品参数无效')
     // 书名可选（书号解耦）：缺省/null/空白落占位名，进入工作台后可改；允许重名（目录名=随机 ID 天然隔离）
     if (input.name !== undefined && input.name !== null && typeof input.name !== 'string') throw new Error('小说名称无效')
     // 作者名可选（留空使用全局默认作者名，契约 §2）：规则校验均经
@@ -184,11 +184,17 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     // 模板 id 可选：缺省 = 空白骨架（只建空书，区块树由作者自建）
     if (input.templateId !== undefined && input.templateId !== null && typeof input.templateId !== 'string') throw new Error('流水线模板无效')
     const templateId = typeof input.templateId === 'string' ? input.templateId : ''
+    if (input.kind !== undefined && input.kind !== null && input.kind !== 'novel' && input.kind !== 'screenplay') throw new Error('作品类型无效（只能是小说或剧本）')
+    if (input.sourceNovelId !== undefined && input.sourceNovelId !== null && typeof input.sourceNovelId !== 'string') throw new Error('来源作品参数无效')
+    const sourceNovelId = typeof input.sourceNovelId === 'string' ? input.sourceNovelId.trim() : undefined
+    const kind = typeof input.kind === 'string'
+      ? input.kind as 'novel' | 'screenplay'
+      : (input.tracks !== undefined ? normalizeWorkTracks(input.tracks)[0] : undefined)
     const novel = await createNovel(root, {
       ...(typeof input.name === 'string' ? { name: input.name } : {}),
       ...(author ? { author } : {}),
-      // 兼容旧调用：未传 tracks 时不在请求里落字段，novel-ops 内部按小说轨兜底
-      ...(input.tracks !== undefined ? { tracks: normalizeWorkTracks(input.tracks) } : {}),
+      ...(kind ? { kind } : {}),
+      ...(sourceNovelId ? { sourceNovelId } : {}),
     }, getAppConfigPath())
     // 模板的唯一作用是快速初始化流水线的区块树：建书即落一条同名流水线，作者可随时改删。
     // 建书与模板落地不是同一提交单元：模板引用失效（如自定义代理已删除）时降级为告警留痕，
@@ -202,32 +208,6 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     }
     windowManager.broadcastNovelsChanged()
     return { novel }
-  })
-
-  // EP-01-ensure-novel：纯剧本作品显式开启小说轨（幂等；只补缺失目录，不写种子文件）
-  ipcMain.handle(C().ipcChannels.WORKSPACE_ENSURE_NOVEL, async (event, data: unknown) => {
-    const novelId = requireNovelId(data)
-    assertNovelWindowAccess(windowManager, event, novelId)
-    const root = await getWorkspaceRoot()
-    if (!root) throw new Error('工作空间未初始化')
-    const novel = await getNovelRecord(root, novelId, getAppConfigPath())
-    if (!novel) throw new Error('小说不存在或已从列表移除')
-    const result = await ensureNovelTrack(novel.path)
-    windowManager.broadcastNovelsChanged()
-    return result
-  })
-
-  // EP-01-ensure-screenplay：已有作品显式开启剧本轨（幂等；绝不覆盖作者文件）
-  ipcMain.handle(C().ipcChannels.WORKSPACE_ENSURE_SCREENPLAY, async (event, data: unknown) => {
-    const novelId = requireNovelId(data)
-    assertNovelWindowAccess(windowManager, event, novelId)
-    const root = await getWorkspaceRoot()
-    if (!root) throw new Error('工作空间未初始化')
-    const novel = await getNovelRecord(root, novelId, getAppConfigPath())
-    if (!novel) throw new Error('小说不存在或已从列表移除')
-    const result = await ensureScreenplayTrack(novel.path)
-    windowManager.broadcastNovelsChanged()
-    return result
   })
 
   // 列表卡片封面位：按 novelId 读取「设计/封面设计」下最新一张封面图（入参无路径，目录由记录 + 围栏解析）

@@ -89,9 +89,9 @@ test.describe('小说列表加载状态', () => {
     // 预算按「重载 + 冷启动到列表挂载」给足：慢桩只让 IPC 慢 1.2s，骨架屏本身在本机是瞬态；
     // 宿主满载时 reload 后的引导可能远超缺省 10s，用缺省预算会把「还没启动完」误判成「不展示骨架屏」
     await expect(skeleton).toBeVisible({ timeout: 60_000 })
-    // 无障碍契约：LoadingSkeleton 以 role=status + aria-live 播报，列表页覆盖文案为「正在加载小说列表」
+    // 无障碍契约：LoadingSkeleton 以 role=status + aria-live 播报，列表页覆盖文案为「正在加载作品列表」
     await expect(skeleton).toHaveAttribute('role', 'status')
-    await expect(skeleton).toHaveAttribute('aria-label', '正在加载小说列表')
+    await expect(skeleton).toHaveAttribute('aria-label', '正在加载作品列表')
 
     // 慢桩解析（novels: []）→ listStatus 'empty' → 空态替换骨架屏
     await expect(session.page.locator('.novel-empty-state')).toBeVisible({ timeout: 15_000 })
@@ -104,8 +104,8 @@ test.describe('小说列表加载状态', () => {
 
     const errorState = session.page.locator('.error-state')
     await expect(errorState).toBeVisible()
-    // ErrorState：title 由使用方传入，列表错误态传「小说列表加载失败」，描述透出 store.listError（含桩错误文案）
-    await expect(errorState).toContainText('小说列表加载失败')
+    // ErrorState：title 由使用方传入，列表错误态传「作品列表加载失败」，描述透出 store.listError（含桩错误文案）
+    await expect(errorState).toContainText('作品列表加载失败')
     await expect(errorState).toContainText(STUB_ERROR_MESSAGE)
 
     // 失败未解除时点「重新加载」：短暂 loading 后仍回错误态（桩同步抛出，回退极快）

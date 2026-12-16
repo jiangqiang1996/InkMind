@@ -1,5 +1,6 @@
 ---
 name: build-cover
+projectKind: novel
 displayName: 生成封面提示词
 version: 1.1.2
 description: 封面出图方法：三个可比较的方案、用户选型、定稿为单一完整提示词文件、再调用出图工具；含提示词七要素写法与书名/作者行排布要求。需要给作品出封面方案或生成封面图时使用。产出落 设计/封面设计/。

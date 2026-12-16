@@ -120,14 +120,14 @@ describe('buildDirectoryGuide', () => {
     expect(guide.split('\n').map(line => line.trim())).not.toContain('- 正文/')
   })
 
-  it('列表页（surface=list）把小说模板标为「相对小说目录」，并要求路径带 <小说目录>/ 前缀', async () => {
+  it('列表页（surface=list）把模板标为「相对该作品目录」，并要求路径带 <作品目录>/ 前缀', async () => {
     await mkdir(join(cwd, '我的书'), { recursive: true })
     const guide = await buildDirectoryGuide(cwd, { surface: 'list' })
     expect(guide).toContain('当前会话的文件域根是整个工作空间')
-    expect(guide).toContain('各小说内部目录结构（相对该小说目录）')
-    expect(guide).toContain('路径必须带 `<小说目录>/` 前缀')
-    expect(guide).toContain('不要在工作空间根直接创建 设计/、正文/')
-    // 不能把小说模板当成根级已存在目录来给拆分示例
+    expect(guide).toContain('各作品内部目录结构（相对该作品目录；小说项目使用 设计/总纲/卷纲/章纲/正文/伏笔/资料库，剧本项目使用 剧本/ 与 资料库/）')
+    expect(guide).toContain('路径必须带 `<作品目录>/` 前缀')
+    expect(guide).toContain('不要在工作空间根直接创建作品内部目录')
+    // 不能把模板当成根级已存在目录来给拆分示例
     expect(guide).not.toContain('生成跨主题内容时，按主题拆分为多个文件')
   })
 

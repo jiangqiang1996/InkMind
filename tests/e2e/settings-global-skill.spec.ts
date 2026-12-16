@@ -92,7 +92,7 @@ test('代理指令：保存指令落盘工作空间 AGENTS.md 并重开面板回
   await expect.poll(() => readFile(instructionsPath, 'utf-8')).toContain(instructionsText)
 
   // 重开面板（导航离开再回来触发重新挂载 + loadGlobal）应回显持久化值
-  await gotoPanel('小说存放目录')
+  await gotoPanel('作品存放目录')
   await gotoPanel('代理指令')
   const reopened = settings.locator('.global-instructions-panel .instructions-section textarea')
   await expect(reopened).toBeVisible({ timeout: 15_000 })

@@ -34,7 +34,7 @@ import { newMcpTaskId } from '../task-id.js'
 import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
-import { getChapterWordsSetting, readWritingParams } from '../../settings/runtime-settings.js'
+import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
 import { writeLog } from '../../logger.js'
 import { compareNaturalName } from '../../../shared/natural-sort.js'
 import { describeError } from '../../../shared/error-text.js'
@@ -492,6 +492,7 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
   const warnings: string[] = []
   let format: Record<string, unknown> | null = null
   let words: number | null = null
+  let wordsRange: ChapterBodyValidation['wordsRange'] = null
 
   if (kind === 'chapter-body') {
     const validation = await validateChapterBody(path, content, { withExpectedContent: false })
@@ -499,6 +500,7 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
     warnings.push(...validation.warnings)
     if (validation.format) format = validation.format
     if (validation.words !== null) words = validation.words
+    wordsRange = validation.wordsRange
   } else if (kind === 'mindmap') {
     const parsed = parseMindmap(content)
     if (!parsed.ok) errors.push(...parsed.errors)
@@ -534,6 +536,7 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
     warnings,
     ...(format ? { format } : {}),
     ...(words !== null ? { words } : {}),
+    ...(wordsRange ? { wordsRange } : {}),
   }
 }
 
@@ -572,11 +575,20 @@ async function inspectBodyTool(args: Record<string, unknown>): Promise<unknown> 
 async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
   const path = requireAbsolutePath(args.path, 'path')
   const content = await readText(path, C().bodyInspect.inspectMaxFileBytes)
-  return {
+  const words = countWords(content)
+  const result: Record<string, unknown> = {
     path,
-    words: countWords(content),
+    words,
     lines: content === '' ? 0 : content.split('\n').length,
   }
+  // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对并回执（不再有独立读取参数工具）
+  if (bodyRelPathOf(path)) {
+    const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+    result.chapterWords = { ...range, text: formatWordRange(range) }
+    result.within = words >= range.min && words <= range.max
+    result.autoRange = 'chapter'
+  }
+  return result
 }
 
 /** 整书统计（平台口径与 count_words/编辑器一致）：总计 + 按卷聚合 + 逐章明细（有界） */
@@ -804,11 +816,6 @@ async function getWorkflowTool(args: Record<string, unknown>): Promise<unknown> 
   if (!externalPromptNames.includes(workflow)) throw new Error(`未知流程：${workflow}；可用：${externalPromptNames.join(' / ')}`)
   const text = await renderWorkflow(workflow)
   return { workflow, text }
-}
-
-/** 写作参数（工作空间级）：与内置 writing_params 工具同源，供外部流程读取。 */
-async function getWritingParamsTool(): Promise<unknown> {
-  return readWritingParams()
 }
 
 /** 技能启用态单点裁决（list/read/run 共用）：停用 = 全局完全不可见，与代理绑定相互独立 */
@@ -1042,7 +1049,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'count_words',
     title: '统计字数',
-    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。',
+    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对，并回执 chapterWords / within / autoRange。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
     },
@@ -1124,14 +1131,6 @@ export const externalCapabilities: readonly ToolCapability[] = [
     },
     mutation: 'direct',
     run: getWorkflowTool,
-  },
-  {
-    name: 'get_writing_params',
-    title: '读取写作参数',
-    description: '返回当前生效写作参数 JSON：{ chapterWords, screenplay: { seconds, words, scenes } }。chapterWords = 章节字数区间；screenplay.seconds / words / scenes = 短剧单集时长（秒）/ 单集字数 / 单集场数。需要字数或短剧区间时调用本工具，不要向提示词索取变量。',
-    parameters: {},
-    mutation: 'direct',
-    run: getWritingParamsTool,
   },
   {
     name: 'list_skills',

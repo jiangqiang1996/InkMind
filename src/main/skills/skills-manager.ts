@@ -27,6 +27,7 @@ import type {
   SkillDisabledState,
 } from '../../shared/types/skills.js'
 import { parseSkillFrontmatter } from '../../shared/skill-frontmatter.js'
+import { agentMatchesKind, normalizeKindScope, scopeMatchesKind, skillScopeOf, type WorkKind } from '../../shared/work-kind.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { loadAgentToolBindings } from '../agent/tool-binding.js'
@@ -395,12 +396,14 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       const id = entry.replace(/\.md$/, '')
       if (!isKebabSkillId(id)) return null
       const { fields, body } = parseSkillFrontmatter(await readFile(entryPath, 'utf-8'))
+      const declaredKind = fields.projectKind ? normalizeKindScope(fields.projectKind) : undefined
       return {
         id,
         name: fields.displayName || fields.name || id,
         description: fields.description || '',
         version: fields.version,
         author: fields.author,
+        ...(declaredKind ? { projectKind: declaredKind } : {}),
         source,
         instruction: body,
       }
@@ -412,6 +415,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
     assertCanonicalPathWithinRoot(root, skillMdPath, { kind: 'file', blockConfig: false })
     const { fields, body } = parseSkillFrontmatter(await readFile(skillMdPath, 'utf-8'))
     // 元数据优先级：skill.json 清单 > SKILL.md frontmatter > 目录名/空值兜底。
+    const declaredKind = fields.projectKind ? normalizeKindScope(fields.projectKind) : undefined
     let manifest: SkillManifest = {
       id: entry,
       // SkillFile.name 是展示名（frontmatter displayName 中文名 > frontmatter name > 目录名）；
@@ -421,6 +425,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       description: fields.description || '',
       version: fields.version,
       author: fields.author,
+      ...(declaredKind ? { projectKind: declaredKind } : {}),
     }
     let scriptPolicyInvalid = false
     const manifestPath = join(entryPath, 'skill.json')
@@ -450,6 +455,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
         description: typeof parsed.description === 'string' ? parsed.description : manifest.description,
         version: typeof parsed.version === 'string' ? parsed.version : manifest.version,
         author: typeof parsed.author === 'string' ? parsed.author : manifest.author,
+        ...(manifest.projectKind ? { projectKind: manifest.projectKind } : {}),
         ...(scriptPolicy.present ? { scripts: scriptPolicy.declarations } : {}),
         ...(tools.length > 0 ? { tools } : {}),
       }
@@ -612,13 +618,18 @@ export function loadDisabledSkills(agentDir: string): Promise<string[]> {
 export async function resolveSkillsForAgent(
   agentDir: string,
   agentId: string,
-  options: { deniedTools?: readonly string[]; allowedTools?: readonly string[] } = {},
+  options: { deniedTools?: readonly string[]; allowedTools?: readonly string[]; projectKind?: WorkKind | null } = {},
 ): Promise<SkillFile[]> {
   const installed = await listSkillFiles(agentDir)
   if (installed.length === 0) return []
+  // 作品类型隔离：代理与技能都必须适用于当前项目类型（未传 projectKind = 列表/设置等全局视图，不过滤）
+  if (!agentMatchesKind(agentId, options.projectKind)) return []
+  const kindScoped = options.projectKind
+    ? installed.filter(skill => scopeMatchesKind(skillScopeOf(skill.id, skill.projectKind), options.projectKind))
+    : installed
   // 第一道：用户显式停用，全局生效，与代理绑定相互独立
   const disabled = new Set(await effectiveDisabledSkills(agentDir))
-  const skills = disabled.size > 0 ? installed.filter(skill => !disabled.has(skill.id)) : installed
+  const skills = disabled.size > 0 ? kindScoped.filter(skill => !disabled.has(skill.id)) : kindScoped
   if (skills.length === 0) return []
   let enabledIds: string[]
   if (agentId === C().agents.generalId) {

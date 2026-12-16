@@ -449,8 +449,12 @@ export function registerAgentIpc(windowManager: WindowManager): void {
     return { accepted }
   })
 
-  ipcMain.handle(C().ipcChannels.AGENT_LIST, async () => {
-    return sessionManager.listAgents()
+  ipcMain.handle(C().ipcChannels.AGENT_LIST, async (event) => {
+    const novelId = windowManager.getNovelIdByWebContents(event.sender)
+    const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
+    const { detectProjectKind } = await import('../fs/project-kind.js')
+    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    return sessionManager.listAgents(projectKind ?? null)
   })
 
   ipcMain.handle(C().ipcChannels.AGENT_VERSION_LIST, async (event, data: unknown) => {

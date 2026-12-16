@@ -30,8 +30,6 @@ const api = {
   workspace: {
     listNovels: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LIST_NOVELS),
     createNovel: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL, data),
-    ensureNovelTrack: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_ENSURE_NOVEL, data),
-    ensureScreenplayTrack: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_ENSURE_SCREENPLAY, data),
     deleteNovels: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_DELETE_NOVELS, data),
     readCover: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_COVER_READ, data),
     scanNovels: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SCAN_NOVELS),

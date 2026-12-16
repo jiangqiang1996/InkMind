@@ -8,7 +8,7 @@
       "randomBytes": 8,
       "maxAttempts": 5
     },
-    "untitledNovelName": "未命名小说",
+    "untitledNovelName": "未命名作品",
     "apiTypes": [
       "openai-completions",
       "openai-responses",
@@ -66,7 +66,8 @@
       "script_write",
       "script_patch",
       "create_goal",
-      "update_goal"
+      "update_goal",
+      "edit_image"
     ],
     "scopeLabels": {
       "list": "列表页",
@@ -117,7 +118,6 @@
       "ask_user_question": "向用户提问",
       "get_current_file": "读取当前选中文件",
       "get_selection": "读取当前选区",
-      "writing_params": "读取写作参数",
       "count_words": "统计字数",
       "check_chapter_titles": "检查章节标题重复",
       "list_novels": "列出小说",
@@ -161,7 +161,8 @@
       "read_skill_file": "读取技能文件",
       "list_plugins": "列出已装插件",
       "install_plugin": "安装 dsh 插件",
-      "remove_plugin": "移除 dsh 插件"
+      "remove_plugin": "移除 dsh 插件",
+      "edit_image": "编辑图片"
     },
     "imageResultTool": "generate_image",
     "toolGroups": [
@@ -255,7 +256,6 @@
       "detect_ai_text": "builtin",
       "get_current_file": "host",
       "get_selection": "host",
-      "writing_params": "host",
       "count_words": "files",
       "check_chapter_titles": "files",
       "web_search": "web",
@@ -308,7 +308,8 @@
       "read_skill_file": "global",
       "list_plugins": "global",
       "install_plugin": "global",
-      "remove_plugin": "global"
+      "remove_plugin": "global",
+      "edit_image": "host"
     },
     "shellToolNames": [
       "pwsh",
@@ -997,7 +998,7 @@
       "tokensLabel": "token",
       "modelCallsLabel": "模型会话",
       "repairRoundsLabel": "修复回合",
-      "activeRunHint": "同一本小说同时只允许一条流水线运行",
+      "activeRunHint": "同一部作品同时只允许一条流水线运行",
       "foreignRunHint": "该小说已有其它进程（CLI 或另一桌面实例）在运行流水线，请等待其结束",
       "resumeSourceMissing": "来源运行记录不存在或已清理",
       "resumeNoRetryable": "来源运行没有失败、被中断或已跳过的单元"
@@ -1023,7 +1024,7 @@
       "restoreDefaults": "恢复默认",
       "addItem": "新增快捷操作",
       "retry": "重试",
-      "notReadyDescription": "工作空间未初始化，快捷操作配置保存在工作空间内。请先返回小说列表页选择工作空间，再回来配置。",
+      "notReadyDescription": "工作空间未初始化，快捷操作配置保存在工作空间内。请先返回作品列表页选择工作空间，再回来配置。",
       "emptyGuide": "已清空全部快捷操作：保存需至少保留一项，或点击「恢复默认」还原内置操作。",
       "moveUp": "上移",
       "moveDown": "下移",
@@ -1374,7 +1375,7 @@
     "editorDiskVersionReloaded": "已重新加载磁盘版本",
     "editorKeptMyVersion": "已保留你的版本并覆盖磁盘新内容",
     "editorTabNotFoundLocate": "未找到对应标签页，无法在文件树中定位",
-    "showListFailed": "返回小说列表失败，请重试",
+    "showListFailed": "返回作品列表失败，请重试",
     "showSettingsFailed": "打开设置失败，请重试",
     "rewriteRequiresOpenArticle": "请先打开要重写的文章。",
     "pasteIntoSelfDenied": "不能将目录粘贴到其自身或子目录内",
@@ -1461,9 +1462,9 @@
     "welcome": "/welcome",
     "diffTabVersionPrefix": "diff:version:",
     "titles": {
-      "novelList": "小说列表",
+      "novelList": "作品列表",
       "welcome": "欢迎使用",
-      "novelWorkspace": "小说工作空间",
+      "novelWorkspace": "作品工作空间",
       "settings": "设置"
     }
   },
@@ -1638,9 +1639,9 @@
       },
       {
         "id": "writing_params",
-        "toolName": "writing_params",
+        "toolName": "",
         "displayName": "写作参数",
-        "description": "读取当前章节字数区间与短剧单集时长、字数、场数区间；写作前由模型调用，不再向提示词注入变量。",
+        "description": "写作区间配置（不再注册为模型工具）：章节字数与短剧单集时长、字数、场数区间由具体工具自动校验并回执——count_words 自动核对章节/剧本字数区间，章节写入与提交回执、script_inspect 回执直接给出区间核对结果。",
         "runtime": {},
         "requiresKey": false,
         "alwaysEnabled": true,
@@ -1675,12 +1676,13 @@
             "default": "3-6",
             "hint": "短剧单集场数的合法区间；其他剧本形态按剧本设定文件的目标执行。"
           }
-        ]
+        ],
+        "configOnly": true
       }
     ],
     "ui": {
       "sectionTitle": "内置工具与写作参数",
-      "sectionHint": "降得快与朱雀检测填写密钥并开启后注册到模型侧；写作参数由模型通过 writing_params 工具读取，四个区间在卡片内直接编辑。",
+      "sectionHint": "降得快与朱雀检测填写密钥并开启后注册到模型侧；写作参数不再是独立工具，四个区间在卡片内直接编辑，由 count_words、章节事务与 script_inspect 等具体工具自动读取并校验。",
       "stateReady": "已就绪",
       "stateNeedsKey": "未配置密钥",
       "stateDisabled": "已关闭",
@@ -1695,7 +1697,14 @@
       "keySaved": "密钥已保存",
       "keyCleared": "密钥已清除",
       "getFailed": "读取内置服务状态失败",
-      "saveFailed": "保存内置服务设置失败"
+      "saveFailed": "保存内置服务设置失败",
+      "toolCatalogTitle": "全部可用工具",
+      "toolCatalogHint": "以下为当前软件定义的全部工具及其作用说明（含生图、编辑图片、文件读写、联网、内置文本工具与已连接 MCP 工具）；某个代理实际可用哪些工具，由「代理配置 → 工具绑定」逐项勾选决定。",
+      "toolCatalogLoading": "正在读取工具目录…",
+      "toolCatalogFailed": "读取工具目录失败",
+      "toolCatalogEmpty": "暂无已注册的工具",
+      "toolCatalogGroupUntitled": "其它工具",
+      "stateConfigOnly": "内置校验"
     }
   },
   "mcp": {
@@ -1906,7 +1915,7 @@
     "minWidth": 1280,
     "minHeight": 720,
     "titles": {
-      "list": "小说列表",
+      "list": "作品列表",
       "settings": "设置"
     }
   },
@@ -2125,7 +2134,7 @@
     "contextScopeBar": {
       "workspaceLabel": "工作空间",
       "workspaceAria": "添加工作空间文件",
-      "workspaceTitle": "从本小说工作空间选文件，挂为本轮上下文",
+      "workspaceTitle": "从本作品工作空间选文件，挂为本轮上下文",
       "externalFileLabel": "外部文件",
       "externalFileAria": "添加外部文件",
       "externalFileTitle": "挂载一份外部参考文件",
@@ -2135,28 +2144,28 @@
     }
   },
   "novelListUi": {
-    "pageTitle": "我的小说",
-    "pageSubtitle": "在一个安静的工作空间里，继续你的故事。",
+    "pageTitle": "作品列表",
+    "pageSubtitle": "在一个安静的工作空间里，继续你的故事。小说与剧本分开管理，互不影响。",
     "contentMaxWidthPx": 1320,
     "toolbar": {
-      "searchPlaceholder": "搜索书名或作者名",
+      "searchPlaceholder": "搜索作品名或作者名",
       "searchClearLabel": "清空搜索",
-      "searchNoResult": "没有匹配的小说，换个关键词试试",
+      "searchNoResult": "没有匹配的作品，换个关键词试试",
       "sortLabel": "排序",
-      "countLabel": "共 {count} 本",
-      "filteredCountLabel": "筛出 {count} 本 / 共 {total} 本",
+      "countLabel": "共 {count} 部",
+      "filteredCountLabel": "筛出 {count} 部 / 共 {total} 部",
       "selectAllLabel": "全选",
-      "selectAllTitle": "选中/取消当前筛选出的全部小说",
-      "selectedCountLabel": "已选 {count} 本",
+      "selectAllTitle": "选中/取消当前筛选出的全部作品",
+      "selectedCountLabel": "已选 {count} 部",
       "clearSelectionLabel": "取消选择",
       "deleteSelectedLabel": "删除所选",
       "scanLabel": "扫描工作空间",
-      "scanTitle": "重新扫描工作空间目录，把磁盘上已有但未登记的小说加入列表（删除小说时不删文件，删掉的可在这一步找回）"
+      "scanTitle": "重新扫描工作空间目录，把磁盘上已有但未登记的作品加入列表（删除作品时不删文件，删掉的可在这一步找回）"
     },
     "sortOptions": {
       "recent": "最近打开",
       "created": "创建时间",
-      "name": "书名",
+      "name": "名称",
       "chapters": "章节数"
     },
     "stats": {
@@ -2166,30 +2175,33 @@
     "header": {
       "importTriggerLabel": "导入小说",
       "importPackageLabel": "导入墨灵小说包",
-      "importPackageDesc": "从墨灵导出的 zip 包恢复一本小说",
+      "importPackageDesc": "从墨灵导出的 zip 包恢复一部作品",
       "importExternalLabel": "导入外部小说",
-      "importExternalDesc": "从 txt、docx、epub 等外部稿件导入"
+      "importExternalDesc": "从 txt、docx、epub 等外部稿件导入",
+      "createNovelLabel": "新建小说",
+      "createScreenplayLabel": "新建剧本"
     },
     "card": {
       "openLabel": "打开",
-      "openTitle": "打开本书",
-      "renameTitle": "重命名书籍",
-      "renameAria": "重命名书籍（当前：{name}）",
-      "selectTitle": "选择本书（批量删除）",
-      "authorEditTitle": "修改本书作者名",
-      "authorAddTitle": "为本书添加作者名",
+      "openTitle": "打开作品",
+      "renameTitle": "重命名作品",
+      "renameAria": "重命名作品（当前：{name}）",
+      "selectTitle": "选择作品（批量删除）",
+      "authorEditTitle": "修改作品作者名",
+      "authorAddTitle": "为作品添加作者名",
       "authorAddLabel": "添加作者名",
       "chapterCountLabel": "{count} 章正文",
       "screenplayLabel": "剧本",
-      "screenplayTitle": "本书已开启剧本创作（可在工作台顶栏切换到剧本形态）",
+      "screenplayTitle": "剧本作品（类型创建时固化）",
       "createdLabel": "创建",
-      "lastOpenedLabel": "上次打开"
+      "lastOpenedLabel": "上次打开",
+      "episodeCountLabel": "{count} 集剧本"
     },
     "deleteDialog": {
       "title": "删除确认",
-      "singleText": "确认删除小说《{name}》？此操作不可撤销。",
-      "multipleText": "确认删除选中的 {count} 本小说？此操作不可撤销。",
-      "targetsLabel": "待删除小说（同名书按目录区分）",
+      "singleText": "确认删除作品《{name}》？此操作不可撤销。",
+      "multipleText": "确认删除选中的 {count} 部作品？此操作不可撤销。",
+      "targetsLabel": "待删除作品（同名作品按目录区分）",
       "targetAria": "《{name}》 {path}",
       "deleteFilesLabel": "同时删除工作空间目录文件",
       "deleteFilesHintKeep": "不勾选：仅从列表移除，工作空间文件保留，可用「扫描工作空间」找回。",
@@ -2197,17 +2209,29 @@
       "cancelLabel": "取消",
       "confirmLabel": "确认删除",
       "submittingLabel": "正在删除…",
-      "busyHint": "该小说有流水线运行、导入或后台 AI 会话正在进行，请等待完成或中止后再删除",
+      "busyHint": "该作品有流水线运行、导入或后台 AI 会话正在进行，请等待完成或中止后再删除",
       "namesMaxHeightPx": 160
     },
     "feedback": {
       "deletedOne": "已删除《{name}》",
-      "deletedMany": "已删除 {count} 本",
-      "deletedPartial": "已删除 {count} 本，{failed} 本未能删除：{reason}",
-      "deleteFailedFallback": "删除小说失败",
-      "scanFound": "扫描完成，重新加入 {count} 本小说",
-      "scanNone": "扫描完成，没有发现未登记的小说",
+      "deletedMany": "已删除 {count} 部",
+      "deletedPartial": "已删除 {count} 部，{failed} 部未能删除：{reason}",
+      "deleteFailedFallback": "删除作品失败",
+      "scanFound": "扫描完成，重新加入 {count} 部作品",
+      "scanNone": "扫描完成，没有发现未登记的作品",
       "scanFailedFallback": "扫描工作空间失败"
+    },
+    "listKinds": {
+      "novel": "小说",
+      "screenplay": "剧本"
+    },
+    "kindEmpty": {
+      "novelTitle": "还没有小说作品",
+      "novelHint": "点击“新建小说”开始创作；也可以从已有剧本项目新建小说，复制参考资料。",
+      "screenplayTitle": "还没有剧本作品",
+      "screenplayHint": "点击“新建剧本”开始创作；也可以从已有小说项目新建剧本，复制参考资料。",
+      "novelCreateLabel": "新建小说",
+      "screenplayCreateLabel": "新建剧本"
     }
   },
   "agentContext": {
@@ -2323,7 +2347,7 @@
     {
       "name": "设计",
       "autoCreate": true,
-      "description": "创作设计（世界观/角色/封面/发版）",
+      "description": "小说创作设计（世界观/角色/封面/发版）",
       "children": [
         {
           "name": "世界观",
@@ -2369,7 +2393,7 @@
     },
     {
       "name": "剧本",
-      "description": "剧本创作轨道（短剧/剧集/电影/舞台剧）。大纲按集或幕放 大纲/，剧本正文放 正文/（.script，文件名 NNNN-标题），另含 00-剧本设定.md、角色表.md 与 连续性台账.md",
+      "description": "剧本项目核心目录（短剧/剧集/电影/舞台剧）：00-剧本设定.md、角色表.md、连续性台账.md、大纲/、正文/（.script）、视觉资产/",
       "children": [
         {
           "name": "大纲",
@@ -2378,6 +2402,10 @@
         {
           "name": "正文",
           "description": "剧本正文：一集或一幕一个 .script 文件（NNNN-标题），场次、动作、对白由剧本编辑器读写"
+        },
+        {
+          "name": "视觉资产",
+          "description": "剧本视觉资产提示词（角色/场景/道具的中英文提示词与索引），由资产提取技能或作者维护"
         }
       ]
     },
@@ -2886,7 +2914,7 @@
       "defaultSceneCount": "3-6",
       "wordsPerMinute": 300
     },
-    "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，先调用 writing_params 工具读取当前章节字数区间，本章字数必须落在该区间内（区间在「设置 → 模型工具 → 写作参数」中维护）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
+    "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，本章字数必须落在当前章节字数区间内（区间在「设置 → 模型工具 → 写作参数」中维护，由 count_words 以及章节写入/提交回执自动核对并回执）。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字，不要自己估算。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
     "writingPolicyInstruction": "【正文与产物冲突硬规则】\n1. 正文格式：正文（正文/ 下 .txt）第 1 行章节标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进，段落之间不得出现任何空白行；LF 换行、末尾一个换行。\n2. 产物冲突：只有同一事实的明确对立才算冲突；一方有、另一方未涉及不算。优先级（高 → 低）：世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔。低优先级修改以符合高优先级，不得反向修改。同类型靠前者优先：章纲/正文按章号，卷纲按卷序，其它多文件按文件名自然序，单文件内条目按出现顺序。作者当轮明确指定裁决时以作者指令为准。\n3. 导入保真例外：导入搬运不改写原稿正文，设计层归纳以原稿正文为准；导入完成后的新生成内容按上表。\n本段为宿主硬规则，优先于工作空间指令、项目指令与技能正文中的旧口径。",
     "settingsNamespace": "inkmind-writing",
     "chapterWordsKey": "chapterWords",
@@ -2910,7 +2938,7 @@
     "defaultEnabled": false,
     "ui": {
       "closeToTrayLabel": "关闭主窗口时收进系统托盘",
-      "closeToTrayHint": "开启后，关闭小说列表窗口不会退出应用，而是收进系统托盘继续运行；点击托盘图标重新打开主界面，右键托盘图标可打开主界面或退出。",
+      "closeToTrayHint": "开启后，关闭作品列表窗口不会退出应用，而是收进系统托盘继续运行；点击托盘图标重新打开主界面，右键托盘图标可打开主界面或退出。",
       "loadFailed": "加载托盘设置失败",
       "saveFailed": "保存托盘设置失败",
       "saved": "托盘设置已保存",
@@ -2999,14 +3027,17 @@
     "timeoutMs": 180000,
     "testConnectionTimeoutMs": 15000,
     "maxCandidates": 4,
-    "defaultSize": "768x1024",
+    "defaultSize": "1024x1536",
     "sizePresets": [
+      "auto",
       "1024x1024",
-      "768x1024",
       "1024x1536",
       "1536x1024",
+      "1792x1024",
       "1024x1792",
-      "1792x1024"
+      "512x512",
+      "256x256",
+      "768x1024"
     ],
     "outputDir": "设计/封面设计",
     "fileNameTemplate": "封面-{timestamp}.png",
@@ -3026,9 +3057,9 @@
     "titleInstructionTemplate": "画面必须出现书名文字「{title}」，一字不差地完整渲染，不得改写、删字、增字或重复；置于封面视觉焦点区域，使用与整体风格协调的艺术字体，文字周围背景保持简洁以确保可读性，不得出现错别字、缺笔画、变形或被画面边缘裁切。",
     "authorInstructionTemplate": "画面必须出现作者行「{author}著」——作者名后紧跟一个「著」字，「著」不得省略；「著」字可用特殊符号圈起（如 〔著〕、【著】、○著），也可用特殊符号与作者名分隔（如 {author}·著、{author} 著），符号只作装饰、不得压住笔画；作者行置于书名正下方的次要区域，字号明显小于书名，与书名保持清晰间距，不得出现错别字、缺笔画、变形或被裁切。",
     "metaContextOrder": 97,
-    "notConfiguredMessage": "未配置图像生成模型，请先到 设置 → 图像生成 添加供应商与模型",
-    "noDefaultModelMessage": "已添加图像供应商与模型，但未设置默认图像模型。请到 设置 → 图像生成 在目标模型上选择「设为默认图像模型」",
-    "authorRequiredMessage": "尚未设置作者名，无法生成封面。请先到 设置 → 图像生成 → 默认作者名 填写全局作者名，或在书籍信息中填写本书作者名",
+    "notConfiguredMessage": "未配置图像生成模型，请先到 设置 → 模型工具 → 图像生成与编辑工具 添加供应商、模型与密钥",
+    "noDefaultModelMessage": "已添加图像供应商与模型，但未设置默认图像模型。请到 设置 → 模型工具 → 图像生成与编辑工具 在目标模型上选择「设为默认图像模型」",
+    "authorRequiredMessage": "尚未设置作者名，无法生成封面。请先到 设置 → 模型工具 → 默认作者名 填写全局作者名，或在书籍信息中填写本书作者名",
     "googleOfficialBaseUrl": "https://generativelanguage.googleapis.com/v1beta"
   },
   "usage": {
@@ -3046,7 +3077,7 @@
       "selectRange": "请选择日期范围",
       "scopeLabel": "统计范围",
       "scopeAll": "全部",
-      "scopeNovel": "单本小说",
+      "scopeNovel": "单部作品",
       "scopeAgent": "单个代理",
       "metrics": {
         "count": "请求数",
@@ -3136,8 +3167,8 @@
   "settings": {
     "ui": {
       "headerTitle": "设置",
-      "backToList": "返回小说列表",
-      "backToListFailed": "返回小说列表失败，请重试",
+      "backToList": "返回作品列表",
+      "backToListFailed": "返回作品列表失败，请重试",
       "retry": "重试",
       "cancel": "取消",
       "emptyNoData": "暂无数据",
@@ -3150,7 +3181,7 @@
           "data": "数据"
         },
         "items": {
-          "workspace": "小说存放目录",
+          "workspace": "作品存放目录",
           "font-sizes": "字体大小",
           "theme": "主题",
           "tray": "托盘",
@@ -3158,7 +3189,6 @@
           "model-binding": "模型与代理绑定",
           "model-gateway": "模型网关",
           "compaction": "上下文压缩",
-          "image-generation": "图像生成",
           "agents": "代理配置",
           "custom-agents": "自定义代理",
           "skills": "技能管理",
@@ -3200,19 +3230,18 @@
         "about": "关于作者"
       },
       "subtitles": {
-        "workspace": "查看并迁移小说存放目录路径",
+        "workspace": "查看并迁移作品存放目录路径",
         "theme": "选择界面配色风格（明暗模式在右上角切换）",
         "tray": "关闭主窗口时收进系统托盘，托盘图标右键可退出应用",
         "providers": "管理供应商、获取并添加模型",
         "model-binding": "选择默认模型，并将模型绑定到代理",
         "model-gateway": "把一个已配置模型开放为 OpenAI 兼容接口，供外部软件调用",
-        "image-generation": "配置图像供应商、默认图像模型与封面渲染的默认作者名",
         "compaction": "会话历史的自动压缩：指定写摘要的模型（默认跟随当前会话模型）",
         "agents": "按代理集中配置人设提示词、工具绑定与启用技能（集中落盘、可迁移）；工具绑定不决定读取范围，默认读取域由系统提示词约束",
         "custom-agents": "注册自定义代理：人设、工具绑定、启用技能与绑定模型",
         "skills": "安装与卸载技能包",
         "global": "编辑工作空间根 AGENTS.md：作为全部代理每个会话的基线指令（读写后按需刷新）",
-        "model-tools": "配置内置工具（降得快、朱雀检测）与写作参数：工具变量由模型经工具读取，不注入提示词",
+        "model-tools": "配置图像生成与编辑工具（密钥、Base URL、模型 ID、默认模型与默认作者名）及内置工具（降得快、朱雀检测）与写作参数区间；图像工具未配置时不会注入代理循环",
         "mcp-access": "连接外部 MCP 服务器，或把本机能力以 MCP 服务对外开放",
         "selection-actions": "自定义选区快捷按钮的名称、顺序与提示词",
         "transfer": "导出/导入界面偏好（模型绑定、快捷操作、代理建议、字号），或恢复出厂设置（清除工作空间全部自定义设置并自动重启）",
@@ -3223,7 +3252,9 @@
       },
       "modelTools": {
         "introTitle": "工具是否可用由代理绑定决定",
-        "introBody": "内置工具的可见性由「代理配置 → 工具绑定」逐项勾选决定：勾选即用，未勾选的代理看不到对应工具。"
+        "introBody": "内置工具的可见性由「代理配置 → 工具绑定」逐项勾选决定：勾选即用，未勾选的代理看不到对应工具；图像生成与编辑工具还要求至少配置一个带 Base URL、模型 ID 与密钥的图像供应商才会进入代理循环。",
+        "imageToolsTitle": "图像生成与编辑工具（generate_image / edit_image）",
+        "imageToolsHint": "统一配置图像工具的 API Key、Base URL、模型 ID、默认图像模型与默认作者名；未配置供应商、模型或密钥时，generate_image / edit_image 不会注入代理循环。"
       },
       "mcpAccess": {
         "introTitle": "MCP 支持双向接入",
@@ -3240,7 +3271,7 @@
         "invalidJson": "MCP 配置不是合法 JSON，请检查 JSON 语法（常见原因：多余/缺失逗号、引号未闭合）"
       },
       "providersLoadFailed": "供应商加载失败",
-      "workspaceNotReadyGuide": "请先返回小说列表页选择工作空间，再回来配置供应商。",
+      "workspaceNotReadyGuide": "请先返回作品列表页选择工作空间，再回来配置供应商。",
       "keyStorageWarningTitle": "API Key 无法加密存储",
       "keyStorageWarningBody": "当前系统安全存储不可用，无法安全保存新的 API Key；请修复系统凭据存储后再试。",
       "importSkippedSummary": "已跳过 {count} 个不具备安全导入资格或属于敏感范围的设置条目",
@@ -3726,8 +3757,6 @@
     "USAGE_QUERY": "usage:query",
     "WINDOW_RENDERER_READY": "window:renderer-ready",
     "WORKSPACE_CREATE_NOVEL": "workspace:create-novel",
-    "WORKSPACE_ENSURE_NOVEL": "workspace:ensure-novel",
-    "WORKSPACE_ENSURE_SCREENPLAY": "workspace:ensure-screenplay",
     "WORKSPACE_DELETE_NOVELS": "workspace:delete-novels",
     "WORKSPACE_EXPORT_NOVEL": "workspace:export-novel",
     "WORKSPACE_EXPORT_PROGRESS": "workspace:export-progress",

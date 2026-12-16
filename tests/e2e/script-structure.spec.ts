@@ -54,7 +54,7 @@ test.afterAll(async () => {
 test.beforeEach(async () => {
   if (!workspace || workspace.isClosed()) {
     workspace = await reopenWorkspace(ctx.app, ctx.page, NOVEL)
-    const tree = workspace.getByRole('tree', { name: '小说文件树' })
+    const tree = workspace.getByRole('tree', { name: '作品文件树' })
     await tree.locator('.file-tree-node[data-tree-path="剧本"]').click()
     await tree.locator('.file-tree-node[data-tree-path="剧本/正文"]').click()
     await tree.locator(`.file-tree-node[data-tree-path="${SCRIPT_REL}"]`).click()
@@ -114,10 +114,11 @@ test('场次下移写回磁盘并保持场号可重排', async () => {
     .toMatch(/场1 [^\n]*老宅院[\s\S]*场2 [^\n]*新书房/)
 })
 
-test('纯剧本作品切到小说形态时补齐小说目录并保持剧本轨', async () => {
-  const pureName = '纯剧本转小说验证'
+test('新建剧本项目使用独立剧本目录，工作台不提供小说/剧本形态互换', async () => {
+  const pureName = '纯剧本目录验证'
   await ctx.page.bringToFront()
-  await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
+  await ctx.page.locator('[data-testid="list-kind-tab-screenplay"]').click()
+  await ctx.page.locator('.app-header').getByRole('button', { name: '新建剧本' }).click()
   const dialog = ctx.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   await dialog.locator('.n-radio__label').filter({ hasText: /^剧本$/ }).click()
@@ -127,12 +128,16 @@ test('纯剧本作品切到小说形态时补齐小说目录并保持剧本轨',
 
   const dir = novelDir(ctx, pureName)
   expect(existsSync(join(dir, '剧本', '正文'))).toBe(true)
-  expect(existsSync(join(dir, '正文'))).toBe(false)
+  expect(existsSync(join(dir, '剧本', '大纲'))).toBe(true)
+  expect(existsSync(join(dir, '剧本', '视觉资产', '角色'))).toBe(true)
+  expect(existsSync(join(dir, '资料库'))).toBe(true)
+  for (const legacy of ['设计', '总纲', '卷纲', '章纲', '正文', '伏笔']) {
+    expect(existsSync(join(dir, legacy)), legacy).toBe(false)
+  }
 
   const pureWorkspace = await reopenWorkspace(ctx.app, ctx.page, pureName)
-  await pureWorkspace.getByRole('button', { name: '小说', exact: true }).click()
-  await expect.poll(() => existsSync(join(dir, '正文')), { timeout: 20_000 }).toBe(true)
-  expect(existsSync(join(dir, '卷纲'))).toBe(true)
-  expect(existsSync(join(dir, '章纲'))).toBe(true)
-  expect(existsSync(join(dir, '剧本', '正文'))).toBe(true)
+  // 类型创建时固化：工作台顶栏不再提供小说/剧本形态切换入口（旧 .track-switch 组已移除）
+  await expect(pureWorkspace.locator('.track-switch')).toHaveCount(0)
+  await expect(pureWorkspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => existsSync(join(dir, '正文')), { timeout: 5_000 }).toBe(false)
 })

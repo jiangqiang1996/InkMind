@@ -10,23 +10,52 @@ export interface GeneratedImageFile {
   bytes: number
 }
 
+/** 图像工作模式：auto 按输入自动判定；其余三种与 OpenAI 官方图像能力一一对应。
+ *  - text-to-image：文生图（POST /images/generations）
+ *  - image-to-image：图生图（参考图 + 提示词，POST /images/edits）
+ *  - image-edit：图片编辑（底图 + 编辑指令 + 可选蒙版，POST /images/edits） */
+export type ImageOperationMode = 'auto' | 'text-to-image' | 'image-to-image' | 'image-edit'
+export type ImageQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'standard' | 'hd'
+export type ImageBackground = 'auto' | 'transparent' | 'opaque'
+export type ImageOutputFormat = 'png' | 'jpeg' | 'webp'
+export type ImageModeration = 'auto' | 'low'
+export type ImageStyle = 'vivid' | 'natural'
+export type ImageInputFidelity = 'high' | 'low'
+
 /** IMAGE_GENERATE 请求（独立封面面板路径；工具路径经 dsh-tools 内部直调 image-service 同型参数） */
 export interface ImageGenerateRequest {
   novelId: string
   prompt: string
+  /** 图像工作模式，缺省 auto（无参考图为文生图；有参考图无蒙版为图生图；带蒙版为图片编辑） */
+  mode?: ImageOperationMode
   /** 书名文字渲染约束；提供时按 imageGeneration.titleInstructionTemplate 追加进提示词 */
   title?: string
   /** 作者名文字渲染约束；未提供时服务端自动解析（单本 author → 全局 defaultAuthorName） */
   author?: string
+  /** 是否按封面口径强制追加书名/作者名渲染约束（缺省 true）。
+   *  false 时不自动解析书目元信息、不强制作者名，仅在显式传入 title/author 时追加对应约束——
+   *  角色三视图、场景、道具等非封面出图应传 false。 */
+  coverText?: boolean
   /** 'providerId:modelId'；缺省用 defaultImageModelId */
   modelId?: string
-  /** 宽x高，须在 imageGeneration.sizePresets 白名单内；缺省 defaultSize */
+  /** 宽x高，须在 imageGeneration.sizePresets 白名单内；缺省 defaultSize；'auto' 由服务端按默认尺寸处理 */
   size?: string
   /** 候选张数 1..imageGeneration.maxCandidates */
   n?: number
   seed?: number
-  /** 参考图（图生图）：工作空间相对路径数组 */
+  /** 参考图（图生图 / 图片编辑底图）：工作空间相对路径数组 */
   referencePaths?: string[]
+  /** 蒙版图（图片编辑局部重绘）：工作空间相对路径；透明区域为允许修改的区域，须与底图同尺寸同格式 */
+  maskPath?: string
+  /** OpenAI 官方图像参数（openai-images 协议消费；google 协议忽略并给出告警） */
+  quality?: ImageQuality
+  style?: ImageStyle
+  background?: ImageBackground
+  outputFormat?: ImageOutputFormat
+  outputCompression?: number
+  moderation?: ImageModeration
+  inputFidelity?: ImageInputFidelity
+  user?: string
   /** 落盘目录（工作空间相对路径）；缺省 imageGeneration.outputDir */
   outputDir?: string
 }

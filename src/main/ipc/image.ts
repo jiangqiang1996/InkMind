@@ -31,7 +31,7 @@ import {
   resolveImageModelRef,
   unregisterImageTask
 } from '../image/image-service.js'
-import type { ImageCancelResponse, ImageProviderInfo, ImageTaskPayload } from '../../shared/types/image.js'
+import type { ImageCancelResponse, ImageGenerateRequest, ImageProviderInfo, ImageTaskPayload } from '../../shared/types/image.js'
 
 import { describeError } from '../../shared/error-text.js'
 // models.json（imageProviders 段）/local/auth.json 读改写走 withSettingsFileLock 共享队列
@@ -222,6 +222,34 @@ export function registerImageIpc(windowManager: WindowManager): void {
         }
         referencePaths = input.referencePaths.map(path => requireRelativePath(path, '参考图路径参数无效'))
       }
+      // 图像工作模式与 OpenAI 官方可选参数（新增字段逐项校验，坏类型不回显到服务层）
+      const modes = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
+      if (input.mode !== undefined && (typeof input.mode !== 'string' || !modes.includes(input.mode))) {
+        throw invalidImageInput(`图片模式无效（可选：${modes.join('、')}）`)
+      }
+      if (input.coverText !== undefined && typeof input.coverText !== 'boolean') throw invalidImageInput('封面文字开关参数无效')
+      if (input.maskPath !== undefined) requireRelativePath(input.maskPath, '蒙版图路径参数无效')
+      const optionEnums: Array<[string, string[], string]> = [
+        ['quality', ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd'], '图片质量参数无效'],
+        ['style', ['vivid', 'natural'], '图片风格参数无效'],
+        ['background', ['auto', 'transparent', 'opaque'], '图片背景参数无效'],
+        ['outputFormat', ['png', 'jpeg', 'webp'], '输出格式参数无效'],
+        ['moderation', ['auto', 'low'], '内容审核级别参数无效'],
+        ['inputFidelity', ['high', 'low'], '输入保真度参数无效']
+      ]
+      for (const [key, allowed, message] of optionEnums) {
+        const value = input[key]
+        if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
+          throw invalidImageInput(`${message}：${String(value)}（可选：${allowed.join('、')}）`)
+        }
+      }
+      if (input.outputCompression !== undefined
+        && (typeof input.outputCompression !== 'number' || !Number.isInteger(input.outputCompression) || input.outputCompression < 0 || input.outputCompression > 100)) {
+        throw invalidImageInput('输出压缩率参数无效（须为 0-100 的整数）')
+      }
+      if (input.user !== undefined && (typeof input.user !== 'string' || input.user.length > 256 || input.user.includes('\0'))) {
+        throw invalidImageInput('用户标识参数无效')
+      }
       // 模型引用先行解析（任务注册前快速失败）：未配置/引用损坏直接返回中文原因，不进入生成流程
       const inkmindDir = await requireInkmindDir()
       const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
@@ -237,13 +265,24 @@ export function registerImageIpc(windowManager: WindowManager): void {
       const outcome = await generateImages({
         novelId,
         prompt,
+        ...(typeof input.mode === 'string' ? { mode: input.mode as ImageGenerateRequest['mode'] } : {}),
         ...(typeof input.title === 'string' ? { title: input.title } : {}),
         ...(typeof input.author === 'string' ? { author: input.author } : {}),
+        ...(typeof input.coverText === 'boolean' ? { coverText: input.coverText } : {}),
         ...(typeof input.modelId === 'string' && input.modelId.trim() ? { modelId: input.modelId } : {}),
         ...(typeof input.size === 'string' ? { size: input.size } : {}),
         ...(typeof input.n === 'number' ? { n: input.n } : {}),
         ...(typeof input.seed === 'number' ? { seed: input.seed } : {}),
         ...(referencePaths ? { referencePaths } : {}),
+        ...(typeof input.maskPath === 'string' && input.maskPath.trim() ? { maskPath: input.maskPath } : {}),
+        ...(typeof input.quality === 'string' ? { quality: input.quality as ImageGenerateRequest['quality'] } : {}),
+        ...(typeof input.style === 'string' ? { style: input.style as ImageGenerateRequest['style'] } : {}),
+        ...(typeof input.background === 'string' ? { background: input.background as ImageGenerateRequest['background'] } : {}),
+        ...(typeof input.outputFormat === 'string' ? { outputFormat: input.outputFormat as ImageGenerateRequest['outputFormat'] } : {}),
+        ...(typeof input.outputCompression === 'number' ? { outputCompression: input.outputCompression } : {}),
+        ...(typeof input.moderation === 'string' ? { moderation: input.moderation as ImageGenerateRequest['moderation'] } : {}),
+        ...(typeof input.inputFidelity === 'string' ? { inputFidelity: input.inputFidelity as ImageGenerateRequest['inputFidelity'] } : {}),
+        ...(typeof input.user === 'string' && input.user.trim() ? { user: input.user } : {}),
         ...(typeof input.outputDir === 'string' && input.outputDir.trim() ? { outputDir: input.outputDir } : {}),
         signal: controller.signal
       })

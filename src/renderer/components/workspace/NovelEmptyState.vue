@@ -1,10 +1,10 @@
 <template>
   <div class="novel-empty-state">
     <div class="empty-icon ink-empty-mark" aria-hidden="true">墨</div>
-    <p class="novel-empty-title">还没有小说，点击“新建小说”开始创作</p>
-    <p class="novel-empty-hint">也可以把磁盘上已有的作品扫描回列表，或导入外部稿件。</p>
+    <p class="novel-empty-title">{{ copy.title }}</p>
+    <p class="novel-empty-hint">{{ copy.hint }}</p>
     <div class="novel-empty-actions">
-      <n-button type="primary" @click="emit('create')">新建小说</n-button>
+      <n-button type="primary" @click="emit('create')">{{ copy.createLabel }}</n-button>
       <!-- 列表空但工作空间可能仍有小说目录（删除时选了「仅移除列表」，或换了工作空间指向旧目录）：
            扫描入口在此常驻，空列表态也能把磁盘上已有的书找回 -->
       <n-button
@@ -19,9 +19,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { C } from '@shared/app-config'
+import type { WorkTrack } from '@shared/types'
 
-withDefaults(defineProps<{ scanning?: boolean }>(), { scanning: false })
+const props = withDefaults(defineProps<{ scanning?: boolean; kind?: WorkTrack }>(), { scanning: false, kind: 'novel' })
 const emit = defineEmits<{
   create: []
   scan: []
@@ -29,6 +31,12 @@ const emit = defineEmits<{
 
 /** 扫描入口文案（真源 defaults/constants.json novelListUi.toolbar，与工具条同一份） */
 const SCAN = { label: C().novelListUi.toolbar.scanLabel, title: C().novelListUi.toolbar.scanTitle }
+const copy = computed(() => {
+  const empty = C().novelListUi.kindEmpty
+  return props.kind === 'screenplay'
+    ? { title: empty.screenplayTitle, hint: empty.screenplayHint, createLabel: empty.screenplayCreateLabel }
+    : { title: empty.novelTitle, hint: empty.novelHint, createLabel: empty.novelCreateLabel }
+})
 </script>
 
 <style scoped>

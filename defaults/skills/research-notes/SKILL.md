@@ -1,5 +1,6 @@
 ---
 name: research-notes
+projectKind: shared
 displayName: 资料研究
 version: 1.1.1
 description: 整理本地资料、灵感与候选设定的方法：资料分区、来源标注与可信度、候选设定与已确立设定的边界。需要整理灵感、本地资料、候选设定或已有考据结论时使用。产出落 资料库/ 对应子目录；联网检索与外部事实核验不在本技能范围。

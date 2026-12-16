@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { agentLabels, type AgentScope, type AgentMeta } from '../../shared/types/agent.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
+import { detectProjectKind } from '../fs/project-kind.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { effectiveScopes, defaultScopeFor } from '../fs/agent-config.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
@@ -68,6 +70,13 @@ export async function assertAgentScopeForSender(
   if (scope !== 'both' && scope !== domain) {
     // 文案由常量标签派生（agents.scopeLabels.list/novel）：域标签调整时主进程文案不漂移
     throw new Error(`代理「${label}」不可在${C().agents.scopeLabels[domain]}使用`)
+  }
+  // 作品类型隔离：小说项目不出现剧本专属代理，剧本项目不出现小说专属代理
+  const novelId = event?.sender ? windowManager.getNovelIdByWebContents(event.sender) : null
+  const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
+  const projectKind = cwd ? detectProjectKind(cwd) : undefined
+  if (projectKind && !agentMatchesKind(agentId, projectKind)) {
+    throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
 }
 

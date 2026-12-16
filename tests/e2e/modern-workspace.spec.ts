@@ -59,7 +59,7 @@ test.describe('InkMind 现代化工作台', () => {
 
   test('TC-02: 小说列表页正常加载', async () => {
     // 列表页结构：页面标题渲染
-    await expect(session.page.locator('.novel-list-view .page-intro h1')).toHaveText('我的小说')
+    await expect(session.page.locator('.novel-list-view .page-intro h1')).toHaveText('作品列表')
     // 加载必须收敛到确定状态之一：小说卡片 / 空态 / 工作空间设置引导（引导页也是合法首屏）
     const settled = session.page.locator('.novel-card').first()
       .or(session.page.locator('.novel-empty-state'))
@@ -239,7 +239,7 @@ test.describe('InkMind 现代化工作台', () => {
     // 列表页 main 元素恒可见，原断言恒真无鉴别力）。OS 焦点在 CI/无头环境可能不可用
     // （同 01-workspace SC3-001 的取舍）：不可用时降级为列表窗口存活断言并留痕
     const probe = () => session.app.evaluate(({ BrowserWindow }) => {
-      const list = BrowserWindow.getAllWindows().find(w => w.getTitle().includes('小说列表'))
+      const list = BrowserWindow.getAllWindows().find(w => w.getTitle().includes('作品列表'))
       if (!list || list.isDestroyed()) return 'list-missing'
       const focused = BrowserWindow.getFocusedWindow()
       if (focused === null) return 'focus-unavailable'

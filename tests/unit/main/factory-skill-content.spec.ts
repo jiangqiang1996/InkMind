@@ -742,7 +742,7 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(body).toContain('不把剧本动作行逐条翻成叙述')
   })
 
-  it('剧本技能共享同一口径：开场 3 秒钩子；短剧区间走 writing_params，其他形态按剧本设定执行', async () => {
+  it('剧本技能共享同一口径：开场 3 秒钩子；短剧区间自动核对，其他形态按剧本设定执行', async () => {
     for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
       const { body } = await readSkill(id)
       expect(body, `${id} 不应残留 15 秒开场口径`).not.toContain('15 秒')

@@ -43,6 +43,7 @@ vi.mock('../../../src/main/skills/body-inspect-context', async (importOriginal) 
 import { createCountWordsTool, createInspectBodyTool, setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/dsh-tools'
 import { countWords } from '../../../src/shared/word-count'
 import { C } from '../../../src/shared/app-config'
+import { parseWordRange } from '../../../src/shared/writing-range'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
@@ -328,9 +329,10 @@ describe('字数口径与 count_words 同源', () => {
     expect(tight.within).toBe(false)
   })
 
-  it('count_words 未给区间时不回 within / range 字段（模型据缺省判断未做区间核对）', async () => {
+  it('count_words 未给区间时按章节正文自动核对并回 autoRange / range / within', async () => {
     const out = await runCount({ path: BODY })
-    expect(out.within).toBeUndefined()
-    expect(out.range).toBeUndefined()
+    expect(out.autoRange).toBe('chapter')
+    expect(out.range).toEqual(parseWordRange(C().writing.defaultChapterWords))
+    expect(out.within).toBe(false)
   })
 })

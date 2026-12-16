@@ -27,7 +27,7 @@
 ## 写入
 
 - 用户要求直接改写时，用你自己的文件工具改目标正文。
-- 改完必须 `validate_file`（格式/字数）并按需 `count_words`；字数区间用 `get_writing_params` 取。
+- 改完必须 `validate_file`（格式/字数，回执含 `wordsRange`）并按需 `count_words`（章节正文自动回执 `chapterWords` / `within` / `autoRange`）。
 - 建议再跑 `inspect_body({ path: 目标正文绝对路径, mode: "flavor" })`，把改写新引入的 AI 味命中一并清掉（返回 `unavailable: true` 就跳过）。
 - 不写助手痕迹、变更记录或内部工具名。
 - 外部写入不记版本历史。

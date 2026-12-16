@@ -13,7 +13,6 @@
       <n-dropdown v-if="!collapsed" trigger="click" :options="exportOptions" @select="onExport">
         <button type="button" class="script-panel-action" title="导出剧本（PDF / TXT / HTML）">导出</button>
       </n-dropdown>
-      <button v-if="!collapsed" type="button" class="script-panel-action" title="把已写剧本改编为小说正文" @click="emit('novelize')">小说化</button>
       <button type="button" class="script-icon-btn" :aria-label="collapsed ? '展开场次导航' : '收起场次导航'" :title="collapsed ? '展开场次导航' : '收起场次导航'" @click="collapsed = !collapsed">
         {{ collapsed ? '‹' : '›' }}
       </button>
@@ -166,7 +165,6 @@ const emit = defineEmits<{
   'scroll-scene': [index: number]
   'focus-line': [line: number]
   insert: [text: string]
-  novelize: []
   preview: []
   export: [format: 'txt' | 'html' | 'pdf']
   'open-path': [path: string]

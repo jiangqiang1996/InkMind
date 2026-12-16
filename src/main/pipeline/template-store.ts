@@ -33,7 +33,11 @@ export function validatePipelineTemplate(raw: unknown): PipelineTemplate {
   const description = typeof record.description === 'string' ? record.description.slice(0, C().pipeline.descriptionMaxLength) : ''
   const blocks: PipelineBlock[] = validatePipelineBlocks(record.blocks, { allowEmpty: true })
   const authoring = validateAuthoringConfig(record.authoring, blocks)
-  return { id, name, description, blocks, ...(authoring ? { authoring } : {}) }
+  if (record.kind !== undefined && record.kind !== 'novel' && record.kind !== 'screenplay' && record.kind !== 'shared') {
+    throw new Error('模板作品类型无效（只能是 novel、screenplay 或 shared）')
+  }
+  const kind = record.kind as 'novel' | 'screenplay' | 'shared' | undefined
+  return { id, name, description, ...(kind ? { kind } : {}), blocks, ...(authoring ? { authoring } : {}) }
 }
 
 export function getTemplateFilePath(inkmindDir: string): string {
@@ -270,6 +274,14 @@ export async function createPipelineFromTemplate(
     return
   }
   if (template.blocks.length === 0) return
+  // 模板适用类型必须与目标作品类型一致（专用模板不可套用到另一类型项目；shared 通用）
+  const { detectProjectKind } = await import('../fs/project-kind.js')
+  const projectKind = detectProjectKind(cwd)
+  const templateKind = template.kind ?? 'shared'
+  if (projectKind && templateKind !== 'shared' && templateKind !== projectKind) {
+    writeLog('warn', 'pipeline', `template_kind_mismatch novelId=${novelId} templateId=${templateId} templateKind=${templateKind} projectKind=${projectKind}`)
+    throw new Error(`模板「${template.name}」不适用于当前作品类型`)
+  }
   await assertBlockAgentsRegistered(inkmindDir, template.blocks)
   await createPipeline(cwd, {
     novelId,

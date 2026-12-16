@@ -40,14 +40,20 @@ const WRITE_TOOL_FACTORIES = [
   'createChapterBeginTool',
   'createChapterCommitTool',
   'createChapterPatchTool',
-  'createGenerateImageTool',
+  'executeImageTool',
 ] as const
 
 describe('沙箱档位覆盖：自定义落盘工具必须接同一个沙箱闸门', () => {
   const text = readFileSync(DSH_TOOLS, 'utf-8')
 
+  it.each(['createGenerateImageTool', 'createEditImageTool'])('%s 的出图/编辑入口统一经 executeImageTool', factory => {
+    const start = text.indexOf(`function ${factory}(`)
+    expect(start, `${factory} 未找到（改名时同步本用例）`).toBeGreaterThanOrEqual(0)
+    expect(bodyOf(text, start)).toContain(`executeImageTool('`)
+  })
+
   it.each(WRITE_TOOL_FACTORIES)('%s 的 execute 内调用 sandboxWriteDenial', factory => {
-    const start = text.indexOf(`export function ${factory}(`)
+    const start = text.indexOf(`function ${factory}(`)
     expect(start, `${factory} 未找到（改名时同步本用例）`).toBeGreaterThanOrEqual(0)
     const body = bodyOf(text, start)
     expect(body, `${factory} 的落盘车道绕过了沙箱闸门（「仅可查看」下仍会写盘）`).toContain('sandboxWriteDenial(')

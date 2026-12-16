@@ -217,8 +217,6 @@ declare global {
       listNovels: () => Promise<{ novels: NovelItem[] }>
       createNovel: (data: CreateNovelRequest) => Promise<CreateNovelResponse>
       /** 已有作品显式开启剧本轨（幂等；返回本次新建的种子文件，已存在不覆盖） */
-      ensureNovelTrack: (data: { novelId: string }) => Promise<{ created: string[] }>
-      ensureScreenplayTrack: (data: { novelId: string }) => Promise<{ created: string[] }>
       /** 批量删除小说（单本删除 = 长度为 1 的 novelIds）；deleteFiles=false 只移除列表记录，
        *  工作空间目录文件保留，可用 scanNovels 重新加入列表 */
       deleteNovels: (data: DeleteNovelsRequest) => Promise<DeleteNovelsResponse>

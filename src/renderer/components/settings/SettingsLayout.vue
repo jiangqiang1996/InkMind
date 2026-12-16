@@ -105,9 +105,6 @@
         <SettingsSection v-else-if="store.activePanel === 'compaction'" :title="UI.sections.compaction">
           <CompactionPanel />
         </SettingsSection>
-        <SettingsSection v-else-if="store.activePanel === 'image-generation'" :title="UI.sections.imageGeneration">
-          <ImageGenerationPanel />
-        </SettingsSection>
         <SettingsSection v-else-if="store.activePanel === 'skills'" :title="UI.sections.skills">
           <SkillPanel />
         </SettingsSection>
@@ -196,7 +193,6 @@ const AgentSuggestionsPanel = defineAsyncComponent(() => import('./AgentSuggesti
 const FontSizesPanel = defineAsyncComponent(() => import('./FontSizesPanel.vue'))
 const ThemePanel = defineAsyncComponent(() => import('./ThemePanel.vue'))
 const TrayPanel = defineAsyncComponent(() => import('./TrayPanel.vue'))
-const ImageGenerationPanel = defineAsyncComponent(() => import('./ImageGenerationPanel.vue'))
 const CompactionPanel = defineAsyncComponent(() => import('./CompactionPanel.vue'))
 const UsagePanel = defineAsyncComponent(() => import('./UsagePanel.vue'))
 const TransferPanel = defineAsyncComponent(() => import('./TransferPanel.vue'))

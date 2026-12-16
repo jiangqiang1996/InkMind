@@ -42,10 +42,10 @@ describe('contextPathKey 去重键', () => {
 })
 
 describe('buildWordCountPolicy（章节字数硬约束注入）', () => {
-  it('静态文案不再携带区间数值，改为指引调用 writing_params 工具', () => {
+  it('静态文案不再携带区间数值，改为指引 count_words 与写入回执自动核对', () => {
     const text = buildWordCountPolicy()
     expect(text).not.toBeNull()
-    expect(text).toContain('writing_params')
+    expect(text).not.toContain('writing_params')
     expect(text).toContain('count_words')
     expect(text).not.toContain('{range}')
     expect(text).not.toContain('{userVar}')

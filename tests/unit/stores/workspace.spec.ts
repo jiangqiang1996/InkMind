@@ -318,7 +318,7 @@ describe('01-workspace store', () => {
       await store.deleteNovels(['b-1', 'b-2'], false)
 
       expect(ws.deleteNovels).toHaveBeenCalledWith({ novelIds: ['b-1', 'b-2'], deleteFiles: false })
-      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('已删除 2 本')
+      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('已删除 2 部')
       expect(store.deleteDialogStatus).toBe('closing')
     })
 
@@ -336,8 +336,8 @@ describe('01-workspace store', () => {
       await store.deleteNovels(['p-1', 'p-2'], false)
 
       expect(store.deleteDialogStatus).toBe('closing')
-      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('已删除 1 本')
-      expect(vi.mocked(discreteMessage).warning).toHaveBeenCalledWith('已删除 1 本，1 本未能删除：小说路径必须是普通目录')
+      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('已删除 1 部')
+      expect(vi.mocked(discreteMessage).warning).toHaveBeenCalledWith('已删除 1 部，1 部未能删除：小说路径必须是普通目录')
     })
 
     it('全部失败：对话框保留 open 并展示首条原因', async () => {
@@ -365,7 +365,7 @@ describe('01-workspace store', () => {
       await store.deleteNovels(['r-1'], false)
 
       expect(store.deleteDialogStatus).toBe('open')
-      expect(store.deleteDialogError).toBe('删除小说失败')
+      expect(store.deleteDialogError).toBe('删除作品失败')
     })
 
     it('全部失败且原因为空/空白：回退通用文案（回归：?? 只挡 null，空串会让对话框无字可读而静默停留）', async () => {
@@ -380,7 +380,7 @@ describe('01-workspace store', () => {
         await store.deleteNovels(['s-1'], false)
 
         expect(store.deleteDialogStatus, `reason=${JSON.stringify(reason)}`).toBe('open')
-        expect(store.deleteDialogError, `reason=${JSON.stringify(reason)}`).toBe('删除小说失败')
+        expect(store.deleteDialogError, `reason=${JSON.stringify(reason)}`).toBe('删除作品失败')
       }
     })
 
@@ -395,7 +395,7 @@ describe('01-workspace store', () => {
       await store.deleteNovels(['t-1'], false)
 
       expect(store.deleteDialogStatus).toBe('open')
-      expect(store.deleteDialogError).toBe('删除小说失败')
+      expect(store.deleteDialogError).toBe('删除作品失败')
     })
 
     it('重复 ID 去重后只发一次请求（对话框与勾选集可能给到同一本）', async () => {
@@ -469,7 +469,7 @@ describe('01-workspace store', () => {
       await store.scanNovels()
 
       expect(ws.scanNovels).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，重新加入 1 本小说')
+      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，重新加入 1 部作品')
       expect(store.novels).toHaveLength(1)
       expect(store.scanning).toBe(false)
     })
@@ -483,7 +483,7 @@ describe('01-workspace store', () => {
 
       await store.scanNovels()
 
-      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，没有发现未登记的小说')
+      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，没有发现未登记的作品')
       expect(store.scanning).toBe(false)
     })
 
@@ -493,7 +493,7 @@ describe('01-workspace store', () => {
 
       await store.scanNovels()
 
-      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，没有发现未登记的小说')
+      expect(vi.mocked(discreteMessage).success).toHaveBeenCalledWith('扫描完成，没有发现未登记的作品')
     })
 
     it('IPC 抛错时经兜底文案提示且复位在途标记', async () => {

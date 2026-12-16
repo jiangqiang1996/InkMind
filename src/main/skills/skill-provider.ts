@@ -53,6 +53,7 @@ function identityOf(options: SkillListOptions): {
   deniedTools: readonly string[]
   skillToolsVisible: boolean
   listSurface: boolean
+  projectKind?: import('../../shared/work-kind.js').WorkKind
 } | undefined {
   const scope = options.scope
   if (!scope || typeof scope !== 'object') return undefined
@@ -65,6 +66,7 @@ function identityOf(options: SkillListOptions): {
     deniedTools: skillGateDeniedTools(identity),
     skillToolsVisible: identity.skillToolsVisible !== false,
     listSurface: identity.scope.novelId === C().globalAssistant.sessionId,
+    ...(identity.projectKind ? { projectKind: identity.projectKind } : {}),
   }
 }
 
@@ -113,7 +115,7 @@ export function createInkMindSkillProvider(control: { invalidate(): void }) {
       if (!identity) return []
       // 工具面整体隐藏的会话（纯模型/预检/驱动会话）没有技能可加载
       if (!identity.skillToolsVisible) return []
-      const skills = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: identity.deniedTools, allowedTools: identity.allowedTools })
+      const skills = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: identity.deniedTools, allowedTools: identity.allowedTools, projectKind: identity.projectKind ?? null })
       const candidates: InkSkillCandidate[] = []
       for (const skill of skills) {
         const candidate = toCandidate(skill)
@@ -128,7 +130,7 @@ export function createInkMindSkillProvider(control: { invalidate(): void }) {
       // get() 同样带 scope 过滤：仅当该技能仍在观察方代理的可用集合内才返回正文，
       // 与 list() 口径一致——未绑定/已解绑/会话 deny 命中依赖工具的技能对该代理不可加载
       if (!identity.skillToolsVisible) return undefined
-      const skills = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: identity.deniedTools, allowedTools: identity.allowedTools })
+      const skills = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: identity.deniedTools, allowedTools: identity.allowedTools, projectKind: identity.projectKind ?? null })
       const skill = skills.find(item => item.id === candidate.name)
       if (!skill) return undefined
       // 资源基目录（官方 SkillDefinition.resourceBase directory 形态）：renderSkillContent 据此

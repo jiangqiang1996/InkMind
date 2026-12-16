@@ -32,6 +32,8 @@ import { loadVersionRepository } from '../agent/version-repository-loader.js'
 import { resolveAgentAllowedTools } from '../agent/tool-binding.js'
 import { buildAgentPersona } from '../agent/agent-presets.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
+import { detectProjectKind } from '../fs/project-kind.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
 import { requireSafeId } from '../ipc/validation.js'
 import { sendRendererEvent } from '../renderer-events.js'
 import {
@@ -159,6 +161,10 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
   )
   if (!agents.some(agent => agent.agentId === input.agentId)) {
     throw new Error(`代理「${input.agentId}」不可在小说工作台使用`)
+  }
+  const projectKind = detectProjectKind(cwd)
+  if (projectKind && !agentMatchesKind(input.agentId, projectKind)) {
+    throw new Error(`代理「${input.agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
   const historyKey = input.sessionId ?? `${C().paths.agentSessionPrefix}${input.agentId}`
   // 「同一 sessionId 续聊同一上下文」的落地：持久会话键 = session-manager 同源派生（session-keys 单一来源）
@@ -426,14 +432,22 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_agents',
     title: '列出代理',
-    description: '列出可在小说工作台调用的代理（id、名称）。chat 工具的 agentId 取自此处。',
-    parameters: {},
+    description: '列出可在作品工作台调用的代理（id、名称）。chat 工具的 agentId 取自此处；传 novelId 时按该作品类型（小说/剧本）过滤代理。',
+    parameters: {
+      novelId: { type: 'string', description: '目标作品 ID（可选；传入时按该作品类型过滤代理，不传返回全部工作台代理）' },
+    },
     mutation: 'direct',
-    run: async () => {
-      const agents = await listScopedAgents(
+    run: async (args) => {
+      let agents = await listScopedAgents(
         scope => scope === 'novel' || scope === 'both',
         () => ({ directory: null, trigger: 'manual' as const }),
       )
+      const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
+      if (novelId) {
+        const { cwd } = await novelContext(novelId)
+        const kind = detectProjectKind(cwd)
+        if (kind) agents = agents.filter(agent => agentMatchesKind(agent.agentId, kind))
+      }
       return agents.map(agent => ({ id: agent.agentId, label: agent.label }))
     },
   },
@@ -729,7 +743,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
       + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
-      + '写作参数的生效值以 writing_params 工具为准；密钥类设置不在此暴露（加密存储，永不回传明文）。',
+      + '写作区间的生效值由 count_words、章节写入/提交回执与 script_inspect 等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文）。',
     parameters: {
       namespace: {
         type: 'string',

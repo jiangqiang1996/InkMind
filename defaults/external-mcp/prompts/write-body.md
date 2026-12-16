@@ -15,7 +15,7 @@ plan_chapter({ "novelId": novelId, "title": 章节标题 })
 - 如果返回 `TITLE_REQUIRED`：先让用户给出章节标题。
 - 如果返回其它错误：按 message 修正参数，不要猜。
 - `chapter.exists` 为 true（覆写已有章节）时，先用你自己的文件工具读原文：外部写入不记版本历史，覆写不可回滚；保留有效剧情与既定事实再动笔。
-- 字数区间以 `get_writing_params` 返回的 `chapterWords` 为准，不要向提示词索取变量。
+- 字数区间以上一步 `plan_chapter` 回执里的 `chapterWords` 为准（也可从 `get_novel_layout` 的 `chapterWords` 读取），不要向提示词索取变量。
 
 ## 2. 读材料
 
@@ -70,7 +70,7 @@ check_body_text({ "path": chapter.absPath, "content": 正文全文 })
 validate_file({ "path": 正文绝对路径 })
 ```
 
-- 有错误就按 `errors` / `format.firstMismatchLine` 修正并再次校验；需要单独取字数用 `count_words`，区间用 `get_writing_params` 的 `chapterWords`。
+- 有错误就按 `errors` / `format.firstMismatchLine` 修正并再次校验；需要单独取字数用 `count_words`（章节正文会自动按当前区间核对并回执 `chapterWords` / `within` / `autoRange`），`validate_file` 回执也带 `wordsRange`。
 - AI 味自查：`inspect_body({ "path": 正文绝对路径, "mode": "flavor" })`，命中偏高先改写再复测；返回 `unavailable: true` 表示词库被停用或缺失，此时跳过，不要凭空下 AI 味结论。
 - 交稿前逐项过一遍：章首是不是一个具体的人在一件具体的事里动起来？说得出「谁、要什么、谁在拦」吗？章尾是用动作收的、还是用道理收的？有没有把一场戏写成一句结果？有没有整段删掉、对后续毫无影响的段落？同一条信息有没有两处重复？有没有超过 30 字或缺主语的长句？错别字与同音词清了吗？
 

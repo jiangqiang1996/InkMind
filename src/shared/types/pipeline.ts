@@ -138,11 +138,16 @@ export interface PipelineDefinition {
   updatedAt: string
 }
 
+/** 流水线模板适用作品类型：novel / screenplay 专属，shared 两类型共用 */
+export type PipelineTemplateKind = 'novel' | 'screenplay' | 'shared'
+
 /** 预定义流水线模板 */
 export interface PipelineTemplate {
   id: string
   name: string
   description: string
+  /** 适用作品类型（缺省按 shared 处理；出厂模板显式声明） */
+  kind?: PipelineTemplateKind
   blocks: PipelineBlock[]
   authoring?: PipelineAuthoringConfig
 }

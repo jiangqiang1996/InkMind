@@ -163,7 +163,7 @@ export type WriteToolName =
   | 'write' | 'edit'
   | 'chapter_write' | 'chapter_begin' | 'chapter_append' | 'chapter_commit' | 'chapter_patch'
   | 'script_write' | 'script_patch'
-  | 'generate_image'
+  | 'generate_image' | 'edit_image'
 
 /**
  * 写执法链（四步，单一来源）：格式专用车道 → 浮窗目标锁定 → .inkmind 黑名单 → 文件锁。

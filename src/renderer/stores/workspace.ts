@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { discreteMessage } from '../composables/discrete'
-import type { NovelItem, CreateNovelRequest } from '@shared/types'
+import type { NovelItem, CreateNovelRequest, WorkTrack } from '@shared/types'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { describeThrown } from '../utils/errors'
@@ -13,6 +13,25 @@ type DeleteDialogStatus = 'closed' | 'open' | 'submitting' | 'closing'
 export const useWorkspaceStore = defineStore('workspace', () => {
   // 状态
   const novels = ref<NovelItem[]>([])
+  /** 当前列表页签：小说 / 剧本两个独立列表（记忆到 localStorage） */
+  const LIST_KIND_STORAGE_KEY = 'inkmind.listKind'
+  function readSavedListKind(): WorkTrack {
+    try {
+      const value = localStorage.getItem(LIST_KIND_STORAGE_KEY)
+      return value === 'screenplay' ? 'screenplay' : 'novel'
+    } catch {
+      return 'novel'
+    }
+  }
+  const listKind = ref<WorkTrack>(typeof localStorage !== 'undefined' ? readSavedListKind() : 'novel')
+  function setListKind(kind: WorkTrack): void {
+    listKind.value = kind
+    try {
+      localStorage.setItem(LIST_KIND_STORAGE_KEY, kind)
+    } catch {
+      // localStorage 不可用时仅在当前会话生效
+    }
+  }
   const listStatus = ref<NovelListStatus>('loading')
   const listError = ref<string>('')
   const workspacePath = ref<string>('')
@@ -82,6 +101,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       // 成功反馈与导入/导出口径统一（对话框关闭+列表刷新之外的显式确认）；
       // 书名以记录回传值为准（留空建书时 main 落占位名）
       discreteMessage.success(`已创建「${result.novel.name}」`)
+      // 新建成功后自动切到对应列表页签，保证新作品立即可见
+      const createdKind = result.novel.kind ?? data.kind
+      if (createdKind === 'novel' || createdKind === 'screenplay') setListKind(createdKind)
       // 列表刷新与弹窗收口解耦：刷新是独立的数据面动作，其迟滞/失败不得拖住 closing→closed，
       // 否则用户看到「已创建成功但对话框一直不关、按钮常驻 loading」（loadNovels 内部已 catch
       // 并落 listStatus='error'，此处不阻塞即无未处理拒绝）
@@ -89,32 +111,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } catch (e) {
       createDialogError.value = describeThrown(e)
       createDialogStatus.value = 'open'
-    }
-  }
-
-  /** 纯剧本作品显式开启小说轨：幂等，成功后刷新列表 */
-  async function ensureNovelTrack(novelId: string): Promise<boolean> {
-    try {
-      const result = await window.inkmind.workspace.ensureNovelTrack({ novelId })
-      discreteMessage.success(result.created.length > 0 ? '小说创作已开启' : '小说创作已就绪')
-      void loadNovels({ silent: true })
-      return true
-    } catch (e) {
-      discreteMessage.error(describeThrown(e, '开启小说创作失败'))
-      return false
-    }
-  }
-
-  /** 已有作品显式开启剧本轨（空白开始或改编向导前置动作）：幂等，成功后刷新列表 */
-  async function ensureScreenplayTrack(novelId: string): Promise<boolean> {
-    try {
-      const result = await window.inkmind.workspace.ensureScreenplayTrack({ novelId })
-      discreteMessage.success(result.created.length > 0 ? '剧本创作已开启' : '剧本创作已就绪')
-      void loadNovels({ silent: true })
-      return true
-    } catch (e) {
-      discreteMessage.error(describeThrown(e, '开启剧本创作失败'))
-      return false
     }
   }
 
@@ -314,6 +310,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     novels,
+    listKind,
+    setListKind,
     listStatus,
     listError,
     workspacePath,
@@ -330,8 +328,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     scanning,
     loadNovels,
     createNovel,
-    ensureNovelTrack,
-    ensureScreenplayTrack,
     deleteNovels,
     scanNovels,
     openNovel,

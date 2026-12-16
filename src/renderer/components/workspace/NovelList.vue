@@ -1,7 +1,7 @@
 <template>
   <section class="novel-list">
     <!-- 新建入口收敛到顶部 AppHeader；此处不再重复放置「新建小说」按钮 -->
-    <div class="novel-list-grid" role="list" aria-label="小说列表">
+    <div class="novel-list-grid" role="list" aria-label="作品列表">
       <NovelCard
         v-for="novel in novels"
         :key="novel.id"

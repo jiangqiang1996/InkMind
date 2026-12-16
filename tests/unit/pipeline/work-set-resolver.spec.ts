@@ -60,6 +60,19 @@ describe('scripts 来源：剧本/大纲 与 剧本/正文 的集号契约', () 
     expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0001-开端'])
   })
 
+  it('小说项目无 剧本/ 目录时回退读取 资料库/来源剧本/ 大纲与正文', async () => {
+    await mkdir(join(cwd, '资料库', '来源剧本', '大纲'), { recursive: true })
+    await mkdir(join(cwd, '资料库', '来源剧本', '正文'), { recursive: true })
+    await writeFile(join(cwd, '资料库', '来源剧本', '大纲', '0001-夜雨.md'), '# 第1集大纲\n', 'utf-8')
+    await writeFile(join(cwd, '资料库', '来源剧本', '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n', 'utf-8')
+    expect(await labelsOf({ kind: 'scripts', from: 'outline' })).toEqual(['0001-夜雨'])
+    expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0001-夜雨'])
+    // 本源项目目录存在时优先枚举本源，不混入参考资料
+    await mkdir(join(cwd, '剧本', '正文'), { recursive: true })
+    await writeFile(join(cwd, '剧本', '正文', '0002-本源.script'), '〔集〕第2集 本源\n', 'utf-8')
+    expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0002-本源'])
+  })
+
   it('缺目录返回空集并给出剧本专属提示', async () => {
     const result = await resolveWorkSet({ kind: 'scripts', from: 'body' }, undefined, undefined, context(), ['循环区块'])
     expect(result.items).toEqual([])

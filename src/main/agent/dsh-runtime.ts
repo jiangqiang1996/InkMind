@@ -39,7 +39,9 @@ import { loadApiKeys } from '../fs/local-credentials.js'
 import { findCustomAgent } from '../fs/custom-agent-store.js'
 import { createSerialQueue } from '../fs/serial-queue.js'
 import { resolveAgentAllowedTools } from './tool-binding.js'
-import { filterToolsForDomain, type ToolDomain } from '../../shared/tool-catalog.js'
+import { filterToolsForDomain, IMAGE_TOOL_NAMES, type ToolDomain } from '../../shared/tool-catalog.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
+import { detectProjectKind } from '../fs/project-kind.js'
 import { stripThinkTags, ThinkTagSplitter } from './think-splitter.js'
 import { anchorSeqInEvents } from './session-events.js'
 import type { AgentPersonaConfig, EffectiveModelInfo } from '../../shared/types/agent.js'
@@ -1491,7 +1493,7 @@ function collectSessionDeniedTools(input: {
   }
   if (input.toolsHidden) add(input.registeredNames)
   add(input.registeredNames.filter(name => !allowed.has(name)))
-  if (!input.imageToolsVisible) add(['generate_image'])
+  if (!input.imageToolsVisible) add(IMAGE_TOOL_NAMES)
   if (!input.skillToolsVisible) add(C().agents.skillToolNames)
   if (!input.questionsVisible) add(['ask_user_question'])
   // 只读会话：写盘/出图/系统命令/技能脚本/外部 MCP/跨会话委派一律不发布给模型，
@@ -1593,8 +1595,8 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
     mountAgentWorkflowHint(agent.ctx, childPromptTools)
     // 章节字数硬约束随父代理身份注入（子代理执行父代理的写作委派，字数口径必须一致）：
     // 父会话装配期已算好的文本直接复用，agent/created 是同步回调不能再读 settings.yaml；
-    // 子会话没有 writing_params / count_words 时整段不注入（提示词不得提不可见工具）。
-    injectWordCountPolicy(agent.ctx.systemPrompt, childPromptTools.includes('writing_params') && childPromptTools.includes('count_words')
+    // 子会话没有 count_words 时整段不注入（提示词不得提不可见工具）。
+    injectWordCountPolicy(agent.ctx.systemPrompt, childPromptTools.includes('count_words')
       ? parentIdentity.wordCountPolicyText ?? null
       : null)
     // 文件产出规则同款继承：父会话按实际工具面生成，子会话工具面是父面的子集（删委派族），
@@ -1626,7 +1628,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       ...(parentIdentity.toolsHidden === true ? registeredChildNames : []),
       ...(parentIdentity.denyTools ?? []),
       ...(parentIdentity.sessionDeniedTools ?? []),
-      ...(parentIdentity.imageToolsVisible === false ? ['generate_image'] : []),
+      ...(parentIdentity.imageToolsVisible === false ? [...IMAGE_TOOL_NAMES] : []),
     ]
     const inheritedSessionVisibleDeny = [...new Set(inheritedSessionDeny)].filter(name => agent.ctx.tools.get(name, agent))
     if (inheritedSessionVisibleDeny.length > 0) agent.ctx.tools.restrict({ deny: inheritedSessionVisibleDeny })
@@ -1684,6 +1686,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
 
     setAgentIdentity(agent, {
       agentId: parentIdentity.agentId,
+      ...(parentIdentity.projectKind ? { projectKind: parentIdentity.projectKind } : {}),
       cwd: childCwd,
       agentDir: parentIdentity.agentDir,
       ...(parentIdentity.persona ? { persona: parentIdentity.persona } : {}),
@@ -2277,6 +2280,10 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const messages = resolveErrorMessages(options.errors)
   const { agentDir, cwd, agentId, scope } = options
   if (scope && !agentId) throw new Error('带工具的会话必须指定代理')
+  const projectKind = detectProjectKind(cwd)
+  if (projectKind && agentId && !agentMatchesKind(agentId, projectKind)) {
+    throw new Error(`代理「${agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+  }
   const modelCall = await resolveAgentModelCall(agentDir, agentId, options.errors, options.modelOverride)
   const providers = await loadProviderConfigs(agentDir)
   // 与 pi-ai 挂载侧（toProfile）同口径：baseUrl 为空或无有效 models 的条目会被静默剔除不挂载，
@@ -2388,10 +2395,10 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const readPolicyText = agentId && promptTools.length > 0
     ? buildReadPolicyText(agentId, { interactive: !unattended })
     : null
-  // 章节字数硬约束：writing_params / count_words 未授权时注入点收 null（原文案会教授工具用法，
+  // 章节字数硬约束：count_words 未授权时注入点收 null（原文案会教授工具用法，
   // 属越权感知）。文本本身恒组装（调用形状稳定，便于诊断与测试），是否进系统提示由工具面裁决。
   const rawWordCountPolicy = buildWordCountPolicy()
-  const wordCountPolicyText = promptTools.includes('writing_params') && promptTools.includes('count_words')
+  const wordCountPolicyText = promptTools.includes('count_words')
     ? rawWordCountPolicy
     : null
   // 文件产出规则：write 未授权为空串；chapter_write 已授权时含整篇正文写入规则
@@ -2414,6 +2421,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const identity: AgentIdentity | undefined = scope
     ? {
       agentId: agentId ?? '',
+      ...(projectKind ? { projectKind } : {}),
       cwd,
       agentDir,
       scope,
@@ -2434,7 +2442,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       ...(readPolicyText ? { readPolicyText } : {}),
       // 代理采样温度：随身份下发，子代理身份桥同步继承（同一 agentId 的委派会话同温度）
       ...(modelCall.temperature === undefined ? {} : { temperature: modelCall.temperature }),
-      // 章节字数硬约束文本：静态政策（区间由 writing_params 工具读取），随身份下发供子代理同步复用
+      // 章节字数硬约束文本：静态政策（区间由 count_words / 写入回执自动核对），随身份下发供子代理同步复用
       ...(wordCountPolicyText ? { wordCountPolicyText } : {}),
       ...(fileOutputInstructionText ? { fileOutputInstructionText } : {}),
       depth: 0,
@@ -2466,7 +2474,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     : []
   const skillGateDeniedTools = [...(options.denyTools ?? []), ...readonlySkillDenied]
   const boundSkills = identity
-    ? (await resolveSkillsForAgent(agentDir, identity.agentId, { deniedTools: skillGateDeniedTools, allowedTools: promptTools }).catch((error: unknown) => {
+    ? (await resolveSkillsForAgent(agentDir, identity.agentId, { deniedTools: skillGateDeniedTools, allowedTools: promptTools, projectKind: projectKind ?? null }).catch((error: unknown) => {
       console.warn('[dsh-runtime] 技能绑定查询失败，按无绑定隐藏 skill 工具:', error)
       return [] as SkillFile[]
     }))
@@ -2504,7 +2512,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   if (identity) identity.skillToolsVisible = boundSkills.length > 0
   if (identity) {
     identity.imageToolsVisible = imageConfigured
-      && !identity.denyTools?.includes('generate_image')
+      && !IMAGE_TOOL_NAMES.some(name => identity.denyTools?.includes(name))
       && identity.toolsHidden !== true
   }
   // 问答工具可见性随身份登记：非交互会话（denyTools 含 ask_user_question 或 toolsHidden）对模型不可见，子会话经身份桥同步继承
@@ -2615,7 +2623,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         mountAgentPersona(agentCtx, identity?.persona)
         mountAgentWriteHint(agentCtx, promptTools)
         mountAgentWorkflowHint(agentCtx, promptTools)
-        // 章节字数硬约束（静态政策，区间由 writing_params 工具读取）：按 writing_params + count_words
+        // 章节字数硬约束（静态政策，区间由 count_words / 写入回执自动核对）：按 count_words
         // 绑定裁决（未授权时注入点收 null，原文案会教授工具用法，见 workspace-context.buildWordCountPolicy）
         injectWordCountPolicy(agentCtx.systemPrompt, wordCountPolicyText)
         // 文件产出规则：按本会话实际工具面生成（write 未授权为空 → 不注入，模型无从感知该工具）
@@ -2646,7 +2654,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
           : collectSessionDeniedTools({
             registeredNames,
             allowedTools: resolvedAllowedTools,
-            imageToolsVisible: resolvedAllowedTools.includes('generate_image'),
+            imageToolsVisible: imageConfigured && (resolvedAllowedTools.includes('generate_image') || resolvedAllowedTools.includes('edit_image')),
             skillToolsVisible: C().agents.skillToolNames.every(tool => resolvedAllowedTools.includes(tool)),
             toolsHidden: options.toolsHidden === true,
             questionsVisible: options.toolsHidden !== true && !(options.denyTools ?? []).includes('ask_user_question'),

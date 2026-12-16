@@ -319,8 +319,8 @@ test.describe('自定义接入、获取模型与模型测试', () => {
     expect(bg.after, 'hover 不应改变背景色').toBe(bg.before)
 
     // 图像供应商卡与对话供应商卡同一设计 token 组：hover 契约逐项同款
-    await win.locator('.settings-nav-item').filter({ hasText: /^图像生成$/ }).click()
-    await expect(win.locator('.settings-nav-item.active')).toHaveText('图像生成')
+    await win.locator('.settings-nav-item').filter({ hasText: /^模型工具$/ }).click()
+    await expect(win.locator('.settings-nav-item.active')).toHaveText('模型工具')
     const imageCard = win.locator('.image-provider-card').filter({ hasText: '悬停契约图像供应商' })
     await expect(imageCard).toBeVisible({ timeout: 15_000 })
     const imageBorder = await hoverPropDiff(win, imageCard, 'borderTopColor')

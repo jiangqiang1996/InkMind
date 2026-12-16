@@ -193,8 +193,9 @@ describe('按交付范围差异化的工具授予面', () => {
 
   it('出图只授予 general/publish/global；读图跟随出图面（生成后可核对产物）', () => {
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
-      const expected = ['general', 'publish', 'global'].includes(agentId)
+      const expected = ['general', 'screenwriter', 'publish', 'global'].includes(agentId)
       expect(entries.includes('generate_image'), `${agentId} 的 generate_image 授予面不符`).toBe(expected)
+      expect(entries.includes('edit_image'), `${agentId} 的 edit_image 授予面不符`).toBe(expected)
       if (expected) expect(entries, `${agentId} 能出图就必须能读图`).toContain('read_image')
     }
   })

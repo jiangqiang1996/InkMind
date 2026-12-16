@@ -40,7 +40,7 @@
       >
         选择工作空间目录
       </n-button>
-      <p class="welcome-hint">之后可随时在「设置 → 小说存放目录」中迁移。</p>
+      <p class="welcome-hint">之后可随时在「设置 → 作品存放目录」中迁移。</p>
     </section>
   </main>
 </template>

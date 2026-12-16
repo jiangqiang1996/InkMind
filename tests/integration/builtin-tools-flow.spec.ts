@@ -134,14 +134,14 @@ describe('内置工具全链', () => {
     await saveBuiltinToolKey(join(root, '.inkmind'), 'zhuque', '')
     await saveBuiltinToolIntent('zhuque', true)
     await vi.waitFor(() => expect(registryNames()).not.toContain('detect_ai_text'), { timeout: 30_000, interval: 100 })
-    // 常驻 writing_params 不依赖密钥，保持注册
-    expect(registeredBuiltinToolNames()).toEqual(['writing_params'])
+    // writing_params 仅为配置项（不注册为模型工具）；其余工具清除密钥后整体无注册项
+    expect(registeredBuiltinToolNames()).toEqual([])
   }, 60_000)
 
   it('B4: 出厂绑定表里的内置工具名与本通道注册名同源', async () => {
     const bindingsPath = fileURLToPath(new URL('../../defaults/agents/tool-bindings.json', import.meta.url))
     const bindings = JSON.parse(await readFile(bindingsPath, 'utf8')) as { bindings: Record<string, string[]> }
-    const declared = new Set(C().builtinTools.tools.map(tool => tool.toolName))
+    const declared = new Set(C().builtinTools.tools.filter(tool => !tool.configOnly && tool.toolName).map(tool => tool.toolName))
     // 多个代理都绑定了同一批内置工具：去重后必须与声明面完全一致（不许出现表里写了
     // 本通道不注册的名字，也不许声明了却没有任何出厂绑定引用）
     const referenced = new Set(Object.values(bindings.bindings).flat().filter(name => declared.has(name)))
@@ -161,6 +161,6 @@ describe('内置工具全链', () => {
     expect(registryNames().filter(name => name === 'humanize_text' || name === 'detect_ai_text')).toEqual([])
     const statuses = await builtinToolStatuses()
     expect(statuses.every(status => status.hasKey === false)).toBe(true)
-    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
+    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
   }, 60_000)
 })

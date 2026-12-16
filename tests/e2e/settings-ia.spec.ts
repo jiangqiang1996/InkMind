@@ -41,8 +41,8 @@ let settings: Page
 
 /** 面板清单与分组归属（SettingsNav NAV_GROUPS 的 e2e 侧镜像，演进时同步） */
 const NAV_GROUPS: Array<{ title: string; panels: string[] }> = [
-  { title: '通用', panels: ['小说存放目录', '字体大小', '主题', '托盘', '关于作者'] },
-  { title: '模型与图像', panels: ['供应商配置', '模型与代理绑定', '上下文压缩', '图像生成'] },
+  { title: '通用', panels: ['作品存放目录', '字体大小', '主题', '托盘', '关于作者'] },
+  { title: '模型与图像', panels: ['供应商配置', '模型与代理绑定', '上下文压缩'] },
   { title: '代理与工具', panels: ['代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入'] },
   { title: '写作辅助', panels: ['选区快捷操作', '代理快捷建议'] },
   { title: '数据', panels: ['用量统计', '备份与迁移'] },
@@ -51,13 +51,12 @@ const ALL_LABELS = NAV_GROUPS.flatMap(group => group.panels)
 
 /** 面板标签 → 面板根类（SettingsLayout 挂载映射的 e2e 侧镜像） */
 const PANEL_ROOTS: Record<string, string> = {
-  小说存放目录: '.workspace-panel',
+  作品存放目录: '.workspace-panel',
   字体大小: '.font-sizes-panel',
   主题: '.theme-panel',
   供应商配置: '.provider-list',
   模型与代理绑定: '.binding-panel',
   上下文压缩: '.compaction-panel',
-  图像生成: '.image-panel',
   代理配置: '.agents-prompt-panel',
   自定义代理: '.custom-agents-panel',
   技能管理: '.skill-panel',
@@ -153,7 +152,7 @@ test('A2: 分组标题 sticky 粘顶（矮窗滚动时归属可见）', async ()
 test('A3: 宽窗侧栏 232px 纵向清单（过滤框常驻 + 清单区独立滚动）', async () => {
   const nav = settings.locator('.settings-nav')
   const box = await nav.boundingBox()
-  // 宽度是设计令牌决策（232px，容纳「小说存放目录」等最长条目 + 胶囊内衬），
+  // 宽度是设计令牌决策（232px，容纳「作品存放目录」等最长条目 + 胶囊内衬），
   // 单一凭据在 design-spec.spec.ts 的 PAGE-003（此处对齐同一口径，避免两处互相矛盾）
   expect(box?.width).toBe(232)
   // 纵向清单：外壳是列向 flex（顶部常驻过滤框 + 下方可滚清单区），
@@ -223,7 +222,7 @@ test('A7: 侧栏底部常驻当前版本号（与 package.json 版本一致）',
 
 // ==================== B. 面板挂载映射与标题链 ====================
 
-test('B1: 19 个面板挂载根类与分区标题均与导航标签全等', async () => {
+test('B1: 18 个面板挂载根类与分区标题均与导航标签全等', async () => {
   for (const label of ALL_LABELS) {
     await gotoPanel(label)
     await expect(settings.locator(PANEL_ROOTS[label])).toBeVisible({ timeout: 15_000 })
@@ -237,11 +236,12 @@ test('B2: 拆分与迁移面板的副标题文案准确', async () => {
   await gotoPanel('模型工具')
   await expect(settings.locator('.settings-header')).toContainText('降得快')
   await expect(settings.locator('.settings-header')).toContainText('朱雀检测')
+  // 图像生成与编辑工具统一收进模型工具页（与降得快 / 朱雀检测同一菜单页）
+  await expect(settings.locator('.model-tools-panel .image-panel')).toBeVisible({ timeout: 15_000 })
+  await expect(settings.locator('.model-tools-panel .image-panel .author-section')).toBeVisible()
   await gotoPanel('MCP 接入')
   await expect(settings.locator('.settings-header')).toContainText('MCP 服务器')
   await expect(settings.locator('.settings-header')).toContainText('对外开放')
-  await gotoPanel('图像生成')
-  await expect(settings.locator('.settings-header')).toContainText('默认作者名')
 })
 
 // ==================== C. 空态一致性 ====================
@@ -369,7 +369,7 @@ test('D3: 模型工具页：三项工具卡（含写作参数），联网搜索�
 // ==================== E. 默认作者名迁入图像生成面板 ====================
 
 test('E1: 作者名保存落盘 config.json、重开回显、清除生效', async () => {
-  await gotoPanel('图像生成')
+  await gotoPanel('模型工具')
   const panel = settings.locator('.image-panel')
   const section = panel.locator('.author-section')
   await expect(section).toBeVisible({ timeout: 15_000 })
@@ -394,7 +394,7 @@ test('E1: 作者名保存落盘 config.json、重开回显、清除生效', asyn
 
   // 重开面板回显（loadAuthor 挂载期加载）
   await gotoPanel('字体大小')
-  await gotoPanel('图像生成')
+  await gotoPanel('模型工具')
   await expect(settings.locator('.image-panel .author-section input')).toHaveValue('E2E 作者', { timeout: 15_000 })
 
   // 清除：留空保存即删除

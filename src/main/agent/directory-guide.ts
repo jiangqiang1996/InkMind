@@ -10,6 +10,28 @@ import type { Dirent } from 'node:fs'
 import { getCatalogTree, type CatalogTreeEntry } from '../../shared/design-catalog.js'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
+import { detectProjectKind } from '../fs/project-kind.js'
+
+/** 剧本项目专属目录树（与小说目录结构完全独立，不套用小说 设计/总纲/卷纲/章纲/正文/伏笔 结构） */
+function screenplayCatalogTree(): CatalogTreeEntry[] {
+  const s = C().dirNames.screenplay
+  const outline = `${s}/${C().dirNames.screenplayOutline}`
+  const body = `${s}/${C().dirNames.screenplayBody}`
+  const assets = `${s}/视觉资产`
+  return [
+    { path: s, depth: 0, description: '剧本项目核心目录（短剧/剧集/电影/舞台剧）：00-剧本设定.md、角色表.md、连续性台账.md、大纲/、正文/、视觉资产/' },
+    { path: `${s}/00-剧本设定.md`, depth: 1, description: '剧本设定文件：目标形态、集数、单集时长/字数/场数、改编尺度、受众与卖点' },
+    { path: `${s}/角色表.md`, depth: 1, description: '剧本角色表：角色定位、关系、声线、造型要点与来源映射' },
+    { path: `${s}/连续性台账.md`, depth: 1, description: '跨集伏笔、钩子、角色状态与连续性台账' },
+    { path: outline, depth: 1, description: '分集大纲：一集一个文件（NNNN-标题.md/.mind/.tl），写清目标、钩子、节拍、反转与结尾' },
+    { path: body, depth: 1, description: '分集剧本正文：一集一个 .script 文件（NNNN-标题），由剧本编辑器读写' },
+    { path: assets, depth: 1, description: '视觉资产：角色三视图、场景全景与关键道具的中英文生图提示词与资产索引' },
+    { path: `${assets}/角色`, depth: 2, description: '角色视觉设定与中英文提示词' },
+    { path: `${assets}/场景`, depth: 2, description: '场景视觉设定与中英文提示词' },
+    { path: `${assets}/道具`, depth: 2, description: '关键道具视觉设定与中英文提示词' },
+    { path: C().dirNames.material, depth: 0, description: '参考资料库：来源小说/来源剧本复制资料、调研与灵感笔记' },
+  ]
+}
 
 /** 目录条目筛选排序单一口径（scanWorkspaceFiles 与 renderDirectoryTree 消费）：
  *  跳过隐藏条目（'.' 前缀天然覆盖 .inkmind），中文拼音序稳定输出 */
@@ -125,10 +147,10 @@ export async function buildDirectoryGuide(
   if (enforcedNames.length > 0) scopeParts.push(`${enforcedNames.join('、')} 的越界读写会被系统强制拒绝`)
   if (canShell) scopeParts.push('系统命令工具不受文件域围栏限制，其可用性由工具绑定决定')
   const scopeLine = !toolsKnown
-    ? '权限上，你可以读写的范围就是本次会话的文件域根（进入某本小说时是该小说目录，在小说列表页时是整个工作空间）；read、write 与章节事务的越界读写会被系统强制拒绝；系统命令工具不受文件域围栏限制，其可用性由工具绑定决定。'
+    ? '权限上，你可以读写的范围就是本次会话的文件域根（进入某部作品时是该作品目录，在作品列表页时是整个工作空间）；read、write 与章节事务的越界读写会被系统强制拒绝；系统命令工具不受文件域围栏限制，其可用性由工具绑定决定。'
     : scopeParts.length === 0
       ? '权限上，本次会话的文件域根就是可访问边界，但本会话没有文件读写工具；以下文件域描述只说明边界，不代表可调用任何工具。'
-      : `权限上，你可以读写的范围就是本次会话的文件域根（进入某本小说时是该小说目录，在小说列表页时是整个工作空间）；${scopeParts.join('；')}。`
+      : `权限上，你可以读写的范围就是本次会话的文件域根（进入某部作品时是该作品目录，在作品列表页时是整个工作空间）；${scopeParts.join('；')}。`
   const locateHint = canShell
     ? '需要定位不确定的内容时，只能在系统提示词【读取范围】允许的范围内用系统命令列目录或搜索；不得扫描范围外目录。'
     : canRead
@@ -147,7 +169,10 @@ export async function buildDirectoryGuide(
     `读取前先确认目标存在：下面「文件域现有内容」清单只用于定位，不是阅读任务清单；清单可能因体积上限被截断，未列出不等于不存在。不要凭任务名、目录名或印象连续猜测文件名——${probeHint}。用户当前轮明确点名的路径即使不在清单里也按点名路径读取。${canWrite ? '需要新建文件直接 write；' : ''}${locateHint}`,
   ].join('\n')
 
-  const tree = getCatalogTree()
+  const projectKind = listSurface ? undefined : detectProjectKind(cwd)
+  const tree = projectKind === 'screenplay'
+    ? screenplayCatalogTree()
+    : getCatalogTree(projectKind === 'novel' ? 'novel' : undefined)
   const catalogPaths = new Set(tree.map(entry => entry.path))
 
   // 现有内容清单：read 工具按名读文件，没有清单时模型只能猜文件名或求助并不存在的外部
@@ -173,13 +198,15 @@ export async function buildDirectoryGuide(
   const guideBlock = listSurface
     ? [
         '【目录结构指南】',
-        `当前会话的文件域根是整个工作空间（小说列表页）。工作空间根下的每个小说目录都是一本书，小说内部使用下列固定结构；写入小说产物时路径必须带 \`<小说目录>/\` 前缀（例如 \`<小说目录>/正文/0001-开端.txt\`），不要在工作空间根直接创建 设计/、正文/、总纲/ 等小说内部目录。${canListNovels ? '跨书任务先用 list_novels 确定目标小说；' : ''}不确定目标时先询问用户，不要猜。`,
-        '各小说内部目录结构（相对该小说目录）：',
+        `当前会话的文件域根是整个工作空间（作品列表页）。工作空间根下的每个目录是一部作品（小说项目或剧本项目，二者结构不同、创建后不可互换）；写入作品产物时路径必须带 \`<作品目录>/\` 前缀（例如 \`<作品目录>/正文/0001-开端.txt\` 或 \`<作品目录>/剧本/正文/0001-开端.script\`），不要在工作空间根直接创建作品内部目录。${canListNovels ? '跨书任务先用 list_novels 确定目标作品；' : ''}不确定目标时先询问用户，不要猜。`,
+        '各作品内部目录结构（相对该作品目录；小说项目使用 设计/总纲/卷纲/章纲/正文/伏笔/资料库，剧本项目使用 剧本/ 与 资料库/）：',
         renderDirectoryTree(tree, customDirs),
       ].join('\n')
     : [
         '【目录结构指南】',
-        '文件域根下的目录结构如下（含预设目录与用户自建目录）。它用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行。生成内容时，必须按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：',
+        projectKind === 'screenplay'
+          ? '当前是剧本项目：文件域根下按剧本创作结构组织（剧本/ 与 资料库/），不使用小说的 设计/、总纲/、卷纲/、章纲/、正文/、伏笔/ 目录。以下为目录结构（含预设目录与用户自建目录），用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行。生成内容时，必须按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：'
+          : '文件域根下的目录结构如下（含预设目录与用户自建目录）。它用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行。生成内容时，必须按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：',
         renderDirectoryTree(tree, customDirs),
       ].join('\n')
 
@@ -190,8 +217,8 @@ export async function buildDirectoryGuide(
     ...(splitExample ? [splitExample] : []),
     ...(listSurface
       ? [
-          '1. 小说产物的路径一律以 `<小说目录>/` 开头；根级只放小说目录、工作空间级 AGENTS.md 与临时文件。',
-          `2. 写入前先确认目标小说；没有确定目标时${canListNovels ? '先列书或' : ''}询问用户，不要凭目录名猜测。`,
+          '1. 作品产物的路径一律以 `<作品目录>/` 开头；根级只放作品目录、工作空间级 AGENTS.md 与临时文件。',
+          `2. 写入前先确认目标作品；没有确定目标时${canListNovels ? '先列书或' : ''}询问用户，不要凭目录名猜测。`,
           '3. 更新已有内容时优先修改既有文件，不要重复新建。',
         ]
       : [
@@ -203,8 +230,10 @@ export async function buildDirectoryGuide(
     // C().outlineFormats.*（图格式扩展名）：函数体内惰性读取，覆盖层改名后指南文案与实际执法口径不漂移。
     // 格式判据按「内容形态」写死，不绑目录：同一个目录里既可能有 .md 也可能有 .mind/.tl。
     listSurface
-      ? `4. 文件格式（小说内部相对路径）：${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图）。`
-      : `${splitExample ? 5 : 4}. 文件格式：${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图，它只是角色卡 front matter 的投影：关系写在角色卡的 relations，${C().outlineFormats.characterGraph.ext} 只记录取景与排除清单）——选哪种看内容形态，不看所在目录；文件名清晰体现内容主题。`,
+      ? `4. 文件格式（作品内部相对路径）：小说 ${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；剧本 ${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/ 下使用 ${C().dirNames.screenplayBodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图）。`
+      : projectKind === 'screenplay'
+        ? `${splitExample ? 5 : 4}. 文件格式：${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/ 下使用 ${C().dirNames.screenplayBodyFileExt}（由剧本编辑器读写）；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）。`
+        : `${splitExample ? 5 : 4}. 文件格式：${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图，它只是角色卡 front matter 的投影：关系写在角色卡的 relations，${C().outlineFormats.characterGraph.ext} 只记录取景与排除清单）——选哪种看内容形态，不看所在目录；文件名清晰体现内容主题。`,
   ].join('\n')
 
   return [scopeBlock, guideBlock, existingBlock, rulesBlock].filter(Boolean).join('\n\n')

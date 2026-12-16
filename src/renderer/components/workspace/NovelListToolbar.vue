@@ -2,7 +2,7 @@
   <!-- 工具条：过滤 + 排序 + 计数 + 多选删除 + 工作空间扫描。列表窗唯一的检索入口
        （小说数量增长后逐张扫卡片不可行）；排序档与过滤命中数都由 utils/novel-list 单一实现裁决，
        本组件只负责输入与派发 -->
-  <div class="list-toolbar" role="search" aria-label="小说列表工具条">
+  <div class="list-toolbar" role="search" aria-label="作品列表工具条">
     <n-checkbox
       class="list-toolbar-select-all"
       :checked="selectAll"

@@ -118,7 +118,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
     title: '写正文',
     description: 'plan_chapter 取精确路径与上下文 → 外部软件写正文 → validate_file → 完成。',
     file: 'write-body.md',
-    tools: ['plan_chapter', 'check_body_text', 'validate_file', 'count_words', 'inspect_body', 'get_writing_params'],
+    tools: ['plan_chapter', 'check_body_text', 'validate_file', 'count_words', 'inspect_body'],
   },
   {
     name: 'inkmind_webnovel_style',
@@ -132,7 +132,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
     title: '黄金三章',
     description: '按前三章目标优化开头；逐章用 plan_chapter + validate_file。',
     file: 'golden-three-chapters.md',
-    tools: ['plan_chapter', 'validate_file', 'count_words', 'inspect_body', 'get_writing_params'],
+    tools: ['plan_chapter', 'validate_file', 'count_words', 'inspect_body'],
   },
   {
     name: 'inkmind_deai_flavor',

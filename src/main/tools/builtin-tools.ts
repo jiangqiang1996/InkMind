@@ -29,7 +29,6 @@ import {
 import { writeLog } from '../logger.js'
 import { createHumanizeTextTool } from './humanize-text.js'
 import { createDetectAiTextTool } from './detect-ai-text.js'
-import { createWritingParamsTool } from './writing-params.js'
 import { parseWordRange } from '../../shared/writing-range.js'
 
 import { describeError } from '../../shared/error-text.js'
@@ -42,8 +41,10 @@ interface BuiltinToolDef {
   runtime: Record<string, unknown>
   keyLabel: string
   keyPlaceholder: string
-  /** false = 无密钥工具（如 writing_params），注册不要求 auth.json 条目 */
+  /** false = 无密钥工具，注册不要求 auth.json 条目 */
   requiresKey?: boolean
+  /** true = 仅配置项（写作参数区间），不注册为模型工具 */
+  configOnly?: boolean
   /** true = 常驻工具（开关只读，不可关闭） */
   alwaysEnabled?: boolean
   /** 可配置变量声明（写作参数工具用；空/缺省 = 无变量） */
@@ -121,7 +122,7 @@ export async function builtinToolStatuses(): Promise<BuiltinToolStatus[]> {
       toolName: def.toolName,
       name: def.displayName,
       description: def.description,
-      enabled: def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled,
+      enabled: def.configOnly === true || def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled,
       hasKey: def.requiresKey === false ? false : inkmindDir ? await builtinToolKeyConfigured(inkmindDir, def.id) : false,
       variables: await builtinToolVariablesOf(def),
     })
@@ -224,8 +225,6 @@ type RegisterFn = (definition: never) => () => void
 const factories: Record<string, (apiKey: string) => unknown> = {
   jiang_de_kuai: key => createHumanizeTextTool(key),
   zhuque: key => createDetectAiTextTool(key),
-  // 无密钥工具：变量在调用时实时读取，UI 改值不需要重挂
-  writing_params: () => createWritingParamsTool(),
 }
 
 let registerFn: RegisterFn | null = null
@@ -247,6 +246,8 @@ async function wantedTools(): Promise<Array<{ def: BuiltinToolDef; key: string }
   })
   const wanted: Array<{ def: BuiltinToolDef; key: string }> = []
   for (const def of builtinToolDefs()) {
+    // 仅配置项（写作参数）不注册为模型工具：区间由 count_words、章节事务、script_inspect 等具体工具直接读取校验
+    if (def.configOnly === true) continue
     const enabled = def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled
     if (!enabled) continue
     if (def.requiresKey === false) {

@@ -49,10 +49,11 @@ function asTool(value: unknown): ToolLike {
 }
 
 describe('内置工具声明面', () => {
-  it('工具名即模型侧裸名（无 mcp__ 前缀），与 id 一一对应', () => {
+  it('工具名即模型侧裸名（无 mcp__ 前缀）；writing_params 仅为配置项无工具名', () => {
     const defs = builtinToolDefs()
     expect(defs.map(def => def.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
-    expect(defs.map(def => def.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
+    expect(defs.map(def => def.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
+    expect(defs.find(def => def.id === 'writing_params')?.configOnly).toBe(true)
     for (const def of defs) expect(def.toolName).not.toContain('__')
   })
 
@@ -62,12 +63,12 @@ describe('内置工具声明面', () => {
 
   it('状态清单：出厂缺省开启、未配置密钥时 hasKey=false', async () => {
     const statuses = await builtinToolStatuses()
-    expect(statuses.map(item => item.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
+    expect(statuses.map(item => item.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
     for (const status of statuses) {
-      expect(status.enabled).toBe(status.toolName === 'writing_params' ? true : C().builtinTools.defaultEnabled)
+      expect(status.enabled).toBe(status.id === 'writing_params' ? true : C().builtinTools.defaultEnabled)
       expect(status.hasKey).toBe(false)
     }
-    expect(statuses.find(item => item.toolName === 'writing_params')?.variables).toEqual({
+    expect(statuses.find(item => item.id === 'writing_params')?.variables).toEqual({
       chapterWords: C().writing.defaultChapterWords,
       episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
       episodeWords: C().writing.screenplay.defaultEpisodeWords,

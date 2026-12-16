@@ -3,7 +3,7 @@
     class="workspace-shell"
     :data-theme="theme"
     :style="shellStyle"
-    :aria-label="`小说工作空间 - ${novelDisplayName}`"
+    :aria-label="`作品工作空间 - ${novelDisplayName}`"
   >
     <!-- Top Toolbar -->
     <header class="workspace-topbar">
@@ -24,7 +24,7 @@
             class="breadcrumb-novel breadcrumb-novel-edit"
             data-testid="breadcrumb-name-input"
             :maxlength="NOVEL_NAME_MAX_LENGTH"
-            :aria-label="`重命名书籍（当前：${novelDisplayName}）`"
+            :aria-label="`重命名作品（当前：${novelDisplayName}）`"
             @keydown.enter="handleNovelNameEnter"
             @keydown.esc="handleNovelNameEscape"
             @blur="commitNameEdit"
@@ -46,24 +46,6 @@
       </div>
 
       <div class="topbar-center">
-        <div class="track-switch" role="group" aria-label="创作形态">
-          <button
-            type="button"
-            class="track-switch-btn"
-            :class="{ active: trackMode === 'novel' }"
-            :aria-pressed="trackMode === 'novel'"
-            title="小说形态：正文与章纲"
-            @click="switchTrackMode('novel')"
-          >小说</button>
-          <button
-            type="button"
-            class="track-switch-btn"
-            :class="{ active: trackMode === 'screenplay' }"
-            :aria-pressed="trackMode === 'screenplay'"
-            :title="hasScreenplayTrack ? '剧本形态：场次与对白' : '开启剧本创作'"
-            @click="switchTrackMode('screenplay')"
-          >剧本</button>
-        </div>
         <button type="button" class="topbar-search" @click="commandPaletteVisible = true; commandPaletteMode = 'files'">
           <n-icon size="16"><Search /></n-icon>
           <span class="search-placeholder">搜索文件...</span>
@@ -155,7 +137,7 @@
         <div class="sidebar-divider" />
 
         <!-- File Tree -->
-        <div class="sidebar-tree" role="tree" aria-label="小说文件树" @contextmenu.prevent="handleRootContextMenu">
+        <div class="sidebar-tree" role="tree" aria-label="作品文件树" @contextmenu.prevent="handleRootContextMenu">
           <div v-if="editor.fileTreeStatus === 'loading'" class="tree-loading">
             <n-spin size="small" />
           </div>
@@ -414,7 +396,6 @@
           @focus-line="handleScriptLineFocus"
           @focus-scene="scriptStructureSceneIndex = $event"
           @insert="handleScriptInsert"
-          @novelize="openNovelizeDialog"
           @preview="scriptPreviewOpen = true"
           @export="handleScriptExport"
           @update:mode="setScriptEditorMode"
@@ -824,18 +805,6 @@
       />
     </n-modal>
 
-    <ScriptOnboardingDialog
-      v-model:visible="scriptOnboardingOpen"
-      :submitting="scriptOnboardingSubmitting"
-      :has-novel-track="hasNovelTrack"
-      :has-script-track="hasScreenplayTrack"
-      :initial-tab="scriptOnboardingInitialTab"
-      @blank="handleScriptBlank"
-      @adapt="handleScriptAdapt"
-      @novelize="handleScriptNovelize"
-      @cancel="scriptOnboardingInitialTab = undefined"
-    />
-
     <!-- 字号缩放中央 HUD（IDEA 式）：窗口正中浮出当前字号数字，纯展示不拦点击。
          不展示区域小字：区域由鼠标位置自证，标签是冗余噪音 -->
     <Transition name="font-hud">
@@ -916,7 +885,6 @@ import { sidebarMinWidth, panelMinWidth, centerMinWidth, handleWidth, sidebarDef
 import { useFontSizeHud } from '../../composables/useFontSizeHud'
 import DocumentOutline from './DocumentOutline.vue'
 import ScriptScenePanel from './ScriptScenePanel.vue'
-import { buildAdaptationPrompt, buildNovelizePrompt, type AdaptationRequest, type NovelizeRequest } from '@shared/script-adaptation'
 import ThemeModeToggle from '../theme/ThemeModeToggle.vue'
 import SnipCaptureButton from '../snip/SnipCaptureButton.vue'
 const CreateEntryDialog = defineAsyncComponent(() => import('./CreateEntryDialog.vue'))
@@ -924,7 +892,6 @@ const ArticleRewriteDialog = defineAsyncComponent(() => import('../writing/Artic
 const BatchGenerateDialog = defineAsyncComponent(() => import('../writing/BatchGenerateDialog.vue'))
 const PipelinePanel = defineAsyncComponent(() => import('../pipeline/PipelinePanel.vue'))
 const CoverGenerateDialog = defineAsyncComponent(() => import('./CoverGenerateDialog.vue'))
-const ScriptOnboardingDialog = defineAsyncComponent(() => import('../workspace/ScriptOnboardingDialog.vue'))
 const ScriptBlockEditor = defineAsyncComponent(() => import('./ScriptBlockEditor.vue'))
 const RenameDialog = defineAsyncComponent(() => import('./RenameDialog.vue'))
 import FileTreeNode from './FileTreeNode.vue'
@@ -957,9 +924,7 @@ interface EditorCanvasController {
   insertText: (text: string) => boolean
 }
 import { useEditorStore, isVisualKind, type VisualTabTransition } from '../../stores/editor'
-import { useWorkspaceStore } from '../../stores/workspace'
 import { useWritingStore } from '../../stores/writing'
-import type { WorkTrack } from '@shared/types'
 import { useChatStore } from '../../stores/chat'
 import { useAgentGoalStore } from '../../stores/agent-goal'
 import { useQuestionsStore } from '../../stores/questions'
@@ -985,7 +950,7 @@ import type { SearchMatch, ReplaceInFilesInput, ReplaceFileResult } from '@share
 import { collectHeadingLines } from '../../utils/markdown'
 import { parseEditorViewMode, type EditorViewMode } from '../../utils/editor-view-mode'
 import { outlineFormatOf, isOutlineGraphFormat, type FileFormatKind } from '@shared/outline-formats'
-import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber, parseScriptUnitTitle } from '@shared/script-format'
+import { isScriptPath, parseScript, parseScriptUnitNumber, parseScriptUnitTitle } from '@shared/script-format'
 import { scriptToHtml } from '@shared/script-export'
 import { isCharacterGraphFileName } from '@shared/character-graph-format'
 import { isImeComposing } from '../../utils/ime'
@@ -1011,7 +976,6 @@ const SCOPE_BAR = C().ui.contextScopeBar
 const HISTORY_UI = C().globalAssistant.historyUi
 const { confirm, confirmUnsaved } = useConfirmDialog()
 const editor = useEditorStore()
-const workspace = useWorkspaceStore()
 const chat = useChatStore()
 const agentGoal = useAgentGoalStore()
 /** 当前会话长期目标（状态条 v-if 数据源）：goalFor 在 computed 内读取响应式 Map，goal-changed 事件到达即刷新 */
@@ -1644,14 +1608,7 @@ async function openScriptEpisode(path: string): Promise<void> {
   if (node) await selectNode(node)
 }
 
-// ── 创作形态（小说 / 剧本）──
-// 只切换工作焦点与默认行为，不隐藏另一条轨；持久化到 localStorage（按作品 ID 隔离）。
-const TRACK_MODE_STORAGE_PREFIX = 'inkmind.trackMode.'
-const trackMode = ref<WorkTrack>('novel')
-const trackModeStorageKey = computed(() => `${TRACK_MODE_STORAGE_PREFIX}${novelId.value}`)
-const scriptOnboardingOpen = ref(false)
-const scriptOnboardingSubmitting = ref(false)
-const scriptOnboardingInitialTab = ref<'adapt' | 'blank' | 'novelize' | undefined>(undefined)
+// ── 剧本编辑器视图状态（小说 / 剧本项目类型创建后固化，不再提供项目内切换形态）──
 const SCRIPT_EDITOR_MODE_STORAGE_PREFIX = 'inkmind.scriptEditorMode.'
 const scriptEditorMode = ref<'source' | 'structure'>('structure')
 const scriptStructureSceneIndex = ref<number | null>(null)
@@ -1685,26 +1642,6 @@ const scriptPreviewHtml = computed(() => {
   const doc = parseScript(activeContent.value, { fileName: tab.name })
   return scriptToHtml(doc, { title: doc.header.title })
 })
-const hasNovelTrack = computed(() => editor.fileTree.some(node => node.type === 'directory' && node.path === MAIN_TEXT_DIR))
-const hasScreenplayTrack = computed(() => editor.fileTree.some(node => node.type === 'directory' && node.path === SCREENPLAY_DIR))
-
-function readSavedTrackMode(): WorkTrack | null {
-  try {
-    const value = localStorage.getItem(trackModeStorageKey.value)
-    return value === 'novel' || value === 'screenplay' ? value : null
-  } catch {
-    return null
-  }
-}
-
-function persistTrackMode(mode: WorkTrack): void {
-  try {
-    localStorage.setItem(trackModeStorageKey.value, mode)
-  } catch {
-    // localStorage 不可用：本次会话内仍生效
-  }
-}
-
 function findFileNode(nodes: FileTreeNodeData[], predicate: (node: FileTreeNodeData) => boolean): FileTreeNodeData | null {
   for (const node of nodes) {
     if (node.type === 'file' && predicate(node)) return node
@@ -1714,116 +1651,6 @@ function findFileNode(nodes: FileTreeNodeData[], predicate: (node: FileTreeNodeD
     }
   }
   return null
-}
-
-function firstScriptNode(): FileTreeNodeData | null {
-  return findFileNode(editor.fileTree, node => isScriptPath(node.path))
-}
-
-function firstBodyNode(): FileTreeNodeData | null {
-  return findFileNode(editor.fileTree, node => node.path.startsWith(`${MAIN_TEXT_DIR}/`) && node.path.toLowerCase().endsWith(C().dirNames.bodyFileExt.toLowerCase()))
-}
-
-function applyTrackMode(mode: WorkTrack): void {
-  trackMode.value = mode
-  persistTrackMode(mode)
-}
-
-/** 切换创作形态：剧本轨不存在时先幂等开启；有可打开文件则直接打开，否则聚焦目录 */
-async function switchTrackMode(mode: WorkTrack): Promise<void> {
-  if (mode === 'screenplay') {
-    if (!hasScreenplayTrack.value) {
-      // 未开启剧本轨：先让作者选「从小说改编 / 空白开始 / 剧本小说化」，不静默建目录
-      scriptOnboardingInitialTab.value = hasNovelTrack.value ? 'adapt' : 'blank'
-      scriptOnboardingOpen.value = true
-      return
-    }
-    if (mode === trackMode.value) return
-    applyTrackMode('screenplay')
-    const target = firstScriptNode()
-    if (target) await selectNode(target)
-    else {
-      revealSection(SCREENPLAY_DIR)
-      message.info('在 剧本/正文/ 新建 .script 文件即可开始写作')
-    }
-    return
-  }
-  const hadNovelTrack = hasNovelTrack.value
-  if (!hadNovelTrack) {
-    const ok = await workspace.ensureNovelTrack(novelId.value)
-    if (!ok) return
-    await editor.loadFileTree(true)
-  }
-  if (mode === trackMode.value && hadNovelTrack) return
-  applyTrackMode('novel')
-  const target = firstBodyNode()
-  if (target) await selectNode(target)
-  else revealSection(MAIN_TEXT_DIR)
-}
-
-async function ensureScreenplayReady(): Promise<boolean> {
-  if (!hasScreenplayTrack.value) {
-    const ok = await workspace.ensureScreenplayTrack(novelId.value)
-    if (!ok) return false
-    await editor.loadFileTree(true)
-  }
-  applyTrackMode('screenplay')
-  return true
-}
-
-async function dispatchAgentTask(agentId: 'screenwriter' | 'writer', prompt: string, label: string, sourcePath?: string): Promise<boolean> {
-  try {
-    await chat.switchAgent(agentId)
-  } catch (error) {
-    message.error(describeThrown(error, `切换${agentId === 'writer' ? '正文创作' : '编剧'}代理失败`))
-    return false
-  }
-  panelOpen.value = true
-  const accepted = await chat.sendMessage(prompt, sourcePath ? { sourcePath } : {})
-  if (!accepted) {
-    message.error(`${label}未能启动：当前有任务在运行或代理不可用，请稍后重试`)
-    return false
-  }
-  return true
-}
-
-async function handleScriptBlank(): Promise<void> {
-  if (scriptOnboardingSubmitting.value) return
-  scriptOnboardingSubmitting.value = true
-  try {
-    if (!await ensureScreenplayReady()) return
-    scriptOnboardingOpen.value = false
-    revealSection(SCREENPLAY_DIR)
-    message.success('剧本轨已开启：在 剧本/正文/ 新建 .script 文件即可开始写作')
-  } finally {
-    scriptOnboardingSubmitting.value = false
-  }
-}
-
-/** 交给代理前先冲刷活动标签：改编/小说化按磁盘读取来源，未保存缓冲会让代理拿到旧稿 */
-async function flushActiveTabForAgent(): Promise<boolean> {
-  const tab = activeTab.value
-  if (!tab) return true
-  const state = activeState.value?.saveState
-  if (state !== 'dirty' && state !== 'saving') return true
-  const saved = await writeTab(tab.id, tab.path)
-  if (!saved) message.error('当前文件保存失败，任务已取消')
-  return saved
-}
-
-async function handleScriptAdapt(request: AdaptationRequest): Promise<void> {
-  if (scriptOnboardingSubmitting.value) return
-  scriptOnboardingSubmitting.value = true
-  try {
-    if (!await ensureScreenplayReady()) return
-    if (!await flushActiveTabForAgent()) return
-    const accepted = await dispatchAgentTask('screenwriter', buildAdaptationPrompt(request), '改编任务', activeTab.value?.path)
-    if (!accepted) return
-    scriptOnboardingOpen.value = false
-    message.success('改编任务已交给编剧代理，先审分集大纲')
-  } finally {
-    scriptOnboardingSubmitting.value = false
-  }
 }
 
 async function handleScriptExport(format: 'txt' | 'html' | 'pdf'): Promise<void> {
@@ -1846,61 +1673,10 @@ async function handleScriptExport(format: 'txt' | 'html' | 'pdf'): Promise<void>
   }
 }
 
-function openNovelizeDialog(): void {
-  scriptOnboardingInitialTab.value = 'novelize'
-  scriptOnboardingOpen.value = true
-}
-
-async function handleScriptNovelize(request: NovelizeRequest): Promise<void> {
-  if (scriptOnboardingSubmitting.value) return
-  scriptOnboardingSubmitting.value = true
-  try {
-    if (!await ensureScreenplayReady()) return
-    if (!await flushActiveTabForAgent()) return
-    if (!hasNovelTrack.value) {
-      const ok = await workspace.ensureNovelTrack(novelId.value)
-      if (!ok) return
-      await editor.loadFileTree(true)
-    }
-    const sources = [...request.sources, activeTab.value?.path]
-    const anchor = sources
-      .filter((path): path is string => typeof path === 'string' && path.trim() !== '')
-      .map(path => path.replace(/\\/g, '/').trim())
-      .find(path => isScriptPath(path) || isScriptOutlinePath(path))
-    const accepted = await dispatchAgentTask('writer', buildNovelizePrompt(request), '小说化任务', anchor)
-    if (!accepted) return
-    scriptOnboardingOpen.value = false
-    message.success('小说化任务已交给正文创作代理，完成后在 正文/ 查看')
-  } finally {
-    scriptOnboardingSubmitting.value = false
-  }
-}
-
-// 打开剧本/正文时自动切形态；只同步 UI，不触发开文件动作
-watch(() => activeTab.value?.path, path => {
+// 切换标签时清理剧本视图辅助状态（项目类型固定，不存在跨类型切换）
+watch(() => activeTab.value?.path, () => {
   scriptStructureSceneIndex.value = null
   scriptPreviewOpen.value = false
-  if (!path) return
-  if (isScriptPath(path) || path.startsWith(`${SCREENPLAY_DIR}/`)) applyTrackMode('screenplay')
-  else if (path.startsWith(`${MAIN_TEXT_DIR}/`)) applyTrackMode('novel')
-})
-
-// 作品切换：恢复该作品上次形态；未保存时按当前打开文件推断
-watch(novelId, id => {
-  if (!id) return
-  const saved = readSavedTrackMode()
-  if (saved) {
-    trackMode.value = saved
-    return
-  }
-  const path = activeTab.value?.path
-  trackMode.value = path && (isScriptPath(path) || path.startsWith(`${SCREENPLAY_DIR}/`)) ? 'screenplay' : 'novel'
-}, { immediate: true })
-
-// 树加载完成后的未保存形态推断：纯剧本作品（没有 正文/）默认进入剧本形态
-watch(() => editor.fileTreeStatus, status => {
-  if (status !== 'loaded' || readSavedTrackMode() || activeTab.value?.path) return
-  trackMode.value = hasNovelTrack.value ? 'novel' : (hasScreenplayTrack.value ? 'screenplay' : 'novel')
 })
 /** 当前挂载的画布编辑器（导图/时间轴/关系图）：Ctrl+S 与命令面板保存统一交给它自己的落盘车道 */
 const visualEditor = ref<{ saveActive?: () => void | Promise<void> } | null>(null)
@@ -4775,30 +4551,6 @@ onBeforeRouteLeave(() => {
 }
 .topbar-left { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .topbar-center { flex: 1; justify-content: center; min-width: 0; display: flex; align-items: center; gap: var(--ink-sp-2); }
-.track-switch {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  padding: 2px;
-  border: 1px solid var(--ink-border);
-  border-radius: var(--ink-radius-md);
-  background: var(--ink-bg-sub);
-  -webkit-app-region: no-drag;
-}
-.track-switch-btn {
-  min-width: 48px;
-  height: 26px;
-  padding: 0 var(--ink-sp-2);
-  border: 0;
-  border-radius: calc(var(--ink-radius-md) - 2px);
-  background: transparent;
-  color: var(--ink-text-sub);
-  cursor: pointer;
-  font-size: var(--ink-fs-sm);
-  transition: background var(--ink-duration-fast), color var(--ink-duration-fast);
-}
-.track-switch-btn:hover { color: var(--ink-text); }
-.track-switch-btn.active { background: var(--ink-panel-raised); color: var(--ink-accent); font-weight: 700; box-shadow: var(--ink-shadow-xs); }
 .topbar-right { flex: 0 0 auto; }
 .topbar-separator { width: 1px; height: 18px; margin: 0 var(--ink-sp-1); background: var(--ink-line); flex: 0 0 auto; }
 

@@ -27,13 +27,14 @@
            三窗口（列表/工作台/设置）各自挂载同一 ThemeModeToggle 实现，跨窗口同步由 useTheme 的主进程广播承担 -->
       <ThemeModeToggle />
       <n-button type="primary" data-testid="header-create-novel-btn" @click="emit('createNovel')">
-        新建小说
+        {{ createLabel || HEADER.createNovelLabel }}
       </n-button>
       <!-- 导入单一入口 + 来源下拉：原先「导入小说」「导入外部小说」两枚同权重按钮并排，
            两个「导入」并列时用户无从判断该点哪个（一个恢复本软件导出的包，一个导入外部稿件）。
            收成一个入口后，来源选择落在「已决定导入」的下一步，头部也让位给内容。
            受控开合（不设 trigger）：开合与派发都在本组件内显式完成，见 importOptions 上方注释 -->
       <n-dropdown
+        v-if="showImport !== false"
         :show="importMenuOpen"
         :options="importOptions"
         placement="bottom-end"
@@ -70,6 +71,10 @@ interface Props {
   assistantOpen?: boolean
   /** 待处理计数（确认卡 + 在途问答）：顶栏开关徽标与边缘窄条共用 */
   assistantBadge?: number
+  /** 新建按钮文案（小说/剧本列表各自显示「新建小说」「新建剧本」） */
+  createLabel?: string
+  /** 是否显示导入入口（剧本列表不引入小说导入流程） */
+  showImport?: boolean
 }
 
 withDefaults(defineProps<Props>(), { importing: false, assistantOpen: false, assistantBadge: 0 })

@@ -73,7 +73,7 @@
 
     <!-- 默认作者名（config.json defaultAuthorName）：封面图文字渲染的兜底作者名，
          单本小说作者名（创建小说对话框）优先于本全局默认；
-         自原「代理指令与 MCP」面板迁入——主进程错误文案与建书占位符的引导路径（设置 → 图像生成 → 默认作者名）自此与实际位置一致 -->
+         与图像供应商配置合并到「模型工具」页——主进程错误文案与建书占位符的引导路径（设置 → 模型工具 → 图像生成与编辑工具 → 默认作者名）与实际位置一致 -->
     <section class="author-section">
       <div class="author-section-head">
         <h3 class="author-section-title">默认作者名</h3>
@@ -392,7 +392,7 @@ function formSignature(): string {
 
 /** 表单弹窗草稿纳入 dirtyPanels：窗口关闭/切页守卫只认该映射，否则 Alt+F4 直接丢输入 */
 const imageFormDirty = computed(() => showForm.value && formSignature() !== formBaseline)
-usePanelDirtyFlag('image-generation', () => imageFormDirty.value)
+usePanelDirtyFlag('model-tools', () => imageFormDirty.value)
 
 /** 统一关闭出口（X/遮罩/Esc/取消）：有未保存改动先确认；保存在途时不可关闭（closable 已禁用） */
 async function closeForm(): Promise<void> {
@@ -553,7 +553,7 @@ const authorDraft = ref('')
 watch(() => store.authorName, value => { authorDraft.value = value }, { immediate: true })
 const authorDirty = computed(() => authorDraft.value.trim() !== store.authorName.trim())
 // 作者名草稿纳入设置窗守卫面：否则切面板/关窗会静默丢掉未保存的输入（面板内其它草稿同款）
-usePanelDirtyFlag('image-generation', () => authorDirty.value)
+usePanelDirtyFlag('model-tools', () => authorDirty.value)
 
 async function handleSaveAuthor() {
   const ok = await store.saveAuthor(authorDraft.value)

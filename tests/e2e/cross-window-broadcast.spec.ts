@@ -260,7 +260,7 @@ test.describe('跨窗口广播与模型发现', () => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [migrateTarget] })
     }, target)
     try {
-      await settingsWin.locator('.settings-nav-item').filter({ hasText: '小说存放目录' }).click()
+      await settingsWin.locator('.settings-nav-item').filter({ hasText: '作品存放目录' }).click()
       const panel = settingsWin.locator('.workspace-panel')
       await expect(panel).toBeVisible({ timeout: 10_000 })
       await expect(panel.locator('.workspace-path')).toHaveText(session.workspaceRoot, { timeout: 10_000 })

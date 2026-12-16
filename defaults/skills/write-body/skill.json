@@ -8,7 +8,6 @@
     "chapter_patch",
     "chapter_abort",
     "count_words",
-    "writing_params",
     "inspect_body"
   ]
 }

@@ -295,12 +295,13 @@ describe('内置工具注册生命周期', () => {
   })
 })
 
-describe('常驻写作参数工具', () => {
-  it('无密钥也注册，dispose 后整体下线', async () => {
+describe('写作参数仅配置项', () => {
+  it('configOnly 不注册为模型工具', async () => {
     setAppConstants(structuredClone(allConstants))
     try {
       await attachBuiltinTools(makeRegistry() as never)
-      expect(registeredBuiltinToolNames()).toContain('writing_params')
+      expect(registeredBuiltinToolNames()).not.toContain('writing_params')
+      expect(registeredBuiltinToolNames()).toEqual([])
       disposeBuiltinTools()
       expect(registeredBuiltinToolNames()).not.toContain('writing_params')
     } finally {

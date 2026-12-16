@@ -44,8 +44,10 @@ interface BuiltinToolConfig {
   keyLabel: string
   /** 密钥输入框占位 */
   keyPlaceholder: string
-  /** false = 无密钥工具（如 writing_params），注册不要求密钥 */
+  /** false = 无密钥工具，注册不要求密钥 */
   requiresKey?: boolean
+  /** true = 仅配置项（写作参数区间），不注册为模型工具 */
+  configOnly?: boolean
   /** true = 常驻工具，开关只读 */
   alwaysEnabled?: boolean
   /** 可配置变量声明（写作参数工具用） */
@@ -736,8 +738,6 @@ interface UsageConfig {
 export interface IpcChannelNames {
   WORKSPACE_LIST_NOVELS: string
   WORKSPACE_CREATE_NOVEL: string
-  WORKSPACE_ENSURE_NOVEL: string
-  WORKSPACE_ENSURE_SCREENPLAY: string
   WORKSPACE_DELETE_NOVELS: string
   WORKSPACE_OPEN_NOVEL: string
   WORKSPACE_UPDATE_NOVEL_META: string
@@ -2155,7 +2155,7 @@ interface ScreenplayWritingConfig {
   wordsPerMinute: number
 }
 
-/** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 writing_params 工具读取） */
+/** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 count_words 与写入回执自动核对） */
 interface WritingConfig {
   /** settings.yaml 分节键（写作参数；章节字数区间） */
   settingsNamespace: string
@@ -2167,7 +2167,7 @@ interface WritingConfig {
   rangeSeparator: string
   /** 区间上限的合法最大值（防误填撑爆体检与工具回执语义） */
   rangeMaxValue: number
-  /** 字数硬约束注入文案（静态政策；区间由 writing_params 工具读取） */
+  /** 字数硬约束注入文案（静态政策；区间由 count_words 与写入回执自动核对） */
   wordCountInstruction: string
   /** 正文格式与产物冲突优先级硬规则文案（全代理系统提示段） */
   writingPolicyInstruction: string
@@ -2761,7 +2761,7 @@ interface AboutUiText {
 export type SettingsNavGroupId = 'general' | 'models' | 'agents-tools' | 'writing' | 'data'
 
 /** 设置窗口面板 id（settings.ui.nav.items 与 subtitles 键集合；与 stores/settings SettingsPanel 同清单） */
-type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'image-generation' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
+type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' |  'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 
 /** 设置窗口导航文案（分组标题与面板标签；SettingsLayout 区块标题复用 items） */
 interface SettingsNavText {
@@ -2776,6 +2776,9 @@ interface SettingsNavText {
 
 /** 模型工具页文案（内置工具 / 编排工作流 / 联网搜索；真源 defaults/constants.json settings.ui.modelTools） */
 interface ModelToolsUiText {
+  /** 图像生成与编辑工具配置区标题/说明 */
+  imageToolsTitle: string
+  imageToolsHint: string
   /** 顶部说明标题（工具授权口径） */
   introTitle: string
   /** 顶部说明正文（工具绑定逐项勾选） */
@@ -3197,6 +3200,8 @@ interface NovelListUiConfig {
     chaptersLabel: string
   }
   header: {
+    createNovelLabel: string
+    createScreenplayLabel: string
     importTriggerLabel: string
     importPackageLabel: string
     importPackageDesc: string
@@ -3213,12 +3218,20 @@ interface NovelListUiConfig {
     authorAddTitle: string
     authorAddLabel: string
     chapterCountLabel: string
-    /** 剧本轨徽章文案（卡片进度行） */
-    screenplayLabel: string
-    /** 剧本轨徽章提示 */
-    screenplayTitle: string
+    episodeCountLabel: string
     createdLabel: string
     lastOpenedLabel: string
+  }
+  /** 小说 / 剧本两个独立列表的页签文案 */
+  listKinds: { novel: string; screenplay: string }
+  /** 对应列表无作品时的空态文案 */
+  kindEmpty: {
+    novelTitle: string
+    novelHint: string
+    screenplayTitle: string
+    screenplayHint: string
+    novelCreateLabel: string
+    screenplayCreateLabel: string
   }
   /** 删除确认对话框文案（单本与批量共用一份，批量按数量出聚合文案） */
   deleteDialog: {

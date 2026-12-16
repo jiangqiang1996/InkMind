@@ -994,7 +994,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const servers = new Set(Object.keys(await getMcpServers()))
       // 已知内置工具名（降得快 / 朱雀检测）：未注册时（无密钥/关闭）其精确名不在注册表，
       // 但出厂绑定与用户意图都必须可保存——密钥配齐后自然生效，故单独放行（不按 MCP 服务器裁决）
-      const builtinToolNames = new Set(builtinToolDefs().map(def => def.toolName))
+      const builtinToolNames = new Set(builtinToolDefs().map(def => def.toolName).filter(name => name !== ''))
       // 已连通服务器（注册表里有它的工具）：连通中却拿不出该精确工具名 = 拼写不存在，按未注册拒绝；
       // 未连通服务器（工具集为空）无法判拼写，凡已知服务器一律放行（运行期自然不可见）
       const connectedServers = new Set<string>()

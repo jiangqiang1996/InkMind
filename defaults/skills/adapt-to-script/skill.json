@@ -6,7 +6,6 @@
     "script_write",
     "script_patch",
     "script_inspect",
-    "count_words",
-    "writing_params"
+    "count_words"
   ]
 }

@@ -5,6 +5,8 @@
       :importing="store.importing"
       :assistant-open="assistant.panelOpen"
       :assistant-badge="fabBadgeCount"
+      :create-label="store.listKind === 'screenplay' ? LIST_UI.header.createScreenplayLabel : LIST_UI.header.createNovelLabel"
+      :show-import="store.listKind === 'novel'"
       @create-novel="handleCreate"
       @import-novel="handleImport"
       @import-external="handleImportExternal"
@@ -19,18 +21,34 @@
         <div class="list-content" :style="{ maxWidth: `${LIST_UI.contentMaxWidthPx}px` }">
           <header class="page-intro">
             <div class="page-intro-text">
+              <div class="list-kind-tabs" role="tablist" aria-label="作品类型列表">
+                <button
+                  v-for="kind in (['novel', 'screenplay'] as const)"
+                  :key="kind"
+                  type="button"
+                  role="tab"
+                  class="list-kind-tab"
+                  :class="{ active: store.listKind === kind }"
+                  :aria-selected="store.listKind === kind"
+                  :data-testid="`list-kind-tab-${kind}`"
+                  @click="store.setListKind(kind)"
+                >
+                  {{ LIST_UI.listKinds[kind] }}
+                  <span class="list-kind-count">{{ kindCounts[kind] }}</span>
+                </button>
+              </div>
               <h1>{{ LIST_UI.pageTitle }}</h1>
               <p>{{ LIST_UI.pageSubtitle }}</p>
             </div>
-            <!-- 统计条：章节总数按当前列表实时求和（唯一现成数据源，不引入新统计面） -->
-            <div v-if="store.listStatus === 'loaded'" class="page-intro-stats">
+            <!-- 统计条：按当前页签作品类型实时求和 -->
+            <div v-if="listStatusForKind === 'loaded'" class="page-intro-stats">
               <div class="stat">
-                <b>{{ store.novels.length }}</b>
-                <span>{{ LIST_UI.stats.booksLabel }}</span>
+                <b>{{ kindNovels.length }}</b>
+                <span>{{ store.listKind === 'screenplay' ? '剧本作品' : '小说作品' }}</span>
               </div>
               <div class="stat">
                 <b>{{ totalChapters.toLocaleString() }}</b>
-                <span>{{ LIST_UI.stats.chaptersLabel }}</span>
+                <span>{{ store.listKind === 'screenplay' ? LIST_UI.card.episodeCountLabel.replace('{count}', '').trim() : '总章节' }}</span>
               </div>
             </div>
           </header>
@@ -42,16 +60,16 @@
           <section v-else-if="!store.workspacePath" class="workspace-guide" aria-label="全局工作空间设置引导">
             <div class="workspace-guide-icon" aria-hidden="true">墨</div>
             <div class="workspace-guide-title">先设置工作空间</div>
-            <p class="workspace-guide-subtitle">所有小说都会保存在这个目录下，之后可在设置中修改。</p>
+            <p class="workspace-guide-subtitle">所有作品都会保存在这个目录下，之后可在设置中修改。</p>
             <n-button type="primary" :loading="pickingDirectory" @click="handlePickDirectory">
               选择目录
             </n-button>
           </section>
 
           <template v-else>
-            <LoadingSkeleton v-if="store.listStatus === 'loading'" label="正在加载小说列表" />
-            <ErrorState v-else-if="store.listStatus === 'error'" title="小说列表加载失败" :message="store.listError" @retry="store.loadNovels" />
-            <NovelEmptyState v-else-if="store.listStatus === 'empty'" :scanning="store.scanning" @create="handleCreate" @scan="handleScan" />
+            <LoadingSkeleton v-if="listStatusForKind === 'loading'" label="正在加载作品列表" />
+            <ErrorState v-else-if="listStatusForKind === 'error'" title="作品列表加载失败" :message="store.listError" @retry="store.loadNovels" />
+            <NovelEmptyState v-else-if="listStatusForKind === 'empty'" :kind="store.listKind" :scanning="store.scanning" @create="handleCreate" @scan="handleScan" />
             <template v-else>
               <!-- 工具条常驻列表态：过滤 + 排序 + 计数 + 批量删除 + 工作空间扫描
                    （列表是检索型界面，卡片数一多必须能收窄；删除与扫描都是列表级动作，落在常驻工具条上）。
@@ -97,6 +115,8 @@
             v-model:visible="store.createDialogVisible"
             :submitting="store.createDialogStatus === 'submitting' || store.createDialogStatus === 'closing'"
             :error="store.createDialogError"
+            :initial-kind="store.listKind"
+            :projects="store.novels"
             @confirm="handleCreateConfirm"
             @cancel="store.hideCreateDialog"
           />
@@ -115,8 +135,8 @@
            默认折叠时不加载聊天/工具卡/事件汇聚整条依赖链，列表首屏只付列表本身的解析成本；
            面板打开或有在途任务/待确认卡时挂载（任务期间保持挂载，事件订阅不中断）。 -->
       <GlobalAssistantPanel v-if="assistantMounted" />
-      <!-- 导入外部小说弹窗：头部按钮唤起，确定后全局助手直接开始导入任务 -->
-      <ImportExternalDialog v-model:show="importDialogOpen" />
+      <!-- 导入外部小说弹窗：仅小说列表可用（头部按钮唤起，确定后全局助手直接开始导入任务） -->
+      <ImportExternalDialog v-if="store.listKind === 'novel'" v-model:show="importDialogOpen" />
       <!-- 全局助手边缘图标轨（工作空间 collapsed-rail--right 同源：48px 贴右缘常驻，点击展开；
            类名 ga-fab 保留供 e2e 入口断言） -->
       <button
@@ -161,7 +181,7 @@ import { useGlobalAssistantStore } from '../stores/globalAssistant'
 import { useQuestionsStore } from '../stores/questions'
 import { useApprovalStore } from '../stores/approval'
 import { filterNovels, sortNovels } from '../utils/novel-list'
-import type { NovelItem } from '@shared/types'
+import type { NovelItem, WorkTrack } from '@shared/types'
 import type { NovelListSortKey } from '@shared/app-constants'
 import { C } from '@shared/app-config'
 
@@ -179,12 +199,30 @@ const novelQuery = ref('')
 const novelSortKey = ref<NovelListSortKey>('recent')
 /** 单本有效作者名（记录自有 → 全局默认回退），过滤「作者名」时与卡片副标题同口径 */
 const effectiveAuthorOf = (novel: NovelItem): string => novel.author?.trim() || fallbackAuthor.value.trim()
-/** 渲染用列表：先过滤再排序（过滤是收窄，排序是重排，顺序固定为「过滤 → 排序」） */
-const visibleNovels = computed(() => sortNovels(filterNovels(store.novels, novelQuery.value, effectiveAuthorOf), novelSortKey.value))
+/** 作品类型：记录 kind 优先，旧记录按 tracks[0] 兜底 */
+const kindOf = (novel: NovelItem): WorkTrack => novel.kind ?? novel.tracks?.[0] ?? 'novel'
+/** 当前页签作品集（小说 / 剧本两个独立列表） */
+const kindNovels = computed(() => store.novels.filter(novel => kindOf(novel) === store.listKind))
+/** 两个页签的数量角标 */
+const kindCounts = computed(() => ({
+  novel: store.novels.filter(novel => kindOf(novel) === 'novel').length,
+  screenplay: store.novels.filter(novel => kindOf(novel) === 'screenplay').length,
+}))
+/** 当前页签列表状态：store 列表为空且无错误时按当前页签是否为空呈现空态 */
+const listStatusForKind = computed(() => {
+  if (store.listStatus === 'loading' || store.listStatus === 'error') return store.listStatus
+  return kindNovels.value.length === 0 ? 'empty' : 'loaded'
+})
+/** 渲染用列表：当前页签 -> 过滤 -> 排序 */
+const visibleNovels = computed(() => sortNovels(filterNovels(kindNovels.value, novelQuery.value, effectiveAuthorOf), novelSortKey.value))
 /** 批量删除的勾选集（纯组件状态，不落盘：勾选是本轮操作意图，跨会话保留只会留下看不见的陈旧选中） */
 const selectedIds = ref<string[]>([])
-/** 统计条的总章节数：仅对当前列表求和（无新 IPC、无新统计面） */
-const totalChapters = computed(() => store.novels.reduce((sum, novel) => sum + (Number.isFinite(novel.chapterCount) ? novel.chapterCount : 0), 0))
+/** 统计条的总章节/总集数：仅对当前页签列表求和 */
+const totalChapters = computed(() => kindNovels.value.reduce((sum, novel) => sum + (Number.isFinite(novel.chapterCount) ? novel.chapterCount : 0), 0))
+watch(() => store.listKind, () => {
+  selectedIds.value = []
+  novelQuery.value = ''
+})
 /** 已勾选且仍在列表中的小说：只认当前筛选结果（勾选是「这一屏上要处理的几本」，
  *  过滤后仍指向看不见的书会让「删除所选」误删用户此刻没看到的条目）；
  *  经 novels 求交自愈——列表刷新后已删/已消失的条目自动退出勾选。 */
@@ -512,6 +550,36 @@ const handleDeleteConfirm = async ({ novelIds, deleteFiles }: DeleteNovelFormDat
    原先 justify-content: space-between 把副标题推到内容带另一端——宽屏下两者相隔上千像素，
    副标题成了一枚与标题无视觉关联的浮字。改为一组左对齐 + 统计条右对齐：副标题紧跟标题读作一句，
    窄屏（≤1023px）纵向堆叠的响应式契约保持不变。 */
+.list-kind-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: var(--ink-sp-2);
+  border: 1px solid var(--ink-border-light);
+  border-radius: var(--ink-radius-md);
+  background: var(--ink-panel-sub);
+}
+.list-kind-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border: none;
+  border-radius: var(--ink-radius-sm);
+  background: transparent;
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-base);
+  cursor: pointer;
+}
+.list-kind-tab:hover { color: var(--ink-text); }
+.list-kind-tab.active {
+  background: var(--ink-panel-raised);
+  color: var(--ink-accent);
+  font-weight: 700;
+  box-shadow: var(--ink-shadow-xs);
+}
+.list-kind-count { font-size: var(--ink-fs-xs); color: var(--ink-text-muted); }
 .page-intro {
   display: flex;
   align-items: flex-end;

@@ -26,7 +26,7 @@
       "write-script",
       "adapt-to-script",
       "script-doctor",
-      "consistency-guard"
+      "extract-visual-assets"
     ],
     "research": [
       "research-notes",
@@ -58,7 +58,8 @@
       "reference-analysis",
       "brainstorm-ideas",
       "build-cover",
-      "build-publish"
+      "build-publish",
+      "extract-visual-assets"
     ]
   },
   "disabled": []

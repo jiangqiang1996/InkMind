@@ -55,6 +55,7 @@ import RunTimeline from './RunTimeline.vue'
 import RuntimeScopeControls from './RuntimeScopeControls.vue'
 import TemplateCardGrid from './TemplateCardGrid.vue'
 import TemplateManager from './TemplateManager.vue'
+import { templateScopeOf } from '@shared/work-kind'
 import UnitDetailDialog from './UnitDetailDialog.vue'
 
 const props = defineProps<{ novelId: string }>()
@@ -76,14 +77,17 @@ const hasPausedRun = computed(() => store.runs.some(run => run.status === 'pause
 const nameMaxLength = computed(() => C().pipeline.nameMaxLength)
 const descriptionMaxLength = computed(() => C().pipeline.descriptionMaxLength)
 
-// ── 书名展示 ─────────────────────────────────────────────────────────
+// ── 书名展示与作品类型（流水线模板按作品类型隔离）────────────────────
 const novelDisplayName = ref('')
+const projectKind = ref<import('@shared/work-kind').WorkKind>('novel')
 async function loadNovelDisplayName(): Promise<void> {
   novelDisplayName.value = ''
+  projectKind.value = 'novel'
   if (!props.novelId) return
   try {
     const result = await window.inkmind.workspace.getNovel({ novelId: props.novelId })
     novelDisplayName.value = result.novel?.name?.trim() || ''
+    projectKind.value = result.novel?.kind ?? 'novel'
   } catch {
     // 展示名读取失败不阻断面板：头部回退 novelId
   }
@@ -93,7 +97,7 @@ watch(() => props.novelId, () => { void loadNovelDisplayName() }, { immediate: t
 // ── 代理清单（区块编辑器的下拉源） ───────────────────────────────────
 const agents = ref<AgentMeta[]>([])
 const agentsError = ref<string | null>(null)
-const defaultAgentId = computed(() => C().agents.writerId)
+const defaultAgentId = computed(() => projectKind.value === 'screenplay' ? 'screenwriter' : C().agents.writerId)
 const agentLabel = (agentId: string): string => agents.value.find(a => a.agentId === agentId)?.label ?? agentId
 
 async function loadAgents(): Promise<void> {
@@ -373,8 +377,17 @@ const creatingBlank = ref(false)
 /** 选择器里选中的模板 id（空串 = 未选）：与建书弹窗同形——先选中，再由底部按钮确认创建 */
 const pickerTemplateId = ref('')
 
+/** 当前作品类型可见的模板（小说项目不出现剧本专属模板，剧本项目不出现小说专属模板；shared 通用可见） */
+const kindTemplates = computed(() => templates.value.filter(template => {
+  const scope = templateScopeOf(template.id, template.kind)
+  return scope === 'shared' || scope === projectKind.value
+}))
+const kindFactoryMissingTemplates = computed(() => factoryMissingTemplates.value.filter(template => {
+  const scope = templateScopeOf(template.id, template.kind)
+  return scope === 'shared' || scope === projectKind.value
+}))
 /** 可应用的模板：空白骨架（零区块）落盘后跑不出东西，不进选择器 */
-const applicableTemplates = computed(() => templates.value.filter(template => template.blocks.length > 0))
+const applicableTemplates = computed(() => kindTemplates.value.filter(template => template.blocks.length > 0))
 
 /** 打开选择器时清掉上次的选中：上一次的选择对新一次打开没有意义，留着会让人以为已选好 */
 function openTemplatePicker(): void {
@@ -1273,8 +1286,9 @@ onUnmounted(() => {
 
         <TemplateManager
           :show="templateManagerVisible"
-          :templates="templates"
-          :factory-missing="factoryMissingTemplates"
+          :templates="kindTemplates"
+          :factory-missing="kindFactoryMissingTemplates"
+          :default-kind="projectKind"
           :agents="agents"
           :agents-error="agentsError"
           :default-agent-id="defaultAgentId"

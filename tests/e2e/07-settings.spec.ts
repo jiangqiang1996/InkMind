@@ -293,7 +293,7 @@ test.describe('TC-07-Nav: 设置页导航', () => {
     await navigateTo(ctx.page, '#/settings')
     // 覆盖 SettingsNav.vue NAV_META 的全部导航项（面板清单演进时同步）；
     // 定位限定 .settings-nav-item，避免内容区同文本（如面板标题）触发 strict mode 多匹配
-    const labels = ['小说存放目录', '字体大小', '主题', '供应商配置', '模型与代理绑定', '图像生成', '代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入', '选区快捷操作', '代理快捷建议', '用量统计', '备份与迁移', '关于作者']
+    const labels = ['作品存放目录', '字体大小', '主题', '供应商配置', '模型与代理绑定', '代理配置', '自定义代理', '技能管理', '代理指令', '模型工具', 'MCP 接入', '选区快捷操作', '代理快捷建议', '用量统计', '备份与迁移', '关于作者']
     for (const label of labels) {
       await ctx.page.locator('.settings-nav-item').filter({ hasText: label }).click()
       await expect(ctx.page.locator('.settings-content')).toContainText(label)

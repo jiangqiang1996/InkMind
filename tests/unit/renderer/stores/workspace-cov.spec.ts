@@ -74,42 +74,6 @@ describe('workspace store — 覆盖率补充', () => {
     vi.restoreAllMocks()
   })
 
-  describe('ensureNovelTrack', () => {
-    it('开启成功提示并后台刷新列表', async () => {
-      const api = setupWorkspaceMock()
-      const store = useWorkspaceStore()
-      await expect(store.ensureNovelTrack('novel-1')).resolves.toBe(true)
-      expect(api.ensureNovelTrack).toHaveBeenCalledWith({ novelId: 'novel-1' })
-      expect(discreteMessage.success).toHaveBeenCalledWith('小说创作已开启')
-    })
-
-    it('失败提示并返回 false', async () => {
-      const api = setupWorkspaceMock({ ensureNovelTrack: vi.fn().mockRejectedValue(new Error('boom')) })
-      const store = useWorkspaceStore()
-      await expect(store.ensureNovelTrack('novel-1')).resolves.toBe(false)
-      expect(api.ensureNovelTrack).toHaveBeenCalled()
-      expect(discreteMessage.error).toHaveBeenCalled()
-    })
-  })
-
-  describe('ensureScreenplayTrack', () => {
-    it('开启成功提示并后台刷新列表', async () => {
-      const api = setupWorkspaceMock()
-      const store = useWorkspaceStore()
-      await expect(store.ensureScreenplayTrack('novel-1')).resolves.toBe(true)
-      expect(api.ensureScreenplayTrack).toHaveBeenCalledWith({ novelId: 'novel-1' })
-      expect(discreteMessage.success).toHaveBeenCalledWith('剧本创作已开启')
-    })
-
-    it('失败提示并返回 false', async () => {
-      const api = setupWorkspaceMock({ ensureScreenplayTrack: vi.fn().mockRejectedValue(new Error('boom')) })
-      const store = useWorkspaceStore()
-      await expect(store.ensureScreenplayTrack('novel-1')).resolves.toBe(false)
-      expect(api.ensureScreenplayTrack).toHaveBeenCalled()
-      expect(discreteMessage.error).toHaveBeenCalled()
-    })
-  })
-
   describe('loadNovels 形态兜底', () => {
     it('响应为 undefined 时按空列表处理（可选链兜底）', async () => {
       const api = setupWorkspaceMock({ listNovels: vi.fn().mockResolvedValue(undefined) })
@@ -201,7 +165,7 @@ describe('workspace store — 覆盖率补充', () => {
 
       await store.deleteNovels(['del-x'], false)
 
-      expect(discreteMessage.success).toHaveBeenCalledWith('已删除 1 本')
+      expect(discreteMessage.success).toHaveBeenCalledWith('已删除 1 部')
       expect(store.deleteDialogStatus).toBe('closing')
     })
   })

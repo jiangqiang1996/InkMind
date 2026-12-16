@@ -92,9 +92,13 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     // requireRecord 统一口径（SKILL_INSTALL/SKILL_UNINSTALL 同款）：null/数组/非对象一律拒为参数无效
     const input = requireRecord(data, '技能查询参数无效')
     const agentId = await requireQueryableAgentId(input.agentId, '技能查询参数无效')
-    // 两侧共用通道：作用域按 sender 窗口裁决（列表页查 global 代理技能合法，小说窗查 list 域代理拒绝）
+    // 两侧共用通道：作用域按 sender 窗口裁决（列表页查 global 代理技能合法，作品窗查 list 域代理拒绝）
     await assertAgentScopeForSender(windowManager, event, agentId)
-    const skills = await resolveSkillsForAgent(agentDir, agentId)
+    const novelId = windowManager.getNovelIdByWebContents(event.sender)
+    const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
+    const { detectProjectKind } = await import('../fs/project-kind.js')
+    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    const skills = await resolveSkillsForAgent(agentDir, agentId, { projectKind: projectKind ?? null })
     // 与官方注册表目录同一过滤口径：无描述的技能没有触发条件，模型永远无法按需加载，
     // 斜杠提示也不应把它列出来（否则用户选中后官方 get() 查不到正文）。
     return {

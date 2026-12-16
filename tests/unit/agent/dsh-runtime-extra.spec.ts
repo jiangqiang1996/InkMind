@@ -252,7 +252,7 @@ const h = vi.hoisted(() => {
    *  （web 工具族 / mcp__ 前缀名 / 未绑定名注入项）。宿主 ctx 与 agentCtx 两处同源。 */
   function registeredToolNames(): string[] {
     return [
-      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script'],
+      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'edit_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script'],
       ...state.globalToolNames,
       ...state.extraRegisteredNames,
     ]
@@ -2361,7 +2361,7 @@ it('generate_image 可见性门控：未配置图像模型或未绑定该工具�
     const novel = await openSession()
     expect(novel.agentCtx.restrictCalls).toHaveLength(1)
     expect(new Set(novel.agentCtx.restrictCalls[0].deny)).toEqual(
-      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script']),
+      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'edit_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script']),
     )
     // 裁决登记进身份：官方 spawn 的子会话按此名单 restrict，guard 同步执法
     expect(h.state.identities.get(novel.agent)!.sessionDeniedTools).toEqual(novel.agentCtx.restrictCalls[0].deny)

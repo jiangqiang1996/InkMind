@@ -36,7 +36,8 @@ import { resolveNovelTarget, novelProductPathRoot } from './novel-path.js'
 import { currentSandboxPolicy, fallbackSandboxPolicy, sandboxWriteVerdict } from './sandbox-enforcement.js'
 import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { effectiveScriptRanges, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
-import { mcpServerOf } from '../../shared/tool-catalog.js'
+import { isImageToolName, mcpServerOf } from '../../shared/tool-catalog.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
 import { getChapterWordsSetting, getScreenplayRangesSetting } from '../settings/runtime-settings.js'
 import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
@@ -163,7 +164,9 @@ export interface SubSessionInternalEvent {
 /** 一个调用方代理在 InkMind 域内的完整身份；在代理创建窗口注册，随代理销毁 */
 export interface AgentIdentity {
   agentId: string
-  /** 工作空间根（小说目录），路径解析边界 */
+  /** 当前作品类型（小说 / 剧本；列表页与设置页会话为 undefined）：技能、代理与提示词按类型隔离 */
+  projectKind?: import('../../shared/work-kind.js').WorkKind
+  /** 工作空间根（作品目录），路径解析边界 */
   cwd: string
   /** .inkmind 配置目录绝对路径：技能族定位已安装技能包（脚本执行与绑定解析） */
   agentDir: string
@@ -200,8 +203,8 @@ export interface AgentIdentity {
   readPolicyText?: string
   /** 预构建的目录指南文本（系统提示词注入；无文件能力时为 undefined） */
   directoryGuide?: string
-  /** 预构建的章节字数硬约束文本（静态政策：区间由模型调用 writing_params 读取；
-   *  仅当本会话同时绑定 writing_params 与 count_words 时有值）。
+  /** 预构建的章节字数硬约束文本（静态政策：区间由 count_words 与写入回执自动核对；
+   *  仅当本会话绑定 count_words 时有值）。
    *  装配期算好后随身份下发：子代理身份桥是同步回调，父文本原样复用 */
   wordCountPolicyText?: string
   /** 嵌套委派深度（顶层代理=0；sub_session 事件 depth=代理 depth+1，即根会话直子=1） */
@@ -286,7 +289,7 @@ export function readonlyDeniedTool(name: string): boolean {
     || C().agents.skillScriptToolNames.includes(name)
     || name === C().dsh.workflow.toolName
     || name === 'edit'
-    || name === 'generate_image'
+    || isImageToolName(name)
     || name === C().agents.delegationToolName
 }
 
@@ -295,6 +298,9 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   if (!identity) return `EAGENT_SESSION: 会话未初始化（代理身份未注册），拒绝执行工具 ${exec.name}`
   if (identity.toolsHidden === true) {
     return `EAGENT_PERM: 当前会话已隐藏全部工具，拒绝执行 ${exec.name}`
+  }
+  if (identity.projectKind && !agentMatchesKind(identity.agentId, identity.projectKind)) {
+    return `EAGENT_PERM: 代理 ${identity.agentId} 不适用于当前作品类型`
   }
   if (identity.denyTools?.includes(exec.name) || identity.sessionDeniedTools?.includes(exec.name)) {
     return `EAGENT_PERM: 当前会话已隐藏工具 ${exec.name}`
@@ -310,7 +316,7 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   if (mcpServerOf(exec.name) !== null) {
     return identity.allowedTools.includes(exec.name) ? undefined : `EAGENT_PERM: 代理 ${identity.agentId} 未绑定工具 ${exec.name}`
   }
-  if (identity.imageToolsVisible === false && exec.name === 'generate_image') {
+  if (identity.imageToolsVisible === false && isImageToolName(exec.name)) {
     return `EAGENT_PERM: 当前会话无权使用工具 ${exec.name}`
   }
   if (C().agents.skillToolNames.includes(exec.name) && identity.skillToolsVisible !== true) {
@@ -354,10 +360,10 @@ export function registerInkMindGlobalTools(ctx: {
   // 系统命令工具族（shell）由官方插件直注（dsh-pwsh-local/dsh-tool-pwsh 或 bash 对）：
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
+  disposers.push(ctx.tools.register(createEditImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
-  // writing_params 的注册归 builtin-tools（它同时是设置卡与变量的所有者）：
-  // 此处再注册会以「tool already registered」失败并在每次引导留下 ERROR 日志。
+  // 写作参数已融入具体工具（count_words / 章节事务 / script_inspect），不再有独立读取工具。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
   // 正文体检（格式 / 字数 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
@@ -1222,125 +1228,243 @@ export function createRunSkillScriptTool() {
 }
 
 // ---------------------------------------------------------------------------
-// generate_image：按提示词生成图片落盘工作空间（封面设计等）
+// generate_image / edit_image：文生图、图生图与图片编辑落盘工作空间
 // ---------------------------------------------------------------------------
+
+interface ImageToolArgs {
+  prompt: string
+  novel_id?: string
+  mode?: string
+  title?: string
+  author?: string
+  cover_text?: boolean
+  model?: string
+  size?: string
+  n?: number
+  seed?: number
+  reference_images?: string[]
+  mask_image?: string
+  quality?: string
+  style?: string
+  background?: string
+  output_format?: string
+  output_compression?: number
+  moderation?: string
+  input_fidelity?: string
+  user?: string
+  output_dir?: string
+}
+
+const IMAGE_TOOL_MODE_VALUES = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
+const IMAGE_TOOL_ENUM_OPTIONS: Record<string, string[]> = {
+  quality: ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd'],
+  style: ['vivid', 'natural'],
+  background: ['auto', 'transparent', 'opaque'],
+  output_format: ['png', 'jpeg', 'webp'],
+  moderation: ['auto', 'low'],
+  input_fidelity: ['high', 'low'],
+}
+
+/** 图像工具公共执行链（generate_image / edit_image 共用）：参数守卫 + 路径围栏 + 沙箱闸门 + 服务调用 + 事件推送 */
+export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unknown, exec: CouldBeToolExec): Promise<string> {
+  const toolName = kind === 'edit' ? 'edit_image' : 'generate_image'
+  const identity = getAgentIdentity(exec.agent)
+  if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+  try {
+    const input = rawInput as ImageToolArgs
+    if (typeof input.prompt !== 'string' || !input.prompt.trim()) return errorText('EAGENT_MODEL', '缺少 prompt 参数')
+    if (input.prompt.length > C().misc.promptMaxLength) return errorText('EAGENT_MODEL', '图片提示词超长')
+    // 目标小说：小说工作台会话恒为当前小说（显式 novel_id 只允许同书）；列表页会话必须显式指定。
+    const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
+    const requestedNovelId = typeof input.novel_id === 'string' ? input.novel_id.trim() : ''
+    if (!globalSession && requestedNovelId && requestedNovelId !== identity.scope.novelId) {
+      return errorText('EAGENT_PERM', '小说工作台会话只能为当前作品生成图片')
+    }
+    if (globalSession && !requestedNovelId) {
+      return errorText('EAGENT_MODEL', '列表页会话必须用 novel_id 指定目标作品（先用 list_novels 查 ID）')
+    }
+    const targetNovelId = globalSession ? requestedNovelId : identity.scope.novelId
+    if (input.mode !== undefined && (typeof input.mode !== 'string' || !IMAGE_TOOL_MODE_VALUES.includes(input.mode))) {
+      throw new Error(`图片模式参数无效（可选：${IMAGE_TOOL_MODE_VALUES.join('、')}）`)
+    }
+    if (input.cover_text !== undefined && typeof input.cover_text !== 'boolean') throw new Error('封面文字开关参数无效')
+    for (const [key, allowed] of Object.entries(IMAGE_TOOL_ENUM_OPTIONS)) {
+      const value = input[key as keyof ImageToolArgs]
+      if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
+        throw new Error(`图像参数 ${key} 无效（可选：${allowed.join('、')}）`)
+      }
+    }
+    if (input.output_compression !== undefined
+      && (typeof input.output_compression !== 'number' || !Number.isInteger(input.output_compression) || input.output_compression < 0 || input.output_compression > 100)) {
+      throw new Error('图像参数 output_compression 无效（须为 0-100 的整数）')
+    }
+    // 参考图/蒙版图/输出目录一律经 validatePath 的 realpath 边界校验：生产环境 cwd 恒存在，
+    // 合法的非存在叶子路径由 nearestExistingRealPath 上溯最近存在祖先解析成功。
+    // 不得对 WorkspaceBoundaryError/IO 错误回退纯词法 normalize——那会让工作区内指向
+    // 外部的符号链接绕过 realpath 围栏，使 reference_images 读到、output_dir 写到工作空间外；
+    // 围栏拒绝由末尾统一 catch 转成 EAGENT_PATH（本函数不另设分支）。
+    const resolveImagePath = (path: string): { normalizedRel: string; canonicalRel: string; absPath: string } => {
+      const target = validatePath(identity.cwd, path)
+      return { normalizedRel: target.normalizedRel, canonicalRel: target.canonicalRel, absPath: target.absPath }
+    }
+    let referencePaths: string[] | undefined
+    if (input.reference_images !== undefined) {
+      if (!Array.isArray(input.reference_images)) throw new Error('参考图路径参数无效')
+      referencePaths = []
+      for (const path of input.reference_images) {
+        if (typeof path !== 'string') throw new Error('参考图路径参数无效')
+        const target = resolveImagePath(path)
+        if (isConfigPath(target.canonicalRel)) {
+          return errorText('EAGENT_PERM', `${INKMIND_DIR} 配置目录不可读取: ${target.normalizedRel}`)
+        }
+        referencePaths.push(target.normalizedRel)
+      }
+    }
+    let maskPath: string | undefined
+    if (input.mask_image !== undefined) {
+      if (typeof input.mask_image !== 'string' || !input.mask_image.trim()) throw new Error('蒙版图路径参数无效')
+      const target = resolveImagePath(input.mask_image)
+      if (isConfigPath(target.canonicalRel)) {
+        return errorText('EAGENT_PERM', `${INKMIND_DIR} 配置目录不可读取: ${target.normalizedRel}`)
+      }
+      maskPath = target.normalizedRel
+    }
+    if (kind === 'edit' && (!referencePaths || referencePaths.length === 0)) {
+      return errorText('EAGENT_MODEL', '图片编辑必须提供 reference_images 底图')
+    }
+    const requestedOutputDir = input.output_dir ?? C().imageGeneration.outputDir
+    if (typeof requestedOutputDir !== 'string' || !requestedOutputDir.trim()) return errorText('EAGENT_MODEL', '输出目录参数无效')
+    const outputTarget = resolveImagePath(requestedOutputDir)
+    if (isConfigPath(outputTarget.canonicalRel)) {
+      return errorText('EAGENT_PERM', `${INKMIND_DIR} 配置目录不可写入: ${outputTarget.normalizedRel}`)
+    }
+    const outputDir = outputTarget.normalizedRel
+    // 出图也是「往磁盘写产物」：权限模式的沙箱轴对它与正文同一条尺，
+    // 否则「仅可查看」下仍能生成图片文件
+    const sandboxDenied = await sandboxWriteDenial(exec, identity, outputTarget.absPath)
+    if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: outputDir, tool: toolName })
+    console.log(`[dsh-tools] ${toolName} novelId=${targetNovelId} model=${input.model ?? '(默认)'} mode=${input.mode ?? (kind === 'edit' ? 'image-edit' : 'auto')} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
+    if (!(await hasImageModelConfigured(identity.agentDir))) {
+      return errorText('EAGENT_CONFIG', C().imageGeneration.notConfiguredMessage)
+    }
+    // 封面文字约束：generate_image 缺省按封面口径（自动补齐书名/作者名）；
+    // cover_text=false 时按普通出图（角色/场景/道具等）处理，不强制作者名也不追加书名文字。
+    // edit_image 缺省按普通图片编辑（不追加书名文字），只有显式 cover_text=true 时才走封面口径。
+    const coverText = kind === 'edit'
+      ? input.cover_text === true
+      : input.cover_text !== false
+    let title = typeof input.title === 'string' && input.title.trim() ? input.title : undefined
+    let author = typeof input.author === 'string' && input.author.trim() ? input.author : undefined
+    if (coverText) {
+      // 书名/作者名经单一解析点（记录展示名 + 两级作者名回退）：模型显式提供 title/author 时优先生效；
+      // 作者名解析失败按空处理，由 generateImages 的门禁统一拒绝（authorRequiredMessage）
+      const meta = await getEffectiveNovelMeta(targetNovelId).catch((error: unknown) => {
+        console.warn(`[dsh-tools] ${toolName} 书名/作者名解析失败，按未提供处理:`, error)
+        return null
+      })
+      title = title ?? meta?.title
+      author = author ?? meta?.author ?? ''
+    }
+    const outcome = await generateImages({
+      novelId: targetNovelId,
+      prompt: input.prompt,
+      ...(kind === 'edit' ? { mode: 'image-edit' as const } : {}),
+      ...(kind === 'generate' && typeof input.mode === 'string' ? { mode: input.mode as never } : {}),
+      ...(title !== undefined ? { title } : {}),
+      ...(author !== undefined ? { author } : {}),
+      ...(kind === 'edit' || input.cover_text !== undefined ? { coverText } : {}),
+      modelId: input.model,
+      size: input.size,
+      n: input.n,
+      seed: input.seed,
+      referencePaths,
+      ...(maskPath !== undefined ? { maskPath } : {}),
+      ...(typeof input.quality === 'string' ? { quality: input.quality as never } : {}),
+      ...(typeof input.style === 'string' ? { style: input.style as never } : {}),
+      ...(typeof input.background === 'string' ? { background: input.background as never } : {}),
+      ...(typeof input.output_format === 'string' ? { outputFormat: input.output_format as never } : {}),
+      ...(typeof input.output_compression === 'number' ? { outputCompression: input.output_compression } : {}),
+      ...(typeof input.moderation === 'string' ? { moderation: input.moderation as never } : {}),
+      ...(typeof input.input_fidelity === 'string' ? { inputFidelity: input.input_fidelity as never } : {}),
+      ...(typeof input.user === 'string' && input.user.trim() ? { user: input.user } : {}),
+      outputDir,
+      signal: exec.signal,
+    })
+    emitGeneratedImages(targetNovelId, outcome.files, outcome.model, 'tool')
+    return result(JSON.stringify({ files: outcome.files, model: outcome.model, warnings: outcome.warnings }))
+  } catch (error) {
+    if (error instanceof WorkspaceBoundaryError) {
+      return errorText('EAGENT_PATH', `${error.message}。参考图与输出目录必须在当前工作空间内。`)
+    }
+    return errorText('EAGENT_MODEL', `图片生成失败: ${errorMessageOf(error)}`)
+  }
+}
+
+type CouldBeToolExec = Readonly<ToolExecution>
 
 export function createGenerateImageTool() {
   return defineTool({
     name: 'generate_image',
-    description: '按提示词生成图片并落盘到当前小说工作空间（封面设计等场景）。prompt 必填；列表页会话（全局助手）必须用 novel_id 指定目标小说；title/author 提供时在画面中追加对应文字的渲染约束；model 缺省用默认图像模型；size/n/seed/output_dir 缺省用配置默认值；reference_images 为图生图参考图。返回 JSON 文本 { files, model, warnings }，files 为落盘文件清单（path 为工作空间相对路径）。',
+    description: '按提示词生成图片并落盘到当前作品工作空间。支持 OpenAI 官方文生图与图生图：不传 reference_images 为文生图（/images/generations）；传 reference_images 为图生图（/images/edits）。prompt 必填；列表页会话（全局助手）必须用 novel_id 指定目标作品；title/author 提供时在画面中追加对应文字渲染约束；非封面图片（角色三视图、场景、道具等）请传 cover_text=false，避免自动追加书名与作者名。可选 OpenAI 官方参数：mode、quality、style、background、output_format、output_compression、moderation、input_fidelity；model 缺省用默认图像模型；size/n/seed/output_dir 缺省用配置默认值。需要局部重绘或编辑已有图片请改用 edit_image。返回 JSON 文本 { files, model, warnings }，files 为落盘文件清单（path 为工作空间相对路径）。',
     parameters: {
       prompt: { type: 'string', required: true, description: '图片描述提示词（最终提示词全文）' },
-      novel_id: { type: 'string', description: '目标小说 ID（列表页会话必填；小说工作台会话可省，缺省用当前小说）' },
-      title: { type: 'string', description: '书名；提供则画面必须渲染书名文字' },
-      author: { type: 'string', description: '作者名；提供则画面必须渲染作者名文字，缺省用工作空间解析出的有效作者名' },
+      novel_id: { type: 'string', description: '目标作品 ID（列表页会话必填；作品工作台会话可省，缺省用当前作品）' },
+      mode: { type: 'string', description: '工作模式：auto（缺省，按输入推导）、text-to-image（文生图）、image-to-image（图生图）；图片编辑请用 edit_image' },
+      title: { type: 'string', description: '书名；提供则画面必须渲染书名文字（仅 cover_text 为真时生效）' },
+      author: { type: 'string', description: '作者名；提供则画面必须渲染作者名文字（仅 cover_text 为真时生效）' },
+      cover_text: { type: 'boolean', description: '是否按封面口径追加书名/作者名渲染约束；缺省 true。角色三视图、场景、道具等非封面图片请传 false' },
       model: { type: 'string', description: '图像模型引用 providerId:modelId，缺省用默认图像模型' },
-      size: { type: 'string', description: '图片尺寸（宽x高，须在配置白名单内），缺省用默认尺寸' },
+      size: { type: 'string', description: '图片尺寸（宽x高或 auto，须在配置白名单内），缺省用默认尺寸' },
       n: { type: 'number', description: '生成候选张数（1..配置上限），缺省生成 1 张' },
       seed: { type: 'number', description: '随机种子（同种子可复现画面），缺省随机' },
-      reference_images: { type: 'array', items: { type: 'string' }, description: '参考图的工作空间相对路径清单（图生图）' },
+      reference_images: { type: 'array', items: { type: 'string' }, description: '参考图的工作空间相对路径清单（图生图；仅支持 png/jpg/webp/gif/bmp/ico/svg）' },
+      quality: { type: 'string', description: 'OpenAI 图片质量：auto、low、medium、high、xhigh、max、standard、hd（模型支持为准）' },
+      style: { type: 'string', description: 'OpenAI 图片风格（文生图，dall-e-3 等支持）：vivid、natural' },
+      background: { type: 'string', description: 'OpenAI 背景：auto、transparent、opaque（transparent 需 png/webp）' },
+      output_format: { type: 'string', description: 'OpenAI 输出格式：png、jpeg、webp' },
+      output_compression: { type: 'number', description: 'OpenAI 输出压缩率 0-100（仅 jpeg/webp）' },
+      moderation: { type: 'string', description: 'OpenAI 内容审核级别（文生图）：auto、low' },
+      input_fidelity: { type: 'string', description: 'OpenAI 输入保真度（图生图/编辑）：high、low' },
+      user: { type: 'string', description: 'OpenAI 用户标识（可选）' },
       output_dir: { type: 'string', description: '落盘目录（工作空间相对路径），缺省用默认封面设计目录' },
     },
     output: {
       schema: { type: 'string' },
       render: (_args, value) => [{ type: 'text', text: String(value) }],
     },
-    async execute(args, exec) {
-      const identity = getAgentIdentity(exec.agent)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      try {
-        const input = args as {
-          prompt: string
-          novel_id?: string
-          title?: string
-          author?: string
-          model?: string
-          size?: string
-          n?: number
-          seed?: number
-          reference_images?: string[]
-          output_dir?: string
-        }
-        if (typeof input.prompt !== 'string' || !input.prompt.trim()) return errorText('EAGENT_MODEL', '缺少 prompt 参数')
-        if (input.prompt.length > C().misc.promptMaxLength) return errorText('EAGENT_MODEL', '图片提示词超长')
-        // 目标小说：小说工作台会话恒为当前小说（显式 novel_id 只允许同书）；列表页会话必须显式指定。
-        // 图片服务按 novelId 解析小说目录并落盘，越权指定他书会把产物写错域，故在此先挡。
-        const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
-        const requestedNovelId = typeof input.novel_id === 'string' ? input.novel_id.trim() : ''
-        if (!globalSession && requestedNovelId && requestedNovelId !== identity.scope.novelId) {
-          return errorText('EAGENT_PERM', '小说工作台会话只能为当前小说生成封面')
-        }
-        if (globalSession && !requestedNovelId) {
-          return errorText('EAGENT_MODEL', '列表页会话必须用 novel_id 指定目标小说（先用 list_novels 查 ID）')
-        }
-        const targetNovelId = globalSession ? requestedNovelId : identity.scope.novelId
-        // 参考图/输出目录一律经 validatePath 的 realpath 边界校验：生产环境 cwd 恒存在，
-        // 合法的非存在叶子路径由 nearestExistingRealPath 上溯最近存在祖先解析成功。
-        // 不得对 WorkspaceBoundaryError/IO 错误回退纯词法 normalize——那会让工作区内指向
-        // 外部的符号链接绕过 realpath 围栏，使 reference_images 读到、output_dir 写到工作空间外；
-        // 围栏拒绝由末尾统一 catch 转成 EAGENT_PATH（本函数不另设分支）。
-        const resolveImagePath = (path: string): { normalizedRel: string; canonicalRel: string; absPath: string } => {
-          const target = validatePath(identity.cwd, path)
-          return { normalizedRel: target.normalizedRel, canonicalRel: target.canonicalRel, absPath: target.absPath }
-        }
-        let referencePaths: string[] | undefined
-        if (input.reference_images !== undefined) {
-          if (!Array.isArray(input.reference_images)) throw new Error('参考图路径参数无效')
-          referencePaths = []
-          for (const path of input.reference_images) {
-            if (typeof path !== 'string') throw new Error('参考图路径参数无效')
-            const target = resolveImagePath(path)
-            if (isConfigPath(target.canonicalRel)) {
-              return errorText('EAGENT_PERM', `${INKMIND_DIR} 配置目录不可读取: ${target.normalizedRel}`)
-            }
-            referencePaths.push(target.normalizedRel)
-          }
-        }
-        const requestedOutputDir = input.output_dir ?? C().imageGeneration.outputDir
-        if (typeof requestedOutputDir !== 'string' || !requestedOutputDir.trim()) return errorText('EAGENT_MODEL', '输出目录参数无效')
-        const outputTarget = resolveImagePath(requestedOutputDir)
-        if (isConfigPath(outputTarget.canonicalRel)) {
-          return errorText('EAGENT_PERM', `${INKMIND_DIR} 配置目录不可写入: ${outputTarget.normalizedRel}`)
-        }
-        const outputDir = outputTarget.normalizedRel
-        // 出图也是「往磁盘写产物」：权限模式的沙箱轴对它与正文同一条尺，
-        // 否则「仅可查看」下仍能生成封面文件
-        const sandboxDenied = await sandboxWriteDenial(exec, identity, outputTarget.absPath)
-        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: outputDir, tool: 'generate_image' })
-        console.log(`[dsh-tools] generate_image novelId=${targetNovelId} model=${input.model ?? '(默认)'} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
-        if (!(await hasImageModelConfigured(identity.agentDir))) {
-          return errorText('EAGENT_CONFIG', C().imageGeneration.notConfiguredMessage)
-        }
-        // 书名/作者名经单一解析点（记录展示名 + 两级作者名回退）：模型显式提供 title/author 时优先生效；
-        // 作者名解析失败按空处理，由 generateImages 的门禁统一拒绝（authorRequiredMessage）
-        const meta = await getEffectiveNovelMeta(targetNovelId).catch((error: unknown) => {
-          console.warn('[dsh-tools] generate_image 书名/作者名解析失败，按未提供处理:', error)
-          return null
-        })
-        const title = typeof input.title === 'string' && input.title.trim() ? input.title : meta?.title
-        const author = typeof input.author === 'string' && input.author.trim() ? input.author : meta?.author ?? ''
-        const outcome = await generateImages({
-          novelId: targetNovelId,
-          prompt: input.prompt,
-          title,
-          author,
-          modelId: input.model,
-          size: input.size,
-          n: input.n,
-          seed: input.seed,
-          referencePaths,
-          outputDir,
-          signal: exec.signal,
-        })
-        emitGeneratedImages(targetNovelId, outcome.files, outcome.model, 'tool')
-        return result(JSON.stringify({ files: outcome.files, model: outcome.model, warnings: outcome.warnings }))
-      } catch (error) {
-        if (error instanceof WorkspaceBoundaryError) {
-          return errorText('EAGENT_PATH', `${error.message}。参考图与输出目录必须在当前工作空间内。`)
-        }
-        return errorText('EAGENT_MODEL', `图片生成失败: ${errorMessageOf(error)}`)
-      }
+    execute: (args, exec) => executeImageTool('generate', args, exec),
+  })
+}
+
+export function createEditImageTool() {
+  return defineTool({
+    name: 'edit_image',
+    description: '编辑已有图片并落盘到当前作品工作空间（OpenAI 官方图片编辑 /images/edits）：prompt 写清楚要改什么、保留什么；reference_images 传底图（支持单张或多张，gpt-image 最多 10 张、dall-e-2 仅 1 张）；mask_image 可选，传与底图同尺寸同格式的 PNG 蒙版，透明区域为需要修改的区域（局部重绘/消除/替换）；不传蒙版则按指令对整张图编辑。支持 quality、background、output_format、output_compression、input_fidelity、size、n 等 OpenAI 官方参数。cover_text 缺省 false（不自动追加书名/作者名，适合角色/场景/道具图）；需要编辑封面并追加书名作者文字时传 cover_text=true。返回 JSON 文本 { files, model, warnings }。',
+    parameters: {
+      prompt: { type: 'string', required: true, description: '图片编辑指令：要修改的内容、保留的内容与目标效果' },
+      novel_id: { type: 'string', description: '目标作品 ID（列表页会话必填；作品工作台会话可省，缺省用当前作品）' },
+      reference_images: { type: 'array', required: true, items: { type: 'string' }, description: '底图的工作空间相对路径清单（必填，至少 1 张；使用蒙版时只能 1 张）' },
+      mask_image: { type: 'string', description: '蒙版图的工作空间相对路径（可选）：PNG，透明区域为要修改的区域，须与底图同尺寸' },
+      title: { type: 'string', description: '书名；cover_text 为真时画面必须渲染书名文字' },
+      author: { type: 'string', description: '作者名；cover_text 为真时画面必须渲染作者名文字' },
+      cover_text: { type: 'boolean', description: '是否按封面口径追加书名/作者名渲染约束；缺省 false' },
+      model: { type: 'string', description: '图像模型引用 providerId:modelId，缺省用默认图像模型' },
+      size: { type: 'string', description: '图片尺寸（宽x高或 auto，须在配置白名单内），缺省用默认尺寸' },
+      n: { type: 'number', description: '生成张数（1..配置上限），缺省 1 张' },
+      seed: { type: 'number', description: '随机种子（模型支持时生效）' },
+      quality: { type: 'string', description: 'OpenAI 图片质量：auto、low、medium、high、xhigh、max、standard、hd' },
+      background: { type: 'string', description: 'OpenAI 背景：auto、transparent、opaque' },
+      output_format: { type: 'string', description: 'OpenAI 输出格式：png、jpeg、webp' },
+      output_compression: { type: 'number', description: 'OpenAI 输出压缩率 0-100（仅 jpeg/webp）' },
+      input_fidelity: { type: 'string', description: 'OpenAI 输入保真度：high、low' },
+      user: { type: 'string', description: 'OpenAI 用户标识（可选）' },
+      output_dir: { type: 'string', description: '落盘目录（工作空间相对路径），缺省用默认封面设计目录' },
     },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value) }],
+    },
+    execute: (args, exec) => executeImageTool('edit', args, exec),
   })
 }
 
@@ -1428,7 +1552,7 @@ function denyReadTarget(error: ReadableTargetFailure): string {
 export function createCountWordsTool() {
   return defineTool({
     name: 'count_words',
-    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（截断时另有 truncated 与 omitted）。',
+    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）；对单个 正文/*.txt 或 剧本/正文/*.script 未传 min/max 时会自动按当前配置的章节字数区间或短剧单集字数区间核对并在回执中返回 range/within/autoRange。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（自动核对时另有 autoRange；截断时另有 truncated 与 omitted）。',
     parameters: {
       path: { type: 'string', required: true, description: '文件域根下的相对路径；本轮用户选择范围可使用 grant 授权的绝对路径。目录按其直属文本文件统计' },
       min: { type: 'number', description: '字数下限，仅用于核对区间；省略即不限' },
@@ -1509,23 +1633,41 @@ export function createCountWordsTool() {
           files.push({ path, words })
         }
         const counted = files.filter((item): item is { path: string; words: number } => 'words' in item)
+        // 写作区间融入具体工具：未显式传 min/max 且目标为单个正文 .txt 或剧本 .script 时，
+        // 自动读取当前配置的章节字数区间 / 短剧单集字数区间并核对（不再有独立的写作参数读取工具）。
+        let autoRangeKind: 'chapter' | 'screenplay' | undefined
+        let autoRange: { min: number; max: number } | undefined
+        if (min === undefined && max === undefined && counted.length === 1 && candidates === null) {
+          const rel = normalizedRel.replace(/\\/g, '/')
+          if (isScriptPath(rel) || /(^|\/)剧本\/正文\/[^/]+\.script$/i.test(rel)) {
+            const ranges = await readScriptRanges().catch(() => null)
+            if (ranges?.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
+          } else if (/(^|\/)正文\/[^/]+\.txt$/i.test(rel)) {
+            autoRange = await readChapterWordsRange()
+            autoRangeKind = 'chapter'
+          }
+        }
+        const effectiveMin = min ?? autoRange?.min
+        const effectiveMax = max ?? autoRange?.max
+        const autoApplied = min === undefined && max === undefined && autoRange !== undefined
         // 区间核对：total 与 files 的量纲相同（都是字数），目录目标即全目录合计。
-        // 回执只回显调用方实际给出的边界：未给的一端不写成 Infinity（JSON 会变成 null，
+        // 回执只回显实际生效的边界：未给的一端不写成 Infinity（JSON 会变成 null，
         // 模型会把它误读成一个具体上限）。
-        const lower = min ?? 0
-        const upper = max ?? Number.POSITIVE_INFINITY
+        const lower = effectiveMin ?? 0
+        const upper = effectiveMax ?? Number.POSITIVE_INFINITY
         const within = counted.length > 0 && total >= lower && total <= upper
         const range = {
-          ...(min !== undefined ? { min } : {}),
-          ...(max !== undefined ? { max } : {}),
+          ...(effectiveMin !== undefined ? { min: effectiveMin } : {}),
+          ...(effectiveMax !== undefined ? { max: effectiveMax } : {}),
         }
         console.log(`[dsh-tools] count_words novelId=${identity.scope.novelId} files=${counted.length} skipped=${files.length - counted.length} total=${total} omitted=${omitted} within=${within}`)
         return result(JSON.stringify({
           files,
           total,
           ...(omitted > 0 ? { truncated: true, omitted } : {}),
-          within: min === undefined && max === undefined ? undefined : within,
-          range: min === undefined && max === undefined ? undefined : range,
+          within: effectiveMin === undefined && effectiveMax === undefined ? undefined : within,
+          range: effectiveMin === undefined && effectiveMax === undefined ? undefined : range,
+          ...(autoApplied ? { autoRange: autoRangeKind } : {}),
         }))
       } catch (error) {
         if (error instanceof WorkspaceBoundaryError) {

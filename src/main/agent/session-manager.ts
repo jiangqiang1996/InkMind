@@ -4,6 +4,7 @@
 import type { WindowManager } from '../window-manager.js'
 import { type AgentId, agentLabels, type AgentPersonaConfig, type AgentTurnResponse, type AgentListResponse, type AgentPendingAction, type PendingCancelCause, type AgentSwitchResponse, type AgentSessionPrunedPayload } from '../../shared/types/agent.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
+import { agentMatchesKind } from '../../shared/work-kind.js'
 import type { BatchProgressPayload } from '../../shared/types/writing.js'
 import type { FileChangeSummary, PendingDelivery } from '../../shared/types/index.js'
 import type { VersionListRequest } from '../../shared/types/version.js'
@@ -1310,11 +1311,11 @@ export class SessionManager {
   }
 
 
-  async listAgents(): Promise<AgentListResponse> {
+  async listAgents(projectKind?: 'novel' | 'screenplay' | null): Promise<AgentListResponse> {
     const mapping = await this.directoryMapping()
     const mappedDirs = new Map<string, string>()
     for (const [prefix, agentId] of Object.entries(mapping)) mappedDirs.set(agentId, prefix.replace(/\/$/, ''))
-    // 作用域过滤与内置/自定义合并经 agent-scope 单一实现：小说窗口选择器只收 scope ∈ {novel, both}，
+    // 作用域过滤与内置/自定义合并经 agent-scope 单一实现：作品窗口选择器只收 scope ∈ {novel, both}，
     // 目录映射命中的内置代理 trigger=auto；自定义代理无目录映射语义（trigger 恒 manual）
     const agents = await listScopedAgents(
       scope => scope !== 'list',
@@ -1323,7 +1324,9 @@ export class SessionManager {
         return { directory, trigger: directory === null ? 'manual' : 'auto' }
       },
     )
-    return { agents }
+    // 作品类型隔离：小说项目只保留小说与公用代理，剧本项目只保留剧本与公用代理
+    const scoped = projectKind ? agents.filter(agent => agentMatchesKind(agent.agentId, projectKind)) : agents
+    return { agents: scoped }
   }
 
   // 窗口关闭时释放会话状态（ADR-013）：在途任务中止；持久会话产物保留，

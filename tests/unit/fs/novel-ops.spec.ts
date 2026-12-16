@@ -22,8 +22,6 @@ import {
   isNovelDirIdShape,
   mergeAdoptedNovelRecords,
   scanUnregisteredNovels,
-  ensureNovelTrack,
-  ensureScreenplayTrack,
   detectWorkTracks,
 } from '../../../src/main/fs/novel-ops'
 import { createEntry } from '../../../src/main/fs/file-ops'
@@ -95,71 +93,47 @@ describe('createNovel', () => {
     expect(existsSync(join(novel.path, '.inkmind'))).toBe(true)
   }, 15_000)
 
-  it('默认为小说轨：不创建剧本目录', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '默认轨' }, recordsPath)
+  it('默认为小说项目：不创建剧本目录', async () => {
+    const novel = await createNovel(workspaceRoot, { name: '默认类型' }, recordsPath)
+    expect(novel.kind).toBe('novel')
     expect(novel.tracks).toEqual(['novel'])
     expect(existsSync(join(novel.path, '剧本'))).toBe(false)
   })
 
-  it('纯剧本轨：只建共享目录与剧本骨架，不建卷纲/章纲/正文', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '纯剧本' , tracks: ['screenplay'] }, recordsPath)
+  it('剧本项目：独立剧本目录结构，不创建小说目录', async () => {
+    const novel = await createNovel(workspaceRoot, { name: '剧本项目', kind: 'screenplay' }, recordsPath)
+    expect(novel.kind).toBe('screenplay')
     expect(novel.tracks).toEqual(['screenplay'])
     expect(existsSync(join(novel.path, '剧本', '大纲'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '正文'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '00-剧本设定.md'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '角色表.md'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '连续性台账.md'))).toBe(true)
-    expect(existsSync(join(novel.path, '正文'))).toBe(false)
-    expect(existsSync(join(novel.path, '卷纲'))).toBe(false)
-    expect(existsSync(join(novel.path, '章纲'))).toBe(false)
-    expect(existsSync(join(novel.path, '设计'))).toBe(true)
-    expect(existsSync(join(novel.path, '总纲'))).toBe(true)
+    expect(existsSync(join(novel.path, '剧本', '视觉资产', '角色'))).toBe(true)
+    expect(existsSync(join(novel.path, '剧本', '视觉资产', '场景'))).toBe(true)
+    expect(existsSync(join(novel.path, '剧本', '视觉资产', '道具'))).toBe(true)
     expect(existsSync(join(novel.path, '资料库'))).toBe(true)
-  })
-
-  it('双轨：小说与剧本骨架同时建立', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '双轨', tracks: ['novel', 'screenplay'] }, recordsPath)
-    expect(novel.tracks).toEqual(['novel', 'screenplay'])
-    for (const dir of ['正文', '卷纲', '章纲', '剧本/大纲', '剧本/正文']) {
-      expect(existsSync(join(novel.path, dir)), dir).toBe(true)
+    for (const dir of ['设计', '总纲', '卷纲', '章纲', '正文', '伏笔']) {
+      expect(existsSync(join(novel.path, dir)), dir).toBe(false)
     }
-    expect(detectWorkTracks(novel.path)).toEqual(['novel', 'screenplay'])
-  })
-
-  it('ensureNovelTrack 为纯剧本作品补齐小说目录，幂等且不覆盖已有文件', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '后开小说', tracks: ['screenplay'] }, recordsPath)
     expect(detectWorkTracks(novel.path)).toEqual(['screenplay'])
-    await mkdir(join(novel.path, '卷纲'), { recursive: true })
-    await writeFile(join(novel.path, '卷纲', '作者卷纲.md'), '# 作者卷纲\n', 'utf-8')
-
-    const first = await ensureNovelTrack(novel.path)
-    expect(first.created.sort()).toEqual(['章纲', '正文'].sort())
-    for (const dir of ['正文', '卷纲', '章纲']) expect(existsSync(join(novel.path, dir)), dir).toBe(true)
-    expect(detectWorkTracks(novel.path)).toEqual(['novel', 'screenplay'])
-    expect(await readFile(join(novel.path, '卷纲', '作者卷纲.md'), 'utf-8')).toBe('# 作者卷纲\n')
-
-    const second = await ensureNovelTrack(novel.path)
-    expect(second.created).toEqual([])
   })
 
-  it('ensureScreenplayTrack 幂等，且不覆盖作者已编辑的种子文件', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '后开剧本' }, recordsPath)
-    const first = await ensureScreenplayTrack(novel.path)
-    expect(first.created.sort()).toEqual([
-      '剧本/00-剧本设定.md',
-      '剧本/角色表.md',
-      '剧本/连续性台账.md',
-    ].sort())
-    await writeFile(join(novel.path, '剧本', '00-剧本设定.md'), '# 作者自定义\n', 'utf-8')
-    const second = await ensureScreenplayTrack(novel.path)
-    expect(second.created).toEqual([])
-    expect(await readFile(join(novel.path, '剧本', '00-剧本设定.md'), 'utf-8')).toBe('# 作者自定义\n')
+  it('旧 tracks 单元素兼容；同时传两种类型直接拒绝', async () => {
+    const legacy = await createNovel(workspaceRoot, { name: '旧入参', tracks: ['screenplay'] }, recordsPath)
+    expect(legacy.kind).toBe('screenplay')
+    expect(legacy.tracks).toEqual(['screenplay'])
+    await expect(
+      createNovel(workspaceRoot, { name: '双轨禁止', tracks: ['novel', 'screenplay'] }, recordsPath),
+    ).rejects.toThrow('作品类型只能选择小说或剧本之一')
   })
 
-  it('listNovels 按目录事实返回 tracks', async () => {
-    const novel = await createNovel(workspaceRoot, { name: '轨道列表', tracks: ['screenplay'] }, recordsPath)
+  it('listNovels 返回 kind 与单元素 tracks', async () => {
+    const novel = await createNovel(workspaceRoot, { name: '类型列表', kind: 'screenplay' }, recordsPath)
     const list = await listNovels(workspaceRoot, recordsPath)
-    expect(list.find(item => item.id === novel.id)?.tracks).toEqual(['screenplay'])
+    const found = list.find(item => item.id === novel.id)
+    expect(found?.kind).toBe('screenplay')
+    expect(found?.tracks).toEqual(['screenplay'])
   })
 
   it('创建 status.json 使用 schemaVersion 2', async () => {
@@ -251,7 +225,7 @@ describe('createNovel', () => {
     // 创建 novels.json 为一个目录，导致 writeJson 失败，触发清理
     await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
     await mkdir(join(workspaceRoot, '.inkmind', 'novels.json'))
-    await expect(createNovel(workspaceRoot, { name: 'cleanup-fail' }, recordsPath)).rejects.toThrow('创建小说失败')
+    await expect(createNovel(workspaceRoot, { name: 'cleanup-fail' }, recordsPath)).rejects.toThrow('创建作品失败')
     // 清理后根下不得残留任何 nv- 小说目录（目录名已随机化，无法凭旧名断言）
     const entries = await readdir(workspaceRoot)
     expect(entries.filter(entry => entry.startsWith('nv-'))).toEqual([])

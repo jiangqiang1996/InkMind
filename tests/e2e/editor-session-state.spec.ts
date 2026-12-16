@@ -56,7 +56,7 @@ async function openWorkspace(): Promise<Page> {
 async function openFile(name: string): Promise<void> {
   const ws = await openWorkspace()
   await ws.locator('.section-btn').filter({ hasText: '正文' }).click()
-  await ws.getByRole('tree', { name: '小说文件树' }).locator(`.file-tree-node[data-tree-path="正文/${name}"]`).click()
+  await ws.getByRole('tree', { name: '作品文件树' }).locator(`.file-tree-node[data-tree-path="正文/${name}"]`).click()
   await expect(ws.locator('.file-tab.active')).toContainText(name)
 }
 

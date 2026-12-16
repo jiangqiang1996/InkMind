@@ -109,9 +109,30 @@ export function collectImageModelRefs(models: ModelsFile): string[] {
   return collectImageModels(models).map(item => `${item.providerId}:${item.modelId}`)
 }
 
-/** 是否已配置至少一个图像模型（未配置时 generate_image 工具对模型不可见，面板入口提示 notConfiguredMessage） */
+/**
+ * 图像工具是否已完整配置（未配置时不注入 generate_image / edit_image 到代理循环）：
+ * 需要至少一个图像供应商同时具备 Base URL（Google 可用官方端点）、模型 ID、默认图像模型引用与已保存的 API Key；
+ * 任一缺失都按未配置处理，工具对模型不可见。
+ */
 export async function hasImageModelConfigured(agentDir: string): Promise<boolean> {
-  return (await listConfiguredImageModels(agentDir)).length > 0
+  const models = await readModelsFile(join(agentDir, C().paths.modelsFile))
+  if (collectImageModels(models).length === 0) return false
+  let resolved: ResolvedImageModel
+  try {
+    resolved = resolveImageModelRef(models)
+  } catch {
+    return false
+  }
+  const provider = resolved.provider
+  if (provider.api !== 'google-generative-ai' && !provider.baseUrl?.trim()) return false
+  if (!provider.models?.some(model => model && model.id === resolved.modelId)) return false
+  try {
+    const auth = await loadAuthMap(agentDir)
+    const encrypted = auth[imageAuthKey(provider.id)]
+    return typeof encrypted === 'string' && encrypted.trim() !== ''
+  } catch {
+    return false
+  }
 }
 
 /** ModelsFile → 全量图像模型清单（readModelsFile 已做元素级自愈，此处再过滤缺字符串 id 的损坏条目） */
@@ -174,7 +195,7 @@ export function resolveImageModelRef(models: ModelsFile, modelId?: string | null
 async function loadImageApiKey(inkmindDir: string, providerId: string): Promise<string> {
   const auth = await loadAuthMap(inkmindDir)
   const encrypted = auth[imageAuthKey(providerId)]
-  if (!encrypted) throw new Error(`图像供应商 ${providerId} 未配置 API Key，请到 设置 → 图像生成 中填写`)
+  if (!encrypted) throw new Error(`图像供应商 ${providerId} 未配置 API Key，请到 设置 → 模型工具 → 图像生成与编辑工具 中填写`)
   return SafeStorageHelper.decrypt(encrypted)
 }
 
@@ -293,15 +314,134 @@ export function assertSafeOutputDir(outputDir: string): string {
   })
 }
 
-/** 参考图路径守卫：与输出目录同口径（工作空间内相对路径、禁 ..、禁 .inkmind——win32 归一小写比较） */
-function assertSafeReferencePath(referencePath: string): string {
+/**
+ * 参考图 / 蒙版图路径守卫：与输出目录同口径（工作空间内相对路径、禁 ..、禁 .inkmind——win32 归一小写比较）
+ */
+function assertSafeReferencePath(imagePath: string, label: '参考图' | '蒙版图' = '参考图'): string {
   // 参考图场景的遍历段与 .inkmind 目录共用一条文案（既有测试钉住的措辞）
-  return normalizeWorkspaceRelative(referencePath, {
-    invalid: '参考图路径无效',
-    absolute: '参考图必须是工作空间内的相对路径',
-    traversal: '参考图路径无效（禁止路径遍历与 .inkmind 目录）',
-    inkmind: '参考图路径无效（禁止路径遍历与 .inkmind 目录）'
+  return normalizeWorkspaceRelative(imagePath, {
+    invalid: `${label}路径无效`,
+    absolute: `${label}必须是工作空间内的相对路径`,
+    traversal: `${label}路径无效（禁止路径遍历与 .inkmind 目录）`,
+    inkmind: `${label}路径无效（禁止路径遍历与 .inkmind 目录）`
   })
+}
+
+// ---------------------------------------------------------------------------
+// 图像工作模式与 OpenAI 官方参数（纯函数，导出供单测）
+// ---------------------------------------------------------------------------
+
+const IMAGE_MODES: readonly string[] = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
+const IMAGE_QUALITIES: readonly string[] = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd']
+const IMAGE_BACKGROUNDS: readonly string[] = ['auto', 'transparent', 'opaque']
+const IMAGE_OUTPUT_FORMATS: readonly string[] = ['png', 'jpeg', 'webp']
+const IMAGE_MODERATIONS: readonly string[] = ['auto', 'low']
+const IMAGE_STYLES: readonly string[] = ['vivid', 'natural']
+const IMAGE_INPUT_FIDELITIES: readonly string[] = ['high', 'low']
+
+export type ResolvedImageMode = 'text-to-image' | 'image-to-image' | 'image-edit'
+
+/** 裁决图像工作模式（auto 按输入推导）并拦截互相矛盾的组合（抛出中文原因） */
+export function resolveImageOperation(input: {
+  mode?: unknown
+  referencePaths?: readonly string[]
+  maskPath?: string
+}): ResolvedImageMode {
+  const rawMode = input.mode === undefined || input.mode === null ? 'auto' : input.mode
+  if (typeof rawMode !== 'string' || !IMAGE_MODES.includes(rawMode)) {
+    throw new Error(`图片模式无效：${String(rawMode)}（可选：auto、text-to-image、image-to-image、image-edit）`)
+  }
+  const mode = rawMode as ImageGenerateRequest['mode'] ?? 'auto'
+  const hasReferences = (input.referencePaths?.length ?? 0) > 0
+  const hasMask = typeof input.maskPath === 'string' && input.maskPath.trim().length > 0
+  if (hasMask) {
+    if (mode === 'text-to-image' || mode === 'image-to-image') {
+      throw new Error('蒙版图只能用于图片编辑模式（image-edit）')
+    }
+    if (!hasReferences) throw new Error('图片编辑模式使用蒙版图时必须同时提供底图（referencePaths）')
+    if ((input.referencePaths?.length ?? 0) !== 1) throw new Error('使用蒙版图进行图片编辑时只能提供 1 张底图')
+    return 'image-edit'
+  }
+  if (mode === 'auto') return hasReferences ? 'image-to-image' : 'text-to-image'
+  if (mode === 'text-to-image') {
+    if (hasReferences) throw new Error('文生图模式（text-to-image）不能传入参考图')
+    return 'text-to-image'
+  }
+  if (mode === 'image-to-image' || mode === 'image-edit') {
+    if (!hasReferences) throw new Error(`${mode === 'image-to-image' ? '图生图' : '图片编辑'}模式必须提供参考图（referencePaths）`)
+    return mode
+  }
+  return hasReferences ? 'image-to-image' : 'text-to-image'
+}
+
+/** 校验 OpenAI 官方可选参数（值域与官方文档一致；未传/空串视为缺省） */
+function validateImageOptions(req: GenerateImageRequest): void {
+  const checks: Array<[keyof GenerateImageRequest, readonly string[], string, string]> = [
+    ['quality', IMAGE_QUALITIES, '图片质量', 'auto、low、medium、high、xhigh、max、standard、hd'],
+    ['background', IMAGE_BACKGROUNDS, '图片背景', 'auto、transparent、opaque'],
+    ['outputFormat', IMAGE_OUTPUT_FORMATS, '输出格式', 'png、jpeg、webp'],
+    ['moderation', IMAGE_MODERATIONS, '内容审核级别', 'auto、low'],
+    ['style', IMAGE_STYLES, '图片风格', 'vivid、natural'],
+    ['inputFidelity', IMAGE_INPUT_FIDELITIES, '输入保真度', 'high、low']
+  ]
+  for (const [key, allowed, label, options] of checks) {
+    const value = req[key]
+    if (value === undefined) continue
+    if (typeof value !== 'string' || !allowed.includes(value)) {
+      throw new Error(`${label}参数无效：${String(value)}（可选：${options}）`)
+    }
+  }
+  if (req.outputCompression !== undefined) {
+    if (typeof req.outputCompression !== 'number' || !Number.isInteger(req.outputCompression) || req.outputCompression < 0 || req.outputCompression > 100) {
+      throw new Error('输出压缩率参数无效（须为 0-100 的整数）')
+    }
+  }
+  if (req.user !== undefined && (typeof req.user !== 'string' || req.user.length > 256 || req.user.includes('\0'))) {
+    throw new Error('用户标识参数无效')
+  }
+  if (req.coverText !== undefined && typeof req.coverText !== 'boolean') {
+    throw new Error('封面文字开关参数无效')
+  }
+}
+
+/** 读取工作空间内图像输入（参考图 / 蒙版图）：路径守卫 + canonical 围栏 + 大小上限 + 图像签名确认 */
+async function readWorkspaceImageInput(
+  cwd: string,
+  inputPath: string,
+  label: '参考图' | '蒙版图'
+): Promise<Uint8Array> {
+  const safeRel = assertSafeReferencePath(inputPath, label)
+  // allowMissing：缺失由下方 exists 判定转成面向用户的中文原因（带相对路径），
+  // 不用 canonical 默认的「路径不存在：<绝对路径>」把本机绝对路径抛到渲染层
+  const target = assertCanonicalWorkspacePath(cwd, safeRel, { kind: 'file', allowMissing: true, blockConfig: true })
+  if (!target.exists) throw new Error(`${label}读取失败：${inputPath}（文件不存在或不可读）`)
+  let info: Stats
+  try {
+    info = await lstat(target.absPath)
+    // 具体拒绝原因在 cause 里保留（调用方 toast 见统一外层消息），不在此处直达渲染层
+    if (info.isSymbolicLink() || !info.isFile()) throw new Error(`${label}不是普通文件`)
+  } catch (err) {
+    throw new Error(`${label}读取失败：${inputPath}（文件不存在或不可读）`, { cause: err })
+  }
+  // 单文件体积上限（真源 limits.externalPickMaxFileSize，与 IPC 面板 stat 先行同口径）：
+  // 读盘前判限，超限文件不进内存；上限拒绝在 try 外抛出（原因直达，不入「读取失败」包装）
+  if (info.size > C().limits.externalPickMaxFileSize) {
+    throw new Error(`${label}超出单文件大小上限（${C().limits.externalPickMaxFileSize} 字节）：${inputPath}`)
+  }
+  let bytes: Buffer
+  try {
+    bytes = await readFile(target.absPath)
+    assertCanonicalWorkspacePath(cwd, safeRel, { kind: 'file', blockConfig: true })
+  } catch (err) {
+    throw new Error(`${label}读取失败：${inputPath}（文件不存在或不可读）`, { cause: err })
+  }
+  const extension = extname(safeRel).toLowerCase()
+  if (label === '蒙版图' && extension !== '.png') throw new Error(`蒙版图必须是 PNG 格式：${inputPath}`)
+  const allowedExtensions = new Set(Object.values(C().imageGeneration.mediaTypes).map(value => value.toLowerCase()))
+  if (!allowedExtensions.has(extension) || !hasConfirmedImageSignature(bytes, extension)) {
+    throw new Error(`${label}不是受支持的图像文件：${inputPath}`)
+  }
+  return new Uint8Array(bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -406,6 +546,7 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
   }
   const requestedOutputDir = req.outputDir === undefined ? undefined : stripNovelPrefix(req.outputDir)
   const requestedReferencePaths = req.referencePaths?.map(stripNovelPrefix)
+  const requestedMaskPath = req.maskPath === undefined ? undefined : stripNovelPrefix(req.maskPath)
 
   // 参数白名单校验（IPC 层已校验一道，工具路径直调此处兜底）；size 非字符串先归默认值再 trim，避免英文 TypeError 先于白名单校验抛出
   const size = (typeof req.size === 'string' ? req.size : cfg.defaultSize).trim()
@@ -413,66 +554,54 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
   const n = req.n ?? 1
   if (!Number.isInteger(n) || n < 1 || n > cfg.maxCandidates) throw new Error(`生成张数无效：${n}（1-${cfg.maxCandidates}）`)
 
-  const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
-  const resolved = resolveImageModelRef(models, req.modelId)
-  const apiKey = await loadImageApiKey(inkmindDir, resolved.provider.id)
-  // 封面强制门禁（书名/作者名必须渲染进画面）：title 缺省取记录展示名（占位名兜底恒非空）；
-  // author 两级回退（单本 → 全局默认）后仍为空 = 拒绝生成，中文引导设置作者名
-  const meta = await getEffectiveNovelMeta(req.novelId)
-  const title = req.title?.trim() || meta?.title || C().app.untitledNovelName
-  const author = (req.author !== undefined ? req.author : meta?.author ?? '').trim()
-  if (!author) throw new Error(C().imageGeneration.authorRequiredMessage)
-  const finalPrompt = applyTitleAuthor(prompt, title, author)
-
-  const warnings: string[] = []
-
-  // 参考图（图生图）：读盘转 Uint8Array 经 prompt 对象形态 { text, images }；
-  // openai-images 走 /images/edits，google 经 generateContent file 部件内联——两种协议均消费 images。
-  // 条数上限复用 externalPickMaxFileCount 真源（IPC 面板同源，工具路径直调在此兜底）：先拦截再读盘，
-  // 模型构造大量路径时不得造成内存放大与请求体膨胀。
-  // 并行读取（Promise.all 保序：images 下标与 referencePaths 对齐）；
-  // 读盘失败包装中文错误——英文 ENOENT/EISDIR 详情保留在 cause 中，不直达渲染层
+  // 图像工作模式与 OpenAI 官方参数校验（auto 按输入推导：无参考图=文生图；有参考图=图生图；带蒙版=图片编辑）
   const referencePaths = requestedReferencePaths ?? []
   if (referencePaths.length > C().limits.externalPickMaxFileCount) {
     throw new Error(`参考图数量超出上限（最多 ${C().limits.externalPickMaxFileCount} 张）`)
   }
-  const images = await Promise.all(referencePaths.map(async referencePath => {
-    const safeRel = assertSafeReferencePath(referencePath)
-    // allowMissing：缺失由下方 exists 判定转成面向用户的中文原因（带相对路径），
-    // 不用 canonical 默认的「路径不存在：<绝对路径>」把本机绝对路径抛到渲染层
-    const target = assertCanonicalWorkspacePath(cwd, safeRel, { kind: 'file', allowMissing: true, blockConfig: true })
-    if (!target.exists) throw new Error(`参考图读取失败：${referencePath}（文件不存在或不可读）`)
-    let info: Stats
-    try {
-      info = await lstat(target.absPath)
-      // 具体拒绝原因在 cause 里保留（调用方 toast 见统一外层消息），不在此处直达渲染层
-      if (info.isSymbolicLink() || !info.isFile()) throw new Error('参考图不是普通文件')
-    } catch (err) {
-      throw new Error(`参考图读取失败：${referencePath}（文件不存在或不可读）`, { cause: err })
-    }
-    // 单文件体积上限（真源 limits.externalPickMaxFileSize，与 IPC 面板 stat 先行同口径）：
-    // 读盘前判限，超限文件不进内存；上限拒绝在 try 外抛出（原因直达，不入「读取失败」包装）
-    if (info.size > C().limits.externalPickMaxFileSize) {
-      throw new Error(`参考图超出单文件大小上限（${C().limits.externalPickMaxFileSize} 字节）：${referencePath}`)
-    }
-    let bytes: Buffer
-    try {
-      bytes = await readFile(target.absPath)
-      assertCanonicalWorkspacePath(cwd, safeRel, { kind: 'file', blockConfig: true })
-    } catch (err) {
-      throw new Error(`参考图读取失败：${referencePath}（文件不存在或不可读）`, { cause: err })
-    }
-    const extension = extname(safeRel).toLowerCase()
-    const allowedExtensions = new Set(Object.values(C().imageGeneration.mediaTypes).map(value => value.toLowerCase()))
-    if (!allowedExtensions.has(extension) || !hasConfirmedImageSignature(bytes, extension)) {
-      throw new Error(`参考图不是受支持的图像文件：${referencePath}`)
-    }
-    return new Uint8Array(bytes)
-  }))
+  const maskPath = typeof requestedMaskPath === 'string' && requestedMaskPath.trim() ? requestedMaskPath.trim() : undefined
+  const operation = resolveImageOperation({ mode: req.mode, referencePaths, maskPath })
+  validateImageOptions(req)
+
+  const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
+  const resolved = resolveImageModelRef(models, req.modelId)
+  const apiKey = await loadImageApiKey(inkmindDir, resolved.provider.id)
+  // 封面口径（coverText 缺省 true）：强迫书名/作者名渲染进画面——title 缺省取记录展示名（占位名兜底恒非空）；
+  // author 两级回退（单本 → 全局默认）后仍为空 = 拒绝生成，中文引导设置作者名。
+  // 非封面（coverText=false，角色三视图/场景/道具等）：不解析书目元信息、不强制作者名，仅追加显式传入的文字约束。
+  let finalPrompt = prompt
+  if (req.coverText !== false) {
+    const meta = await getEffectiveNovelMeta(req.novelId)
+    const title = req.title?.trim() || meta?.title || C().app.untitledNovelName
+    const author = (req.author !== undefined ? req.author : meta?.author ?? '').trim()
+    if (!author) throw new Error(C().imageGeneration.authorRequiredMessage)
+    finalPrompt = applyTitleAuthor(prompt, title, author)
+  } else {
+    const explicitTitle = req.title?.trim() || undefined
+    const explicitAuthor = req.author?.trim() || undefined
+    if (explicitTitle || explicitAuthor) finalPrompt = applyTitleAuthor(prompt, explicitTitle, explicitAuthor)
+  }
+
+  const warnings: string[] = []
+
+  // 参考图 / 蒙版图：读盘转 Uint8Array 经 prompt 对象形态 { text, images, mask }；
+  // openai-images 走 /images/edits（无参考图走 /images/generations），google 经 generateContent file 部件内联。
+  // 条数上限复用 externalPickMaxFileCount 真源（IPC 面板同源，工具路径直调在此兜底）：先拦截再读盘，
+  // 模型构造大量路径时不得造成内存放大与请求体膨胀。
+  // 并行读取（Promise.all 保序：images 下标与 referencePaths 对齐）；
+  // 读盘失败包装中文错误——英文 ENOENT/EISDIR 详情保留在 cause 中，不直达渲染层
+  const images = await Promise.all(referencePaths.map(referencePath => readWorkspaceImageInput(cwd, referencePath, '参考图')))
+  const mask = maskPath ? await readWorkspaceImageInput(cwd, maskPath, '蒙版图') : undefined
 
   const isGoogle = resolved.provider.api === 'google-generative-ai'
   if (!isGoogle && !resolved.provider.baseUrl?.trim()) {
     throw new Error(`图像供应商 ${resolved.provider.id} 未配置 Base URL`)
+  }
+  const hasOpenAiOptions = [req.quality, req.style, req.background, req.outputFormat, req.outputCompression, req.moderation, req.inputFidelity, req.user]
+    .some(value => value !== undefined)
+  if (isGoogle) {
+    if (mask) throw new Error('当前图像供应商协议（Google）不支持蒙版图编辑，请改用 OpenAI 兼容图像接口')
+    if (hasOpenAiOptions) warnings.push('当前图像模型协议不支持 OpenAI 专属图像参数，已忽略')
   }
   // AI SDK 三件套（ai / @ai-sdk/openai / @ai-sdk/google）只在真正出图时加载：
   // 它们在模块求值期合计 ~0.3–0.4s，而列表首屏与日常对话完全不需要——静态导入会把这段成本
@@ -495,6 +624,25 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
   ])
   const model = providerFactory.image(resolved.modelId)
 
+  // OpenAI 官方 providerOptions（值域由 AI SDK 与官方接口双端约束；按文生图 / 图像编辑各自可用的字段分发）
+  const openaiProviderOptions: Record<string, string | number> = {}
+  if (!isGoogle) {
+    if (req.quality !== undefined) openaiProviderOptions.quality = req.quality
+    if (req.background !== undefined) openaiProviderOptions.background = req.background
+    if (req.outputFormat !== undefined) openaiProviderOptions.outputFormat = req.outputFormat
+    if (req.outputCompression !== undefined) openaiProviderOptions.outputCompression = req.outputCompression
+    if (req.user !== undefined && req.user.trim()) openaiProviderOptions.user = req.user.trim()
+    if (operation === 'text-to-image') {
+      if (req.style !== undefined) openaiProviderOptions.style = req.style
+      if (req.moderation !== undefined) openaiProviderOptions.moderation = req.moderation
+      if (req.inputFidelity !== undefined) warnings.push('输入保真度（input_fidelity）仅在图片编辑/图生图模式生效，已忽略')
+    } else {
+      if (req.inputFidelity !== undefined) openaiProviderOptions.inputFidelity = req.inputFidelity
+      if (req.style !== undefined) warnings.push('图片风格（style）仅在文生图模式生效，已忽略')
+      if (req.moderation !== undefined) warnings.push('内容审核级别（moderation）仅在文生图模式生效，已忽略')
+    }
+  }
+
   // google 单次调用仅支持 1 张（doGenerate 对 n>1 抛错）：maxImagesPerCall=1 让 SDK 拆成 n 次单张调用
   const googleAspectRatio = isGoogle ? sizeToGoogleAspectRatio(size) : null
   if (isGoogle && !googleAspectRatio) warnings.push(`当前模型不支持精确尺寸 ${size}，将使用模型默认画面比例`)
@@ -502,17 +650,21 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
   const signals: AbortSignal[] = [AbortSignal.timeout(cfg.timeoutMs)]
   if (req.signal) signals.unshift(req.signal)
 
-  console.log('[image-service] 开始生成', { providerId: resolved.provider.id, model: resolved.modelId, size, n })
+  console.log('[image-service] 开始生成', { providerId: resolved.provider.id, model: resolved.modelId, mode: operation, size, n })
   let result
   try {
     result = await generateImage({
       model,
-      prompt: images.length > 0 ? { text: finalPrompt, images } : finalPrompt,
+      prompt: images.length > 0
+        ? { text: finalPrompt, images, ...(mask ? { mask } : {}) }
+        : finalPrompt,
       n,
       ...(isGoogle
         ? { maxImagesPerCall: 1, ...(googleAspectRatio ? { aspectRatio: googleAspectRatio } : {}) }
-        : { size: size as `${number}x${number}` }),
+        // size='auto' 交给模型默认尺寸（OpenAI 官方 auto）；其余按白名单尺寸传递
+        : (size === 'auto' ? {} : { size: size as `${number}x${number}` })),
       ...(req.seed !== undefined ? { seed: req.seed } : {}),
+      ...(Object.keys(openaiProviderOptions).length > 0 ? { providerOptions: { openai: openaiProviderOptions } } : {}),
       abortSignal: AbortSignal.any(signals)
     })
   } catch (err) {

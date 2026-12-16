@@ -89,7 +89,6 @@ const NAV_META: Record<SettingsPanel, { group: NavGroupId; label: string }> = {
   'model-binding': { group: 'models', label: NAV.items['model-binding'] },
   'model-gateway': { group: 'models', label: NAV.items['model-gateway'] },
   compaction: { group: 'models', label: NAV.items.compaction },
-  'image-generation': { group: 'models', label: NAV.items['image-generation'] },
   agents: { group: 'agents-tools', label: NAV.items.agents },
   'custom-agents': { group: 'agents-tools', label: NAV.items['custom-agents'] },
   skills: { group: 'agents-tools', label: NAV.items.skills },

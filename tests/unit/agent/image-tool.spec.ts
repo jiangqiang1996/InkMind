@@ -40,6 +40,7 @@ vi.mock('../../../src/main/image/image-service.js', () => ({
 
 import {
   createGenerateImageTool,
+  createEditImageTool,
   registerInkMindGlobalTools,
   setAgentIdentity,
 } from '../../../src/main/agent/dsh-tools'
@@ -47,6 +48,7 @@ import { attachSandboxRuntimeContext, resetSandboxEnforcementForTests } from '..
 import { C } from '../../../src/shared/app-config'
 
 const tool = createGenerateImageTool()
+const editTool = createEditImageTool()
 
 /** 以指定工具绑定清单的代理身份执行工具（exec.signal 为真实 AbortSignal：工具须透传给底层） */
 function run(
@@ -259,5 +261,163 @@ describe('generate_image 的沙箱档位执法', () => {
     const text = await runWithSession({ prompt: '赛博朋克城市', output_dir: '设计/封面设计' })
     expect(JSON.parse(text).code).toBeUndefined()
     expect(mockGenerateImages).toHaveBeenCalledOnce()
+  })
+})
+
+function runEdit(
+  params: Record<string, unknown>,
+  allowedTools: readonly string[] = ['edit_image'],
+): Promise<string> {
+  const agent = {} as Agent
+  setAgentIdentity(agent, {
+    agentId: 'screenwriter',
+    cwd: process.cwd(),
+    agentDir: '/ws/我的小说/.inkmind',
+    scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
+    allowedTools,
+  })
+  const exec = { agent, signal: new AbortController().signal } as unknown as ToolRunContext
+  return editTool.execute(params as never, exec) as Promise<string>
+}
+
+describe('generate_image 非封面与图片参数映射', () => {
+  it('cover_text=false 不解析书名作者、不强制作者名并透传 coverText=false', async () => {
+    mockGenerateImages.mockResolvedValue({ files: [], model: 'm', warnings: [] })
+    await run({ prompt: '角色三视图', cover_text: false })
+    expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
+    const req = mockGenerateImages.mock.calls[0][0]
+    expect(req.coverText).toBe(false)
+    expect(req.title).toBeUndefined()
+    expect(req.author).toBeUndefined()
+  })
+
+  it('图生图参考图与 OpenAI 官方参数按 snake_case → camelCase 透传', async () => {
+    mockGenerateImages.mockResolvedValue({ files: [], model: 'm', warnings: [] })
+    await run({
+      prompt: '延续角色造型',
+      cover_text: false,
+      mode: 'image-to-image',
+      reference_images: ['素材/角色.png'],
+      input_fidelity: 'high',
+      quality: 'high',
+      background: 'transparent',
+      output_format: 'webp',
+      output_compression: 85,
+      output_dir: '剧本/视觉资产/图片/角色'
+    })
+    expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'image-to-image',
+      coverText: false,
+      referencePaths: ['素材/角色.png'],
+      inputFidelity: 'high',
+      quality: 'high',
+      background: 'transparent',
+      outputFormat: 'webp',
+      outputCompression: 85,
+      outputDir: '剧本/视觉资产/图片/角色'
+    }))
+  })
+})
+
+describe('edit_image 工具', () => {
+  it('缺少 reference_images → 参数 Schema 拒绝且不触碰底层生成', async () => {
+    await expect(runEdit({ prompt: '把背景换成雨天' })).rejects.toThrow(/reference_images/)
+    expect(mockGenerateImages).not.toHaveBeenCalled()
+  })
+
+  it('缺 prompt 被参数 Schema 拒绝；未配置图像模型 → EAGENT_CONFIG', async () => {
+    await expect(runEdit({ reference_images: ['素材/底图.png'] })).rejects.toThrow(/prompt/)
+    mockHasImageModelConfigured.mockResolvedValue(false)
+    const notConfigured = await runEdit({ prompt: '改图', reference_images: ['素材/底图.png'] })
+    expect(JSON.parse(notConfigured).code).toBe('EAGENT_CONFIG')
+    expect(mockGenerateImages).not.toHaveBeenCalled()
+  })
+
+  it('成功编辑：mode=image-edit、默认 cover_text=false 不读书名作者、蒙版与官方参数透传', async () => {
+    const outcome = {
+      files: [{ path: '剧本/视觉资产/图片/场景/改-1.png', mediaType: 'image/png', bytes: 12 }],
+      model: 'p1:gpt-image-1',
+      warnings: []
+    }
+    mockGenerateImages.mockResolvedValue(outcome)
+    const text = await runEdit({
+      prompt: '把招牌文字换成客栈',
+      reference_images: ['素材/底图.png'],
+      mask_image: '素材/蒙版.png',
+      quality: 'high',
+      background: 'transparent',
+      output_format: 'webp',
+      output_compression: 90,
+      input_fidelity: 'high',
+      size: '1024x1024',
+      n: 2,
+      output_dir: '剧本/视觉资产/图片/场景'
+    })
+    expect(JSON.parse(text)).toEqual(outcome)
+    expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
+    expect(mockEmitGeneratedImages).toHaveBeenCalledWith('n1', outcome.files, outcome.model, 'tool')
+    expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
+      novelId: 'n1',
+      prompt: '把招牌文字换成客栈',
+      mode: 'image-edit',
+      coverText: false,
+      referencePaths: ['素材/底图.png'],
+      maskPath: ['素材', '蒙版.png'].join('/'),
+      quality: 'high',
+      background: 'transparent',
+      outputFormat: 'webp',
+      outputCompression: 90,
+      inputFidelity: 'high',
+      size: '1024x1024',
+      n: 2,
+      outputDir: ['剧本', '视觉资产', '图片', '场景'].join('/'),
+      signal: expect.any(AbortSignal)
+    }))
+  })
+
+  it('cover_text=true 时编辑封面会解析并传递书名作者', async () => {
+    mockGenerateImages.mockResolvedValue({ files: [], model: 'm', warnings: [] })
+    await runEdit({
+      prompt: '给封面加一只猫',
+      reference_images: ['素材/封面.png'],
+      cover_text: true,
+      title: '新书名'
+    })
+    expect(mockGetEffectiveNovelMeta).toHaveBeenCalledWith('n1')
+    expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'image-edit',
+      coverText: true,
+      title: '新书名',
+      author: '墨客'
+    }))
+  })
+
+  it('绑定执法：未授权或会话级图像门控拒绝 edit_image', () => {
+    let guard: ((exec: never) => string | undefined) | undefined
+    registerInkMindGlobalTools({
+      tools: {
+        register: () => () => {},
+        guard: g => { guard = g as never; return () => {} },
+      },
+    })
+    const agent = {} as Agent
+    setAgentIdentity(agent, {
+      agentId: 'screenwriter',
+      cwd: '/ws/我的小说',
+      agentDir: '/ws/我的小说/.inkmind',
+      scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
+      allowedTools: ['read', 'edit_image'],
+    })
+    expect(guard!({ name: 'edit_image', agent } as never)).toBeUndefined()
+
+    setAgentIdentity(agent, {
+      agentId: 'screenwriter',
+      cwd: '/ws/我的小说',
+      agentDir: '/ws/我的小说/.inkmind',
+      scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
+      allowedTools: ['read', 'edit_image'],
+      imageToolsVisible: false,
+    })
+    expect(guard!({ name: 'edit_image', agent } as never)).toBe('EAGENT_PERM: 当前会话无权使用工具 edit_image')
   })
 })

@@ -1,5 +1,6 @@
 ---
 name: web-research
+projectKind: shared
 displayName: 联网调研
 version: 1.0.1
 description: 联网调研方法：查询拆分、多源交叉验证、带来源的调研笔记格式与铁律。需要联网查外部资料、核实事实或做题材考据时使用。产出落 资料库/参考资料/，一题一文件；本地资料分区、灵感与候选设定整理不在本技能范围。

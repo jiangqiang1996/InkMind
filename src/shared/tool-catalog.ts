@@ -11,6 +11,13 @@ import type { AgentScope } from './types/agent.js'
 
 type ToolGroupId = string
 
+/** 图像生成 / 编辑工具族（会话级图像模型门控、只读硬拒绝与聊天图片结果卡共用同一名单） */
+export const IMAGE_TOOL_NAMES = ['generate_image', 'edit_image'] as const
+
+export function isImageToolName(toolName: string): boolean {
+  return toolName === 'generate_image' || toolName === 'edit_image'
+}
+
 /** MCP 工具名的服务器段：`mcp__<server>__<tool>` → `<server>`；非 MCP 名返回 null */
 export function mcpServerOf(toolName: string): string | null {
   const prefix = C().mcp.toolNamePrefix

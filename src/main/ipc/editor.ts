@@ -9,6 +9,8 @@ import { searchInFiles, replaceInFiles } from '../fs/search-ops.js'
 import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
 import { getCatalogChildren, getAllCatalogDescriptions } from '../../shared/design-catalog.js'
+import { resolveProjectKind } from '../fs/project-kind.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
 import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
 import { scriptToHtml, scriptToText } from '../../shared/script-export.js'
@@ -602,12 +604,32 @@ export function registerEditorIpc(windowManager: WindowManager): void {
   })
 
   // 09-catalog：获取父目录下的预设子目录建议（右键新建目录候选项）
+  /** 目录建议按作品类型过滤：优先用作品记录里固化的 kind（目录被全删也能保持类型），
+   *  记录缺失/读取失败时回退目录事实，最终缺省按小说项目处理。 */
+  const projectKindOfEvent = async (event: { sender?: unknown } | null | undefined, cwd: string): Promise<WorkKind> => {
+    try {
+      const sender = event?.sender as Electron.WebContents | undefined
+      const novelId = sender && typeof windowManager.getNovelIdByWebContents === 'function'
+        ? windowManager.getNovelIdByWebContents(sender)
+        : null
+      const root = novelId ? await getWorkspaceRoot() : null
+      if (root && novelId) {
+        const record = await getNovelRecord(root, novelId, getAppConfigPath()).catch(() => null)
+        if (record) return resolveProjectKind(record, cwd)
+      }
+    } catch {
+      // 回落目录事实
+    }
+    return resolveProjectKind(null, cwd)
+  }
+
   ipcMain.handle(C().ipcChannels.EDITOR_CATALOG_CHILDREN, async (event, data: unknown) => {
     const cwd = windowManager.getNovelCwdByEvent(event)
     if (!cwd) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '目录清单参数无效')
     const parentPath = requireRelativePath(input.parentPath, '父目录路径无效')
-    const options = getCatalogChildren(parentPath)
+    const projectKind = await projectKindOfEvent(event, cwd)
+    const options = getCatalogChildren(parentPath, projectKind)
     // 已存在的同名兄弟目录从快捷方式中隐藏：createEntry 对重名一律拒绝，留着即死入口；
     // 父目录自身不存在（被删除）时 readdir 失败 → 空集 → 全部预设可选（写入侧 mkdir 自愈）
     let existing: Set<string>
@@ -629,7 +651,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.EDITOR_CATALOG_DESCRIPTIONS, async (event) => {
     const cwd = windowManager.getNovelCwdByEvent(event)
     if (!cwd) throw new Error('小说窗口未打开')
-    return getAllCatalogDescriptions()
+    return getAllCatalogDescriptions(await projectKindOfEvent(event, cwd))
   })
 
 }

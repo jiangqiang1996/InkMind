@@ -8,6 +8,7 @@
 import { C } from './app-config.js'
 import type { CatalogNode } from './catalog-types.js'
 import type { WorkTrack } from './types/index.js'
+import type { WorkKind } from './work-kind.js'
 
 // ============================================================
 // 清单数据（惰性读取配置快照——禁止模块顶层 C()，快照替换后自动生效）
@@ -15,6 +16,17 @@ import type { WorkTrack } from './types/index.js'
 
 function rootCatalog(): CatalogNode[] {
   return C().designCatalog
+}
+
+/** 按作品类型过滤顶层预设目录：小说项目不出现 剧本/ 分支，剧本项目只保留 剧本/ 与 资料库/ */
+function rootCatalogForKind(kind?: WorkKind | null): CatalogNode[] {
+  const root = rootCatalog()
+  if (!kind) return root
+  const dirs = C().dirNames
+  if (kind === 'screenplay') {
+    return root.filter(node => node.name === dirs.screenplay || node.name === dirs.material)
+  }
+  return root.filter(node => node.name !== dirs.screenplay)
 }
 
 /** 小说根下顶层目录名集合（无尾部斜杠，供「按目录结构识别小说目录」消费）：
@@ -43,8 +55,8 @@ function normalizeRelPath(relPath: string): string | null {
  * 按路径段查找清单节点
  * 返回最后一个匹配的节点，或 null（路径不在清单中）
  */
-function findNode(segments: string[]): CatalogNode | null {
-  let children: CatalogNode[] | undefined = rootCatalog()
+function findNode(segments: string[], root: CatalogNode[] = rootCatalog()): CatalogNode | null {
+  let children: CatalogNode[] | undefined = root
   let found: CatalogNode | null = null
   for (const segment of segments) {
     if (!children) return null
@@ -66,7 +78,10 @@ function toChildInfos(nodes: CatalogNode[] | undefined): CatalogChildInfo[] {
  * 深度优先遍历清单（「拼接路径」递归的共享实现）
  * 对每个节点按前序调用 visit(node, 完整相对路径, 层级)；visit 返回 false 剪枝（不下钻子树）
  */
-function walkCatalog(visit: (node: CatalogNode, fullPath: string, depth: number) => void | false): void {
+function walkCatalog(
+  visit: (node: CatalogNode, fullPath: string, depth: number) => void | false,
+  root: CatalogNode[] = rootCatalog(),
+): void {
   function walk(nodes: CatalogNode[], prefix: string, depth: number): void {
     for (const node of nodes) {
       const fullPath = prefix ? `${prefix}/${node.name}` : node.name
@@ -74,7 +89,7 @@ function walkCatalog(visit: (node: CatalogNode, fullPath: string, depth: number)
       if (node.children) walk(node.children, fullPath, depth + 1)
     }
   }
-  walk(rootCatalog(), '', 0)
+  walk(root, '', 0)
 }
 
 /** 预设子目录项（含作用描述） */
@@ -87,12 +102,13 @@ interface CatalogChildInfo {
  * 获取目录清单中指定父目录下的预设子目录及描述（新建目录对话框候选项）
  * 根级别（''/'.'）返回顶层清单节点
  */
-export function getCatalogChildren(parentRelPath: string): CatalogChildInfo[] {
+export function getCatalogChildren(parentRelPath: string, projectKind?: WorkKind | null): CatalogChildInfo[] {
   const path = normalizeRelPath(parentRelPath)
   // 非法路径（含 '..'）返回空清单：不与根路径混淆返回顶层清单
   if (path === null) return []
-  if (path === '') return toChildInfos(rootCatalog())
-  const node = findNode(path.split('/'))
+  const root = rootCatalogForKind(projectKind)
+  if (path === '') return toChildInfos(root)
+  const node = findNode(path.split('/'), root)
   return toChildInfos(node?.children)
 }
 
@@ -100,12 +116,12 @@ export function getCatalogChildren(parentRelPath: string): CatalogChildInfo[] {
  * 获取全部清单目录路径→描述映射，用于前端目录树 tooltip
  * 返回 Record<规范化路径, 描述>
  */
-export function getAllCatalogDescriptions(): Record<string, string> {
+export function getAllCatalogDescriptions(projectKind?: WorkKind | null): Record<string, string> {
   // 空原型对象：目录名含 __proto__/toString 等键时不撞 Object.prototype（designCatalog 工作空间可覆盖）
   const result: Record<string, string> = Object.create(null)
   walkCatalog((node, fullPath) => {
     if (node.description) result[fullPath] = node.description
-  })
+  }, rootCatalogForKind(projectKind))
   return result
 }
 
@@ -122,11 +138,11 @@ export interface CatalogTreeEntry {
 /**
  * 获取完整目录清单的扁平树，用于渲染系统提示词中的目录结构指南。
  */
-export function getCatalogTree(): CatalogTreeEntry[] {
+export function getCatalogTree(projectKind?: WorkKind | null): CatalogTreeEntry[] {
   const entries: CatalogTreeEntry[] = []
   walkCatalog((node, fullPath, depth) => {
     entries.push({ path: fullPath, depth, description: node.description ?? '' })
-  })
+  }, rootCatalogForKind(projectKind))
   return entries
 }
 
@@ -144,25 +160,26 @@ export function getTemplateDirectoryPaths(): string[] {
 }
 
 /**
- * 按创作轨道生成初始目录：小说轨 = 卷纲/章纲/正文；剧本轨 = 剧本/大纲、剧本/正文；
- * 设计/总纲/资料库两轨共享。剧本目录不设 autoCreate（旧作品不被动长出新目录），
- * 由本函数在显式开启剧本轨时补齐。
+ * 按作品类型生成初始目录（小说 / 剧本两套结构完全独立，不再混用）：
+ * - 小说项目：完整沿用小说目录清单（设计/总纲/卷纲/章纲/正文/资料库）；
+ * - 剧本项目：按剧本创作组织——剧本/（设定、角色表、连续性台账、大纲/、正文/、视觉资产/）与 资料库/，
+ *   不创建小说专属的设计/总纲/卷纲/章纲/正文/伏笔目录。
  */
 export function getTemplateDirectoryPathsForTracks(tracks: readonly WorkTrack[]): string[] {
   const selected = new Set<WorkTrack>(tracks.length > 0 ? tracks : ['novel'])
   const dirNames = C().dirNames
-  const novelOnly = new Set([dirNames.volumeOutline, dirNames.chapterOutline, dirNames.mainText])
-  const paths = getTemplateDirectoryPaths().filter(path => {
-    const top = path.split('/')[0]
-    if (novelOnly.has(top)) return selected.has('novel')
-    return true
-  })
-  if (selected.has('screenplay')) {
-    paths.push(
-      dirNames.screenplay,
-      `${dirNames.screenplay}/${dirNames.screenplayOutline}`,
-      `${dirNames.screenplay}/${dirNames.screenplayBody}`,
-    )
+  if (selected.has('screenplay') && !selected.has('novel')) {
+    const script = dirNames.screenplay
+    return [
+      script,
+      `${script}/${dirNames.screenplayOutline}`,
+      `${script}/${dirNames.screenplayBody}`,
+      `${script}/视觉资产`,
+      `${script}/视觉资产/角色`,
+      `${script}/视觉资产/场景`,
+      `${script}/视觉资产/道具`,
+      dirNames.material,
+    ]
   }
-  return paths
+  return getTemplateDirectoryPaths()
 }

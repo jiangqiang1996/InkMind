@@ -11,7 +11,7 @@ function fallbackInstructions(): string {
     '墨灵外部驱动模式：本服务不提供内置模型，也不替你写文件。',
     '所有内容生成与文件读写由你（外部软件）完成；墨灵只提供建书、路径、格式规范、校验、统计、技能包、导入编排与流程提示。',
     '小说级操作必须显式带 novelId；缺省时先调用 list_novels / resolve_novel，或 create_novel / import_novel。',
-    '工作空间与小说路径、AGENTS.md 内容、写作参数都通过工具读取：get_workspace_layout / get_novel_layout / get_instructions / get_writing_params。',
+    '工作空间与小说路径、AGENTS.md 内容、章节字数区间都通过工具读取：get_workspace_layout / get_novel_layout / get_instructions（字数区间见 get_novel_layout / plan_chapter / count_words / validate_file 回执）。',
     '思维导图/时间轴/关系图/角色卡先调用 get_format_spec，写完调用 validate_file。',
     '全部工具直接执行，不需要在墨灵界面内确认或审批；技能包经 list_skills / read_skill_file / run_skill_script 使用。',
     '外部写入不记版本历史；导入原稿保留在资料库/导入原稿。',

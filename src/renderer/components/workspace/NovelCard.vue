@@ -124,8 +124,7 @@
       >{{ CARD.authorAddLabel }}</span>
     </div>
     <div class="novel-card-progress">
-      <span class="novel-progress-text">{{ fill(CARD.chapterCountLabel, '{count}', String(novel.chapterCount)) }}</span>
-      <span v-if="hasScreenplay" class="novel-track-badge" :title="CARD.screenplayTitle">{{ CARD.screenplayLabel }}</span>
+      <span class="novel-progress-text">{{ fill(isScreenplay ? CARD.episodeCountLabel : CARD.chapterCountLabel, '{count}', String(novel.chapterCount)) }}</span>
     </div>
     <div class="novel-card-meta">
       <!-- 日期为空/非法时隐藏整项，避免「创建」标签悬空 -->
@@ -274,7 +273,7 @@ const formatDate = (dateStr: string): string => {
 const createdAtText = computed(() => formatDate(props.novel.createdAt))
 const lastOpenedText = computed(() => formatDate(props.novel.lastOpenedAt ?? ''))
 /** 封面占位（无真封面时）：双色渐变端点 + 书名首字，均由书名/id 确定性派生（同一本书恒同色） */
-const hasScreenplay = computed(() => props.novel.tracks?.includes('screenplay') === true)
+const isScreenplay = computed(() => (props.novel.kind ?? props.novel.tracks?.[0] ?? 'novel') === 'screenplay')
 const tone = computed(() => coverToneOf(props.novel))
 const coverGlyph = computed(() => coverGlyphOf(props.novel.name))
 

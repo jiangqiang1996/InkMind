@@ -184,7 +184,7 @@ test.describe('TC-02-SC2: 文件树操作', () => {
     const filePath = join(dir, '正文', '重命名章.txt')
     await expect.poll(() => existsSync(filePath)).toBe(true)
 
-    const tree = ws.getByRole('tree', { name: '小说文件树' })
+    const tree = ws.getByRole('tree', { name: '作品文件树' })
     await ws.locator('.section-btn').filter({ hasText: '正文' }).click()
     const node = tree.locator('.file-tree-node[data-tree-path="正文/重命名章.txt"]')
     await expect(node).toBeVisible({ timeout: 10_000 })
@@ -259,7 +259,7 @@ test.describe('TC-02-SC3: Tab 切换编辑器', () => {
     await ws.evaluate(() => window.inkmind.editor.createEntry({ parentPath: '正文', name: '章1.txt', type: 'file' }))
     await expect.poll(() => existsSync(join(dir, '正文', '章1.txt'))).toBe(true)
 
-    const tree = ws.getByRole('tree', { name: '小说文件树' })
+    const tree = ws.getByRole('tree', { name: '作品文件树' })
     // .md → Markdown 编辑器（COMP-205）
     await ws.locator('.section-btn').filter({ hasText: '设计' }).click()
     await tree.locator('.file-tree-node[data-tree-path="设计/世界观"]').click()
@@ -278,7 +278,7 @@ test.describe('TC-02-SC3: Tab 切换编辑器', () => {
 
   test('SC3-002: 已打开文件聚焦已有 Tab（不重复创建）', async () => {
     const ws = await openWorkspace()
-    const tree = ws.getByRole('tree', { name: '小说文件树' })
+    const tree = ws.getByRole('tree', { name: '作品文件树' })
     // 先切换到另一个已打开的 Tab（复用 SC3-001 记录的基线，本用例中途不再采样，避免污染）
     await ws.locator('.section-btn').filter({ hasText: '设计' }).click()
     await tree.locator('.file-tree-node[data-tree-path="设计/世界观/测试.md"]').click()
@@ -300,7 +300,7 @@ test.describe('TC-02-SC4: 编辑与实时保存', () => {
     const ws = await openWorkspace()
     const filePath = join(novelDir(ctx, NOVEL_NAME), '正文', '章1.txt')
     await ws.locator('.section-btn').filter({ hasText: '正文' }).click()
-    await ws.getByRole('tree', { name: '小说文件树' }).locator('.file-tree-node[data-tree-path="正文/章1.txt"]').click()
+    await ws.getByRole('tree', { name: '作品文件树' }).locator('.file-tree-node[data-tree-path="正文/章1.txt"]').click()
     const cmContent = ws.locator('.canvas-codemirror .cm-content[contenteditable="true"]')
     await expect(cmContent).toBeVisible()
     await cmContent.fill('自动保存的内容')
@@ -389,7 +389,7 @@ test.describe('TC-02-SC7: 选中触发 AI 辅助', () => {
 
   test('SC7-001: 文件树选中节点触发 AI 图标（R7）', async () => {
     const ws = await openWorkspace()
-    const tree = ws.getByRole('tree', { name: '小说文件树' })
+    const tree = ws.getByRole('tree', { name: '作品文件树' })
     await ws.locator('.section-btn').filter({ hasText: '正文' }).click()
     const node = tree.locator('.file-tree-node[data-tree-path="正文/章1.txt"]')
     await expect(node).toBeVisible()
@@ -400,7 +400,7 @@ test.describe('TC-02-SC7: 选中触发 AI 辅助', () => {
 
   test('SC7-002: 点击 AI 图标触发浮动窗口', async () => {
     const ws = await openWorkspace()
-    const tree = ws.getByRole('tree', { name: '小说文件树' })
+    const tree = ws.getByRole('tree', { name: '作品文件树' })
     await ws.locator('.section-btn').filter({ hasText: '正文' }).click()
     await tree.locator('.file-tree-node[data-tree-path="正文/章1.txt"]').click()
     await ws.locator('.ai-assist-button').click()

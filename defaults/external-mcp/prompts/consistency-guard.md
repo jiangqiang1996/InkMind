@@ -6,7 +6,7 @@
 - 用 `get_novel_layout({ novelId: novelId })` 取路径；用你自己的文件工具读。
 - 用 `read_character_graph({ novelId: novelId })` 看关系图节点/边、悬空引用与重复 id。
 - 用 `validate_file` 做格式/结构检查（只读）。
-- 用 `count_words` 核对章节字数，用 `get_writing_params` 取当前字数区间。
+- 用 `count_words` 核对章节字数（章节正文自动按当前区间核对并回执 `chapterWords` / `within` / `autoRange`），用 `validate_file` 的 `wordsRange` 查看区间。
 
 ## 核对维度
 

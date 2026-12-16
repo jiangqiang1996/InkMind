@@ -55,7 +55,7 @@ const {
   mockGetWorkspaceRoot, mockGetAppConfigPath, mockListNovels, mockCreateNovel,
   mockDeleteNovels, mockTouchNovelOpened, mockUpsertNovelRecord,
   mockExportNovelArchive, mockImportNovelArchive,
-  mockUpdateNovelMeta, mockGetNovelRecord, mockListNovelRecords, mockEnsureNovelTrack, mockEnsureScreenplayTrack
+  mockUpdateNovelMeta, mockGetNovelRecord, mockListNovelRecords
 } = vi.hoisted(() => ({
   mockGetWorkspaceRoot: vi.fn(),
   mockGetAppConfigPath: vi.fn(() => '/mock/app/config'),
@@ -69,8 +69,6 @@ const {
   mockImportNovelArchive: vi.fn(),
   mockUpdateNovelMeta: vi.fn(),
   mockGetNovelRecord: vi.fn(),
-  mockEnsureNovelTrack: vi.fn(),
-  mockEnsureScreenplayTrack: vi.fn(),
   mockListNovelRecords: vi.fn(async (): Promise<NovelItem[]> => [])
 }))
 
@@ -98,9 +96,7 @@ vi.mock('../../../src/main/fs/novel-ops.js', async (importOriginal) => ({
   touchNovelOpened: mockTouchNovelOpened,
   upsertNovelRecord: mockUpsertNovelRecord,
   updateNovelMeta: mockUpdateNovelMeta,
-  getNovelRecord: mockGetNovelRecord,
-  ensureNovelTrack: mockEnsureNovelTrack,
-  ensureScreenplayTrack: mockEnsureScreenplayTrack
+  getNovelRecord: mockGetNovelRecord
 }))
 
 // 删除守卫的跨进程租约判定替身：真实实现读磁盘租约，本文件按返回值控制「其它进程有活运行」
@@ -263,48 +259,6 @@ describe('assertNovelWindowAccess 早退（event/sender 缺失）', () => {
     await expect(handler(null, { novelId: 'novel-1' })).rejects.toThrow('小说不存在')
     expect(mockGetNovelIdByWebContents).not.toHaveBeenCalled()
     expect(mockShowSaveDialog).not.toHaveBeenCalled()
-  })
-})
-
-describe('ensure-novel 开启小说轨', () => {
-  it('成功转发 ensureNovelTrack 并广播列表刷新', async () => {
-    mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
-    mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', name: '书', path: '/mock/workspace/nv-1' })
-    mockEnsureNovelTrack.mockResolvedValue({ created: ['正文'] })
-    const handler = getHandler(IPC_CHANNELS.WORKSPACE_ENSURE_NOVEL)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).resolves.toEqual({ created: ['正文'] })
-    expect(mockEnsureNovelTrack).toHaveBeenCalledWith('/mock/workspace/nv-1')
-    expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalled()
-  })
-
-  it('工作空间未初始化/记录缺失时拒绝', async () => {
-    mockGetWorkspaceRoot.mockResolvedValue(null)
-    const handler = getHandler(IPC_CHANNELS.WORKSPACE_ENSURE_NOVEL)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).rejects.toThrow('工作空间未初始化')
-    mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
-    mockGetNovelRecord.mockResolvedValue(null)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).rejects.toThrow('小说不存在或已从列表移除')
-  })
-})
-
-describe('ensure-screenplay 开启剧本轨', () => {
-  it('成功转发 ensureScreenplayTrack 并广播列表刷新', async () => {
-    mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
-    mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', name: '书', path: '/mock/workspace/nv-1' })
-    mockEnsureScreenplayTrack.mockResolvedValue({ created: ['剧本/00-剧本设定.md'] })
-    const handler = getHandler(IPC_CHANNELS.WORKSPACE_ENSURE_SCREENPLAY)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).resolves.toEqual({ created: ['剧本/00-剧本设定.md'] })
-    expect(mockEnsureScreenplayTrack).toHaveBeenCalledWith('/mock/workspace/nv-1')
-    expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalled()
-  })
-
-  it('工作空间未初始化/记录缺失时拒绝', async () => {
-    mockGetWorkspaceRoot.mockResolvedValue(null)
-    const handler = getHandler(IPC_CHANNELS.WORKSPACE_ENSURE_SCREENPLAY)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).rejects.toThrow('工作空间未初始化')
-    mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
-    mockGetNovelRecord.mockResolvedValue(null)
-    await expect(handler({ sender: {} }, { novelId: 'novel-1' })).rejects.toThrow('小说不存在或已从列表移除')
   })
 })
 

@@ -1,12 +1,21 @@
-<!-- 模型工具面板（设置「模型工具」页）：内置工具（降得快 / 朱雀检测 / 写作参数）的开关、密钥与工具变量。
+<!-- 模型工具面板（设置「模型工具」页）：图像生成与编辑工具配置 + 内置工具（降得快 / 朱雀检测 / 写作参数配置项）的开关、密钥与工具变量 + 全部工具目录。
      · 工具可见性唯一真源 = 「代理配置 → 工具绑定」逐代理勾选（含官方 workflow 编排工具）；
-     · 写作参数不再是独立设置页：四个区间是该工具的变量，由 writing_params 工具读取，不注入提示词；
+     · 图像生成/编辑工具（generate_image / edit_image）的 API Key、Base URL、模型 ID、默认模型与默认作者名统一在本页配置；未配置则不注入代理循环；
+     · 写作参数为仅配置项（不注册模型工具），四个区间由 count_words 与章节/剧本写入回执自动核对；
      · 开关/密钥经 main 侧热重挂即时生效；变量保存后下一次工具调用即生效；密钥内容永不回传。 -->
 <template>
   <div class="model-tools-panel">
     <n-alert :title="UI.introTitle" type="info" :closable="false" show-icon>
       {{ UI.introBody }}
     </n-alert>
+
+    <section class="mt-section" data-testid="model-image-tools-config">
+      <div class="mt-section-head">
+        <h3 class="mt-section-title">{{ UI.imageToolsTitle }}</h3>
+      </div>
+      <p class="mt-hint">{{ UI.imageToolsHint }}</p>
+      <ImageGenerationPanel />
+    </section>
 
     <section class="mt-section">
       <div class="mt-section-head">
@@ -23,12 +32,12 @@
           <div class="mt-card-head">
             <div class="mt-card-title">
               <span class="mt-card-name">{{ tool.name }}</span>
-              <code class="mt-tool-name">{{ tool.toolName }}</code>
+              <code v-if="tool.toolName" class="mt-tool-name">{{ tool.toolName }}</code>
             </div>
             <div class="mt-card-actions">
               <n-tag size="tiny" :bordered="false" :type="builtinStateType(tool)">{{ builtinStateLabel(tool) }}</n-tag>
               <n-switch
-                v-if="!toolDef(tool.id)?.alwaysEnabled"
+                v-if="!toolDef(tool.id)?.alwaysEnabled && !toolDef(tool.id)?.configOnly"
                 :value="tool.enabled"
                 :disabled="builtinBusyId !== null"
                 :aria-label="builtinUi.enableLabel"
@@ -137,18 +146,44 @@
         </div>
       </div>
     </section>
+
+    <section class="mt-section" data-testid="model-tool-catalog">
+      <div class="mt-section-head">
+        <h3 class="mt-section-title">{{ builtinUi.toolCatalogTitle }}</h3>
+      </div>
+      <p class="mt-hint">{{ builtinUi.toolCatalogHint }}</p>
+      <div v-if="toolCatalogState === 'loading'" class="mt-loading"><n-skeleton text :repeat="4" /></div>
+      <div v-else-if="toolCatalogState === 'error'" class="mt-error">
+        <n-alert :title="toolCatalogError || builtinUi.toolCatalogFailed" type="error" show-icon />
+        <n-button size="small" @click="loadToolCatalog">{{ settingsUi.retry }}</n-button>
+      </div>
+      <div v-else-if="toolCatalogGroups.length === 0" class="mt-hint">{{ builtinUi.toolCatalogEmpty }}</div>
+      <div v-else class="mt-list">
+        <div v-for="group in toolCatalogGroups" :key="group.id" class="mt-tool-group" :data-testid="`model-tool-group-${group.id}`">
+          <div class="mt-tool-group-title">{{ group.label }}</div>
+          <div class="mt-card mt-tool-card" v-for="tool in group.tools" :key="tool.name" :data-testid="`model-tool-item-${tool.name}`">
+            <div class="mt-card-title">
+              <span class="mt-card-name">{{ tool.label }}</span>
+              <code class="mt-tool-name">{{ tool.name }}</code>
+            </div>
+            <p class="mt-hint">{{ tool.description || '（暂无说明）' }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, onMounted, reactive } from 'vue'
 import { useMessage } from 'naive-ui'
-import type { BuiltinToolStatus } from '@shared/types/plan-features'
+import type { BuiltinToolStatus, ToolBindingToolRow } from '@shared/types/plan-features'
 import { C } from '@shared/app-config'
 import { validateWordRange, parseWordRange } from '@shared/writing-range'
 import { describeThrown } from '../../utils/errors'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { usePanelDirtyFlag } from './useDraftPanel'
+import ImageGenerationPanel from './ImageGenerationPanel.vue'
 
 const message = useMessage()
 const { confirm } = useConfirmDialog()
@@ -310,13 +345,14 @@ function builtinKeyPlaceholder(id: string): string {
 }
 
 function builtinStateLabel(tool: BuiltinToolStatus): string {
+  if (toolDef(tool.id)?.configOnly === true) return builtinUi.stateConfigOnly || '内置校验'
   if (toolDef(tool.id)?.alwaysEnabled === true) return builtinUi.stateAlwaysOn
   if (!tool.enabled) return builtinUi.stateDisabled
   return tool.hasKey ? builtinUi.stateReady : builtinUi.stateNeedsKey
 }
 
 function builtinStateType(tool: BuiltinToolStatus): 'success' | 'warning' | 'default' | 'info' {
-  if (toolDef(tool.id)?.alwaysEnabled === true) return 'info'
+  if (toolDef(tool.id)?.configOnly === true || toolDef(tool.id)?.alwaysEnabled === true) return 'info'
   if (!tool.enabled) return 'default'
   return tool.hasKey ? 'success' : 'warning'
 }
@@ -387,8 +423,60 @@ async function handleSaveVariables(tool: BuiltinToolStatus): Promise<void> {
   if (await saveBuiltin(tool.id, { variables })) message.success(builtinUi.variablesSaved)
 }
 
+// ── 全部可用工具目录（运行时注册表；内置文本工具/写作参数即使未注册也按定义补全）──
+const toolCatalog = ref<ToolBindingToolRow[]>([])
+const toolCatalogGroupsMap = ref<Record<string, string>>({})
+const toolCatalogState = ref<'loading' | 'loaded' | 'error'>('loading')
+const toolCatalogError = ref('')
+
+const toolCatalogGroups = computed(() => {
+  const byGroup = new Map<string, ToolBindingToolRow[]>()
+  for (const tool of toolCatalog.value) {
+    const bucket = byGroup.get(tool.group) ?? []
+    bucket.push(tool)
+    byGroup.set(tool.group, bucket)
+  }
+  return [...byGroup.entries()].map(([id, tools]) => ({
+    id,
+    label: toolCatalogGroupsMap.value[id] ?? (id === 'builtin' ? '内置文本工具' : id === 'host' ? '宿主交互' : id),
+    tools: tools.slice().sort((a, b) => a.label.localeCompare(b.label, 'zh-CN') || a.name.localeCompare(b.name)),
+  }))
+})
+
+async function loadToolCatalog(): Promise<void> {
+  toolCatalogState.value = 'loading'
+  toolCatalogError.value = ''
+  try {
+    const response = await window.inkmind.settings.toolBindingsGet()
+    const tools = Array.isArray(response?.tools) ? [...response.tools] : []
+    // 定义面补全：内置文本工具/写作参数可能因未启用或未配密钥尚未注册到运行表，
+    // 但它们在设置页已有定义，同样应展示出来（以运行表为准，缺失时补默认说明）。
+    const groupOf = C().agents.groupOf
+    const labels = C().agents.toolLabels
+    const known = new Set(tools.map(tool => tool.name))
+    for (const def of builtinDefs) {
+      if (def.configOnly || !def.toolName) continue
+      if (known.has(def.toolName)) continue
+      tools.push({
+        name: def.toolName,
+        label: labels[def.toolName] ?? def.displayName,
+        group: groupOf[def.toolName] ?? 'host',
+        description: def.description,
+        mcp: false,
+      })
+    }
+    toolCatalog.value = tools
+    toolCatalogGroupsMap.value = { ...(response?.groups ?? {}) }
+    toolCatalogState.value = 'loaded'
+  } catch (error) {
+    toolCatalogError.value = describeThrown(error)
+    toolCatalogState.value = 'error'
+  }
+}
+
 onMounted(() => {
   void loadBuiltin()
+  void loadToolCatalog()
 })
 </script>
 
@@ -424,4 +512,7 @@ onMounted(() => {
 .mt-range-sep { color: var(--ink-text-sub); }
 .mt-error-text { color: var(--ink-error); font-size: var(--ink-fs-xs); }
 .mt-var-actions { display: flex; justify-content: flex-end; }
+.mt-tool-group { display: grid; gap: var(--ink-sp-2); }
+.mt-tool-group-title { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); font-weight: 600; padding-top: var(--ink-sp-1); }
+.mt-tool-card { gap: var(--ink-sp-1); }
 </style>

@@ -21,10 +21,6 @@ vi.mock('../../../../src/main/settings/runtime-settings', () => ({
     if (rangeState.fail) throw new Error('settings read failed')
     return '1-100'
   }),
-  readWritingParams: vi.fn(async () => ({
-    chapterWords: '2100-2500',
-    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
-  })),
 }))
 
 const flavorState = vi.hoisted(() => ({ available: true }))
@@ -132,9 +128,8 @@ describe('外部驱动模式能力集', () => {
     expect(workflow.text).toContain('工作空间')
     expect(workflow.text).not.toContain('{{')
     await expect(tool('get_workflow').run({ workflow: 'nope' })).rejects.toThrow('未知流程')
-    const writingParams = await tool('get_writing_params').run({}) as { chapterWords: string; screenplay: { seconds: string } }
-    expect(writingParams.chapterWords).toBe(C().writing.defaultChapterWords)
-    expect(writingParams.screenplay.seconds).toBe(C().writing.screenplay.defaultEpisodeSeconds)
+    // 写作参数读取工具已取消：参数融入具体工具回执，不再暴露独立读取工具
+    expect(externalCapabilities.map(item => item.name)).not.toContain('get_writing_params')
 
     for (const kind of formatSpecKinds) {
       const spec = await tool('get_format_spec').run({ kind, novelId: created.novelId, name: '示例' }) as {
@@ -193,8 +188,16 @@ describe('外部驱动模式能力集', () => {
     expect(checked.format?.expectedContent).not.toContain(`\n\n${plan.bodyFormat.paragraphIndent}第二段`)
     await writeFile(plan.chapter.absPath, body, 'utf-8')
 
-    const count = await tool('count_words').run({ path: plan.chapter.absPath }) as { words: number }
+    const count = await tool('count_words').run({ path: plan.chapter.absPath }) as {
+      words: number
+      chapterWords: { min: number; max: number; text: string }
+      within: boolean
+      autoRange: string
+    }
     expect(count.words).toBe(validated.words)
+    expect(count.chapterWords).toMatchObject({ min: 1, max: 100, text: '1-100' })
+    expect(count.within).toBe(true)
+    expect(count.autoRange).toBe('chapter')
 
     const format = await tool('inspect_body').run({ path: plan.chapter.absPath, mode: 'format' }) as { inspection: { mode: string; stats: { words: number } } }
     expect(format.inspection.mode).toBe('format')
@@ -337,7 +340,8 @@ describe('外部驱动模式能力集', () => {
     expect(body).toContain('inspect_body')
     expect(body).toContain('"mode": "flavor"')
     expect(body).toContain('validate_file')
-    expect(body).toContain('get_writing_params')
+    expect(body).not.toContain('get_writing_params')
+    expect(body).toContain('chapterWords')
     // 可选参数（如 volume）只能作为说明出现，不得内嵌进 JSON 调用示例——占位文本会被外部模型照抄进工具调用
     expect(body).not.toContain('"volume"')
     const golden = await renderWorkflow('inkmind_golden_three_chapters')

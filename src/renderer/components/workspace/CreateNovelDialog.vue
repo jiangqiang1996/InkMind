@@ -21,14 +21,13 @@
       label-placement="top"
       @submit.prevent="handleConfirm"
     >
-      <n-form-item label="创作形态" path="trackMode">
-        <n-radio-group v-model:value="form.trackMode" name="track-mode" class="create-track-group">
+      <n-form-item label="作品类型" path="kind">
+        <n-radio-group v-model:value="form.kind" name="work-kind" class="create-track-group" @update:value="onKindChange">
           <n-radio-button value="novel">小说</n-radio-button>
           <n-radio-button value="screenplay">剧本</n-radio-button>
-          <n-radio-button value="both">小说 + 剧本</n-radio-button>
         </n-radio-group>
         <template #feedback>
-          剧本优先竖屏短剧；同一作品的世界观、角色与总纲由两条轨道共享，建好后可随时再开启另一条轨道。
+          小说与剧本是两个独立列表与独立项目，类型只用于筛选下方流水线模板并确定新项目的目录结构，创建后不能互相转换；可基于已有反类型作品新建，源作品必要产物会复制到新项目 资料库/ 作为参考。
         </template>
       </n-form-item>
       <n-form-item label="作品名称" path="name">
@@ -60,6 +59,18 @@
         </n-alert>
         <template #feedback>
           模板只用来快速初始化流水线的区块树，建书后可随时增删改；也可以自己在流水线面板从零搭。
+        </template>
+      </n-form-item>
+      <n-form-item v-if="sourceOptions.length > 0" :label="sourceLabel" path="sourceNovelId">
+        <n-select
+          v-model:value="form.sourceNovelId"
+          :options="sourceOptions"
+          :placeholder="sourcePlaceholder"
+          clearable
+          :data-testid="`novel-create-source-${form.kind}`"
+        />
+        <template #feedback>
+          选择后会新建一个{{ form.kind === 'screenplay' ? '剧本' : '小说' }}项目，并把来源{{ form.kind === 'screenplay' ? '小说' : '剧本' }}的设计、大纲与正文等必要产物复制到新项目 资料库/{{ form.kind === 'screenplay' ? '来源小说' : '来源剧本' }}/ 作为创作参考；原作品不会被修改。
         </template>
       </n-form-item>
       <n-form-item label="作者名" path="author">
@@ -101,7 +112,8 @@ import { isImeComposing } from '../../utils/ime'
 import { describeThrown } from '../../utils/errors'
 import type { FormInst, InputInst } from 'naive-ui'
 import type { PipelineTemplate } from '@shared/types/pipeline'
-import type { WorkTrack } from '@shared/types'
+import type { NovelItem, WorkTrack } from '@shared/types'
+import { templateScopeOf, type WorkKind } from '@shared/work-kind'
 import TemplateCardGrid from '../pipeline/TemplateCardGrid.vue'
 /** 小说名称长度上限（模板 :maxlength 消费；真源 defaults/constants.json validation.novelNameMaxLength） */
 const NOVEL_NAME_MAX_LENGTH = C().validation.novelNameMaxLength
@@ -114,19 +126,25 @@ export interface CreateNovelFormData {
   templateId: string
   /** 本作品作者名；留空使用全局默认作者名（封面图文字渲染等消费） */
   author: string
-  /** 初始创作轨道（novel / screenplay / 两者） */
+  /** 作品类型（创建后固化，不可转换） */
+  kind: WorkKind
+  /** 兼容 tracks 形态：单元素 [kind] */
   tracks: WorkTrack[]
+  /** 基于已有反类型作品新建时的来源作品 ID（可选） */
+  sourceNovelId?: string
 }
-
-type TrackMode = 'novel' | 'screenplay' | 'both'
 
 interface Props {
   visible: boolean
   submitting?: boolean
   error?: string
+  /** 打开弹窗时的默认作品类型（跟随当前列表页签） */
+  initialKind?: WorkKind
+  /** 工作空间全部作品（用于筛选反类型来源项目） */
+  projects?: NovelItem[]
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { initialKind: 'novel', projects: () => [] })
 
 const emit = defineEmits<{
   confirm: [data: CreateNovelFormData]
@@ -182,30 +200,37 @@ const form = reactive({
   name: '',
   templateId: '',
   author: '',
-  trackMode: 'novel' as TrackMode,
+  kind: 'novel' as WorkKind,
+  sourceNovelId: null as string | null,
 })
 
-/** 剧本轨出厂模板 id（只在这些模板与空白骨架之间选择；小说轨反之排除它们） */
-const SCRIPT_TEMPLATE_IDS = new Set([
-  'template-short-drama-adapt',
-  'template-short-drama-original',
-  'template-script-novelize',
-])
+/** 模板按作品类型筛选（shard 共用模板 + 对应类型专用模板） */
 const visibleTemplates = computed(() => templateOptions.value.filter(template => {
-  const isScript = SCRIPT_TEMPLATE_IDS.has(template.id)
-  if (form.trackMode === 'screenplay') return isScript
-  if (form.trackMode === 'novel') return !isScript
-  return true
+  const scope = templateScopeOf(template.id, template.kind)
+  return scope === 'shared' || scope === form.kind
 }))
-watch([() => form.trackMode, visibleTemplates], () => {
+watch([() => form.kind, visibleTemplates], () => {
   if (form.templateId && !visibleTemplates.value.some(template => template.id === form.templateId)) {
     form.templateId = ''
   }
 })
 
+/** 来源项目选项：新建剧本可选已有小说，新建小说可选已有剧本 */
+const sourceOptions = computed(() => props.projects
+  .filter(item => (item.kind ?? item.tracks?.[0] ?? 'novel') !== form.kind)
+  .map(item => {
+    const kindLabel = (item.kind ?? item.tracks?.[0] ?? 'novel') === 'screenplay' ? '剧本' : '小说'
+    return { label: `${item.name}（${kindLabel}）`, value: item.id }
+  }))
+const sourceLabel = computed(() => form.kind === 'screenplay' ? '基于已有小说（可选）' : '基于已有剧本（可选）')
+const sourcePlaceholder = computed(() => form.kind === 'screenplay' ? '可选：从已识别的小说项目新建剧本' : '可选：从已识别的剧本项目新建小说')
+function onKindChange(): void {
+  form.sourceNovelId = null
+}
+
 // 作者名 placeholder 动态显示当前全局默认值（用户可见「留空将使用」的实际取值）；读取失败回退静态文案。
 // 每次打开（@after-enter）重读：设置窗改默认作者名后列表窗不重建，setup 期一次性捕获会停留旧值
-const AUTHOR_PLACEHOLDER_FALLBACK = '可选，留空使用全局默认作者名（设置 → 图像生成 → 默认作者名）'
+const AUTHOR_PLACEHOLDER_FALLBACK = '可选，留空使用全局默认作者名（设置 → 模型工具 → 图像生成与编辑工具 → 默认作者名）'
 const authorPlaceholder = ref(AUTHOR_PLACEHOLDER_FALLBACK)
 function refreshAuthorPlaceholder(): void {
   authorPlaceholder.value = AUTHOR_PLACEHOLDER_FALLBACK
@@ -235,14 +260,14 @@ const handleConfirm = () => {
   if (props.submitting) return
   // 名称/作者名 trim 后再 emit：表单无校验规则（书名可选、模板可空），纯空白与两端空白均由
   // 此处 trim 归一——纯空白书名 trim 后落 '' 走占位名链路；作者名 trim 后为空串=使用全局默认
-  const tracks: WorkTrack[] = form.trackMode === 'both'
-    ? ['novel', 'screenplay']
-    : [form.trackMode]
+  const kind = form.kind
   emit('confirm', {
     name: form.name.trim(),
     templateId: form.templateId.trim(),
     author: form.author.trim(),
-    tracks,
+    kind,
+    tracks: [kind],
+    ...(form.sourceNovelId ? { sourceNovelId: form.sourceNovelId } : {}),
   })
 }
 
@@ -263,7 +288,8 @@ function resetForm(): void {
   form.name = ''
   form.templateId = ''
   form.author = ''
-  form.trackMode = 'novel'
+  form.kind = props.initialKind
+  form.sourceNovelId = null
 }
 
 // 每次打开前清空。旧 after-leave 清理存在重入竞态：closing 离场尚未完成时重新打开，

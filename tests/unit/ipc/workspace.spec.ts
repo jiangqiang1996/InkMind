@@ -247,7 +247,7 @@ describe('registerWorkspaceIpc', () => {
 
     it('data 非记录时拒绝', async () => {
       const handler = getHandler(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL)
-      await expect(handler(fakeEvent, 'not-a-record')).rejects.toThrow('创建小说参数无效')
+      await expect(handler(fakeEvent, 'not-a-record')).rejects.toThrow('创建作品参数无效')
     })
 
     it('name 缺失或空白时原样透传（书号解耦：占位名回退在 novel-ops 展示名校验层）', async () => {

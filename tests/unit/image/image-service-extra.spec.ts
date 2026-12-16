@@ -99,6 +99,7 @@ import {
   listConfiguredImageModels,
   collectImageModelRefs,
   hasImageModelConfigured,
+  resolveImageOperation,
   getEffectiveNovelMeta,
   buildImageFileName,
   assertSafeOutputDir,
@@ -315,8 +316,41 @@ describe('imageAuthKey / listConfiguredImageModels / hasImageModelConfigured', (
     await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
   })
 
-  it('hasImageModelConfigured：有任一模型即 true', async () => {
+  it('hasImageModelConfigured：须同时具备 Base URL、模型 ID、默认模型与 API Key 才为 true', async () => {
+    // 完整配置：OpenAI 兼容供应商 + baseUrl + model + default + key
     await expect(hasImageModelConfigured('/agent')).resolves.toBe(true)
+
+    // 缺默认模型（有模型条目但未设 defaultImageModelId）→ 不注入
+    mockReadModelsFile.mockResolvedValue({ ...modelsFile(), defaultImageModelId: null } as unknown as ModelsFile)
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
+
+    // 默认引用悬空 → 不注入
+    mockReadModelsFile.mockResolvedValue({ ...modelsFile(), defaultImageModelId: 'p1:ghost' } as unknown as ModelsFile)
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
+
+    // OpenAI 兼容供应商缺 Base URL → 不注入
+    mockReadModelsFile.mockResolvedValue({
+      providers: [],
+      imageProviders: [{ id: 'p1', api: 'openai-images', models: [{ id: 'm1' }] }],
+      defaultImageModelId: 'p1:m1'
+    } as unknown as ModelsFile)
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
+
+    // 未保存 API Key → 不注入
+    mockReadModelsFile.mockResolvedValue(modelsFile())
+    mockLoadAuthMap.mockResolvedValue({})
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
+
+    // Google 协议可留空 Base URL，但同样需要密钥与默认模型
+    mockReadModelsFile.mockResolvedValue({
+      providers: [],
+      imageProviders: [{ id: 'g1', api: 'google-generative-ai', models: [{ id: 'gemini-img' }] }],
+      defaultImageModelId: 'g1:gemini-img'
+    } as unknown as ModelsFile)
+    mockLoadAuthMap.mockResolvedValue({ 'image:g1': 'cipher-g1' })
+    await expect(hasImageModelConfigured('/agent')).resolves.toBe(true)
+
+    // 空模型清单 → 不注入
     mockReadModelsFile.mockResolvedValue({ providers: [], imageProviders: [{ id: 'p1', api: 'openai-images', models: [] }] } as unknown as ModelsFile)
     await expect(hasImageModelConfigured('/agent')).resolves.toBe(false)
   })
@@ -489,7 +523,7 @@ describe('generateImages 参数与前置校验', () => {
   it('API Key 未配置抛中文引导错误；配置后经解密传入供应商工厂', async () => {
     mockLoadAuthMap.mockResolvedValue({})
     await expect(generateImages({ novelId: 'n1', prompt: '一幅封面' }))
-      .rejects.toThrow('图像供应商 p1 未配置 API Key，请到 设置 → 图像生成 中填写')
+      .rejects.toThrow('图像供应商 p1 未配置 API Key，请到 设置 → 模型工具 → 图像生成与编辑工具 中填写')
     expect(mockLoadAuthMap).toHaveBeenCalledWith(join(workspaceRoot, INKMIND_DIR))
 
     mockLoadAuthMap.mockResolvedValue({ 'image:p1': 'cipher-1' })
@@ -1037,5 +1071,164 @@ describe('generateImages SDK 结果与错误处理', () => {
     await expect(generateImages({ novelId: 'n1', prompt: '一幅封面' })).rejects.toThrow()
     expect(mockMkdir).not.toHaveBeenCalled()
     expect(mockWriteFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveImageOperation：文生图 / 图生图 / 图片编辑模式裁决', () => {
+  it('auto 按输入推导：无参考图为文生图，有参考图为图生图，带蒙版为图片编辑', () => {
+    expect(resolveImageOperation({})).toBe('text-to-image')
+    expect(resolveImageOperation({ referencePaths: ['底图.png'] })).toBe('image-to-image')
+    expect(resolveImageOperation({ referencePaths: ['底图.png'], maskPath: '蒙版.png' })).toBe('image-edit')
+  })
+
+  it('显式模式与输入一致时放行，矛盾组合给出中文原因', () => {
+    expect(resolveImageOperation({ mode: 'text-to-image' })).toBe('text-to-image')
+    expect(resolveImageOperation({ mode: 'image-to-image', referencePaths: ['底图.png'] })).toBe('image-to-image')
+    expect(resolveImageOperation({ mode: 'image-edit', referencePaths: ['底图.png'] })).toBe('image-edit')
+    expect(() => resolveImageOperation({ mode: 'text-to-image', referencePaths: ['底图.png'] })).toThrow('文生图模式（text-to-image）不能传入参考图')
+    expect(() => resolveImageOperation({ mode: 'image-to-image' })).toThrow('图生图模式必须提供参考图（referencePaths）')
+    expect(() => resolveImageOperation({ mode: 'image-edit' })).toThrow('图片编辑模式必须提供参考图（referencePaths）')
+    expect(() => resolveImageOperation({ mode: 'bogus' })).toThrow('图片模式无效')
+  })
+
+  it('蒙版图只能配合单张底图用于图片编辑模式', () => {
+    expect(() => resolveImageOperation({ mode: 'text-to-image', referencePaths: ['底图.png'], maskPath: '蒙版.png' })).toThrow('蒙版图只能用于图片编辑模式')
+    expect(() => resolveImageOperation({ mode: 'image-to-image', referencePaths: ['底图.png'], maskPath: '蒙版.png' })).toThrow('蒙版图只能用于图片编辑模式')
+    expect(() => resolveImageOperation({ maskPath: '蒙版.png' })).toThrow('图片编辑模式使用蒙版图时必须同时提供底图（referencePaths）')
+    expect(() => resolveImageOperation({ referencePaths: ['a.png', 'b.png'], maskPath: '蒙版.png' })).toThrow('使用蒙版图进行图片编辑时只能提供 1 张底图')
+  })
+})
+
+describe('OpenAI 官方模式与参数（文生图 / 图生图 / 图片编辑）', () => {
+  it('文生图透传 quality/style/moderation/background/output_format/output_compression/user 到 providerOptions.openai', async () => {
+    mockGeneratedResult()
+    await generateImages({
+      novelId: 'n1',
+      prompt: '一幅封面',
+      mode: 'text-to-image',
+      quality: 'high',
+      style: 'natural',
+      moderation: 'low',
+      background: 'opaque',
+      outputFormat: 'webp',
+      outputCompression: 80,
+      user: '  user-1  '
+    })
+    const sdkArg = mockGenerateImage.mock.calls[0][0]
+    expect(typeof sdkArg.prompt).toBe('string')
+    expect(sdkArg.providerOptions).toEqual({
+      openai: {
+        quality: 'high',
+        style: 'natural',
+        moderation: 'low',
+        background: 'opaque',
+        outputFormat: 'webp',
+        outputCompression: 80,
+        user: 'user-1'
+      }
+    })
+  })
+
+  it('文生图忽略 input_fidelity 并产生中文告警', async () => {
+    mockGeneratedResult()
+    const outcome = await generateImages({ novelId: 'n1', prompt: '一幅封面', inputFidelity: 'high' })
+    expect(mockGenerateImage.mock.calls[0][0].providerOptions).toBeUndefined()
+    expect(outcome.warnings).toContain('输入保真度（input_fidelity）仅在图片编辑/图生图模式生效，已忽略')
+  })
+
+  it('图生图传参考图并透传 input_fidelity；style/moderation 忽略并告警', async () => {
+    seedReferenceFile('素材/底图.png')
+    mockReadFileFs.mockResolvedValue(PNG_BYTES)
+    mockGeneratedResult()
+    const outcome = await generateImages({
+      novelId: 'n1',
+      prompt: '改成雪景',
+      mode: 'image-to-image',
+      referencePaths: ['素材/底图.png'],
+      inputFidelity: 'high',
+      style: 'vivid',
+      moderation: 'low',
+      coverText: false
+    })
+    const sdkArg = mockGenerateImage.mock.calls[0][0]
+    expect(sdkArg.prompt).toEqual({
+      text: '改成雪景',
+      images: [new Uint8Array(PNG_BYTES)]
+    })
+    expect(sdkArg.providerOptions).toEqual({ openai: { inputFidelity: 'high' } })
+    expect(outcome.warnings).toEqual(expect.arrayContaining([
+      '图片风格（style）仅在文生图模式生效，已忽略',
+      '内容审核级别（moderation）仅在文生图模式生效，已忽略'
+    ]))
+  })
+
+  it('图片编辑（带蒙版）把底图与 PNG 蒙版组装为 prompt 对象；非 PNG 蒙版拒绝', async () => {
+    seedReferenceFile('素材/底图.png')
+    seedReferenceFile('素材/蒙版.png')
+    mockReadFileFs.mockResolvedValue(PNG_BYTES)
+    mockGeneratedResult()
+    await generateImages({
+      novelId: 'n1',
+      prompt: '局部替换招牌',
+      referencePaths: ['素材/底图.png'],
+      maskPath: '素材/蒙版.png',
+      coverText: false
+    })
+    expect(mockGenerateImage.mock.calls[0][0].prompt).toEqual({
+      text: '局部替换招牌',
+      images: [new Uint8Array(PNG_BYTES)],
+      mask: new Uint8Array(PNG_BYTES)
+    })
+
+    seedReferenceFile('素材/蒙版.jpg', Buffer.from([...JPEG_SIGNATURE, 1]))
+    mockReadFileFs.mockResolvedValue(PNG_BYTES)
+    mockGenerateImage.mockClear()
+    await expect(generateImages({
+      novelId: 'n1',
+      prompt: '局部替换招牌',
+      referencePaths: ['素材/底图.png'],
+      maskPath: '素材/蒙版.jpg',
+      coverText: false
+    })).rejects.toThrow('蒙版图必须是 PNG 格式：素材/蒙版.jpg')
+    expect(mockGenerateImage).not.toHaveBeenCalled()
+  })
+
+  it('coverText=false 时不追加书名作者名也不强制作者名；显式 title/author 仍追加', async () => {
+    mockGeneratedResult()
+    await generateImages({ novelId: 'n1', prompt: '一份角色三视图提示词', coverText: false })
+    expect(mockGenerateImage.mock.calls[0][0].prompt).toBe('一份角色三视图提示词')
+
+    mockGenerateImage.mockClear()
+    await generateImages({ novelId: 'n1', prompt: '一份角色三视图提示词', coverText: false, title: '书名甲', author: '作者乙' })
+    const prompt = mockGenerateImage.mock.calls[0][0].prompt as string
+    expect(prompt).toContain('书名甲')
+    expect(prompt).toContain('作者乙')
+    expect(prompt).not.toContain(C().app.untitledNovelName)
+  })
+
+  it('Google 协议拒绝蒙版图编辑，OpenAI 专属参数忽略并告警', async () => {
+    seedReferenceFile('素材/底图.png')
+    seedReferenceFile('素材/蒙版.png')
+    mockReadFileFs.mockResolvedValue(PNG_BYTES)
+    mockGeneratedResult()
+    await expect(generateImages({
+      novelId: 'n1',
+      prompt: '局部替换',
+      modelId: 'g1:gemini-img',
+      referencePaths: ['素材/底图.png'],
+      maskPath: '素材/蒙版.png',
+      quality: 'high'
+    })).rejects.toThrow('当前图像供应商协议（Google）不支持蒙版图编辑，请改用 OpenAI 兼容图像接口')
+
+    mockGenerateImage.mockClear()
+    const outcome = await generateImages({
+      novelId: 'n1',
+      prompt: '一幅封面',
+      modelId: 'g1:gemini-img',
+      quality: 'high',
+      background: 'transparent'
+    })
+    expect(mockGenerateImage.mock.calls[0][0].providerOptions).toBeUndefined()
+    expect(outcome.warnings).toContain('当前图像模型协议不支持 OpenAI 专属图像参数，已忽略')
   })
 })

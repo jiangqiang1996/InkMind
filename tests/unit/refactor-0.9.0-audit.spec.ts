@@ -113,13 +113,12 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
     }
   })
 
-  it('写作参数工具化：纯逻辑单源 + writing_params 工具 + 模型工具页变量；独立面板与 IPC 已退役', () => {
+  it('写作参数融入具体工具：纯逻辑单源 + 仅配置项（不注册模型工具）；独立面板与 IPC 已退役', () => {
     expect(appFileExists('src/shared/writing-range.ts')).toBe(true)
-    expect(appFileExists('src/main/tools/writing-params.ts')).toBe(true)
+    expect(appFileExists('src/main/tools/writing-params.ts')).toBe(false)
     expect(appFileExists('src/renderer/components/settings/WritingPanel.vue')).toBe(false)
     expect(ipcText).not.toContain('settings:writing:get')
     expect(ipcText).not.toContain('settings:writing:save')
-    expect(scanSources(/writing_params/).length).toBeGreaterThan(0)
     expect(scanSources(/get_selection/).length).toBeGreaterThan(0)
   })
 
@@ -151,7 +150,8 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
       variables?: Array<{ key: string }>
     }>
     expect(builtinDecls.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
-    expect(builtinDecls.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text', 'writing_params'])
+    expect(builtinDecls.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
+    expect((builtinDecls.find(tool => tool.id === 'writing_params') as { configOnly?: boolean } | undefined)?.configOnly).toBe(true)
     for (const tool of builtinDecls) {
       // 外部服务工具必须有运行时配置；本地写作参数工具无 runtime，四变量在 variables 里
       if (tool.requiresKey !== false) expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
@@ -419,7 +419,6 @@ describe('0.9.0 重构审计 · 全链反向对账（防「静默断链」类功
       'src/main/agent/selection-tool.ts',
       'src/main/tools/humanize-text.ts',
       'src/main/tools/detect-ai-text.ts',
-      'src/main/tools/writing-params.ts',
     ].map(readApp).join('\n')
     const factoryNames = new Set([...factorySources.matchAll(/name:\s*'([a-z_]+)'/g)].map(match => match[1] ?? ''))
     const agentsConstants = constants.agents as unknown as {
