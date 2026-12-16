@@ -219,9 +219,11 @@ const globalSuggestions = computed(() => agentSuggestionsStore.suggestionsFor(st
 const gaMinWidth = C().globalAssistant.panelMinWidth
 const listMinWidth = C().ui.chatPanel.listMinWidthPx
 const handleWidth = C().ui.workspaceLayout.handleWidth
-/** 上限 = 视口宽 − 列表保底 − 手柄；下界保 minWidth（极窄视口下保底优先） */
+/** 2.0 抽屉右缘留白（与 .ga-drawer 2.0 样式 margin-right: 10px 同源） */
+const GA_DRAWER_MARGIN_RIGHT = 10
+/** 上限 = 视口宽 − 列表保底 − 手柄 − 抽屉右缘留白；下界保 minWidth（极窄视口下保底优先） */
 function maxPanelWidth(): number {
-  return window.innerWidth - listMinWidth - handleWidth
+  return window.innerWidth - listMinWidth - handleWidth - GA_DRAWER_MARGIN_RIGHT
 }
 // 宽度 ref 由本组件持有并传入控制器（usePanelWidth 只管拖拽/键盘/持久化/围栏）：
 // 两侧水平面板在 EditorLayout 里同样如此，上限函数要读对方宽度时要求 ref 先于控制器存在
@@ -481,7 +483,7 @@ async function handleReplySubSession(_sub: SubSessionCard, text: string): Promis
 }
 
 /* 墨灵 2.0：列表页助手抽屉与工作台右侧面板同款浮岛外观 */
-.ga-drawer { margin: 10px 10px 10px 0; }
+.ga-drawer { margin: 10px 10px 10px 0; /* 10px 右缘留白与 GlobalAssistantPanel.maxPanelWidth 同源 */ }
 .ga-panel {
   border: 1px solid var(--ink-border);
   border-radius: 18px;

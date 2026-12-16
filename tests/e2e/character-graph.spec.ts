@@ -844,7 +844,11 @@ test('CG-20: 目录树改名经 onTreeChanged 同步画布（报告路径更新�
   await expect(report).toContainText('重甲.md')
 
   await page.locator('.section-btn').filter({ hasText: '设计' }).click()
-  await page.locator(`.file-tree-node[data-tree-path="${DIR}/重甲.md"]`).click({ button: 'right' })
+  const renameSource = page.locator(`.file-tree-node[data-tree-path="${DIR}/重甲.md"]`)
+  // 先把目标滚入视口并等两帧：避免右键菜单展开后迟到的 scroll 事件触发菜单关闭（scroll 捕获收口）
+  await renameSource.scrollIntoViewIfNeeded()
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await renameSource.click({ button: 'right' })
   await page.locator('.tree-context-menu').getByRole('menuitem', { name: '重命名' }).click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '重命名' })
   await expect(dialog).toBeVisible()

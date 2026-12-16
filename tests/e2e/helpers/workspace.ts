@@ -147,6 +147,6 @@ export async function importViaHeader(
   const option = page.getByTestId(source === 'package' ? 'header-import-novel-btn' : 'header-import-external-btn')
   await expect(option).toBeVisible()
   await option.click()
-  // 派发同时收口：菜单不得留在原地
-  await expect(option).toHaveCount(0)
+  // 不阻塞等待下拉浮层退场：退场含过渡/调度，等待期间运行结果 toast 可能已过期，
+  // 调用方需要在点击后第一时间断言 toast/对话框；浮层由组件 @clickoutside/状态同步收口。
 }

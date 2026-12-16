@@ -423,7 +423,8 @@ test.describe('Layout — 最小尺寸 1280x720 与浮窗缩放', () => {
       await workspace.locator('.topbar-btn[title="AI 助手（Ctrl+J）"]').click()
       await workspace.locator('.workspace-panel.open').waitFor({ timeout: 5_000 })
     }
-    const restore = await emulateCssViewport(workspace, { width: 1680, height: 900 })
+    // 1800px 下三栏全开仍能把右栏拖过 880px 旧封顶（1680px 时 2.0 布局 chrome 与左侧保底只留 ~870px）
+    const restore = await emulateCssViewport(workspace, { width: 1800, height: 900 })
     try {
       const handle = workspace.locator('[data-testid="panel-resize-handle"]')
       const hb = (await handle.boundingBox())!

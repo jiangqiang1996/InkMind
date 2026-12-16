@@ -7,8 +7,8 @@
  */
 
 import { test, expect, type Page, type Locator } from '@playwright/test'
-import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
-import { createNovelViaUI, NOVEL_SETUP_TIMEOUT_MS } from './helpers/workspace'
+import { closeElectronSession, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
+import { createNovelViaUI, seedOutlineFile, NOVEL_SETUP_TIMEOUT_MS } from './helpers/workspace'
 
 let session: ElectronSession
 let workspace: Page
@@ -16,14 +16,35 @@ let workspace: Page
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(NOVEL_SETUP_TIMEOUT_MS)
 
+/** 打开总纲文档：2.0 状态栏仅在存在活动标签时渲染，番茄钟入口才可见；每次重载后重新打开 */
+async function openOutlineFile(): Promise<void> {
+  const sidebar = workspace.locator('.workspace-sidebar')
+  const fileName = sidebar.locator('.file-tree-name', { hasText: '00-总纲.md' }).first()
+  if (!(await fileName.isVisible().catch(() => false))) {
+    await sidebar.locator('.file-tree-node.is-directory', { hasText: '总纲' }).first().click({ timeout: 20_000 })
+    await expect(fileName).toBeVisible({ timeout: 10_000 })
+  }
+  await fileName.click()
+  await expect(workspace.locator('.canvas-codemirror .cm-content')).toBeVisible({ timeout: 10_000 })
+}
+
+async function reloadWorkspace(): Promise<void> {
+  await workspace.reload()
+  await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+  await openOutlineFile()
+}
+
 test.beforeAll(async () => {
   session = await launchElectronSession('09-pomodoro')
   await createNovelViaUI(session.page, '番茄钟测试')
+  await seedOutlineFile(session, '番茄钟测试')
   const opened = session.app.waitForEvent('window')
   await session.page.locator('.novel-card').filter({ hasText: '番茄钟测试' }).getByRole('button', { name: '打开' }).click()
   workspace = await opened
   await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+  await setViewport(session.app, workspace, { width: 2560, height: 1440 })
   await workspace.bringToFront()
+  await openOutlineFile()
 })
 
 test.afterAll(async () => {
@@ -139,8 +160,7 @@ test.describe('TC-09-SC2: 工作/休息循环', () => {
     const timer = workspace.locator('.pomodoro-timer')
     await ensurePaused(timer)
     await setDurations(workspace, { work: '3', brk: '10' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const t = workspace.locator('.pomodoro-timer')
     await expect(t).toBeVisible({ timeout: 10_000 })
@@ -158,8 +178,7 @@ test.describe('TC-09-SC2: 工作/休息循环', () => {
     // 自行设置秒级时长并 reload 触发：SC2-002 使用 10 秒长休息，本用例不再继承其
     // 残留休息状态（消除跨用例时序耦合，模式与 SC2-004 一致）
     await setDurations(workspace, { work: '3', brk: '2' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timer = workspace.locator('.pomodoro-timer')
     await expect(timer).toBeVisible({ timeout: 5_000 })
@@ -179,8 +198,7 @@ test.describe('TC-09-SC2: 工作/休息循环', () => {
   test('SC2-004: 休息期间暂停后重新启动', async () => {
     // 设置极短时长
     await setDurations(workspace, { work: '3', brk: '5' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timer = workspace.locator('.pomodoro-timer')
     await expect(timer).toBeVisible({ timeout: 5_000 })
@@ -220,8 +238,7 @@ test.describe('TC-09-SC3: 时长配置', () => {
     await setDurations(workspace, { work: '900' })
 
     // 刷新使设置生效
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     // 验证初始显示为 15:00（900 秒 = 15 分钟）
     const timeText = workspace.locator('.pomodoro-time')
@@ -234,8 +251,7 @@ test.describe('TC-09-SC3: 时长配置', () => {
     // 设置休息时长 600 秒并配合极短工作时长（3 秒）触发进入休息阶段，
     // 验证应用侧可观察行为（休息倒计时从 10:00 起跳），而非自写自读 localStorage 的同义反复
     await setDurations(workspace, { work: '3', brk: '600' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timer = workspace.locator('.pomodoro-timer')
     await expect(timer).toBeVisible({ timeout: 10_000 })
@@ -261,8 +277,7 @@ test.describe('TC-09-SC3: 时长配置', () => {
     // 设置无效值
     await setDurations(workspace, { work: 'invalid', brk: '-5' })
 
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     // 默认工作时长 25 分钟 = 25:00
     const timeText = workspace.locator('.pomodoro-time')
@@ -274,8 +289,7 @@ test.describe('TC-09-SC3: 时长配置', () => {
   test('SC3-004: 零值时长回退到默认', async () => {
     await setDurations(workspace, { work: '0' })
 
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timeText = workspace.locator('.pomodoro-time')
     await expect(timeText).toBeVisible({ timeout: 5_000 })
@@ -311,16 +325,14 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
     await setDurations(workspace, { work: '1800', brk: '300' })
 
     // 第一次重载
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timeText = workspace.locator('.pomodoro-time')
     await expect(timeText).toBeVisible({ timeout: 5_000 })
     const firstDisplay = await timeText.textContent()
 
     // 第二次重载
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timeText2 = workspace.locator('.pomodoro-time')
     await expect(timeText2).toBeVisible({ timeout: 5_000 })
@@ -339,8 +351,7 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
     // 设置时长并启动
     // 25 秒（存储单位为秒），短时长便于观察重载后行为
     await setDurations(workspace, { work: '25' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const t = workspace.locator('.pomodoro-timer')
     await expect(t).toBeVisible({ timeout: 5_000 })
@@ -350,8 +361,7 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
     await expect(t).toHaveClass(/pomodoro-running/)
 
     // 重载
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     // 重载后应回到未运行状态
     const afterReload = workspace.locator('.pomodoro-timer')
@@ -363,8 +373,7 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
   test('SC4-003: 休息状态信息不跨重载保留', async () => {
     // 设置极短时长并触发休息
     await setDurations(workspace, { work: '3', brk: '10' })
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timer = workspace.locator('.pomodoro-timer')
     await expect(timer).toBeVisible({ timeout: 5_000 })
@@ -375,8 +384,7 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
     await expect(timer).toHaveClass(/pomodoro-break/, { timeout: 6_000 })
 
     // 重载
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const afterReload = workspace.locator('.pomodoro-timer')
     await expect(afterReload).toBeVisible({ timeout: 5_000 })
@@ -394,8 +402,7 @@ test.describe('TC-09-SC4: 跨重载持久化', () => {
     // 重置为默认值
     await setDurations(workspace, { work: '1500', brk: '300' })
 
-    await workspace.reload()
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    await reloadWorkspace()
 
     const timeText = workspace.locator('.pomodoro-time')
     await expect(timeText).toBeVisible({ timeout: 5_000 })

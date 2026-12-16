@@ -122,7 +122,8 @@ test('写入直写进版本链、筛选与历史恢复闭环、进程重启恢�
   // 编辑恢复目标：未保存的编辑只留在对比框内，保存才写盘
   await surface.locator('.cm-content').last().click()
   await workspace.keyboard.press('Control+End')
-  await workspace.keyboard.insertText('\n恢复时补的一句。')
+  await workspace.keyboard.press('Enter')
+  await workspace.keyboard.insertText('恢复时补的一句。')
   // 恢复目标取链首（最早的「用户保存第0版」），恢复它落回的是**该次写入前**的内容（即种子原稿），续写在其末尾：
   const restoreBase = original
   const editedTarget = `${restoreBase}\n恢复时补的一句。`
@@ -174,7 +175,8 @@ test('写入直写进版本链、筛选与历史恢复闭环、进程重启恢�
   workspace.on('dialog', dialog => { console.info('[Electron 退出事件]', dialog.type()) })
   await workspace.locator('.canvas-codemirror .cm-content').click()
   await workspace.keyboard.press('Control+End')
-  await workspace.keyboard.insertText('\n取消关闭后自动保存落盘的一段')
+  await workspace.keyboard.press('Enter')
+  await workspace.keyboard.insertText('取消关闭后自动保存落盘的一段')
   await workspace.evaluate(() => window.close())
   const unsaved = workspace.locator('.n-dialog').filter({ hasText: '存在未保存修改' })
   await expect(unsaved).toBeVisible()
@@ -247,9 +249,9 @@ test('写入直写进版本链、筛选与历史恢复闭环、进程重启恢�
   expect(capped.height).toBeLessThanOrEqual(Math.floor(viewportHeight / 2) + 1)
   const editorBox = (await workspace.locator('.workspace-body').boundingBox())!
   // 编辑区保底：底栏被钳在视口一半后，中栏仍余下「视口/2 − 顶栏与底栏自身的外围高度」。
-  // 外围 = 顶栏 52（--ink-topbar-h）+ 底栏卡片外边距 12（sp-3）+ 边框 2 → 容差取 72，
+  // 外围 = 2.0 顶栏 54 + 顶栏上边距 10 + 底栏外边距 12 + 边框/取整余量 → 容差取 80，
   // 把「顶栏高度/底栏留白」这类外壳改动与「编辑区被占满」区分开（后者会远低于该下限）
-  expect(editorBox.height).toBeGreaterThanOrEqual(Math.floor(viewportHeight / 2) - 72)
+  expect(editorBox.height).toBeGreaterThanOrEqual(Math.floor(viewportHeight / 2) - 80)
   // 向下拖过下限同被钳制：底栏停在 TIMELINE_MIN_H（280px，与宿主常量同源）不再随拖拽收没
   const cappedHandle = (await handle.boundingBox())!
   await workspace.mouse.move(gripX, cappedHandle.y + cappedHandle.height / 2)

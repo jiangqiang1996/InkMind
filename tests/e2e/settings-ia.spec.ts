@@ -357,9 +357,12 @@ test('D3: 模型工具页：三项工具卡（含写作参数），联网搜索�
   await expect(panel.locator('[data-testid="builtin-tool-zhuque"]')).toBeVisible()
   await expect(panel.locator('[data-testid="builtin-tool-jiang_de_kuai"]')).toBeVisible()
   await expect(panel.locator('[data-testid="builtin-tool-writing_params"]')).toBeVisible()
-  // 联网搜索无设置面（描述段已移除）：没有可保存状态，可见性一律走工具绑定
-  await expect(panel.getByText('联网搜索')).toHaveCount(0)
-  await expect(panel.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
+  // 联网搜索与 workflow 无独立设置面：2.0 读全部工具目录会列出工具名/说明，但不应有内置开关卡或保存面
+  await expect(panel.locator('[data-testid="builtin-tool-web_search"]')).toHaveCount(0)
+  await expect(panel.locator('[data-testid="builtin-tool-workflow"]')).toHaveCount(0)
+  // 无整页「保存」按钮：内置工具区仅各卡自己的密钥/变量保存；图像工具区的保存钮属图像配置
+  const builtinSection = panel.locator('.mt-section').filter({ has: panel.locator('[data-testid="builtin-tool-zhuque"]') })
+  await expect(builtinSection.getByRole('button', { name: '保存', exact: true })).toHaveCount(0)
   // workflow 编排工具不再有独立开关：工具与其它工具同一把尺，由工具绑定逐代理勾选
   await expect(panel.locator('[data-testid="workflow-tool-switch"]')).toHaveCount(0)
   // 两页分工：MCP 服务器配置只在 MCP 接入页，模型工具页无 JSON 文本域

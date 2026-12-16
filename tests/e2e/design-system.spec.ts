@@ -13,6 +13,13 @@ import { launchElectronSession, closeElectronSession, setViewport, emulateCssVie
  */
 function normalizeColor(value: string): string {
   const text = value.trim().toLowerCase()
+  // 2.0 顶栏等玻璃表面用 color-mix 后浏览器序列化为 color(srgb r g b / a)
+  const srgb = /^color\(srgb ([0-9.]+) ([0-9.]+) ([0-9.]+)(?: \/ ([0-9.]+))?\)$/.exec(text)
+  if (srgb) {
+    const channel = (index: number): number => Math.round(Number(srgb[index]) * 255)
+    const alpha = srgb[4] === undefined ? 1 : Math.round(Number(srgb[4]) * 100) / 100
+    return `rgba(${channel(1)}, ${channel(2)}, ${channel(3)}, ${alpha})`
+  }
   const short = /^#([0-9a-f]{3})$/.exec(text)
   if (short) {
     const [r, g, b] = short[1]!.split('').map(ch => parseInt(ch + ch, 16))
@@ -122,13 +129,13 @@ test.describe('Design System - UI Surfaces', () => {
       session.page.evaluate(() => document.querySelector('.app-header') !== null)
     ).toBe(true)
 
-    // 页头背景应解析为设计令牌 --ink-panel（浅色 #FBFAF8：顶栏/侧栏同属面板层）
+    // 2.0 顶栏浮岛胶囊：80% 面板抬升色 + 透明（玻璃层，语义上仍以浅色面板为底）
     const headerBg = await session.page.evaluate(() => {
       const el = document.querySelector('.app-header')
       if (!el) return ''
       return getComputedStyle(el).backgroundColor
     })
-    expect(headerBg).toBe('rgb(251, 250, 248)')
+    expect(normalizeColor(headerBg)).toBe('rgba(255, 255, 255, 0.8)')
   })
 
   test('设置页渲染正确', async () => {

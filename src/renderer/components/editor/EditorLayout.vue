@@ -1342,12 +1342,18 @@ const timelineHeight = ref(loadPanelWidth(STORAGE_KEYS.timelineHeight, timelineD
 // 两侧各自独立收敛会按读到的新旧宽度互相挤压
 const sidebarWidth = ref(loadPanelWidth(STORAGE_KEYS.sidebarWidth, sidebarDefaultWidth(), sidebarMinWidth()))
 const panelWidth = ref(loadPanelWidth(STORAGE_KEYS.panelWidth, panelDefaultWidth(), panelMinWidth()))
-/** 某侧当前可用的最大宽度：视口宽 − 编辑区保底 − 自身手柄 − 另一侧展开时的占宽（宽 + 手柄）。
- * 下限为该侧最小宽度，防止极窄视口出现负值（主窗口 minWidth=1280，正常达不到） */
+// 2.0 workspace-body 水平 chrome 与 CSS 同步：padding 10px×2 + gap 10px×4（两个 aside 常驻为
+// 零宽 flex 项、左右各两枚项恒定，共 5 项 4 缝）+ 收起态图标轨宽（variables.scss --ink-rail-w）。
+const WORKSPACE_BODY_CHROME_PX = 20 + 10 * 4
+const COLLAPSED_RAIL_WIDTH_PX = 48
+/** 某侧当前可用的最大宽度：视口宽 − workspace-body chrome − 编辑区保底 − 自身手柄 − 另一侧占宽。
+ *  另一侧展开 = 面板宽 + 手柄，收起 = 图标轨 48（原实现漏掉轨道与 2.0 padding/gap，拖到上限时
+ *  flex 收缩把实际 DOM 宽度压小，持久化宽度与所见不一致）。下限为该侧最小宽度，防止极窄视口负值 */
 function maxWidthFor(side: 'sidebar' | 'panel'): number {
   const otherOpen = side === 'sidebar' ? panelOpen.value : sidebarOpen.value
   const otherWidth = side === 'sidebar' ? panelWidth.value : sidebarWidth.value
-  const used = centerMinWidth() + handleWidth() + (otherOpen ? otherWidth + handleWidth() : 0)
+  const otherUsed = otherOpen ? otherWidth + handleWidth() : COLLAPSED_RAIL_WIDTH_PX
+  const used = centerMinWidth() + handleWidth() + otherUsed + WORKSPACE_BODY_CHROME_PX
   return Math.max(minWidthFor(side), window.innerWidth - used)
 }
 const sidebarController = usePanelWidth({
@@ -4689,6 +4695,7 @@ input.breadcrumb-novel-edit {
 .workspace-sidebar {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   width: 0;
   min-width: 0;
   overflow: hidden;
@@ -4838,6 +4845,7 @@ input.breadcrumb-novel-edit {
 .workspace-panel {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   width: 0;
   min-width: 0;
   overflow: hidden;
@@ -5083,23 +5091,23 @@ input.breadcrumb-novel-edit {
   padding: 10px;
 }
 .workspace-sidebar {
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 18px;
   background: transparent;
 }
 .workspace-sidebar.open {
-  border-color: var(--ink-border);
+  border: 1px solid var(--ink-border);
   background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
   box-shadow: var(--ink-shadow-xs);
   backdrop-filter: blur(var(--ink-panel-blur));
 }
 .workspace-panel {
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 18px;
   background: transparent;
 }
 .workspace-panel.open {
-  border-color: var(--ink-border);
+  border: 1px solid var(--ink-border);
   background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
   box-shadow: var(--ink-shadow-xs);
   backdrop-filter: blur(var(--ink-panel-blur));

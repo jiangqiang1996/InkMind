@@ -89,7 +89,7 @@ test('PAGE-001: list page renders the approved header, list semantics, and creat
 test('PAGE-002: the approved workspace contract opens files and autosaves', async () => {
   await openWorkspace()
   // role="application" 已移除（读屏器浏览模式被整体退出而应用未实现完整键盘漫游）：改钉 aria-label 语义
-  await expect(workspace.locator('.workspace-shell')).toHaveAttribute('aria-label', `小说工作空间 - ${novelName}`)
+  await expect(workspace.locator('.workspace-shell')).toHaveAttribute('aria-label', `作品工作空间 - ${novelName}`)
   const tree = workspace.getByRole('tree', { name: '作品文件树' })
   await expect(tree).toBeVisible()
   // 未打开文件时展示宣纸空态，打开后才是画布

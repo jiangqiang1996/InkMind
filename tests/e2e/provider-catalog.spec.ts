@@ -172,8 +172,8 @@ test.describe('官方目录供应商接入', () => {
     await gotoProviderPanel(win)
     await win.getByRole('button', { name: '添加供应商' }).click()
     const modal = win.locator('.n-modal').filter({ hasText: '添加供应商' })
-    // requiresBaseUrl：端点输入展示，其余无需项依旧屏蔽
-    await pickCatalog(modal, 'Azure OpenAI', 'Azure OpenAI')
+    // requiresBaseUrl：端点输入展示，其余无需项依旧屏蔽（pi-ai 目录当前展示名 Azure）
+    await pickCatalog(modal, 'Azure', 'Azure')
     await expect(modal.getByPlaceholder('https://api.example.com/v1')).toBeVisible()
 
     // 换选 Cloudflare AI Gateway：环境值分区出现且字段名已预填，值留空待填；端点项随声明消失

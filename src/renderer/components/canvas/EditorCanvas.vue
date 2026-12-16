@@ -1609,7 +1609,7 @@ defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, f
 .editor-canvas :deep(.editor-status-bar) { border-top-color: var(--ink-line); background: var(--ink-panel-sub); }
 /* 窄容器纸张收窄：编辑器与预览同步减边距，标尺随纸张内缘移动（按中栏宽度触发，视口断点无效） */
 @container editor-canvas (max-width: 860px) { .writing-stage, .markdown-preview { width: calc(100% - 28px); margin: 14px auto; } .canvas-codemirror :deep(.cm-content), .markdown-preview { padding: 26px 30px 56px; } .writing-ruler { left: 22px; } }
-@container editor-canvas (max-width: 620px) { .canvas-codemirror { font-size: var(--ink-fs-xl); } .editor-canvas :deep(.editor-status-right) { display: none; } }
+@container editor-canvas (max-width: 620px) { .canvas-codemirror { font-size: calc(var(--ink-fs-xl) * var(--ink-editor-zoom, 1)); } .editor-canvas :deep(.editor-status-right) { display: none; } }
 /* ── IDEA 式文件内搜索面板（CM6 createPanel 渲染于 .cm-editor 内，scoped :deep 生效）──
    z-index 为局部层叠上下文（.canvas-codemirror z-index:0）内的小值，非全局 z scale（--ink-z-*） */
 .editor-canvas :deep(.ink-search-panel) {

@@ -108,9 +108,10 @@ test('T3: 侧栏折叠为真实宽度过渡，逐帧存在中间值', async () =
   expect(style.property.split(',').map(v => v.trim())).toContain('width')
   expect(durationTokenMs(style.duration.split(',')[0])).toBeGreaterThan(0)
 
-  // 真实过渡的帧率无关证据：transitionstart 时取 CSSTransition 实体（propertyName=width、
-  // duration≈base 令牌）。RDP/无 GPU 宿主 rAF 可能只采到起止帧，逐帧中间值在低帧率下不可靠，
-  // 瞬跳回归（transition:none）不会触发 transitionstart/不产生 CSSTransition，同样被本断言拦截
+  // 真实过渡的帧率无关证据：rAF 循环持续采样宽度并在过渡存活期间读取 CSSTransition 实体
+  // （propertyName=width、duration≈base 令牌）。不依赖 transitionstart 回调时机（满载/追踪下
+  // 回调可能晚于 180ms 过渡结束才执行，此时 getAnimations() 为空造成瞬跳假红）；
+  // 瞬跳回归（transition:none）全程取不到 CSSTransition，同样被本断言拦截
   const baseMs = durationTokenMs(await workspace.evaluate(() =>
     getComputedStyle(document.documentElement).getPropertyValue('--ink-duration-base').trim()))
   const recording = workspace.evaluate(() => new Promise<{
@@ -121,22 +122,25 @@ test('T3: 侧栏折叠为真实宽度过渡，逐帧存在中间值', async () =
     const widths: number[] = [el.getBoundingClientRect().width]
     let anim: { duration: number; property: string } | null = null
     let frames = 0
-    el.addEventListener('transitionstart', () => {
-      const css = el.getAnimations().find(a => a instanceof CSSTransition) as CSSTransition | undefined
-      const timing = css?.effect?.getTiming()
-      if (css && timing) anim = { duration: Number(timing.duration), property: css.transitionProperty }
-      const tick = () => {
-        widths.push(el.getBoundingClientRect().width)
-        if (++frames < 40) requestAnimationFrame(tick)
-        else resolve({ widths, anim })
+    const deadline = performance.now() + 3_000
+    const tick = () => {
+      const width = el.getBoundingClientRect().width
+      widths.push(width)
+      if (!anim) {
+        const css = el.getAnimations().find(a => a instanceof CSSTransition && (a as CSSTransition).transitionProperty === 'width') as CSSTransition | undefined
+        const timing = css?.effect?.getTiming()
+        if (css && timing) anim = { duration: Number(timing.duration), property: css.transitionProperty }
       }
-      requestAnimationFrame(tick)
-    }, { once: true })
-    setTimeout(() => resolve({ widths, anim }), 3_000)
+      frames++
+      const collapsed = width < 1 && widths.length > 5
+      if (collapsed || performance.now() >= deadline || frames >= 240) resolve({ widths, anim })
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
   }))
   await workspace.locator('.sidebar-toggle').click()
   const { widths, anim } = await recording
-  expect(widths.length, '未捕获到过渡帧采样（transitionstart 未触发或超时兜底提前返回）').toBeGreaterThan(5)
+  expect(widths.length, '未捕获到过渡帧采样（采样循环超时兜底提前返回）').toBeGreaterThan(5)
   const start = widths[0]
   const end = widths[widths.length - 1]
   expect(start, '折叠前侧栏应为展开宽度').toBeGreaterThan(100)

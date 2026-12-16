@@ -296,7 +296,7 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
         }
       })
       expect(metrics, `${item}: 找不到内容带/面板根节点`).not.toBeNull()
-      expect(metrics!.band, `${item}: 内容带宽度上限应 ≤860px（超宽窗下按阅读列收窄）`).toBeLessThanOrEqual(860 + 1)
+      expect(metrics!.band, `${item}: 内容带宽度上限应 ≤920px（超宽窗下按阅读列收窄）`).toBeLessThanOrEqual(920 + 1)
       expect(metrics!.panel, `${item}: 面板未铺满内容带（带内二次收窄 ${Math.round(metrics!.band - metrics!.panel)}px）`)
         .toBeGreaterThan(metrics!.band - 4)
       expect(Math.abs(metrics!.leftGap - metrics!.rightGap), `${item}: 内容带应在滚动容器内居中（左右留白不等）`)

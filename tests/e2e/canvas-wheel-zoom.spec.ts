@@ -345,9 +345,13 @@ test('CW-05 思维导图：平移到边即停、滚动条随内容溢出出现�
   await page.mouse.up()
   await expect.poll(async () => translateYOf(await transformOf(page, '.mindmap-canvas svg > g'))).toBeLessThan(yAfterJump)
 
-  // 点横向轨道右端：内容横向滚动（Shift+滚轮之外的第二条通道）
+  // 点横向轨道空白段：内容横向滚动（Shift+滚轮之外的第二条通道）。
+  // 滑块是宽轨道（内容占比大时滑块可覆盖 92% 落点），按滑块位置选另一侧空白段，避免单击落在滑块上。
   const xBefore = translateXOf(await transformOf(page, '.mindmap-canvas svg > g'))
   const hbox = (await horizontal.boundingBox())!
-  await page.mouse.click(hbox.x + hbox.width * 0.92, hbox.y + hbox.height / 2)
+  const horizontalThumbBox = (await horizontal.locator('.mindmap-scrollbar-thumb').boundingBox())!
+  const thumbOnRight = horizontalThumbBox.x + horizontalThumbBox.width / 2 > hbox.x + hbox.width / 2
+  const trackClickX = thumbOnRight ? hbox.x + hbox.width * 0.1 : hbox.x + hbox.width * 0.9
+  await page.mouse.click(trackClickX, hbox.y + hbox.height / 2)
   await expect.poll(async () => translateXOf(await transformOf(page, '.mindmap-canvas svg > g'))).not.toBeCloseTo(xBefore, 0)
 })

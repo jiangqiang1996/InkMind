@@ -45,13 +45,14 @@ const novelName = '官方生态栈测试'
  *  使断言证明工具执行成功而非仅证明回合收束 */
 const SETTLE_NEEDLES: Record<string, string> = {
   skill: 'ECHO-PROBE-BODY',
-  subagent: '自我介绍',
+  // dsh 0.3 subagent 工具为异步激活：回执是 started subagent <name>，子代理结果经结算通知下一轮送达
+  subagent: 'started subagent',
   web_search: '墨灵测试高亮',
   mcp__probe__echo: '墨灵MCP探针',
 }
 const SETTLE_PREFIX: Record<string, string> = {
   skill: '技能正文已加载',
-  subagent: '子代理任务完成',
+  subagent: '子代理已委派',
   web_search: '联网搜索完成',
   mcp__probe__echo: 'MCP 回显确认',
 }
@@ -155,12 +156,14 @@ function startMockServer(): Promise<http.Server> {
         // 上下文延续探针：历史含首轮自我介绍回复即证明 resume 带回了模型上下文
         const hasHistory = messages.some(m => m.role === 'assistant' && contentText(m.content).includes('自我介绍'))
         const key = scriptKeyOf(userText)
+        // 子代理结算通知作为新一轮 user 消息注入（dsh 0.3 异步委派）：本轮只确认结算内容，不再重放历史剧本
+        const completionNotice = lastUserText.includes('Background subagent ') && lastUserText.includes('finished')
         const base = { id: `chatcmpl-${Date.now()}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: parsed.model ?? 'test' }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
         const sse = (delta: Record<string, unknown>, finish: string | null, extra: Record<string, unknown> = {}) =>
           res.write(`data: ${JSON.stringify({ ...base, ...extra, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`)
         sse({ role: 'assistant', content: '' }, null)
-        if (key && !openCall) {
+        if (key && !openCall && !completionNotice) {
           const call = SCRIPTS[key]
           sse({ tool_calls: [{ index: 0, id: `call-${Date.now()}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] }, 'tool_calls')
         } else {
@@ -173,11 +176,13 @@ function startMockServer(): Promise<http.Server> {
           // 会被官方压缩判为「无法产出有用摘要」（Compaction could not produce a useful summary）
           const settle = lastUserText.includes('acting as a compaction engine')
             ? '会话历史压缩摘要（mock）：关键决定、进展与未决事项已归纳。'
-            : key
-              ? settleText(calledName || SCRIPTS[key].name, toolTexts, key)
-              : userText.includes('【剧本:bulk】')
-                ? '批量载荷文本，用于构造可压缩历史。'.repeat(3000)
-                : hasHistory ? 'CONTEXT_OK：上下文延续确认。' : '这是墨灵 mock 模型的回复（含自我介绍）。'
+            : completionNotice
+              ? `子代理任务完成：${lastUserText.includes('自我介绍') ? 'OK' : 'TOOL-ERROR'}。`
+              : key
+                ? settleText(calledName || SCRIPTS[key].name, toolTexts, key)
+                : userText.includes('【剧本:bulk】')
+                  ? '批量载荷文本，用于构造可压缩历史。'.repeat(3000)
+                  : hasHistory ? 'CONTEXT_OK：上下文延续确认。' : '这是墨灵 mock 模型的回复（含自我介绍）。'
           sse({ content: settle }, null)
           sse({}, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })
         }
@@ -397,10 +402,11 @@ test('S4 多层子代理：L1 卡片与完成摘要', async () => {
   const card = workspace.locator('.sub-agent-card').last()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.locator('strong')).toContainText('L1 子会话')
-  // 完成摘要随收束回复上屏（settle 文本含子代理真实回复特征）
-  const content = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
-  expect(content).toContain('子代理任务完成：OK')
-  // 子代理结算通知会再开一轮父会话（上条断言可见其流式输出）：等该轮真正收尾再交棒 S5，
+  // 首轮工具回执（dsh 0.3 异步激活）与子代理结算通知触发的下一轮完成摘要都要上屏
+  const assistantTexts = () => workspace.locator('.chat-message.assistant .message-content').allTextContents()
+  await expect.poll(async () => (await assistantTexts()).join('\n'), { timeout: 10_000 }).toContain('子代理已委派：OK')
+  await expect.poll(async () => (await assistantTexts()).join('\n'), { timeout: 30_000 }).toContain('子代理任务完成：OK')
+  // 子代理结算通知会再开一轮父会话：等该轮真正收尾再交棒 S5，
   // 否则 S5 的首条发送会因会话仍在运行而作为插话滞留，命令面用例整组脱靶
   await waitForTurnSettled(workspace.locator('.workspace-panel.open'))
 })

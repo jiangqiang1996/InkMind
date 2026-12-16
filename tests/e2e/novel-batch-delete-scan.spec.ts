@@ -79,7 +79,7 @@ test.afterAll(async () => {
 })
 
 test.describe('批量删除的界面与交互', () => {
-  test('BD-01: 勾选两本 → 工具条报「已选 2 本」→ 对话框逐本列出 → 确认后卡片消失而目录保留', async () => {
+  test('BD-01: 勾选两部 → 工具条报「已选 2 部」→ 对话框逐部列出 → 确认后卡片消失而目录保留', async () => {
     const page = list(session.page)
     await page.bringToFront()
     const dirA = novelDir(session, KEEP_FILES_A)
@@ -89,14 +89,14 @@ test.describe('批量删除的界面与交互', () => {
     await checkCard(page, KEEP_FILES_B)
 
     const selectedCount = page.getByTestId('novel-list-selected-count')
-    await expect(selectedCount).toHaveText('已选 2 本')
+    await expect(selectedCount).toHaveText('已选 2 部')
     await page.screenshot({ path: join(e2eResultsRoot, 'novel-batch-delete-scan', '已选两本.png') })
 
     await page.getByTestId('novel-list-delete-selected').click()
     const dialog = deleteDialog(page)
     await expect(dialog).toBeVisible({ timeout: 10_000 })
     // 批量文案带条数，且待删清单逐本列出（同名书靠目录区分）
-    await expect(dialog).toContainText('确认删除选中的 2 本小说')
+    await expect(dialog).toContainText('确认删除选中的 2 部作品')
     await expect(dialog.locator('.delete-confirm-list-item')).toHaveCount(2)
     await dialog.getByRole('button', { name: '确认删除' }).click()
     await expect(dialog).toBeHidden({ timeout: DIALOG_CLOSE_TIMEOUT })
@@ -128,7 +128,7 @@ test.describe('批量删除的界面与交互', () => {
   test('BD-03: 全选作用于当前筛选结果，清空搜索后只全选筛出项', async () => {
     const page = list(session.page)
     await page.getByTestId('novel-list-select-all').click()
-    await expect(page.getByTestId('novel-list-selected-count')).toHaveText(`已选 ${await cards(page).count()} 本`)
+    await expect(page.getByTestId('novel-list-selected-count')).toHaveText(`已选 ${await cards(page).count()} 部`)
     // 复查：复选框已选中，再点一次取消全选（此前声明的 prop 与 v-model 名不一致，永远点不掉）
     await expect(page.getByTestId('novel-list-select-all')).toHaveClass(/n-checkbox--checked/)
     await page.getByTestId('novel-list-select-all').click()
@@ -137,7 +137,7 @@ test.describe('批量删除的界面与交互', () => {
     await page.locator('[data-testid="novel-list-search"] input').fill(DROP_FILES)
     await expect(cards(page)).toHaveCount(1)
     await page.getByTestId('novel-list-select-all').click()
-    await expect(page.getByTestId('novel-list-selected-count')).toHaveText('已选 1 本')
+    await expect(page.getByTestId('novel-list-selected-count')).toHaveText('已选 1 部')
     await page.getByTestId('novel-list-clear-selection').click()
     await page.locator('[data-testid="novel-list-search"] input').fill('')
   })
@@ -176,7 +176,7 @@ test.describe('批量删除的界面与交互', () => {
     await cardOf(page, survivor).getByRole('button', { name: '删除', exact: true }).click()
     const dialog = deleteDialog(page)
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toContainText(`确认删除小说《${survivor}》`)
+    await expect(dialog).toContainText(`确认删除作品《${survivor}》`)
     await expect(dialog).toContainText('不勾选：仅从列表移除')
     await expect(dialog.locator('.delete-confirm-list')).toHaveCount(0)
     await dialog.getByRole('button', { name: '确认删除' }).click()
@@ -225,7 +225,7 @@ test.describe('扫描工作空间：把删掉（未删文件）的书找回列�
       seen.push(...(await page.locator('.n-message').allTextContents()))
     }
     console.log('[WS-01] 扫描后出现的 toast：', JSON.stringify(seen))
-    expect(seen.join(' | ')).toContain('重新加入 1 本小说')
+    expect(seen.join(' | ')).toContain('重新加入 1 部作品')
     await expect(cardOf(page, stranded)).toHaveCount(1)
 
     // 幂等：再扫一次不产生重复条目（零新增的 toast 文案随之换成「没有发现未登记的小说」）
@@ -236,7 +236,7 @@ test.describe('扫描工作空间：把删掉（未删文件）的书找回列�
       seenAgain.push(...(await page.locator('.n-message').allTextContents()))
     }
     console.log('[WS-01] 二次扫描后出现的 toast：', JSON.stringify(seenAgain))
-    expect(seenAgain.join(' | ')).toContain('没有发现未登记的小说')
+    expect(seenAgain.join(' | ')).toContain('没有发现未登记的作品')
     await expect(cardOf(page, stranded)).toHaveCount(1)
     // 磁盘内容自始至终未被触碰
     expect(existsSync(join(dir, '正文', '第一章.txt'))).toBe(true)

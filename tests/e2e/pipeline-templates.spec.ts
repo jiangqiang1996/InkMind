@@ -432,7 +432,8 @@ test('T6 模板选择与流水线编排：选择后确认、编辑面唯一（�
   await expect(picker.locator('.template-card')).toHaveCount(1)
   await expect(picker.locator('.template-card').first()).toContainText('伏笔巡查')
   // 清空过滤 → 候选集回到「可应用模板」全集（零区块的空白骨架不进选择器）
-  const applicable = (await workspaceTemplates()).filter(template => template.blocks.length > 0)
+  const applicable = (await workspaceTemplates()).filter(template =>
+    template.blocks.length > 0 && (template.kind ?? 'shared') !== 'screenplay')
   await search.fill('')
   await expect(picker.locator('.template-card')).toHaveCount(applicable.length)
   await ws.keyboard.press('Escape')

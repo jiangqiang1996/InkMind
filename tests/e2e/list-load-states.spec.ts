@@ -14,6 +14,9 @@ import { join } from 'node:path'
 import { launchElectronSession, closeElectronSession, projectRoot, type ElectronSession } from './helpers/electron-session'
 
 test.describe.configure({ mode: 'serial' })
+// 本文件断言骨架屏这一瞬态；开启 trace 后 Playwright 在 reload 后注入/截图的开销会把 3s
+// 慢桩窗口整体吃掉（实测首个命令到 5.5s 才到页面，骨架已退场），无法观测真实 UI 行为。
+test.use({ trace: 'off' })
 test.setTimeout(120_000)
 
 let session: ElectronSession
@@ -21,32 +24,40 @@ let session: ElectronSession
 /** 被测 IPC 通道名：与主进程注册处同源（defaults/constants.json ipcChannels 段，e2e 无 vitest setup 故直读出厂文件），避免字面量漂移 */
 const IPC_CHANNELS = (JSON.parse(readFileSync(join(projectRoot, 'defaults', 'constants.json'), 'utf-8')) as { ipcChannels: Record<string, string> }).ipcChannels
 const LIST_CHANNEL = IPC_CHANNELS.WORKSPACE_LIST_NOVELS
-/** 慢桩延迟：足以在断言窗口内捕获骨架屏，又不至于拖慢用例。
- *  1.2s 在满载串行跑（40 分钟量级）时会被「reload 的 load 事件本身耗时」吃掉——
- *  reload 返回时骨架屏已经退场，断言从头到尾看不到它（实跑复现）。放宽到 3s
- *  让骨架窗口跨过宿主满载时的冷启动抖动；用例总耗时只增加 ~2s。 */
-const SLOW_DELAY_MS = 3_000
+/** 慢桩闸门在主进程 globalThis 上的键：测试观测到骨架屏后再显式放行，避免固定延迟与启动抖动竞态 */
+const SLOW_GATE_KEY = '__e2eSlowListGate'
 /** 桩错误文案：Electron 序列化后渲染层消息形如 "Error invoking remote method '…': Error: <文案>"，断言用子串 */
 const STUB_ERROR_MESSAGE = '模拟列表读取失败'
 /** 原始处理器在主进程 globalThis 上的暂存键（跨 app.evaluate 调用共享） */
 const ORIGINAL_HANDLER_KEY = '__e2eOriginalListNovelsHandler'
 
 /**
- * 替换列表 IPC 处理器：slow = 延迟后返回空列表；throw = 模拟主进程读取失败。
+ * 替换列表 IPC 处理器：slow = 挂起直到测试调用 releaseSlowList 后返回空列表；throw = 模拟主进程读取失败。
  * removeHandler + handle 组合避免 Electron "second handler" 重复注册抛错。
  */
 async function stubListNovels(kind: 'slow' | 'throw') {
-  await session.app.evaluate(({ ipcMain }, { channel, kind, delay, message }) => {
+  await session.app.evaluate(({ ipcMain }, { channel, kind, message, gateKey }) => {
     ipcMain.removeHandler(channel)
     if (kind === 'slow') {
+      const gate = Promise.withResolvers<void>()
+      ;(globalThis as unknown as Record<string, unknown>)[gateKey] = gate
       ipcMain.handle(channel, async () => {
-        await new Promise(resolve => setTimeout(resolve, delay))
+        await gate.promise
         return { novels: [] }
       })
     } else {
       ipcMain.handle(channel, () => { throw new Error(message) })
     }
-  }, { channel: LIST_CHANNEL, kind, delay: SLOW_DELAY_MS, message: STUB_ERROR_MESSAGE })
+  }, { channel: LIST_CHANNEL, kind, message: STUB_ERROR_MESSAGE, gateKey: SLOW_GATE_KEY })
+}
+
+/** 放行 slow 桩挂起的 list-novels 请求（返回 novels: []） */
+async function releaseSlowList() {
+  await session.app.evaluate((_event, { gateKey }) => {
+    const gate = (globalThis as unknown as Record<string, unknown>)[gateKey] as { resolve?: () => void } | undefined
+    gate?.resolve?.()
+    delete (globalThis as unknown as Record<string, unknown>)[gateKey]
+  }, { gateKey: SLOW_GATE_KEY })
 }
 
 /**
@@ -82,18 +93,18 @@ test.afterAll(async () => {
 test.describe('小说列表加载状态', () => {
   test('L1: 慢速列表 IPC 加载期间展示骨架屏，解析后落到空态', async () => {
     await stubListNovels('slow')
-    // 重载使 NovelListView 重新挂载：onMounted → loadNovels 命中慢桩
+    // 重载使 NovelListView 重新挂载：onMounted → loadNovels 命中挂起闸门
     await session.page.reload()
 
     const skeleton = session.page.locator('.loading-skeleton')
-    // 预算按「重载 + 冷启动到列表挂载」给足：慢桩只让 IPC 慢 1.2s，骨架屏本身在本机是瞬态；
-    // 宿主满载时 reload 后的引导可能远超缺省 10s，用缺省预算会把「还没启动完」误判成「不展示骨架屏」
+    // 预算按「重载 + 冷启动到列表挂载」给足：宿主满载时 reload 后的引导可能远超缺省 10s
     await expect(skeleton).toBeVisible({ timeout: 60_000 })
     // 无障碍契约：LoadingSkeleton 以 role=status + aria-live 播报，列表页覆盖文案为「正在加载作品列表」
     await expect(skeleton).toHaveAttribute('role', 'status')
     await expect(skeleton).toHaveAttribute('aria-label', '正在加载作品列表')
 
-    // 慢桩解析（novels: []）→ listStatus 'empty' → 空态替换骨架屏
+    // 放行挂起的 list-novels（novels: []）→ listStatus 'empty' → 空态替换骨架屏
+    await releaseSlowList()
     await expect(session.page.locator('.novel-empty-state')).toBeVisible({ timeout: 15_000 })
     await expect(skeleton).toBeHidden()
   })
