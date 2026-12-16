@@ -239,4 +239,16 @@ function handleSortKeydown(event: KeyboardEvent) {
   .list-toolbar-right { gap: var(--ink-sp-2); }
   .list-toolbar-sort-btn { padding: 0 var(--ink-sp-2); }
 }
+
+/* 墨灵 2.0：悬浮工具条更轻透、圆角更大 */
+.list-toolbar {
+  margin-bottom: var(--ink-sp-5);
+  padding: 6px 8px;
+  border-color: var(--ink-border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink-panel-raised) 86%, transparent);
+  box-shadow: var(--ink-shadow-sm);
+}
+.list-toolbar-sort { border-radius: 10px; }
+.list-toolbar-sort-btn { border-radius: 8px; }
 </style>

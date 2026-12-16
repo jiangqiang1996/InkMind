@@ -558,4 +558,40 @@ watch(
 .scroll-bottom-btn { position: absolute; bottom: var(--ink-sp-2); left: 50%; display: inline-flex; align-items: center; gap: var(--ink-sp-1); padding: var(--ink-sp-1) var(--ink-sp-3); border: 1px solid var(--ink-line-strong); border-radius: var(--ink-radius-pill); background: var(--ink-panel-raised); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); box-shadow: var(--ink-shadow-md); transform: translateX(-50%); }
 .scroll-bottom-btn:hover { background: var(--ink-surface-hover); color: var(--ink-accent); }
 .scroll-bottom-badge { min-width: 1.6em; padding: 0 var(--ink-sp-1); border-radius: var(--ink-radius-pill); background: var(--ink-accent); color: var(--ink-on-primary); font-size: var(--ink-fs-micro); line-height: 1.6; text-align: center; }
+
+/* 墨灵 2.0：空态引导——建议提示改为响应式卡片网格，降低首次使用门槛 */
+.chat-empty { gap: var(--ink-sp-3); padding: var(--ink-sp-5) var(--ink-sp-3); }
+.chat-empty-mark {
+  width: 60px;
+  height: 60px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, var(--ink-accent-soft), var(--ink-surface-empty-icon));
+}
+.chat-empty p { max-width: 320px; }
+.chat-empty-suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  width: min(100%, 520px);
+  gap: 8px;
+  margin-top: 6px;
+}
+.chat-empty-suggestions button {
+  padding: 10px 12px;
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink-surface-card) 94%, transparent);
+  color: var(--ink-text);
+  font-size: var(--ink-fs-sm);
+  line-height: 1.45;
+  text-align: left;
+  box-shadow: var(--ink-shadow-xs);
+  transition: transform var(--ink-duration-fast) var(--ink-ease-out), border-color var(--ink-duration-fast) var(--ink-ease-out), background var(--ink-duration-fast) var(--ink-ease-out), box-shadow var(--ink-duration-fast) var(--ink-ease-out);
+}
+.chat-empty-suggestions button:hover {
+  border-color: var(--ink-accent-line);
+  background: var(--ink-accent-soft);
+  color: var(--ink-accent);
+  transform: translateY(-1px);
+  box-shadow: var(--ink-shadow-sm);
+}
 </style>

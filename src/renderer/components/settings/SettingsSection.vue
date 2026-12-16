@@ -31,4 +31,21 @@ defineProps<Props>()
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* 墨灵 2.0：分区标题带强调条，降低分隔线噪声 */
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ink-sp-2);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.settings-section-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: var(--ink-radius-pill);
+  background: var(--ink-accent);
+  flex: none;
+}
 </style>

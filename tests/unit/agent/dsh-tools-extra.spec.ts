@@ -236,9 +236,9 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     // 改名车道只向模型注册扫描工具（实际替换由宿主确认 IPC 独占）；系统命令工具由官方
     // shell 插件直注（不占 InkMind 注册位，见 dsh-runtime 的 shell 工具族挂载）；
     // writing_params 仅为配置项（不注册模型工具），不在本注册位
-    expect(ctx.register).toHaveBeenCalledTimes(57)
+    expect(ctx.register).toHaveBeenCalledTimes(54)
     expect(ctx.guard).toHaveBeenCalledTimes(1)
-    expect(ctx.registerDisposers).toHaveLength(57)
+    expect(ctx.registerDisposers).toHaveLength(54)
     for (const disposer of ctx.registerDisposers) expect(disposer).not.toHaveBeenCalled()
     expect(ctx.getGuardDisposer()).not.toHaveBeenCalled()
     ctx.dispose()

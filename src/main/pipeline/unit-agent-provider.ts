@@ -87,7 +87,7 @@ export function registerPipelineProvider(
 ): () => void {
   const provider: SubagentProvider = {
     name: context.providerName,
-    capabilities: { agentOptions: false, outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
+    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
     inheritsParentContext: false,
     async start(request): Promise<SubagentRun> {
       const envelope = parseEnvelope(request.prompt)
@@ -109,7 +109,6 @@ export function registerPipelineProvider(
       void result.then(() => request.signal.removeEventListener('abort', onAbort), () => request.signal.removeEventListener('abort', onAbort))
       return {
         id: runId as never,
-        localAgent: undefined,
         result,
         dispose() {
           if (disposal) return disposal

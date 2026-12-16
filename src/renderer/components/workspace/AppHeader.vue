@@ -19,6 +19,7 @@
         @click="emit('toggleAssistant')"
       >
         <n-icon size="18"><MessageCircle /></n-icon>
+        <span class="assistant-toggle-label">AI 助手</span>
         <span v-if="assistantBadge" class="toggle-badge">{{ assistantBadge }}</span>
       </button>
       <!-- 截图贴图（全局快捷键之外的鼠标入口；与工作台/设置窗共用同一组件） -->
@@ -240,4 +241,31 @@ const importOptions: DropdownOption[] = [
   gap: var(--ink-sp-2);
   flex-shrink: 0;
 }
+
+/* 墨灵 2.0：顶栏改为浮岛胶囊条，AI 助手入口升级为带文案的主入口 */
+.app-header {
+  height: 54px;
+  margin: 10px 10px 0;
+  border: 1px solid var(--ink-border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink-panel-raised) 80%, transparent);
+  box-shadow: var(--ink-shadow-sm);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.app-header-mark {
+  border-radius: 10px;
+  background: linear-gradient(145deg, var(--ink-primary), color-mix(in srgb, var(--ink-primary) 72%, var(--ink-accent)));
+}
+.assistant-toggle {
+  width: auto;
+  padding: 0 12px;
+  gap: 6px;
+  border: 1px solid var(--ink-accent-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-accent) 8%, transparent);
+  color: var(--ink-accent);
+}
+.assistant-toggle:hover { background: var(--ink-accent-soft); color: var(--ink-accent); }
+.assistant-toggle-label { font-size: var(--ink-fs-sm); font-weight: 600; white-space: nowrap; }
+.assistant-toggle .toggle-badge { top: -5px; right: -5px; }
 </style>

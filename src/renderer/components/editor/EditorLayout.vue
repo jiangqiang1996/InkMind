@@ -48,8 +48,12 @@
       <div class="topbar-center">
         <button type="button" class="topbar-search" @click="commandPaletteVisible = true; commandPaletteMode = 'files'">
           <n-icon size="16"><Search /></n-icon>
-          <span class="search-placeholder">搜索文件...</span>
+          <span class="search-placeholder">搜索文件或命令...</span>
           <kbd>Ctrl+P</kbd>
+        </button>
+        <button type="button" class="topbar-ask" title="向 AI 助手描述你想做的事（规划、续写、改稿、设置）" @click="openAssistantComposer">
+          <n-icon size="15"><Wand /></n-icon>
+          <span>问 AI</span>
         </button>
       </div>
 
@@ -282,6 +286,7 @@
           @update:view-mode="markdownViewMode = $event"
           @assist-custom="handleCustomAssist"
           @open-explorer="sidebarOpen = true"
+          @ask-assistant="openAssistantComposer"
           @reorder="handleTabReorder"
           @pin="handleTabPin"
           @copy-path="handleTabCopyPath"
@@ -1266,6 +1271,12 @@ async function handleCompressContext() {
 function handleToggleHistory(): void {
   if (chat.historyOpen) chat.closeHistory()
   else chat.openHistory()
+}
+
+/** 顶栏「问 AI」入口：展开右栏并把焦点交给对话输入框（空预填只聚焦、不代发） */
+function openAssistantComposer(): void {
+  panelOpen.value = true
+  chat.requestPrefill('')
 }
 
 /** 新建会话为破坏性动作（中止在途任务 + 清空全部本地消息，旧会话沉淀为可切回的历史条目）：
@@ -5048,5 +5059,97 @@ input.breadcrumb-novel-edit {
   border: 0;
   border-radius: var(--ink-radius-md);
   background: var(--ink-panel-raised);
+}
+
+/* ── 墨灵 2.0 无界工作台：浮岛式三栏布局（顶栏/侧栏/编辑区/助手区统一圆角与层次） ── */
+.workspace-shell {
+  background:
+    radial-gradient(960px 480px at 12% -14%, color-mix(in srgb, var(--ink-accent) 9%, transparent), transparent 68%),
+    radial-gradient(820px 420px at 96% 4%, color-mix(in srgb, var(--ink-primary) 6%, transparent), transparent 72%),
+    var(--ink-bg);
+}
+.workspace-topbar {
+  height: 54px;
+  margin: 10px 10px 0;
+  padding: 0 var(--ink-sp-4);
+  border: 1px solid var(--ink-border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink-panel-raised) 80%, transparent);
+  box-shadow: var(--ink-shadow-sm);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.workspace-body {
+  gap: 10px;
+  padding: 10px;
+}
+.workspace-sidebar {
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: transparent;
+}
+.workspace-sidebar.open {
+  border-color: var(--ink-border);
+  background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.workspace-panel {
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background: transparent;
+}
+.workspace-panel.open {
+  border-color: var(--ink-border);
+  background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.workspace-center {
+  min-width: 480px;
+}
+.collapsed-rail {
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink-panel) 78%, transparent);
+  align-self: stretch;
+}
+.collapsed-rail--left, .collapsed-rail--right { border: 1px solid var(--ink-border); }
+.topbar-search {
+  width: 280px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: var(--ink-panel-sub);
+}
+.topbar-search:hover { border-color: var(--ink-accent-line); background: var(--ink-panel-raised); }
+.topbar-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--ink-accent), color-mix(in srgb, var(--ink-accent) 68%, var(--ink-primary)));
+  color: var(--ink-on-primary);
+  font-size: var(--ink-fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--ink-shadow-xs);
+  transition: transform var(--ink-duration-fast) var(--ink-ease-out), filter var(--ink-duration-fast) var(--ink-ease-out), box-shadow var(--ink-duration-fast) var(--ink-ease-out);
+  -webkit-app-region: no-drag;
+}
+.topbar-ask:hover { filter: brightness(1.06); transform: translateY(-1px); box-shadow: var(--ink-shadow-sm); }
+.topbar-ask:active { transform: translateY(0); }
+.sidebar-search { padding: 12px 12px 8px; }
+.sidebar-sections { padding: 0 12px 10px; gap: 6px; }
+.section-btn { border-radius: 999px; padding: 5px 10px; }
+.section-btn.active { box-shadow: inset 0 0 0 1px var(--ink-accent-line); }
+.workspace-timeline {
+  margin: 0 10px 10px;
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink-panel-raised) 78%, transparent);
+  backdrop-filter: blur(var(--ink-panel-blur));
 }
 </style>

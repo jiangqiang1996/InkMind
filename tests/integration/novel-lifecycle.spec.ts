@@ -20,7 +20,7 @@ import { createNovel, deleteNovel, listNovels, updateNovelMeta, getNovelRecord }
 import { readTree, createEntry, renameEntry, deleteEntry, moveEntry, readFile as readEntryFile } from '../../src/main/fs/file-ops.js'
 import { StatusStore } from '../../src/main/fs/status-store.js'
 import { Context } from '@deepseek-ai/cordis'
-import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import { JsonlSessionPersistence } from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { C } from '../../src/shared/app-config.js'

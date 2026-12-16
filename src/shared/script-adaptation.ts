@@ -80,15 +80,15 @@ export function buildAdaptationPrompt(request: AdaptationRequest): string {
   lines.push('3. 按「事件单元」拆集，写入 剧本/大纲/NNNN-标题.md，一集一个文件：本集目标、开场 3 秒钩子、3–6 个节拍、至少一次反转、结尾强钩子、来源映射。')
   lines.push('4. 本轮先完成一个可审批次（建议 12–20 集），不要一次写完全部总集数。')
   if (request.generation === 'firstBatch') {
-    lines.push('5. 大纲落盘后，按顺序写前 3–5 集剧本到 剧本/正文/NNNN-标题.script（用 script_write），每集用 script_inspect 复核；写完这 3–5 集就停下，等作者确认再继续。')
+    lines.push('5. 大纲落盘后，按顺序写前 3–5 集剧本到 剧本/正文/NNNN-标题.script（用 script（action=write）），每集用 script（action=inspect） 复核；写完这 3–5 集就停下，等作者确认再继续。')
   } else {
     lines.push('5. 大纲落盘后停下，向作者汇报本批集数、主线取舍与需要确认的点；不要继续写剧本。')
   }
   lines.push('')
   lines.push('【硬性要求】')
-  lines.push('- 剧本正文用 .script 格式：〔集〕单元头、场次头「场N 内景/外景 地点 时间」、△动作、角色：台词、→转场；逐集用 script_write 落盘。')
+  lines.push('- 剧本正文用 .script 格式：〔集〕单元头、场次头「场N 内景/外景 地点 时间」、△动作、角色：台词、→转场；逐集用 script（action=write） 落盘。')
   lines.push('- 每一集剧本头写〔改编自〕来源路径；不知道内容指纹就只写路径，不要编造。')
-  lines.push(`- 短剧按每集 ${clean(request.episodeSeconds) || cfg.defaultEpisodeSeconds} 秒、${clean(request.episodeWords) || cfg.defaultEpisodeWords} 字、${clean(request.scenesPerEpisode) || cfg.defaultSceneCount} 场执行；字数、时长、场数以 script_inspect 回执为准。`)
+  lines.push(`- 短剧按每集 ${clean(request.episodeSeconds) || cfg.defaultEpisodeSeconds} 秒、${clean(request.episodeWords) || cfg.defaultEpisodeWords} 字、${clean(request.scenesPerEpisode) || cfg.defaultSceneCount} 场执行；字数、时长、场数以 script（action=inspect） 回执为准。`)
   lines.push('- 不覆盖或改写来源小说与参考资料；改编取舍写进当前剧本项目自己的设定、角色表与连续性台账。')
   lines.push('- 如果来源范围或关键事实不足以做决定，先指出缺什么并停下，不要猜。')
   return lines.join('\n')
@@ -125,7 +125,7 @@ export function buildNovelizePrompt(request: NovelizeRequest): string {
   lines.push(`2. 章节化：一集拆 ${chaptersPerEpisode}，先写清每章视角、目标、转折与来源场景，再动笔。`)
   lines.push('3. 用 chapter_write 写 正文/NNNN-标题.txt：第 1 行只写标题本身，其后每行一个自然段；补足心理、感官、动作过程与叙述声音，不写成场景清单。')
   lines.push('4. 每章用 inspect_body 复核格式与硬性问题，用 count_words 核对字数区间。')
-  lines.push('5. 来源剧本位于 资料库/来源剧本/ 时只读、不回写；仅当当前项目直接存在 剧本/正文/ 且需要登记血缘时，才用 script_patch 在来源剧本头部补一行〔已小说化〕正文/NNNN-标题.txt，不改剧本正文。')
+  lines.push('5. 来源剧本位于 资料库/来源剧本/ 时只读、不回写；仅当当前项目直接存在 剧本/正文/ 且需要登记血缘时，才用 script（action=patch） 在来源剧本头部补一行〔已小说化〕正文/NNNN-标题.txt，不改剧本正文。')
   lines.push('')
   lines.push('【硬性要求】')
   lines.push('- 事件、对白、人物关系与结局不得改变；新增心理与细节不得与角色设定/世界观冲突。')

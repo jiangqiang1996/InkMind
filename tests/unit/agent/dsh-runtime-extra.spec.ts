@@ -85,7 +85,7 @@ interface AgentCtxFake {
     section: (entry: { name: string; order: number; text: string }) => void
     getSectionOrder: (name: string) => number
   }
-  tools: { restrict: (spec: { deny: string[] }) => void; get: (name: string, scope?: unknown) => unknown; schemas: () => Array<{ name: string }> }
+  tools: { restrict: (spec: { deny: string[] }) => void; get: (name: string, scope?: unknown) => unknown; schemas: () => Array<{ name: string }>; getAll: () => Array<{ name: string; description: string }> }
   on: (name: string, cb: (...args: never[]) => void) => void
   fire: (name: string, ...args: unknown[]) => void
   plugin: (plugin: unknown, config?: unknown) => FiberStub
@@ -252,7 +252,7 @@ const h = vi.hoisted(() => {
    *  （web 工具族 / mcp__ 前缀名 / 未绑定名注入项）。宿主 ctx 与 agentCtx 两处同源。 */
   function registeredToolNames(): string[] {
     return [
-      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'edit_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script'],
+      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script'],
       ...state.globalToolNames,
       ...state.extraRegisteredNames,
     ]
@@ -282,6 +282,7 @@ const h = vi.hoisted(() => {
         get: (name: string) => (state.registeredNames && !state.registeredNames.has(name) ? undefined : { name: 'skill' }),
         // 已注册工具名清单（合流门控的取交集输入，与宿主 ctx 的 runtimeToolNames 同源）
         schemas: () => registeredToolNames().map(name => ({ name })),
+        getAll: () => registeredToolNames().map(name => ({ name, description: `工具 ${name}` })),
       },
       on: (name, cb) => {
         const arr = handlers.get(name) ?? []
@@ -384,6 +385,7 @@ const h = vi.hoisted(() => {
      *  与 agentCtx.schemas() 同源（同一份 state 派生，注册面不分裂） */
     readonly tools = {
       schemas: () => registeredToolNames().map(name => ({ name, description: `工具 ${name}` })),
+      getAll: () => registeredToolNames().map(name => ({ name, description: `工具 ${name}` })),
     }
 
     constructor() {
@@ -513,7 +515,7 @@ vi.mock('@deepseek-ai/dsh-subagent-fork-in-process', () => ({ default: { name: '
 
 // 官方插件栈：settings/持久化/压缩/命令面/goal/编排/后台任务/溢出/附件/子进程/技能/web/重试。
 // FakeContext 只记录挂载；mock 形状与既有 SDK 模块同款（default 插件对象，无 apply → 不执行真实装配）
-vi.mock('@deepseek-ai/dsh-session-persistence-jsonl', () => ({ default: class { constructor(_ctx: unknown, _config: unknown) {} } }))
+vi.mock('@deepseek-ai/dsh-session-persistence-jsonl', () => ({ name: 'dsh-session-persistence-jsonl', apply: undefined, default: undefined }))
 vi.mock('@deepseek-ai/dsh-compaction', () => ({ default: { name: 'dsh-compaction' } }))
 vi.mock('@deepseek-ai/dsh-compaction-basic', () => ({ default: { name: 'dsh-compaction-basic' } }))
 vi.mock('@deepseek-ai/dsh-compaction-image-offload', () => ({ default: { name: 'dsh-compaction-image-offload' } }))
@@ -540,7 +542,6 @@ vi.mock('@deepseek-ai/dsh-user-approval', () => ({ name: 'dsh-user-approval', ap
 vi.mock('@deepseek-ai/dsh-tool-ask-user', () => ({ name: 'dsh-tool-ask-user', apply: undefined, default: undefined }))
 vi.mock('@deepseek-ai/dsh-tool-web', () => ({ default: { name: 'dsh-tool-web' } }))
 vi.mock('@deepseek-ai/dsh-web-fetch-http', () => ({ default: { name: 'dsh-web-fetch-http' } }))
-vi.mock('dsh-free-search', () => ({ default: { name: 'web-search-free' } }))
 vi.mock('@deepseek-ai/dsh-token-meter', () => ({ default: { name: 'dsh-token-meter' } }))
 vi.mock('@deepseek-ai/dsh-web', () => ({ default: { name: 'dsh-web' } }))
 // 官方系统命令工具族（平台对）：shell-env 与两个工具是无 default 的应用对象；两个执行器是类导出
@@ -575,6 +576,11 @@ vi.mock('@deepseek-ai/dsh-credentials', () => {
   return { CredentialProvider }
 })
 
+vi.mock('../../../src/main/agent/web-search-provider', () => ({ default: { name: 'web-search-free' } }))
+vi.mock('@deepseek-ai/dsh-session-store', () => ({ default: { name: 'dsh-session-store' } }))
+vi.mock('@deepseek-ai/dsh-session-data-persisted', () => ({ default: { name: 'dsh-session-data-persisted' } }))
+vi.mock('@deepseek-ai/dsh-tool-registry-native', () => ({ name: 'dsh-tool-registry-native', apply: vi.fn(), default: undefined }))
+vi.mock('@deepseek-ai/dsh-working-directory', () => ({ default: { name: 'dsh-working-directory' } }))
 vi.mock('@deepseek-ai/dsh-tools', () => ({ defineTool: (def: unknown) => def, default: { name: 'dsh-tools' } }))
 vi.mock('@deepseek-ai/dsh-tool-call-timeout-policy', () => ({ default: { name: 'dsh-tool-call-timeout-policy', apply: vi.fn() } }))
 
@@ -1388,7 +1394,7 @@ it('web 工具栈常驻挂载（web seam + tool-web + fetch 传输 + 免密搜�
       provider: websearch.freeSearch.engine,
       bingMarket: websearch.freeSearch.bingMarket,
       lang: websearch.freeSearch.lang,
-      fetchProviderTakeover: false,
+      id: websearch.freeSearch.providerId,
     })
     expect(logSpies.info).toHaveBeenCalledWith(expect.stringContaining('联网搜索工具栈已挂载'))
   })
@@ -1538,7 +1544,7 @@ describe('web 工具栈重挂（reloadWebTools）', () => {
       provider: C().websearch.freeSearch.engine,
       bingMarket: C().websearch.freeSearch.bingMarket,
       lang: C().websearch.freeSearch.lang,
-      fetchProviderTakeover: false,
+      id: C().websearch.freeSearch.providerId,
     })
     expect(Object.keys(backend)).not.toContain('baseURL')
     expect(Object.keys(backend)).not.toContain('apiKeyEnv')
@@ -1727,10 +1733,10 @@ describe('模型引用解析', () => {
     await openSession({ agentId: 'writer' })
     // writer 绑定 moonshot:kimi；绑定级档位 'off' → 有能力模型注入 off 档
     expect(lastCore().agents.create.mock.calls[0][0]).toMatchObject({
-      agentOptions: { provider: 'moonshot', model: 'kimi' },
+      agentOptions: { provider: 'moonshot', model: 'kimi', reasoningEffort: 'off' },
     })
-    const selection = vi.mocked(dshAgent.installModelSelection).mock.calls[0][1] as unknown as { current: Record<string, unknown> }
-    expect(selection.current.reasoningEffort).toBe('off')
+    expect(vi.mocked(dshAgent.installModelSelection)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(dshAgent.installModelSelection).mock.calls[0]).toHaveLength(1)
   })
 
   it('未自选模型的代理：变体取默认模型的 defaultThinkingLevel（代理级悬空偏好不生效）', async () => {
@@ -1743,8 +1749,9 @@ describe('模型引用解析', () => {
     })
     setApiKeys({ deepseek: 'k1' })
     await openSession({ agentId: 'writer' })
-    const selection = vi.mocked(dshAgent.installModelSelection).mock.calls.at(-1)![1] as unknown as { current: Record<string, unknown> }
-    expect(selection.current.reasoningEffort).toBe('off')
+    expect(lastCore().agents.create.mock.calls.at(-1)![0]).toMatchObject({
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'off' },
+    })
   })
 
   it('绑定条目 modelId 非字符串时回退全局默认', async () => {
@@ -2110,7 +2117,7 @@ describe('createDshSession 装配', () => {
     })
     expect(opts.sessionId).toMatch(/^inkmind-/)
     expect(opts.meta).toEqual({ cwd: '/ws/novel' })
-    expect(opts.agentOptions).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+    expect(opts.agentOptions).toEqual({ provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
     // 身份注册：scope/绑定面/选区/目标约束/目录指南
     const identity = h.state.identities.get(agent)!
     expect(identity).toMatchObject({
@@ -2302,12 +2309,8 @@ describe('createDshSession 装配', () => {
   it('思考档位装配：无偏好取目录默认档，能力查询失败按档位不可知降级（不注入档位）', async () => {
     // 默认元数据：capable + 无任何偏好 → 目录 defaultEffort high
     const capable = await openSession()
-    const selection = vi.mocked(dshAgent.installModelSelection).mock.calls[0][1] as unknown as {
-      current: Record<string, unknown>; assembled: undefined
-    }
-    expect(selection).toMatchObject({
-      current: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
-      assembled: undefined,
+    expect(lastCore().agents.create.mock.calls[0][0]).toMatchObject({
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
     })
     expect(capable.session.lastTurnEndReason()).toBe('unknown')
     await capable.session.dispose()
@@ -2317,15 +2320,15 @@ describe('createDshSession 装配', () => {
     const incapable = await openSession()
     expect(logSpies.warn).toHaveBeenCalledWith('[dsh-runtime] 模型推理能力查询失败，按档位不可知处理:',
       'deepseek', 'deepseek-chat', expect.any(Error))
-    const selection2 = vi.mocked(dshAgent.installModelSelection).mock.calls.at(-1)![1] as unknown as { current: Record<string, unknown> }
-    expect('reasoningEffort' in selection2.current).toBe(false)
+    const selection2 = lastCore().agents.create.mock.calls.at(-1)![0] as { agentOptions: Record<string, unknown> }
+    expect('reasoningEffort' in selection2.agentOptions).toBe(false)
     await incapable.session.dispose()
 
     // 模型无推理能力元数据（reasoning 缺失）→ 同样不注入
     h.state.llmInfo = { context: { contextWindow: 100 } }
     const noReasoning = await openSession()
-    const selection3 = vi.mocked(dshAgent.installModelSelection).mock.calls.at(-1)![1] as unknown as { current: Record<string, unknown> }
-    expect('reasoningEffort' in selection3.current).toBe(false)
+    const selection3 = lastCore().agents.create.mock.calls.at(-1)![0] as { agentOptions: Record<string, unknown> }
+    expect('reasoningEffort' in selection3.agentOptions).toBe(false)
     await noReasoning.session.dispose()
   })
 
@@ -2361,7 +2364,7 @@ it('generate_image 可见性门控：未配置图像模型或未绑定该工具�
     const novel = await openSession()
     expect(novel.agentCtx.restrictCalls).toHaveLength(1)
     expect(new Set(novel.agentCtx.restrictCalls[0].deny)).toEqual(
-      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'edit_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script']),
+      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script']),
     )
     // 裁决登记进身份：官方 spawn 的子会话按此名单 restrict，guard 同步执法
     expect(h.state.identities.get(novel.agent)!.sessionDeniedTools).toEqual(novel.agentCtx.restrictCalls[0].deny)
@@ -3407,8 +3410,8 @@ it('引导失败后的 MCP 拆除失败仅留痕，原始错误照常透出', as
       provider: 'searxng',
       bingMarket: 'en-US',
       lang: 'en',
+      id: C().websearch.freeSearch.providerId,
       searxngInstances: ['http://127.0.0.1:8080'],
-      fetchProviderTakeover: false,
     })
   })
 
@@ -3432,7 +3435,7 @@ it('引导失败后的 MCP 拆除失败仅留痕，原始错误照常透出', as
       provider: C().websearch.freeSearch.engine,
       bingMarket: C().websearch.freeSearch.bingMarket,
       lang: C().websearch.freeSearch.lang,
-      fetchProviderTakeover: false,
+      id: C().websearch.freeSearch.providerId,
     })
   })
 })
@@ -3475,19 +3478,13 @@ describe('会话级工具可见性门控', () => {
     await mcpUnbound.session.dispose()
   })
 
-  it('免密后端注册的检索工具族（platform_search/advanced_search/free_search_test/multi_search/video_search/weather/research/cache_search/domain_search）同其它工具按绑定裁决', async () => {
-    // 插件注入的系统提示词宣传这些工具：绑定表未勾即隐藏，勾选即照常可见
-    const pluginTools = C().agents.webToolNames.filter(name => name !== 'web_search' && name !== 'web_fetch')
-    expect(pluginTools).toEqual([
-      'platform_search', 'advanced_search', 'free_search_test', 'multi_search', 'video_search',
-      'weather', 'research', 'cache_search', 'domain_search',
-    ])
-    h.state.extraRegisteredNames = [...pluginTools]
-    // 绑定清单全勾：五个检索工具照常可见
-    mockResolveAgentAllowedTools.mockResolvedValueOnce(['read', ...pluginTools])
+  it('联网基础工具只有 web_search / web_fetch：不再注册平台/视频/天气等冗余检索工具', async () => {
+    expect(C().agents.webToolNames).toEqual(['web_search', 'web_fetch'])
+    h.state.extraRegisteredNames = [...C().agents.webToolNames]
+    mockResolveAgentAllowedTools.mockResolvedValueOnce(['read', ...C().agents.webToolNames])
     const session = await openSession()
     const denied = session.agentCtx.restrictCalls.flatMap(call => call.deny)
-    for (const name of pluginTools) expect(denied, name).not.toContain(name)
+    for (const name of C().agents.webToolNames) expect(denied, name).not.toContain(name)
     await session.session.dispose()
   })
 
@@ -4212,7 +4209,7 @@ describe('免密搜索覆盖段读取失败降级', () => {
       provider: factory.engine,
       bingMarket: factory.bingMarket,
       lang: factory.lang,
-      fetchProviderTakeover: false,
+      id: factory.providerId,
     })
   })
 })

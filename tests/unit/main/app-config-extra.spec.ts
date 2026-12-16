@@ -313,15 +313,14 @@ describe('数组元素形状校验与安全锚点', () => {
     // 联网族名仍承担两处消费：设置面板分组归类与联网检索技能的绑定门控判定
     // （resolveSkillsForAgent 的 webToolsUnbound 一环）。工作空间副本是种子复制的出厂快照，
     // 覆盖裁剪会让既有工作空间漏掉出厂新增的联网工具名，技能门控随之把该代理判为「未绑定联网工具」。
-    const stale = FACTORY.agents.webToolNames.filter(name => name !== 'video_search')
+    const stale = FACTORY.agents.webToolNames.filter(name => name !== 'web_search')
     expect(stale).not.toHaveLength(FACTORY.agents.webToolNames.length)
     await useOverride({ agents: { webToolNames: stale } })
     const main = await loadMain()
 
     const snapshot = main.loadAppConstants()
     expect(snapshot.agents.webToolNames).toEqual(FACTORY.agents.webToolNames)
-    expect(snapshot.agents.webToolNames).toContain('video_search')
-    expect(snapshot.agents.webToolNames).toContain('multi_search')
+    expect(snapshot.agents.webToolNames).toEqual(['web_search', 'web_fetch'])
     expect(warnMessages().some(message => message.includes('agents.webToolNames：治理词表禁止覆盖，已回退内置值'))).toBe(true)
   })
 

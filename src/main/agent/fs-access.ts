@@ -113,7 +113,7 @@ export interface ReadableTargetFailure {
 export async function resolveReadableTarget(
   identity: AgentIdentity,
   rawPath: string,
-  tool: 'read' | 'count_words' | 'inspect_body' | 'script_inspect',
+  tool: 'read' | 'count_words' | 'inspect_body' | 'script',
 ): Promise<ReadableTarget | { error: ReadableTargetFailure }> {
   const skillResource = await locateBoundSkillResource(identity, rawPath)
   if (skillResource !== null) {
@@ -162,8 +162,8 @@ function errorMessageOf(error: unknown): string {
 export type WriteToolName =
   | 'write' | 'edit'
   | 'chapter_write' | 'chapter_begin' | 'chapter_append' | 'chapter_commit' | 'chapter_patch'
-  | 'script_write' | 'script_patch'
-  | 'generate_image' | 'edit_image'
+  | 'script'
+  | 'generate_image'
 
 /**
  * 写执法链（四步，单一来源）：格式专用车道 → 浮窗目标锁定 → .inkmind 黑名单 → 文件锁。
@@ -231,7 +231,7 @@ export async function bodyPathViolationFor(identity: AgentIdentity, relPath: str
   return bodyPathViolation(identity, resolved?.relPath ?? relPath)
 }
 
-/** 剧本写入改道：write/edit 收到 剧本/正文/*.script 时拒绝并指向 script_write / script_patch。
+/** 剧本写入改道：write/edit 收到 剧本/正文/*.script 时拒绝并指向 script / script。
  *  与正文同理，剧本格式、场次与完整性必须在宿主车道内校验；作者手编走编辑器，不经模型 write。 */
 function scriptPathViolation(relPath: string): AccessViolation | undefined {
   if (!isScriptPath(relPath)) return undefined

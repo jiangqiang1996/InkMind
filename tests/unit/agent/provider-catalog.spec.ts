@@ -35,7 +35,7 @@ describe('provider-catalog 官方目录读取面', () => {
   })
 
   it('覆盖层合并：requiresBaseUrl / keyOptional / envFields 按 constants 生效', () => {
-    expect(getCatalogProvider('azure-openai-responses')!.requiresBaseUrl).toBe(true)
+    expect(getCatalogProvider('azure')!.requiresBaseUrl).toBe(true)
     expect(getCatalogProvider('amazon-bedrock')!.keyOptional).toBe(true)
     expect(getCatalogProvider('google-vertex')!.keyOptional).toBe(true)
     // 仅 OAuth（无 apiKey 认证）的目录同样按「Key 可留空」处理

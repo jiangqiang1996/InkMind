@@ -3,7 +3,7 @@
  * 真实：fs 配置（models/bindings/auth/agent-presets/工具绑定/映射）、直写落盘车道、持久化版本、上下文收集。
  * Mock：dsh-runtime 会话事件序列、workspace 根。
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +31,12 @@ vi.mock('../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/fs/workspace-init')>()
   return { ...actual, getWorkspaceRoot: vi.fn(async () => mockRoot.current) }
 })
+
+// 预热 dsh-runtime 模块图（真实模块冷加载在满 worker 并发下可达十余秒）：放进 hook 计时，
+// 避免首个用例的首轮 waitUntil 15 秒预算被模块求值耗尽误判。
+beforeAll(async () => {
+  await import('../../src/main/agent/dsh-runtime')
+}, 120_000)
 
 import { registerAgentIpc } from '../../src/main/ipc/agent.js'
 import { VersionRepository } from '../../src/main/agent/version-repository.js'

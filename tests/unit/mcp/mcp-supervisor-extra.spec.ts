@@ -188,6 +188,10 @@ describe('配置 diff 与挂载', () => {
       cwd: '',
       toolCallTimeoutMs: C().mcp.callTimeoutMs,
       failOnStartupError: false,
+      closeTimeoutMs: C().mcp.shutdownTimeoutMs,
+      expandTemplates: true,
+      toolLoading: 'eager',
+      catalogDescriptionMaxLength: 160,
       reconnect: {
         enabled: true,
         initialDelayMs: C().mcp.reconnectInitialDelayMs,

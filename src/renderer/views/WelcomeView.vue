@@ -198,4 +198,23 @@ const handlePick = async () => {
   color: var(--ink-text-sub);
   font-size: var(--ink-fs-sm);
 }
+
+/* 墨灵 2.0：首次使用导航页更聚焦、更有仪式感 */
+.welcome-card {
+  border-radius: 26px;
+  gap: var(--ink-sp-5);
+  padding: var(--ink-sp-8);
+  background: color-mix(in srgb, var(--ink-panel-raised) 82%, transparent);
+}
+.welcome-logo {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, var(--ink-primary), color-mix(in srgb, var(--ink-primary) 68%, var(--ink-accent)));
+}
+.welcome-step {
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ink-surface-card) 86%, transparent);
+}
+.welcome-step-index { border-radius: 999px; }
 </style>

@@ -675,4 +675,55 @@ const handleDeleteConfirm = async ({ novelIds, deleteFiles }: DeleteNovelFormDat
   line-height: 1.5;
   text-align: center;
 }
+
+/* 墨灵 2.0：作品列表页——柔光背景 + 杂志感页首 + 统计气泡 */
+.novel-list-view {
+  background:
+    radial-gradient(1100px 520px at 14% -18%, color-mix(in srgb, var(--ink-accent) 10%, transparent), transparent 68%),
+    radial-gradient(900px 480px at 96% 2%, color-mix(in srgb, var(--ink-primary) 6%, transparent), transparent 70%),
+    var(--ink-bg);
+}
+.list-main {
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ink-text) 4%, transparent) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+.page-intro {
+  align-items: center;
+  padding-top: var(--ink-sp-8);
+  padding-bottom: var(--ink-sp-6);
+}
+.page-intro h1 {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.page-intro p { max-width: 420px; }
+.page-intro-stats { gap: var(--ink-sp-3); }
+.page-intro-stats .stat {
+  min-width: 92px;
+  padding: 10px 14px;
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ink-panel-raised) 78%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.page-intro-stats b { font-size: 22px; }
+.list-kind-tabs {
+  padding: 4px;
+  border-radius: 999px;
+  border-color: var(--ink-border);
+  background: color-mix(in srgb, var(--ink-panel-raised) 74%, transparent);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.list-kind-tab { border-radius: 999px; padding: 6px 16px; }
+.list-kind-tab.active { box-shadow: var(--ink-shadow-sm); }
+.ga-fab {
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  margin: 10px 10px 10px 0;
+  background: color-mix(in srgb, var(--ink-panel-raised) 82%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+}
 </style>

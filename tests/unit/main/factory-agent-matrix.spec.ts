@@ -195,7 +195,6 @@ describe('按交付范围差异化的工具授予面', () => {
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
       const expected = ['general', 'screenwriter', 'publish', 'global'].includes(agentId)
       expect(entries.includes('generate_image'), `${agentId} 的 generate_image 授予面不符`).toBe(expected)
-      expect(entries.includes('edit_image'), `${agentId} 的 edit_image 授予面不符`).toBe(expected)
       if (expected) expect(entries, `${agentId} 能出图就必须能读图`).toContain('read_image')
     }
   })

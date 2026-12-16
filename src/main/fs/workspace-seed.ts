@@ -78,6 +78,8 @@ export interface SeedMarker {
   seededSkills: string[]
   seededTools?: Record<string, string[]>
   seededSkillDigests?: Record<string, string>
+  /** 出厂技能包集合聚合摘要：与 appVersion 一起决定摘要缓存是否可复用 */
+  skillBundleDigest?: string
   appVersion?: string
 }
 
@@ -116,6 +118,18 @@ function digestSkillPackage(skillDir: string): string {
     } catch {
       // 单个文件读不到（占用/权限）时跳过该项：摘要只用于比对，不做完整性校验
     }
+  }
+  return hash.digest('hex')
+}
+
+/** 出厂技能包集合聚合摘要：按 id 排序拼接各包内容摘要，任一包变化即失效 */
+function digestSkillBundle(digests: Record<string, string>): string {
+  const hash = createHash('sha256')
+  for (const id of Object.keys(digests).sort()) {
+    hash.update(id)
+    hash.update('\0')
+    hash.update(digests[id] ?? '')
+    hash.update('\0')
   }
   return hash.digest('hex')
 }
@@ -164,7 +178,7 @@ export async function replaceSkillPackage(rootPath: string, source: string, targ
  * 内容摘要供种子标记记录——已在盘的遗留目录按用户所有记录其当前摘要，后续更新交付不会覆盖。
  * 用户删除的技能由标记清单保护，重启不复活。
  */
-async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; digests: Record<string, string> }> {
+async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; digests: Record<string, string>; skillBundleDigest: string }> {
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
   await mkdir(skillsDir, { recursive: true })
@@ -174,9 +188,11 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     bundled = await listBundledSkills()
   } catch (err) {
     console.warn('[workspace-seed] 出厂技能目录读取失败（跳过技能种子）:', err)
-    return { delivered: [], digests: {} }
+    return { delivered: [], digests: {}, skillBundleDigest: digestSkillBundle({}) }
   }
+  const bundleDigests: Record<string, string> = {}
   const results = await Promise.all(bundled.map(async (skill): Promise<{ id: string; digest: string | null } | null> => {
+    bundleDigests[skill.id] = digestSkillPackage(skill.dir)
     const target = join(skillsDir, skill.id)
     try {
       if (existsSync(target)) {
@@ -199,7 +215,7 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     delivered.push(result.id)
     if (result.digest) digests[result.id] = result.digest
   }
-  return { delivered, digests }
+  return { delivered, digests, skillBundleDigest: digestSkillBundle(bundleDigests) }
 }
 
 /**
@@ -319,9 +335,12 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   }
   const known = new Set(marker.seededSkills)
   const digests: Record<string, string> = { ...(marker.seededSkillDigests ?? {}) }
+  const currentAppVersion = resolveAppVersion()
+  const cacheReusable = marker.appVersion === currentAppVersion && typeof marker.skillBundleDigest === 'string'
+  const currentBundleDigests: Record<string, string> = {}
   // 摘要缓存只在同一应用版本内复用：捆绑技能包随安装包发布，版本不变即内容不变。
   // 没有它时每次启动都要同步遍历完整套出厂技能包（asar 逐文件读取，当前 20 个），首窗前的启动热路径白付一次 I/O。
-  const cachedDigests = marker.appVersion === resolveAppVersion() ? digests : {}
+  const cachedDigests = cacheReusable ? digests : {}
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
   const bundledIds = new Set(bundled.map(skill => skill.id))
@@ -330,6 +349,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   for (const skill of bundled) {
     const target = join(skillsDir, skill.id)
     const bundledDigest = cachedDigests[skill.id] ?? digestSkillPackage(skill.dir)
+    currentBundleDigests[skill.id] = bundledDigest
     if (existsSync(target)) {
       assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
       // 标记缺失但技能已在盘：视作上次交付未完成，继续尝试合并出厂绑定。
@@ -362,15 +382,16 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   }
   // 下线回收放在交付/更新之后：本轮新交付的 ID 已在 known 内且属于捆绑清单，
   // 不会被误判为下线项
+  const nextBundleDigest = digestSkillBundle(currentBundleDigests)
   const retired = await retireFactorySkills(inkmindDir, bundledIds, known, digests)
   // 稳态（无新交付、无更新、无下线、清单无变化）不回写，避免每次启动的无谓写盘；
   // 但 appVersion 落后时必须推进一次（一次小写盘，之后整个版本周期回到零写盘）：
   // 摘要缓存按 appVersion 判定复用，停在旧版本会让升级后每次启动都全量重算 16+ 个
   // 捆绑包摘要（asar 逐文件同步读，启动热路径）
   if (delivered.length === 0 && updated.length === 0 && retired.length === 0 && known.size === marker.seededSkills.length) {
-    if (marker.appVersion !== resolveAppVersion()) {
+    if (marker.appVersion !== currentAppVersion || marker.skillBundleDigest !== nextBundleDigest) {
       try {
-        await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, appVersion: resolveAppVersion() })
+        await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
       } catch (err) {
         console.warn('[workspace-seed] 种子标记版本推进写入失败（下次启动重试）:', err)
       }
@@ -385,7 +406,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   }
   try {
     // appVersion 同步推进：摘要缓存按它判定是否可复用，停在旧版本会每次启动都重算一遍
-    await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, appVersion: resolveAppVersion() })
+    await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
   } catch (err) {
     console.warn('[workspace-seed] 种子标记技能清单写入失败（下次启动重试）:', err)
   }
@@ -500,6 +521,22 @@ async function syncFactoryToolMatrixAdditions(inkmindDir: string): Promise<void>
     const recordedLedger = normalizeToolLedger(marker.seededTools)
     const ledger = recordedLedger ?? normalizeToolLedger(current) ?? {}
     let changed = false
+    // 出厂工具退役回收：旧台账里出厂授予、新出厂矩阵不再授予的工具从工作空间副本摘除；
+    // 用户自己追加的条目（不在旧台账里）与 MCP 通配名原样保留，不误伤自定义授权。
+    if (recordedLedger) {
+      for (const [agentId, oldTools] of Object.entries(recordedLedger)) {
+        const existing = current[agentId]
+        if (!Array.isArray(existing)) continue
+        const factoryTools = factory[agentId] ?? []
+        const retired = new Set(oldTools.filter(tool => !factoryTools.includes(tool)))
+        if (retired.size === 0) continue
+        const kept = existing.filter(tool => !(typeof tool === 'string' && retired.has(tool)))
+        if (kept.length !== existing.length) {
+          current[agentId] = kept
+          changed = true
+        }
+      }
+    }
     for (const [agentId, factoryTools] of Object.entries(factory)) {
       const existing = current[agentId]
       if (!Array.isArray(existing)) {
@@ -521,6 +558,7 @@ async function syncFactoryToolMatrixAdditions(inkmindDir: string): Promise<void>
       // merged 与 existing 等长即内容一致（增量循环仅追加），赋值幂等无需长度判定
       current[agentId] = merged
     }
+    const ledgerStale = !recordedLedger || JSON.stringify(recordedLedger) !== JSON.stringify(factory)
     if (changed) {
       try {
         await persistToolBindings(inkmindDir, current as Record<string, string[]>)
@@ -529,7 +567,7 @@ async function syncFactoryToolMatrixAdditions(inkmindDir: string): Promise<void>
         console.warn('[workspace-seed] 工具矩阵增量落盘失败（跳过，下次启动重试）:', error)
         return
       }
-    } else if (recordedLedger) {
+    } else if (!ledgerStale) {
       // 稳态（台账已记录且无新增）不回写，避免每次启动的无谓写盘
       return
     }
@@ -574,7 +612,7 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
   if (existsSync(bundledInstructions) && (!existsSync(instructionsPath) || !lstatSync(instructionsPath).isFile())) {
     throw new Error(`工作空间指令文件种子失败：${instructionsPath}`)
   }
-  const { delivered: seededSkills, digests: seededSkillDigests } = await seedSkills(inkmindDir)
+  const { delivered: seededSkills, digests: seededSkillDigests, skillBundleDigest } = await seedSkills(inkmindDir)
   // 工具台账与矩阵种子同源：首种子副本即出厂全量，台账记出厂矩阵；
   // 读取失败留空（下次启动经增量路径以出厂为基线补齐台账）
   const seededTools = await readBundledToolBindings().catch((error: unknown) => {
@@ -587,6 +625,7 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
     seededAt: new Date().toISOString(),
     seededSkills,
     seededSkillDigests,
+    skillBundleDigest,
     ...(seededTools ? { seededTools } : {}),
     appVersion: resolveAppVersion(),
   } satisfies SeedMarker)

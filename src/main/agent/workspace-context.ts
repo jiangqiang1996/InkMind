@@ -79,7 +79,7 @@ export function injectReadPolicy(
 
 /**
  * 构建章节字数硬约束文本：静态文案，不再携带区间数值。
- * 区间是运行期事实，由 count_words、章节写入/提交回执与 script_inspect 自动核对；宿主只负责讲清口径与工具用法。
+ * 区间是运行期事实，由 count_words、章节写入/提交回执与 script（action=inspect）自动核对；宿主只负责讲清口径与工具用法。
  * 文案为空返回 null（宁可不注入，也不注入没有可执行内容的空段）。
  */
 export function buildWordCountPolicy(): string | null {

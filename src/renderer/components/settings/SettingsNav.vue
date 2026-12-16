@@ -297,4 +297,16 @@ function handleSelect(id: SettingsPanel) {
     flex: 0 0 auto;
   }
 }
+
+/* 墨灵 2.0：导航保持 232px 设计令牌宽度，增加强调条与轻透底 */
+.settings-nav {
+  border-right-color: var(--ink-border-light);
+  background: color-mix(in srgb, var(--ink-panel) 76%, transparent);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.settings-nav-item { border-radius: 10px; }
+.settings-nav-item.active {
+  box-shadow: inset 2px 0 0 var(--ink-accent);
+  background-color: var(--ink-accent-soft);
+}
 </style>

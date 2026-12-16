@@ -110,7 +110,7 @@ export function collectImageModelRefs(models: ModelsFile): string[] {
 }
 
 /**
- * 图像工具是否已完整配置（未配置时不注入 generate_image / edit_image 到代理循环）：
+ * 图像工具是否已完整配置（未配置时不注入 generate_image 到代理循环）：
  * 需要至少一个图像供应商同时具备 Base URL（Google 可用官方端点）、模型 ID、默认图像模型引用与已保存的 API Key；
  * 任一缺失都按未配置处理，工具对模型不可见。
  */

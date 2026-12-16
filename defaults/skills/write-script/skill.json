@@ -1,9 +1,7 @@
 {
   "tools": [
     "read",
-    "script_write",
-    "script_patch",
-    "script_inspect",
+    "script",
     "count_words"
   ]
 }

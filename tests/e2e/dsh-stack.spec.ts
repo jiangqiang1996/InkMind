@@ -108,7 +108,7 @@ function startMockServer(): Promise<http.Server> {
     req.on('data', chunk => { body += chunk })
     req.on('error', () => { /* 客户端断开 */ })
     req.on('end', () => {
-      // 离线免密搜索后端：dsh-free-search 的 searxng 引擎 GET <实例>/search?q=…&format=json，
+      // 离线免密搜索后端：web-search-provider 的 searxng 引擎 GET <实例>/search?q=…&format=json，
       // 返回 { results: [{ url, title, content }] }（content 即模型可见摘要 snippet）
       if (req.method === 'GET' && /\/search\?/.test(req.url ?? '')) {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })

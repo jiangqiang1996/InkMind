@@ -7,9 +7,10 @@
  * - 阈值前只出现普通模型请求；达到阈值后，官方 compaction engine 自动发起一次摘要请求。
  * - 摘要请求紧邻的下一条普通请求必须含 <compacted-summary> 与摘要标记，早期回复标记消失、近期回复保留。
  * - 全程只调用 session.prompt；每个会话的 runCommand 均保持零调用。
- * - 切模闭环（第二个用例）：大窗口模型积累历史后切到小窗口模型（8192），提供方计量暴露
- *   CONTEXT_WINDOW_EXCEEDED → 官方溢出恢复压缩（摘要目标取 settings.yaml 指定的大窗口模型）→
- *   同一轮重试落回小窗口并成功；宿主侧同时收到一条 compaction 检查点事件（渲染层卡片数据源）。
+ * - 切模闭环（第二个用例）：大窗口模型积累历史后切到小窗口模型（12288），dsh 0.3 在切模
+ *   pre-step 按切换后的路由做压力压缩（摘要目标取 settings.yaml 指定的大窗口模型）→
+ *   普通请求落回小窗口并携带 <compacted-summary> 成功继续；宿主侧同时收到一条 compaction
+ *   检查点事件（渲染层卡片数据源）。
  *
  * 模型请求只发往 127.0.0.1 上的本地 OpenAI-compatible SSE mock，不访问公网。
  */
@@ -48,10 +49,12 @@ vi.mock('electron', () => ({
 const PROVIDER_ID = 'compaction-mock'
 const MODEL_ID = 'compaction-model'
 const MODEL_REF = `${PROVIDER_ID}:${MODEL_ID}`
-/** 低上下文模型（切模用例）：窗口 8192，远小于上面的 32768 大窗口。 */
+/** 低上下文模型（切模用例）：窗口 12288，远小于上面的 32768 大窗口。
+ *  dsh 0.3 在切模 pre-step 以「窗口 - 输出预留 - headroom」与 80% 两者取小作为压力阈值（~9216），
+ *  该窗口让切模前历史（~14k）超过压力阈值触发主动压缩，但压缩后（~8k）可安全落入窗口内。 */
 const SMALL_MODEL_ID = 'compaction-small-model'
 const SMALL_MODEL_REF = `${PROVIDER_ID}:${SMALL_MODEL_ID}`
-const SMALL_CONTEXT_WINDOW = 8192
+const SMALL_CONTEXT_WINDOW = 12288
 /** 切模用例的独立持久会话（不与自动压缩用例共享历史） */
 const SWITCH_PERSISTENT_ID = 'inkmind:compaction-switch:stable-session'
 // 窗口余量按dsh 0.2 的压缩重放口径留足：压缩请求要重放整段会话前缀加压缩指令
@@ -60,7 +63,7 @@ const SWITCH_PERSISTENT_ID = 'inkmind:compaction-switch:stable-session'
 // 普通请求都装得下，压缩在派发前按压力触发。
 const CONTEXT_WINDOW = 32768
 const PERSISTENT_ID = 'inkmind:compaction-auto:stable-session'
-const COMPACTION_ENGINE_MARKER = 'You are now acting as a compaction engine for this AI coding assistant.'
+const COMPACTION_ENGINE_MARKER = 'You are performing a CONTEXT CHECKPOINT COMPACTION.'
 const COMPACTED_SUMMARY_OPEN = '<compacted-summary>'
 const EARLY_FILL_MARKER = 'EARLY_FILL_SHOULD_BE_REMOVED'
 const RECENT_FILL_MARKER = 'RECENT_FILL_SHOULD_REMAIN'
@@ -528,10 +531,11 @@ describe('高上下文模型切换到低上下文模型', () => {
     }
   }
 
-  it('切到小窗口模型后由官方溢出恢复压缩并重试（摘要走指定的大窗口模型）', { timeout: 180_000 }, async () => {
+  it('切到小窗口模型后由官方切模压力压缩并继续（摘要走指定的大窗口模型）', { timeout: 180_000 }, async () => {
     expect(createDshSession, '[compaction-switch] createDshSession 未装配').toBeTypeOf('function')
-    // 大窗口模型下积累四轮历史：累计约 21k token（超过小窗口 8192，低于大窗口 80% 阈值 26214），
-    // 因此切模前不会触发自动压缩，切换后的首个请求才会由提供方计量暴露溢出
+    // 大窗口模型下积累四轮历史：累计约 14k token（超过小窗口 12288 与切模压力阈值 ~9216，
+    // 低于大窗口 80% 阈值 26214），因此切模前不会触发自动压缩；切换到小窗口模型后
+    // dsh 0.3 在 pre-step 用切换后的路由做模型切换压力压缩（摘要走配置的大窗口模型），再发普通请求
     for (const round of FILL_ROUNDS.slice(0, 4)) await runLargeModelRound(round)
     const pressureBeforeSwitch = capturedRequests.at(-1)?.approxPromptTokens ?? 0
     expect(
@@ -566,34 +570,37 @@ describe('高上下文模型切换到低上下文模型', () => {
     }
 
     const newRequests = capturedRequests.slice(before)
-    const firstRequest = newRequests[0]
-    expect(firstRequest?.kind, `[compaction-switch] 首个请求应为切模后的普通请求\n${diagnostics()}`).toBe('trigger')
-    expect(firstRequest?.model, `[compaction-switch] 首个请求必须路由到小窗口模型\n${diagnostics()}`).toBe(SMALL_MODEL_ID)
+    // dsh 0.3：切模 pre-step 先做压力压缩（摘要请求走大窗口模型），随后才发小窗口普通请求
     expect(
-      firstRequest?.approxPromptTokens,
-      `[compaction-switch] 切模后首个请求必须超出小窗口（${SMALL_CONTEXT_WINDOW}）\n${diagnostics()}`,
-    ).toBeGreaterThan(SMALL_CONTEXT_WINDOW)
-
-    const compactionRequests = newRequests.filter(request => request.kind === 'compaction')
-    expect(compactionRequests, `[compaction-switch] 溢出后应自动发出一次摘要请求\n${diagnostics()}`).toHaveLength(1)
-    const compactionRequest = compactionRequests[0]!
+      newRequests.map(request => request.kind),
+      `[compaction-switch] 切模应先发一次摘要请求、再发切模后的普通请求\n${diagnostics()}`,
+    ).toEqual(['compaction', 'trigger'])
+    const compactionRequest = newRequests[0]!
     expect(
       compactionRequest.model,
       `[compaction-switch] 摘要请求必须走 settings.yaml 指定的大窗口模型（不跟随小模型）\n${diagnostics()}`,
     ).toBe(MODEL_ID)
-    const retryRequest = capturedRequests[compactionRequest.index]
-    expect(retryRequest?.model, `[compaction-switch] 重试必须回到小窗口模型\n${diagnostics()}`).toBe(SMALL_MODEL_ID)
-    // 恢复重试可能只携带检查点 + 模型切换通知（当前请求已被摘要捕获），故按「下一条请求
-    // 带 <compacted-summary>」识别，而不是按控制文本分类
+    const afterCompaction = newRequests[1]!
     expect(
-      retryRequest?.fullText,
-      `[compaction-switch] 摘要后必须紧接同一轮的溢出重试，且携带 <compacted-summary>\n${diagnostics()}`,
+      afterCompaction.model,
+      `[compaction-switch] 压缩后的普通请求必须路由到小窗口模型\n${diagnostics()}`,
+    ).toBe(SMALL_MODEL_ID)
+    expect(
+      afterCompaction.fullText,
+      `[compaction-switch] 压缩后的请求必须携带 <compacted-summary>\n${diagnostics()}`,
     ).toContain(COMPACTED_SUMMARY_OPEN)
-    expect(retryRequest?.fullText, `[compaction-switch] 重试请求必须包含实际摘要标记\n${diagnostics()}`).toContain(SUMMARY_MARKER)
     expect(
-      retryRequest?.approxPromptTokens,
-      `[compaction-switch] 压缩后的重试请求必须落回小窗口内\n${diagnostics()}`,
+      afterCompaction.fullText,
+      `[compaction-switch] 压缩后的请求必须包含实际摘要标记\n${diagnostics()}`,
+    ).toContain(SUMMARY_MARKER)
+    expect(
+      afterCompaction.approxPromptTokens,
+      `[compaction-switch] 压缩后的请求必须落回小窗口内\n${diagnostics()}`,
     ).toBeLessThan(SMALL_CONTEXT_WINDOW)
+    expect(
+      afterCompaction.fullText,
+      `[compaction-switch] 切模前早期填充内容应已被摘要替换\n${diagnostics()}`,
+    ).not.toContain(EARLY_FILL_MARKER)
 
     // 宿主侧压缩检查点事件：渲染层卡片的数据源，必须来自本次压缩且摘要模型为指定的大窗口模型
     expect(compactionEvents, `[compaction-switch] 应推送一条 compaction 检查点事件\n${diagnostics()}`).toHaveLength(1)
@@ -601,6 +608,6 @@ describe('高上下文模型切换到低上下文模型', () => {
     expect(compactionEvents[0]!.shadowedCount).toBeGreaterThan(0)
     expect(compactionEvents[0]!.shadowedTokens).toBeGreaterThan(0)
 
-    console.log('[compaction-switch][success] 切模溢出恢复闭环通过')
+    console.log('[compaction-switch][success] 切模压力压缩闭环通过')
   })
 })

@@ -2617,10 +2617,10 @@ interface NovelImportConfig {
   rejectedPdfHint: string
 }
 
-/** 联网搜索段（官方 dsh-web 生态：第三方开源免密后端 dsh-free-search，零凭据、与对话供应商无关） */
+/** 联网搜索段（官方 dsh-web 生态：宿主内置免密搜索提供方 web-search-provider，零凭据、与对话供应商无关） */
 interface WebSearchConfig {
   settingsNamespace: string
-  /** 免密搜索后端装配参数（dsh-free-search 插件：providerId 为其注册进 web seam 的 provider id，
+  /** 免密搜索提供方装配参数（web-search-provider：providerId 为其注册进 web seam 的 provider id，
    *  engine/bingMarket/lang 为免密引擎与检索语言——挂载期钉住，端点与凭据一律不参与） */
   freeSearch: {
     providerId: string

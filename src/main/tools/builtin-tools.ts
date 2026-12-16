@@ -246,7 +246,7 @@ async function wantedTools(): Promise<Array<{ def: BuiltinToolDef; key: string }
   })
   const wanted: Array<{ def: BuiltinToolDef; key: string }> = []
   for (const def of builtinToolDefs()) {
-    // 仅配置项（写作参数）不注册为模型工具：区间由 count_words、章节事务、script_inspect 等具体工具直接读取校验
+    // 仅配置项（写作参数）不注册为模型工具：区间由 count_words、章节事务、script（action=inspect）等具体工具直接读取校验
     if (def.configOnly === true) continue
     const enabled = def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled
     if (!enabled) continue

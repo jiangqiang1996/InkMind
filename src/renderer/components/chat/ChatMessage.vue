@@ -65,7 +65,7 @@
                  （缩略图经 editor.readImage，解析失败/无 files 时 ImageResultCard 自身不渲染，天然回退纯工具行） -->
             <template v-else-if="item.kind === 'tool'">
               <ToolCallCard :tool="item.tool" />
-              <ImageResultCard v-if="(item.tool.tool === imageResultTool || item.tool.tool === 'edit_image') && item.tool.success !== false" :tool="item.tool" />
+              <ImageResultCard v-if="item.tool.tool === imageResultTool && item.tool.success !== false" :tool="item.tool" />
             </template>
             <SubAgentCard
               v-else-if="item.kind === 'sub'"

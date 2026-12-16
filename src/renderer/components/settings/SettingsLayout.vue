@@ -663,4 +663,13 @@ async function handleSaveBindings(bindings: AgentModelBinding[]) {
    本组件 scoped 样式无 :deep() 不会命中，此前同断点的 .settings-nav 声明为死规则已删。
    纵向堆叠仅在极端窄窗（<640px，导航降级为横滚条）时启用，中等窄窗保留侧栏布局 */
 @media (max-width: 639px) { .settings-layout { flex-direction: column; } .settings-scroll { padding: var(--ink-sp-4); } }
+
+/* 墨灵 2.0：设置窗柔光底 + 宽内容带 */
+.settings-layout {
+  background:
+    radial-gradient(900px 420px at 84% -12%, color-mix(in srgb, var(--ink-accent) 8%, transparent), transparent 68%),
+    var(--ink-bg);
+}
+.settings-scroll { padding: var(--ink-sp-6) var(--ink-sp-7) var(--ink-sp-8); }
+.settings-band { max-width: 920px; }
 </style>

@@ -6,7 +6,7 @@
  * - 子代理内部事件（reasoning/delta/tool）经 onEvent 接收器以 sub_session 事件转发
  * - 子代理 done/error 终态分别携带 summary/error（写入产物经版本历史呈现，事件不再带提案路径）
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,6 +34,12 @@ vi.mock('../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/fs/workspace-init')>()
   return { ...actual, getWorkspaceRoot: vi.fn(async () => mockRoot.current) }
 })
+
+// 预热 dsh-runtime 模块图（真实模块冷加载在满 worker 并发下可达十余秒）：放进 hook 计时，
+// 避免计入首个用例 15 秒 waitDone 预算导致误判终态缺失。
+beforeAll(async () => {
+  await import('../../src/main/agent/dsh-runtime')
+}, 120_000)
 
 import { registerAgentIpc } from '../../src/main/ipc/agent.js'
 import { C } from '../../src/shared/app-config.js'

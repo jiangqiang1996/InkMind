@@ -51,10 +51,9 @@ function minimalArgs(tool: ExecutableTool): Record<string, unknown> {
 const tools: ExecutableTool[] = [
   dshTools.createChapterWriteTool(), dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(),
   dshTools.createChapterCommitTool(), dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(),
-  dshTools.createRunSkillScriptTool(), dshTools.createGenerateImageTool(), dshTools.createEditImageTool(), dshTools.createCountWordsTool(),
+  dshTools.createRunSkillScriptTool(), dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(),
   dshTools.createInspectBodyTool(), dshTools.createGetCurrentFileTool(), createGetSelectionTool(),
-  dshTools.createCheckChapterTitlesTool(), dshTools.createScriptWriteTool(),
-  dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
+  dshTools.createCheckChapterTitlesTool(), dshTools.createScriptTool(),
   globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
   globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),
   globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(), globalTools.createImportPlaceTool(),
@@ -65,9 +64,9 @@ const tools: ExecutableTool[] = [
   renameTools.createRenameScanTool(),
 ] as unknown as ExecutableTool[]
 
-describe('57 个自研工具 execute 入口', () => {
+describe('54 个自研工具 execute 入口', () => {
   it('逐个真实调用 execute：未注册身份的会话统一返回字符串错误回执，不抛 TypeError', async () => {
-    expect(tools).toHaveLength(57)
+    expect(tools).toHaveLength(54)
     const exec = { agent: {}, signal: new AbortController().signal }
     const failures: string[] = []
     for (const tool of tools) {

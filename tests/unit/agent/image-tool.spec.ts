@@ -40,7 +40,6 @@ vi.mock('../../../src/main/image/image-service.js', () => ({
 
 import {
   createGenerateImageTool,
-  createEditImageTool,
   registerInkMindGlobalTools,
   setAgentIdentity,
 } from '../../../src/main/agent/dsh-tools'
@@ -48,7 +47,6 @@ import { attachSandboxRuntimeContext, resetSandboxEnforcementForTests } from '..
 import { C } from '../../../src/shared/app-config'
 
 const tool = createGenerateImageTool()
-const editTool = createEditImageTool()
 
 /** 以指定工具绑定清单的代理身份执行工具（exec.signal 为真实 AbortSignal：工具须透传给底层） */
 function run(
@@ -266,7 +264,7 @@ describe('generate_image 的沙箱档位执法', () => {
 
 function runEdit(
   params: Record<string, unknown>,
-  allowedTools: readonly string[] = ['edit_image'],
+  allowedTools: readonly string[] = ['generate_image'],
 ): Promise<string> {
   const agent = {} as Agent
   setAgentIdentity(agent, {
@@ -277,7 +275,7 @@ function runEdit(
     allowedTools,
   })
   const exec = { agent, signal: new AbortController().signal } as unknown as ToolRunContext
-  return editTool.execute(params as never, exec) as Promise<string>
+  return tool.execute({ mode: 'image-edit', ...params } as never, exec) as Promise<string>
 }
 
 describe('generate_image 非封面与图片参数映射', () => {
@@ -319,9 +317,10 @@ describe('generate_image 非封面与图片参数映射', () => {
   })
 })
 
-describe('edit_image 工具', () => {
-  it('缺少 reference_images → 参数 Schema 拒绝且不触碰底层生成', async () => {
-    await expect(runEdit({ prompt: '把背景换成雨天' })).rejects.toThrow(/reference_images/)
+describe('generate_image image-edit mode', () => {
+  it('returns EAGENT_MODEL without reference_images and does not call service', async () => {
+    const out = await runEdit({ prompt: 'edit background' })
+    expect(JSON.parse(out).code).toBe('EAGENT_MODEL')
     expect(mockGenerateImages).not.toHaveBeenCalled()
   })
 
@@ -392,7 +391,7 @@ describe('edit_image 工具', () => {
     }))
   })
 
-  it('绑定执法：未授权或会话级图像门控拒绝 edit_image', () => {
+  it('guard denies generate_image without binding or image gate', () => {
     let guard: ((exec: never) => string | undefined) | undefined
     registerInkMindGlobalTools({
       tools: {
@@ -406,18 +405,18 @@ describe('edit_image 工具', () => {
       cwd: '/ws/我的小说',
       agentDir: '/ws/我的小说/.inkmind',
       scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
-      allowedTools: ['read', 'edit_image'],
+      allowedTools: ['read', 'generate_image'],
     })
-    expect(guard!({ name: 'edit_image', agent } as never)).toBeUndefined()
+    expect(guard!({ name: 'generate_image', agent } as never)).toBeUndefined()
 
     setAgentIdentity(agent, {
       agentId: 'screenwriter',
       cwd: '/ws/我的小说',
       agentDir: '/ws/我的小说/.inkmind',
       scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
-      allowedTools: ['read', 'edit_image'],
+      allowedTools: ['read', 'generate_image'],
       imageToolsVisible: false,
     })
-    expect(guard!({ name: 'edit_image', agent } as never)).toBe('EAGENT_PERM: 当前会话无权使用工具 edit_image')
+    expect(guard!({ name: 'generate_image', agent } as never)).toBe('EAGENT_PERM: 当前会话无权使用工具 generate_image')
   })
 })

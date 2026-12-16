@@ -25,7 +25,7 @@ function targetInsideWorkspace(identity: AgentIdentity, rawPath: unknown): boole
 
 export function autoApprovesToolCall(identity: AgentIdentity, toolName: string, args: unknown): boolean {
   if (toolName === 'chapter_commit') return true
-  if (!['write', 'edit', 'chapter_write', 'chapter_patch', 'chapter_begin', 'script_write', 'script_patch', 'generate_image', 'edit_image'].includes(toolName)) return false
+  if (!['write', 'edit', 'chapter_write', 'chapter_patch', 'chapter_begin', 'script', 'generate_image'].includes(toolName)) return false
   if (typeof args !== 'object' || args === null) return false
   const record = args as Record<string, unknown>
   return PATH_KEYS.every(key => record[key] === undefined || targetInsideWorkspace(identity, record[key]))
@@ -40,7 +40,7 @@ export function autoApprovesToolCall(identity: AgentIdentity, toolName: string, 
  *  只收「落盘」动词：shell / MCP / 技能脚本仍可做非文件副作用（它们照常走审批面），
  *  沙箱轴对它们无裁决权，不能因为档位看起来更严就把可批准的调用一并吞掉。 */
 const FILE_WRITE_TOOL_NAMES: readonly string[] = [
-  'write', 'edit', 'chapter_write', 'chapter_begin', 'chapter_commit', 'chapter_patch', 'script_write', 'script_patch', 'generate_image', 'edit_image',
+  'write', 'edit', 'chapter_write', 'chapter_begin', 'chapter_commit', 'chapter_patch', 'script', 'generate_image',
 ]
 
 export function isFileWriteTool(toolName: string): boolean {

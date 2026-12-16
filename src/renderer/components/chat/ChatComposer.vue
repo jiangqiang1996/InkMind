@@ -223,4 +223,12 @@ const emit = defineEmits<{
   gap: var(--ink-sp-1);
   margin-left: auto;
 }
+
+/* 墨灵 2.0：输入区收成轻透卡片，模型/档位行更像工具条 */
+.chat-composer {
+  padding: 10px 12px 12px;
+  gap: 8px;
+  border-top-color: var(--ink-border-light);
+  background: color-mix(in srgb, var(--ink-panel-sub) 52%, transparent);
+}
 </style>

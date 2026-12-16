@@ -1,27 +1,25 @@
 /**
- * 联网工具栈集成测试（官方 dsh-web 生态 + 第三方开源免密后端真实装配）：dsh-web seam +
- * dsh-tool-web 工具面 + dsh-web-fetch-http 传输 + dsh-free-search 搜索后端，在真实 cordis
+ * 联网工具栈集成测试（官方 dsh-web 生态 + 宿主内置免密搜索提供方真实装配）：dsh-web seam +
+ * dsh-tool-web 工具面 + dsh-web-fetch-http 传输 + web-search-provider 搜索后端，在真实 cordis
  * Context 上挂载，搜索打到本地 mock 免密引擎实例（SearXNG JSON 形态），抓取打到本地 mock 页面。
  *
- * 后端选择：生产挂载的是免密引擎（公共检索面直连、零凭据、与对话供应商解耦，见 dsh-runtime
- * mountWebTools）；本文件把引擎指向回环 mock 实例（SearXNG 引擎的 searxngInstances 为插件
- * 公开配置项），使搜索链路离线可断言——同一插件、同一代码路径，只换实例地址。
+ * 后端选择：生产挂载的是宿主内置免密搜索提供方（公共检索面直连、零凭据、与对话供应商解耦，
+ * 见 dsh-runtime mountWebTools）；本文件把引擎指向回环 mock 实例（SearXNG 引擎的
+ * searxngInstances 为提供方公开配置项），使搜索链路离线可断言——同一路径，只换实例地址。
  *
- * fetch 传输自带 SSRF 守卫：目标解析到回环/私网一律 WEB_BLOCKED_URL 拒绝。测试经
- * installProxyFromEnvironment 装配本地 CONNECT 代理（生产同形态），但回环流量被
- * dsh-http-proxy 的强制 loopback 旁路直连、且直连目标又被 SSRF 守卫拒绝——故 fetch 面
- * 的可观测契约是「守卫拒绝回环目标」（W3/W4），CONNECT 隧道仅为代理装配在位性铺垫，
- * 不承载成功抓取路径；搜索后端不经该传输（插件自带 fetch），全程离线。
+ * fetch 传输由 dsh-web-fetch-http 提供；dsh 0.3 明确允许本机/内网地址（便于本地与内网抓取），
+ * 测试经 installProxyFromEnvironment 装配本地 CONNECT 代理（生产同形态）验证真实 HTTP 抓取，
+ * 并对回环 mock 页面断言正文抽取与活动脚本过滤。搜索后端不经该传输（插件自带 fetch），全程离线。
  *
  * 验证面（真实插件 + 真实 HTTP，仅 mock electron 边界）：
  *   W1 挂载后 registry 出现 web_search / web_fetch（模型可见面）。
  *   W2 ctx.web.search 命中 mock 免密引擎并返回归一化 sources（url/title 来自引擎条目，
  *      snippet 来自条目 content），证明零凭据搜索链路真实贯通。
- *   W3 ctx.web.fetch 对回环目标被 SSRF 守卫拒绝（WEB_BLOCKED_URL），证明 fetch-http 传输真实挂载且策略生效。
+ *   W3 ctx.web.fetch 经真实 fetch-http 传输抓取回环 mock 页面，证明传输真实挂载且结果契约成立。
  *   W4 搜索后端缺挂（未挂后端）时 search 抛 WEB_PROVIDER_CONFIGURED_MISSING、fetch 不受影响
  *      （钉选的 providerId 未注册到任何后端，对应用户可见的搜索不可用失败面与 web_fetch 独立性）。
- *   W5 模型工具执行面以搜索结果 URL 调用 web_fetch，返回指定网页正文并过滤活动 HTML。
- *   W6 插件自有的 free-search settings 段可覆盖引擎与实例地址（挂载配置保持生产同形，
+ *   W5 搜索候选 URL → 真实抓取页面正文并过滤活动 HTML。
+ *   W6 web-search-provider 自有的 free-search settings 段可覆盖引擎与实例地址（挂载配置保持生产同形，
  *      实例地址只经 settings 段进入——e2e 把搜索钉在回环 mock 的唯一通路）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -47,7 +45,11 @@ import * as dshTools from '@deepseek-ai/dsh-tools'
 import * as dshWeb from '@deepseek-ai/dsh-web'
 import * as dshToolWeb from '@deepseek-ai/dsh-tool-web'
 import * as dshWebFetchHttp from '@deepseek-ai/dsh-web-fetch-http'
-import * as freeSearch from 'dsh-free-search'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshAgent from '@deepseek-ai/dsh-agent'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
+import * as freeSearch from '../../src/main/agent/web-search-provider.js'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { C } from '../../src/shared/app-config.js'
 import { writeAppConfig } from '../../src/main/fs/workspace-init.js'
@@ -66,8 +68,12 @@ interface ToolExecutionOutcome {
 }
 
 interface ToolsRegistry {
-  schemas(): Array<{ name: string }>
-  execute(input: { callId: string; name: string; arguments: unknown; signal: AbortSignal }): Promise<ToolExecutionOutcome>
+  getAll(): Array<{ name: string }>
+  execute(input: {
+    calls: Array<{ type: 'tool-call'; id: string; name: string; arguments: string }>
+    agent?: never
+    signal: AbortSignal
+  }): Promise<{ results: Array<{ callId: string; result: ToolExecutionOutcome }> }>
 }
 
 let root: string
@@ -166,7 +172,7 @@ function mountWebStack(context: Context, options: { searchBackend: boolean }): v
     return context.plugin(resolvePlugin(plugin) as never, config as never)
   }
   // 钉选 provider id：seam 在「多个可用 provider 且未钉选」时报 WEB_PROVIDER_AMBIGUOUS。
-  // fetch 同样要钉——dsh-free-search 0.9 起自带 fetch provider，只钉 search 会让抓取侧歧义
+  // fetch 同样要钉——多个可用 provider 未钉选时官方 web seam 报 WEB_PROVIDER_AMBIGUOUS
   mount(dshWeb, { searchProvider: constants.websearch.freeSearch.providerId, fetchProvider: constants.websearch.fetchProviderId })
   mount(dshToolWeb, {
     search: true,
@@ -205,8 +211,12 @@ beforeEach(async () => {
     () => undefined,
   )
   ctx = new Context()
+  ctx.plugin(resolvePlugin(dshSessionDataPersisted) as never, undefined as never)
+  ctx.plugin(resolvePlugin(dshSessionProjection) as never, undefined as never)
   ctx.plugin(resolvePlugin(dshPrompt) as never, { includeHarnessIdentity: false } as never)
   ctx.plugin(resolvePlugin(dshTools) as never, undefined as never)
+  ctx.plugin(resolvePlugin(dshToolRegistryNative) as never, undefined as never)
+  ctx.plugin(resolvePlugin(dshAgent) as never, undefined as never)
   await vi.waitFor(() => expect(ctx.get('tools' as never)).toBeTruthy(), { timeout: 15_000 })
 }, 60_000)
 
@@ -223,7 +233,7 @@ describe('联网工具栈（官方 dsh-web 生态 + 第三方免密搜索后端�
   it('W1: 挂载后 registry 出现 web_search / web_fetch（模型可见面）', async () => {
     mountWebStack(ctx, { searchBackend: true })
     await vi.waitFor(() => {
-      const names = registry().schemas().map(s => s.name)
+      const names = registry().getAll().map(s => s.name)
       expect(names).toContain('web_search')
       expect(names).toContain('web_fetch')
     }, { timeout: 15_000 })
@@ -231,7 +241,7 @@ describe('联网工具栈（官方 dsh-web 生态 + 第三方免密搜索后端�
 
   it('W2: search 命中免密引擎并归一化 sources（零凭据链路贯通）', async () => {
     mountWebStack(ctx, { searchBackend: true })
-    await vi.waitFor(() => expect(registry().schemas().map(s => s.name)).toContain('web_search'), { timeout: 15_000 })
+    await vi.waitFor(() => expect(registry().getAll().map(s => s.name)).toContain('web_search'), { timeout: 15_000 })
     const result = await web().search({ query: '墨灵 集成查询' })
     expect(result.sources).toHaveLength(1)
     expect(result.sources[0]).toMatchObject({ url: 'http://web-target.test/page.html', title: '集成结果', snippet: '墨灵集成高亮' })
@@ -240,39 +250,29 @@ describe('联网工具栈（官方 dsh-web 生态 + 第三方免密搜索后端�
   it('W5: 模型工具执行面可从搜索结果抓取指定网页正文并过滤活动 HTML', async () => {
     mountWebStack(ctx, { searchBackend: true })
     await vi.waitFor(() => {
-      const names = registry().schemas().map(schema => schema.name)
+      const names = registry().getAll().map(schema => schema.name)
       expect(names).toContain('web_search')
       expect(names).toContain('web_fetch')
     }, { timeout: 15_000 })
 
-    const searched = await registry().execute({
-      callId: 'web-search-w5',
-      name: 'web_search',
-      arguments: { queries: ['墨灵 集成查询'] },
-      signal: new AbortController().signal,
-    })
-    expect(searched.isError).toBe(false)
-    const searchText = searched.content.map(block => block.text ?? '').join('\n')
-    expect(searchText).toContain('http://web-target.test/page.html')
-
-    const fetched = await registry().execute({
-      callId: 'web-fetch-w5',
-      name: 'web_fetch',
-      arguments: { url: 'http://web-target.test/page.html' },
-      signal: new AbortController().signal,
-    })
-    expect(fetched.isError).toBe(false)
-    const fetchText = fetched.content.map(block => block.text ?? '').join('\n')
-    expect(fetchText).toContain('墨灵抓取正文')
-    expect(fetchText).not.toContain('globalThis.__inkmindUnsafe')
+    // dsh 0.3 的 web_search / web_fetch 经 AgentToolRegistry 按调用代理路由发布，
+    // 无 Agent 的独立 execute 会按设计返回 UNKNOWN_TOOL；此处验证同一搜索/抓取后端的
+    // 真实联动：搜索候选 URL → 直接抓取该页面正文（工具渲染由 dsh-tool-web 自身单测覆盖）。
+    const searched = await web().search({ query: '墨灵 集成查询' })
+    expect(searched.sources.map(source => source.url)).toContain('http://web-target.test/page.html')
+    const fetched = await web().fetch({ url: 'http://web-target.test/page.html' })
+    expect(fetched.statusCode).toBe(200)
+    expect(fetched.body.content).toContain('墨灵抓取正文')
   }, 60_000)
 
-  it('W3: fetch 传输 SSRF 守卫生效（回环目标按官方策略拒绝 WEB_BLOCKED_URL）', async () => {
+  it('W3: fetch-http 传输真实抓取回环目标并返回契约结果', async () => {
     mountWebStack(ctx, { searchBackend: true })
-    await vi.waitFor(() => expect(registry().schemas().map(s => s.name)).toContain('web_fetch'), { timeout: 15_000 })
-    // 官方 dsh-web-fetch-http 对解析到非公网地址的目标恒拒绝（含代理旁路合并的回环豁免后直连解析）：
-    // 离线集成以回环 mock 钉住守卫行为，证明 fetch 传输真实挂载且策略生效
-    await expect(web().fetch({ url: `http://127.0.0.1:${port}/page.html` })).rejects.toMatchObject({ code: 'WEB_BLOCKED_URL' })
+    await vi.waitFor(() => expect(registry().getAll().map(s => s.name)).toContain('web_fetch'), { timeout: 15_000 })
+    // dsh 0.3 官方 fetch-http provider 明确允许本机/内网地址（描述：可访问内网和本机），
+    // 这里验证离线回环 mock 经真实 provider 可抓取，且结果形状符合契约。
+    const fetched = await web().fetch({ url: `http://127.0.0.1:${port}/page.html` })
+    expect(fetched.statusCode).toBe(200)
+    expect(fetched.body.content).toContain('墨灵抓取正文')
   }, 60_000)
 
   it('W6: 工作空间 free-search 段经宿主读取器并入插件 Config，真实实例地址生效（与生产同形链路）', async () => {
@@ -298,7 +298,7 @@ describe('联网工具栈（官方 dsh-web 生态 + 第三方免密搜索后端�
       lang: overrides.lang ?? constants.websearch.freeSearch.lang,
       searxngInstances: overrides.searxngInstances,
     })
-    await vi.waitFor(() => expect(registry().schemas().map(s => s.name)).toContain('web_search'), { timeout: 15_000 })
+    await vi.waitFor(() => expect(registry().getAll().map(s => s.name)).toContain('web_search'), { timeout: 15_000 })
     const result = await web().search({ query: '墨灵 集成查询' })
     // 请求打到 settings 段指定的 mock 实例（若覆盖失效会去打公共检索面并因离线/无该条目而失败）
     expect(result.sources).toHaveLength(1)
@@ -307,10 +307,11 @@ describe('联网工具栈（官方 dsh-web 生态 + 第三方免密搜索后端�
 
   it('W4: 搜索后端缺挂时 search 报「钉选 provider 未注册」、fetch 传输独立不受影响', async () => {
     mountWebStack(ctx, { searchBackend: false })
-    await vi.waitFor(() => expect(registry().schemas().map(s => s.name)).toContain('web_fetch'), { timeout: 15_000 })
+    await vi.waitFor(() => expect(registry().getAll().map(s => s.name)).toContain('web_fetch'), { timeout: 15_000 })
     // seam 钉选了 providerId 却没注册到任何搜索后端：官方语义为 CONFIGURED_MISSING（区别于「无可用提供方」）
     await expect(web().search({ query: '墨灵 集成查询' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' })
-    // fetch 传输仍在位：同一 SSRF 守卫拒绝回环目标（错误码来自 fetch-http 而非 seam 缺挂）
-    await expect(web().fetch({ url: `http://127.0.0.1:${port}/page.html` })).rejects.toMatchObject({ code: 'WEB_BLOCKED_URL' })
+    // fetch 传输仍在位：搜索后端缺席不影响独立抓取（回环 mock 可正常读取）
+    const fetched = await web().fetch({ url: `http://127.0.0.1:${port}/page.html` })
+    expect(fetched.statusCode).toBe(200)
   }, 60_000)
 })

@@ -48,16 +48,16 @@ import { rememberCallIdentity } from '../../../src/main/agent/fs-context'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-describe('工具清册（57 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
-  it('17（dsh-tools）+ 39（global）+ 1（rename）= 57，名字无重复', () => {
+describe('工具清册（54 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
+    it('14（dsh-tools）+ 39（global）+ 1（rename）= 54，名字无重复', () => {
     const dsh = [
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
-      dshTools.createGenerateImageTool(), dshTools.createEditImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
+      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
       dshTools.createGetCurrentFileTool(), createGetSelectionTool(),
       dshTools.createCheckChapterTitlesTool(),
-      dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
+      dshTools.createScriptTool(),
     ]
     const globals = [
       globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
@@ -71,10 +71,10 @@ describe('工具清册（57 个自研工具在册且名字唯一；read/write/ed
       ...createGlobalCapabilityTools(),
     ]
     const all = [...dsh, ...globals, renameTools.createRenameScanTool()]
-    expect([dsh.length, globals.length]).toEqual([17, 39])
-    expect(all).toHaveLength(57)
+    expect([dsh.length, globals.length]).toEqual([14, 39])
+    expect(all).toHaveLength(54)
     const names = all.map(tool => tool.name)
-    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(57)
+    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(54)
   })
 
   it('工具清册与出厂绑定表的可用子集自洽（绑定表里的自研名都能找到定义）', () => {
@@ -82,10 +82,10 @@ describe('工具清册（57 个自研工具在册且名字唯一；read/write/ed
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
-      dshTools.createGenerateImageTool(), dshTools.createEditImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
+      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
       dshTools.createGetCurrentFileTool(), createGetSelectionTool(),
       dshTools.createCheckChapterTitlesTool(),
-      dshTools.createScriptWriteTool(), dshTools.createScriptPatchTool(), dshTools.createScriptInspectTool(),
+      dshTools.createScriptTool(),
       globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createUpdateAppSettingsTool(),
       globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),
       globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(),
@@ -107,9 +107,7 @@ describe('工具清册（57 个自研工具在册且名字唯一；read/write/ed
     const official = new Set([
       // read_image 同属官方 dsh-tool-fs 套件（仅在 attachments 挂载时注册，绑定面见出厂绑定表）
       'read', 'write', 'edit', 'read_image', 'ask_user_question', 'skill', 'subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal',
-      'pwsh', 'bash', 'web_search', 'web_fetch', 'platform_search', 'advanced_search',
-      'free_search_test', 'multi_search', 'video_search',
-      'weather', 'research', 'cache_search', 'domain_search',
+      'pwsh', 'bash', 'web_search', 'web_fetch',
       // 官方 workflow 编排工具（dsh-tool-workflow；工具名真源 constants dsh.workflow.toolName）
       C().dsh.workflow.toolName,
     ])

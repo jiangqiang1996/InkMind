@@ -582,4 +582,27 @@ input.novel-card-title-edit {
   font-size: var(--ink-fs-xs);
   white-space: nowrap;
 }
+
+/* 墨灵 2.0：作品卡片——更大封面、柔光描边与悬浮层次 */
+.novel-card {
+  padding: 14px;
+  border-radius: 18px;
+  border-color: var(--ink-border);
+  background: color-mix(in srgb, var(--ink-surface-card) 94%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
+.novel-card:hover {
+  border-color: var(--ink-accent-line);
+  box-shadow: var(--ink-shadow-md);
+  transform: translateY(-3px);
+}
+.novel-card-cover {
+  width: 82px;
+  height: 112px;
+  border-radius: 14px;
+}
+.novel-card-cover-glyph { font-size: 28px; }
+.novel-card-title { letter-spacing: -0.01em; }
+.novel-card-actions { border-top-color: var(--ink-border-light); padding-top: 10px; }
 </style>

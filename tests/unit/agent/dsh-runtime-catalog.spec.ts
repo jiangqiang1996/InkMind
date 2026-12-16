@@ -57,8 +57,8 @@ describe('官方目录路由装配', () => {
   })
 
   it('显示名/端点/高级字段透传：端点按 pi-ai 根地址归一（剥离误贴 wire 路径），坏值消毒', () => {
-    const groups = toProfiles('azure-openai-responses', catalogProvider({
-      id: 'azure-openai-responses',
+    const groups = toProfiles('azure', catalogProvider({
+      id: 'azure',
       name: '我的 Azure',
       baseUrl: 'https://res.openai.azure.com/openai/v1/chat/completions',
       headers: { 'x-a': '1', bad: 2 },
@@ -67,7 +67,7 @@ describe('官方目录路由装配', () => {
     }), true)
     expect(groups[0].profile).toEqual({
       displayName: '我的 Azure',
-      apiKeyEnv: credentialRefFor('azure-openai-responses'),
+      apiKeyEnv: credentialRefFor('azure'),
       baseURL: 'https://res.openai.azure.com/openai/v1',
       headers: { 'x-a': '1' },
       compat: { supportsStore: false },

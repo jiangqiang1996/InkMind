@@ -9,7 +9,11 @@ import { rm } from 'node:fs/promises'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import * as dshLlm from '@deepseek-ai/dsh-llm'
 import * as dshSession from '@deepseek-ai/dsh-session'
+import * as dshSessionStore from '@deepseek-ai/dsh-session-store'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
+import * as dshWorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import * as dshAgent from '@deepseek-ai/dsh-agent'
 import * as dshAgentLoop from '@deepseek-ai/dsh-agent-loop'
 import * as dshPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -100,10 +104,10 @@ import * as dshToolSkill from '@deepseek-ai/dsh-tool-skill'
 import * as dshToolWeb from '@deepseek-ai/dsh-tool-web'
 import * as dshWeb from '@deepseek-ai/dsh-web'
 import * as dshWebFetchHttp from '@deepseek-ai/dsh-web-fetch-http'
-import * as dshFreeSearch from 'dsh-free-search'
-import type { FreeSearchConfig } from 'dsh-free-search'
+import * as dshWebSearchFree from './web-search-provider.js'
+import type { Config as FreeSearchConfig } from './web-search-provider.js'
 import * as dshLlmRetry from '@deepseek-ai/dsh-llm-retry'
-import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import * as dshSessionPersistenceJsonl from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as dshUserQuestions from '@deepseek-ai/dsh-user-questions'
 import * as dshUserApproval from '@deepseek-ai/dsh-user-approval'
 import * as dshToolAskUser from '@deepseek-ai/dsh-tool-ask-user'
@@ -881,13 +885,15 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
     const resolved = (plugin as { default?: unknown } | null)?.default ?? plugin
     return ctx.plugin(resolved as never, config as never) as Fiber
   }
-  mount(dshSession)
+  mount(dshSessionStore)
+  mount(dshSessionDataPersisted)
   // dsh 的 agent-loop / tool-subagent / agent-instructions / subagent 均注入 sessionProjections，
   // 注册表由 dsh-session-projection 提供，缺失时这些插件永不 apply（agents.create 报 no agent factory）
   mount(dshSessionProjection)
   mount(dshLlm)
   mount(dshPrompt, { includeHarnessIdentity: false })
   mount(dshTools)
+  mount(dshToolRegistryNative)
   // 官方文件工具套件（read / write / edit；read_image 仅在 attachments 挂载时注册）：
   // 工具代码不落本仓，宿主策略（读范围执法、写执法链、正文改道、直写车道）由
   // InkMindFileSystem 提供方在 fs 契约方法内执行；读取上限取自出厂常量
@@ -949,7 +955,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
 
   // 会话持久化（JSONL+zstd 事件溯源）：root 工作空间级，逐小说分离由后端 logPath
   // 按会话 cwd 编码承担（locate() 同口径）；resume 经 session-manager 的稳定 sessionId
-  new JsonlSessionPersistence(ctx, {
+  mount(dshSessionPersistenceJsonl, {
     root: join(agentDir, C().paths.sessionsDir),
     compression: dshTunables.sessionPersistence.compression,
   })
@@ -1226,6 +1232,9 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // 提供方按系统调用原样委派本机后端）。
   // ---------------------------------------------------------------------------
   mount(InkMindFileSystem)
+  // dsh 0.3：会话工作目录服务（fs + sessionProjections）是 subagent/agent-instructions/fs 工具等
+  // 多个插件的 inject 依赖；未挂载时这些插件永不激活，核心桥等待超时。
+  mount(dshWorkingDirectory)
   const instructionTunables = C().agentInstructions
   mount(dshAgentInstructions, {
     dshHome: dirname(agentDir),
@@ -1604,7 +1613,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
     if (parentIdentity.fileOutputInstructionText && childPromptTools.includes('write')) {
       agent.ctx.systemPrompt.context({ name: 'inkmind:file-output', order: C().limits.fileOutputOrder, text: parentIdentity.fileOutputInstructionText })
     }
-    const registeredChildNames = agent.ctx.tools.schemas().map(schema => schema.name)
+    const registeredChildNames = agent.ctx.tools.getAll().map(tool => tool.name)
     // 技能族可见性门控（子代理同口径，父会话创建窗口已裁决）：父身份 skillToolsVisible=false
     // → skill 与 run_skill_script 工具对子代理同步隐藏，官方 dsh-tool-skill 目录预步经
     // tools.get('skill', agent) 判可见，隐藏即目录亦不发布；同步裁决杜绝与子会话首个 pre-step 的竞态
@@ -1842,13 +1851,9 @@ async function mountWebToolsNow(ctx: Context): Promise<void> {
     provider: freeSearchSection.provider ?? constants.websearch.freeSearch.engine,
     bingMarket: freeSearchSection.bingMarket ?? constants.websearch.freeSearch.bingMarket,
     lang: freeSearchSection.lang ?? constants.websearch.freeSearch.lang,
-    // 0.9 起该包自带 fetch provider 并默认接管（fetchProviderTakeover 缺省 true）；
-    // fetch 传输恒归官方 dsh-web-fetch-http，显式关掉接管——否则同时存在两个可用 fetch provider，
-    // 官方按歧义拒绝（WEB_PROVIDER_AMBIGUOUS），联网抓取整条链路不可用
-    fetchProviderTakeover: false,
     ...(freeSearchSection.searxngInstances ? { searxngInstances: freeSearchSection.searxngInstances } : {}),
   }
-  webFibers.push(await mount(dshFreeSearch, freeSearch))
+  webFibers.push(await mount(dshWebSearchFree, { ...freeSearch, id: constants.websearch.freeSearch.providerId }))
   // cordis 装配时序留痕：fiber 状态用于排障（0=待装配 4=已装配/错误态见 cordis 定义）
   console.info(`[dsh-runtime] web fiber 状态: ${webFibers.map(f => String(f.state)).join(',')}`)
   console.info(`[dsh-runtime] 联网搜索工具栈已挂载（免密搜索后端 engine=${freeSearch.provider} provider=${constants.websearch.freeSearch.providerId}）`)
@@ -1860,12 +1865,12 @@ async function mountWebToolsNow(ctx: Context): Promise<void> {
  *  旧结构的根 ctx 是 runtime-less fiber 会走全局回退，Loader 原生化后该回退不成立，
  *  属性访问会以 "cannot get property tools without inject" 抛出。Loader 纪律：
  *  宿主持有的组合作用域 ctx 读服务一律 ctx.get。 */
-function hostTools(): { schemas(): Array<{ name: string; description?: string }> } | null {
+function hostTools(): { getAll(): Array<{ name: string; description?: string }> } | null {
   const ctx = webHostCtx
   if (!ctx) return null
-  const tools = ctx.get('tools') as { schemas?: () => Array<{ name: string; description?: string }> } | undefined
-  return typeof tools?.schemas === 'function'
-    ? tools as { schemas(): Array<{ name: string; description?: string }> }
+  const tools = ctx.get('tools') as { getAll?: () => Array<{ name: string; description?: string }> } | undefined
+  return typeof tools?.getAll === 'function'
+    ? tools as { getAll(): Array<{ name: string; description?: string }> }
     : null
 }
 
@@ -1874,13 +1879,13 @@ function hostTools(): { schemas(): Array<{ name: string; description?: string }>
  * 引导未完成时返回空数组：调用方按「零工具」处理而非放行全集。
  */
 export function runtimeToolNames(): string[] {
-  return hostTools()?.schemas().map(schema => schema.name) ?? []
+  return hostTools()?.getAll().map(tool => tool.name) ?? []
 }
 
 /** 本次运行注册工具的 schema（含 description）：设置页工具目录的展示面。
  *  引导未完成时返回空数组，与 runtimeToolNames 同口径。 */
 export function runtimeToolSchemas(): Array<{ name: string; description?: string }> {
-  return hostTools()?.schemas().map(schema => ({ name: schema.name, description: schema.description })) ?? []
+  return hostTools()?.getAll().map(tool => ({ name: tool.name, description: tool.description })) ?? []
 }
 
 /** 免密搜索后端设置变更后的热重挂入口（设置保存 IPC 调用） */
@@ -2566,6 +2571,12 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     bindingPreference: modelCall.thinkingLevel,
   })
   const reasoningEffort = thinking.effort
+  // dsh 0.3：模型路由与推理档位作为 Agent 初始选项下发（selection 由 Agent 自身持久化）
+  const sessionAgentOptions = {
+    provider: requestProvider,
+    model: modelCall.model,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort: dshLlm.ReasoningEffortId(reasoningEffort) }),
+  }
   console.log(`[dsh-runtime] 会话思考档位：provider=${modelCall.provider} model=${modelCall.model} 档位能力=${reasoningCapability !== undefined} 偏好来源=${thinking.source} 绑定级=${modelCall.thinkingLevel ?? '(未设)'} 会话级=${options.thinkingLevel ?? '(未设)'} effort=${reasoningEffort ?? '(不注入)'}${thinking.degradedFrom ? ` 偏好漂移=${thinking.degradedFrom}` : ''}${thinking.cannotDisable ? ' 该模型无关闭档' : ''}`)
   // 代理采样温度：装配期一次性取自代理配置（resolveAgentModelCall 已归一），随身份下发；
   // 未设置即不注入（请求里不出现 temperature 键），上游不采信的场景由供应商自行处理
@@ -2589,15 +2600,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         // 官方 selection seam：把本会话档位写入每次模型请求配置（agent/request waterfall）。
         // effort 为 undefined 时 selection 不带 reasoningEffort——清掉任何继承档位，
         // 请求沿用供应商默认（模型不支持深度思考时即历史行为）
-        const selectionRef: dshAgent.ModelSelectionRef = {
-          current: {
-            provider: requestProvider,
-            model: modelCall.model,
-            ...(reasoningEffort === undefined ? {} : { reasoningEffort: dshLlm.ReasoningEffortId(reasoningEffort) }),
-          },
-          assembled: undefined,
-        }
-        dshAgent.installModelSelection(agentCtx, selectionRef)
+        dshAgent.installModelSelection(agentCtx)
         // 代理采样温度（官方 agent/request waterfall，与上面 selection 同一模式）：
         // 每次模型请求都把本代理的温度写进 call config；未设置时删键，保证
         // 「不设置不传入」对 resume 后的持久会话同样成立
@@ -2634,7 +2637,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         // denyTools 全部进入同一份 restrict + identity 名单，官方子代理桥据此逐层继承。
         // setup 时刻的注册表是最终形态（装配期已算好的绑定清单在此与它复核一次，
         // 让「装配期注册表尚未齐全」不会造成工具漏授权）。
-        const registeredNames = agentCtx.tools.schemas().map(schema => schema.name)
+        const registeredNames = agentCtx.tools.getAll().map(tool => tool.name)
         const sessionDeniedTools = identity
           ? collectSessionDeniedTools({
             registeredNames,
@@ -2654,7 +2657,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
           : collectSessionDeniedTools({
             registeredNames,
             allowedTools: resolvedAllowedTools,
-            imageToolsVisible: imageConfigured && (resolvedAllowedTools.includes('generate_image') || resolvedAllowedTools.includes('edit_image')),
+            imageToolsVisible: imageConfigured && resolvedAllowedTools.includes('generate_image'),
             skillToolsVisible: C().agents.skillToolNames.every(tool => resolvedAllowedTools.includes(tool)),
             toolsHidden: options.toolsHidden === true,
             questionsVisible: options.toolsHidden !== true && !(options.denyTools ?? []).includes('ask_user_question'),
@@ -2722,6 +2725,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   // fork 种子的继承切点：有标记即按 seeded 建会话（header 与继承长度必须成对回传）；
   // 空前缀种子（重置会话）没有标记，按普通新会话建（isSeeded 缺省 = false）
   const inheritedEventCount = options.seed ? inheritedCutOfSeed(options.seed) : undefined
+  let restoredFromPersistence = false
   const handle: AgentHandle = options.persistentId
     ? (options.seed
       // fork 回退：以种子历史直接建会话（seed 连续自 seq 0），不复用磁盘日志
@@ -2730,13 +2734,16 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         meta: inheritedEventCount === undefined ? { cwd } : { cwd, isSeeded: true },
         ...(inheritedEventCount === undefined ? {} : { inheritedEventCount: dshSession.SessionLogOffset(inheritedEventCount) }),
         seed: [...options.seed],
-        agentOptions: { provider: requestProvider, model: modelCall.model },
+        agentOptions: sessionAgentOptions,
         setup: setupAgent,
       })
       : await runtime.core.agents.resume({
         resumeSessionId: dshSession.SessionId(options.persistentId),
-        agentOptions: { provider: requestProvider, model: modelCall.model },
+        agentOptions: sessionAgentOptions,
         setup: setupAgent,
+      }).then((resumed) => {
+        restoredFromPersistence = true
+        return resumed
       }).catch(async (err: unknown) => {
         // 无持久化产物（首次对话）或日志损坏：回退新建（复用本次 sessionId：持久会话由
         // persistentId 稳定派生，后续轮次仍可 resume 到同一 id；瞬态会话则是 inkmind-<uuid>），warn 留痕
@@ -2744,18 +2751,25 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         return runtime.core.agents.create({
           sessionId,
           meta: { cwd },
-          agentOptions: { provider: requestProvider, model: modelCall.model },
+          agentOptions: sessionAgentOptions,
           setup: setupAgent,
         })
       }))
     : await runtime.core.agents.create({
       sessionId,
       meta: { cwd },
-      agentOptions: { provider: requestProvider, model: modelCall.model },
+      agentOptions: sessionAgentOptions,
       setup: setupAgent,
     })
 
   const agent = handle.agent
+  // dsh 0.3 的模型选择持久化在会话日志（modelSelection 投影）：resume 后 agentOptions 只是「尚无选择时的
+  // 回退」，不会覆盖历史记录。当前绑定/本次显式切换的模型与思考档位必须经官方 agent.model.select() 落一条
+  // model/selection 事件，下一次请求（及模型切换提示）才跟随新路由；创建路径由 agentOptions 直接提供，无需补。
+  if (restoredFromPersistence) {
+    const model = (agent as unknown as { model?: { select?: (selection: { provider: string; model: string; reasoningEffort?: dshLlm.ReasoningEffortId }) => void } }).model
+    if (typeof model?.select === 'function') model.select(sessionAgentOptions)
+  }
   // 本会话已投进官方 inbox 的待送达消息（id → 消息）：removePending 需要原消息对象，
   // 且是「宿主台账 ↔ 驱动 inbox」对账的凭据（id 在 append/splice 间稳定）
   const pendingByDshId = new Map<string, ReturnType<typeof dshLlm.createUserMessage>>()

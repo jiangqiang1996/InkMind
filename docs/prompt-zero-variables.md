@@ -25,7 +25,7 @@ InkMind 不支持任何面向模型的运行期变量替换。AGENTS.md、代理
 | 当前选中文本与行号 | `get_selection` |
 | 当前目录树选中文件 | `get_current_file` |
 | 真实字数 | `count_words` |
-| 正文/剧本结构体检 | `inspect_body` / `script_inspect` |
+| 正文/剧本结构体检 | `inspect_body` / `script`（action=inspect） |
 | 对外 MCP：写作参数 | `get_writing_params` |
 | 对外 MCP：小说布局与 AGENTS.md | `get_novel_layout` / `get_instructions` |
 

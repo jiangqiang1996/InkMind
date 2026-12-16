@@ -45,6 +45,9 @@ vi.mock('../../src/main/fs/workspace-init', async (importOriginal) => {
 import { Context } from '@deepseek-ai/cordis'
 import * as dshPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as dshTools from '@deepseek-ai/dsh-tools'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import { registerSettingsIpc } from '../../src/main/ipc/settings.js'
 import { attachMcpSupervisor, disposeMcpSupervisor, mountedServerCount } from '../../src/main/mcp/mcp-supervisor.js'
 import { C } from '../../src/shared/app-config.js'
@@ -55,7 +58,7 @@ const MCP_NAMESPACE = C().mcp.settingsNamespace
 /** tools registry 服务句柄（ToolRuntime：get/schemas 列表 API） */
 interface ToolsRegistry {
   get(name: string): unknown
-  schemas(): Array<{ name: string; description?: string; parameters?: unknown }>
+  getAll(): Array<{ name: string; description?: string; parameters?: unknown }>
 }
 
 let root: string
@@ -70,7 +73,7 @@ function tools(): ToolsRegistry {
 
 /** registry 中全部 MCP 公开工具名（mcp__<server>__<tool>） */
 function mcpToolNames(): string[] {
-  return tools().schemas().map(s => s.name).filter(n => n.startsWith('mcp__'))
+  return tools().getAll().map(s => s.name).filter(n => n.startsWith('mcp__'))
 }
 
 /** 指向本地 server-everything 的服务器条目（node 直接拉起，跨平台无需 npx 拉包） */
@@ -109,8 +112,11 @@ beforeEach(async () => {
     const resolved = (plugin as { default?: unknown } | null)?.default ?? plugin
     return ctx.plugin(resolved as never, config as never)
   }
+  mount(dshSessionDataPersisted)
+  mount(dshSessionProjection)
   mount(dshPrompt, { includeHarnessIdentity: false })
   mount(dshTools)
+  mount(dshToolRegistryNative)
   await vi.waitFor(() => expect(ctx.get('tools' as never)).toBeTruthy(), { timeout: 15_000 })
   attachMcpSupervisor(ctx)
 }, 60_000)
@@ -138,7 +144,7 @@ describe('MCP 配置生效（official-direct）', () => {
     await waitForTools(names => names.includes('mcp__everything__echo') && names.includes('mcp__everything__get-sum'))
 
     // 工具定义携带入参 schema（模型据此装配调用）
-    const echo = tools().schemas().find(s => s.name === 'mcp__everything__echo')!
+    const echo = tools().getAll().find(s => s.name === 'mcp__everything__echo')!
     expect(echo.parameters).toBeTruthy()
     expect(tools().get('mcp__everything__echo')).toBeTruthy()
   }, 120_000)

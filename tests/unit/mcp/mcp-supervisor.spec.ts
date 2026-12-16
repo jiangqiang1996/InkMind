@@ -27,6 +27,10 @@ vi.mock('../../../src/main/fs/workspace-init.js', () => ({
 import { Context } from '@deepseek-ai/cordis'
 import * as dshPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as dshTools from '@deepseek-ai/dsh-tools'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
+import * as dshAgent from '@deepseek-ai/dsh-agent'
 import { saveMcpServers, type McpServerEntry } from '../../../src/main/settings/runtime-settings.js'
 import {
   mcpServerNamespace,
@@ -43,7 +47,7 @@ const SERVER_EVERYTHING_ENTRY = require.resolve('@modelcontextprotocol/server-ev
 /** tools registry 服务句柄（ToolRuntime：get/schemas 列表 API） */
 interface ToolsRegistry {
   get(name: string): unknown
-  schemas(): Array<{ name: string }>
+  getAll(): Array<{ name: string }>
 }
 
 let root: string
@@ -63,7 +67,7 @@ function tools(): ToolsRegistry {
 
 /** registry 中全部 MCP 公开工具名（mcp__<server>__<tool> 前缀过滤） */
 function mcpToolNames(): string[] {
-  return tools().schemas().map(s => s.name).filter(n => n.startsWith('mcp__'))
+  return tools().getAll().map(s => s.name).filter(n => n.startsWith('mcp__'))
 }
 
 /** 定时等待（disabled 稳定性断言用） */
@@ -91,8 +95,12 @@ beforeEach(async () => {
     const resolved = (plugin as { default?: unknown } | null)?.default ?? plugin
     return ctx.plugin(resolved as never, config as never)
   }
+  mount(dshSessionDataPersisted)
+  mount(dshSessionProjection)
   mount(dshPrompt, { includeHarnessIdentity: false })
   mount(dshTools)
+  mount(dshToolRegistryNative)
+  mount(dshAgent)
   await vi.waitFor(() => expect(ctx.get('tools' as never)).toBeTruthy(), { timeout: 15_000 })
 }, 30_000)
 

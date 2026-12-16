@@ -92,4 +92,12 @@ const ui = {
 /* 代理选择器：独占剩余宽度并允许收缩；标题在极窄面板下先让位（flex:0 0 auto 不参与收缩） */
 .chat-panel-agent { flex: 1 1 auto; width: auto; min-width: 0; }
 .chat-panel-actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--ink-sp-1); }
+
+/* 墨灵 2.0：会话表头轻量层级 */
+.chat-panel-header {
+  padding: 10px 12px;
+  border-bottom-color: var(--ink-border-light);
+  background: color-mix(in srgb, var(--ink-panel-raised) 55%, transparent);
+}
+.chat-panel-title { letter-spacing: 0.01em; }
 </style>

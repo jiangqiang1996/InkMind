@@ -133,10 +133,9 @@ function needsApproval(toolName: string): boolean {
 /** auto 档无需模型审查的只读/纯交互工具：其余原生工具（含 delegate/import/保存草稿等
  *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。 */
 const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
-  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body', 'script_inspect',
+  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body', 'script',
   'get_current_file', 'get_selection', 'get_goal',
-  'web_search', 'web_fetch', 'platform_search', 'advanced_search', 'free_search_test',
-  'multi_search', 'video_search', 'weather', 'research', 'cache_search', 'domain_search',
+  'web_search', 'web_fetch',
   'detect_ai_text', 'humanize_text', 'rename_scan',
   'skill', 'ask_user_question',
   'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'get_format_spec',

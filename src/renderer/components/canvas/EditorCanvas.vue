@@ -3,8 +3,11 @@
     <div v-if="!activeTab" class="canvas-empty-state">
       <span class="empty-mark">写</span>
       <h1>从一个片段开始</h1>
-      <p>打开正文、大纲或设定文件，把创作留在画布中央。</p>
-      <button type="button" @click="emit('openExplorer')">打开项目导航</button>
+      <p>打开正文、大纲或设定文件，把创作留在画布中央；也可以直接让 AI 助手帮你规划、续写或整理。</p>
+      <div class="empty-actions">
+        <button type="button" class="empty-primary" @click="emit('askAssistant')">问 AI 助手开始创作</button>
+        <button type="button" @click="emit('openExplorer')">打开项目导航</button>
+      </div>
     </div>
 
     <template v-else>
@@ -341,6 +344,7 @@ const emit = defineEmits<{
   'update:viewMode': [value: EditorViewMode]
   'assist-custom': [action: SelectionActionConfig, selection: EditorSelection]
   openExplorer: []
+  askAssistant: []
   reorder: [fromId: string, toId: string]
   pin: [id: string]
   copyPath: [id: string]
@@ -1491,7 +1495,25 @@ defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, f
 .empty-mark { display: grid; width: 56px; height: 56px; place-items: center; border: 1px solid var(--ink-surface-empty-border); border-radius: var(--ink-radius-xl); background: linear-gradient(135deg, var(--ink-surface-empty-icon), var(--ink-panel-raised)); color: var(--ink-accent); font-family: var(--ink-font-serif); font-size: var(--ink-fs-hero); font-weight: 700; box-shadow: var(--ink-shadow-xs); }
 .canvas-empty-state h1 { margin: var(--ink-sp-2) 0 0; color: var(--ink-text); font-family: var(--ink-font-serif); font-size: var(--ink-fs-display); }
 .canvas-empty-state p { max-width: 300px; margin: 0; font-size: var(--ink-fs-base); line-height: 1.7; }
-.canvas-empty-state button { margin-top: var(--ink-sp-2); padding: var(--ink-sp-2) var(--ink-sp-3); border: 1px solid var(--ink-accent-line); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); color: var(--ink-accent); cursor: pointer; font-size: var(--ink-fs-sm); font-weight: 700; }
+.canvas-empty-state button { padding: var(--ink-sp-2) var(--ink-sp-3); border: 1px solid var(--ink-accent-line); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); color: var(--ink-accent); cursor: pointer; font-size: var(--ink-fs-sm); font-weight: 700; }
+/* 空态行动区：主行动（问 AI）在前，项目导航为次行动；视觉重心落在暖色渐变按钮上 */
+.empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--ink-sp-2); margin-top: var(--ink-sp-3); }
+.canvas-empty-state .empty-primary {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--ink-accent), color-mix(in srgb, var(--ink-accent) 72%, var(--ink-primary)));
+  color: var(--ink-on-primary);
+  box-shadow: var(--ink-shadow-sm);
+}
+.canvas-empty-state .empty-primary:hover { filter: brightness(1.06); }
+.canvas-empty-state .empty-primary:active { transform: translateY(1px); }
+/* 空态宣纸底：中心淡墨晕染 + 点阵纹理，告别纯白空屏 */
+.canvas-empty-state {
+  background:
+    radial-gradient(420px 260px at 50% 36%, color-mix(in srgb, var(--ink-accent) 10%, transparent), transparent 72%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--ink-text) 6%, transparent) 1px, transparent 0);
+  background-size: auto, 22px 22px;
+}
+.canvas-empty-state p { max-width: 360px; }
 /* 高度真源归组件自身（FileTabs/EditorToolbar 各自 min-height），宿主只覆盖配色差异 */
 .editor-canvas :deep(.file-tabs) { padding-inline: var(--ink-sp-2); border-bottom-color: var(--ink-line); background: var(--ink-panel-sub); }
 .canvas-surface { position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; }

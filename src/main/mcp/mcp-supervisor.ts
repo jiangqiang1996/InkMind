@@ -50,6 +50,10 @@ function toPluginConfig(serverName: string, config: McpServerConfig): DshMcpConf
   const base = {
     serverName,
     toolCallTimeoutMs: tunables.callTimeoutMs,
+    closeTimeoutMs: tunables.shutdownTimeoutMs,
+    expandTemplates: true,
+    toolLoading: 'eager' as const,
+    catalogDescriptionMaxLength: 160,
     failOnStartupError: false,
     reconnect,
   }

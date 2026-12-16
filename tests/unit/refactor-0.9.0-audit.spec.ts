@@ -356,7 +356,7 @@ describe('0.9.0 重构审计 · 第七波（Harness profile 原生化）', () =>
     expect(runtime).toContain("ctx.get('agents')")
     expect(runtime).not.toMatch(/free-model|free-channels|ecosystem/i)
     expect(runtime).not.toContain('webHostCtx.tools')
-    expect(packageJson.dependencies['@deepseek-ai/dsh-app-boot']).toBe('0.2.0-rc.2')
+    expect(packageJson.dependencies['@deepseek-ai/dsh-app-boot']).toBe('0.3.0-rc.2')
   })
 
   it('依赖对账：src 导入的全部 @deepseek-ai/* 包均在 package.json 声明', () => {

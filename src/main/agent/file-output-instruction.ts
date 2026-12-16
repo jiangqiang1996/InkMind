@@ -37,6 +37,6 @@ export function fileOutputInstructionFor(
   const parts: string[] = [feature === 'pipeline' ? pipelineFileOutputInstruction() : chatFileOutputInstruction()]
   if (options.readBeforeWrite === true && allowed.has('read')) parts.push(C().fileOutputInstructions.readBeforeWrite)
   if (allowed.has('chapter_write')) parts.push(C().fileOutputInstructions.bodyWhole)
-  if (allowed.has('script_write')) parts.push(C().fileOutputInstructions.scriptWhole)
+  if (allowed.has('script')) parts.push(C().fileOutputInstructions.scriptWhole)
   return parts.join('\n')
 }

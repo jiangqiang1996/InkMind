@@ -252,7 +252,7 @@ export async function patchScript(
   }
 }
 
-/** 剧本体检：读取磁盘文件并解析（script_inspect 的宿主实现；不写盘、不建版本） */
+/** 剧本体检：读取磁盘文件并解析（script action=inspect 的宿主实现；不写盘、不建版本） */
 export async function inspectScriptFile(
   domain: ScriptWriteDomain,
   relPath: string,

@@ -48,6 +48,9 @@ vi.mock('../../src/main/fs/workspace-init', async importOriginal => {
 import { Context } from '@deepseek-ai/cordis'
 import * as dshPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as dshTools from '@deepseek-ai/dsh-tools'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import { C } from '../../src/shared/app-config.js'
 import {
   attachBuiltinTools,
@@ -60,7 +63,7 @@ import { saveBuiltinToolIntent } from '../../src/main/settings/runtime-settings.
 
 interface ToolsRegistry {
   get(name: string): unknown
-  schemas(): Array<{ name: string; description?: string }>
+  getAll(): Array<{ name: string; description?: string; parameters?: unknown }>
 }
 
 let root: string
@@ -73,7 +76,7 @@ function tools(): ToolsRegistry {
 }
 
 function registryNames(): string[] {
-  return tools().schemas().map(schema => schema.name)
+  return tools().getAll().map(schema => schema.name)
 }
 
 /** 密钥 + 开关一起落盘（开关段重写驱动热重载，与 IPC 保存同序） */
@@ -91,8 +94,11 @@ beforeEach(async () => {
     const resolved = (plugin as { default?: unknown } | null)?.default ?? plugin
     return ctx.plugin(resolved as never, config as never)
   }
+  mount(dshSessionDataPersisted)
+  mount(dshSessionProjection)
   mount(dshPrompt, { includeHarnessIdentity: false })
   mount(dshTools)
+  mount(dshToolRegistryNative)
   await vi.waitFor(() => expect(ctx.get('tools' as never)).toBeTruthy(), { timeout: 15_000 })
   // 官方 register 的实际入口：ctx.tools.register（契约与 dsh-runtime 引导期同款）
   const service = ctx.get('tools' as never) as unknown as { register: (definition: never) => () => void }
@@ -113,7 +119,7 @@ describe('内置工具全链', () => {
       expect(registryNames()).toContain('humanize_text')
       expect(registryNames()).toContain('detect_ai_text')
     }, { timeout: 30_000, interval: 100 })
-    const detect = tools().schemas().find(schema => schema.name === 'detect_ai_text')
+    const detect = tools().getAll().find(schema => schema.name === 'detect_ai_text')
     expect(detect?.description).toContain('检测')
     // 裸名即证据：本通道不再是 MCP 服务器
     expect(registryNames().some(name => name.startsWith('mcp__zhuque__'))).toBe(false)

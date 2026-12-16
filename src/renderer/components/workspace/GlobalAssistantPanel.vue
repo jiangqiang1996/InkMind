@@ -479,4 +479,14 @@ async function handleReplySubSession(_sub: SubSessionCard, text: string): Promis
   color: var(--ink-text-sub);
   font-size: var(--ink-fs-sm);
 }
+
+/* 墨灵 2.0：列表页助手抽屉与工作台右侧面板同款浮岛外观 */
+.ga-drawer { margin: 10px 10px 10px 0; }
+.ga-panel {
+  border: 1px solid var(--ink-border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
+}
 </style>

@@ -2,7 +2,6 @@
   "tools": [
     "read",
     "write",
-    "generate_image",
-    "edit_image"
+    "generate_image"
   ]
 }

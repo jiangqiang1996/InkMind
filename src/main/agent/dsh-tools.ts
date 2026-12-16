@@ -353,14 +353,11 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createChapterPatchTool() as never))
   disposers.push(ctx.tools.register(createChapterAbortTool() as never))
   // 剧本事务：整集写入 / 按行修补 / 体检；格式与场次由宿主归一，写盘共用版本历史
-  disposers.push(ctx.tools.register(createScriptWriteTool() as never))
-  disposers.push(ctx.tools.register(createScriptPatchTool() as never))
-  disposers.push(ctx.tools.register(createScriptInspectTool() as never))
+  disposers.push(ctx.tools.register(createScriptTool() as never))
   disposers.push(ctx.tools.register(createRunSkillScriptTool() as never))
   // 系统命令工具族（shell）由官方插件直注（dsh-pwsh-local/dsh-tool-pwsh 或 bash 对）：
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
-  disposers.push(ctx.tools.register(createEditImageTool() as never))
   disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
   // 写作参数已融入具体工具（count_words / 章节事务 / script_inspect），不再有独立读取工具。
@@ -913,7 +910,7 @@ export function createChapterAbortTool() {
 }
 
 // ---------------------------------------------------------------------------
-// 剧本事务：script_write / script_patch / script_inspect
+// 剧本事务：script / script / script_inspect
 // ---------------------------------------------------------------------------
 
 /** 短剧区间（读写作参数设置；缺失/非法回退出厂默认值——硬约束区恒可用） */
@@ -953,10 +950,10 @@ function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): R
   }
 }
 
-export function createScriptWriteTool() {
+function createScriptWriteAction() {
   return defineTool({
-    name: 'script_write',
-    description: '整集剧本一次写入（只接受 剧本/正文/ 目录下的 .script 路径）。这是新写一集、整集重写的主车道：file_path 按 集号-标题 命名（如 剧本/正文/0001-夜雨.script，集号四位零填充），content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头，一段一个；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script_patch。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
+    name: 'script',
+    description: '整集剧本一次写入（只接受 剧本/正文/ 目录下的 .script 路径）。这是新写一集、整集重写的主车道：file_path 按 集号-标题 命名（如 剧本/正文/0001-夜雨.script，集号四位零填充），content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头，一段一个；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
       content: { type: 'string', required: true, description: '整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
@@ -971,11 +968,11 @@ export function createScriptWriteTool() {
       try {
         const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
         if (!isScriptPath(filePath)) {
-          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_write' })
+          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script' })
         }
         const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
-        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_write' })
-        const denied = await enforceWritePermission(identity, auditTarget, 'script_write', writeDomain.cwd)
+        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script' })
+        const denied = await enforceWritePermission(identity, auditTarget, 'script', writeDomain.cwd)
         if (denied) return denied
         const ranges = await readScriptRanges()
         const baseline = await writeBaseline(identity, displayPath)
@@ -1007,10 +1004,10 @@ export function createScriptWriteTool() {
   })
 }
 
-export function createScriptPatchTool() {
+function createScriptPatchAction() {
   return defineTool({
-    name: 'script_patch',
-    description: '按行区间定向修补已落盘剧本（只改 剧本/正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。替换文本按剧本行语法给出（场次头、△动作、角色：台词、→转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script_write。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
+    name: 'script',
+    description: '按行区间定向修补已落盘剧本（只改 剧本/正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。替换文本按剧本行语法给出（场次头、△动作、角色：台词、→转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 剧本/正文/0001-夜雨.script）' },
       patches: {
@@ -1039,11 +1036,11 @@ export function createScriptPatchTool() {
       try {
         const { writeDomain, filePath, displayPath, auditTarget } = await resolveChapterTarget(identity, input.file_path)
         if (!isScriptPath(filePath)) {
-          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script_patch' })
+          return errorText('EAGENT_PATH', C().uiMessages.writeRefusesScriptPath, { path: displayPath, tool: 'script' })
         }
         const sandboxDenied = await sandboxWriteDenial(exec, identity, auditTarget.absPath)
-        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script_patch' })
-        const denied = await enforceWritePermission(identity, auditTarget, 'script_patch', writeDomain.cwd)
+        if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'script' })
+        const denied = await enforceWritePermission(identity, auditTarget, 'script', writeDomain.cwd)
         if (denied) return denied
         const ranges = await readScriptRanges()
         const patched = await patchScript(writeDomain, filePath, parsed.ranges, {
@@ -1073,9 +1070,9 @@ export function createScriptPatchTool() {
   })
 }
 
-export function createScriptInspectTool() {
+function createScriptInspectAction() {
   return defineTool({
-    name: 'script_inspect',
+    name: 'script',
     description: '剧本体检（只读）：解析 剧本/正文/ 下的 .script，返回场数、字数、对白/动作字数、预计时长、角色/地点清单、场次列表与格式问题（带行号），并按短剧参数核对字数/时长/场数区间。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, scenes, words, estimatedSeconds, dialogueWords, actionWords, characters, locations, range, issues, sceneList }], range }。',
     parameters: {
       paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 剧本/正文/0001-夜雨.script）' },
@@ -1099,7 +1096,7 @@ export function createScriptInspectTool() {
           files.push({ path: rawPath, error: '只接受 剧本/正文/ 目录下的 .script 路径' })
           continue
         }
-        const target = await resolveReadableTarget(identity, rawPath, 'script_inspect')
+        const target = await resolveReadableTarget(identity, rawPath, 'script')
         if ('error' in target) {
           files.push({ path: rawPath, error: target.error.message })
           continue
@@ -1136,6 +1133,50 @@ export function createScriptInspectTool() {
         })
       }
       return result(JSON.stringify({ files, range: ranges }))
+    },
+  })
+}
+
+/**
+ * 统一剧本工具（script）：把整集写入 / 按行修补 / 只读体检收敛为一个工具的三个 action。
+ * 模型只需记住一个工具名，action 决定行为；三个动作的内部执行完全复用既有
+ * 事务实现（写执法链、格式闸门、版本快照与体检口径保持不变）。
+ */
+export function createScriptTool() {
+  const actions = {
+    write: createScriptWriteAction(),
+    patch: createScriptPatchAction(),
+    inspect: createScriptInspectAction(),
+  } as const
+  return defineTool({
+    name: 'script',
+    description: '剧本事务工具（只接受 剧本/正文/ 目录下的 .script 路径），用 action 选择动作：write = 整集写入（file_path + content），新写或整集重写的主车道；patch = 按行区间定向修补（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头；对白「角色：台词」；提示写「（提示）」；转场以 → 开头。宿主会重排场号、过字符完整性闸门并留版本快照。写完后用 action=inspect 复核。返回 JSON 文本。',
+    parameters: {
+      action: { type: 'string', required: true, description: '动作：write（整集写入）/ patch（按行修补）/ inspect（只读体检）' },
+      file_path: { type: 'string', description: 'write/patch：剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
+      content: { type: 'string', description: 'write：整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
+      patches: {
+        type: 'array',
+        description: 'patch：补丁数组，每项形如 { start_line: 12, end_line: 13, text: "替换后的剧本行" }；区间数不限',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            start_line: { type: 'number', description: '起始行号（1 起、含端点）' },
+            end_line: { type: 'number', description: '结束行号（1 起、含端点）' },
+            text: { type: 'string', description: '替换后的剧本行/多行文本' },
+          },
+        },
+      },
+      paths: { type: 'string', description: 'inspect：剧本文件路径，多个用逗号分隔（如 剧本/正文/0001-夜雨.script）' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(args, exec) {
+      const action = (args as { action?: unknown }).action
+      if (action === 'write') return await actions.write.execute(args as never, exec) as string
+      if (action === 'patch') return await actions.patch.execute(args as never, exec) as string
+      if (action === 'inspect') return await actions.inspect.execute(args as never, exec) as string
+      return errorText('EAGENT_MODEL', 'action 必须是 write / patch / inspect')
     },
   })
 }
@@ -1267,11 +1308,12 @@ const IMAGE_TOOL_ENUM_OPTIONS: Record<string, string[]> = {
 
 /** 图像工具公共执行链（generate_image / edit_image 共用）：参数守卫 + 路径围栏 + 沙箱闸门 + 服务调用 + 事件推送 */
 export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unknown, exec: CouldBeToolExec): Promise<string> {
-  const toolName = kind === 'edit' ? 'edit_image' : 'generate_image'
+  const toolName = 'generate_image'
   const identity = getAgentIdentity(exec.agent)
   if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
   try {
     const input = rawInput as ImageToolArgs
+    const isEdit = kind === 'edit' || input.mode === 'image-edit'
     if (typeof input.prompt !== 'string' || !input.prompt.trim()) return errorText('EAGENT_MODEL', '缺少 prompt 参数')
     if (input.prompt.length > C().misc.promptMaxLength) return errorText('EAGENT_MODEL', '图片提示词超长')
     // 目标小说：小说工作台会话恒为当前小说（显式 novel_id 只允许同书）；列表页会话必须显式指定。
@@ -1329,7 +1371,7 @@ export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unkn
       }
       maskPath = target.normalizedRel
     }
-    if (kind === 'edit' && (!referencePaths || referencePaths.length === 0)) {
+    if (isEdit && (!referencePaths || referencePaths.length === 0)) {
       return errorText('EAGENT_MODEL', '图片编辑必须提供 reference_images 底图')
     }
     const requestedOutputDir = input.output_dir ?? C().imageGeneration.outputDir
@@ -1343,14 +1385,14 @@ export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unkn
     // 否则「仅可查看」下仍能生成图片文件
     const sandboxDenied = await sandboxWriteDenial(exec, identity, outputTarget.absPath)
     if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: outputDir, tool: toolName })
-    console.log(`[dsh-tools] ${toolName} novelId=${targetNovelId} model=${input.model ?? '(默认)'} mode=${input.mode ?? (kind === 'edit' ? 'image-edit' : 'auto')} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
+    console.log(`[dsh-tools] ${toolName} novelId=${targetNovelId} model=${input.model ?? '(默认)'} mode=${input.mode ?? (isEdit ? 'image-edit' : 'auto')} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
     if (!(await hasImageModelConfigured(identity.agentDir))) {
       return errorText('EAGENT_CONFIG', C().imageGeneration.notConfiguredMessage)
     }
     // 封面文字约束：generate_image 缺省按封面口径（自动补齐书名/作者名）；
     // cover_text=false 时按普通出图（角色/场景/道具等）处理，不强制作者名也不追加书名文字。
     // edit_image 缺省按普通图片编辑（不追加书名文字），只有显式 cover_text=true 时才走封面口径。
-    const coverText = kind === 'edit'
+    const coverText = isEdit
       ? input.cover_text === true
       : input.cover_text !== false
     let title = typeof input.title === 'string' && input.title.trim() ? input.title : undefined
@@ -1368,11 +1410,10 @@ export async function executeImageTool(kind: 'generate' | 'edit', rawInput: unkn
     const outcome = await generateImages({
       novelId: targetNovelId,
       prompt: input.prompt,
-      ...(kind === 'edit' ? { mode: 'image-edit' as const } : {}),
-      ...(kind === 'generate' && typeof input.mode === 'string' ? { mode: input.mode as never } : {}),
+      ...(typeof input.mode === 'string' ? { mode: input.mode as never } : isEdit ? { mode: 'image-edit' as const } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(author !== undefined ? { author } : {}),
-      ...(kind === 'edit' || input.cover_text !== undefined ? { coverText } : {}),
+      ...(isEdit || input.cover_text !== undefined ? { coverText } : {}),
       modelId: input.model,
       size: input.size,
       n: input.n,
@@ -1405,11 +1446,11 @@ type CouldBeToolExec = Readonly<ToolExecution>
 export function createGenerateImageTool() {
   return defineTool({
     name: 'generate_image',
-    description: '按提示词生成图片并落盘到当前作品工作空间。支持 OpenAI 官方文生图与图生图：不传 reference_images 为文生图（/images/generations）；传 reference_images 为图生图（/images/edits）。prompt 必填；列表页会话（全局助手）必须用 novel_id 指定目标作品；title/author 提供时在画面中追加对应文字渲染约束；非封面图片（角色三视图、场景、道具等）请传 cover_text=false，避免自动追加书名与作者名。可选 OpenAI 官方参数：mode、quality、style、background、output_format、output_compression、moderation、input_fidelity；model 缺省用默认图像模型；size/n/seed/output_dir 缺省用配置默认值。需要局部重绘或编辑已有图片请改用 edit_image。返回 JSON 文本 { files, model, warnings }，files 为落盘文件清单（path 为工作空间相对路径）。',
+    description: '按提示词生成或编辑图片并落盘到当前作品工作空间（统一的图像工具）。不传 reference_images 为文生图（/images/generations）；传 reference_images 为图生图/编辑（/images/edits），此时可传 mask_image 做局部重绘（透明区域为修改区域，PNG 且与底图同尺寸），编辑模式用 mode=image-edit（cover_text 缺省 false，不自动追加书名作者；需要给封面追加文字时传 cover_text=true）。prompt 必填；列表页会话（全局助手）必须用 novel_id 指定目标作品；封面图 title/author 提供时在画面中追加对应文字渲染约束；非封面图片（角色三视图、场景、道具等）请传 cover_text=false。可选 OpenAI 官方参数：mode（auto/text-to-image/image-to-image/image-edit）、quality、style、background、output_format、output_compression、moderation、input_fidelity；model 缺省用默认图像模型；size/n/seed/output_dir 缺省用配置默认值。返回 JSON 文本 { files, model, warnings }，files 为落盘文件清单（path 为工作空间相对路径）。',
     parameters: {
       prompt: { type: 'string', required: true, description: '图片描述提示词（最终提示词全文）' },
       novel_id: { type: 'string', description: '目标作品 ID（列表页会话必填；作品工作台会话可省，缺省用当前作品）' },
-      mode: { type: 'string', description: '工作模式：auto（缺省，按输入推导）、text-to-image（文生图）、image-to-image（图生图）；图片编辑请用 edit_image' },
+      mode: { type: 'string', description: '工作模式：auto（缺省，按输入推导）、text-to-image（文生图）、image-to-image（图生图/参考图）、image-edit（图片编辑，配合 reference_images；可带 mask_image）' },
       title: { type: 'string', description: '书名；提供则画面必须渲染书名文字（仅 cover_text 为真时生效）' },
       author: { type: 'string', description: '作者名；提供则画面必须渲染作者名文字（仅 cover_text 为真时生效）' },
       cover_text: { type: 'boolean', description: '是否按封面口径追加书名/作者名渲染约束；缺省 true。角色三视图、场景、道具等非封面图片请传 false' },
@@ -1417,7 +1458,8 @@ export function createGenerateImageTool() {
       size: { type: 'string', description: '图片尺寸（宽x高或 auto，须在配置白名单内），缺省用默认尺寸' },
       n: { type: 'number', description: '生成候选张数（1..配置上限），缺省生成 1 张' },
       seed: { type: 'number', description: '随机种子（同种子可复现画面），缺省随机' },
-      reference_images: { type: 'array', items: { type: 'string' }, description: '参考图的工作空间相对路径清单（图生图；仅支持 png/jpg/webp/gif/bmp/ico/svg）' },
+      reference_images: { type: 'array', items: { type: 'string' }, description: '参考图/底图的工作空间相对路径清单（图生图或图片编辑；仅支持 png/jpg/webp/gif/bmp/ico/svg）' },
+      mask_image: { type: 'string', description: '蒙版图的工作空间相对路径（image-edit 可选）：PNG，透明区域为要修改的区域，须与底图同尺寸' },
       quality: { type: 'string', description: 'OpenAI 图片质量：auto、low、medium、high、xhigh、max、standard、hd（模型支持为准）' },
       style: { type: 'string', description: 'OpenAI 图片风格（文生图，dall-e-3 等支持）：vivid、natural' },
       background: { type: 'string', description: 'OpenAI 背景：auto、transparent、opaque（transparent 需 png/webp）' },
@@ -1433,38 +1475,6 @@ export function createGenerateImageTool() {
       render: (_args, value) => [{ type: 'text', text: String(value) }],
     },
     execute: (args, exec) => executeImageTool('generate', args, exec),
-  })
-}
-
-export function createEditImageTool() {
-  return defineTool({
-    name: 'edit_image',
-    description: '编辑已有图片并落盘到当前作品工作空间（OpenAI 官方图片编辑 /images/edits）：prompt 写清楚要改什么、保留什么；reference_images 传底图（支持单张或多张，gpt-image 最多 10 张、dall-e-2 仅 1 张）；mask_image 可选，传与底图同尺寸同格式的 PNG 蒙版，透明区域为需要修改的区域（局部重绘/消除/替换）；不传蒙版则按指令对整张图编辑。支持 quality、background、output_format、output_compression、input_fidelity、size、n 等 OpenAI 官方参数。cover_text 缺省 false（不自动追加书名/作者名，适合角色/场景/道具图）；需要编辑封面并追加书名作者文字时传 cover_text=true。返回 JSON 文本 { files, model, warnings }。',
-    parameters: {
-      prompt: { type: 'string', required: true, description: '图片编辑指令：要修改的内容、保留的内容与目标效果' },
-      novel_id: { type: 'string', description: '目标作品 ID（列表页会话必填；作品工作台会话可省，缺省用当前作品）' },
-      reference_images: { type: 'array', required: true, items: { type: 'string' }, description: '底图的工作空间相对路径清单（必填，至少 1 张；使用蒙版时只能 1 张）' },
-      mask_image: { type: 'string', description: '蒙版图的工作空间相对路径（可选）：PNG，透明区域为要修改的区域，须与底图同尺寸' },
-      title: { type: 'string', description: '书名；cover_text 为真时画面必须渲染书名文字' },
-      author: { type: 'string', description: '作者名；cover_text 为真时画面必须渲染作者名文字' },
-      cover_text: { type: 'boolean', description: '是否按封面口径追加书名/作者名渲染约束；缺省 false' },
-      model: { type: 'string', description: '图像模型引用 providerId:modelId，缺省用默认图像模型' },
-      size: { type: 'string', description: '图片尺寸（宽x高或 auto，须在配置白名单内），缺省用默认尺寸' },
-      n: { type: 'number', description: '生成张数（1..配置上限），缺省 1 张' },
-      seed: { type: 'number', description: '随机种子（模型支持时生效）' },
-      quality: { type: 'string', description: 'OpenAI 图片质量：auto、low、medium、high、xhigh、max、standard、hd' },
-      background: { type: 'string', description: 'OpenAI 背景：auto、transparent、opaque' },
-      output_format: { type: 'string', description: 'OpenAI 输出格式：png、jpeg、webp' },
-      output_compression: { type: 'number', description: 'OpenAI 输出压缩率 0-100（仅 jpeg/webp）' },
-      input_fidelity: { type: 'string', description: 'OpenAI 输入保真度：high、low' },
-      user: { type: 'string', description: 'OpenAI 用户标识（可选）' },
-      output_dir: { type: 'string', description: '落盘目录（工作空间相对路径），缺省用默认封面设计目录' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: String(value) }],
-    },
-    execute: (args, exec) => executeImageTool('edit', args, exec),
   })
 }
 

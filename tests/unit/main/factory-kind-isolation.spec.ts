@@ -75,10 +75,10 @@ describe('出厂技能 projectKind 隔离契约', () => {
     expect(skill).toContain('cover_text: false')
     expect(skill).toContain('用户没有明确')
     expect(skill).toContain('generate_image')
-    expect(skill).toContain('edit_image')
+    expect(skill).toContain('image-edit')
     expect(existsSync(join(dir, 'references'))).toBe(true)
     const manifest = JSON.parse(await readFile(join(dir, 'skill.json'), 'utf-8')) as { tools?: string[] }
-    expect(manifest.tools).toEqual(expect.arrayContaining(['read', 'write', 'generate_image', 'edit_image']))
+    expect(manifest.tools).toEqual(expect.arrayContaining(['read', 'write', 'generate_image']))
   })
 
   it('代理技能绑定隔离：小说代理不绑定剧本专属技能，screenwriter 绑定 4 个剧本专属技能', async () => {
@@ -104,7 +104,7 @@ describe('出厂技能 projectKind 隔离契约', () => {
       bindings: Record<string, string[]>
     }
     expect(toolBindings.bindings.screenwriter).toEqual(expect.arrayContaining([
-      'generate_image', 'edit_image', 'read_image',
+      'generate_image', 'read_image',
     ]))
     for (const entries of Object.values(toolBindings.bindings)) {
       expect(entries).not.toContain('writing_params')

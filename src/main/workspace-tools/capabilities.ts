@@ -743,7 +743,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
       + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
-      + '写作区间的生效值由 count_words、章节写入/提交回执与 script_inspect 等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文）。',
+      + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文）。',
     parameters: {
       namespace: {
         type: 'string',

@@ -30,6 +30,9 @@ vi.mock('electron', () => ({
 import { Context } from '@deepseek-ai/cordis'
 import * as dshPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as dshTools from '@deepseek-ai/dsh-tools'
+import * as dshSessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
+import * as dshSessionProjection from '@deepseek-ai/dsh-session-projection'
+import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
 import * as dshShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as dshPwshLocal from '@deepseek-ai/dsh-pwsh-local'
@@ -47,8 +50,12 @@ interface ToolExecutionOutcome {
 }
 
 interface ToolsRegistry {
-  schemas(): Array<{ name: string }>
-  execute(input: { callId: string; name: string; arguments: unknown; signal: AbortSignal; agent?: unknown }): Promise<ToolExecutionOutcome>
+  getAll(): Array<{ name: string }>
+  execute(input: {
+    calls: Array<{ type: 'tool-call'; id: string; name: string; arguments: string }>
+    signal: AbortSignal
+    agent?: unknown
+  }): Promise<{ results: Array<{ callId: string; result: ToolExecutionOutcome }> }>
 }
 
 let root: string
@@ -75,13 +82,17 @@ function agentAt(cwd: string): unknown {
 }
 
 async function executeShellTool(args: Record<string, unknown>, agent?: unknown): Promise<ToolExecutionOutcome> {
-  return registry().execute({
-    callId: `shell-int-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    name: SHELL_TOOL,
-    arguments: args,
+  const batch = await registry().execute({
+    calls: [{
+      type: 'tool-call',
+      id: `shell-int-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name: SHELL_TOOL,
+      arguments: JSON.stringify(args),
+    }],
     signal: new AbortController().signal,
     ...(agent === undefined ? {} : { agent }),
   })
+  return batch.results[0]!.result
 }
 
 function textOf(outcome: ToolExecutionOutcome): string {
@@ -93,8 +104,14 @@ beforeEach(async () => {
   state.userData = join(root, 'userdata')
   await mkdir(state.userData, { recursive: true })
   ctx = new Context()
+  mount(dshSessionDataPersisted)
+  mount(dshSessionProjection)
   mount(dshPrompt, { includeHarnessIdentity: false })
   mount(dshTools)
+  mount(dshToolRegistryNative)
+  // dsh 0.3 的 shell 工具经 workingDirectory.ensure(agent) 解析会话 cwd；集成测试不建完整 Agent，
+  // 只提供与会话 header 同源的最小解析契约（真实运行时挂载官方 dsh-working-directory）。
+  ctx.provide('workingDirectory', { ensure: async (agent: { session: { header: { cwd?: string } } }) => agent.session.header.cwd ?? root })
   // ctx.subprocess 必须先注册：执行器注入它（与 dsh-runtime 引导同序）
   new LocalSubprocessRuntime(ctx)
   mount(dshShellEnv, { dshHome: root })
@@ -108,7 +125,7 @@ beforeEach(async () => {
     graceMs: shell.graceMs,
   })
   mount(isWindows ? dshToolPwsh : dshToolBash, { enableRunInBackground: shell.runInBackground })
-  await vi.waitFor(() => expect(registry().schemas().map(schema => schema.name)).toContain(SHELL_TOOL), { timeout: 15_000 })
+  await vi.waitFor(() => expect(registry().getAll().map(schema => schema.name)).toContain(SHELL_TOOL), { timeout: 15_000 })
 }, 60_000)
 
 afterEach(async () => {
@@ -118,7 +135,7 @@ afterEach(async () => {
 
 describe('官方系统命令工具栈（平台执行器 + 平台工具真实装配）', () => {
   it('S1: 平台工具注册进 registry；平台对侧工具不注册', () => {
-    const names = registry().schemas().map(schema => schema.name)
+    const names = registry().getAll().map(schema => schema.name)
     expect(names).toContain(SHELL_TOOL)
     const foreign = isWindows ? 'bash' : 'pwsh'
     expect(names).not.toContain(foreign)

@@ -186,7 +186,7 @@ export async function bootHarnessTree<T>(options: HarnessBootOptions<T>): Promis
     startedBundles: profile.layers.map(layer => layer.packageName),
     cwd: process.cwd(),
     home: dshHome,
-    overlays: [],
+    overlayPaths: [],
     telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
   }
   // 补丁层序：组合包层 → profile 用户层 → home 层（$DSH_HOME/cordis.patch.yml）→ overlays
