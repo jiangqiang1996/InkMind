@@ -11,13 +11,13 @@ AI 辅助小说创作的桌面应用。
 ## 功能特性
 
 - **AI 优先的简洁交互（2.0 重构）**：浮岛式顶栏 / 侧栏 / 编辑区 / 助手区布局；顶栏「问 AI」一键唤起并聚焦对话输入，工作台空态与对话建议卡片引导直接用自然语言完成规划、写作、改稿、设置与批量操作。
-- **小说 / 剧本双轨（项目类型完全独立）**：作品创建时确定为「小说项目」或「剧本项目」，两者在列表、目录结构、技能、代理与流水线模板上隔离；可基于另一类型项目建立参考副本（`资料库/来源小说|来源剧本/`）。剧本支持短剧、剧集、电影与舞台剧，场景卡片 / 源码双模式编辑。详见 [docs/screenplay-design.md](docs/screenplay-design.md)。
-- **精简统一的内置工具面（2.0 重构）**：联网检索收敛为官方 `web_search` / `web_fetch` 两个基础工具（不再注册平台/视频/天气/多源/缓存/垂直等冗余检索工具）；剧本写入 / 修补 / 体检合并为单一 `script`（`action=write|patch|inspect`）；图片生成与编辑合并为单一 `generate_image`（`mode=image-edit` + 可选 `mask_image`）。详见 [docs/refactor-v2.md](docs/refactor-v2.md)。
+- **小说 / 剧本双轨（项目类型完全独立）**：作品创建时确定为「小说项目」或「剧本项目」，两者在列表、目录结构、技能、代理与流水线模板上隔离；可基于另一类型项目建立参考副本（`资料库/来源小说|来源剧本/`）。剧本支持短剧、剧集、电影与舞台剧，场景卡片 / 源码双模式编辑。
+- **精简统一的内置工具面（2.0 重构）**：联网检索收敛为官方 `web_search` / `web_fetch` 两个基础工具（不再注册平台/视频/天气/多源/缓存/垂直等冗余检索工具）；剧本写入 / 修补 / 体检合并为单一 `script`（`action=write|patch|inspect`）；图片生成与编辑合并为单一 `generate_image`（`mode=image-edit` + 可选 `mask_image`）。
 - **技能与工具随版本自动升级**：工作空间种子标记记录技能包集合摘要与工具矩阵台账；软件升级后，旧工作空间中的过期出厂技能按内容摘要整包更新、退役旧技能目录与绑定自动回收、已退役工具名从代理绑定摘除并补齐新工具授权，用户自装技能与自定义 MCP 绑定保留。内置写作、世界观、大纲、角色、导入、剧本、视觉资产、去 AI 味、一致性守护、发版资料等 21 个技能。
 - **流水线**：支持可配置的多步骤创作流水线，适合批量与无人值守任务。
 - **外部 MCP 接入**：可连接外部 MCP 服务，扩展工具与资料检索能力。
 - **多模型接入**：支持 DeepSeek、OpenAI、Google 等模型服务（以实际配置为准）。
-- **DeepSeek Harness 0.3 运行时**：已升级至 `@deepseek-ai/dsh-* 0.3.0-rc.2` / Cordis 4.2，使用官方会话存储、SessionData、原生工具根注册表与工作目录服务；参考源码位于 `C:\Users\Administrator\Documents\code\deepseek-harness`。
+- **DeepSeek Harness 0.3 运行时**：已升级至 `@deepseek-ai/dsh-* 0.3.0-rc.2` / Cordis 4.2，使用官方会话存储、SessionData、原生工具根注册表与工作目录服务。
 - **本地优先**：项目文件保存在本地工作空间，数据自主可控。
 
 ## 技术栈
@@ -43,8 +43,6 @@ npm test           # 单元测试 + 集成测试
 npm run test:e2e   # 端到端测试（Playwright）
 ```
 
-正式发布的 Windows / macOS 签名与公证配置见 [docs/release-signing.md](docs/release-signing.md)。
-
 命令行入口（需先构建）：`npm run inkmind`。
 
 ## 项目结构
@@ -54,7 +52,6 @@ npm run test:e2e   # 端到端测试（Playwright）
 - `src/renderer`：Vue 渲染进程
 - `src/shared`：主进程与渲染进程共享代码
 - `defaults/`：出厂代理、技能、流水线、模型等默认配置
-- `docs/`：设计与方案文档
 - `scripts/`：构建、打包、测试与 CLI 脚本
 - `tests/`：单元、集成与端到端测试
 
@@ -164,10 +161,6 @@ git commit -s -m "fix(pipeline): handle empty state"
 
 所有发布包由 GitHub Actions 从公开源码构建，并发布到 [GitHub Releases](https://github.com/jiangqiang1996/InkMind/releases)。
 
-- **Windows**：安装版、便携版与 zip 由 `build-and-release` 工作流产出。正式签名计划使用 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名，证书签发给 SignPath Foundation，Windows 用户看到的发布者为 `SignPath Foundation`；获批并配置前产物未签名，可能出现“未知发布者”提示。
-- **macOS**：需要 Apple Developer Program 的 Developer ID Application 证书并完成公证；未配置时产物未签名，首次打开可能需要手动放行。
-- **Linux**：deb / AppImage / zip 不做平台级签名，Release 提供 `SHA256SUMS.txt` 校验。
-
 ### macOS 未签名版本首次打开
 
 未签名的 macOS 版本仍可运行，但 Gatekeeper 会拦截首次启动。请先核对 `SHA256SUMS.txt`，确认产物来自本仓库 Release，然后任选一种方式放行：
@@ -184,16 +177,6 @@ macOS 15 及以上版本如果拦截，可再到 **系统设置 → 隐私与安
 
 > 仅在你信任本项目源码、并已校验 Release 校验和的情况下使用上述命令。正式分发建议配置 Apple Developer ID 签名与公证。
 
-签名策略：
-
-- 只对从本仓库公开源码和公开 CI 构建出的产物签名；
-- 正式发布由维护者创建 `vX.Y.Z` Tag 触发，签名请求由维护者审批；
-- 参与发布与签名的人员启用多因素认证；
-- 签名范围仅限本仓库源码构建的发布物，第三方依赖遵循其各自许可证。
-
-免费代码签名由 [SignPath.io](https://signpath.io) 提供，证书由 [SignPath Foundation](https://signpath.org) 签发。
-
-详细配置见 [docs/release-signing.md](docs/release-signing.md)。
 
 ## 开源协议
 
