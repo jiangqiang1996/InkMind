@@ -42,8 +42,6 @@ export interface NovelItem {
   chapterCount: number
   /** 作品类型（创建时固化；旧记录按目录事实推导） */
   kind?: WorkTrack
-  /** 兼容展示：恒为单元素 [kind] */
-  tracks?: WorkTrack[]
   /** 跨类型转换来源（如剧本项目基于某本小说新建）：记录来源作品信息供展示与追溯 */
   derivedFrom?: { id: string; name: string; kind: WorkTrack }
   /** 「设计/封面设计」下最新一张封面图的文件名（无封面时缺省）；列表卡片据此决定是否取真封面 */
@@ -63,8 +61,6 @@ export interface CreateNovelRequest {
   templateId?: string
   /** 作品类型（novel / screenplay；创建后不可更改） */
   kind?: WorkTrack
-  /** 兼容旧调用：只接受单一类型数组；同时给两种会被拒绝 */
-  tracks?: WorkTrack[]
   /** 跨类型转换来源作品 ID（新建剧本可选已有小说；新建小说可选已有剧本）；源作品必要产物复制到 资料库/来源小说|来源剧本 */
   sourceNovelId?: string
 }

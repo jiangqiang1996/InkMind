@@ -88,6 +88,15 @@
             aria-label="场号"
             @change="emitChange"
           />
+          <input
+            v-model="scene.heading.modifier"
+            class="sbe-modifier"
+            :disabled="locked"
+            placeholder="修饰（闪回/梦境）"
+            aria-label="场次修饰"
+            :data-script-field="`s-${sceneIndex}-modifier`"
+            @input="emitChange"
+          />
           <select v-model="scene.heading.interior" class="sbe-interior" :disabled="locked" aria-label="内外景" @change="emitChange">
             <option value="">内外景</option>
             <option value="内景">内景</option>
@@ -157,7 +166,12 @@
               <select v-model="block.type" class="sbe-block-type" :disabled="locked" aria-label="块类型" @change="onBlockTypeChange(block)">
                 <option value="action">动作</option>
                 <option value="dialogue">对白</option>
+                <option value="narration">旁白/画外音</option>
                 <option value="parenthetical">提示</option>
+                <option value="subtitle">字幕</option>
+                <option value="sfx">音效</option>
+                <option value="music">音乐</option>
+                <option value="shot">镜头</option>
                 <option value="transition">转场</option>
                 <option value="note">备注</option>
               </select>
@@ -177,7 +191,7 @@
                   v-model="block.parenthetical"
                   class="sbe-parenthetical"
                   :disabled="locked"
-                  placeholder="（提示）"
+                  placeholder="（提示/画外音）"
                   aria-label="表演提示"
                   :data-script-field="`b-${sceneIndex}-${blockIndex}-parenthetical`"
                   @input="emitChange"
@@ -220,7 +234,12 @@
           <footer class="sbe-scene-actions">
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'action')">+ 动作</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'dialogue')">+ 对白</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'narration')">+ 旁白</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'parenthetical')">+ 提示</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'subtitle')">+ 字幕</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'sfx')">+ 音效</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'music')">+ 音乐</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'shot')">+ 镜头</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'transition')">+ 转场</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'note')">+ 备注</button>
             <span class="sbe-scene-actions-spacer" />
@@ -348,7 +367,7 @@ function removeHook(index: number): void {
 function makeScene(number: number): ScriptScene {
   return {
     number,
-    heading: { interior: '内景', location: '', time: '夜', raw: '' },
+    heading: { modifier: '', interior: '内景', location: '', time: '夜', raw: '' },
     cast: [],
     blocks: [{ type: 'action', text: '', line: 0 }],
     startLine: 0,
@@ -418,9 +437,14 @@ function updateCast(scene: ScriptScene, event: Event): void {
 }
 
 function placeholderOf(type: ScriptBlock['type']): string {
-  if (type === 'transition') return '转场，如：切至：外景 街道 夜'
+  if (type === 'transition') return '转场，如：外景 街道 夜'
   if (type === 'note') return '备注（不会出现在剧本正文）'
   if (type === 'parenthetical') return '表演提示，如：（停顿）'
+  if (type === 'narration') return '旁白/画外音，如：三年前，他还住在这条街'
+  if (type === 'subtitle') return '字幕/屏幕文字，如：三年后'
+  if (type === 'sfx') return '音效，如：雷声、门轴轻响'
+  if (type === 'music') return '音乐，如：低沉钢琴渐入'
+  if (type === 'shot') return '镜头/景别，如：特写 掌心断木屑'
   return '动作/画面'
 }
 
@@ -468,11 +492,14 @@ function onBlockTypeChange(block: ScriptBlock): void {
 
 function sceneWords(scene: ScriptScene): number {
   const text = [
+    scene.heading.modifier,
     scene.heading.location,
     scene.heading.time,
-    ...scene.blocks.map(block => block.type === 'dialogue'
-      ? `${block.character ?? ''}${block.parenthetical ?? ''}${block.text}`
-      : block.text),
+    ...scene.blocks.map(block => {
+      if (block.type === 'dialogue') return `${block.character ?? ''}${block.parenthetical ?? ''}${block.text}`
+      if (block.type === 'narration') return `${block.label ?? ''}${block.text}`
+      return block.text
+    }),
   ].join('')
   return countWords(text)
 }
@@ -708,6 +735,7 @@ defineExpose({ focusScene, focusLine })
 .sbe-scene-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: var(--ink-sp-2); border-bottom: 1px solid var(--ink-line); background: var(--ink-panel-raised); }
 .sbe-scene-no { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .sbe-scene-number { width: 52px; height: 26px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-accent); text-align: center; font-size: var(--ink-fs-sm); font-weight: 700; }
+.sbe-modifier { width: 104px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); padding: 0 6px; }
 .sbe-interior { width: 76px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text); font-size: var(--ink-fs-sm); }
 .sbe-location { min-width: 140px; flex: 1; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text); font-size: var(--ink-fs-sm); padding: 0 7px; }
 .sbe-time { width: 80px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text); font-size: var(--ink-fs-sm); padding: 0 7px; }
@@ -722,7 +750,7 @@ defineExpose({ focusScene, focusLine })
 .sbe-drag { width: 18px; height: 28px; border: 0; background: transparent; color: var(--ink-text-disabled); cursor: grab; font-size: 14px; line-height: 1; }
 .sbe-drag:active { cursor: grabbing; }
 .sbe-drag:disabled { cursor: not-allowed; opacity: 0.4; }
-.sbe-block-type { width: 74px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.sbe-block-type { width: 96px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .sbe-dialogue-fields { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; gap: 5px; }
 .sbe-character { width: 120px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-accent); font-size: var(--ink-fs-sm); font-weight: 700; padding: 0 7px; }
 .sbe-parenthetical { width: 110px; height: 28px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); padding: 0 7px; }

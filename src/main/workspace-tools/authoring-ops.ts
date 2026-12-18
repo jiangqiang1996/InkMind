@@ -6,12 +6,14 @@ import { realpathSync } from 'node:fs'
 import { readFile, readdir, stat, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { C, compiledRegex } from '../../shared/app-config.js'
+import { validateImageRequestOptions } from '../../shared/image-options.js'
+import type { ImageGenerateRequest } from '../../shared/types/image.js'
 import { countWords } from '../../shared/word-count.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { effectiveScriptRanges, isScriptPath } from '../../shared/script-format.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../shared/pipeline/body-inspect.js'
-import { isSafeRelativePath } from '../../shared/rel-path.js'
+import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 import { isTextFileName } from '../../shared/text-files.js'
 import { describeError } from '../../shared/error-text.js'
 import { runSkillScript, SkillScriptBoundaryError } from '../agent/skill-script-runner.js'
@@ -41,7 +43,7 @@ import { assertCanonicalWorkspacePath, filesystemPathKey } from '../fs/workspace
 import { draftsRootDir } from '../agent/global-mount-registry.js'
 import { pathIsWithin, validatePath } from '../fs/path-fence.js'
 import { isConfigPath } from '../agent/fs-access.js'
-import { generateImages, getEffectiveNovelMeta, hasImageModelConfigured } from '../image/image-service.js'
+import { emitGeneratedImages, generateImages, getEffectiveNovelMeta, hasImageModelConfigured } from '../image/image-service.js'
 import { renameOperations } from '../fs/rename-ops.js'
 import { writeLog } from '../logger.js'
 
@@ -109,28 +111,27 @@ export async function resolveAuthoringTarget(novelIdRaw: unknown, pathRaw: unkno
   return { novelId: resolved.novelId, cwd: resolved.cwd, relPath: resolved.relPath }
 }
 
-/** 解析工作空间内可读路径（支持绝对路径、工作空间相对路径；novelId 存在时按作品内相对路径补全）。 */
-async function resolveWorkspaceFile(rawPath: unknown, novelIdRaw?: unknown, mustExist = true): Promise<{ root: string; absPath: string; relPath: string }> {
+/** 解析工作空间内可读路径（支持绝对路径、工作空间相对路径；novelId 存在时按作品内相对路径补全）。
+ *  所有分支统一走 canonical 根围栏：拒绝符号链接/junction 逃逸与 `.inkmind` 配置目录读取。 */
+async function resolveWorkspaceFile(rawPath: unknown, novelIdRaw?: unknown): Promise<{ absPath: string; relPath: string }> {
   const root = await workspaceRoot()
   if (typeof rawPath !== 'string' || !rawPath.trim()) throw new Error('缺少 path 参数')
-  let raw = rawPath.trim()
+  const raw = rawPath.trim()
   const novelId = typeof novelIdRaw === 'string' ? novelIdRaw.trim() : ''
+  let absPath: string
   if (novelId && !isAbsolute(raw)) {
     const target = await resolveAuthoringTarget(novelId, raw, 'path')
-    return { root, absPath: join(target.cwd, ...target.relPath.split('/')), relPath: `${target.novelId}/${target.relPath}` }
-  }
-  let absPath: string
-  if (isAbsolute(raw)) {
+    absPath = join(target.cwd, ...target.relPath.split('/'))
+  } else if (isAbsolute(raw)) {
     if (!isInsidePath(root, raw)) throw new Error(`路径不在工作空间内：${raw}`)
     absPath = resolve(raw)
   } else {
-    raw = normalizeRelInput(raw)
-    if (!isSafeRelativePath(raw)) throw new Error(`路径无效：${rawPath}`)
-    const checked = assertCanonicalWorkspacePath(root, raw, { allowMissing: !mustExist, blockConfig: true })
-    absPath = checked.absPath
+    const normalized = normalizeRelInput(raw)
+    if (!isSafeRelativePath(normalized)) throw new Error(`路径无效：${rawPath}`)
+    absPath = resolve(root, normalized)
   }
-  const relPath = normalizeRelInput(relative(root, absPath))
-  return { root, absPath, relPath }
+  const checked = assertCanonicalWorkspacePath(root, absPath, { allowMissing: true, blockConfig: true })
+  return { absPath: checked.absPath, relPath: checked.relativePath }
 }
 
 async function readScriptRanges(): Promise<ReturnType<typeof effectiveScriptRanges>> {
@@ -333,17 +334,12 @@ export async function chapterPatchOperation(args: Record<string, unknown>): Prom
   }
 }
 
-const mcpChapterDrafts = new Map<string, { novelId: string; cwd: string }>()
-
+/** MCP 草稿归属直接取自草稿自身的写入域（不另维护旁路表）：草稿在宿主表被重置/收口后
+ *  不会残留孤儿元数据，小说 ID 也不靠目录名反推。 */
 function chapterDraftOwner(draftId: string): ChapterDraftOwner | null {
-  let meta = mcpChapterDrafts.get(draftId)
-  if (!meta) {
-    const target = chapterDraftWriteTarget(draftId)
-    if (!target) return null
-    meta = { novelId: target.cwd.split(/[\\/]/).filter(Boolean).pop() ?? '', cwd: target.cwd }
-    if (!meta.novelId) return null
-  }
-  return { novelId: meta.novelId, cwd: meta.cwd, ownerTaskId: TASK_ID }
+  const target = chapterDraftWriteTarget(draftId)
+  if (!target) return null
+  return { novelId: target.novelId, cwd: target.cwd, ownerTaskId: TASK_ID }
 }
 
 export async function chapterBeginOperation(args: Record<string, unknown>): Promise<unknown> {
@@ -351,7 +347,6 @@ export async function chapterBeginOperation(args: Record<string, unknown>): Prom
   const owner: ChapterDraftOwner = { novelId: target.novelId, cwd: target.cwd, ownerTaskId: TASK_ID }
   const begun = beginChapterDraft(owner, { novelId: target.novelId, cwd: target.cwd }, target.relPath)
   if (!begun.ok) throw new Error(begun.reason)
-  mcpChapterDrafts.set(begun.draftId, { novelId: target.novelId, cwd: target.cwd })
   return { draftId: begun.draftId, filePath: target.relPath }
 }
 
@@ -381,7 +376,6 @@ export async function chapterCommitOperation(args: Record<string, unknown>): Pro
   const range = await readChapterWordsRange()
   const committed = await commitChapterDraft(draftId, { agentId: MCP_AGENT_ID, taskId: TASK_ID, range, owner })
   if (!committed.ok) throw new Error(committed.reason ?? '提交草稿失败')
-  mcpChapterDrafts.delete(draftId)
   const notes: string[] = []
   if (committed.historyWarning) notes.push(committed.historyWarning)
   if (committed.range && !committed.range.within) notes.push(`字数 ${committed.words ?? 0} 不在 ${committed.range.min}-${committed.range.max} 区间`)
@@ -404,7 +398,6 @@ export async function chapterAbortOperation(args: Record<string, unknown>): Prom
   const owner = chapterDraftOwner(draftId)
   if (!owner) throw new Error(C().uiMessages.chapterDraftNotFound)
   if (!discardChapterDraft(draftId, owner)) throw new Error(C().uiMessages.chapterDraftNotOwned)
-  mcpChapterDrafts.delete(draftId)
   return { aborted: true, draftId }
 }
 
@@ -424,7 +417,7 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
     throw new Error(`图片模式参数无效（可选：${validModes.join('、')}）`)
   }
   const resolveRel = (value: unknown, label: string): string => {
-    if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} 参数无效`)
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`${label}参数无效`)
     const target = validatePath(record.path, value.trim())
     if (isConfigPath(target.canonicalRel)) throw new Error(`${C().uiMessages.workspaceNotReady}`)
     return target.normalizedRel
@@ -434,8 +427,19 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
     if (!Array.isArray(args.reference_images)) throw new Error('参考图路径参数无效')
     referencePaths = args.reference_images.map((item) => resolveRel(item, '参考图路径'))
   }
-  if (args.mask_image !== undefined) resolveRel(args.mask_image, '蒙版图路径')
-  const maskPath = typeof args.mask_image === 'string' && args.mask_image.trim() ? resolveRel(args.mask_image, '蒙版图路径') : undefined
+  const maskPath = args.mask_image === undefined ? undefined : resolveRel(args.mask_image, '蒙版图路径')
+  // 与服务侧/内置工具同一校验单源：枚举值域、压缩率、user、cover_text 一次裁决
+  validateImageRequestOptions({
+    quality: args.quality,
+    style: args.style,
+    background: args.background,
+    outputFormat: args.output_format,
+    outputCompression: args.output_compression,
+    moderation: args.moderation,
+    inputFidelity: args.input_fidelity,
+    user: args.user,
+    coverText: args.cover_text,
+  })
   if (isEdit && (!referencePaths || referencePaths.length === 0)) throw new Error('图片编辑必须提供 reference_images 底图')
   const outputDir = resolveRel(args.output_dir ?? C().imageGeneration.outputDir, '输出目录')
   if (!(await hasImageModelConfigured(join(root, '.inkmind')))) throw new Error(C().imageGeneration.notConfiguredMessage)
@@ -447,21 +451,31 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
     title = title ?? meta?.title
     author = author ?? meta?.author
   }
-  const outcome = await generateImages({
+  const request: ImageGenerateRequest = {
     novelId,
     prompt,
-    ...(typeof mode === 'string' ? { mode: mode as never } : isEdit ? { mode: 'image-edit' as const } : {}),
+    ...(typeof mode === 'string' ? { mode: mode as ImageGenerateRequest['mode'] } : isEdit ? { mode: 'image-edit' as const } : {}),
     ...(title !== undefined ? { title } : {}),
     ...(author !== undefined ? { author } : {}),
     ...(isEdit || args.cover_text !== undefined ? { coverText } : {}),
-    modelId: typeof args.model === 'string' ? args.model : undefined,
-    size: typeof args.size === 'string' ? args.size : undefined,
-    n: typeof args.n === 'number' ? args.n : undefined,
-    seed: typeof args.seed === 'number' ? args.seed : undefined,
-    referencePaths,
+    ...(typeof args.model === 'string' ? { modelId: args.model } : {}),
+    ...(typeof args.size === 'string' ? { size: args.size } : {}),
+    ...(typeof args.n === 'number' ? { n: args.n } : {}),
+    ...(typeof args.seed === 'number' ? { seed: args.seed } : {}),
+    ...(referencePaths !== undefined ? { referencePaths } : {}),
     ...(maskPath !== undefined ? { maskPath } : {}),
+    ...(typeof args.quality === 'string' ? { quality: args.quality as ImageGenerateRequest['quality'] } : {}),
+    ...(typeof args.style === 'string' ? { style: args.style as ImageGenerateRequest['style'] } : {}),
+    ...(typeof args.background === 'string' ? { background: args.background as ImageGenerateRequest['background'] } : {}),
+    ...(typeof args.output_format === 'string' ? { outputFormat: args.output_format as ImageGenerateRequest['outputFormat'] } : {}),
+    ...(typeof args.output_compression === 'number' ? { outputCompression: args.output_compression } : {}),
+    ...(typeof args.moderation === 'string' ? { moderation: args.moderation as ImageGenerateRequest['moderation'] } : {}),
+    ...(typeof args.input_fidelity === 'string' ? { inputFidelity: args.input_fidelity as ImageGenerateRequest['inputFidelity'] } : {}),
+    ...(typeof args.user === 'string' && args.user.trim() ? { user: args.user } : {}),
     outputDir,
-  })
+  }
+  const outcome = await generateImages(request)
+  emitGeneratedImages(novelId, outcome.files, outcome.model, 'tool')
   writeLog('info', 'mcp-server', `[mcp-image] generated novel=${novelId} files=${outcome.files.length} model=${outcome.model}`)
   return { files: outcome.files, model: outcome.model, warnings: outcome.warnings }
 }
@@ -492,7 +506,6 @@ export async function renameScanOperation(args: Record<string, unknown>): Promis
 }
 
 export async function countWordsOperation(args: Record<string, unknown>): Promise<unknown> {
-  const root = await workspaceRoot()
   const rawPath = args.path
   if (typeof rawPath !== 'string' || !rawPath.trim()) throw new Error('缺少 path 参数')
   const min = typeof args.min === 'number' ? args.min : undefined
@@ -556,7 +569,6 @@ export async function countWordsOperation(args: Record<string, unknown>): Promis
     ...(effectiveMin !== undefined ? { min: effectiveMin } : {}),
     ...(effectiveMax !== undefined ? { max: effectiveMax } : {}),
   }
-  void root
   return {
     files,
     total,
@@ -641,9 +653,7 @@ export async function saveDraftOperation(args: Record<string, unknown>): Promise
   if (!fileName) throw new Error('缺少 fileName 参数')
   if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('content 不能为空')
   for (const [label, value] of [['draftName', draftName], ['fileName', fileName]] as const) {
-    if (/[\\/:*?"<>|]/.test(value) || value === '.' || value === '..' || value.includes('\0')) {
-      throw new Error(`${label} 含非法字符: ${value}`)
-    }
+    if (!isSafePathSegment(value)) throw new Error(`${label} 含非法字符: ${value}`)
   }
   if (!isTextFileName(fileName)) throw new Error(`草稿文件仅支持文本扩展名: ${fileName}`)
   const target = join(draftsRootDir(join(root, '.inkmind')), draftName, fileName)

@@ -1549,7 +1549,7 @@ async function loadNovelDisplayName(): Promise<void> {
   try {
     const result = await window.inkmind.workspace.getNovel({ novelId: novelId.value })
     if (result.novel?.name?.trim()) novelDisplayName.value = result.novel.name
-    if (result.novel) projectKind.value = result.novel.kind ?? result.novel.tracks?.[0] ?? 'novel'
+    if (result.novel) projectKind.value = result.novel.kind ?? 'novel'
   } catch (e) {
     // 展示名读取失败不阻断工作台（面包屑停留占位名）；console.error 经 main.ts 转发落盘
     console.error('[EditorLayout] 书籍展示名读取失败:', describeThrown(e))

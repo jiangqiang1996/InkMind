@@ -1,7 +1,7 @@
 // 运行记录与事件日志（跨重启恢复的唯一真相源）
 //
 // 目录形态（运行目录另有 lease.json / control.json / reports/ / write-recovery/ 等写入点，
-// 完整清单见仓库根 AGENTS.md §3.5 运行记录段与 docs/pipeline-v2-design.md §8，此处只列本模块自身落盘的文件）：
+// 完整清单见仓库根 AGENTS.md 运行记录段，此处只列本模块自身落盘的文件）：
 //   .inkmind/pipeline-runs/<runId>/plan.json             单元计划与指纹（编译产物快照）
 //   .inkmind/pipeline-runs/<runId>/events.jsonl          追加写事件日志（唯一真相源）
 //   .inkmind/pipeline-runs/<runId>/units/<safeSegment(key)前80>-<hash>.json  物化快照：对话 / 判定 / 缺陷 / 修复 / 版本引用

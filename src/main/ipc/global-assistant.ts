@@ -77,6 +77,7 @@ import { isLoaderProtectedConfigPath, reloadAppConstants } from '../app-config.j
 import { writeJson } from '../fs/json-ops.js'
 import { parseMcpConfig, saveMcpConfigText } from '../mcp/mcp-config.js'
 import { installSkillsFromDirectory, uninstallSkill, loadSkillBindings, createSkill } from '../skills/skills-manager.js'
+import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { writeLog } from '../logger.js'
 import { withSettingsFileLock, withConfigWriteLock } from '../settings/settings-write-queue.js'
 
@@ -973,6 +974,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         ...(Array.isArray(params.files) && params.files.length > 0 ? { files: params.files } : {}),
         ...(bindAgentIds.length > 0 ? { bindAgentIds } : {}),
       })
+      invalidateFlavorLexiconCache()
       windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
       writeLog('info', 'main', `[global-assistant] 技能已创建 id=${created.id} bound=${created.boundAgents.join(',') || '（无）'}`)
       return {
@@ -997,11 +999,13 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         throw new Error('技能源目录的会话挂载授权已失效（挂载被清除或目录已变更），请重新选择该目录后再试')
       }
       await installSkillsFromDirectory(agentDir, sourceDir)
+      invalidateFlavorLexiconCache()
       windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
       writeLog('info', 'main', `[global-assistant] 技能安装完成 source=${sourceDir}`)
       return { ok: true, message: `技能安装完成（来源：${sourceDir}）` }
     }
     await uninstallSkill(agentDir, params.skillId as string)
+    invalidateFlavorLexiconCache()
     windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
     writeLog('info', 'main', `[global-assistant] 技能已卸载 id=${params.skillId}`)
     return { ok: true, message: `技能「${params.skillId}」已卸载` }

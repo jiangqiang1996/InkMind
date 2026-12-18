@@ -2,7 +2,7 @@
 // 剧本事务 / 章节事务 / 字数 / 正文体检 / 标题查重 / 草稿保存走真实临时工作空间与真实事务模块。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { rmWithRetry } from '../../helpers/cleanup'
@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   imageConfigured: true,
   imageMetaThrow: false,
   imageGenerate: null as null | ((req: Record<string, unknown>) => Promise<Record<string, unknown>>),
+  imageEmit: vi.fn(),
   failReadFile: false,
 }))
 
@@ -64,6 +65,7 @@ vi.mock('../../../src/main/image/image-service.js', () => ({
   generateImages: vi.fn(async (req: Record<string, unknown>) => state.imageGenerate
     ? state.imageGenerate(req)
     : { files: [{ path: '设计/封面设计/cover.png', mediaType: 'image/png', bytes: 12 }], model: 'p:m', warnings: [] }),
+  emitGeneratedImages: (...args: unknown[]) => state.imageEmit(...args),
 }))
 
 vi.mock('../../../src/main/skills/body-inspect-context.js', () => ({
@@ -148,6 +150,7 @@ beforeEach(async () => {
   state.imageConfigured = true
   state.imageMetaThrow = false
   state.imageGenerate = null
+  state.imageEmit.mockReset()
   state.failReadFile = false
   await mkdir(join(state.root, '.inkmind'), { recursive: true })
   await writeFile(join(state.root, '.inkmind/app.json'), '{"novels":[]}', 'utf-8')
@@ -452,7 +455,10 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', mode: 'bad' })).rejects.toThrow('图片模式参数无效')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', reference_images: 'x' })).rejects.toThrow('参考图路径参数无效')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', reference_images: [1] })).rejects.toThrow('参考图路径')
-    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', mask_image: 42 })).rejects.toThrow('蒙版图路径')
+    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', mask_image: 42 })).rejects.toThrow('蒙版图路径参数无效')
+    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', quality: 'ultra' })).rejects.toThrow('图片质量参数无效：ultra')
+    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', output_compression: 101 })).rejects.toThrow('输出压缩率参数无效')
+    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', cover_text: 'yes' })).rejects.toThrow('封面文字开关参数无效')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', output_dir: '.inkmind/x' })).rejects.toThrow(C().uiMessages.workspaceNotReady)
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', mode: 'image-edit' })).rejects.toThrow('底图')
     await expect(generateImageOperation({ novelId: 'ghost', prompt: 'x' })).rejects.toThrow('小说不存在')
@@ -472,10 +478,18 @@ describe('authoring-ops 错误分支与补充路径', () => {
       novelId: novel.id, prompt: '封面', mode: 'image-edit',
       reference_images: ['设计/封面设计/ref.png'], mask_image: '设计/封面设计/mask.png',
       title: '自定义书名', author: '自定义作者', model: 'p:m', size: '1024x1024', n: 1, seed: 3,
+      quality: 'high', style: 'vivid', background: 'transparent', output_format: 'webp',
+      output_compression: 80, moderation: 'low', input_fidelity: 'high', user: 'user-1',
     }) as { warnings: string[] }
     expect(ok.warnings).toEqual(['w'])
-    expect(captured.current).toMatchObject({ novelId: novel.id, mode: 'image-edit', title: '自定义书名', author: '自定义作者', modelId: 'p:m', size: '1024x1024', n: 1, seed: 3 })
+    expect(captured.current).toMatchObject({
+      novelId: novel.id, mode: 'image-edit', title: '自定义书名', author: '自定义作者',
+      modelId: 'p:m', size: '1024x1024', n: 1, seed: 3,
+      quality: 'high', style: 'vivid', background: 'transparent', outputFormat: 'webp',
+      outputCompression: 80, moderation: 'low', inputFidelity: 'high', user: 'user-1',
+    })
     expect(captured.current?.maskPath).toBe('设计/封面设计/mask.png')
+    expect(state.imageEmit).toHaveBeenCalledWith(novel.id, expect.any(Array), 'p:m', 'tool')
     // 封面口径自动解析书名/作者；元信息读取失败按未提供处理
     captured.current = null
     state.imageMetaThrow = true
@@ -543,6 +557,27 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(countWordsOperation({ path: join(state.root, '缺失绝对路径.md') })).rejects.toThrow('文件不存在')
     await expect(countWordsOperation({ path: `${novel.id}/${C().dirNames.mainText}/合订/a.md`, min: 10, max: 1 })).rejects.toThrow('区间反了')
     await expect(countWordsOperation({ path: '../escape.md' })).rejects.toThrow('路径无效')
+    // 配置目录与链接逃逸统一受 canonical 围栏保护（novelId 与绝对路径两条解析分支）
+    await expect(countWordsOperation({ novelId: novel.id, path: '.inkmind/app.json' })).rejects.toThrow('.inkmind')
+    const externalRoot = await mkdtemp(join(tmpdir(), 'inkmind-authoring-ext-'))
+    try {
+      await writeFile(join(externalRoot, 'secret.txt'), '外部机密', 'utf-8')
+      const link = join(novel.path, C().dirNames.material, '外部链接')
+      let linked = false
+      try {
+        symlinkSync(externalRoot, link, process.platform === 'win32' ? 'junction' : 'dir')
+        linked = true
+      } catch {
+        // 环境不允许创建链接（权限受限）：跳过链接逃逸断言
+      }
+      if (linked) {
+        await expect(countWordsOperation({ novelId: novel.id, path: `${C().dirNames.material}/外部链接/secret.txt` }))
+          .rejects.toThrow('路径包含链接')
+        await expect(countWordsOperation({ path: join(link, 'secret.txt') })).rejects.toThrow('路径包含链接')
+      }
+    } finally {
+      await rmWithRetry(externalRoot)
+    }
     // 剧本 .script 自动区间 + 显式 min/max
     const scriptRel = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
     await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: scriptRel, content: SCRIPT_SAMPLE })
@@ -591,6 +626,8 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(saveDraftOperation({ draftName: 'g', fileName: 'a.md', content: '   ' })).rejects.toThrow('content')
     await expect(saveDraftOperation({ draftName: 'a/b', fileName: 'a.md', content: 'x' })).rejects.toThrow('draftName 含非法字符')
     await expect(saveDraftOperation({ draftName: 'g', fileName: '..', content: 'x' })).rejects.toThrow('fileName 含非法字符')
+    await expect(saveDraftOperation({ draftName: '尾随点.', fileName: 'a.md', content: 'x' })).rejects.toThrow('draftName 含非法字符')
+    await expect(saveDraftOperation({ draftName: 'g', fileName: 'CON.md', content: 'x' })).rejects.toThrow('fileName 含非法字符')
   })
 
   it('run_skill_script：安装/停用/单文件/缺失/越界/边界参数与真实执行', async () => {

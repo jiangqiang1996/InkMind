@@ -1,6 +1,6 @@
 // 流水线领域模型（Pipeline 2.0）
 //
-// 设计真源：docs/pipeline-v2-design.md
+// 设计真源：src/main/pipeline 编译/执行实现与 defaults/pipeline-templates.json 出厂模板
 //
 // 三层：
 //   1. 定义层：PipelineDefinition.blocks = 区块树（task / loop / group）

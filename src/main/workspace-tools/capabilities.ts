@@ -701,10 +701,9 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
       const { getVersionRepository } = await loadVersionRepository()
-      // 兼容旧调用方传字符串；非法值回退默认上限（不把 NaN 传进仓库层）
+      // 非法值回退默认上限（不把 NaN / 非正整数传进仓库层）
       const raw = args.limit
-      const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN
-      const limit = Number.isInteger(parsed) && parsed > 0 ? parsed : C().mcpServer.versionListDefaultLimit
+      const limit = typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : C().mcpServer.versionListDefaultLimit
       const response = await getVersionRepository(cwd, novelId).listVersions({ limit })
       return response.items
     },

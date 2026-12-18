@@ -11,17 +11,17 @@ const SAMPLE = `〔集〕第1集 夜雨
 场1 内景 老宅书房 夜
 人物：沈砚、管家
 
-△ 雨点砸在窗棂上。
+> 雨点砸在窗棂上。
 
 沈砚（低声）：把灯点上。
 管家：是。
 
-→ 切至：外景 老宅院 夜
+-> 外景 老宅院 夜
 
 场2 外景 老宅院 夜
 人物：沈砚
 
-△ 沈砚站在雨里。
+> 沈砚站在雨里。
 `
 
 let app: App | null = null
@@ -118,7 +118,7 @@ describe('ScriptBlockEditor', () => {
     actions[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await nextTick()
     expect(mounted.root.querySelectorAll('textarea[aria-label="动作/画面"]')).toHaveLength(3)
-    expect(mounted.changed.at(-1)).toContain('△ 雨点砸在窗棂上。\n△')
+    expect(mounted.changed.at(-1)).toContain('> 雨点砸在窗棂上。\n>')
 
     const location = mounted.root.querySelector('input[aria-label="地点"]') as HTMLInputElement
     location.focus()
@@ -196,7 +196,7 @@ describe('ScriptBlockEditor', () => {
     ;(mounted.root.querySelectorAll('.sbe-block')[2] as HTMLElement).dispatchEvent(dragEvent('drop'))
     await nextTick()
     const afterBlockDrop = mounted.changed.at(-1) ?? ''
-    expect(afterBlockDrop.indexOf('沈砚（低声）：把灯点上。')).toBeLessThan(afterBlockDrop.indexOf('△ 雨点砸在窗棂上。'))
+    expect(afterBlockDrop.indexOf('沈砚（低声）：把灯点上。')).toBeLessThan(afterBlockDrop.indexOf('> 雨点砸在窗棂上。'))
   })
 
   it('场景卡片获得焦点时上报场次序号（侧栏高亮同口径）', async () => {
@@ -255,6 +255,48 @@ describe('ScriptBlockEditor', () => {
     sourceBtn.click()
     await nextTick()
     expect(emitted).toEqual(['source'])
+  })
+
+  it('场次修饰与完整块类型（旁白/字幕/音效/音乐/镜头）可编辑并回写标准语法', async () => {
+    const mounted = mount()
+    await nextTick()
+    const modifier = mounted.root.querySelector('input[aria-label="场次修饰"]') as HTMLInputElement
+    setValue(modifier, '闪回')
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('场1 闪回 内景 老宅书房 夜')
+
+    const findChip = (label: string) => Array.from(mounted.root.querySelectorAll('button.sbe-chip'))
+      .find(button => button.textContent === label) as HTMLButtonElement
+    for (const [chip, aria, text, expected] of [
+      ['+ 旁白', '旁白/画外音，如：三年前，他还住在这条街', '三年前，他还住在这条街。', '旁白：三年前，他还住在这条街。'],
+      ['+ 字幕', '字幕/屏幕文字，如：三年后', '三年后', '字幕：三年后'],
+      ['+ 音效', '音效，如：雷声、门轴轻响', '雷声', '音效：雷声'],
+      ['+ 音乐', '音乐，如：低沉钢琴渐入', '钢琴渐入', '音乐：钢琴渐入'],
+      ['+ 镜头', '镜头/景别，如：特写 掌心断木屑', '特写 掌心断木屑', '镜头：特写 掌心断木屑'],
+    ] as const) {
+      findChip(chip).click()
+      await nextTick()
+      const fields = mounted.root.querySelectorAll(`textarea[aria-label="${aria}"]`)
+      setValue(fields[fields.length - 1] as HTMLTextAreaElement, text)
+      await nextTick()
+      expect(mounted.changed.at(-1)).toContain(expected)
+    }
+  })
+
+  it('解析出的旁白标签（画外音/屏幕文字等）在结构编辑回写时保留', async () => {
+    const mounted = mount(`〔集〕第1集 夜雨
+
+场1 内景 老宅书房 夜
+画外音：有人来了。
+屏幕文字：旧宅
+`)
+    await nextTick()
+    const narration = mounted.root.querySelector('textarea[aria-label="旁白/画外音，如：三年前，他还住在这条街"]') as HTMLTextAreaElement
+    expect(narration).toBeTruthy()
+    setValue(narration, '有人推门进来。')
+    await nextTick()
+    expect(mounted.changed.at(-1)).toContain('画外音：有人推门进来。')
+    expect(mounted.changed.at(-1)).toContain('屏幕文字：旧宅')
   })
 
   it('新增场次与新增对白块出现在模型和序列化文本中', async () => {

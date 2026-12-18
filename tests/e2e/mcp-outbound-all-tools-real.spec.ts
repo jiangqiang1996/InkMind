@@ -128,7 +128,7 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
     'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
     'list_skills', 'read_skill_file', 'create_skill',
     'list_plugins', 'install_plugin', 'remove_plugin',
-    'create_novel', 'update_tool_bindings',
+    'create_novel', 'create_screenplay', 'script', 'update_tool_bindings',
   ]) {
     expect(report.toolNames, `对外 MCP 工具清单缺少 ${expected}`).toContain(expected)
   }

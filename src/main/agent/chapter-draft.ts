@@ -813,7 +813,7 @@ export function chapterDraftSnapshot(draftId: string): { id: string; filePath: s
  *  故按 validatePath 的归一目标形状暴露（{ cwd, normalizedRel }）。草稿不存在时返回 null。
  *  消费方须用返回的 cwd 作为审计根重新围栏（canonicalRel 在提交时刻现算），
  *  否则写执法与写入对象不在同一坐标系。 */
-export function chapterDraftWriteTarget(draftId: string): { cwd: string; normalizedRel: string } | null {
+export function chapterDraftWriteTarget(draftId: string): { novelId: string; cwd: string; normalizedRel: string } | null {
   const draft = drafts.get(draftId)
-  return draft ? { cwd: draft.writeDomain.cwd, normalizedRel: draft.filePath } : null
+  return draft ? { novelId: draft.writeDomain.novelId, cwd: draft.writeDomain.cwd, normalizedRel: draft.filePath } : null
 }

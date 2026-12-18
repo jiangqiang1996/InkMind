@@ -1,5 +1,5 @@
 /**
- * 消息操作 e2e（按 docs/message-actions-design.md §9.2 重写，替换 chat-fork-rewind.spec.ts）。
+ * 消息操作 e2e（消息操作链路的端到端契约，替换早期 chat-fork-rewind.spec.ts）。
  *
  * 动作集（入口只在用户消息：悬停操作条与右键菜单同源）：
  *   复制 / 编辑 / 重新生成 / 回退 / 分支 —— 首条消息五个动作全部可用；
@@ -14,7 +14,7 @@
  *   分支永不回滚文件；列表窗降级为信息面（本套件在小说窗口验证完整面）。
  *
  * 本套件按设计文档在 mock 车道运行（统一接缝 tests/helpers/model-preflight +
- * 脚本化引擎 tests/helpers/mock-model；`INKMIND_TEST_MODEL_LANE=mock`）：
+ * 脚本化引擎 tests/helpers/mock-model；`INKMIND_TEST_MODEL_TARGET=mock`）：
  * 「重新生成同文本请求两次」「文件写入回合」「慢速忙碌窗口」都需要脚本化确定性，
  * 非 mock 车道整组 skip 并留因，不伪造脚本能力。
  *
@@ -141,7 +141,7 @@ async function openWorkspace(): Promise<Page> {
 test.beforeAll(async () => {
   const lane = resolveTestModelLane()
   if (lane !== 'mock') {
-    skipReason = `消息操作 e2e 按设计文档在 mock 车道运行（当前车道：${lane}；请设置 INKMIND_TEST_MODEL_LANE=mock）`
+    skipReason = `消息操作 e2e 按设计文档在 mock 车道运行（当前车道：${lane}；请设置 INKMIND_TEST_MODEL_TARGET=mock）`
     return
   }
   mockServer = await createScriptedModelServer(scriptedReply)

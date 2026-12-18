@@ -2,8 +2,10 @@
 //
 // 设计口径（短剧优先，同时兼容剧集/电影/舞台剧）：
 // - 纯文本、行式结构，作者可直接读写；结构模式编辑面与源码模式共用同一份文件。
-// - 单元头〔集〕/〔幕〕/〔片〕承载标题与来源指纹；场次头「场N 内景 地点 时间」；
-//   动作以 △ 开头；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。
+// - 单元头〔集〕/〔幕〕/〔片〕承载标题与来源指纹；场次头「场N [修饰] 内景 地点 时间」；
+//   动作写「> 内容」；对白为「角色[（提示/画外音）]：台词」；独立表演提示写「（提示）」；
+//   旁白/画外音、字幕、音效、音乐、镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；
+//   转场写「-> 内容」；粘贴稿中旧写法（△/▲/→ 或 动作：/转场：/切至：）仍宽容识别，落盘统一归一为 > / ->。
 // - 解析器对粘贴稿宽容（未标记行按动作兜底、缺失场号自动补号），对结构性错误给行号；
 //   写入工具在解析后用 normalizeScriptContent 归一，作者手编不强制改写。
 // - 字数口径复用 shared/word-count（与编辑器状态栏、count_words 工具一致）；
@@ -17,8 +19,18 @@ import { parseWordRange, type WordRange } from './writing-range.js'
 /** 剧本单元类型（〔集〕/〔幕〕/〔片〕/〔场〕） */
 export type ScriptUnitKind = '集' | '幕' | '片' | '场' | '单元'
 
-/** 剧本块类型：动作、对白、独立表演提示、转场、备注（对白前的提示也可内联在対白块上） */
-export type ScriptBlockType = 'action' | 'dialogue' | 'parenthetical' | 'transition' | 'note'
+/** 剧本块类型：动作、对白、独立表演提示、转场、备注、旁白、字幕、音效、音乐、镜头 */
+export type ScriptBlockType =
+  | 'action'
+  | 'dialogue'
+  | 'parenthetical'
+  | 'transition'
+  | 'note'
+  | 'narration'
+  | 'subtitle'
+  | 'sfx'
+  | 'music'
+  | 'shot'
 
 /** 来源/产物链接（路径为小说根下相对路径，POSIX 分隔；hash 为内容指纹前缀，可空） */
 export interface ScriptLinkRef {
@@ -34,11 +46,15 @@ export interface ScriptBlock {
   character?: string
   /** 表演提示（对白前的括号内容；仅 dialogue） */
   parenthetical?: string
+  /** 元素前缀标签（旁白/画外音/字幕/镜头等元素的原始标签；缺省按类型规范名输出） */
+  label?: string
   line: number
 }
 
 /** 场次头解析结果（解析不出的字段留空，原行保留在 raw） */
 export interface ScriptSceneHeading {
+  /** 场次修饰（闪回/回忆/梦境/蒙太奇/空镜/插入/连续/同时等；无为空串） */
+  modifier: string
   interior: string
   location: string
   time: string
@@ -128,19 +144,42 @@ export interface ScriptRanges {
 
 const UNIT_KINDS = new Set<string>(['集', '幕', '片', '场', '单元'])
 const STRUCTURAL_LABELS = new Set([
-  '人物', '角色', '出场人物', '地点', '时间', '备注', '注', '钩子', '转场', '切至',
+  '人物', '角色', '出场人物', '登场人物', '出场', '地点', '时间', '备注', '注', '钩子', '转场', '切至', '动作',
   '改编自', '已小说化', '集', '幕', '片', '场', '单元',
+  '旁白', '画外音', '内心独白', '独白', '内心', '画外', '字幕', '屏幕文字', '屏幕字幕', '画外字幕',
+  '片头字幕', '片尾字幕', '花字', '音效', '效果音', '音乐', '配乐', '镜头', '景别', '运镜', '分镜',
 ])
 const TIME_WORDS = new Set([
   '日', '夜', '晨', '昏', '早', '晚', '清晨', '早晨', '上午', '中午', '正午', '午后',
-  '下午', '傍晚', '黄昏', '深夜', '凌晨', '白天', '黑夜', '雨', '雪', '阴', '晴',
+  '下午', '傍晚', '黄昏', '晚上', '夜晚', '深夜', '午夜', '半夜', '凌晨', '白天', '黑夜',
+  '黎明', '拂晓', '日出', '日落', '日景', '夜景', '连续', '同时',
+  '雨', '雨夜', '暴雨', '雷雨', '雪', '雪夜', '阴', '晴', '雾', '风',
+])
+const SCENE_MODIFIERS = new Set([
+  '闪回', '回忆', '梦境', '幻觉', '幻想', '蒙太奇', '空镜', '空镜头', '插入', '插入镜头', '连续', '同时', '主观', '客观',
 ])
 const META_RE = /^〔([^〕]+)〕\s*(.*)$/
 const SCENE_HEADING_RE = /^场(?:景)?\s*(\d+)?\s*[：:、.．]?\s*(.*)$/
-const NUMBERED_SCENE_HEADING_RE = /^(\d+)\s*[.、．]\s*(内景|外景|内外景|内|外)\s*(.*)$/
+const INTERIOR_TOKEN_RE = /^(内景|外景|内外景|内\/外|外\/内|内外|内|外)$/
+const NUMBERED_SCENE_HEADING_RE = /^(\d+)\s*[.、．]\s*(内景|外景|内外景|内\/外|外\/内|内外|内|外)\s*(.*)$/
 // 对白：角色[（表演提示）]：台词。角色名排除括号与冒号，避免把「（低声）」当角色。
 const DIALOGUE_RE = /^([^：:（(\s][^：:（(]{0,23})(?:[（(]([^）)]*)[）)])?\s*[：:]\s*(.*)$/
 const PARENTHETICAL_RE = /^[（(](.*)[）)]$/
+// 非对白的独立元素行：前缀标签 + 冒号 + 内容（标签原件保留在 block.label）。
+const ELEMENT_CUES: ReadonlyArray<{ type: ScriptBlockType; pattern: RegExp }> = [
+  { type: 'narration', pattern: /^(旁白|画外音|内心独白|独白|内心|画外|O\.S\.|OS|V\.O\.|VO)[：:]\s*(.*)$/i },
+  { type: 'subtitle', pattern: /^(字幕|屏幕文字|屏幕字幕|画外字幕|片头字幕|片尾字幕|花字)[：:]\s*(.*)$/ },
+  { type: 'sfx', pattern: /^(音效|效果音|SFX)[：:]\s*(.*)$/i },
+  { type: 'music', pattern: /^(音乐|配乐|BGM|MUSIC)[：:]\s*(.*)$/i },
+  { type: 'shot', pattern: /^(镜头|景别|运镜|分镜)[：:]\s*(.*)$/ },
+]
+const CUE_DEFAULT_LABELS: Partial<Record<ScriptBlockType, string>> = {
+  narration: '旁白',
+  subtitle: '字幕',
+  sfx: '音效',
+  music: '音乐',
+  shot: '镜头',
+}
 const LINK_HASH_RE = /^[0-9a-f]{6,64}$/i
 
 function scriptCfg() {
@@ -217,7 +256,7 @@ export function scriptBodyPathForOutline(outlineRelPath: string): string | null 
 }
 
 function sceneHeadingText(scene: ScriptScene): string {
-  return [`场${scene.number}`, scene.heading.interior, scene.heading.location, scene.heading.time]
+  return [`场${scene.number}`, scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time]
     .filter(part => part.trim() !== '')
     .join(' ')
 }
@@ -246,7 +285,8 @@ function splitCast(value: string): string[] {
   return [...new Set(names)]
 }
 
-/** 场景头解析：场N 内景/外景 地点 时间；兼容 `场1 内景·地点·夜` 与 `1. 内景 地点 夜` */
+/** 场景头解析：场N 内景/外景 地点 时间；兼容 `场1 内景·地点·夜` 与 `1. 内景 地点 夜`，
+ *  以及场次修饰 `闪回/回忆/梦境/蒙太奇/空镜/插入/连续/同时`（前缀或末尾括号）。 */
 function parseSceneHeading(line: string): { offset: number; rest: string } | null {
   // 场/场景后直接跟非数字、非空白、非分隔符的字符（场X、场A）不是合法场次头
   if (/^场(?:景)?[^\s\d：:、.．]/.test(line)) return null
@@ -258,15 +298,32 @@ function parseSceneHeading(line: string): { offset: number; rest: string } | nul
   return { offset: number === null ? -1 : number, rest: matched[2] ?? '' }
 }
 
+function isTimeToken(token: string): boolean {
+  const parts = token.split(/[\/／]/).filter(part => part !== '')
+  return parts.length > 0 && parts.every(part => TIME_WORDS.has(part))
+}
+
 function parseHeadingFields(raw: string): ScriptSceneHeading {
   let rest = raw.trim()
+  let modifier = ''
+  const trailing = rest.match(/^(.*?)\s*[（(]([^）)]+)[）)]\s*$/)
+  if (trailing && SCENE_MODIFIERS.has(trailing[2].trim())) {
+    modifier = trailing[2].trim()
+    rest = trailing[1].trim()
+  } else {
+    const leading = rest.match(/^(\S+)\s+(.*)$/)
+    if (leading && SCENE_MODIFIERS.has(leading[1])) {
+      modifier = leading[1]
+      rest = leading[2].trim()
+    }
+  }
   let interior = ''
   const dotParts = rest.split(/\s*[·•]\s*/).map(part => part.trim()).filter(part => part !== '')
-  if (dotParts.length >= 2 && /^(内景|外景|内外景|内|外)$/.test(dotParts[0])) {
+  if (dotParts.length >= 2 && INTERIOR_TOKEN_RE.test(dotParts[0])) {
     interior = normaliseInterior(dotParts[0])
     rest = dotParts.slice(1).join(' ')
   } else {
-    const interiorMatch = rest.match(/^(内景|外景|内外景|内|外)\s*(.*)$/)
+    const interiorMatch = rest.match(/^(内景|外景|内外景|内\/外|外\/内|内外|内|外)\s*(.*)$/)
     if (interiorMatch) {
       interior = normaliseInterior(interiorMatch[1])
       rest = interiorMatch[2] ?? ''
@@ -275,29 +332,47 @@ function parseHeadingFields(raw: string): ScriptSceneHeading {
   const tokens = rest.split(/\s+/).filter(token => token !== '')
   let location = rest.trim()
   let time = ''
-  if (tokens.length === 1 && TIME_WORDS.has(tokens[0])) {
+  if (tokens.length === 1 && isTimeToken(tokens[0])) {
     // 结构编辑器新建场次可以先不填地点：`场3 内景 夜` 的「夜」是时间而非地点
     location = ''
     time = tokens[0]
   } else if (tokens.length >= 2) {
     const last = tokens[tokens.length - 1]
-    if (TIME_WORDS.has(last) || tokens.length >= 3) {
+    if (isTimeToken(last) || tokens.length >= 3) {
       time = last
       location = tokens.slice(0, -1).join(' ')
     }
   }
-  return { interior, location, time, raw: raw.trim() }
+  return { modifier, interior, location, time, raw: raw.trim() }
 }
 
 function normaliseInterior(value: string): string {
   if (value === '内') return '内景'
   if (value === '外') return '外景'
+  if (value === '内外' || value === '内/外' || value === '外/内') return '内外景'
   return value
+}
+
+/** 去掉转场行前缀（-> / → / 切至 / 转场），只留转场内容：落盘统一序列化为「-> 内容」 */
+function stripTransitionCue(value: string): string {
+  return value.trim().replace(/^(?:切至|转场)(?:[：:]\s*|\s+)/, '').trim()
+}
+
+function matchElementCue(line: string): { type: ScriptBlockType; label: string; text: string } | null {
+  for (const cue of ELEMENT_CUES) {
+    const matched = line.match(cue.pattern)
+    if (matched) return { type: cue.type, label: matched[1].trim(), text: (matched[2] ?? '').trim() }
+  }
+  return null
+}
+
+function blockLabel(block: ScriptBlock): string {
+  return block.label?.trim() || CUE_DEFAULT_LABELS[block.type] || ''
 }
 
 function blockWords(block: ScriptBlock): number {
   if (block.type === 'dialogue') return countWords(`${block.character ?? ''}${block.parenthetical ?? ''}${block.text}`)
-  if (block.type === 'parenthetical') return countWords(block.text)
+  if (block.type === 'narration') return countWords(`${block.label ?? ''}${block.text}`)
   return countWords(block.text)
 }
 
@@ -399,7 +474,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       continue
     }
 
-    const castMatch = line.match(/^(人物|角色|出场人物)[：:]\s*(.*)$/)
+    const castMatch = line.match(/^(人物|角色|出场人物|登场人物|出场)[：:]\s*(.*)$/)
     if (castMatch) {
       for (const name of splitCast(castMatch[2] ?? '')) {
         if (!current.cast.includes(name)) current.cast.push(name)
@@ -407,13 +482,17 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       continue
     }
 
-    if (line.startsWith('→')) {
-      current.blocks.push({ type: 'transition', text: line.replace(/^→\s*/, ''), line: lineNo })
+    if (line.startsWith('->')) {
+      current.blocks.push({ type: 'transition', text: stripTransitionCue(line.replace(/^->\s*/, '')), line: lineNo })
       continue
     }
-    const transitionMatch = line.match(/^(?:切至|转场)[：:]\s*(.*)$/)
+    if (line.startsWith('→')) {
+      current.blocks.push({ type: 'transition', text: stripTransitionCue(line.replace(/^→\s*/, '')), line: lineNo })
+      continue
+    }
+    const transitionMatch = line.match(/^(?:切至|转场)(?:[：:]\s*(.*)|\s+(.*))$/)
     if (transitionMatch) {
-      current.blocks.push({ type: 'transition', text: transitionMatch[1] ?? '', line: lineNo })
+      current.blocks.push({ type: 'transition', text: stripTransitionCue(transitionMatch[1] ?? transitionMatch[2] ?? ''), line: lineNo })
       continue
     }
 
@@ -423,8 +502,24 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       continue
     }
 
-    if (line.startsWith('△')) {
-      current.blocks.push({ type: 'action', text: line.replace(/^△\s*/, ''), line: lineNo })
+    if (line.startsWith('>')) {
+      current.blocks.push({ type: 'action', text: line.replace(/^>\s*/, ''), line: lineNo })
+      continue
+    }
+    const actionCue = line.match(/^动作[：:]\s*(.*)$/)
+    if (actionCue) {
+      current.blocks.push({ type: 'action', text: (actionCue[1] ?? '').trim(), line: lineNo })
+      continue
+    }
+    // 粘贴稿宽容：旧稿的动作符号仍识别，归一化/落盘统一输出「> 内容」
+    if (/^[△▲]/.test(line)) {
+      current.blocks.push({ type: 'action', text: line.replace(/^[△▲]\s*/, ''), line: lineNo })
+      continue
+    }
+
+    const elementCue = matchElementCue(line)
+    if (elementCue) {
+      current.blocks.push({ type: elementCue.type, text: elementCue.text, label: elementCue.label, line: lineNo })
       continue
     }
 
@@ -496,7 +591,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
 function isDialogueCue(value: string): boolean {
   if (STRUCTURAL_LABELS.has(value)) return false
   if (/[。！？，、；：〔〕（）()]/.test(value)) return false
-  if (/^(场|▲|△|→)/.test(value)) return false
+  if (/^(场|>|->|▲|△|→)/.test(value)) return false
   return true
 }
 
@@ -518,7 +613,10 @@ function computeStats(scenes: ScriptScene[]): ScriptStats {
       if (block.type === 'dialogue') {
         dialogueWords += blockWords(block)
         if (block.character) characters.add(block.character)
-      } else if (block.type === 'action' || block.type === 'parenthetical') {
+      } else if (block.type === 'narration') {
+        dialogueWords += blockWords(block)
+      } else if (block.type === 'action' || block.type === 'parenthetical' || block.type === 'subtitle'
+        || block.type === 'sfx' || block.type === 'music' || block.type === 'shot') {
         actionWords += blockWords(block)
       }
     }
@@ -539,6 +637,18 @@ function computeStats(scenes: ScriptScene[]): ScriptStats {
   }
 }
 
+/** 单块的标准落盘行形态（剧本序列化、TXT 导出与结构预览共用同一实现） */
+export function formatScriptBlock(block: ScriptBlock): string {
+  if (block.type === 'action') return `> ${block.text}`
+  if (block.type === 'dialogue') {
+    return `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
+  }
+  if (block.type === 'parenthetical') return `（${block.text}）`
+  if (block.type === 'transition') return `-> ${block.text}`
+  if (block.type === 'note') return `〔注〕${block.text}`
+  return `${blockLabel(block)}：${block.text}`
+}
+
 /** 序列化（唯一落盘形态）：头部字段 → 场次 → 块；空行只作可读分隔，解析时忽略 */
 export function serializeScript(doc: ScriptDocument): string {
   const lines: string[] = []
@@ -557,14 +667,7 @@ export function serializeScript(doc: ScriptDocument): string {
   for (const scene of doc.scenes) {
     lines.push(sceneHeadingText(scene))
     if (scene.cast.length > 0) lines.push(`人物：${scene.cast.join('、')}`)
-    for (const block of scene.blocks) {
-      if (block.type === 'action') lines.push(`△ ${block.text}`)
-      else if (block.type === 'dialogue') {
-        lines.push(`${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`)
-      } else if (block.type === 'parenthetical') lines.push(`（${block.text}）`)
-      else if (block.type === 'transition') lines.push(`→ ${block.text}`)
-      else lines.push(`〔注〕${block.text}`)
-    }
+    for (const block of scene.blocks) lines.push(formatScriptBlock(block))
     lines.push('')
   }
   return `${lines.join('\n').replace(/[ \t]+$/gm, '').replace(/\n+$/, '')}\n`

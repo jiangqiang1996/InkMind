@@ -112,7 +112,7 @@ import { isImeComposing } from '../../utils/ime'
 import { describeThrown } from '../../utils/errors'
 import type { FormInst, InputInst } from 'naive-ui'
 import type { PipelineTemplate } from '@shared/types/pipeline'
-import type { NovelItem, WorkTrack } from '@shared/types'
+import type { NovelItem } from '@shared/types'
 import { templateScopeOf, type WorkKind } from '@shared/work-kind'
 import TemplateCardGrid from '../pipeline/TemplateCardGrid.vue'
 /** 小说名称长度上限（模板 :maxlength 消费；真源 defaults/constants.json validation.novelNameMaxLength） */
@@ -128,8 +128,6 @@ export interface CreateNovelFormData {
   author: string
   /** 作品类型（创建后固化，不可转换） */
   kind: WorkKind
-  /** 兼容 tracks 形态：单元素 [kind] */
-  tracks: WorkTrack[]
   /** 基于已有反类型作品新建时的来源作品 ID（可选） */
   sourceNovelId?: string
 }
@@ -206,7 +204,7 @@ const form = reactive({
 
 /** 模板按作品类型筛选（shard 共用模板 + 对应类型专用模板） */
 const visibleTemplates = computed(() => templateOptions.value.filter(template => {
-  const scope = templateScopeOf(template.id, template.kind)
+  const scope = templateScopeOf(template.kind)
   return scope === 'shared' || scope === form.kind
 }))
 watch([() => form.kind, visibleTemplates], () => {
@@ -217,9 +215,9 @@ watch([() => form.kind, visibleTemplates], () => {
 
 /** 来源项目选项：新建剧本可选已有小说，新建小说可选已有剧本 */
 const sourceOptions = computed(() => props.projects
-  .filter(item => (item.kind ?? item.tracks?.[0] ?? 'novel') !== form.kind)
+  .filter(item => (item.kind ?? 'novel') !== form.kind)
   .map(item => {
-    const kindLabel = (item.kind ?? item.tracks?.[0] ?? 'novel') === 'screenplay' ? '剧本' : '小说'
+    const kindLabel = (item.kind ?? 'novel') === 'screenplay' ? '剧本' : '小说'
     return { label: `${item.name}（${kindLabel}）`, value: item.id }
   }))
 const sourceLabel = computed(() => form.kind === 'screenplay' ? '基于已有小说（可选）' : '基于已有剧本（可选）')
@@ -266,7 +264,6 @@ const handleConfirm = () => {
     templateId: form.templateId.trim(),
     author: form.author.trim(),
     kind,
-    tracks: [kind],
     ...(form.sourceNovelId ? { sourceNovelId: form.sourceNovelId } : {}),
   })
 }

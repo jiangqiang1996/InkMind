@@ -22,6 +22,8 @@
       <div class="script-stats" aria-label="剧本统计">
         <span class="script-stat">{{ doc.stats.scenes }} 场</span>
         <span class="script-stat">{{ doc.stats.words }} 字</span>
+        <span class="script-stat" title="对白与旁白字数">对白 {{ doc.stats.dialogueWords }} 字</span>
+        <span class="script-stat" title="动作与舞台提示等字数">动作 {{ doc.stats.actionWords }} 字</span>
         <span class="script-stat" :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
       </div>
 
@@ -35,8 +37,14 @@
       <div v-if="mode !== 'structure'" class="script-actions" role="group" aria-label="插入剧本块">
         <button type="button" class="script-chip" :disabled="locked" title="插入新场次" @click="insertScene">+ 场次</button>
         <button type="button" class="script-chip" :disabled="locked" title="插入对白" @click="emit('insert', '角色：台词\n')">+ 对白</button>
-        <button type="button" class="script-chip" :disabled="locked" title="插入动作" @click="emit('insert', '△ \n')">+ 动作</button>
-        <button type="button" class="script-chip" :disabled="locked" title="插入转场" @click="emit('insert', '→ 切至：\n')">+ 转场</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入动作（符号 &gt;）" @click="emit('insert', '> \n')">+ 动作</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入旁白" @click="emit('insert', '旁白：\n')">+ 旁白</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入表演提示" @click="emit('insert', '（提示）\n')">+ 提示</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入字幕" @click="emit('insert', '字幕：\n')">+ 字幕</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入音效" @click="emit('insert', '音效：\n')">+ 音效</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入音乐" @click="emit('insert', '音乐：\n')">+ 音乐</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入镜头" @click="emit('insert', '镜头：\n')">+ 镜头</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入转场（符号 -&gt;）" @click="emit('insert', '-> \n')">+ 转场</button>
       </div>
 
       <div v-if="episodes && episodes.length > 1" class="script-panel-section">
@@ -249,7 +257,7 @@ function sceneSeconds(scene: ScriptScene): number {
 }
 
 function sceneHeading(scene: ScriptScene): string {
-  return [scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
+  return [scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
 }
 
 function rangeClass(item: ScriptRangeCheckItem): string {

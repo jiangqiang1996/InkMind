@@ -19,6 +19,7 @@ import type { GeneratedImageFile, ImageGenerateRequest, ImageGeneratedPayload } 
 import { sendRendererEvent } from '../renderer-events.js'
 
 import { describeError } from '../../shared/error-text.js'
+import { validateImageRequestOptions } from '../../shared/image-options.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { createOpenAiImageFetch } from './openai-image-fetch.js'
 export type { GeneratedImageFile } from '../../shared/types/image.js'
@@ -332,12 +333,6 @@ function assertSafeReferencePath(imagePath: string, label: '参考图' | '蒙版
 // ---------------------------------------------------------------------------
 
 const IMAGE_MODES: readonly string[] = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
-const IMAGE_QUALITIES: readonly string[] = ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd']
-const IMAGE_BACKGROUNDS: readonly string[] = ['auto', 'transparent', 'opaque']
-const IMAGE_OUTPUT_FORMATS: readonly string[] = ['png', 'jpeg', 'webp']
-const IMAGE_MODERATIONS: readonly string[] = ['auto', 'low']
-const IMAGE_STYLES: readonly string[] = ['vivid', 'natural']
-const IMAGE_INPUT_FIDELITIES: readonly string[] = ['high', 'low']
 
 export type ResolvedImageMode = 'text-to-image' | 'image-to-image' | 'image-edit'
 
@@ -370,36 +365,6 @@ export function resolveImageOperation(input: {
   // mode 已校验为 IMAGE_MODES 之一且前两支已返回：此处只可能是 image-to-image / image-edit
   if (!hasReferences) throw new Error(`${mode === 'image-to-image' ? '图生图' : '图片编辑'}模式必须提供参考图（referencePaths）`)
   return mode
-}
-
-/** 校验 OpenAI 官方可选参数（值域与官方文档一致；未传/空串视为缺省） */
-function validateImageOptions(req: GenerateImageRequest): void {
-  const checks: Array<[keyof GenerateImageRequest, readonly string[], string, string]> = [
-    ['quality', IMAGE_QUALITIES, '图片质量', 'auto、low、medium、high、xhigh、max、standard、hd'],
-    ['background', IMAGE_BACKGROUNDS, '图片背景', 'auto、transparent、opaque'],
-    ['outputFormat', IMAGE_OUTPUT_FORMATS, '输出格式', 'png、jpeg、webp'],
-    ['moderation', IMAGE_MODERATIONS, '内容审核级别', 'auto、low'],
-    ['style', IMAGE_STYLES, '图片风格', 'vivid、natural'],
-    ['inputFidelity', IMAGE_INPUT_FIDELITIES, '输入保真度', 'high、low']
-  ]
-  for (const [key, allowed, label, options] of checks) {
-    const value = req[key]
-    if (value === undefined) continue
-    if (typeof value !== 'string' || !allowed.includes(value)) {
-      throw new Error(`${label}参数无效：${String(value)}（可选：${options}）`)
-    }
-  }
-  if (req.outputCompression !== undefined) {
-    if (typeof req.outputCompression !== 'number' || !Number.isInteger(req.outputCompression) || req.outputCompression < 0 || req.outputCompression > 100) {
-      throw new Error('输出压缩率参数无效（须为 0-100 的整数）')
-    }
-  }
-  if (req.user !== undefined && (typeof req.user !== 'string' || req.user.length > 256 || req.user.includes('\0'))) {
-    throw new Error('用户标识参数无效')
-  }
-  if (req.coverText !== undefined && typeof req.coverText !== 'boolean') {
-    throw new Error('封面文字开关参数无效')
-  }
 }
 
 /** 读取工作空间内图像输入（参考图 / 蒙版图）：路径守卫 + canonical 围栏 + 大小上限 + 图像签名确认 */
@@ -559,7 +524,7 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
   }
   const maskPath = typeof requestedMaskPath === 'string' && requestedMaskPath.trim() ? requestedMaskPath.trim() : undefined
   const operation = resolveImageOperation({ mode: req.mode, referencePaths, maskPath })
-  validateImageOptions(req)
+  validateImageRequestOptions(req)
 
   const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
   const resolved = resolveImageModelRef(models, req.modelId)

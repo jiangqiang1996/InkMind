@@ -433,6 +433,11 @@ a.md-link:hover {
 .cm-script-action { color: var(--ink-text); }
 .cm-script-dialogue { color: var(--ink-accent); font-weight: 600; }
 .cm-script-transition { color: var(--ink-cat-violet); font-weight: 600; }
+.cm-script-narration { color: var(--ink-cat-sky); font-style: italic; }
+.cm-script-subtitle { color: var(--ink-cat-emerald); font-weight: 600; }
+.cm-script-sfx { color: var(--ink-cat-orange); }
+.cm-script-music { color: var(--ink-cat-pink); }
+.cm-script-shot { color: var(--ink-cat-violet); }
 /* 剧本源码实时结构诊断：错误/提示所在行整行标记，配合源码状态条定位 */
 .cm-script-line-error { background: color-mix(in srgb, var(--ink-error) 12%, transparent); box-shadow: inset 3px 0 0 var(--ink-error); }
 .cm-script-line-warning { background: color-mix(in srgb, var(--ink-warning) 10%, transparent); box-shadow: inset 3px 0 0 var(--ink-warning); }

@@ -12,6 +12,7 @@ import { writeJson } from '../fs/json-ops.js'
 import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 import { parseMcpConfigStrict, saveMcpConfigText } from '../mcp/mcp-config.js'
 import { createSkill, installSkillsFromDirectory, loadSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
+import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { persistSkillBindings } from '../fs/agent-config.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
@@ -149,6 +150,7 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
       ...(files && files.length > 0 ? { files } : {}),
       ...(bindAgentIds.length > 0 ? { bindAgentIds } : {}),
     })
+    invalidateFlavorLexiconCache()
     broadcastConfigChanged('skillBindings')
     return { id: created.id, path: created.path, boundAgents: created.boundAgents }
   }
@@ -157,6 +159,7 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     if (!sourceDir) throw new Error('缺少 sourceDir 参数')
     if (!isAbsolute(sourceDir)) throw new Error(`sourceDir 仅接受绝对路径: ${sourceDir}`)
     const installed = await installSkillsFromDirectory(agentDir, sourceDir)
+    invalidateFlavorLexiconCache()
     broadcastConfigChanged('skillBindings')
     return installed
   }
@@ -164,6 +167,7 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     const skillId = typeof args.skillId === 'string' ? args.skillId.trim() : ''
     if (!skillId) throw new Error('缺少 skillId 参数')
     await uninstallSkill(agentDir, skillId)
+    invalidateFlavorLexiconCache()
     broadcastConfigChanged('skillBindings')
     return { success: true, skillId }
   }

@@ -34,7 +34,7 @@ import type {
 import { getAgentIdentity, type AgentIdentity } from './dsh-tools.js'
 import { saveGlobalAction } from './global-action-store.js'
 import { isMountedDir, resolveImportIntent, commitImportIntent, draftsRootDir } from './global-mount-registry.js'
-import { isSafeRelativePath } from '../../shared/rel-path.js'
+import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { isTextFileName } from '../../shared/text-files.js'
 import { INKMIND_DIR, CONSTANTS_FILE } from '../../shared/protocol.js'
@@ -69,10 +69,10 @@ function requireStringParam(value: unknown): string | null {
   return value.trim()
 }
 
-/** 非法路径段判定（落盘路径域，与 novel-ops validateNovelId 同威胁模型）：
- *  拒绝分隔符/盘符字符、'.'/'..' 遍历段与 NUL（save_draft / create_novel 共用口径） */
+/** 非法路径段判定：统一复用 shared/rel-path.isSafePathSegment（分隔符/盘符/控制字符/
+ *  遍历段/尾随点空格/Windows 保留设备名），save_draft 与 create_novel 共用同一口径 */
 function invalidPathSegment(value: string): boolean {
-  return /[\\/:*?"<>|]/.test(value) || value === '.' || value === '..' || value.includes('\0')
+  return !isSafePathSegment(value)
 }
 
 /** 可选字符串参数（create_novel name/author 契约）：undefined/null/空白串一律按留空处理

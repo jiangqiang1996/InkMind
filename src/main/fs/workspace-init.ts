@@ -17,6 +17,7 @@ import { seedWorkspaceDefaults } from './workspace-seed.js'
 import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates, assertNovelPath } from './novel-ops.js'
 
 import { describeError } from '../../shared/error-text.js'
+import { writeLog } from '../logger.js'
 /** 配置目录回退（app.getPath 不可用时的兜底）：惰性函数——模块顶层固化 homedir 会在
  *  导入时刻求值，测试注入 HOME/单测复位 app 路径后仍取旧值 */
 function fallbackConfigDir(): string {
@@ -337,8 +338,8 @@ async function moveDirectory(from: string, to: string): Promise<void> {
 async function logMigrationFailure(stage: string, error: unknown): Promise<void> {
   const detail = error instanceof Error ? error.stack ?? error.message : String(error)
   try {
-    // 动态载入避免 workspace-init ↔ logger 的静态循环；引导期模块仍使用原始 console 兜底。
-    const { writeLog } = await import('../logger.js')
+    // logger 与 workspace-init 共享函数级引用（双方都不在模块求值期调用对方）；引导期日志
+    // 通道异常时降级到原始 console，不得让留痕失败掀翻迁移错误。
     writeLog('error', 'workspace-init', `工作空间迁移${stage}失败: ${detail}`)
   } catch (logError) {
     console.error(`[workspace-init] 工作空间迁移${stage}失败且日志模块不可用:`, detail, logError)

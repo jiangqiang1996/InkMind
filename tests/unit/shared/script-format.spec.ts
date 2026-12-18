@@ -6,6 +6,7 @@ import {
   parseScript,
   serializeScript,
   normalizeScriptContent,
+  formatScriptBlock,
   checkScriptRanges,
   effectiveScriptRanges,
   isScriptFileName,
@@ -27,21 +28,21 @@ const SAMPLE = `〔集〕第1集 夜雨
 场1 内景 老宅书房 夜
 人物：沈砚、管家
 
-△ 雨点砸在窗棂上。沈砚坐在黑暗里，指尖敲着桌面。
-△ 门开了一条缝，管家探进半个身子。
+> 雨点砸在窗棂上。沈砚坐在黑暗里，指尖敲着桌面。
+> 门开了一条缝，管家探进半个身子。
 
 沈砚（低声）：把灯点上。
 （停顿）
 管家：是。
 
-△ 管家摸索着点灯，火苗一亮，照出墙上的遗像。
+> 管家摸索着点灯，火苗一亮，照出墙上的遗像。
 
-→ 切至：外景 老宅院 夜
+-> 外景 老宅院 夜
 
 场2 外景 老宅院 夜
 人物：沈砚
 
-△ 沈砚站在雨里，抬头看二楼那扇黑着的窗。
+> 沈砚站在雨里，抬头看二楼那扇黑着的窗。
 `
 
 describe('script-format / 解析', () => {
@@ -67,7 +68,7 @@ describe('script-format / 解析', () => {
     // 独立表演提示保留为独立块，不与对白内联提示互相覆盖
     expect(first.blocks[3]).toMatchObject({ type: 'parenthetical', text: '停顿' })
     expect(first.blocks[4]).toMatchObject({ type: 'dialogue', character: '管家', text: '是。' })
-    expect(first.blocks[6]).toMatchObject({ type: 'transition', text: '切至：外景 老宅院 夜' })
+    expect(first.blocks[6]).toMatchObject({ type: 'transition', text: '外景 老宅院 夜' })
 
     expect(second.number).toBe(2)
     expect(second.heading).toMatchObject({ interior: '外景', location: '老宅院', time: '夜' })
@@ -310,6 +311,140 @@ describe('script-format / 路径与区间', () => {
 `)
     expect(doc.scenes[0].blocks.map(block => block.type)).toEqual(['action', 'action', 'action', 'dialogue'])
     expect(doc.scenes[0].blocks[3]).toMatchObject({ character: '正常角色', text: '是对白' })
+  })
+
+  it('支持完整剧本元素：场次修饰、旁白/画外音、字幕、音效、音乐、镜头、动作与转场', () => {
+    const EXTENDED = `〔集〕第1集 测试
+
+场1 闪回 内景 老宅书房 夜
+人物：沈砚、管家
+> 雨点砸在窗棂上。
+> 门开了一条缝。
+沈砚（画外音）：把灯点上。
+（停顿）
+旁白：三年前，这座宅子还亮着灯。
+画外音：有人来了。
+VO：远处传来钟声。
+字幕：三年后
+屏幕文字：旧宅
+花字：注意
+音效：雷声轰鸣
+SFX：门轴轻响
+音乐：低沉的钢琴渐入
+BGM：鼓点逼近
+镜头：特写 掌心断木屑
+景别：全景 老宅院
+-> 外景 街道 日
+
+场2 内景 客厅 傍晚（梦境）
+登场人物：沈砚
+> 灯灭。
+
+场3 内/外 院子 日/夜
+> 风吹过。
+
+场4 外/内 走廊 连续
+> 脚步声。
+`
+    const doc = parseScript(EXTENDED, { fileName: '0001-测试.script' })
+    expect(doc.scenes).toHaveLength(4)
+    expect(doc.scenes[0].heading).toMatchObject({ modifier: '闪回', interior: '内景', location: '老宅书房', time: '夜' })
+    expect(doc.scenes[1].heading).toMatchObject({ modifier: '梦境', interior: '内景', location: '客厅', time: '傍晚' })
+    expect(doc.scenes[2].heading).toMatchObject({ modifier: '', interior: '内外景', location: '院子', time: '日/夜' })
+    expect(doc.scenes[3].heading).toMatchObject({ modifier: '', interior: '内外景', location: '走廊', time: '连续' })
+    expect(doc.scenes[0].cast).toEqual(['沈砚', '管家'])
+    expect(doc.scenes[1].cast).toEqual(['沈砚'])
+    expect(doc.scenes[0].blocks.map(block => block.type)).toEqual([
+      'action', 'action', 'dialogue', 'parenthetical',
+      'narration', 'narration', 'narration',
+      'subtitle', 'subtitle', 'subtitle',
+      'sfx', 'sfx', 'music', 'music', 'shot', 'shot', 'transition',
+    ])
+    expect(doc.scenes[0].blocks[2]).toMatchObject({ type: 'dialogue', character: '沈砚', parenthetical: '画外音', text: '把灯点上。' })
+    expect(doc.scenes[0].blocks[4]).toMatchObject({ type: 'narration', label: '旁白', text: '三年前，这座宅子还亮着灯。' })
+    expect(doc.scenes[0].blocks[5]).toMatchObject({ type: 'narration', label: '画外音', text: '有人来了。' })
+    expect(doc.scenes[0].blocks[7]).toMatchObject({ type: 'subtitle', label: '字幕', text: '三年后' })
+    expect(doc.scenes[0].blocks[11]).toMatchObject({ type: 'sfx', label: 'SFX', text: '门轴轻响' })
+    expect(doc.scenes[0].blocks[16]).toMatchObject({ type: 'transition', text: '外景 街道 日' })
+    // 旁白/字幕/音效等元素不进入人物表；对白含旁白，动作含其余非对白元素
+    expect(doc.stats.characters).toEqual(['管家', '沈砚'])
+    expect(doc.stats.dialogueWords).toBeGreaterThan(0)
+    expect(doc.stats.actionWords).toBeGreaterThan(0)
+    expect(doc.stats.words).toBeGreaterThanOrEqual(doc.stats.dialogueWords + doc.stats.actionWords)
+
+    const text = serializeScript(doc)
+    expect(text).toContain('场1 闪回 内景 老宅书房 夜')
+    expect(text).toContain('场2 梦境 内景 客厅 傍晚')
+    expect(text).toContain('场3 内外景 院子 日/夜')
+    expect(text).toContain('旁白：三年前，这座宅子还亮着灯。')
+    expect(text).toContain('画外音：有人来了。')
+    expect(text).toContain('屏幕文字：旧宅')
+    expect(text).toContain('SFX：门轴轻响')
+    expect(text).toContain('BGM：鼓点逼近')
+    expect(text).toContain('景别：全景 老宅院')
+    expect(text).toContain('> 雨点砸在窗棂上。')
+    expect(text).toContain('-> 外景 街道 日')
+    expect(text).not.toContain('△')
+    expect(text).not.toContain('→')
+    const again = parseScript(text, { fileName: '0001-测试.script' })
+    const shapeOf = (scene: typeof doc.scenes[number]) => ({
+      number: scene.number,
+      heading: {
+        modifier: scene.heading.modifier,
+        interior: scene.heading.interior,
+        location: scene.heading.location,
+        time: scene.heading.time,
+      },
+      cast: scene.cast,
+      blocks: scene.blocks.map(block => ({
+        type: block.type,
+        text: block.text,
+        character: block.character,
+        parenthetical: block.parenthetical,
+        label: block.label,
+      })),
+    })
+    expect(again.scenes.map(shapeOf)).toEqual(doc.scenes.map(shapeOf))
+  })
+
+  it('粘贴稿宽容：旧符号动作/转场仍可解析，落盘归一为文字标签', () => {
+    const doc = parseScript(`〔集〕第1集 旧稿
+
+场1 内景 房间 夜
+△ 旧动作一。
+▲ 旧动作二。
+动作：旧动作三。
+→ 切至：外景 街道 日
+转场：外景 码头 夜
+`)
+    expect(doc.scenes[0].blocks.map(block => block.type)).toEqual(['action', 'action', 'action', 'transition', 'transition'])
+    expect(doc.scenes[0].blocks[0].text).toBe('旧动作一。')
+    expect(doc.scenes[0].blocks[1].text).toBe('旧动作二。')
+    expect(doc.scenes[0].blocks[2].text).toBe('旧动作三。')
+    expect(doc.scenes[0].blocks[3].text).toBe('外景 街道 日')
+    expect(doc.scenes[0].blocks[4].text).toBe('外景 码头 夜')
+    const text = serializeScript(doc)
+    expect(text).toContain('> 旧动作一。')
+    expect(text).toContain('> 旧动作二。')
+    expect(text).toContain('> 旧动作三。')
+    expect(text).toContain('-> 外景 街道 日')
+    expect(text).toContain('-> 外景 码头 夜')
+    expect(text).not.toContain('△')
+    expect(text).not.toContain('▲')
+    expect(text).not.toContain('→')
+  })
+
+  it('单块标准行格式化：缺省标签按类型规范名输出', () => {
+    expect(formatScriptBlock({ type: 'action', text: '甲。', line: 1 })).toBe('> 甲。')
+    expect(formatScriptBlock({ type: 'dialogue', character: '甲', parenthetical: '低声', text: '乙。', line: 2 })).toBe('甲（低声）：乙。')
+    expect(formatScriptBlock({ type: 'parenthetical', text: '停顿', line: 3 })).toBe('（停顿）')
+    expect(formatScriptBlock({ type: 'transition', text: '切至', line: 4 })).toBe('-> 切至')
+    expect(formatScriptBlock({ type: 'note', text: '灯要灭', line: 5 })).toBe('〔注〕灯要灭')
+    expect(formatScriptBlock({ type: 'narration', text: '后来。', line: 6 })).toBe('旁白：后来。')
+    expect(formatScriptBlock({ type: 'subtitle', text: '三年后', line: 7 })).toBe('字幕：三年后')
+    expect(formatScriptBlock({ type: 'sfx', text: '雷声', line: 8 })).toBe('音效：雷声')
+    expect(formatScriptBlock({ type: 'music', text: '钢琴', line: 9 })).toBe('音乐：钢琴')
+    expect(formatScriptBlock({ type: 'shot', text: '特写', line: 10 })).toBe('镜头：特写')
   })
 
   it('头部无单元类型、带已小说化/自定义字段与备注时序列化仍可回读', () => {

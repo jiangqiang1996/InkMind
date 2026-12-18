@@ -28,14 +28,14 @@ export const scriptCapability: ToolCapability = {
   description: '剧本事务工具（只接受 剧本/正文/ 目录下的 .script 路径），用 action 选择动作：'
     + 'write = 整集写入（file_path + content）；patch = 按行区间定向修补（file_path + patches，行号从 1 起含端点，多个区间互不相交）；'
     + 'inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。'
-    + '格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头；对白「角色：台词」；提示写「（提示）」；转场以 → 开头。'
+    + '格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/画外音「旁白：内容」；字幕「字幕：内容」；音效「音效：内容」；音乐「音乐：内容」；镜头「镜头：内容」；转场写「-> 内容」（也认 切至：）。'
     + '宿主会重排场号、过字符完整性闸门并留版本快照；格式错误整集不落盘。写完后用 action=inspect 复核。'
     + 'novelId 可选（提供时为作品内相对路径；缺省时 file_path/paths 用 <作品目录>/剧本/正文/... 形式）。',
   parameters: {
     action: { type: 'string', required: true, enum: ['write', 'patch', 'inspect'], description: '动作：write（整集写入）/ patch（按行修补）/ inspect（只读体检）' },
     novelId: optStr('作品 ID（可选；提供时 file_path/paths 为作品内相对路径）'),
     file_path: optStr('write/patch：剧本文件路径（如 剧本/正文/0001-夜雨.script）'),
-    content: optStr('write：整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）'),
+    content: optStr('write：整集剧本全文（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；不要写 Markdown 代码围栏）'),
     patches: {
       type: 'array',
       description: 'patch：补丁数组，每项形如 { start_line: 12, end_line: 13, text: "替换后的剧本行" }',

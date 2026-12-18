@@ -1,6 +1,6 @@
 /**
  * 作品类型适用面纯函数（src/shared/work-kind.ts）：
- * - 归一/匹配；未知技能/模板缺省 shared 兜底（旧工作空间缺 frontmatter 时两轨通用）。
+ * - 归一/匹配；技能/模板适用面只认声明值，缺失或未知一律回落 shared（两轨共用）。
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -27,12 +27,14 @@ describe('work-kind 适用面', () => {
     expect(agentMatchesKind('writer', 'screenplay')).toBe(false)
   })
 
-  it('未知技能/模板 ID 且未声明适用面时兜底 shared（两轨共用）', () => {
-    expect(skillScopeOf('unknown-skill-id')).toBe('shared')
-    expect(skillScopeOf('write-script')).toBe('screenplay')
-    expect(skillScopeOf('write-script', 'novel')).toBe('novel')
-    expect(templateScopeOf('unknown-template-id')).toBe('shared')
-    expect(templateScopeOf('template-script-writing')).toBe('screenplay')
-    expect(templateScopeOf('template-script-writing', 'shared')).toBe('shared')
+  it('技能/模板适用面只认声明值：缺失或未知值兜底 shared（两轨共用）', () => {
+    expect(skillScopeOf()).toBe('shared')
+    expect(skillScopeOf('bogus')).toBe('shared')
+    expect(skillScopeOf('screenplay')).toBe('screenplay')
+    expect(skillScopeOf('novel')).toBe('novel')
+    expect(templateScopeOf()).toBe('shared')
+    expect(templateScopeOf('bogus')).toBe('shared')
+    expect(templateScopeOf('screenplay')).toBe('screenplay')
+    expect(templateScopeOf('shared')).toBe('shared')
   })
 })

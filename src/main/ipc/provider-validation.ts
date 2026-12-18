@@ -10,7 +10,7 @@ export function invalidConfigInput(message: string): Error & { code: 'EAGENT_CON
 
 /** 工作空间 .inkmind 配置目录（未初始化统一抛「工作空间未初始化」）：
  *  静默返回空值会让渲染端落入空态，误导用户以为配置丢失。
- *  实现单一真源 = `ipc/workspace-dir.ts`，此处保留导出以兼容既有调用方。 */
+ *  实现单一真源 = `ipc/workspace-dir.ts`；settings.ts / image.ts 经本模块统一取用。 */
 export { requireInkmindDir } from './workspace-dir.js'
 
 /** URL 语法/协议守卫（允许内网/本地地址：Ollama、vLLM 等本地 OpenAI 兼容服务是合法接入目标），

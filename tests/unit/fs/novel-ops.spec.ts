@@ -22,7 +22,6 @@ import {
   isNovelDirIdShape,
   mergeAdoptedNovelRecords,
   scanUnregisteredNovels,
-  detectWorkTracks,
 } from '../../../src/main/fs/novel-ops'
 import { createEntry } from '../../../src/main/fs/file-ops'
 import { C } from '../../../src/shared/app-config'
@@ -96,14 +95,12 @@ describe('createNovel', () => {
   it('默认为小说项目：不创建剧本目录', async () => {
     const novel = await createNovel(workspaceRoot, { name: '默认类型' }, recordsPath)
     expect(novel.kind).toBe('novel')
-    expect(novel.tracks).toEqual(['novel'])
     expect(existsSync(join(novel.path, '剧本'))).toBe(false)
   })
 
   it('剧本项目：独立剧本目录结构，不创建小说目录', async () => {
     const novel = await createNovel(workspaceRoot, { name: '剧本项目', kind: 'screenplay' }, recordsPath)
     expect(novel.kind).toBe('screenplay')
-    expect(novel.tracks).toEqual(['screenplay'])
     expect(existsSync(join(novel.path, '剧本', '大纲'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '正文'))).toBe(true)
     expect(existsSync(join(novel.path, '剧本', '00-剧本设定.md'))).toBe(true)
@@ -116,24 +113,20 @@ describe('createNovel', () => {
     for (const dir of ['设计', '总纲', '卷纲', '章纲', '正文', '伏笔']) {
       expect(existsSync(join(novel.path, dir)), dir).toBe(false)
     }
-    expect(detectWorkTracks(novel.path)).toEqual(['screenplay'])
   })
 
-  it('旧 tracks 单元素兼容；同时传两种类型直接拒绝', async () => {
-    const legacy = await createNovel(workspaceRoot, { name: '旧入参', tracks: ['screenplay'] }, recordsPath)
-    expect(legacy.kind).toBe('screenplay')
-    expect(legacy.tracks).toEqual(['screenplay'])
+  it('非法作品类型直接拒绝且不创建目录或记录', async () => {
     await expect(
-      createNovel(workspaceRoot, { name: '双轨禁止', tracks: ['novel', 'screenplay'] }, recordsPath),
-    ).rejects.toThrow('作品类型只能选择小说或剧本之一')
+      createNovel(workspaceRoot, { name: '非法类型', kind: 'bogus' as never }, recordsPath),
+    ).rejects.toThrow('作品类型无效')
+    expect(await listNovelRecords(workspaceRoot, recordsPath)).toEqual([])
   })
 
-  it('listNovels 返回 kind 与单元素 tracks', async () => {
+  it('listNovels 返回 kind', async () => {
     const novel = await createNovel(workspaceRoot, { name: '类型列表', kind: 'screenplay' }, recordsPath)
     const list = await listNovels(workspaceRoot, recordsPath)
     const found = list.find(item => item.id === novel.id)
     expect(found?.kind).toBe('screenplay')
-    expect(found?.tracks).toEqual(['screenplay'])
   })
 
   it('创建 status.json 使用 schemaVersion 2', async () => {

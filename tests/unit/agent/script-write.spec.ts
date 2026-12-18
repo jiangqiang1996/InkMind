@@ -98,6 +98,32 @@ describe('script-write / 整集写入', () => {
     expect(parseScript(await readFile(join(cwd, SCRIPT), 'utf-8')).header.sources[0].hash).toBe('')
   })
 
+  it('完整剧本元素经整集写入归一后仍保持类型与顺序（场次修饰/旁白/字幕/音效/音乐/镜头）', async () => {
+    const result = await writeWholeScript(domain(), SCRIPT, `〔集〕第1集 完整元素
+
+场1 闪回 内景 老宅书房 夜
+人物：沈砚
+> 灯影摇晃。
+> 门开。
+沈砚（画外音）：把灯点上。
+旁白：三年前。
+字幕：三年后
+音效：雷声
+音乐：钢琴
+镜头：特写 断木屑
+-> 外景 街道 日
+`, { agentId: 'screenwriter', taskId: 't1' })
+    expect(result.ok).toBe(true)
+    const doc = parseScript(await readFile(join(cwd, SCRIPT), 'utf-8'))
+    expect(doc.scenes[0].heading).toMatchObject({ modifier: '闪回', interior: '内景', location: '老宅书房', time: '夜' })
+    expect(doc.scenes[0].blocks.map(block => block.type)).toEqual([
+      'action', 'action', 'dialogue', 'narration', 'subtitle', 'sfx', 'music', 'shot', 'transition',
+    ])
+    expect(doc.scenes[0].blocks[2]).toMatchObject({ type: 'dialogue', character: '沈砚', parenthetical: '画外音' })
+    expect(doc.scenes[0].blocks[8]).toMatchObject({ type: 'transition', text: '外景 街道 日' })
+    expect(doc.stats.characters).toEqual(['沈砚'])
+  })
+
   it('拒绝非剧本路径', async () => {
     const result = await writeWholeScript(domain(), '正文/0001-开端.txt', SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
     expect(result.ok).toBe(false)

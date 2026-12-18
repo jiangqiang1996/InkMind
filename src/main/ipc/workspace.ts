@@ -7,7 +7,7 @@ import type { WindowManager } from '../window-manager.js'
 import type { NovelItem } from '../../shared/types/index.js'
 import { getWorkspaceRoot, getAppConfigPath, adoptUnregisteredNovels } from '../fs/workspace-init.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, normalizeWorkTracks, type NovelDeletionReport } from '../fs/novel-ops.js'
+import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, type NovelDeletionReport } from '../fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from '../fs/novel-busy-guard.js'
 import { findNovelCover } from '../fs/novel-cover.js'
 import { createPipelineFromTemplate } from '../pipeline/template-store.js'
@@ -187,9 +187,7 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     if (input.kind !== undefined && input.kind !== null && input.kind !== 'novel' && input.kind !== 'screenplay') throw new Error('作品类型无效（只能是小说或剧本）')
     if (input.sourceNovelId !== undefined && input.sourceNovelId !== null && typeof input.sourceNovelId !== 'string') throw new Error('来源作品参数无效')
     const sourceNovelId = typeof input.sourceNovelId === 'string' ? input.sourceNovelId.trim() : undefined
-    const kind = typeof input.kind === 'string'
-      ? input.kind as 'novel' | 'screenplay'
-      : (input.tracks !== undefined ? normalizeWorkTracks(input.tracks)[0] : undefined)
+    const kind = typeof input.kind === 'string' ? input.kind as 'novel' | 'screenplay' : undefined
     const novel = await createNovel(root, {
       ...(typeof input.name === 'string' ? { name: input.name } : {}),
       ...(author ? { author } : {}),

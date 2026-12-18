@@ -18,6 +18,21 @@ const castMark = Decoration.mark({ class: 'cm-script-cast' })
 const actionMark = Decoration.mark({ class: 'cm-script-action' })
 const dialogueMark = Decoration.mark({ class: 'cm-script-dialogue' })
 const transitionMark = Decoration.mark({ class: 'cm-script-transition' })
+const narrationMark = Decoration.mark({ class: 'cm-script-narration' })
+const subtitleMark = Decoration.mark({ class: 'cm-script-subtitle' })
+const sfxMark = Decoration.mark({ class: 'cm-script-sfx' })
+const musicMark = Decoration.mark({ class: 'cm-script-music' })
+const shotMark = Decoration.mark({ class: 'cm-script-shot' })
+
+const SCENE_LINE_RE = /^(?:场(?:景)?|\d+\s*[.、．]\s*(?:内景|外景|内外景|内\/外|外\/内|内外|内|外))/
+const CAST_LINE_RE = /^(?:人物|角色|出场人物|登场人物|出场)[：:]/
+const ACTION_LINE_RE = /^(?:>|动作[：:]|[△▲])/
+const TRANSITION_LINE_RE = /^(?:->|→|转场[：:]|切至(?:[：:]|\s))/
+const NARRATION_LINE_RE = /^(?:旁白|画外音|内心独白|独白|内心|画外|O\.S\.|OS|V\.O\.|VO)[：:]/i
+const SUBTITLE_LINE_RE = /^(?:字幕|屏幕文字|屏幕字幕|画外字幕|片头字幕|片尾字幕|花字)[：:]/
+const SFX_LINE_RE = /^(?:音效|效果音|SFX)[：:]/i
+const MUSIC_LINE_RE = /^(?:音乐|配乐|BGM|MUSIC)[：:]/i
+const SHOT_LINE_RE = /^(?:镜头|景别|运镜|分镜)[：:]/
 
 function buildDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>()
@@ -26,16 +41,27 @@ function buildDecorations(view: EditorView): DecorationSet {
     let line = doc.lineAt(from)
     while (line.from <= to) {
       const text = line.text
+      const markLine = (mark: Decoration) => builder.add(line.from, line.from + Math.min(text.length, 80), mark)
       if (text.startsWith('〔')) {
         builder.add(line.from, line.from + Math.min(text.length, 48), metaMark)
-      } else if (/^场(?:景)?/.test(text)) {
-        builder.add(line.from, line.from + Math.min(text.length, 80), sceneMark)
-      } else if (/^(人物|角色|出场人物)[：:]/.test(text)) {
-        builder.add(line.from, line.from + Math.min(text.length, 80), castMark)
-      } else if (text.startsWith('△')) {
-        builder.add(line.from, line.from + 1, actionMark)
-      } else if (text.startsWith('→')) {
-        builder.add(line.from, line.from + 1, transitionMark)
+      } else if (SCENE_LINE_RE.test(text)) {
+        markLine(sceneMark)
+      } else if (CAST_LINE_RE.test(text)) {
+        markLine(castMark)
+      } else if (ACTION_LINE_RE.test(text)) {
+        builder.add(line.from, line.from + Math.min(text.length, 80), actionMark)
+      } else if (TRANSITION_LINE_RE.test(text)) {
+        builder.add(line.from, line.from + text.length, transitionMark)
+      } else if (NARRATION_LINE_RE.test(text)) {
+        markLine(narrationMark)
+      } else if (SUBTITLE_LINE_RE.test(text)) {
+        markLine(subtitleMark)
+      } else if (SFX_LINE_RE.test(text)) {
+        markLine(sfxMark)
+      } else if (MUSIC_LINE_RE.test(text)) {
+        markLine(musicMark)
+      } else if (SHOT_LINE_RE.test(text)) {
+        markLine(shotMark)
       } else {
         const cue = text.match(/^([^：:（(]{1,24})(?:[（(][^）)]*[）)])?[：:]/)
         if (cue) builder.add(line.from, line.from + cue[0].length, dialogueMark)

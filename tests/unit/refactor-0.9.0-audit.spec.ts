@@ -1,13 +1,13 @@
 /**
- * 0.9.0「Harness 原生化」重构审计（计划 ↔ 源码逐条比对哨兵）：
+ * 0.9.0「Harness 原生化」重构审计（重构事实 ↔ 源码逐条比对哨兵）：
  *
- * 把 `docs/refactor-0.9.0-harness-native.md` 七波落地事实编码为可重复执行的静态源码断言——
+ * 把 0.9.0 七波落地事实编码为可重复执行的静态源码断言——
  * 存在面（新文件 / 新 API / 新常量段 / 新 IPC 通道 / 新构建与打包接线）、删除面（移除的
  * 旧文件与标识不得复辟）、接线面（官方 loader 引导链、Loader 纪律、Escape 仲裁收口、
  * 官方文件工具挂载）、依赖面（源码导入的 `@deepseek-ai/*` 包必须全部在 package.json 声明
- * ——防止「未声明直接依赖」类缺陷回归，dsh-tool-fs 曾整类命中）与文档自洽（七波已落地标记、
- * 已知余量为无）。行为面（引导、拆装、对话全链）由既有 spec 与 e2e 覆盖，本规格只做
- * 源码比对：真实文件系统读取 + JSON/文本断言，零网络、零模型、零运行时挂载。
+ * ——防止「未声明直接依赖」类缺陷回归，dsh-tool-fs 曾整类命中）。行为面（引导、拆装、
+ * 对话全链）由既有 spec 与 e2e 覆盖，本规格只做源码比对：真实文件系统读取 + JSON/文本
+ * 断言，零网络、零模型、零运行时挂载。
  */
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -89,19 +89,6 @@ const constants = JSON.parse(readApp('defaults/constants.json')) as ConstantsSha
 const packageJson = JSON.parse(readApp('package.json')) as PackageShape
 const constantsText = readApp('defaults/constants.json')
 const ipcText = JSON.stringify(constants.ipcChannels)
-
-describe('0.9.0 重构审计 · 计划文档自洽', () => {
-  it('七个波次全部标记已落地，已知余量为无', () => {
-    const doc = readApp('docs/refactor-0.9.0-harness-native.md')
-    const lines = doc.split(/\r?\n/)
-    const waves = lines.filter(line => /^### 第[一二三四五六七]波/.test(line))
-    expect(waves).toHaveLength(7)
-    for (const heading of waves) expect(heading, heading).toContain('已落地')
-    const remainderStart = lines.findIndex(line => /^### 已知余量/.test(line))
-    expect(remainderStart).toBeGreaterThanOrEqual(0)
-    expect(lines.slice(remainderStart).join('\n')).toContain('（无')
-  })
-})
 
 describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 内置 MCP）', () => {
   it('用户变量整体下线：旧文件不存在、标识不得复辟', () => {

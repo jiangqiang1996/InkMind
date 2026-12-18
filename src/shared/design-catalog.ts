@@ -7,7 +7,6 @@
 // 取值真源 defaults/constants.json designCatalog 段（工作空间可覆盖），禁止代码内出现目录名字面量。
 import { C } from './app-config.js'
 import type { CatalogNode } from './catalog-types.js'
-import type { WorkTrack } from './types/index.js'
 import type { WorkKind } from './work-kind.js'
 
 // ============================================================
@@ -165,10 +164,9 @@ export function getTemplateDirectoryPaths(): string[] {
  * - 剧本项目：按剧本创作组织——剧本/（设定、角色表、连续性台账、大纲/、正文/、视觉资产/）与 资料库/，
  *   不创建小说专属的设计/总纲/卷纲/章纲/正文/伏笔目录。
  */
-export function getTemplateDirectoryPathsForTracks(tracks: readonly WorkTrack[]): string[] {
-  const selected = new Set<WorkTrack>(tracks.length > 0 ? tracks : ['novel'])
+export function getTemplateDirectoryPathsForKind(kind: WorkKind): string[] {
   const dirNames = C().dirNames
-  if (selected.has('screenplay') && !selected.has('novel')) {
+  if (kind === 'screenplay') {
     const script = dirNames.screenplay
     return [
       script,
