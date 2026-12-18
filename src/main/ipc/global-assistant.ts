@@ -594,41 +594,55 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
 
   // ── 执行器注册（kind → 落地逻辑；确认时刻重跑全部预检） ──
 
-  registerGlobalActionExecutor('createNovel', async card => {
+  const executeCreateProject = async (card: Parameters<Parameters<typeof registerGlobalActionExecutor>[1]>[0]) => {
     const params = card.params as CreateNovelActionParams
-    // 中止登记先于建书（长耗时前置作业）：放弃卡片若已到达，控制器已被 abort，
+    // 项目类型以确认卡种类为准（createScreenplay 恒为 screenplay；createNovel 兼容 params.kind 覆盖）
+    const kind: 'novel' | 'screenplay' = card.kind === 'createScreenplay' || params.kind === 'screenplay'
+      ? 'screenplay'
+      : 'novel'
+    const kindLabel = kind === 'screenplay' ? '剧本' : '小说'
+    const listLabel = kind === 'screenplay' ? '剧本列表' : '小说列表'
+    // 中止登记先于建项目（长耗时前置作业）：放弃卡片若已到达，控制器已被 abort，
     // runDelegatedNovelTask 复用同键控制器并在入口即中止（不再建会话/委派后置任务）
     registerDelegatedRun(card.id)
     try {
       if (!Array.isArray(params.drafts)) throw new Error('草稿列表参数无效')
+      if (params.sourceNovelId !== undefined && typeof params.sourceNovelId !== 'string') throw new Error('来源作品参数无效')
       const root = await requireWorkspaceRoot()
       const agentDir = join(root, INKMIND_DIR)
       // 书名允许重复（书号解耦：目录名=随机 ID 天然隔离），无唯一性终检
+      // sourceNovelId：跨类型参考来源，createNovel 只读源项目并把必要产物复制到新项目 资料库/来源小说|来源剧本
       const novel = await createNovel(root, {
         ...(params.name ? { name: params.name } : {}),
-        ...(params.author ? { author: params.author } : {})
+        ...(params.author ? { author: params.author } : {}),
+        ...(kind === 'screenplay' ? { kind } : {}),
+        ...(params.sourceNovelId ? { sourceNovelId: params.sourceNovelId } : {}),
       }, getAppConfigPath())
-      // 模板的唯一作用是快速初始化流水线的区块树；模板缺失或区块代理不可用时只记留痕，书照常建
+      const actionWord = kind === 'screenplay' ? '建剧本' : '建书'
+      // 模板的唯一作用是快速初始化流水线的区块树；模板缺失或区块代理不可用时只记留痕，项目照常建
       if (params.templateId) {
         await createPipelineFromTemplate(novel.path, agentDir, novel.id, novel.name, params.templateId)
-          .catch(err => writeLog('warn', 'main', `[global-assistant] 建书模板初始化失败 id=${novel.id} templateId=${params.templateId} detail=${describeError(err)}`))
+          .catch(err => writeLog('warn', 'main', `[global-assistant] ${actionWord}模板初始化失败 id=${novel.id} templateId=${params.templateId} detail=${describeError(err)}`))
       }
       windowManager.broadcastNovelsChanged()
-      // 不再自动开窗：执行完毕告知书名，用户在小说列表手动点击进入
+      // 不再自动开窗：执行完毕告知书名，用户在对应列表手动点击进入
       let copied = 0
       try {
         copied = await copyDraftsIntoNovel(agentDir, novel.path, params.drafts)
       } catch (err) {
-        // 建书成功但草稿复制失败：书保留（目录已播种，用户可手工整理），失败原因如实回卡
-        throw new Error(`小说已创建，但草稿复制失败：${describeError(err)}`)
+        // 建项目成功但草稿复制失败：项目保留（目录已播种，用户可手工整理），失败原因如实回卡
+        throw new Error(`${kindLabel}已创建，但草稿复制失败：${describeError(err)}`)
       }
-      writeLog('info', 'main', `[global-assistant] 对话建书完成 id=${novel.id} 草稿复制=${copied}`)
-      const createdMessage = `小说「${novel.name}」已创建${copied > 0 ? `，${copied} 个草稿文件已就位` : ''}；请在小说列表中点击进入`
+      writeLog('info', 'main', `[global-assistant] 对话${actionWord}完成 id=${novel.id} 草稿复制=${copied}${novel.derivedFrom ? ` 来源=${novel.derivedFrom.id}` : ''}`)
+      const sourceNote = novel.derivedFrom
+        ? `，来源${novel.derivedFrom.kind === 'novel' ? '小说' : '剧本'}《${novel.derivedFrom.name}》参考已复制到 资料库/${novel.derivedFrom.kind === 'novel' ? '来源小说' : '来源剧本'}/`
+        : ''
+      const createdMessage = `${kindLabel}「${novel.name}」已创建${sourceNote}${copied > 0 ? `，${copied} 个草稿文件已就位` : ''}；请在${listLabel}中点击进入`
       if (!params.initialTask) {
         return { ok: true, message: createdMessage, novelId: novel.id }
       }
-      // 后置任务直做（小说域委派执行，不开窗；问答卡落列表窗，进度以子会话卡片回全局对话）
-      const progress = createDelegateRelay(windowManager, card.id, `建书后置任务「${novel.name}」执行中`)
+      // 后置任务直做（作品域委派执行，不开窗；问答卡落列表窗，进度以子会话卡片回全局对话）
+      const progress = createDelegateRelay(windowManager, card.id, `${actionWord}后置任务「${novel.name}」执行中`)
       try {
         const outcome = await runDelegatedNovelTask({
           novelId: novel.id,
@@ -638,24 +652,26 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
           abortKey: card.id,
           onSubSessionEvent: progress.relay,
         })
-        writeLog('info', 'main', `[global-assistant] 建书后置任务完成 id=${novel.id} 写入=${outcome.fileChanges.length}`)
+        writeLog('info', 'main', `[global-assistant] ${actionWord}后置任务完成 id=${novel.id} 写入=${outcome.fileChanges.length}`)
         progress.settle(true, '')
         return {
           ok: true,
-          message: `小说「${novel.name}」已创建，后置任务已完成（写入 ${outcome.fileChanges.length} 个文件）；请在小说列表中点击进入`,
+          message: `${kindLabel}「${novel.name}」已创建，后置任务已完成（写入 ${outcome.fileChanges.length} 个文件）；请在${listLabel}中点击进入`,
           novelId: novel.id,
         }
       } catch (err) {
-        // 书与草稿保留，后置失败如实回卡（用户进窗后续做）
-        const message = `小说已创建，但后置任务失败：${describeError(err)}；可在小说列表进入工作空间继续`
+        // 项目与草稿保留，后置失败如实回卡（用户进窗后续做）
+        const message = `${kindLabel}已创建，但后置任务失败：${describeError(err)}；可在${listLabel}进入工作空间继续`
         progress.settle(false, message)
         throw new Error(message)
       }
     } finally {
-      // 无论建书/草稿/广播/委派哪个阶段失败，登记都由本执行器兜底摘除；委派执行器自身也做幂等摘除。
+      // 无论建项目/草稿/广播/委派哪个阶段失败，登记都由本执行器兜底摘除；委派执行器自身也做幂等摘除。
       releaseDelegatedRun(card.id)
     }
-  })
+  }
+  registerGlobalActionExecutor('createNovel', executeCreateProject)
+  registerGlobalActionExecutor('createScreenplay', executeCreateProject)
 
 
   registerGlobalActionExecutor('updateSettings', async card => {

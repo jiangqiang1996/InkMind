@@ -39,6 +39,12 @@
       </n-dropdown>
     </template>
     <div class="editor-toolbar-right">
+      <!-- 剧本源码/结构切换：与保存入口同居工具栏右端，源码编辑时随时可切回结构模式；
+           结构模式的对应入口在场景卡片编辑器顶栏（场次导航收起时仍可达） -->
+      <div v-if="isScriptFile" class="view-switch script-view-switch" role="group" aria-label="剧本编辑模式">
+        <button type="button" :class="{ active: scriptMode !== 'source' }" :aria-pressed="scriptMode !== 'source'" title="场景卡片与块编辑" @click="emit('update:scriptMode', 'structure')">结构</button>
+        <button type="button" :class="{ active: scriptMode === 'source' }" :aria-pressed="scriptMode === 'source'" title="纯文本源码编辑（实时结构校验）" @click="emit('update:scriptMode', 'source')">源码</button>
+      </div>
       <!-- Markdown 视图切换（编辑/分屏/预览）：与保存入口同居工具栏右端。激活态取实际渲染模式
            （effectiveViewMode）：宽度不足导致分屏退化时，切换按钮回落选中态而非停在分屏 -->
       <div v-if="fileType === 'markdown'" class="view-switch" role="group" aria-label="Markdown 视图">
@@ -70,6 +76,7 @@ import {
 import { NDropdown, NIcon } from 'naive-ui'
 import { useCoverGeneration } from '../../composables/useCoverGeneration'
 import { isCoverPromptPath } from '@shared/cover-prompt-file'
+import { isScriptFileName } from '@shared/script-format'
 import { SAVE_STATE_LABELS } from '../../utils/save-state'
 import type { EditorViewMode } from '../../utils/editor-view-mode'
 import type { MarkdownBlockFormat, MarkdownInsertFormat, MarkdownFormat } from '../../utils/markdown-formatting'
@@ -94,9 +101,12 @@ const props = withDefaults(defineProps<{
   activeHeading?: number
   /** 保存状态徽章：dirty/saving/saved 渲染，clean/缺省不占位 */
   saveState?: SaveState
+  /** 剧本编辑模式（structure=场景卡片 / source=源码；仅 .script 文件显示切换） */
+  scriptMode?: 'source' | 'structure'
 }>(), {
   viewMode: 'edit',
   effectiveViewMode: 'edit',
+  scriptMode: 'source',
 })
 
 const activeFormatSet = computed(() => new Set(props.activeFormats ?? []))
@@ -108,6 +118,8 @@ const titleOf = (normal: string): string => (props.disabled && props.disabledRea
 
 /** 封面入口可见性：仅封面提示词文件（封面设计目录下的 Markdown） */
 const isCoverPrompt = computed(() => isCoverPromptPath(props.path))
+/** 剧本文件标识：显示结构/源码编辑模式切换 */
+const isScriptFile = computed(() => Boolean(props.path && isScriptFileName(props.path)))
 
 const emit = defineEmits<{
   bold: []
@@ -121,6 +133,7 @@ const emit = defineEmits<{
   'insert-table': [size: { rows: number; cols: number }]
   save: []
   'update:viewMode': [value: EditorViewMode]
+  'update:scriptMode': [value: 'source' | 'structure']
 }>()
 
 const headingOptions = computed(() => [1, 2, 3, 4, 5, 6].map(level => ({

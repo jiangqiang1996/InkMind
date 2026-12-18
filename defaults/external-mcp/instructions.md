@@ -14,9 +14,10 @@
 
 ## 硬规则
 
-1. **小说级操作必须显式带 `novelId`。** 缺省时先调用 `list_novels` 或 `resolve_novel` 让用户选择；创建新书用 `create_novel`，导入用 `import_novel`。不要猜小说，也不要沿用上一本书的 id。
+1. **作品级操作必须显式带 `novelId`。** 缺省时先调用 `list_novels` 或 `resolve_novel` 让用户选择；创建小说用 `create_novel`，创建剧本用 `create_screenplay`（或 `create_novel` + `kind: "screenplay"`），导入用 `import_novel`。不要猜作品，也不要沿用上一本书的 id。
+   跨类型转换参考：把已有小说转成剧本 / 基于已有小说创作剧本时，用 `create_screenplay({ sourceNovelId })` 新建剧本项目（系统把来源小说复制到新项目 `资料库/来源小说/`，**绝不修改原小说**）；基于已有剧本创建小说时用 `create_novel({ kind: "novel", sourceNovelId })`（复制到 `资料库/来源剧本/`，**绝不修改原剧本**）。
 2. **AGENTS.md 由工具读取。** 全局与项目 AGENTS.md 不再自动内联到布局回执或流程提示词；开始任何流程前调用 `get_instructions`（缺省附带内容）或用你自己的文件工具读取。优先级：用户当轮指令 > 项目 AGENTS.md > 全局 AGENTS.md。
-3. **内容文件由你创建/编辑。** 墨灵不提供内容文件的读写工具；用你自己的文件工具写正文、设计、大纲、思维导图、时间轴、角色卡与关系图。唯一例外是导入搬运：`import_place` 按你写的计划逐字复制原稿（不生成、不改写），原稿保留在资料库。
+3. **内容文件由你创建/编辑；需要宿主事务闸门时可用 `script` / `chapter_write` / `chapter_patch`。** 墨灵不提供通用内容文件的读写工具；用你自己的文件工具写设计、大纲、思维导图、时间轴、角色卡与关系图。剧本 `.script` 正文可用 `script`（write/patch/inspect）走宿主格式归一、场号重排、字符完整性闸门与版本快照；章节正文可用 `chapter_write` / `chapter_patch` 走宿主装配闸门。导入搬运由 `import_place` 按你写的计划逐字复制原稿（不生成、不改写），原稿保留在资料库。
 4. **格式先用 `get_format_spec` 查规范。** 思维导图 `.mind`、时间轴 `.tl`、关系图 `.rel`、角色卡 `.md` 都必须落到软件能解析的目录与结构；正文落盘前可先用 `check_body_text` 做写前体检（返回装配后的期望全文），写完调用 `validate_file`，有错误就修正再校验；发布前可用 `inspect_body`（mode: `flavor`）自查 AI 味，返回 `unavailable: true` 时不下 AI 味结论。
 5. **外部写入不记版本历史。** 不要调用版本工具；需要回滚请用你自己的备份；覆写已有文件前先读原文——外部写入不可回滚。
 6. **导入原稿保留在 `资料库/导入原稿/`，不要建议删除。** 导入后的搬运台账也保留。
@@ -33,7 +34,11 @@
 
 - 选书：`list_novels` / `resolve_novel`
 - 建书：`create_novel`
-- 小说布局与 AGENTS.md：`get_novel_layout` / `get_instructions`
+- 建剧本（可基于已有小说）：`create_screenplay`
+- 跨类型转换参考：`create_screenplay({ sourceNovelId })`（小说→剧本） / `create_novel({ kind: "novel", sourceNovelId })`（剧本→小说），源项目只读
+- 作品布局与 AGENTS.md：`get_novel_layout` / `get_instructions`
+- 剧本事务：`script`（write/patch/inspect）
+- 章节事务：`chapter_write` / `chapter_patch`
 - 工作空间布局与工作区说明：`get_workspace_layout`
 - 章节字数区间：`plan_chapter` / `get_novel_layout` / `validate_file` / `count_words` 回执
 - 角色关系图投影：`read_character_graph`

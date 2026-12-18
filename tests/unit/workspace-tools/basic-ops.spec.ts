@@ -42,10 +42,10 @@ describe('workspace-tools/basic-ops', () => {
     await expect(requireWorkspace()).rejects.toThrow(C().uiMessages.workspaceNotReady)
   })
 
-  it('内部清单保持 id/name/author/path；外部清单附加 AGENTS.md 并按最近打开倒序', async () => {
+  it('内部清单保持 id/name/author/path(+kind)；外部清单附加 AGENTS.md 并按最近打开倒序', async () => {
     expect(await listNovelSummaries()).toEqual([
-      { id: 'n1', name: '书一', author: '作者', path: 'C:/ws/n1' },
-      { id: 'n2', name: '书二', author: '', path: 'C:/ws/n2' },
+      { id: 'n1', name: '书一', author: '作者', path: 'C:/ws/n1', kind: 'novel' },
+      { id: 'n2', name: '书二', author: '', path: 'C:/ws/n2', kind: 'novel' },
     ])
     const options = await listNovelOptions()
     expect(options[0].id).toBe('n1')

@@ -177,7 +177,7 @@
 
         <!-- Sidebar Footer -->
         <div class="sidebar-footer">
-          <span class="footer-stat" title="仅统计「正文」目录下文件的字数">正文 {{ totalNovelWords.toLocaleString() }} 字</span>
+          <span class="footer-stat" :title="bodyWordsTitle">{{ isScreenplayProject ? '剧本' : '正文' }} {{ totalBodyWords.toLocaleString() }} 字</span>
           <button class="footer-btn" title="刷新" aria-label="刷新文件树" :disabled="treeRefreshing" @click="refreshTreeFromFooter">
             <n-icon size="14" :class="{ spinning: treeRefreshing }"><Refresh /></n-icon>
           </button>
@@ -274,7 +274,9 @@
           :editor-font-size="editorFontSize"
           :suppress-selection-bar="floatingVisible"
           :structure-mode="structureMode"
+          :script-mode="scriptEditorMode"
           @change="handleEditorChange"
+          @update:script-mode="setScriptEditorMode"
           @selection-change="selection = $event"
           @select-tab="selectTab"
           @close-tab="closeTab"
@@ -372,6 +374,7 @@
               :save-state="activeState?.saveState || 'clean'"
               @change="handleEditorChange"
               @save="saveActive"
+              @update:mode="setScriptEditorMode"
             />
           </template>
           <template #surface-overlay>
@@ -767,6 +770,7 @@
       :visible="commandPaletteVisible"
       :mode="commandPaletteMode"
       :file-tree="editor.fileTree"
+      :project-kind="projectKind"
       @close="commandPaletteVisible = false"
       @execute-command="handleCommandExecute"
       @open-file="handleCommandOpenFile"
@@ -834,6 +838,7 @@ import type {
   EditorSelection,
   FileTreeNodeData,
   SubSessionCard,
+  WorkTrack,
 } from '@shared/types'
 // 次级面板/diff 视图异步加载（白屏治理/开窗提速）：首帧只解析编辑区必需的同步依赖，
 // 这些组件的 chunk 推迟到首次打开时拉取。宿主侧粘滞挂载门见下方 stickyMounted——
@@ -876,6 +881,7 @@ const ROLLBACK_UI = C().ui.versionHistory
 const MAIN_OUTLINE_DIR = C().dirNames.mainOutline
 const MAIN_TEXT_DIR = C().dirNames.mainText
 const SCREENPLAY_DIR = C().dirNames.screenplay
+const SCREENPLAY_BODY_DIR = `${SCREENPLAY_DIR}/${C().dirNames.screenplayBody}`
 /** 整书导出文案段（菜单项/成功与失败提示；真源 constants bookExport） */
 const bookExportUI = C().bookExport
 const MATERIAL_DIR = C().dirNames.material
@@ -1534,12 +1540,16 @@ provide(CATALOG_DESCRIPTIONS_KEY, catalogDescriptions)
 // novelDisplayName 只进 UI（面包屑/aria），WORKSPACE_NOVELS_CHANGED 广播驱动刷新（列表页改名同步）
 const novelId = computed(() => String(route.params.id || ''))
 const novelDisplayName = ref(C().app.untitledNovelName)
+/** 作品类型创建后固化：供底栏文案/命令面板过滤/新建落点按小说或剧本区分 */
+const projectKind = ref<WorkTrack>('novel')
+const isScreenplayProject = computed(() => projectKind.value === 'screenplay')
 let unsubscribeNovelsChanged: (() => void) | undefined
 async function loadNovelDisplayName(): Promise<void> {
   if (!novelId.value) return
   try {
     const result = await window.inkmind.workspace.getNovel({ novelId: novelId.value })
     if (result.novel?.name?.trim()) novelDisplayName.value = result.novel.name
+    if (result.novel) projectKind.value = result.novel.kind ?? result.novel.tracks?.[0] ?? 'novel'
   } catch (e) {
     // 展示名读取失败不阻断工作台（面包屑停留占位名）；console.error 经 main.ts 转发落盘
     console.error('[EditorLayout] 书籍展示名读取失败:', describeThrown(e))
@@ -1745,12 +1755,16 @@ const openingPaths = reactive(new Set<string>())
 const activeFileLocked = computed(() => activeTab.value
   ? status.isLocked(activeTab.value.path) || openingPaths.has(activeTab.value.path)
   : false)
-const totalNovelWords = computed(() => {
+/** 正文/剧本文本目录：小说为「正文」，剧本为「剧本/正文」 */
+const bodyDir = computed(() => (isScreenplayProject.value ? SCREENPLAY_BODY_DIR : MAIN_TEXT_DIR))
+const bodyWordsTitle = computed(() => (isScreenplayProject.value ? '仅统计「剧本/正文」目录下文件的字数' : '仅统计「正文」目录下文件的字数'))
+const totalBodyWords = computed(() => {
   // 需要读取节点 wordCount 字段（utils/tree 的路径收集助手不承载）：保留组件内遍历
   let total = 0
+  const prefix = `${bodyDir.value}/`
   const visit = (nodes: FileTreeNodeData[]) => {
     for (const node of nodes) {
-      if (node.type === 'file' && node.path.startsWith(`${MAIN_TEXT_DIR}/`) && typeof node.wordCount === 'number') total += node.wordCount
+      if (node.type === 'file' && node.path.startsWith(prefix) && typeof node.wordCount === 'number') total += node.wordCount
       if (node.children) visit(node.children)
     }
   }
@@ -4098,13 +4112,13 @@ function handleGlobalKeydown(event: KeyboardEvent) {
       return
     }
   }
-  // Ctrl+Shift+N: new file in 正文 (CommandPalette-advertised shortcut)
+  // Ctrl+Shift+N: new file in 正文/剧本正文 (CommandPalette-advertised shortcut)
   if (modifier && event.shiftKey && key === 'n') {
     // 输入域让位必须在 preventDefault 之前：先吞键再 return 会让输入框里的快捷键静默失效
     if (isTextEntryTarget(event.target)) return
     event.preventDefault()
-    if (!beginCreateFor('file', MAIN_TEXT_DIR)) {
-      message.warning(C().uiMessages.editorBodyDirMissing)
+    if (!beginCreateFor('file', bodyDir.value)) {
+      message.warning(isScreenplayProject.value ? '未找到剧本正文目录（剧本/正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
     }
     return
   }
@@ -4269,8 +4283,8 @@ function handleCommandExecute(commandId: string) {
       // 右键菜单目录，与 Ctrl+Shift+N 入口的固定「正文」目标漂移；beginCreate 在 node 缺失时
       // 静默返回，命令入口必须有可感知结果
       const node = contextMenuState.value.visible ? contextMenuState.value.node : null
-      if (!beginCreateFor('file', node?.type === 'directory' ? node.path : MAIN_TEXT_DIR)) {
-        message.warning(C().uiMessages.editorBodyDirMissing)
+      if (!beginCreateFor('file', node?.type === 'directory' ? node.path : bodyDir.value)) {
+        message.warning(isScreenplayProject.value ? '未找到剧本正文目录（剧本/正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
       }
       break
     }

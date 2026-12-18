@@ -22,6 +22,7 @@ import type * as PlaceModule from '../../../src/main/agent/import-place.js'
 import { setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/dsh-tools.js'
 import {
   createCreateNovelTool,
+  createCreateScreenplayTool,
   createDelegateTaskTool,
   createImportNovelTool,
   createImportPlaceTool,
@@ -36,7 +37,8 @@ import { rmWithRetry } from '../../helpers/cleanup'
 
 const holders = vi.hoisted(() => ({
   workspaceRoot: '',
-  novels: [] as Array<{ id: string; name: string; path?: string }>,
+  novels: [] as Array<{ id: string; name: string; path?: string; kind?: 'novel' | 'screenplay' }>,
+  sourceLookupError: false,
   delegated: null as null | Record<string, unknown>,
   mockRunDelegated: vi.fn(),
   mockDeleteNovel: vi.fn(async () => undefined),
@@ -72,7 +74,10 @@ vi.mock('../../../src/main/fs/novel-ops.js', async importOriginal => {
     ...mod,
     listNovels: vi.fn(async () => holders.novels),
     listNovelRecords: vi.fn(async () => holders.novels),
-    getNovelRecord: vi.fn(async (_root: string, novelId: string) => holders.novels.find(novel => novel.id === novelId) ?? null),
+    getNovelRecord: vi.fn(async (_root: string, novelId: string) => {
+      if (holders.sourceLookupError) throw new Error('record corrupt')
+      return holders.novels.find(novel => novel.id === novelId) ?? null
+    }),
     deleteNovel: holders.mockDeleteNovel,
   }
 })
@@ -151,6 +156,7 @@ beforeEach(async () => {
   externalDir = await mkdtemp(join(tmpdir(), 'inkmind-gx-ext-'))
   holders.workspaceRoot = workspaceRoot
   holders.novels = []
+  holders.sourceLookupError = false
   holders.delegated = null
   holders.mockRunDelegated.mockReset()
   holders.mockRunDelegated.mockImplementation(async (input: unknown) => {
@@ -599,5 +605,95 @@ describe('create_novel initialTask 后置任务', () => {
     const [card] = listGlobalActions()
     expect(card.params).toMatchObject({ initialTask: { agentId: 'writer', task: '撰写总纲' } })
     expect(card.preview.some(line => line.includes('后置任务（writer）'))).toBe(true)
+  })
+})
+
+describe('create_screenplay 建剧本与跨类型参考', () => {
+  const screenplayTool = createCreateScreenplayTool() as unknown as RawTool
+  const novelTool = createCreateNovelTool() as unknown as RawTool
+
+  it('创建剧本确认卡：kind=createScreenplay、label=创建剧本、params.kind=screenplay', async () => {
+    const out = parsed(await run(screenplayTool, { name: '夜雨短剧', author: '作者', drafts: [] }))
+    expect(out.ok).toBe(true)
+    expect(out.label).toBe(C().globalAssistant.confirmCardLabels.createScreenplay)
+    const [card] = listGlobalActions()
+    expect(card.kind).toBe('createScreenplay')
+    expect(card.params).toEqual({ name: '夜雨短剧', author: '作者', kind: 'screenplay', drafts: [] })
+    expect(card.preview).toContain('类型：剧本')
+    expect(card.preview).toContain('剧本名：夜雨短剧')
+    expect(card.preview).toContain('草稿：无（创建空剧本）')
+  })
+
+  it('基于已有小说创建剧本：携带 sourceNovelId 并提示来源参考；源项目不被修改（仅建卡）', async () => {
+    holders.novels = [{ id: 'nv-src', name: '源小说', kind: 'novel' }]
+    const out = parsed(await run(screenplayTool, { name: '改编剧本', sourceNovelId: ' nv-src ', drafts: [] }))
+    expect(out.ok).toBe(true)
+    const [card] = listGlobalActions()
+    expect(card.params).toEqual({ name: '改编剧本', kind: 'screenplay', sourceNovelId: 'nv-src', drafts: [] })
+    expect(card.preview.some(line => line.includes('来源参考：小说《源小说》'))).toBe(true)
+    expect(card.preview.some(line => line.includes('资料库/来源小说/'))).toBe(true)
+    expect(card.preview.some(line => line.includes('源作品只读'))).toBe(true)
+  })
+
+  it('基于已有剧本创建小说：create_novel 支持 kind=novel + sourceNovelId 并提示复制到 来源剧本', async () => {
+    holders.novels = [{ id: 'sp-src', name: '源剧本', kind: 'screenplay' }]
+    const out = parsed(await run(novelTool, { name: '小说化', sourceNovelId: 'sp-src', drafts: [] }))
+    expect(out.ok).toBe(true)
+    const [card] = listGlobalActions()
+    expect(card.kind).toBe('createNovel')
+    expect(card.params).toEqual({ name: '小说化', sourceNovelId: 'sp-src', drafts: [] })
+    expect(card.preview.some(line => line.includes('来源参考：剧本《源剧本》'))).toBe(true)
+    expect(card.preview.some(line => line.includes('资料库/来源剧本/'))).toBe(true)
+  })
+
+  it('同类型来源与不存在的来源均拒绝建卡', async () => {
+    holders.novels = [
+      { id: 'nv-src', name: '源小说', kind: 'novel' },
+      { id: 'sp-src', name: '源剧本', kind: 'screenplay' },
+    ]
+    expect(parsed(await run(screenplayTool, { name: '同名类型', sourceNovelId: 'sp-src', drafts: [] })))
+      .toEqual({ code: 'EAGENT_MODEL', message: '来源作品《源剧本》与新建作品类型相同；转换参考仅在小说与剧本之间建立' })
+    expect(parsed(await run(screenplayTool, { name: '不存在', sourceNovelId: 'ghost', drafts: [] })))
+      .toEqual({ code: 'EAGENT_MODEL', message: '来源作品不存在：ghost' })
+    holders.sourceLookupError = true
+    expect(parsed(await run(screenplayTool, { name: '读取失败', sourceNovelId: 'nv-src', drafts: [] })))
+      .toEqual({ code: 'EAGENT_MODEL', message: '来源作品无效: record corrupt' })
+    holders.sourceLookupError = false
+    expect(listGlobalActions()).toEqual([])
+  })
+
+  it('sourceNovelId 非字符串与 create_novel 传非法 kind 均拒绝', async () => {
+    expect(parsed(await run(screenplayTool, { name: 'x', sourceNovelId: 42, drafts: [] })))
+      .toEqual({ code: 'EAGENT_MODEL', message: 'sourceNovelId 参数必须是字符串' })
+    expect(parsed(await run(novelTool, { name: 'x', kind: 'stage', drafts: [] })))
+      .toEqual({ code: 'EAGENT_MODEL', message: 'kind 只能是 novel 或 screenplay' })
+    expect(listGlobalActions()).toEqual([])
+  })
+
+  it('create_novel 传 kind=screenplay 走剧本建卡；短剧后置任务 writer 不适用、screenwriter 可用', async () => {
+    const viaNovelTool = parsed(await run(novelTool, { name: '通用入口建的短剧', kind: 'screenplay', drafts: [] }))
+    expect(viaNovelTool.ok).toBe(true)
+    const [convertedCard] = listGlobalActions()
+    expect(convertedCard.kind).toBe('createScreenplay')
+    expect(convertedCard.params).toMatchObject({ name: '通用入口建的短剧', kind: 'screenplay' })
+    const explicitNovel = parsed(await run(novelTool, { name: '显式小说', kind: 'novel', drafts: [] }))
+    expect(explicitNovel.ok).toBe(true)
+    clearGlobalActions()
+    const rejected = parsed(await run(screenplayTool, {
+      name: '短剧', drafts: [], initialTask: { agentId: 'writer', task: '写分集大纲' },
+    }))
+    expect(rejected.code).toBe('EAGENT_MODEL')
+    expect(String(rejected.message)).toContain('不适用于剧本项目')
+    const ok = parsed(await run(screenplayTool, {
+      name: '短剧', drafts: [], initialTask: { agentId: 'screenwriter', task: '写分集大纲', skillIds: ['write-script'] },
+    }))
+    expect(ok.ok).toBe(true)
+    const [card] = listGlobalActions()
+    expect(card.kind).toBe('createScreenplay')
+    expect(card.params).toMatchObject({
+      name: '短剧',
+      kind: 'screenplay',
+      initialTask: { agentId: 'screenwriter', task: '写分集大纲', skillIds: ['write-script'] },
+    })
   })
 })

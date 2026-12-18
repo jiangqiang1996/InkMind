@@ -4,7 +4,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { scriptHighlight } from '@/renderer/utils/script-highlight'
+import { scriptDiagnostics, scriptHighlight } from '@/renderer/utils/script-highlight'
 
 const SAMPLE = `〔集〕第1集 夜雨
 场1 内景 老宅书房 夜
@@ -38,5 +38,57 @@ describe('script-highlight', () => {
 
     view.dispatch({ changes: { from: 0, to: 0, insert: '△ 新动作。\n' } })
     expect(parent.querySelector('.cm-script-action')).toBeTruthy()
+  })
+
+  it('实时结构诊断：空文档不标记，错误/提示行分别加对应行级类，文档变更后刷新', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    view = new EditorView({
+      state: EditorState.create({ doc: '', extensions: [scriptDiagnostics('0001-夜雨.script')] }),
+      parent,
+    })
+    expect(parent.querySelector('.cm-script-line-error')).toBeNull()
+    expect(parent.querySelector('.cm-script-line-warning')).toBeNull()
+
+    // 场号重复是 error；角色不在人物表是 warning；同一行既有 error 又有 warning 时保留 error
+    const broken = `〔集〕第1集 夜雨
+场1 内景 老宅书房 夜
+人物：沈砚
+场1 外景 老宅院 夜
+陌生人：我来了。
+`
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: broken } })
+    expect(parent.querySelectorAll('.cm-script-line-error').length).toBeGreaterThan(0)
+    expect(parent.querySelectorAll('.cm-script-line-warning').length).toBeGreaterThan(0)
+
+    // 改成合法短剧后诊断清空
+    const fixed = `〔集〕第1集 夜雨
+场1 内景 老宅书房 夜
+人物：沈砚
+△ 雨点砸在窗棂上。
+沈砚：把灯点上。
+`
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: fixed } })
+    expect(parent.querySelector('.cm-script-line-error')).toBeNull()
+    expect(parent.querySelector('.cm-script-line-warning')).toBeNull()
+  })
+
+  it('实时结构诊断：缺标题但文件名可推导时不报提示，普通透明切换不触发重算', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    view = new EditorView({
+      state: EditorState.create({
+        doc: '场1 内景 地点 夜\n△ 动作。\n',
+        extensions: [scriptDiagnostics('0001-夜雨.script'), EditorState.readOnly.of(false)],
+      }),
+      parent,
+    })
+    // 场景正常、标题由文件名补齐：无 error/warning 行
+    expect(parent.querySelector('.cm-script-line-error')).toBeNull()
+    expect(parent.querySelector('.cm-script-line-warning')).toBeNull()
+
+    // 仅选区变化（docChanged=false）不报错且保持原状
+    view.dispatch({ selection: { anchor: 1 } })
+    expect(parent.querySelector('.cm-script-line-error')).toBeNull()
   })
 })

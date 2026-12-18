@@ -477,9 +477,9 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
     expect(rejection(await call('list_novels'))).toBe(C().uiMessages.workspaceNotReady)
   })
 
-  it('列小说透出 id、名称、作者、目录四个字段', async () => {
+  it('列小说透出 id、名称、作者、目录与作品类型五个字段', async () => {
     state.novels = [{ id: 'n1', name: '甲书', author: '作者甲', path: novelDir }]
-    expect(payload(await call('list_novels'))).toEqual([{ id: 'n1', name: '甲书', author: '作者甲', path: novelDir }])
+    expect(payload(await call('list_novels'))).toEqual([{ id: 'n1', name: '甲书', author: '作者甲', path: novelDir, kind: 'novel' }])
   })
 
   it('列小说遇到 Error 与非 Error 抛值都转成拒绝文本', async () => {

@@ -34,6 +34,7 @@ import { setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/ds
 import {
   createSaveDraftTool,
   createCreateNovelTool,
+  createCreateScreenplayTool,
   createImportNovelTool,
   createImportPlaceTool,
   createImportFinishTool,
@@ -121,6 +122,7 @@ function makeAllTools(): RawTool[] {
   return [
     createSaveDraftTool(),
     createCreateNovelTool(),
+    createCreateScreenplayTool(),
     createImportNovelTool(),
     createImportPlaceTool(),
     createImportFinishTool(),
@@ -248,8 +250,8 @@ describe('会话守卫与工具清单自证', () => {
 
   it('全部工厂产物的 tool.name 互不重复', () => {
     const factoryNames = makeAllTools().map(tool => tool.name)
-    expect(factoryNames).toHaveLength(39)
-    expect(new Set(factoryNames).size).toBe(39)
+    expect(factoryNames).toHaveLength(40)
+    expect(new Set(factoryNames).size).toBe(40)
   })
 
   it('全部工具的 output.render 都按 SDK 契约把结果值渲染为文本块', () => {

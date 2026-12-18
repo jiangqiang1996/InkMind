@@ -31,6 +31,10 @@
         <span v-if="doc.issues.length > 0" class="sbe-issue-chip" :class="{ 'has-error': errorCount > 0 }">{{ errorCount > 0 ? `${errorCount} 个格式错误` : `${doc.issues.length} 条提示` }}</span>
       </div>
       <div class="sbe-actions">
+        <div class="sbe-mode-switch" role="group" aria-label="剧本编辑模式">
+          <button type="button" class="sbe-mode-btn active" aria-pressed="true" title="场景卡片与块编辑">结构</button>
+          <button type="button" class="sbe-mode-btn" aria-pressed="false" title="纯文本源码编辑（实时结构校验）" @click="emit('update:mode', 'source')">源码</button>
+        </div>
         <button type="button" class="sbe-btn" :disabled="locked" title="按当前顺序重排场号" @click="renumberScenes">重排场号</button>
         <button type="button" class="sbe-btn" :disabled="locked" @click="addScene(model.scenes.length)">+ 场次</button>
         <button type="button" class="sbe-btn primary" :disabled="locked || saveState === 'saving'" @click="saveActive">{{ saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '保存' : '已保存' }}</button>
@@ -259,6 +263,7 @@ const emit = defineEmits<{
   change: [content: string]
   save: []
   'focus-scene': [index: number]
+  'update:mode': [mode: 'source' | 'structure']
 }>()
 
 const rootRef = ref<HTMLElement | null>(null)
@@ -683,7 +688,11 @@ defineExpose({ focusScene, focusLine })
 .sbe-range.is-neutral { color: var(--ink-text-sub); }
 .sbe-issue-chip { padding: 1px 7px; border: 1px solid var(--ink-warning); border-radius: 999px; color: var(--ink-warning); }
 .sbe-issue-chip.has-error { border-color: var(--ink-error); color: var(--ink-error); }
-.sbe-actions { display: flex; gap: 6px; }
+.sbe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sbe-mode-switch { display: flex; padding: 2px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg-sub); }
+.sbe-mode-btn { min-width: 34px; height: 22px; padding: 0 5px; border: 0; border-radius: calc(var(--ink-radius-sm) - 2px); background: transparent; color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-micro); }
+.sbe-mode-btn.active { background: var(--ink-panel-raised); color: var(--ink-accent); font-weight: 700; }
+.sbe-mode-btn:hover:not(.active) { color: var(--ink-text); }
 .sbe-btn, .sbe-chip { padding: 3px 8px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-panel-raised); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); }
 .sbe-btn:hover:not(:disabled), .sbe-chip:hover:not(:disabled) { color: var(--ink-accent); border-color: var(--ink-accent-line); }
 .sbe-btn.primary { color: var(--ink-accent); border-color: var(--ink-accent-line); font-weight: 700; }

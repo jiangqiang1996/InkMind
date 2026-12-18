@@ -7,7 +7,7 @@
 // 文案真源 = defaults/constants.json ui.createEntry（工作空间覆盖层可改）；C() 一律在函数体内
 // 惰性读取（禁止模块顶层消费）。
 import { C } from '@shared/app-config'
-import { isCharacterDesignDir, isOutlineFormatDir } from '@shared/outline-formats'
+import { isCharacterDesignDir, isOutlineFormatDir, isScreenplayBodyDir } from '@shared/outline-formats'
 
 /** 父目录首段（根/空 → 空串；反斜杠归一为正斜杠） */
 function firstSegment(relPath: string): string {
@@ -26,6 +26,7 @@ export function createEntryNamePlaceholder(parentPath: string): string {
   const ui = C().ui.createEntry
   const path = parentPath.replace(/\\/g, '/')
   if (firstSegment(path) === C().dirNames.mainText) return ui.namePlaceholderBody
+  if (isScreenplayBodyDir(path)) return ui.namePlaceholderScript
   if (isCharacterDesignDir(path)) return ui.namePlaceholderCharacter
   if (isOutlineFormatDir(path)) return ui.namePlaceholderOutline
   return ui.namePlaceholderDefault

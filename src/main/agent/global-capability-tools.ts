@@ -40,11 +40,34 @@ export const capabilityAliases: Record<string, string> = {
 const alreadyRegistered = new Set([
   'list_novels',
   'create_novel',
+  'create_screenplay',
   'create_pipeline',
   'run_pipeline',
   'pipeline_status',
   'list_pipelines',
   'update_tool_bindings',
+  // 以下能力与内置代理工具（dsh-tools）或已显式注册的全局工具同名同能力：
+  // 全局助手侧已由对应工具注册承载，能力清单不再重复注册一份（避免工具名冲突）。
+  'save_draft',
+  'script',
+  'chapter_write',
+  'chapter_patch',
+  'chapter_begin',
+  'chapter_append',
+  'chapter_commit',
+  'chapter_abort',
+  'generate_image',
+  'count_words',
+  'inspect_body',
+  'check_chapter_titles',
+  'run_skill_script',
+  'import_novel',
+  'import_place',
+  'import_finish',
+  'rename_scan',
+  'update_app_settings',
+  'update_mcp_config',
+  'manage_skills',
 ])
 
 /** 变更类能力的确认卡种类（能力清单按「是否需要用户确认」标记） */

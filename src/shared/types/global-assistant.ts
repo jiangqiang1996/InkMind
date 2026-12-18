@@ -1,13 +1,14 @@
 // 全局助手（列表页对话窗）契约类型：确认卡、对话请求与响应形状。
 // 频道名/草稿目录/白名单等取值真源 defaults/constants.json globalAssistant 段；本文件只定义形状。
 import type { AgentId } from './agent.js'
-import type { PendingDelivery } from './index.js'
+import type { PendingDelivery, WorkTrack } from './index.js'
 import type { PipelineAuthoringConfig } from './pipeline.js'
 
-/** 确认卡类型（全局变更族：建书 / 设置段 / MCP / 技能 / 工具权限 / 恢复出厂 / 建流水线 / 跑流水线 /
+/** 确认卡类型（全局变更族：建书/建剧本 / 设置段 / MCP / 技能 / 工具权限 / 恢复出厂 / 建流水线 / 跑流水线 /
  *  单键设置 / 自定义代理增删改 / 插件装卸；模型经全局工具创建，用户确认后主进程执行） */
 export type GlobalActionKind =
   | 'createNovel'
+  | 'createScreenplay'
   | 'updateSettings'
   | 'updateMcp'
   | 'manageSkills'
@@ -30,16 +31,23 @@ export function isTerminalActionStatus(status: GlobalActionStatus): boolean {
   return status === 'executed' || status === 'failed' || status === 'discarded'
 }
 
-/** create_novel 工具参数：name 可缺省（落占位名，进入工作台后可改）；drafts 为草稿文件 → 新书相对路径的映射（可空 = 只建空书）；
- *  initialTask 可选：建书后在全局助手内直接完成后置任务（写大纲/试读章节等），完成后告知书名、用户手动进入 */
+/** create_novel / create_screenplay 工具参数：name 可缺省（落占位名，进入工作台后可改）；drafts 为草稿文件 → 新项目相对路径的映射（可空 = 只建空项目）；
+ *  kind 指定新建项目类型（缺省 novel；create_screenplay 恒为 screenplay）；sourceNovelId 为跨类型参考来源作品
+ *  （仅允许小说与剧本互为来源：新建剧本可基于已有小说，新建小说可基于已有剧本；源项目只读不修改，必要产物复制到
+ *  新项目 资料库/来源小说 或 资料库/来源剧本）；
+ *  initialTask 可选：建项目后在全局助手内直接完成后置任务（写大纲/试读章节等），完成后告知项目名、用户手动进入 */
 export interface CreateNovelActionParams {
   name?: string
   /** 作者名（可选；缺省回落全局默认作者名） */
   author?: string
-  /** 建书时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；缺省=空白骨架） */
+  /** 项目类型（缺省按确认卡种类推断：createNovel=novel，createScreenplay=screenplay） */
+  kind?: WorkTrack
+  /** 跨类型参考来源作品 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）；源作品只读 */
+  sourceNovelId?: string
+  /** 建项目时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；缺省=空白骨架） */
   templateId?: string
   drafts: Array<{ draftName: string; fileName: string; targetPath: string }>
-  /** 建书后直做的后置任务（缺省 = 只建空书）；agentId 须为小说域代理，task 为具体写作要求 */
+  /** 建项目后直做的后置任务（缺省 = 只建空项目）；agentId 须为对应类型作品域代理（小说域 / 剧本域），task 为具体写作要求 */
   initialTask?: { agentId: string; task: string; skillIds?: string[] }
 }
 

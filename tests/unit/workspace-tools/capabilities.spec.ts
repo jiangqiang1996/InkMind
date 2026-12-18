@@ -130,6 +130,48 @@ describe('能力清单 · 变更类执行体', () => {
     expect(result.name).toBe('新书')
   })
 
+  it('create_novel 支持 kind/sourceNovelId 跨类型参考；create_screenplay 固定建剧本', async () => {
+    const createNovelCap = capabilityOf('create_novel')
+    const novelResult = await createNovelCap!.run({ name: '剧甲', kind: 'screenplay', sourceNovelId: 'nv-src' }) as { id: string; kind: string }
+    expect(h.createNovel).toHaveBeenCalledWith('/ws', { name: '剧甲', kind: 'screenplay', sourceNovelId: 'nv-src' }, '/cfg/app.json')
+    expect(novelResult).toMatchObject({ id: 'nv-new', kind: 'screenplay' })
+    await expect(createNovelCap!.run({ kind: 'bad' })).rejects.toThrow('kind 只能是')
+    await expect(createNovelCap!.run({ kind: 'invalid-type' })).rejects.toThrow('kind 只能是')
+
+    const screenplayCap = capabilityOf('create_screenplay')
+    expect(screenplayCap).toBeTruthy()
+    const screenplayResult = await screenplayCap!.run({ name: '短剧甲', author: '作者甲', sourceNovelId: 'nv-src' }) as { id: string; kind: string }
+    expect(h.createNovel).toHaveBeenCalledWith('/ws', { name: '短剧甲', author: '作者甲', kind: 'screenplay', sourceNovelId: 'nv-src' }, '/cfg/app.json')
+    expect(screenplayResult).toMatchObject({ id: 'nv-new', kind: 'screenplay' })
+  })
+
+  it('创作事务与治理能力执行体可直接调用（同名能力转发到既有事务实现）', async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['script', { action: 'bad' }],
+      ['chapter_write', {}],
+      ['chapter_patch', {}],
+      ['chapter_begin', {}],
+      ['chapter_append', {}],
+      ['chapter_commit', {}],
+      ['chapter_abort', {}],
+      ['generate_image', {}],
+      ['count_words', {}],
+      ['inspect_body', {}],
+      ['check_chapter_titles', { scope: 'bad' }],
+      ['save_draft', {}],
+      ['run_skill_script', {}],
+      ['rename_scan', {}],
+      ['update_app_settings', {}],
+      ['update_mcp_config', {}],
+      ['manage_skills', {}],
+    ]
+    for (const [name, input] of cases) {
+      const capability = capabilityOf(name)
+      expect(capability, `缺少能力 ${name}`).toBeTruthy()
+      await expect(capability!.run(input), name).rejects.toThrow()
+    }
+  })
+
   it('create_pipeline：校验区块树 → 建流水线 → 广播配置变更', async () => {
     const capability = capabilityOf('create_pipeline')
     expect(capability).toBeTruthy()

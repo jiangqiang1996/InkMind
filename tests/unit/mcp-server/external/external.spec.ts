@@ -79,11 +79,47 @@ describe('外部驱动模式能力集', () => {
     const created = await tool('create_novel').run({ name: '单元测试书', author: '作者' }) as {
       novelId: string
       novelPath: string
+      kind: string
       projectInstructionsPath: string
       context: { novelId: string }
     }
     expect(created.novelId).toBeTruthy()
+    expect(created.kind).toBe('novel')
     expect(created.context.novelId).toBe(created.novelId)
+    // 非法 kind 在创建前拒绝
+    await expect(tool('create_novel').run({ kind: 'bogus' })).rejects.toThrow('kind 只能是')
+    // 建剧本（独立项目）并基于小说复制参考资料
+    const screenplay = await tool('create_screenplay').run({ name: '单元测试剧本', author: '作者', sourceNovelId: created.novelId }) as {
+      novelId: string
+      novelPath: string
+      kind: string
+    }
+    expect(screenplay.kind).toBe('screenplay')
+    expect(existsSync(join(screenplay.novelPath, '剧本', '正文'))).toBe(true)
+    expect(existsSync(join(screenplay.novelPath, '资料库', '来源小说'))).toBe(true)
+    // 剧本布局按剧本目录枚举，不混用小说「正文」与小说专属目录
+    await mkdir(join(screenplay.novelPath, '剧本', '正文'), { recursive: true })
+    await writeFile(join(screenplay.novelPath, '剧本', '正文', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
+    const spLayout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
+      kind: string
+      nextChapterNumber: number
+      chapterCount: number
+      volumes: string[]
+      directories: Array<{ relPath: string }>
+    }
+    expect(spLayout.kind).toBe('screenplay')
+    expect(spLayout.chapterCount).toBe(1)
+    expect(spLayout.nextChapterNumber).toBe(8)
+    expect(spLayout.volumes).toEqual([])
+    expect(spLayout.directories.some(entry => entry.relPath === '剧本/正文')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(false)
+    // create_novel 也支持 kind=screenplay 与跨类型来源；基于剧本建小说复制到 来源剧本
+    await expect(tool('create_screenplay').run({ sourceNovelId: screenplay.novelId })).rejects.toThrow()
+    const novelized = await tool('create_novel').run({
+      name: '单元测试小说化', kind: 'novel', sourceNovelId: screenplay.novelId,
+    }) as { novelId: string; novelPath: string; kind: string }
+    expect(novelized.kind).toBe('novel')
+    expect(existsSync(join(novelized.novelPath, '资料库', '来源剧本'))).toBe(true)
     expect(existsSync(created.projectInstructionsPath)).toBe(true)
 
     const list = await tool('list_novels').run({}) as Array<{ id: string }>

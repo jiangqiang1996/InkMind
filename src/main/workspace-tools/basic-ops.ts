@@ -28,16 +28,23 @@ export async function novelContext(novelId: string): Promise<{ novelId: string; 
   return { novelId: record.id, cwd: record.path }
 }
 
-/** 内部模式的小说清单（字段保持既有契约：id/name/author/path） */
+/** 内部模式的作品清单（id/name/author/path/kind） */
 export async function listNovelSummaries(): Promise<Array<{
   id: string
   name: string
   author: string
   path: string
+  kind: 'novel' | 'screenplay'
 }>> {
   const { root } = await requireWorkspace()
   const novels = await listNovelRecords(root, getAppConfigPath())
-  return novels.map(novel => ({ id: novel.id, name: novel.name, author: novel.author ?? '', path: novel.path }))
+  return novels.map(novel => ({
+    id: novel.id,
+    name: novel.name,
+    author: novel.author ?? '',
+    path: novel.path,
+    kind: novelKindOf(novel),
+  }))
 }
 
 export interface NovelOption {
@@ -45,13 +52,18 @@ export interface NovelOption {
   name: string
   author: string
   path: string
+  kind: 'novel' | 'screenplay'
   instructionsPath: string
   lastOpenedAt: string | null
   chapterCount: number
   importState?: NovelItem['importState']
 }
 
-/** 外部模式的小说清单（附加项目 AGENTS.md 路径与最近打开时间；按最近打开倒序） */
+function novelKindOf(novel: NovelItem): 'novel' | 'screenplay' {
+  return novel.kind === 'screenplay' ? 'screenplay' : 'novel'
+}
+
+/** 外部模式的作品清单（附加项目 AGENTS.md 路径与最近打开时间；按最近打开倒序） */
 export async function listNovelOptions(): Promise<NovelOption[]> {
   const { root } = await requireWorkspace()
   const novels = await listNovelRecords(root, getAppConfigPath())
@@ -61,6 +73,7 @@ export async function listNovelOptions(): Promise<NovelOption[]> {
       name: novel.name,
       author: novel.author ?? '',
       path: novel.path,
+      kind: novelKindOf(novel),
       instructionsPath: join(novel.path, C().paths.workspaceInstructionsFile),
       lastOpenedAt: novel.lastOpenedAt,
       chapterCount: novel.chapterCount,
@@ -74,11 +87,17 @@ export async function listNovelOptions(): Promise<NovelOption[]> {
     })
 }
 
-/** 建书（生成标准目录 + 登记记录 + 列表广播；无模型参与） */
-export async function createNovelRecord(args: { name?: string; author?: string }): Promise<NovelItem> {
+/** 建作品（生成标准目录 + 登记记录 + 列表广播；无模型参与）。
+ *  kind 缺省 novel；sourceNovelId 为跨类型参考来源（createNovel 内只读源项目并复制到新项目资料库）。 */
+export async function createNovelRecord(args: {
+  name?: string
+  author?: string
+  kind?: 'novel' | 'screenplay'
+  sourceNovelId?: string
+}): Promise<NovelItem> {
   const { root } = await requireWorkspace()
   const novel = await createNovel(root, args, getAppConfigPath())
-  // 建书改变的是小说列表，不是配置面板：走列表广播
+  // 建作品改变的是作品列表，不是配置面板：走列表广播
   broadcastNovelsChanged()
   return novel
 }

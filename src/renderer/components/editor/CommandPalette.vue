@@ -180,7 +180,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { NModal } from 'naive-ui'
-import type { FileTreeNodeData } from '@shared/types'
+import type { FileTreeNodeData, WorkTrack } from '@shared/types'
 import { isImeComposing } from '../../utils/ime'
 import { registerEscapeLayer } from '../../utils/escape-layers'
 import { C } from '@shared/app-config'
@@ -227,9 +227,9 @@ type PaletteItem = FileItem | CommandItem
 type CommandGroup = '文件' | '视图' | '搜索' | '应用'
 // 命令表惰性构建：`C()` 只能在引导完成后读取（模块顶层调用会在测试/非渲染环境 import 即抛），
 // 且工作空间常量覆盖热更新后标签必须跟着变。
-function commands(): Array<Omit<CommandItem, 'highlightedLabel' | 'highlightedDescription'>> {
-  return [
-    { kind: 'command', id: 'new-file', label: '新建文件', description: '在正文目录创建新文件', group: '文件', shortcut: 'Ctrl+Shift+N', shortcutKeys: ['Ctrl', 'Shift', 'N'] },
+function commands(projectKind: WorkTrack): Array<Omit<CommandItem, 'highlightedLabel' | 'highlightedDescription'>> {
+  const entries: Array<Omit<CommandItem, 'highlightedLabel' | 'highlightedDescription'>> = [
+    { kind: 'command', id: 'new-file', label: '新建文件', description: projectKind === 'screenplay' ? '在剧本正文目录创建新文件' : '在正文目录创建新文件', group: '文件', shortcut: 'Ctrl+Shift+N', shortcutKeys: ['Ctrl', 'Shift', 'N'] },
     { kind: 'command', id: 'save', label: '保存', description: '保存当前文件', group: '文件', shortcut: 'Ctrl+S', shortcutKeys: ['Ctrl', 'S'] },
     { kind: 'command', id: 'close-all-tabs', label: '关闭所有标签页', description: '关闭所有打开的标签页', group: '文件', shortcut: 'Ctrl+Shift+W', shortcutKeys: ['Ctrl', 'Shift', 'W'] },
   // 全书改名（实体改名）：label/description 全部真源 defaults/constants.json rename.ui（经 C() 读取），
@@ -249,6 +249,10 @@ function commands(): Array<Omit<CommandItem, 'highlightedLabel' | 'highlightedDe
     { kind: 'command', id: 'export-book', label: C().bookExport.menuLabel, description: C().bookExport.paletteDescription, group: '应用', shortcut: '', shortcutKeys: [] },
     { kind: 'command', id: 'settings', label: '设置', description: '打开应用设置', group: '应用', shortcut: '', shortcutKeys: [] },
   ]
+  // 小说专属命令（批量生成章节 / 整书导出）不在剧本工作空间出现
+  return projectKind === 'screenplay'
+    ? entries.filter(item => item.id !== 'batch-generate' && item.id !== 'export-book')
+    : entries
 }
 
 // ── Props ──
@@ -257,10 +261,12 @@ interface Props {
   visible: boolean
   mode: 'files' | 'commands'
   fileTree?: FileTreeNodeData[]
+  projectKind?: WorkTrack
 }
 
 const props = withDefaults(defineProps<Props>(), {
   fileTree: () => [],
+  projectKind: 'novel',
 })
 
 // ── Emits ──
@@ -412,7 +418,7 @@ const allFilteredItems = computed<PaletteItem[]>(() => {
   }
 
   // Command mode
-  const entries = commands()
+  const entries = commands(props.projectKind)
   if (!q) {
     return entries.map((cmd) => ({ ...cmd }))
   }

@@ -123,6 +123,16 @@ describe('count_words 字数口径', () => {
     expect(out.omitted).toBeUndefined()
   })
 
+  it('目录：直属 .script 剧本正文文件同样计入统计', async () => {
+    const bodyDir = join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody)
+    await mkdir(bodyDir, { recursive: true })
+    const content = '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n△ 雨落屋檐。\n沈砚：把灯点上。\n'
+    await writeFile(join(bodyDir, '0001-夜雨.script'), content, 'utf-8')
+    const out = JSON.parse(await run(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}`))
+    expect(out.files).toEqual([{ path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`, words: countWords(content) }])
+    expect(out.total).toBe(countWords(content))
+  })
+
   it('目录直属文件超过统计上限：按自然序取前 N 并如实回报 truncated/omitted（不静默给错数）', async () => {
     await writeFile(join(cwd, '正文', '0001-甲.txt'), '第一段。', 'utf-8')
     await writeFile(join(cwd, '正文', '0002-乙.txt'), '第二段。', 'utf-8')

@@ -226,6 +226,7 @@
       "delegate_task",
       "save_draft",
       "create_novel",
+      "create_screenplay",
       "import_novel",
       "import_place",
       "import_finish",

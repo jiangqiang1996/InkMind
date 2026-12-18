@@ -9,7 +9,7 @@ import { C } from '../../../shared/app-config.js'
 import { getAppConfigPath } from '../../fs/workspace-init.js'
 import { getNovelRecord } from '../../fs/novel-ops.js'
 import { getCatalogTree } from '../../../shared/design-catalog.js'
-import { listTextFiles } from '../../fs/dir-listing.js'
+import { listScriptFiles, listTextFiles } from '../../fs/dir-listing.js'
 import { parseChapterNumber } from '../../../shared/chapter-title.js'
 import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
 import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
@@ -30,7 +30,7 @@ export class NovelContextError extends ToolCallError {
       ok: false,
       code,
       message,
-      suggestedTools: ['list_novels', 'resolve_novel', 'create_novel', 'import_novel'],
+      suggestedTools: ['list_novels', 'resolve_novel', 'create_novel', 'create_screenplay', 'import_novel'],
       novels: novels.slice(0, limit),
       totalNovels: novels.length,
     })
@@ -55,7 +55,7 @@ export async function resolveNovelContext(novelId: unknown): Promise<NovelContex
   if (!id) {
     throw new NovelContextError(
       'NOVEL_REQUIRED',
-      '该操作必须指定小说。请先让用户选择一本小说，或调用 create_novel / import_novel 新建。',
+      '该操作必须指定小说（作品）。请先让用户选择一部作品，或调用 create_novel / create_screenplay / import_novel 新建。',
       options,
     )
   }
@@ -63,7 +63,7 @@ export async function resolveNovelContext(novelId: unknown): Promise<NovelContex
   if (!record) {
     throw new NovelContextError(
       'NOVEL_NOT_FOUND',
-      `小说不存在：${id}。请从可选小说中选择，或调用 create_novel / import_novel 新建。`,
+      `小说不存在（作品不存在）：${id}。请从可选作品中选择，或调用 create_novel / create_screenplay / import_novel 新建。`,
       options,
     )
   }
@@ -86,6 +86,7 @@ interface ChapterWordRange {
 export interface NovelLayout extends NovelContext {
   name: string
   author: string
+  kind: 'novel' | 'screenplay'
   projectInstructionsExists: boolean
   globalInstructionsExists: boolean
   nextChapterNumber: number
@@ -110,13 +111,19 @@ async function fileExists(path: string): Promise<boolean> {
 /** 小说布局与写作参数（无模型；一次读盘给外部软件完整路径契约） */
 export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
   const dirs = C().dirNames
-  const bodyFiles = await listTextFiles(context.novelPath, dirs.mainText)
+  const kind = context.novel.kind === 'screenplay' ? 'screenplay' : 'novel'
+  // 小说取「正文/*.txt」章节，剧本取「剧本/正文/*.script」集；下一章号/集号口径同用文件名 NNNN 契约
+  const bodyFiles = kind === 'screenplay'
+    ? await listScriptFiles(context.novelPath, `${dirs.screenplay}/${dirs.screenplayBody}`)
+    : await listTextFiles(context.novelPath, dirs.mainText)
   const numbers = bodyFiles.map(path => parseChapterNumber(path.slice(path.lastIndexOf('/') + 1))).filter((value): value is number => value !== null)
   const nextChapterNumber = numbers.length > 0 ? Math.max(...numbers) + 1 : 1
-  const volumes = [...new Set(bodyFiles
-    .map(path => path.split('/'))
-    .filter(parts => parts.length >= 3)
-    .map(parts => parts[1]))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+  const volumes = kind === 'screenplay'
+    ? []
+    : [...new Set(bodyFiles
+      .map(path => path.split('/'))
+      .filter(parts => parts.length >= 3)
+      .map(parts => parts[1]))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
   const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
   const archive = join(context.novelPath, dirs.material, C().novelImport.sourceDir)
   const archiveDirExists = await stat(archive).then(info => info.isDirectory()).catch(() => false)
@@ -129,13 +136,14 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
     ...context,
     name: context.novel.name,
     author: context.novel.author ?? '',
+    kind,
     projectInstructionsExists: await fileExists(context.projectInstructionsPath),
     globalInstructionsExists: await fileExists(context.globalInstructionsPath),
     nextChapterNumber,
     chapterCount: bodyFiles.length,
     volumes,
     chapterWords: { ...range, text: formatWordRange(range) },
-    directories: getCatalogTree().map(entry => ({
+    directories: getCatalogTree(kind).map(entry => ({
       relPath: entry.path,
       absPath: join(context.novelPath, ...entry.path.split('/')),
       depth: entry.depth,

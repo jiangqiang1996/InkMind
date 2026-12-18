@@ -69,6 +69,9 @@ import { compilePlan } from '../pipeline/compile.js'
 import { writeLog } from '../logger.js'
 import type { ToolCapability } from './capability-types.js'
 import { createNovelRecord, listNovelSummaries, novelContext, requireWorkspace } from './basic-ops.js'
+import { internalAuthoringCapabilities } from './authoring-capabilities.js'
+import { governanceCapabilities } from './governance-capabilities.js'
+import { externalImportCapabilities } from '../mcp-server/external/capabilities.js'
 
 import { describeError } from '../../shared/error-text.js'
 import { summarizePipelineRun } from './pipeline-summary.js'
@@ -351,8 +354,8 @@ function optNumber(name: string, description: string): Record<string, { type: 'n
 export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_novels',
-    title: '列出小说',
-    description: '列出工作空间全部小说（id、名称、作者、目录）。id 用于其它小说级工具。',
+    title: '列出作品',
+    description: '列出工作空间全部作品（小说/剧本：id、名称、作者、类型、目录）。id 用于其它作品级工具。',
     parameters: {},
     mutation: 'direct',
     run: async () => listNovelSummaries(),
@@ -374,9 +377,9 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   },
   {
     name: 'list_novel_files',
-    title: '列出小说文件',
-    description: '列出某本小说的全部文本文件（自然序，相对该小说目录）。',
-    parameters: { ...req('novelId', '小说 ID') },
+    title: '列出作品文件',
+    description: '列出某部作品的全部文本文件（自然序，相对该作品目录）。',
+    parameters: { ...req('novelId', '作品 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd } = await novelContext(String(args.novelId))
@@ -406,7 +409,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'write_file',
     title: '写入文件',
-    description: '把文本写入工作空间内的一个文件并留版本快照（可在版本历史对比与回滚；小说目录内的文件归入该小说的版本历史）。',
+    description: '把文本写入工作空间内的一个文件并留版本快照（可在版本历史对比与回滚；作品目录内的文件归入该作品的版本历史）。',
     parameters: { ...req('path', '工作空间相对路径'), ...req('content', '文件全文') },
     mutation: 'direct',
     run: async (args) => {
@@ -454,10 +457,10 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'chat',
     title: '与代理对话',
-    description: '向小说内指定代理发起一轮对话（与产品内对话同一链路：绑定工具面 + 代理人设 + 直写车道 + 版本快照）。'
+    description: '向作品内指定代理发起一轮对话（与产品内对话同一链路：绑定工具面 + 代理人设 + 直写车道 + 版本快照）。'
       + '长任务立即返回 taskId，用 chat_status 取文本与写入清单，chat_abort 中止。同一 sessionId 续聊同一上下文。',
     parameters: {
-      ...req('novelId', '小说 ID'),
+      ...req('novelId', '作品 ID'),
       ...req('agentId', '代理 ID（取自 list_agents）'),
       ...req('text', '本轮指令'),
       ...opt('sessionId', '会话 ID（缺省按代理取默认会话；同值续聊同一上下文）'),
@@ -496,8 +499,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_pipelines',
     title: '列出流水线',
-    description: '列出某本小说的流水线定义（id、名称、说明）。',
-    parameters: { ...req('novelId', '小说 ID') },
+    description: '列出某部作品的流水线定义（id、名称、说明）。',
+    parameters: { ...req('novelId', '作品 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd } = await novelContext(String(args.novelId))
@@ -514,12 +517,12 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'create_pipeline',
     title: '创建流水线',
-    description: '在某本小说里新建流水线（区块树编排：task 任务 / loop 循环 / group 分组）。'
+    description: '在某部作品里新建流水线（区块树编排：task 任务 / loop 循环 / group 分组）。'
       + 'blocks 为区块树数组；空数组是合法的「还没编排」中间态。'
       + 'authoring 可选，用于持续创作；实际执行单元由规划器按代次生成。'
-      + '区块 id 只允许字母数字与下划线连字符；agentId 必须是可用于流水线的小说域代理。',
+      + '区块 id 只允许字母数字与下划线连字符；agentId 必须是可用于当前作品域的代理。',
     parameters: {
-      ...req('novelId', '小说 ID'),
+      ...req('novelId', '作品 ID'),
       ...req('name', '流水线名称'),
       ...opt('description', '流水线说明'),
       blocks: { type: 'array', items: { type: 'json' }, description: '区块树数组（task / loop / group）' },
@@ -546,10 +549,10 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'run_pipeline',
     title: '运行流水线',
-    description: '启动某本小说的流水线运行（无人值守：产物直写 + 版本快照）。'
+    description: '启动某部作品的流水线运行（无人值守：产物直写 + 版本快照）。'
       + '返回 runId，用 pipeline_status 查询进度、pipeline_abort 中止。',
     parameters: {
-      ...req('novelId', '小说 ID'),
+      ...req('novelId', '作品 ID'),
       ...req('pipelineId', '流水线 ID'),
       ...opt('input', '本次运行的补充构想/要求'),
       limit: { type: 'number', description: '范围数量：前 N 项 / 后 N 项 / 第 M–N 项的项数' },
@@ -607,9 +610,9 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'pause_pipeline',
     title: '暂停流水线',
-    description: '暂停某本小说的在途流水线运行。mode=graceful 等待当前单元收尾，mode=force 立即中止在途单元。',
+    description: '暂停某部作品的在途流水线运行。mode=graceful 等待当前单元收尾，mode=force 立即中止在途单元。',
     parameters: {
-      ...req('novelId', '小说 ID'),
+      ...req('novelId', '作品 ID'),
       ...req('runId', '运行 ID'),
       mode: { type: 'string', description: 'graceful（默认）/ force' },
     },
@@ -625,7 +628,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'resume_pipeline',
     title: '继续流水线',
     description: '继续一条已暂停的运行（同一 runId）。已完成单元不重跑，中断/待执行单元继续。',
-    parameters: { ...req('novelId', '小说 ID'), ...req('runId', '运行 ID') },
+    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -640,7 +643,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'pipeline_status',
     title: '查询流水线运行',
     description: '按 runId 查询运行状态与单元终态（运行中读内存态，终态读运行记录）。',
-    parameters: { ...req('novelId', '小说 ID'), ...req('runId', '运行 ID') },
+    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -656,8 +659,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'pipeline_abort',
     title: '中止流水线',
-    description: '中止某本小说的在途流水线运行。',
-    parameters: { ...req('novelId', '小说 ID'), ...req('runId', '运行 ID') },
+    description: '中止某部作品的在途流水线运行。',
+    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -670,8 +673,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_pipeline_runs',
     title: '列出运行历史',
-    description: '列出某本小说最近的流水线运行记录。',
-    parameters: { ...req('novelId', '小说 ID') },
+    description: '列出某部作品最近的流水线运行记录。',
+    parameters: { ...req('novelId', '作品 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -692,8 +695,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_versions',
     title: '列出版本历史',
-    description: '列出某本小说的版本历史（版本 id、文件、操作、来源、时间）。',
-    parameters: { ...req('novelId', '小说 ID'), ...optNumber('limit', '返回条数上限（正整数）') },
+    description: '列出某部作品的版本历史（版本 id、文件、操作、来源、时间）。',
+    parameters: { ...req('novelId', '作品 ID'), ...optNumber('limit', '返回条数上限（正整数）') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -710,7 +713,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'read_version_diff',
     title: '查看版本差异',
     description: '取某版本的完整内容与写入前后内容（用于外部 AI 软件对比与回滚决策）。',
-    parameters: { ...req('novelId', '小说 ID'), ...req('versionId', '版本 ID') },
+    parameters: { ...req('novelId', '作品 ID'), ...req('versionId', '版本 ID') },
     mutation: 'direct',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
@@ -723,7 +726,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     title: '回滚到某版本',
     description: '把某文件回滚到指定版本（回滚本身也记一条版本，历史永久保留）。',
     parameters: {
-      ...req('novelId', '小说 ID'),
+      ...req('novelId', '作品 ID'),
       ...req('versionId', '版本 ID'),
       ...opt('content', '回滚后的内容（缺省取该版本内容）'),
     },
@@ -997,17 +1000,52 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   },
   {
     name: 'create_novel',
-    title: '创建小说',
-    description: '在工作空间创建一本新小说（生成标准目录结构并登记到小说列表；返回小说 id 与目录）。'
-      + 'name 为书名，author 为作者名（都可留空）。创建后用 chat / delegate 之类能力在该书内继续推进。',
-    parameters: { ...opt('name', '书名'), ...opt('author', '作者名') },
+    title: '创建作品（小说/剧本）',
+    description: '在工作空间创建一个新作品项目（生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
+      + 'kind 可选 novel（缺省，小说项目）或 screenplay（剧本项目，等同 create_screenplay）；'
+      + 'name 为书名/剧本名，author 为作者名（都可留空）；'
+      + 'sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：系统只读源项目并把必要产物复制到新项目 资料库/来源小说/ 或 资料库/来源剧本/ 作为参考，绝不修改源项目；同类型来源会被拒绝。',
+    parameters: {
+      ...opt('name', '书名/剧本名'),
+      ...opt('author', '作者名'),
+      kind: { type: 'string', enum: ['novel', 'screenplay'], description: '作品类型（缺省 novel；screenplay = 剧本项目）' },
+      ...opt('sourceNovelId', '跨类型参考来源作品 ID（新建剧本可基于已有小说；新建小说可基于已有剧本；源只读）'),
+    },
     mutation: 'direct',
     run: async (args) => {
+      const kind = args.kind === 'screenplay' ? 'screenplay' : args.kind === 'novel' ? 'novel' : undefined
+      if (args.kind !== undefined && kind === undefined) throw new Error('kind 只能是 novel 或 screenplay')
+      const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
       const novel = await createNovelRecord({
         ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
         ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
+        ...(kind ? { kind } : {}),
+        ...(sourceNovelId ? { sourceNovelId } : {}),
       })
-      return { id: novel.id, name: novel.name, path: novel.path }
+      return { id: novel.id, name: novel.name, path: novel.path, kind: novel.kind ?? kind ?? 'novel' }
+    },
+  },
+  {
+    name: 'create_screenplay',
+    title: '创建剧本',
+    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；生成 剧本/ 与 资料库/ 标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
+      + 'name 为剧本名，author 为作者名（都可留空）；'
+      + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源小说/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝。',
+    parameters: {
+      ...opt('name', '剧本名'),
+      ...opt('author', '作者名'),
+      ...opt('sourceNovelId', '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源小说/，不修改原小说）'),
+    },
+    mutation: 'direct',
+    run: async (args) => {
+      const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
+      const novel = await createNovelRecord({
+        ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
+        ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
+        kind: 'screenplay',
+        ...(sourceNovelId ? { sourceNovelId } : {}),
+      })
+      return { id: novel.id, name: novel.name, path: novel.path, kind: 'screenplay' as const }
     },
   },
   {
@@ -1035,6 +1073,13 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       return { agentId: updated.agentId, toolNames: updated.toolNames }
     },
   },
+  // 内置创作事务能力的 MCP 暴露（script / 章节事务 / 图像生成 / count_words / inspect_body /
+  // check_chapter_titles / save_draft / run_skill_script）：与内置工具同名同能力
+  ...internalAuthoringCapabilities,
+  // 导入编排三步能力（与外部驱动模式共用同一份执行体）
+  ...externalImportCapabilities,
+  // 全局治理类内部工具（设置覆盖层 / MCP 配置 / 技能管理）
+  ...governanceCapabilities,
 ]
 
 /** 按名取能力（全局助手侧与 MCP 侧共用同一份清单） */

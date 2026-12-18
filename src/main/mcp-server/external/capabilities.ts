@@ -55,6 +55,7 @@ import {
 import { formatSpec, formatSpecKinds, type FormatSpecKind, type FormatSpecPurpose } from './format-specs.js'
 import { externalPromptNames, renderWorkflow } from './prompts.js'
 import { ToolCallError } from '../schema.js'
+import { externalAuthoringCapabilities } from '../../workspace-tools/authoring-capabilities.js'
 
 /** 外部模式统一的会话标识（只用于版本/任务字段，不落盘为“当前书”） */
 const EXTERNAL_AGENT_ID = 'external-mcp'
@@ -66,7 +67,7 @@ function contextBlock(layout: NovelLayout): Record<string, unknown> {
     projectInstructionsPath: layout.projectInstructionsPath,
     globalInstructionsPath: layout.globalInstructionsPath,
     keepForNextCalls: true,
-    note: '后续所有小说级工具与流程都必须带这个 novelId；用户切换小说时先调用 resolve_novel。',
+    note: '后续所有作品级工具与流程都必须带这个 novelId；用户切换作品时先调用 resolve_novel。',
   }
 }
 
@@ -221,14 +222,27 @@ async function validateChapterBody(
   return result
 }
 
-async function createNovelTool(args: Record<string, unknown>): Promise<unknown> {
+async function createProjectTool(args: Record<string, unknown>, forcedKind?: 'novel' | 'screenplay'): Promise<unknown> {
+  const kind = forcedKind ?? (args.kind === 'screenplay' ? 'screenplay' : args.kind === 'novel' ? 'novel' : undefined)
+  if (args.kind !== undefined && kind === undefined) throw new Error('kind 只能是 novel 或 screenplay')
+  const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
   const novel = await createNovelRecord({
     ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
     ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
+    ...(kind ? { kind } : {}),
+    ...(sourceNovelId ? { sourceNovelId } : {}),
   })
   const context = await resolveNovelContext(novel.id)
   const layout = await novelLayout(context)
-  return { ...layout, context: contextBlock(layout) }
+  return { ...layout, kind: novel.kind ?? kind ?? 'novel', context: contextBlock(layout) }
+}
+
+async function createNovelTool(args: Record<string, unknown>): Promise<unknown> {
+  return createProjectTool(args)
+}
+
+async function createScreenplayTool(args: Record<string, unknown>): Promise<unknown> {
+  return createProjectTool(args, 'screenplay')
 }
 
 async function getNovelLayoutTool(args: Record<string, unknown>): Promise<unknown> {
@@ -927,60 +941,119 @@ async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknow
   }
 }
 
+const importNovelCapability: ToolCapability = {
+  name: 'import_novel',
+  title: '导入外部小说',
+  description: '导入第 1 步：建匿名书、把绝对路径来源全量镜像到 资料库/导入原稿、生成章节候选表。返回 novelId、候选表/计划路径；原稿与台账永久保留。',
+  parameters: {
+    sources: { type: 'array', required: true, items: { type: 'string' }, description: '原稿绝对路径（文件或目录）' },
+  },
+  mutation: 'direct',
+  run: importNovelTool,
+}
+
+const importPlaceCapability: ToolCapability = {
+  name: 'import_place',
+  title: '执行导入搬运',
+  description: '导入第 2 步：按小说内的搬运计划逐字搬运正文与设计稿，回读校验并写搬运校验台账。原稿保留。',
+  parameters: {
+    novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
+    planPath: { type: 'string', required: true, description: '搬运计划绝对路径' },
+  },
+  mutation: 'direct',
+  run: importPlaceTool,
+}
+
+const importFinishCapability: ToolCapability = {
+  name: 'import_finish',
+  title: '导入收口',
+  description: '导入第 3 步：done 前核对搬运校验台账；通过后清除导入态。原稿与台账保留在资料库/导入原稿。',
+  parameters: {
+    novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
+    outcome: { type: 'string', required: true, enum: ['done', 'unfinished'], description: 'done = 完成；unfinished = 未完成' },
+    note: { type: 'string', description: '收口备注（可省）' },
+  },
+  mutation: 'direct',
+  run: importFinishTool,
+}
+
+/** 导入编排三步能力（外部模式与内部模式共用同一份执行体） */
+export const externalImportCapabilities: readonly ToolCapability[] = [
+  importNovelCapability,
+  importPlaceCapability,
+  importFinishCapability,
+]
+
 export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'list_novels',
-    title: '列出小说',
-    description: '列出工作空间全部小说（id、名称、作者、目录、项目 AGENTS.md、最近打开时间）。小说级工具必须从这里取 novelId。',
+    title: '列出作品（小说/剧本）',
+    description: '列出工作空间全部作品（id、名称、作者、kind=novel|screenplay、目录、项目 AGENTS.md、最近打开时间）。作品级工具必须从这里取 novelId。',
     parameters: {},
     mutation: 'direct',
     run: async () => listNovelOptions(),
   },
   {
     name: 'resolve_novel',
-    title: '查找或切换小说',
-    description: '按 id / 书名 / 绝对路径查找小说。唯一命中返回小说上下文（novelId、项目 AGENTS.md 等）；多命中返回候选，必须让用户选择；不要猜。',
+    title: '查找或切换作品',
+    description: '按 id / 名称 / 绝对路径查找作品（小说或剧本）。唯一命中返回作品上下文（novelId、kind、项目 AGENTS.md 等）；多命中返回候选，必须让用户选择；不要猜。',
     parameters: {
-      query: { type: 'string', description: 'id / 书名 / 路径的子串；省略则列出全部小说' },
+      query: { type: 'string', description: 'id / 名称 / 路径的子串；省略则列出全部作品' },
     },
     mutation: 'direct',
     run: async (args) => resolveNovelMatches(args.query),
   },
   {
     name: 'create_novel',
-    title: '创建小说',
-    description: '在工作空间创建一本新小说（标准目录 + 记录），不需要内置模型，也不写任何内容。返回 novelId 与后续必须携带的上下文。',
+    title: '创建作品（小说/剧本）',
+    description: '在工作空间创建一本新作品（标准目录 + 记录），不需要内置模型，也不写任何内容。返回 novelId、kind 与后续必须携带的上下文。'
+      + 'kind 可选 novel（缺省）或 screenplay；sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：只读源项目并把必要产物复制到新项目 资料库/来源小说/ 或 资料库/来源剧本/，绝不修改源项目。',
     parameters: {
-      name: { type: 'string', description: '书名（可留空）' },
+      name: { type: 'string', description: '书名/剧本名（可留空）' },
       author: { type: 'string', description: '作者名（可留空）' },
+      kind: { type: 'string', enum: ['novel', 'screenplay'], description: '作品类型（缺省 novel；screenplay = 剧本项目）' },
+      sourceNovelId: { type: 'string', description: '跨类型参考来源作品 ID（新建剧本可基于已有小说；新建小说可基于已有剧本；源只读）' },
     },
     mutation: 'direct',
     run: createNovelTool,
   },
   {
+    name: 'create_screenplay',
+    title: '创建剧本',
+    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；剧本/ 与 资料库/ 标准目录 + 记录），不写任何内容。'
+      + '返回 novelId、kind=screenplay 与后续必须携带的上下文。sourceNovelId 可选，为已有【小说项目】ID：新建剧本项目并把源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到 资料库/来源小说/ 作为只读参考，绝不修改源小说；同类型来源会被拒绝。',
+    parameters: {
+      name: { type: 'string', description: '剧本名（可留空）' },
+      author: { type: 'string', description: '作者名（可留空）' },
+      sourceNovelId: { type: 'string', description: '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源小说/，不修改原小说）' },
+    },
+    mutation: 'direct',
+    run: createScreenplayTool,
+  },
+  {
     name: 'get_workspace_layout',
     title: '读取工作空间布局',
-    description: '返回工作空间绝对路径、全局 AGENTS.md、临时目录、全部小说与预设目录清单。',
+    description: '返回工作空间绝对路径、全局 AGENTS.md、临时目录、全部作品与预设目录清单。',
     parameters: {},
     mutation: 'direct',
     run: async () => workspaceLayout(),
   },
   {
     name: 'get_novel_layout',
-    title: '读取小说布局',
-    description: '返回指定小说的绝对目录、项目/全局 AGENTS.md、预设目录、下一章章号、卷目录、写作字数区间与导入原稿目录。',
+    title: '读取作品布局',
+    description: '返回指定作品的绝对目录、项目/全局 AGENTS.md、预设目录、下一章/集编号、卷目录、写作字数区间与导入原稿目录（按作品类型枚举对应目录与正文/剧本文件）。',
     parameters: {
-      novelId: { type: 'string', description: '小说 ID（必填；来自 list_novels / resolve_novel / create_novel / import_novel）' },
+      novelId: { type: 'string', description: '作品 ID（必填；来自 list_novels / resolve_novel / create_novel / create_screenplay / import_novel）' },
     },
     mutation: 'direct',
     run: getNovelLayoutTool,
   },
   {
     name: 'list_novel_files',
-    title: '列出小说文件',
-    description: '递归列出小说目录树内的文件（相对路径 + 字节大小，跳过 .inkmind 与符号链接；有界）。用于发现设计文件、伏笔台账等既有内容；绝对路径 = novelPath + relPath。',
+    title: '列出作品文件',
+    description: '递归列出作品目录树内的文件（相对路径 + 字节大小，跳过 .inkmind 与符号链接；有界）。用于发现设计文件、伏笔台账/剧本设定等既有内容；绝对路径 = novelPath + relPath。',
     parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
       dir: { type: 'string', description: '起点的小说相对路径或绝对路径（缺省 = 小说根）' },
     },
     mutation: 'direct',
@@ -991,7 +1064,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     title: '规划下一章路径',
     description: '按小说/卷/章号/标题推导正文与章纲的精确绝对路径，并返回总纲/卷纲/章纲/前后章/创作宪章/AGENTS.md 路径、标题行、缩进与字数区间。内容由外部软件自行写。',
     parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
       title: { type: 'string', description: '本章标题（不传会返回 TITLE_REQUIRED）' },
       volume: { type: 'string', description: '卷名（多卷小说不传会返回 VOLUME_REQUIRED）' },
       chapterNumber: { type: 'number', description: '章号（缺省 = 正文最大章号 + 1）' },
@@ -1018,7 +1091,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     title: '读取角色关系图',
     description: '读取指定 .rel 的投影（节点、边、损坏/悬空引用报告）。不传 relPath 时自动在 设计/角色设计 下找第一个 .rel。',
     parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
+      novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
       relPath: { type: 'string', description: '.rel 的绝对路径或小说相对路径（可省）' },
     },
     mutation: 'direct',
@@ -1078,39 +1151,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     mutation: 'direct',
     run: checkBodyTextTool,
   },
-  {
-    name: 'import_novel',
-    title: '导入外部小说',
-    description: '导入第 1 步：建匿名书、把绝对路径来源全量镜像到 资料库/导入原稿、生成章节候选表。返回 novelId、候选表/计划路径；原稿与台账永久保留。',
-    parameters: {
-      sources: { type: 'array', required: true, items: { type: 'string' }, description: '原稿绝对路径（文件或目录）' },
-    },
-    mutation: 'direct',
-    run: importNovelTool,
-  },
-  {
-    name: 'import_place',
-    title: '执行导入搬运',
-    description: '导入第 2 步：按小说内的搬运计划逐字搬运正文与设计稿，回读校验并写搬运校验台账。外部模式不写版本历史；原稿保留。',
-    parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
-      planPath: { type: 'string', required: true, description: '搬运计划绝对路径' },
-    },
-    mutation: 'direct',
-    run: importPlaceTool,
-  },
-  {
-    name: 'import_finish',
-    title: '导入收口',
-    description: '导入第 3 步：done 前核对搬运校验台账；通过后清除导入态。原稿与台账保留在资料库/导入原稿。',
-    parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
-      outcome: { type: 'string', required: true, enum: ['done', 'unfinished'], description: 'done = 完成；unfinished = 未完成' },
-      note: { type: 'string', description: '收口备注（可省）' },
-    },
-    mutation: 'direct',
-    run: importFinishTool,
-  },
+  ...externalImportCapabilities,
   {
     name: 'get_instructions',
     title: '读取指令文件',
@@ -1163,4 +1204,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     mutation: 'direct',
     run: runSkillScriptTool,
   },
+  // 内置创作事务能力的 MCP 暴露（剧本事务 script / 正文事务 chapter_write、chapter_patch /
+  // 章节标题查重 / 草稿保存）：与内置工具同名同能力，事务闸门与版本快照同源
+  ...externalAuthoringCapabilities,
 ]

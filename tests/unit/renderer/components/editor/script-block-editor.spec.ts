@@ -233,6 +233,30 @@ describe('ScriptBlockEditor', () => {
     expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(2)
   })
 
+  it('头部模式切换：点击「源码」上报 update:mode=source', async () => {
+    const emitted: string[] = []
+    root = document.createElement('div')
+    document.body.appendChild(root)
+    app = createApp({
+      render: () => h(ScriptBlockEditor, {
+        content: SAMPLE,
+        path: '剧本/正文/0001-夜雨.script',
+        'onUpdate:mode': (mode: string) => { emitted.push(mode) },
+      }),
+    })
+    app.component('n-popconfirm', {
+      setup(_props, { slots }) {
+        return () => h('span', slots.trigger?.())
+      },
+    })
+    app.mount(root)
+    await nextTick()
+    const sourceBtn = Array.from(root.querySelectorAll('.sbe-mode-btn')).find(btn => btn.textContent === '源码') as HTMLButtonElement
+    sourceBtn.click()
+    await nextTick()
+    expect(emitted).toEqual(['source'])
+  })
+
   it('新增场次与新增对白块出现在模型和序列化文本中', async () => {
     const mounted = mount()
     await nextTick()

@@ -21,6 +21,9 @@ const h = vi.hoisted(() => ({
   root: '',
   novel: { id: 'nv-1', name: '书甲', path: '/ws/nv-1' } as { id: string; name: string; path: string } | null,
   resetReport: { removedEntries: ['a', 'b'] },
+  createNovel: vi.fn(async (_root: string, args: { name?: string; kind?: 'novel' | 'screenplay'; sourceNovelId?: string }): Promise<Record<string, unknown>> => ({
+    id: 'nv-new', name: args.name ?? '新书', path: '/ws/nv-new', kind: args.kind ?? 'novel',
+  })),
   updateToolBindings: vi.fn(async (_dir: string, agentId: string, entries: readonly string[]) => ({
     agentId,
     label: agentId === 'general' ? '通用代理' : '我的代理',
@@ -64,7 +67,7 @@ vi.mock('../../../src/main/fs/workspace-init.js', () => ({
 
 vi.mock('../../../src/main/fs/novel-ops.js', () => ({
   getNovelRecord: vi.fn(async () => h.novel),
-  createNovel: vi.fn(async () => ({ id: 'nv-new', name: '新书', path: '/ws/nv-new' })),
+  createNovel: h.createNovel,
   listNovels: vi.fn(async () => []),
 }))
 
@@ -164,6 +167,7 @@ import type { WindowManager } from '../../../src/main/window-manager'
 
 const mockWindowManager = {
   broadcastRendererConfigChanged: vi.fn(),
+  broadcastNovelsChanged: vi.fn(),
   closeAllNovelWindows: vi.fn(async () => { h.closedWindows += 1 }),
   getWebContents: vi.fn(() => null),
   getListWebContents: vi.fn(() => ({ send: vi.fn() })),
@@ -260,6 +264,55 @@ describe('确认卡执行器 · 工具权限（updateToolBindings）', () => {
     expect(card.status).toBe('failed')
     expect(card.result?.message).toContain('list_novels')
     expect(mockWindowManager.broadcastRendererConfigChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('确认卡执行器 · 建作品（createNovel / createScreenplay）', () => {
+  beforeEach(() => {
+    h.createNovel.mockClear()
+    h.createNovel.mockImplementation(async (_root, args) => ({
+      id: args.kind === 'screenplay' ? 'sp-new' : 'nv-new',
+      name: args.name ?? '新书',
+      path: args.kind === 'screenplay' ? '/ws/sp-new' : '/ws/nv-new',
+      kind: args.kind ?? 'novel',
+    }))
+  })
+
+  it('createNovel 保持小说类型与既有回执文案', async () => {
+    const card = await confirmAndRun('createNovel', { name: '新书', drafts: [] })
+    expect(card.status).toBe('executed')
+    expect(h.createNovel).toHaveBeenCalledWith(h.root, { name: '新书' }, '/cfg/app.json')
+    expect(card.result?.message).toContain('小说「新书」已创建')
+    expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('createScreenplay：按剧本类型建项目，并透传 sourceNovelId（基于已有小说转换）', async () => {
+    h.createNovel.mockResolvedValueOnce({
+      id: 'sp-new', name: '改编剧本', path: '/ws/sp-new', kind: 'screenplay',
+      derivedFrom: { id: 'nv-1', name: '书甲', kind: 'novel' },
+    })
+    const card = await confirmAndRun('createScreenplay', {
+      name: '改编剧本', kind: 'screenplay', sourceNovelId: 'nv-1', drafts: [],
+    })
+    expect(card.status).toBe('executed')
+    expect(h.createNovel).toHaveBeenCalledWith(
+      h.root,
+      { name: '改编剧本', kind: 'screenplay', sourceNovelId: 'nv-1' },
+      '/cfg/app.json',
+    )
+    expect(card.result?.message).toContain('剧本「改编剧本」已创建')
+    expect(card.result?.message).toContain('来源小说《书甲》参考已复制到 资料库/来源小说/')
+    expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalledTimes(1)
+    expect(mockWindowManager.broadcastRendererConfigChanged).not.toHaveBeenCalled()
+  })
+
+  it('create_novel + kind=screenplay 同样按剧本类型执行；sourceNovelId 非字符串在执行期拒绝', async () => {
+    const viaNovelKind = await confirmAndRun('createNovel', { name: '短剧', kind: 'screenplay', drafts: [] })
+    expect(viaNovelKind.status).toBe('executed')
+    expect(h.createNovel).toHaveBeenCalledWith(h.root, { name: '短剧', kind: 'screenplay' }, '/cfg/app.json')
+    const invalid = await confirmAndRun('createScreenplay', { name: '坏参数', sourceNovelId: 123, drafts: [] })
+    expect(invalid.status).toBe('failed')
+    expect(invalid.result?.message).toContain('来源作品参数无效')
   })
 })
 

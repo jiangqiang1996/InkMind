@@ -62,4 +62,11 @@ describe('createEntryNamePlaceholder', () => {
     expect(createEntryNamePlaceholder('设计\\角色设计')).toBe(ui.namePlaceholderCharacter)
     expect(createEntryNamePlaceholder('正文\\第一卷')).toBe(ui.namePlaceholderBody)
   })
+
+  it('剧本正文目录给集名示例（含子目录与反斜杠）', () => {
+    expect(createEntryNamePlaceholder('剧本/正文')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('剧本/正文/第一季')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('剧本\\正文')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('剧本')).toBe(ui.namePlaceholderDefault)
+  })
 })

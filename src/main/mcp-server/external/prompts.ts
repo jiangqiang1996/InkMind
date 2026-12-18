@@ -27,7 +27,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
     title: '选择或切换小说',
     description: '用户未指定小说或要求换书时，用 list_novels / resolve_novel 找到具体小说并记住 novelId。',
     file: 'select-novel.md',
-    tools: ['list_novels', 'resolve_novel', 'create_novel', 'import_novel'],
+    tools: ['list_novels', 'resolve_novel', 'create_novel', 'create_screenplay', 'import_novel'],
   },
   {
     name: 'inkmind_workspace_guide',
@@ -42,6 +42,13 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
     description: '调用 create_novel 建书，返回 novelId 与后续上下文；不需要内置模型。',
     file: 'create-novel.md',
     tools: ['create_novel', 'get_novel_layout', 'get_instructions'],
+  },
+  {
+    name: 'inkmind_create_screenplay',
+    title: '创建剧本',
+    description: '调用 create_screenplay 新建剧本项目（可基于已有小说复制到 资料库/来源小说/）；基于已有剧本创建小说用 create_novel + sourceNovelId；不修改源项目。',
+    file: 'create-screenplay.md',
+    tools: ['create_screenplay', 'create_novel', 'list_novels', 'get_novel_layout', 'get_instructions', 'script'],
   },
   {
     name: 'inkmind_import_novel',

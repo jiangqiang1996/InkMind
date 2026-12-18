@@ -107,7 +107,7 @@ const resultText = computed(() => props.action.result?.message ?? props.action.l
 
 /** 可中止卡种：建书带后置任务在主进程登记了委派控制器（global-delegate abortDelegatedRun）；
  *  其余三类执行器（设置/MCP/技能）无控制器，中止按钮会给出「已中止」的假象 */
-const abortable = computed(() => props.action.kind === 'createNovel')
+const abortable = computed(() => props.action.kind === 'createNovel' || props.action.kind === 'createScreenplay')
 
 function handleConfirm(): void {
   emit('confirm', props.action.id)

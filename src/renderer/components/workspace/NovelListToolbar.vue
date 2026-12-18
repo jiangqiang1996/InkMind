@@ -72,6 +72,7 @@ import { Search } from '@vicons/tabler'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import type { NovelListSortKey } from '@shared/app-constants'
+import type { WorkTrack } from '@shared/types'
 import { radiogroupNextIndex } from '../../utils/radiogroup-nav'
 
 const TOOLBAR = C().novelListUi.toolbar
@@ -89,7 +90,9 @@ const props = withDefaults(defineProps<{
   selectedCount?: number
   /** 工作空间扫描在途（按钮 loading 与重入互斥） */
   scanning?: boolean
-}>(), { selectedCount: 0, scanning: false })
+  /** 当前作品类型：剧本列表的排序档「章节数」显示为「集数」 */
+  kind?: WorkTrack
+}>(), { selectedCount: 0, scanning: false, kind: 'novel' })
 const emit = defineEmits<{
   (e: 'clearSelection'): void
   (e: 'deleteSelected'): void
@@ -98,7 +101,10 @@ const emit = defineEmits<{
 
 /** 排序档选项：Record 键序即渲染序（真源 defaults/constants.json novelListUi.sortOptions） */
 const sortOptions = computed(() =>
-  (Object.entries(SORT_LABELS) as Array<[NovelListSortKey, string]>).map(([value, label]) => ({ value, label }))
+  (Object.entries(SORT_LABELS) as Array<[NovelListSortKey, string]>).map(([value, label]) => ({
+    value,
+    label: props.kind === 'screenplay' && value === 'chapters' ? '集数' : label,
+  }))
 )
 
 /** 计数文案：无过滤时只报总数，过滤时报「筛出 / 共」，让用户知道还有多少被隐藏 */

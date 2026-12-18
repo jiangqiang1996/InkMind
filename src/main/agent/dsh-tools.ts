@@ -1619,7 +1619,7 @@ export function createCountWordsTool() {
             ? `文件不存在: ${normalizedRel}`
             : `目标无法访问: ${normalizedRel}（${errorMessageOf(error)}）`, { path: normalizedRel })
         }
-        // 目录：只展开直属文本文件（.txt / .md，口径真源 validation.contextTextFilePattern），
+        // 目录：只展开直属文本文件（.txt / .md / .script，口径真源 validation.contextTextFilePattern），
         // 与 read 工具的目录导航同款——不给一条能递归扫全树的通道，逐层调用即可。
         // 自然序排序（shared/natural-sort 的 compareNaturalName）：localeCompare 会把
         // 「第10章」排到「第2章」之前，章节类目录的统计顺序必须与目录树一致。

@@ -48,9 +48,16 @@ function mcpToolNames(): string[] {
  */
 const OFFICIAL_FILE_TOOLS = ['read', 'write', 'edit']
 
-/** 内置全局助手可用的工具名（自注册面 ∪ 官方文件工具） */
+/** dsh-tools 注册到代理工具面的内置工具（全局助手出厂绑定默认包含；与能力清单同名同能力时无需重复注册） */
+const DSH_TOOL_NAMES = [
+  'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort',
+  'script', 'run_skill_script', 'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles',
+  'get_current_file', 'get_selection', 'humanize_text', 'detect_ai_text', 'rename_scan',
+]
+
+/** 内置全局助手可用的工具名（自注册面 ∪ 官方文件工具 ∪ 内置 dsh-tools） */
 function availableGlobalTools(): Set<string> {
-  return new Set([...globalToolNames(), ...OFFICIAL_FILE_TOOLS])
+  return new Set([...globalToolNames(), ...OFFICIAL_FILE_TOOLS, ...DSH_TOOL_NAMES])
 }
 
 /** 出厂绑定表（工具绑定表的唯一真源） */

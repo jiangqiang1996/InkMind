@@ -50,6 +50,8 @@ import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-man
 import { stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
 import { capabilityOf, capabilityResultText, createGlobalCapabilityTools } from './global-capability-tools.js'
+import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
+import type { NovelItem } from '../../shared/types/index.js'
 
 import { describeError } from '../../shared/error-text.js'
 // 模型可见错误协议与 dsh-tools 同一实现（errorText/result 单源；code 校验交给 AgentErrorCode 联合类型）
@@ -175,16 +177,74 @@ export function createSaveDraftTool() {
 }
 
 // ---------------------------------------------------------------------------
-// create_novel：建书确认卡（执行 = createNovel + 草稿复制 + 广播 + 开窗）
+// create_novel / create_screenplay：建项目确认卡（执行 = createNovel + 来源参考复制 + 草稿复制 + 广播）
 // ---------------------------------------------------------------------------
 
-export function createCreateNovelTool() {
+interface CreateProjectCardOptions {
+  /** 工具默认创建的项目类型；工具参数显式传 kind 时可覆盖（合法值 novel / screenplay） */
+  defaultKind: WorkKind
+  /** 工具自身的固定类型（create_screenplay 恒为 screenplay，不允许参数改回 novel） */
+  lockedKind?: WorkKind
+  toolName: 'create_novel' | 'create_screenplay'
+}
+
+/** 来源作品读取与类型校验：仅允许跨类型（小说↔剧本）作为参考来源；源作品只读，由 createNovel 复制到新项目资料库 */
+async function resolveProjectSource(sourceNovelId: string, targetKind: WorkKind): Promise<
+  | { ok: true; source: NovelItem; sourceKind: WorkKind }
+  | { ok: false; code: string; message: string }
+> {
+  const root = await getWorkspaceRoot()
+  if (!root) return { ok: false, code: 'EAGENT_SESSION', message: C().uiMessages.workspaceNotReady }
+  let source: NovelItem | null
+  try {
+    source = await getNovelRecord(root, sourceNovelId, getAppConfigPath())
+  } catch (err) {
+    return { ok: false, code: 'EAGENT_MODEL', message: `来源作品无效: ${describeError(err)}` }
+  }
+  if (!source) return { ok: false, code: 'EAGENT_MODEL', message: `来源作品不存在：${sourceNovelId}` }
+  const sourceKind: WorkKind = source.kind === 'screenplay' ? 'screenplay' : 'novel'
+  if (sourceKind === targetKind) {
+    return {
+      ok: false,
+      code: 'EAGENT_MODEL',
+      message: `来源作品《${source.name}》与新建作品类型相同；转换参考仅在小说与剧本之间建立`,
+    }
+  }
+  return { ok: true, source, sourceKind }
+}
+
+function createProjectCardTool(options: CreateProjectCardOptions) {
+  const { defaultKind, lockedKind, toolName } = options
+  const isScreenplayTool = lockedKind === 'screenplay'
   return defineTool({
-    name: 'create_novel',
-    description: '创建新小说（生成确认卡，用户确认后在全局助手内直做到完成：建书+后置任务，不开窗，完成后告知书名、用户在小说列表手动进入）。name 为书名（默认网文风格：短而有冲击力、直给类型关键词与核心卖点、平台列表里有点击吸引力；用户明确要求文艺/实体出版风格时用简短实体书名；可留空，进入工作台后再命名；允许与其他书同名，底层目录 ID 由系统随机生成、天然隔离）；author 为作者名（可留空，使用全局默认作者名）；templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树，作者随时可改删）；drafts 为此前 save_draft 保存的草稿 → 新书内相对路径映射（targetPath 如 设计/世界观/核心设定.md、总纲/00-总纲.md），无草稿传空数组；initialTask 可选（用户要求建书后接着写东西时填：agentId 为小说域代理 ID，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。',
+    name: toolName,
+    description: isScreenplayTool
+      ? '创建新剧本项目（短剧/剧集/电影/舞台剧；生成确认卡，用户确认后在全局助手内直做到完成：建剧本项目+后置任务，不开窗，完成后告知项目名、用户在剧本列表手动进入）。'
+        + 'name 为剧本名（可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；author 为作者名（可留空，使用全局默认作者名）；'
+        + 'sourceNovelId 可选，为已有【小说项目】ID（把该小说转换为剧本 / 基于已有小说创作剧本时填）：系统会新建剧本项目并把来源小说的设计、大纲、正文等必要产物复制到新项目的 资料库/来源小说/ 作为只读参考，绝不修改原小说；'
+        + 'templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树，作者随时可改删）；'
+        + 'drafts 为此前 save_draft 保存的草稿 → 新剧本项目内相对路径映射（如 剧本/00-剧本设定.md、剧本/大纲/0001-第1集.md），无草稿传空数组；'
+        + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为剧本域代理 ID 如 screenwriter、general，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。'
+      : '创建新作品项目（默认小说项目；也可传 kind=screenplay 创建剧本项目，或直接用 create_screenplay 创建剧本）。'
+        + '生成确认卡，用户确认后在全局助手内直做到完成：建项目+后置任务，不开窗，完成后告知作品名、用户在对应列表手动进入。'
+        + 'name 为书名（默认网文风格：短而有冲击力、直给类型关键词与核心卖点；用户明确要求文艺/实体出版风格时用简短实体书名；可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；'
+        + 'author 为作者名（可留空，使用全局默认作者名）；kind 可选取 novel / screenplay（缺省 novel； screenplay 等同新建剧本项目）；'
+        + 'sourceNovelId 可选，为已有【另一类型项目】ID（如基于已有剧本创建小说时填剧本项目 ID）：系统会新建作品并把来源的设定、大纲、剧本正文等必要产物复制到新项目的 资料库/来源剧本/ 或 资料库/来源小说/ 作为只读参考，绝不修改源作品；'
+        + 'templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树）；'
+        + 'drafts 为此前 save_draft 保存的草稿 → 新项目内相对路径映射（targetPath 如 设计/世界观/核心设定.md、总纲/00-总纲.md），无草稿传空数组；'
+        + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为对应作品域的代理 ID，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。',
     parameters: {
-      name: { type: 'string', description: '书名（默认网文风格、吸引点击；可留空，稍后在工作台命名）' },
+      name: { type: 'string', description: isScreenplayTool ? '剧本名（可留空，稍后在工作台命名）' : '书名（默认网文风格、吸引点击；可留空，稍后在工作台命名）' },
       author: { type: 'string', description: '作者名（可留空，使用全局默认作者名）' },
+      ...(isScreenplayTool ? {} : {
+        kind: { type: 'string', enum: ['novel', 'screenplay'], description: '项目类型（缺省 novel；screenplay 创建剧本项目）' },
+      }),
+      sourceNovelId: {
+        type: 'string',
+        description: isScreenplayTool
+          ? '来源小说项目 ID（可选；把已有小说转为剧本/基于小说改编时填：新建剧本并把来源复制到 资料库/来源小说/，不修改原小说）'
+          : '来源作品 ID（可选；跨类型参考时填：新建小说可基于已有剧本，或新建剧本可基于已有小说；来源只读并复制到 资料库/来源剧本/ 或 资料库/来源小说/）',
+      },
       templateId: { type: 'string', description: '出厂流水线模板 ID（可选；唯一作用是快速初始化流水线的区块树，可留空表示空白骨架）' },
       drafts: {
         type: 'array',
@@ -193,21 +253,27 @@ export function createCreateNovelTool() {
           properties: {
             draftName: { type: 'string', required: true, description: '草稿名（save_draft 时的 draftName）' },
             fileName: { type: 'string', required: true, description: '草稿内文件名' },
-            targetPath: { type: 'string', required: true, description: '新书内相对路径，如 设计/世界观/核心设定.md' },
+            targetPath: { type: 'string', required: true, description: '新项目内相对路径，如 设计/世界观/核心设定.md' },
           },
           additionalProperties: false,
         },
-        description: '草稿映射 [{ draftName, fileName, targetPath }]；targetPath 为新书内相对路径',
+        description: '草稿映射 [{ draftName, fileName, targetPath }]；targetPath 为新项目内相对路径',
       },
       initialTask: {
         type: 'object',
         properties: {
-          agentId: { type: 'string', required: true, description: '小说域代理 ID（如 general、writer、worldview）' },
-          task: { type: 'string', required: true, description: '建书后直做的具体要求（如撰写总纲/前三章）' },
+          agentId: {
+            type: 'string',
+            required: true,
+            description: isScreenplayTool
+              ? '剧本域代理 ID（如 screenwriter、general、research）'
+              : '对应作品域的代理 ID（小说域如 general、writer、worldview、outline；剧本项目如 screenwriter）',
+          },
+          task: { type: 'string', required: true, description: '建项目后直做的具体要求（如撰写总纲/前三章/分集大纲）' },
           skillIds: { type: 'array', items: { type: 'string' }, description: '预载技能 ID（可选）' },
         },
         additionalProperties: false,
-        description: '建书后直做的后置任务（可选；缺省只建空书）',
+        description: '建项目后直做的后置任务（可选；缺省只建空项目）',
       },
     },
     output: {
@@ -218,7 +284,10 @@ export function createCreateNovelTool() {
       const identity = requireIdentity(exec)
       if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
       try {
-        const raw = args as { name?: unknown; author?: unknown; templateId?: unknown; drafts?: unknown; initialTask?: unknown }
+        const raw = args as {
+          name?: unknown; author?: unknown; kind?: unknown; sourceNovelId?: unknown
+          templateId?: unknown; drafts?: unknown; initialTask?: unknown
+        }
         // name 可选（书号解耦）：缺省/空白落占位名，进入工作台后可改
         const name = optionalStringParam(raw.name)
         if (name === null) return errorText('EAGENT_MODEL', 'name 参数必须是字符串')
@@ -226,6 +295,23 @@ export function createCreateNovelTool() {
         if (author === null) return errorText('EAGENT_MODEL', 'author 参数必须是字符串')
         const templateId = optionalStringParam(raw.templateId)
         if (templateId === null) return errorText('EAGENT_MODEL', 'templateId 参数必须是字符串')
+        // 项目类型：固定类型工具不可改写；create_novel 允许 kind=screenplay 走剧本建卡
+        let kind: WorkKind = lockedKind ?? defaultKind
+        if (!lockedKind && raw.kind !== undefined && raw.kind !== null) {
+          const requested = requireStringParam(raw.kind)
+          if (requested !== 'novel' && requested !== 'screenplay') {
+            return errorText('EAGENT_MODEL', 'kind 只能是 novel 或 screenplay')
+          }
+          kind = requested
+        }
+        const sourceNovelId = optionalStringParam(raw.sourceNovelId)
+        if (sourceNovelId === null) return errorText('EAGENT_MODEL', 'sourceNovelId 参数必须是字符串')
+        let sourceInfo: { source: NovelItem; sourceKind: WorkKind } | undefined
+        if (sourceNovelId) {
+          const resolved = await resolveProjectSource(sourceNovelId, kind)
+          if (!resolved.ok) return errorText(resolved.code as never, resolved.message)
+          sourceInfo = { source: resolved.source, sourceKind: resolved.sourceKind }
+        }
         const draftsRaw = Array.isArray(raw.drafts) ? raw.drafts : []
         const drafts: CreateNovelActionParams['drafts'] = []
         const draftsRoot = draftsRootDir(identity.agentDir)
@@ -238,7 +324,7 @@ export function createCreateNovelTool() {
           if (!draftName || !fileName || !targetPath) return errorText('EAGENT_MODEL', 'drafts 条目缺 draftName/fileName/targetPath')
           // 路径注入防线（与 save_draft 同口径）：draftName/fileName 拒绝分隔符、
           // 盘符、遍历段——否则 existsSync(join(draftsRoot, draftName, fileName)) 可探测草稿区外文件，
-          // copyDraftsIntoNovel 执行时 targetPath 也可写出新书目录之外。
+          // copyDraftsIntoNovel 执行时 targetPath 也可写出新项目目录之外。
           for (const [label, value] of [['draftName', draftName], ['fileName', fileName]] as const) {
             if (invalidPathSegment(value)) {
               return errorText('EAGENT_PATH', `drafts 条目 ${label} 含非法字符: ${value}`)
@@ -255,7 +341,7 @@ export function createCreateNovelTool() {
           }
           drafts.push({ draftName, fileName, targetPath })
         }
-        // 后置任务可选：形态在建卡入口校验（小说域归属由执行器复核，失败如实回卡）
+        // 后置任务可选：形态与代理类型适用面在建卡入口校验（作用域/注册由执行器复核，失败如实回卡）
         let initialTask: NonNullable<CreateNovelActionParams['initialTask']> | undefined
         if (raw.initialTask !== undefined) {
           if (!raw.initialTask || typeof raw.initialTask !== 'object') return errorText('EAGENT_MODEL', 'initialTask 必须是对象')
@@ -264,6 +350,9 @@ export function createCreateNovelTool() {
           if (!taskAgentId) return errorText('EAGENT_MODEL', 'initialTask 缺 agentId 参数')
           if (typeof taskRaw.task !== 'string' || !taskRaw.task.trim()) return errorText('EAGENT_MODEL', 'initialTask.task 不能为空')
           if (taskRaw.task.length > C().validation.chatTextMaxLength) return errorText('EAGENT_MODEL', 'initialTask.task 超出长度上限')
+          if (!agentMatchesKind(taskAgentId, kind)) {
+            return errorText('EAGENT_MODEL', `代理「${taskAgentId}」不适用于${kind === 'screenplay' ? '剧本' : '小说'}项目；请改选${kind === 'screenplay' ? 'screenwriter / general' : '小说域代理（如 general / writer / outline）'}`)
+          }
           const taskSkillIds: string[] = []
           if (taskRaw.skillIds !== undefined) {
             const parsedIds = parseSkillIdsParam(taskRaw.skillIds)
@@ -276,24 +365,46 @@ export function createCreateNovelTool() {
           }
           initialTask = { agentId: taskAgentId, task: taskRaw.task, ...(taskSkillIds.length > 0 ? { skillIds: taskSkillIds } : {}) }
         }
-        const params: CreateNovelActionParams = { ...(name ? { name } : {}), ...(author ? { author } : {}), ...(templateId ? { templateId } : {}), drafts, ...(initialTask ? { initialTask } : {}) }
+        const params: CreateNovelActionParams = {
+          ...(name ? { name } : {}),
+          ...(author ? { author } : {}),
+          ...(kind === 'screenplay' ? { kind: 'screenplay' as const } : {}),
+          ...(sourceNovelId ? { sourceNovelId } : {}),
+          ...(templateId ? { templateId } : {}),
+          drafts,
+          ...(initialTask ? { initialTask } : {}),
+        }
+        const isScreenplay = kind === 'screenplay'
+        const sourceRefLine = sourceInfo
+          ? `来源参考：${sourceInfo.sourceKind === 'novel' ? '小说' : '剧本'}《${sourceInfo.source.name}》（复制到 资料库/${sourceInfo.sourceKind === 'novel' ? '来源小说' : '来源剧本'}/，源作品只读）`
+          : null
         const card = saveGlobalAction({
-          kind: 'createNovel',
+          kind: isScreenplay ? 'createScreenplay' : 'createNovel',
           params,
           preview: [
-            `书名：${name ?? C().app.untitledNovelName}`,
+            ...(isScreenplay ? ['类型：剧本'] : []),
+            `${isScreenplay ? '剧本名' : '书名'}：${name ?? C().app.untitledNovelName}`,
             ...(author ? [`作者名：${author}`] : []),
-            drafts.length === 0 ? '草稿：无（创建空书）' : `草稿复制：${drafts.length} 个文件`,
+            ...(sourceRefLine ? [sourceRefLine] : []),
+            drafts.length === 0 ? `草稿：无（创建空${isScreenplay ? '剧本' : '书'}）` : `草稿复制：${drafts.length} 个文件`,
             ...drafts.map(d => `  ${d.draftName}/${d.fileName} → ${d.targetPath}`),
             ...(initialTask ? [`后置任务（${initialTask.agentId}）：${capPreview(initialTask.task)}`] : []),
           ],
         })
         return result(JSON.stringify({ ok: true, actionId: card.id, label: card.label, message: '确认卡已创建，等待用户确认后执行' }))
       } catch (err) {
-        return errorText('EAGENT_MODEL', `创建小说确认卡失败: ${describeError(err)}`)
+        return errorText('EAGENT_MODEL', `${isScreenplayTool ? '创建剧本' : '创建小说'}确认卡失败: ${describeError(err)}`)
       }
     },
   })
+}
+
+export function createCreateNovelTool() {
+  return createProjectCardTool({ defaultKind: 'novel', toolName: 'create_novel' })
+}
+
+export function createCreateScreenplayTool() {
+  return createProjectCardTool({ defaultKind: 'screenplay', lockedKind: 'screenplay', toolName: 'create_screenplay' })
 }
 
 // ---------------------------------------------------------------------------
@@ -1240,6 +1351,7 @@ export function registerGlobalAssistantTools(ctx: {
   const disposers: Array<() => void> = [
     ctx.tools.register(createSaveDraftTool() as never),
     ctx.tools.register(createCreateNovelTool() as never),
+    ctx.tools.register(createCreateScreenplayTool() as never),
     ctx.tools.register(createUpdateAppSettingsTool() as never),
     ctx.tools.register(createUpdateMcpConfigTool() as never),
     ctx.tools.register(createManageSkillsTool() as never),

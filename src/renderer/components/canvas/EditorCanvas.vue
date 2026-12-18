@@ -36,6 +36,7 @@
         :active-formats="activeFormats"
         :active-heading="activeHeading"
         :save-state="saveState"
+        :script-mode="scriptMode"
         @heading="applyHeading"
         @bold="applyInlineFormat('bold')"
         @italic="applyInlineFormat('italic')"
@@ -47,7 +48,54 @@
         @insert-table="applyTable"
         @save="emit('save')"
         @update:view-mode="(mode) => { activeSide = mode === 'preview' ? 'preview' : 'edit'; emit('update:viewMode', mode) }"
+        @update:script-mode="emit('update:scriptMode', $event)"
       />
+
+      <!-- 剧本源码模式实时结构栏：输入即解析（parseScript 真源），展示统计/结构错误/场景预览，
+           一键规范化格式（重排场号、清空块、统一空行）并标出问题行 -->
+      <div v-if="isScriptTab && !structureMode && scriptDoc" class="script-source-bar" data-testid="script-source-bar">
+        <div class="ssb-row">
+          <span class="ssb-title">源码实时解析</span>
+          <span class="ssb-chip">{{ scriptDoc.stats.scenes }} 场</span>
+          <span class="ssb-chip">{{ scriptDoc.stats.words }} 字</span>
+          <span class="ssb-chip">约 {{ formatScriptDuration(scriptDoc.stats.estimatedSeconds) }}</span>
+          <span class="ssb-status" :class="scriptIssueStatus.cls" data-testid="script-issue-status">{{ scriptIssueStatus.text }}</span>
+          <span class="ssb-spacer" />
+          <button type="button" class="ssb-btn" :aria-pressed="showScriptStructure" title="查看实时编译出的场次与块结构" @click="showScriptStructure = !showScriptStructure">
+            {{ showScriptStructure ? '收起结构' : '结构预览' }}
+          </button>
+          <button
+            type="button"
+            class="ssb-btn"
+            :disabled="isLocked || !normalizedScript || normalizedScript === content"
+            title="按标准格式重排场号、清理空块、统一空行（不改变场次与台词内容）"
+            data-testid="script-normalize-btn"
+            @click="applyScriptNormalize"
+          >规范化格式</button>
+        </div>
+        <ul v-if="scriptDoc.issues.length > 0" class="ssb-issues" data-testid="script-issue-list">
+          <li v-for="(issue, index) in scriptDoc.issues.slice(0, 6)" :key="`${issue.code}-${issue.line}-${index}`">
+            <button type="button" class="ssb-issue" :class="`is-${issue.severity}`" :title="issue.message" @click="scrollToLine(issue.line)">
+              <span class="ssb-issue-line">L{{ issue.line }}</span>{{ issue.message }}
+            </button>
+          </li>
+          <li v-if="scriptDoc.issues.length > 6" class="ssb-issue-more">还有 {{ scriptDoc.issues.length - 6 }} 条</li>
+        </ul>
+        <div v-if="showScriptStructure" class="ssb-structure" data-testid="script-structure-preview">
+          <div v-if="scriptDoc.scenes.length === 0" class="ssb-empty">尚未解析出场次：至少写一场「场1 内景 地点 时间」</div>
+          <section v-for="scene in scriptDoc.scenes" :key="`${scene.number}-${scene.startLine}`" class="ssb-scene">
+            <button type="button" class="ssb-scene-head" :title="scene.heading.raw" @click="scrollToLine(scene.startLine)">
+              <span class="ssb-scene-no">场{{ scene.number }}</span>
+              <span class="ssb-scene-heading">{{ [scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次' }}</span>
+              <span class="ssb-scene-meta">{{ scene.cast.length }} 人 · {{ scene.blocks.length }} 块 · {{ scene.words }} 字</span>
+            </button>
+            <div v-for="(block, blockIndex) in scene.blocks" :key="blockIndex" class="ssb-block" :class="`is-${block.type}`">
+              <span class="ssb-block-type">{{ scriptBlockTypeLabel(block.type) }}</span>
+              <span class="ssb-block-text">{{ scriptBlockPreview(block) }}</span>
+            </div>
+          </section>
+        </div>
+      </div>
 
       <div v-if="isDiffTab" class="canvas-surface surface-diff">
         <!-- IDEA 式 diff editor：差异对比以标签页形态落在编辑区，内容由宿主经插槽提供 -->
@@ -263,8 +311,8 @@ import { markdownFoldExtension } from '../../utils/markdown-fold'
 import { previewTopForLine, sourceLineForScrollTop, type PreviewAnchor } from '../../utils/preview-anchor'
 import { resolveEffectiveViewMode, resolveSplitActive, type EditorViewMode, type EditorActiveSide } from '../../utils/editor-view-mode'
 import { areaFontVars } from '@shared/font-sizes'
-import { isScriptFileName } from '@shared/script-format'
-import { scriptHighlight } from '../../utils/script-highlight'
+import { formatScriptDuration, isScriptFileName, normalizeScriptContent, parseScript, type ScriptBlock } from '@shared/script-format'
+import { scriptDiagnostics, scriptHighlight } from '../../utils/script-highlight'
 import { useTheme } from '../../composables/useTheme'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
 import { usePreviewSearch } from '../../composables/usePreviewSearch'
@@ -313,6 +361,8 @@ const props = withDefaults(defineProps<{
   suppressSelectionBar?: boolean
   /** 剧本结构模式：用 structure-surface 插槽替换 CodeMirror 编辑面（文件标签/状态栏/保存车道不变） */
   structureMode?: boolean
+  /** 剧本编辑模式（source=源码面 / structure=场景卡片面；工具栏模式切换用） */
+  scriptMode?: 'source' | 'structure'
 }>(), {
   activeTab: null,
   activeTabId: null,
@@ -325,6 +375,7 @@ const props = withDefaults(defineProps<{
   editorFontSize: 18,
   suppressSelectionBar: false,
   structureMode: false,
+  scriptMode: 'source',
 })
 
 /** 画布字号变量（单一来源 = shared/font-sizes）：--ink-fs-prose 供正文排版（txt）直用；
@@ -342,6 +393,7 @@ const emit = defineEmits<{
   closeAll: []
   save: []
   'update:viewMode': [value: EditorViewMode]
+  'update:scriptMode': [value: 'source' | 'structure']
   'assist-custom': [action: SelectionActionConfig, selection: EditorSelection]
   openExplorer: []
   askAssistant: []
@@ -913,7 +965,7 @@ const codeMirrorExtensions = computed<Extension[]>(() => {
   // markdown 附带纯文本高亮（见 plainTextHighlight）：编辑态不渲染任何 Markdown 结构样式
   if (props.activeTab?.fileType === 'markdown') extensions.push(markdown(), markdownFoldExtension(), plainTextHighlight, plainTextHighlightDark)
   if (props.activeTab?.fileType === 'json') extensions.push(json())
-  if (props.activeTab?.path && isScriptFileName(props.activeTab.path)) extensions.push(scriptHighlight())
+  if (props.activeTab?.path && isScriptFileName(props.activeTab.path)) extensions.push(scriptHighlight(), scriptDiagnostics(props.activeTab.name))
   return extensions
 })
 /** 预览内标题定位与滚动同步共用的标题行号序列：collectHeadingLines 为全文 split + 逐行正则，
@@ -1160,6 +1212,52 @@ function scrollToLine(lineNumber: number) {
   view.focus()
 }
 
+
+// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译）──
+const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptFileName(props.activeTab.path)))
+const scriptDoc = computed(() => {
+  const tab = props.activeTab
+  if (!tab || !isScriptTab.value) return null
+  return parseScript(props.content, { fileName: tab.name })
+})
+const normalizedScript = computed(() => {
+  const tab = props.activeTab
+  if (!tab || !isScriptTab.value) return ''
+  return normalizeScriptContent(props.content, { fileName: tab.name })
+})
+const scriptIssueStatus = computed(() => {
+  const doc = scriptDoc.value
+  if (!doc) return { cls: 'is-ok', text: '' }
+  const errors = doc.issues.filter(issue => issue.severity === 'error').length
+  const warnings = doc.issues.length - errors
+  if (errors > 0) return { cls: 'is-error', text: `${errors} 个结构错误${warnings > 0 ? ` · ${warnings} 条提示` : ''}` }
+  if (warnings > 0) return { cls: 'is-warning', text: `${warnings} 条结构提示` }
+  return { cls: 'is-ok', text: '结构校验通过' }
+})
+const showScriptStructure = ref(false)
+watch(() => props.activeTab?.path, () => { showScriptStructure.value = false })
+
+function scriptBlockTypeLabel(type: ScriptBlock['type']): string {
+  if (type === 'dialogue') return '对白'
+  if (type === 'action') return '动作'
+  if (type === 'parenthetical') return '提示'
+  if (type === 'transition') return '转场'
+  return '备注'
+}
+
+function scriptBlockPreview(block: ScriptBlock): string {
+  const text = block.type === 'dialogue'
+    ? `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
+    : block.text
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+}
+
+function applyScriptNormalize(): void {
+  if (props.isLocked) return
+  const next = normalizedScript.value
+  if (!next || next === props.content) return
+  emit('change', next)
+}
 
 /** 预览容器内按序号定位标题：大纲 line 为 0 基源文行号；目标行不是可渲染标题（围栏内行/
  *  被表格收编的行/过期行号）或无对应元素时静默返回 */
@@ -1516,6 +1614,37 @@ defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, f
 .canvas-empty-state p { max-width: 360px; }
 /* 高度真源归组件自身（FileTabs/EditorToolbar 各自 min-height），宿主只覆盖配色差异 */
 .editor-canvas :deep(.file-tabs) { padding-inline: var(--ink-sp-2); border-bottom-color: var(--ink-line); background: var(--ink-panel-sub); }
+.script-source-bar { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; padding: 6px var(--ink-sp-3); border-bottom: 1px solid var(--ink-line); background: var(--ink-panel); }
+.ssb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ssb-title { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); font-weight: 700; }
+.ssb-chip { padding: 1px 6px; border: 1px solid var(--ink-line); border-radius: 999px; background: var(--ink-panel-raised); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.ssb-status { font-size: var(--ink-fs-xs); font-weight: 600; }
+.ssb-status.is-ok { color: var(--ink-success); }
+.ssb-status.is-warning { color: var(--ink-warning); }
+.ssb-status.is-error { color: var(--ink-error); }
+.ssb-spacer { flex: 1; }
+.ssb-btn { padding: 2px 7px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-panel-raised); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); }
+.ssb-btn:hover:not(:disabled) { color: var(--ink-accent); border-color: var(--ink-accent-line); }
+.ssb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ssb-issues { display: flex; flex-wrap: wrap; gap: 4px; max-height: 88px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.ssb-issue { display: inline-flex; align-items: center; gap: 4px; max-width: 360px; padding: 2px 6px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg-sub); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ssb-issue.is-error { color: var(--ink-error); border-color: color-mix(in srgb, var(--ink-error) 40%, var(--ink-line)); }
+.ssb-issue.is-warning { color: var(--ink-warning); border-color: color-mix(in srgb, var(--ink-warning) 40%, var(--ink-line)); }
+.ssb-issue-line { flex: 0 0 auto; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.ssb-issue-more { align-self: center; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.ssb-structure { display: flex; flex-direction: column; gap: 4px; max-height: 210px; padding: 6px; overflow: auto; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-bg-sub); }
+.ssb-empty { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.ssb-scene { display: flex; flex-direction: column; gap: 2px; }
+.ssb-scene-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border: 0; border-radius: var(--ink-radius-sm); background: transparent; color: var(--ink-text); cursor: pointer; text-align: left; font-size: var(--ink-fs-xs); }
+.ssb-scene-head:hover { background: var(--ink-panel-raised); }
+.ssb-scene-no { padding: 0 5px; border-radius: 999px; background: var(--ink-accent-soft); color: var(--ink-accent); font-weight: 700; }
+.ssb-scene-heading { font-weight: 600; }
+.ssb-scene-meta { color: var(--ink-text-sub); }
+.ssb-block { display: flex; gap: 6px; padding-left: 14px; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.ssb-block-type { flex: 0 0 auto; color: var(--ink-accent); }
+.ssb-block.is-dialogue .ssb-block-type { color: var(--ink-cat-violet); }
+.ssb-block.is-transition .ssb-block-type { color: var(--ink-cat-orange); }
+.ssb-block-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-surface { position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .surface-txt { background: radial-gradient(circle at 50% -30%, var(--ink-panel-raised), transparent 54%), var(--ink-panel-sub); }
 .surface-markdown { background: radial-gradient(circle at 50% -30%, var(--ink-panel-raised), transparent 54%), var(--ink-canvas-sub); }

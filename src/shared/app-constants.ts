@@ -411,6 +411,8 @@ interface CreateEntryUiConfig {
   namePlaceholderDefault: string
   /** 正文目录的命名示例 */
   namePlaceholderBody: string
+  /** 剧本正文目录的命名示例 */
+  namePlaceholderScript: string
   /** 角色设计目录的命名示例 */
   namePlaceholderCharacter: string
   /** 大纲目录的命名示例 */
