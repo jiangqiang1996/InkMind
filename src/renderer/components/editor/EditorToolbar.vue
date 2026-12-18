@@ -76,7 +76,7 @@ import {
 import { NDropdown, NIcon } from 'naive-ui'
 import { useCoverGeneration } from '../../composables/useCoverGeneration'
 import { isCoverPromptPath } from '@shared/cover-prompt-file'
-import { isScriptFileName } from '@shared/script-format'
+import { isScriptPath } from '@shared/script-format'
 import { SAVE_STATE_LABELS } from '../../utils/save-state'
 import type { EditorViewMode } from '../../utils/editor-view-mode'
 import type { MarkdownBlockFormat, MarkdownInsertFormat, MarkdownFormat } from '../../utils/markdown-formatting'
@@ -101,7 +101,7 @@ const props = withDefaults(defineProps<{
   activeHeading?: number
   /** 保存状态徽章：dirty/saving/saved 渲染，clean/缺省不占位 */
   saveState?: SaveState
-  /** 剧本编辑模式（structure=场景卡片 / source=源码；仅 .script 文件显示切换） */
+  /** 剧本编辑模式（structure=场景卡片 / source=源码；仅受管 剧本/正文/*.script 显示切换） */
   scriptMode?: 'source' | 'structure'
 }>(), {
   viewMode: 'edit',
@@ -118,8 +118,8 @@ const titleOf = (normal: string): string => (props.disabled && props.disabledRea
 
 /** 封面入口可见性：仅封面提示词文件（封面设计目录下的 Markdown） */
 const isCoverPrompt = computed(() => isCoverPromptPath(props.path))
-/** 剧本文件标识：显示结构/源码编辑模式切换 */
-const isScriptFile = computed(() => Boolean(props.path && isScriptFileName(props.path)))
+/** 受管剧本文件标识（剧本/正文/*.script）：只有这类文件才有结构模式，参考资料中的 .script 不显示模式切换 */
+const isScriptFile = computed(() => Boolean(props.path && isScriptPath(props.path)))
 
 const emit = defineEmits<{
   bold: []

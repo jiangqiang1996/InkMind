@@ -9,9 +9,9 @@ import { scriptDiagnostics, scriptHighlight } from '@/renderer/utils/script-high
 const SAMPLE = `〔集〕第1集 夜雨
 场1 内景 老宅书房 夜
 人物：沈砚
-△ 雨点砸在窗棂上。
+> 雨点砸在窗棂上。
 沈砚（低声）：把灯点上。
-→ 切至：外景 老宅院 夜
+-> 外景 老宅院 夜
 `
 
 let view: EditorView | null = null
@@ -36,8 +36,41 @@ describe('script-highlight', () => {
     expect(parent.querySelector('.cm-script-dialogue')).toBeTruthy()
     expect(parent.querySelector('.cm-script-transition')).toBeTruthy()
 
-    view.dispatch({ changes: { from: 0, to: 0, insert: '△ 新动作。\n' } })
+    view.dispatch({ changes: { from: 0, to: 0, insert: '> 新动作。\n△ 旧稿动作。\n' } })
     expect(parent.querySelector('.cm-script-action')).toBeTruthy()
+  })
+
+  it('完整剧本元素各有高亮类：旁白/字幕/音效/音乐/镜头、动作、转场与数字场次头', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const extended = `〔集〕第1集 夜雨
+1. 内景 老宅书房 夜
+人物：沈砚
+> 门开了一条缝。
+▲ 旧稿动作。
+动作：文字动作。
+旁白：三年前。
+画外音：有人来了。
+字幕：三年后
+屏幕文字：旧宅
+音效：雷声
+音乐：钢琴
+镜头：特写
+-> 外景 街道 日
+切至：外景 码头 夜
+沈砚：把灯点上。
+`
+    view = new EditorView({
+      state: EditorState.create({ doc: extended, extensions: [scriptHighlight()] }),
+      parent,
+    })
+    for (const selector of [
+      '.cm-script-meta', '.cm-script-scene', '.cm-script-cast', '.cm-script-action',
+      '.cm-script-narration', '.cm-script-subtitle', '.cm-script-sfx', '.cm-script-music',
+      '.cm-script-shot', '.cm-script-transition', '.cm-script-dialogue',
+    ]) {
+      expect(parent.querySelector(selector), selector).toBeTruthy()
+    }
   })
 
   it('实时结构诊断：空文档不标记，错误/提示行分别加对应行级类，文档变更后刷新', () => {
@@ -90,5 +123,19 @@ describe('script-highlight', () => {
     // 仅选区变化（docChanged=false）不报错且保持原状
     view.dispatch({ selection: { anchor: 1 } })
     expect(parent.querySelector('.cm-script-line-error')).toBeNull()
+  })
+
+  it('高亮与解析同口径：场记/备注等结构词不作场次或对白', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    view = new EditorView({
+      state: EditorState.create({
+        doc: '〔集〕第1集 夜雨\n场1 内景 房间 夜\n备注：这是备注\n场记：不是对白\n',
+        extensions: [scriptHighlight()],
+      }),
+      parent,
+    })
+    expect(parent.querySelectorAll('.cm-script-scene')).toHaveLength(1)
+    expect(parent.querySelectorAll('.cm-script-dialogue')).toHaveLength(0)
   })
 })

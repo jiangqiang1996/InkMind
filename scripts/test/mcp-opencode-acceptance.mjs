@@ -209,6 +209,42 @@ try {
     if (!String(payload?.content ?? '').includes('墨灵对外 MCP 验收夹具')) throw new Error('read_file 内容与写入不一致')
   })
 
+  // ── 剧本面：新建剧本项目并验证完整剧本元素经 script 写入/体检 ──────────────
+  const screenplay = await call('create_screenplay', { name: 'MCP 验收剧本', author: '验收' }, (payload) => {
+    if (!payload?.id) throw new Error(`create_screenplay 未回执剧本 id：${JSON.stringify(payload)}`)
+    if (payload.kind !== 'screenplay') throw new Error(`create_screenplay 类型不符：${String(payload.kind)}`)
+  })
+  const screenplayId = screenplay?.id ?? ''
+  if (screenplayId) {
+    const scriptRel = '剧本/正文/0001-完整元素.script'
+    const scriptContent = `〔集〕第1集 完整元素
+
+场1 闪回 内景 老宅书房 夜
+人物：沈砚、管家
+> 灯影摇晃。
+> 门开了一条缝。
+沈砚（画外音）：把灯点上。
+（停顿）
+旁白：三年前，这座宅子还亮着灯。
+字幕：三年后
+音效：雷声
+音乐：钢琴渐入
+镜头：特写 掌心断木屑
+-> 外景 街道 日
+`
+    await call('script', { action: 'write', novelId: screenplayId, file_path: scriptRel, content: scriptContent }, (payload) => {
+      if (!payload?.filePath) throw new Error(`script write 未回执 filePath：${JSON.stringify(payload)}`)
+    })
+    await call('script', { action: 'inspect', novelId: screenplayId, paths: scriptRel }, (payload) => {
+      const file = Array.isArray(payload?.files) ? payload.files[0] : null
+      if (!file) throw new Error('script inspect 未回执文件结果')
+      if (file.scenes !== 1) throw new Error(`script inspect 场数不符：${String(file.scenes)}`)
+      if (!Array.isArray(file.issues)) throw new Error('script inspect 未回执 issues 数组')
+      const types = Array.isArray(file.sceneList) ? file.sceneList.length : -1
+      if (types !== 1) throw new Error(`script inspect sceneList 不符：${String(types)}`)
+    })
+  }
+
   // ── 二、代理与对话面 ──────────────────────────────────────────────────────
   await call('list_agents', {}, (payload) => {
     if (!Array.isArray(payload) || payload.length === 0) throw new Error('list_agents 未回执代理清单')

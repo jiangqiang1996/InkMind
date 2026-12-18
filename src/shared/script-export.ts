@@ -1,8 +1,8 @@
 // 剧本导出装配（纯函数）：TXT 与可打印 HTML。
 // HTML 同时供 PDF 打印使用（主进程隐藏窗口 printToPDF），版式只在这里维护一份，
 // 导出预览与最终 PDF 不各写一套会漂移的排版。
-import type { ScriptDocument, ScriptScene } from './script-format.js'
-import { formatScriptDuration } from './script-format.js'
+import type { ScriptBlock, ScriptDocument, ScriptScene } from './script-format.js'
+import { formatScriptBlock, formatScriptDuration } from './script-format.js'
 
 export interface ScriptExportOptions {
   /** 展示标题（缺省用剧本头部标题） */
@@ -23,19 +23,13 @@ function escapeHtml(value: string): string {
 }
 
 function headingOf(scene: ScriptScene): string {
-  return [`场${scene.number}`, scene.heading.interior, scene.heading.location, scene.heading.time]
+  return [`场${scene.number}`, scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time]
     .filter(part => part.trim() !== '')
     .join(' ')
 }
 
-function blockText(block: { type: string; text: string; character?: string; parenthetical?: string }): string {
-  if (block.type === 'action') return `△ ${block.text}`
-  if (block.type === 'dialogue') {
-    return `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
-  }
-  if (block.type === 'parenthetical') return `（${block.text}）`
-  if (block.type === 'transition') return `→ ${block.text}`
-  return `〔注〕${block.text}`
+function blockText(block: ScriptBlock): string {
+  return formatScriptBlock(block)
 }
 
 /** 纯文本导出：标题页 + 场次头 + 人物 + 块行，保留作者可读排版，不含元数据 */
@@ -73,6 +67,9 @@ export function scriptToHtml(doc: ScriptDocument, options: ScriptExportOptions =
       if (block.type === 'parenthetical') return `<p class="parenthetical">（${escapeHtml(block.text)}）</p>`
       if (block.type === 'transition') return `<p class="transition">${escapeHtml(block.text)}</p>`
       if (block.type === 'note') return `<p class="note">〔注〕${escapeHtml(block.text)}</p>`
+      if (block.type === 'narration' || block.type === 'subtitle' || block.type === 'sfx' || block.type === 'music' || block.type === 'shot') {
+        return `<p class="${block.type}">${escapeHtml(formatScriptBlock(block))}</p>`
+      }
       return `<p class="action">${escapeHtml(block.text)}</p>`
     }).join('\n')
     return `<section class="scene">
@@ -114,6 +111,10 @@ body { margin: 0; color: #111; background: #fff; font-family: "Noto Serif SC", "
 .parenthetical { margin: 0 0 0.5mm 2em; color: #555; font-size: 10.5pt; }
 .speech { margin: 0; white-space: pre-wrap; }
 .transition { margin: 0 0 2.5mm; text-align: right; font-weight: 700; letter-spacing: 0.08em; }
+.narration { margin: 0 0 2.5mm; color: #444; }
+.subtitle { margin: 0 0 2.5mm; font-weight: 700; }
+.sfx, .music { margin: 0 0 2.5mm; color: #555; }
+.shot { margin: 0 0 2.5mm; color: #333; font-weight: 600; letter-spacing: 0.04em; }
 .note { margin: 0 0 2.5mm; color: #777; font-size: 9.5pt; }
 @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>

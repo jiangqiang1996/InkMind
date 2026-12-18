@@ -11,7 +11,7 @@
  * 渲染进程 console.error / pageerror 全程审计（closeElectronSession 统一断言）。
  *
  * 模型来自**统一接缝**（tests/helpers/model-preflight 的 mock 车道 + tests/helpers/mock-model 的
- * 脚本化引擎）：换车道只改 INKMIND_TEST_MODEL_LANE，本文件的用例代码不因换模型而改。
+ * 脚本化引擎）：换车道只改 INKMIND_TEST_MODEL_TARGET，本文件的用例代码不因换模型而改。
  */
 import { test, expect } from '@playwright/test'
 import { dirname, join } from 'node:path'

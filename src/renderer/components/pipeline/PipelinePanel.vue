@@ -379,11 +379,11 @@ const pickerTemplateId = ref('')
 
 /** 当前作品类型可见的模板（小说项目不出现剧本专属模板，剧本项目不出现小说专属模板；shared 通用可见） */
 const kindTemplates = computed(() => templates.value.filter(template => {
-  const scope = templateScopeOf(template.id, template.kind)
+  const scope = templateScopeOf(template.kind)
   return scope === 'shared' || scope === projectKind.value
 }))
 const kindFactoryMissingTemplates = computed(() => factoryMissingTemplates.value.filter(template => {
-  const scope = templateScopeOf(template.id, template.kind)
+  const scope = templateScopeOf(template.kind)
   return scope === 'shared' || scope === projectKind.value
 }))
 /** 可应用的模板：空白骨架（零区块）落盘后跑不出东西，不进选择器 */

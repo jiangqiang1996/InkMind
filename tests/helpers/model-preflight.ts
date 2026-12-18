@@ -12,8 +12,8 @@
  * 可服务判定（provider）：按线协议 POST 对话面最小冒烟（1 token；Responses 按上游下限为 16）+ 流式；非 2xx 或异常即判否。
  * 判否 → 调用方整组 skip（常规运行不假设联网、不假设已配凭据；服务恢复后用例自动恢复执行）。
  *
- * 取舍：探针逐次发起（不做进程级缓存）。探针成本极低（1 token），而真实模型套件跨分钟级执行，
- * 通道可能在跑到一半时限流或下线，逐次探测才能让「不可用」退化为跳过而非失败。
+ * 取舍：探针结论做短时（20s）进程级缓存，避免逐用例预检与用例自身调用争抢限流窗口；
+ * 缓存过期后重新探测，通道中途限流/下线仍能及时退化为跳过而非失败。
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -45,16 +45,11 @@ export function resolveTestModelLane(): TestModelLane {
  * - `provider`：env 注入的 OpenAI 兼容模型（BASE_URL/MODEL_ID 必填，Key 可留空）
  * - `mock`：脚本化 mock 引擎（用例自起本机服务器）
  * 缺省规则：provider 两项齐备（地址+模型，Key 可留空）→ provider；否则 mock。
- * 旧开关（兼容）：`INKMIND_TEST_MODEL_LANE=mock|provider` 仍生效。
  */
 function resolveModelTargetKind(): ModelTargetKind {
   const raw = (process.env.INKMIND_TEST_MODEL_TARGET ?? '').trim().toLowerCase()
   if (raw === 'provider' || raw === 'mock') return raw
   if (raw) console.warn(`[test-model] INKMIND_TEST_MODEL_TARGET=${raw} 不是 provider|mock，按缺省规则回落`)
-  const lane = (process.env.INKMIND_TEST_MODEL_LANE ?? '').trim().toLowerCase()
-  if (lane === 'mock') return 'mock'
-  if (lane === 'provider') return 'provider'
-  if (lane) console.warn(`[test-model] INKMIND_TEST_MODEL_LANE=${lane} 不是 mock|provider，按缺省规则回落`)
   return readEnvProviderConfig() ? 'provider' : 'mock'
 }
 

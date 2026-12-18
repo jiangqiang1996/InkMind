@@ -467,7 +467,7 @@ describe('归属与写入域分离（全局会话为书域起草）', () => {
     expect(begun.ok).toBe(true)
     if (!begun.ok) return
     // 写入目标按书域解析：草稿索引与落盘都在小说目录，不在工作空间根
-    expect(chapterDraftWriteTarget(begun.draftId)).toEqual({ cwd, normalizedRel: BODY })
+    expect(chapterDraftWriteTarget(begun.draftId)).toEqual({ novelId: NOVEL_ID, cwd, normalizedRel: BODY })
     expect(appendChapterBlocks(begun.draftId, ['第1章 起', '段。'], owner).ok).toBe(true)
     const committed = await commitChapterDraft(begun.draftId, commitOptions({ owner }))
     expect(committed.ok).toBe(true)
@@ -534,7 +534,7 @@ describe('草稿生命周期收口与只读面（续）', () => {
     appendOk(draftId, ['第1章 起', '段一。', '段二。'])
     // blockCount 含标题位：首块是标题，同样计入「已写成的段」
     expect(chapterDraftSnapshot(draftId)).toMatchObject({ blockCount: 3, title: '第1章 起' })
-    expect(chapterDraftWriteTarget(draftId)).toEqual({ cwd, normalizedRel: BODY })
+    expect(chapterDraftWriteTarget(draftId)).toEqual({ novelId: NOVEL_ID, cwd, normalizedRel: BODY })
     // 查无此草稿时两个面都返回 null（调用方据此拒绝而非读空壳）
     expect(chapterDraftSnapshot('查无此草稿')).toBeNull()
     expect(chapterDraftWriteTarget('查无此草稿')).toBeNull()

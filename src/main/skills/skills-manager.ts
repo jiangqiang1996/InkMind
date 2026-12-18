@@ -625,7 +625,7 @@ export async function resolveSkillsForAgent(
   // 作品类型隔离：代理与技能都必须适用于当前项目类型（未传 projectKind = 列表/设置等全局视图，不过滤）
   if (!agentMatchesKind(agentId, options.projectKind)) return []
   const kindScoped = options.projectKind
-    ? installed.filter(skill => scopeMatchesKind(skillScopeOf(skill.id, skill.projectKind), options.projectKind))
+    ? installed.filter(skill => scopeMatchesKind(skillScopeOf(skill.projectKind), options.projectKind))
     : installed
   // 第一道：用户显式停用，全局生效，与代理绑定相互独立
   const disabled = new Set(await effectiveDisabledSkills(agentDir))

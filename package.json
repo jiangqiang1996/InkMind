@@ -23,7 +23,7 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "chcp 65001 > nul && electron-vite dev",
+    "dev": "node scripts/dev.mjs",
     "build": "electron-vite build",
     "inkmind": "node scripts/cli/inkmind.mjs",
     "dist": "node scripts/pack/dist.mjs",
@@ -63,7 +63,7 @@
     "test:e2e:layout": "playwright test -c tests/e2e/playwright.config.ts layout-assertions.spec.ts",
     "test:coverage": "vitest run --coverage&& node scripts/test/coverage-gate.mjs",
     "test:coverage:integration": "vitest run -c vitest.integration.config.ts --coverage",
-    "test:e2e:coverage": "set INKMIND_COVERAGE_DIR=coverage/e2e-main&& playwright test -c tests/e2e/playwright.config.ts",
+    "test:e2e:coverage": "node scripts/test/e2e-coverage.mjs",
     "test:e2e:coverage:report": "c8 report --temp-directory coverage/e2e-main --reporter text-summary --reporter html --reports-dir coverage/e2e-main-report",
     "test:e2e:acceptance": "playwright test -c tests/e2e/playwright.acceptance.config.ts",
     "test:real": "node scripts/test/real-model-lane.mjs",

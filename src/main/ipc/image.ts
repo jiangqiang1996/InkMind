@@ -34,6 +34,7 @@ import {
 import type { ImageCancelResponse, ImageGenerateRequest, ImageProviderInfo, ImageTaskPayload } from '../../shared/types/image.js'
 
 import { describeError } from '../../shared/error-text.js'
+import { validateImageRequestOptions } from '../../shared/image-options.js'
 // models.json（imageProviders 段）/local/auth.json 读改写走 withSettingsFileLock 共享队列
 //（settings.ts 对话供应商保存/删除同一条）：并发保存不得互相覆盖丢供应商条目或 API Key
 
@@ -227,28 +228,21 @@ export function registerImageIpc(windowManager: WindowManager): void {
       if (input.mode !== undefined && (typeof input.mode !== 'string' || !modes.includes(input.mode))) {
         throw invalidImageInput(`图片模式无效（可选：${modes.join('、')}）`)
       }
-      if (input.coverText !== undefined && typeof input.coverText !== 'boolean') throw invalidImageInput('封面文字开关参数无效')
       if (input.maskPath !== undefined) requireRelativePath(input.maskPath, '蒙版图路径参数无效')
-      const optionEnums: Array<[string, string[], string]> = [
-        ['quality', ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd'], '图片质量参数无效'],
-        ['style', ['vivid', 'natural'], '图片风格参数无效'],
-        ['background', ['auto', 'transparent', 'opaque'], '图片背景参数无效'],
-        ['outputFormat', ['png', 'jpeg', 'webp'], '输出格式参数无效'],
-        ['moderation', ['auto', 'low'], '内容审核级别参数无效'],
-        ['inputFidelity', ['high', 'low'], '输入保真度参数无效']
-      ]
-      for (const [key, allowed, message] of optionEnums) {
-        const value = input[key]
-        if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
-          throw invalidImageInput(`${message}：${String(value)}（可选：${allowed.join('、')}）`)
-        }
-      }
-      if (input.outputCompression !== undefined
-        && (typeof input.outputCompression !== 'number' || !Number.isInteger(input.outputCompression) || input.outputCompression < 0 || input.outputCompression > 100)) {
-        throw invalidImageInput('输出压缩率参数无效（须为 0-100 的整数）')
-      }
-      if (input.user !== undefined && (typeof input.user !== 'string' || input.user.length > 256 || input.user.includes('\0'))) {
-        throw invalidImageInput('用户标识参数无效')
+      try {
+        validateImageRequestOptions({
+          quality: input.quality,
+          style: input.style,
+          background: input.background,
+          outputFormat: input.outputFormat,
+          outputCompression: input.outputCompression,
+          moderation: input.moderation,
+          inputFidelity: input.inputFidelity,
+          user: input.user,
+          coverText: input.coverText,
+        })
+      } catch (error) {
+        throw invalidImageInput(describeError(error))
       }
       // 模型引用先行解析（任务注册前快速失败）：未配置/引用损坏直接返回中文原因，不进入生成流程
       const inkmindDir = await requireInkmindDir()

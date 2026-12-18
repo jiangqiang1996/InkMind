@@ -3159,9 +3159,10 @@ interface SettingsConfig {
   ui: SettingsUiText
   form: SettingsFormText
   customIdPrefix: string
-  /** 模型发现：上游未声明上下文窗口时的默认值（出厂 1,000,000） */
+  /** 模型发现：上游未声明上下文窗口/输出上限时的默认值（出厂 1,000,000 / 65,536） */
   modelDiscovery: {
     defaultContextWindow: number
+    defaultMaxTokens: number
   }
   /** 模型测试（设置页「测试连接」的一次性最小对话请求） */
   modelTest: {

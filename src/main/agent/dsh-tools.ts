@@ -16,6 +16,7 @@ import type { AgentError, AgentPersonaConfig } from '../../shared/types/agent.js
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { describeError } from '../../shared/error-text.js'
+import { validateImageRequestOptions } from '../../shared/image-options.js'
 import { skillGateDeniedTools } from './skill-gates.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
@@ -972,10 +973,10 @@ const SCRIPT_TEXT_OUTPUT = {
 function createScriptWriteAction() {
   return defineTool({
     name: 'script',
-    description: '整集剧本一次写入（只接受 剧本/正文/ 目录下的 .script 路径）。这是新写一集、整集重写的主车道：file_path 按 集号-标题 命名（如 剧本/正文/0001-夜雨.script，集号四位零填充），content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头，一段一个；对白为「角色：台词」；独立表演提示写「（提示）」；转场以 → 开头。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
+    description: '整集剧本一次写入（只接受 剧本/正文/ 目录下的 .script 路径）。这是新写一集、整集重写的主车道：file_path 按 集号-标题 命名（如 剧本/正文/0001-夜雨.script，集号四位零填充），content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」，一段一个；对白为「角色（提示/画外音）：台词」；独立表演提示写「（提示）」；旁白/画外音写「旁白：内容」；字幕写「字幕：内容」；音效、音乐、镜头分别写「音效：内容」「音乐：内容」「镜头：内容」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
-      content: { type: 'string', required: true, description: '整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
+      content: { type: 'string', required: true, description: '整集剧本全文（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；不要写 Markdown 代码围栏）' },
     },
     output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
@@ -1026,7 +1027,7 @@ function createScriptWriteAction() {
 function createScriptPatchAction() {
   return defineTool({
     name: 'script',
-    description: '按行区间定向修补已落盘剧本（只改 剧本/正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。替换文本按剧本行语法给出（场次头、△动作、角色：台词、→转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
+    description: '按行区间定向修补已落盘剧本（只改 剧本/正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。替换文本按剧本行语法给出（场次头、> 动作、角色：台词、旁白/字幕/音效/音乐/镜头：内容、-> 转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 剧本/正文/0001-夜雨.script）' },
       patches: {
@@ -1169,11 +1170,11 @@ export function createScriptTool() {
   } as const
   return defineTool({
     name: 'script',
-    description: '剧本事务工具（只接受 剧本/正文/ 目录下的 .script 路径），用 action 选择动作：write = 整集写入（file_path + content），新写或整集重写的主车道；patch = 按行区间定向修补（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。格式：首行〔集〕第N集 标题；场次头「场N 内景/外景 地点 时间」；动作行以 △ 开头；对白「角色：台词」；提示写「（提示）」；转场以 → 开头。宿主会重排场号、过字符完整性闸门并留版本快照。写完后用 action=inspect 复核。返回 JSON 文本。',
+    description: '剧本事务工具（只接受 剧本/正文/ 目录下的 .script 路径），用 action 选择动作：write = 整集写入（file_path + content），新写或整集重写的主车道；patch = 按行区间定向修补（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/字幕/音效/音乐/镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、过字符完整性闸门并留版本快照。写完后用 action=inspect 复核。返回 JSON 文本。',
     parameters: {
       action: { type: 'string', required: true, description: '动作：write（整集写入）/ patch（按行修补）/ inspect（只读体检）' },
       file_path: { type: 'string', description: 'write/patch：剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/正文/0001-夜雨.script；列表页会话用 <小说目录>/剧本/正文/0001-夜雨.script）' },
-      content: { type: 'string', description: 'write：整集剧本全文（含〔集〕头、场次头、人物、动作、对白、转场；不要写 Markdown 代码围栏）' },
+      content: { type: 'string', description: 'write：整集剧本全文（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；不要写 Markdown 代码围栏）' },
       patches: {
         type: 'array',
         description: 'patch：补丁数组，每项形如 { start_line: 12, end_line: 13, text: "替换后的剧本行" }；区间数不限',
@@ -1316,14 +1317,6 @@ interface ImageToolArgs {
 }
 
 const IMAGE_TOOL_MODE_VALUES = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
-const IMAGE_TOOL_ENUM_OPTIONS: Record<string, string[]> = {
-  quality: ['auto', 'low', 'medium', 'high', 'xhigh', 'max', 'standard', 'hd'],
-  style: ['vivid', 'natural'],
-  background: ['auto', 'transparent', 'opaque'],
-  output_format: ['png', 'jpeg', 'webp'],
-  moderation: ['auto', 'low'],
-  input_fidelity: ['high', 'low'],
-}
 
 /** 图像工具执行链（generate_image 统一入口；编辑模式由 mode=image-edit / mask_image 推导）：参数守卫 + 路径围栏 + 沙箱闸门 + 服务调用 + 事件推送 */
 async function executeImageTool(rawInput: unknown, exec: CouldBeToolExec): Promise<string> {
@@ -1349,17 +1342,17 @@ async function executeImageTool(rawInput: unknown, exec: CouldBeToolExec): Promi
     if (input.mode !== undefined && (typeof input.mode !== 'string' || !IMAGE_TOOL_MODE_VALUES.includes(input.mode))) {
       throw new Error(`图片模式参数无效（可选：${IMAGE_TOOL_MODE_VALUES.join('、')}）`)
     }
-    if (input.cover_text !== undefined && typeof input.cover_text !== 'boolean') throw new Error('封面文字开关参数无效')
-    for (const [key, allowed] of Object.entries(IMAGE_TOOL_ENUM_OPTIONS)) {
-      const value = input[key as keyof ImageToolArgs]
-      if (value !== undefined && (typeof value !== 'string' || !allowed.includes(value))) {
-        throw new Error(`图像参数 ${key} 无效（可选：${allowed.join('、')}）`)
-      }
-    }
-    if (input.output_compression !== undefined
-      && (typeof input.output_compression !== 'number' || !Number.isInteger(input.output_compression) || input.output_compression < 0 || input.output_compression > 100)) {
-      throw new Error('图像参数 output_compression 无效（须为 0-100 的整数）')
-    }
+    validateImageRequestOptions({
+      quality: input.quality,
+      style: input.style,
+      background: input.background,
+      outputFormat: input.output_format,
+      outputCompression: input.output_compression,
+      moderation: input.moderation,
+      inputFidelity: input.input_fidelity,
+      user: input.user,
+      coverText: input.cover_text,
+    })
     // 参考图/蒙版图/输出目录一律经 validatePath 的 realpath 边界校验：生产环境 cwd 恒存在，
     // 合法的非存在叶子路径由 nearestExistingRealPath 上溯最近存在祖先解析成功。
     // 不得对 WorkspaceBoundaryError/IO 错误回退纯词法 normalize——那会让工作区内指向

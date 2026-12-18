@@ -2,7 +2,7 @@
   <aside class="script-scene-panel" :class="{ 'is-collapsed': collapsed }" :aria-label="`剧本场次导航 - ${title}`">
     <header class="script-panel-head">
       <div class="script-panel-title" :title="path">
-        <span class="script-panel-unit">{{ doc.header.unitKind ? `第${doc.header.unitKind}` : '剧本' }}</span>
+        <span class="script-panel-unit">{{ doc.header.unitKind ? `〔${doc.header.unitKind}〕` : '剧本' }}</span>
         <strong>{{ title || '未命名剧本' }}</strong>
       </div>
       <div v-if="!collapsed" class="script-mode-switch" role="group" aria-label="剧本编辑模式">
@@ -22,6 +22,8 @@
       <div class="script-stats" aria-label="剧本统计">
         <span class="script-stat">{{ doc.stats.scenes }} 场</span>
         <span class="script-stat">{{ doc.stats.words }} 字</span>
+        <span class="script-stat" title="对白与旁白字数">对白 {{ doc.stats.dialogueWords }} 字</span>
+        <span class="script-stat" title="动作与舞台提示等字数">动作 {{ doc.stats.actionWords }} 字</span>
         <span class="script-stat" :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
       </div>
 
@@ -35,8 +37,14 @@
       <div v-if="mode !== 'structure'" class="script-actions" role="group" aria-label="插入剧本块">
         <button type="button" class="script-chip" :disabled="locked" title="插入新场次" @click="insertScene">+ 场次</button>
         <button type="button" class="script-chip" :disabled="locked" title="插入对白" @click="emit('insert', '角色：台词\n')">+ 对白</button>
-        <button type="button" class="script-chip" :disabled="locked" title="插入动作" @click="emit('insert', '△ \n')">+ 动作</button>
-        <button type="button" class="script-chip" :disabled="locked" title="插入转场" @click="emit('insert', '→ 切至：\n')">+ 转场</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入动作（符号 &gt;）" @click="emit('insert', '> \n')">+ 动作</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入旁白" @click="emit('insert', '旁白：\n')">+ 旁白</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入表演提示" @click="emit('insert', '（提示）\n')">+ 提示</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入字幕" @click="emit('insert', '字幕：\n')">+ 字幕</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入音效" @click="emit('insert', '音效：\n')">+ 音效</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入音乐" @click="emit('insert', '音乐：\n')">+ 音乐</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入镜头" @click="emit('insert', '镜头：\n')">+ 镜头</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入转场（符号 -&gt;）" @click="emit('insert', '-> \n')">+ 转场</button>
       </div>
 
       <div v-if="episodes && episodes.length > 1" class="script-panel-section">
@@ -184,8 +192,11 @@ function onExport(key: string | number): void {
 const collapsed = ref(false)
 const parsedContent = ref(props.content)
 let parseTimer: number | undefined
+/** 连续点击「插入场次」时内容尚未回流到 props：保留本轮已生成的场号下界，防同 tick 重复插入同号场次 */
+let pendingSceneNumber = 0
 
 watch(() => props.content, value => {
+  pendingSceneNumber = 0
   window.clearTimeout(parseTimer)
   // 输入时不做逐键全量解析；停顿后刷新导航与统计
   parseTimer = window.setTimeout(() => { parsedContent.value = value }, 160)
@@ -245,11 +256,12 @@ function lineageLabel(state: ScriptLineageState): string {
 }
 
 function sceneSeconds(scene: ScriptScene): number {
+  if (scene.words <= 0) return 0
   return Math.max(1, Math.round((scene.words / Math.max(1, wordsPerMinute)) * 60))
 }
 
 function sceneHeading(scene: ScriptScene): string {
-  return [scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
+  return [scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
 }
 
 function rangeClass(item: ScriptRangeCheckItem): string {
@@ -263,7 +275,11 @@ function rangeText(item: ScriptRangeCheckItem): string {
 }
 
 function insertScene(): void {
-  const next = doc.value.scenes.length > 0 ? Math.max(...doc.value.scenes.map(scene => scene.number)) + 1 : 1
+  // 按钮动作按当前 props 实时解析，不读 160ms 防抖后的 doc（连点/刚编辑完不会基于旧场号）
+  const current = parseScript(props.content, { fileName: fileName.value })
+  const base = current.scenes.reduce((max, scene) => Math.max(max, scene.number), 0)
+  const next = Math.max(base, pendingSceneNumber) + 1
+  pendingSceneNumber = next
   const heading = `\n场${next} 内景 地点 夜\n人物：\n\n`
   emit('insert', heading)
 }

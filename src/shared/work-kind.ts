@@ -42,54 +42,14 @@ export function agentMatchesKind(agentId: string, projectKind: WorkKind | null |
   return scopeMatchesKind(AGENT_PROJECT_KINDS[agentId] ?? 'shared', projectKind)
 }
 
-/** 出厂技能在旧工作空间副本缺少 projectKind frontmatter 时的兼容兜底 */
-const FACTORY_SKILL_KINDS: Readonly<Record<string, ProjectKindScope>> = {
-  'write-script': 'screenplay',
-  'adapt-to-script': 'screenplay',
-  'script-doctor': 'screenplay',
-  'extract-visual-assets': 'screenplay',
-  'write-body': 'novel',
-  'webnovel-style': 'novel',
-  'golden-three-chapters': 'novel',
-  'de-ai-flavor': 'novel',
-  'import-novel': 'novel',
-  'plot-threads': 'novel',
-  'novelize-script': 'novel',
-  'build-worldview': 'novel',
-  'build-character': 'novel',
-  'build-outline': 'novel',
-  'consistency-guard': 'novel',
-  'build-cover': 'novel',
-  'build-publish': 'novel',
+/** 技能与流水线模板的适用面只认声明字段（SKILL.md frontmatter / 模板 kind）；
+ *  缺失或未知值一律按 shared（两轨共用），不在代码内镜像出厂清单。 */
+export function skillScopeOf(declared?: unknown): ProjectKindScope {
+  return normalizeKindScope(declared)
 }
 
-export function skillScopeOf(skillId: string, declared?: unknown): ProjectKindScope {
-  if (declared === 'novel' || declared === 'screenplay' || declared === 'shared') return declared
-  return FACTORY_SKILL_KINDS[skillId] ?? 'shared'
-}
-
-/** 出厂流水线模板适用面（所属 JSON 的 kind 字段；缺省用本表，用户自建模板缺省 shared） */
-const FACTORY_TEMPLATE_KINDS: Readonly<Record<string, ProjectKindScope>> = {
-  'template-short-drama-adapt': 'screenplay',
-  'template-short-drama-original': 'screenplay',
-  'template-script-outline': 'screenplay',
-  'template-script-writing': 'screenplay',
-  'template-script-polish': 'screenplay',
-  'template-script-review': 'screenplay',
-  'template-script-assets': 'screenplay',
-  'template-script-continuity': 'screenplay',
-  'template-script-novelize': 'novel',
-  'template-design-backfill': 'novel',
-  'template-cover-publish': 'novel',
-  'template-genre-hotlist-teardown': 'shared',
-  'template-genre-research-input': 'shared',
-  'template-genre-benchmark': 'shared',
-  'template-blank-skeleton': 'shared',
-}
-
-export function templateScopeOf(templateId: string, declared?: unknown): ProjectKindScope {
-  if (declared === 'novel' || declared === 'screenplay' || declared === 'shared') return declared
-  return FACTORY_TEMPLATE_KINDS[templateId] ?? 'shared'
+export function templateScopeOf(declared?: unknown): ProjectKindScope {
+  return normalizeKindScope(declared)
 }
 
 /** 项目根引用目录名（只作文档/复制来源用，实际目录名仍以 C().dirNames 为准的业务字面量集中于此） */

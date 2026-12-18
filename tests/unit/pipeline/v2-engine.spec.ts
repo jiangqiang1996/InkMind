@@ -17,8 +17,9 @@ const usageRead = vi.hoisted(() => ({ calls: 0, deferCall: 0, release: undefined
 // hang = 起跑单元后结果永不收口（取消/dispose 不响应时的有界收口用例）
 const workflowLaunch = vi.hoisted(() => ({ mode: 'serial' as 'serial' | 'parallel' | 'stall' | 'hang', beforeB: Promise.resolve() }))
 const workflowDispose = vi.hoisted(() => ({ hang: false }))
-// 自动恢复行为注入：failOnce 置位时下一次 resumePipeline 抛错（模拟导入互斥/起跑锁被短暂持有）
-const resumeBehavior = vi.hoisted(() => ({ failOnce: false }))
+// 自动恢复行为注入：failOnce 置位时下一次 resumePipeline 抛错（模拟导入互斥/起跑锁被短暂持有），
+// handles 记录真实恢复出的运行句柄，供用例等待续跑的收尾落盘（租约/摘要/启动锁释放）完成后再清理临时目录
+const resumeBehavior = vi.hoisted(() => ({ failOnce: false, handles: [] as Array<{ settled: () => Promise<void> }> }))
 const driverSession = {
   nativeAgent: { id: 'driver' },
   flush: async () => undefined,
@@ -129,7 +130,9 @@ vi.mock('../../../src/main/pipeline/command-bus.js', async (importOriginal) => {
         resumeBehavior.failOnce = false
         throw new Error('起跑锁被短暂持有（测试）')
       }
-      return actual.resumePipeline(...args)
+      const handle = await actual.resumePipeline(...args)
+      if (handle) resumeBehavior.handles.push(handle)
+      return handle
     },
   }
 })
@@ -187,6 +190,7 @@ beforeEach(async () => {
   runtimeState.describeCalls.length = 0
   workflowFail.flag = false
   resumeBehavior.failOnce = false
+  resumeBehavior.handles.length = 0
   runUnitMock.mockReset()
   deadlineTrip.reason = undefined
   deadlineProbe.tokens = 0
@@ -879,6 +883,7 @@ describe('Engine 2.0', () => {
         const run = await readRun(cwd, 'n1', 'r1')
         expect(run?.status).toBe('completed')
       }, { timeout: 10_000 })
+      await resumeBehavior.handles.at(-1)?.settled()
       const final = await readRun(cwd, 'n1', 'r1')
       expect(final?.attempt).toBe(2)
       expect(final?.resumeCount).toBe(1)
@@ -912,8 +917,11 @@ describe('Engine 2.0', () => {
       expect((await readRun(cwd, 'n1', 'r1'))?.status).toBe('paused')
       await vi.waitFor(async () => {
         const run = await readRun(cwd, 'n1', 'r1')
-        expect(run?.status).toBe('completed')
+        expect(run?.status, JSON.stringify(run)).toBe('completed')
       }, { timeout: 10_000 })
+      // 自动续跑没有外部 handle：等真实引擎 settled（含摘要/租约/启动锁释放）后再收尾，
+      // 否则 afterEach 删除临时目录会和续跑收尾写盘在 Windows 上撞出 ENOTEMPTY
+      await resumeBehavior.handles.at(-1)?.settled()
       const final = await readRun(cwd, 'n1', 'r1')
       expect(final?.attempt).toBe(2)
       expect(final?.resumeCount).toBe(1)

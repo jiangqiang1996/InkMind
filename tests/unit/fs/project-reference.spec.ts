@@ -46,7 +46,6 @@ describe('跨类型新建作品：复制来源作品必要产物到资料库', (
       recordsPath,
     )
     expect(target.kind).toBe('screenplay')
-    expect(target.tracks).toEqual(['screenplay'])
     expect(target.derivedFrom).toEqual({ id: source.id, name: '源小说', kind: 'novel' })
     for (const [rel, content] of Object.entries(files)) {
       const copied = join(target.path, '资料库', '来源小说', rel)

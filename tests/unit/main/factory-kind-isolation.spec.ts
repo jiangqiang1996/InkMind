@@ -58,7 +58,7 @@ describe('出厂技能 projectKind 隔离契约', () => {
       const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
       const declared = /projectKind:\s*([a-z]+)/.exec(frontmatter)?.[1]
       expect(declared, `${id} 缺少 projectKind`).toBe(EXPECTED_SKILL_SCOPE[id])
-      expect(skillScopeOf(id, declared), id).toBe(EXPECTED_SKILL_SCOPE[id])
+      expect(skillScopeOf(declared), id).toBe(EXPECTED_SKILL_SCOPE[id])
     }
   })
 
@@ -120,7 +120,7 @@ describe('出厂流水线模板 kind 隔离契约', () => {
     expect(raw.templates).toHaveLength(31)
     for (const template of raw.templates) {
       expect(['novel', 'screenplay', 'shared'], template.id).toContain(template.kind)
-      expect(templateScopeOf(template.id, template.kind), template.id).toBe(template.kind)
+      expect(templateScopeOf(template.kind), template.id).toBe(template.kind)
     }
     const screenplay = raw.templates.filter(template => template.kind === 'screenplay').map(template => template.id).sort()
     expect(screenplay).toEqual([

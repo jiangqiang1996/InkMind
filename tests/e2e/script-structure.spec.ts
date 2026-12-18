@@ -18,17 +18,17 @@ const SAMPLE = `〔集〕第1集 夜雨
 场1 内景 老宅书房 夜
 人物：沈砚、管家
 
-△ 雨点砸在窗棂上。
+> 雨点砸在窗棂上。
 
 沈砚（低声）：把灯点上。
 管家：是。
 
-→ 切至：外景 老宅院 夜
+-> 外景 老宅院 夜
 
 场2 外景 老宅院 夜
 人物：沈砚
 
-△ 沈砚站在雨里。
+> 沈砚站在雨里。
 `
 
 let ctx: ElectronSession
@@ -78,7 +78,7 @@ test('场景卡片、字段编辑与自动保存走同一 .script 车道', async
   await expect(actions).toHaveCount(3)
   await actions.nth(1).fill('门轴发出轻响。')
   await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
-    .toContain('△ 门轴发出轻响。')
+    .toContain('> 门轴发出轻响。')
 })
 
 test('结构 / 源码双向切换保留同一缓冲内容', async () => {
@@ -88,7 +88,7 @@ test('结构 / 源码双向切换保留同一缓冲内容', async () => {
   const source = workspace.locator('.canvas-codemirror')
   await expect(source).toBeVisible()
   await expect(source).toContainText('场1 内景 新书房 夜')
-  await expect(source).toContainText('△ 门轴发出轻响。')
+  await expect(source).toContainText('> 门轴发出轻响。')
 
   await switchRow.getByRole('button', { name: '结构' }).click()
   await expect(editor).toBeVisible()
@@ -112,6 +112,23 @@ test('场次下移写回磁盘并保持场号可重排', async () => {
   await editor.getByRole('button', { name: '重排场号' }).click()
   await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
     .toMatch(/场1 [^\n]*老宅院[\s\S]*场2 [^\n]*新书房/)
+})
+
+test('资料库中的参考 .script 只显示源码面，不暴露受管剧本的结构切换与规范化栏', async () => {
+  const refRel = '资料库/参考/0001-参考.script'
+  await mkdir(SCRIPT_ABS('资料库', '参考'), { recursive: true })
+  await writeFile(SCRIPT_ABS('资料库', '参考', '0001-参考.script'), '〔集〕第1集 参考\n\n场1 内景 夜\n> 参考内容。\n', 'utf-8')
+  const search = workspace.locator('.sidebar-search input')
+  await search.fill('0001-参考.script')
+  const leaf = workspace.locator(`.file-tree-node[data-tree-path="${refRel}"]`)
+  await expect(leaf).toBeVisible({ timeout: 20_000 })
+  await leaf.click()
+  await search.fill('')
+  await expect(workspace.locator('.file-tab.active')).toContainText('0001-参考.script')
+  await expect(workspace.locator('.canvas-codemirror .cm-content')).toContainText('参考内容')
+  await expect(workspace.locator('.script-view-switch')).toHaveCount(0)
+  await expect(workspace.locator('[data-testid="script-source-bar"]')).toHaveCount(0)
+  await expect(workspace.locator('.script-scene-panel')).toHaveCount(0)
 })
 
 test('新建剧本项目使用独立剧本目录，工作台不提供小说/剧本形态互换', async () => {

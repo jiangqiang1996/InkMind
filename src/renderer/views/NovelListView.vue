@@ -200,8 +200,8 @@ const novelQuery = ref('')
 const novelSortKey = ref<NovelListSortKey>('recent')
 /** 单本有效作者名（记录自有 → 全局默认回退），过滤「作者名」时与卡片副标题同口径 */
 const effectiveAuthorOf = (novel: NovelItem): string => novel.author?.trim() || fallbackAuthor.value.trim()
-/** 作品类型：记录 kind 优先，旧记录按 tracks[0] 兜底 */
-const kindOf = (novel: NovelItem): WorkTrack => novel.kind ?? novel.tracks?.[0] ?? 'novel'
+/** 作品类型：列表记录由主进程归一，缺省按小说处理 */
+const kindOf = (novel: NovelItem): WorkTrack => novel.kind ?? 'novel'
 /** 当前页签作品集（小说 / 剧本两个独立列表） */
 const kindNovels = computed(() => store.novels.filter(novel => kindOf(novel) === store.listKind))
 /** 两个页签的数量角标 */

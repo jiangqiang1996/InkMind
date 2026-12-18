@@ -193,10 +193,10 @@ describe('generate_image 参数守卫补充', () => {
     expect(badMode).toContain('图片模式参数无效')
     const badQuality = await runImage({ prompt: '图', quality: 'ultra' })
     expect(JSON.parse(badQuality).code).toBe('EAGENT_MODEL')
-    expect(badQuality).toContain('图像参数 quality 无效')
+    expect(badQuality).toContain('图片质量参数无效：ultra')
     const badCompression = await runImage({ prompt: '图', output_compression: 101 })
     expect(JSON.parse(badCompression).code).toBe('EAGENT_MODEL')
-    expect(badCompression).toContain('output_compression 无效')
+    expect(badCompression).toContain('输出压缩率参数无效')
   })
 
   it('mask_image 指向配置目录 → EAGENT_PERM 配置目录不可读取', async () => {

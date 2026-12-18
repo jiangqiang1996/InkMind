@@ -4,7 +4,7 @@
  * 这层不复制各工具的成功路径（各领域 spec 已覆盖业务与错误分支），只证明：
  * 每个工具定义都真的可调用（存在 execute、能在统一宿主上下文里执行并返回字符串），
  * 防止「清册里有名字、实际 execute 缺失/一调就抛 TypeError」的孤儿工具。
- * 真实成功路径证据见 docs/audit-2026-12-14-tool-skill-matrix.md 与各领域 spec。
+ * 真实成功路径证据见各领域 spec。
  */
 import { describe, expect, it, vi } from 'vitest'
 

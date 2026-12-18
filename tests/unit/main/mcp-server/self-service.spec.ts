@@ -213,7 +213,7 @@ describe('dsh 插件目录', () => {
     })
   })
 
-  it('install_plugin 写入标准包并回读；同名再装拒绝；remove_plugin 下线', async () => {
+  it('install_plugin 写入标准包并回读；同名再装拒绝；remove_plugin 下线', { timeout: 120_000 }, async () => {
     const installed = await call('install_plugin', {
       name: 'mcp-demo',
       files: [

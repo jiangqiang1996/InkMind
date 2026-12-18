@@ -86,7 +86,7 @@
           <section v-for="scene in scriptDoc.scenes" :key="`${scene.number}-${scene.startLine}`" class="ssb-scene">
             <button type="button" class="ssb-scene-head" :title="scene.heading.raw" @click="scrollToLine(scene.startLine)">
               <span class="ssb-scene-no">场{{ scene.number }}</span>
-              <span class="ssb-scene-heading">{{ [scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次' }}</span>
+              <span class="ssb-scene-heading">{{ [scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次' }}</span>
               <span class="ssb-scene-meta">{{ scene.cast.length }} 人 · {{ scene.blocks.length }} 块 · {{ scene.words }} 字</span>
             </button>
             <div v-for="(block, blockIndex) in scene.blocks" :key="blockIndex" class="ssb-block" :class="`is-${block.type}`">
@@ -311,7 +311,7 @@ import { markdownFoldExtension } from '../../utils/markdown-fold'
 import { previewTopForLine, sourceLineForScrollTop, type PreviewAnchor } from '../../utils/preview-anchor'
 import { resolveEffectiveViewMode, resolveSplitActive, type EditorViewMode, type EditorActiveSide } from '../../utils/editor-view-mode'
 import { areaFontVars } from '@shared/font-sizes'
-import { formatScriptDuration, isScriptFileName, normalizeScriptContent, parseScript, type ScriptBlock } from '@shared/script-format'
+import { formatScriptDuration, isScriptFileName, isScriptPath, normalizeScriptContent, parseScript, type ScriptBlock } from '@shared/script-format'
 import { scriptDiagnostics, scriptHighlight } from '../../utils/script-highlight'
 import { useTheme } from '../../composables/useTheme'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
@@ -1213,8 +1213,8 @@ function scrollToLine(lineNumber: number) {
 }
 
 
-// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译）──
-const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptFileName(props.activeTab.path)))
+// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 剧本/正文/*.script）──
+const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptPath(props.activeTab.path)))
 const scriptDoc = computed(() => {
   const tab = props.activeTab
   if (!tab || !isScriptTab.value) return null
@@ -1242,13 +1242,20 @@ function scriptBlockTypeLabel(type: ScriptBlock['type']): string {
   if (type === 'action') return '动作'
   if (type === 'parenthetical') return '提示'
   if (type === 'transition') return '转场'
+  if (type === 'narration') return '旁白'
+  if (type === 'subtitle') return '字幕'
+  if (type === 'sfx') return '音效'
+  if (type === 'music') return '音乐'
+  if (type === 'shot') return '镜头'
   return '备注'
 }
 
 function scriptBlockPreview(block: ScriptBlock): string {
   const text = block.type === 'dialogue'
     ? `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
-    : block.text
+    : block.type === 'narration'
+      ? `${block.label ?? '旁白'}：${block.text}`
+      : block.text
   return text.length > 60 ? `${text.slice(0, 60)}…` : text
 }
 
@@ -1644,6 +1651,10 @@ defineExpose({ revealMatchRange, scrollToLine, currentVisibleLine, openSearch, f
 .ssb-block-type { flex: 0 0 auto; color: var(--ink-accent); }
 .ssb-block.is-dialogue .ssb-block-type { color: var(--ink-cat-violet); }
 .ssb-block.is-transition .ssb-block-type { color: var(--ink-cat-orange); }
+.ssb-block.is-narration .ssb-block-type { color: var(--ink-cat-sky); }
+.ssb-block.is-subtitle .ssb-block-type { color: var(--ink-cat-emerald); }
+.ssb-block.is-sfx .ssb-block-type, .ssb-block.is-music .ssb-block-type { color: var(--ink-cat-orange); }
+.ssb-block.is-shot .ssb-block-type { color: var(--ink-cat-violet); }
 .ssb-block-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-surface { position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .surface-txt { background: radial-gradient(circle at 50% -30%, var(--ink-panel-raised), transparent 54%), var(--ink-panel-sub); }

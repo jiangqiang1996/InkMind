@@ -273,7 +273,7 @@ const formatDate = (dateStr: string): string => {
 const createdAtText = computed(() => formatDate(props.novel.createdAt))
 const lastOpenedText = computed(() => formatDate(props.novel.lastOpenedAt ?? ''))
 /** 封面占位（无真封面时）：双色渐变端点 + 书名首字，均由书名/id 确定性派生（同一本书恒同色） */
-const isScreenplay = computed(() => (props.novel.kind ?? props.novel.tracks?.[0] ?? 'novel') === 'screenplay')
+const isScreenplay = computed(() => (props.novel.kind ?? 'novel') === 'screenplay')
 const tone = computed(() => coverToneOf(props.novel))
 const coverGlyph = computed(() => coverGlyphOf(props.novel.name))
 
