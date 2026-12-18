@@ -9,13 +9,15 @@
 // 本 spec 落在 tests/unit 下（vitest include 口径内）；被 import 时不触发 main
 // （脚本按 process.argv[1] 判定直接执行），故测试进程不会 fork npm。
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const SCRIPT = join(process.cwd(), 'scripts', 'test', 'real-model-lane.mjs')
+// 真实模型配置含本机凭据且被 .gitignore 排除，CI/干净克隆中没有该文件
+const REAL_MODEL_ENV_FILE = join(process.cwd(), 'tests', 'real-model.env')
 
 interface TestReportVerdict { ok: boolean; reason: string }
 
@@ -307,8 +309,8 @@ describe('测试执行 JSON 报告', () => {
 })
 
 describe('仓库内的真实模型配置', () => {
-  it('tests/real-model.env 默认本机 OpenCode Go 网关（免密 provider 车道），且不配置 OpenCode 付费模型', () => {
-    const raw = readFileSync(join(process.cwd(), 'tests', 'real-model.env'), 'utf-8')
+  it.skipIf(!existsSync(REAL_MODEL_ENV_FILE))('tests/real-model.env 默认本机 OpenCode Go 网关（免密 provider 车道），且不配置 OpenCode 付费模型', () => {
+    const raw = readFileSync(REAL_MODEL_ENV_FILE, 'utf-8')
     const { env, missing } = lane.realModelLaneVariables(lane.parseRealModelEnv(raw))
     expect(missing).toEqual([])
     // 唯一文本目标 = 本机免密 OpenCode Go 网关 + 指定免费模型
