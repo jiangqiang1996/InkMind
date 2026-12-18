@@ -60,22 +60,30 @@ npm run test:e2e   # 端到端测试（Playwright）
 
 ## 分支与协作规范
 
-本项目采用「主干 + 短生命周期分支」的开发模型：`main` 始终可构建、可发布，所有改动通过 PR 进入主干。
+本项目采用 `develop` + `main` 双长期分支的轻量开发模型：`develop` 承担日常开发与集成，`main` 只接收发布快进与紧急修复，始终保持线性历史与可发布状态。外部贡献通过 Pull Request 合入 `develop`。
 
 ### 分支模型
 
 | 分支 | 用途 | 生命周期 |
 | --- | --- | --- |
-| `main` | 唯一长期分支，受保护；合并后自动触发构建与预发布 | 永久 |
-| `feat/<issue>-<slug>` | 新功能 | 合并后删除 |
-| `fix/<issue>-<slug>` | 缺陷修复 | 合并后删除 |
-| `docs/<slug>` | 文档 | 合并后删除 |
-| `refactor/<slug>` | 重构（不改变行为） | 合并后删除 |
-| `test/<slug>` | 测试补充 | 合并后删除 |
-| `chore/<slug>` | 构建、依赖、工具链 | 合并后删除 |
-| `hotfix/<slug>` | 线上严重问题，从 `main` 拉出 | 合并后删除 |
+| `develop` | 日常开发与集成，下一个发布版本的唯一来源 | 永久 |
+| `main` | 只接收 `develop` 的发布快进与 `hotfix/*` 的紧急修复快进 | 永久 |
+| `feat/<issue>-<slug>` | 新功能，从 `develop` 拉出 | 合并后删除 |
+| `fix/<issue>-<slug>` | 缺陷修复，从 `develop` 拉出 | 合并后删除 |
+| `docs/<slug>` | 文档，从 `develop` 拉出 | 合并后删除 |
+| `refactor/<slug>` | 重构（不改变行为），从 `develop` 拉出 | 合并后删除 |
+| `test/<slug>` | 测试补充，从 `develop` 拉出 | 合并后删除 |
+| `chore/<slug>` | 构建、依赖、工具链，从 `develop` 拉出 | 合并后删除 |
+| `hotfix/<slug>` | 线上严重问题，从 `main` 拉出 | 合回 `main` 与 `develop` 后删除 |
 
-命名规则：`类型/简短描述`，全小写，单词用连字符，例如 `fix/142-import-crash`。
+命名规则：`类型/简短描述`，全小写，单词用连字符，可带 Issue 号，例如 `fix/142-import-crash`。
+
+分支不变量：
+
+- `main` 始终是 `develop` 的祖先（`git merge-base --is-ancestor main develop`），保证所有热修最终回流到 `develop`。
+- `main` 只允许 `--ff-only` 快进前进，不产生 merge 提交；禁止直接向 `main` 推送日常改动。
+- 手动创建的正式 Tag 只在 `main` 当前提交创建，格式 `vX.Y.Z` 且与 `package.json` 版本一致；已推送的 Tag 不可移动、删除或重打。
+- `develop` 版本号不得低于 `main` 最新正式版本。
 
 ### 提交规范
 
@@ -88,17 +96,18 @@ npm run test:e2e   # 端到端测试（Playwright）
 - type：`feat` `fix` `docs` `refactor` `test` `chore` `perf` `build` `ci`
 - scope：模块名，如 `pipeline` `agent` `renderer` `pack`
 - 一个提交只做一件事；禁止 `update`、`fix bug` 之类无意义信息
+- 合并提交可使用 `merge: <说明>`（如 `merge: release v1.2.0`）
 - 第三方贡献必须签名：`git commit -s`（DCO，见下文）
 
 ### 开发流程
 
 1. 先开 Issue（或确认已有 Issue），架构级改动先讨论方案
-2. 从最新 `main` 拉出分支
-3. 小步提交，本地通过 `npm run lint` 与 `npm test`
-4. 推送分支并发起 PR
-5. CI 通过 + 至少 1 名维护者审核
-6. **Squash merge** 到 `main`，删除源分支
-7. 合并后自动触发 `build-and-release` 工作流，生成预发布版本
+2. `git fetch github --prune` 后从最新 `github/develop` 拉出分支
+3. 小步提交，本地通过受影响范围的 typecheck/lint/测试（如 `npm run lint`、`npm test`）
+4. 推送分支并发起 PR，目标分支为 `develop`
+5. 检查通过 + 至少 1 名维护者审核
+6. 由维护者合入 `develop`（删除源分支；维护者本地改动可用 `git merge --no-ff`）
+7. 发布时在 `develop` 更新版本号，快进 `main` 后打 Tag（见“合并与发布”）
 
 ### PR 规范
 
@@ -156,19 +165,21 @@ git commit -s -m "fix(pipeline): handle empty state"
 
 ### 合并与发布
 
-- `main` 每次合并 = 一次自动构建与预发布（`v<版本>-build.<构建号>`，标记为 prerelease）
-- 正式版本：维护者更新 `package.json` 版本号并推送 Tag `vX.Y.Z`，工作流会自动构建三平台并发布正式 Release
-- 紧急修复走 `hotfix/*`，合并后按补丁版本发布
+- 日常改动只合入 `develop`，不直接修改 `main`。
+- 发布由维护者明确发起：在 `develop` 按 SemVer 更新版本号（同步 `package.json` 与 `package-lock.json`），提交 `chore(release): vX.Y.Z` 并推送；`main` 仅允许以 `--ff-only` 快进到 `develop`。
+- 每次推送 `main` 自动触发构建与预发布（`v<版本>-build.<构建号>`，标记为 prerelease）。
+- 正式版本：在 `main` 当前提交打附注 Tag `vX.Y.Z` 并推送，触发 `release-on-main.yml` 构建三平台并发布正式 Release；手动创建的正式 Tag 必须与 `package.json` 版本一致，已推送 Tag 不可移动、删除或重打。
+- 紧急修复：从最新 `main` 建 `hotfix/<slug>`，在分支内按 SemVer 递增补丁版本并按上述流程发布；发布后必须将 `main` 合回 `develop`（普通 merge，禁止 squash/rebase），版本冲突保留较高版本号并保持 `package-lock.json` 一致，解决代码冲突后在 `develop` 重跑受影响验证。
+- 发布失败可重跑同一 Tag 的幂等发布工作流，无法恢复时修复后使用新的补丁版本重新发布。
 
 ### 分支保护建议（管理员设置）
 
 `main` 分支建议开启：
 
-- Require a pull request before merging（至少 1 个审核）
-- Require status checks to pass
-- Require linear history
 - 禁止 force push / 删除分支
-- 规则对管理员同样生效（紧急情况临时关闭）
+- 保护 `v*` Tag，禁止移动、删除或重打（GitHub tag protection 或 ruleset）
+
+外部贡献统一通过 PR 进入 `develop`，由维护者审核后合入；个人维护流程允许直接推送 `develop`。
 
 ## 代码签名与分发
 
