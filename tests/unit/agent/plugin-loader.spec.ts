@@ -208,17 +208,23 @@ describe('插件集合指纹', () => {
 })
 
 describe('目录监听', () => {
-  it('目录变化触发去抖后的变更通知；退订后不再收到', async () => {
+  it('目录变化经去抖合并后通知；退订后不再收到', async () => {
     await mkdir(join(dshHome, 'plugins'), { recursive: true })
     let notified = 0
     const off = onPluginsChanged(() => { notified += 1 })
     startPluginWatch()
-    await makePlugin('live-plugin', 'export const apply = () => {}\n')
-    await vi.waitFor(() => expect(notified).toBeGreaterThan(0), { timeout: 5000 })
+    const watcher = fsState.watchers.at(-1) as { emit: (event: string, type: string, file: string) => boolean } | undefined
+    expect(watcher).toBeTruthy()
+    // 直接经真实 FSWatcher 的事件入口投递（与内核回调同一接线），不赌重载下 OS 事件的到达时机：
+    // 同批两次变化应被去抖合并成一次通知
+    watcher!.emit('change', 'rename', 'live-plugin')
+    watcher!.emit('change', 'change', 'live-plugin/package.json')
+    await vi.waitFor(() => expect(notified).toBe(1), { timeout: 5000 })
     const seen = notified
     off()
-    await makePlugin('second-plugin', 'export const apply = () => {}\n')
-    await new Promise(resolve => setTimeout(resolve, 200))
+    watcher!.emit('change', 'rename', 'second-plugin')
+    // 等待超过去抖窗口（1200ms > 800ms）再断言：退订后即使变更落地也不得回调
+    await new Promise(resolve => setTimeout(resolve, 1200))
     expect(notified).toBe(seen)
     stopPluginWatch()
   })

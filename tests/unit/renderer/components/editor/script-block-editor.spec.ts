@@ -316,4 +316,30 @@ describe('ScriptBlockEditor', () => {
     await nextTick()
     expect(mounted.root.querySelectorAll('input[aria-label="对白角色"]').length).toBeGreaterThanOrEqual(3)
   })
+
+  it('场次卡片字数与共享解析统计同口径（含场次头与所有块）', async () => {
+    const mounted = mount()
+    await nextTick()
+    const source = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
+    const cards = mounted.root.querySelectorAll('.sbe-scene-meta')
+    expect(cards).toHaveLength(source.scenes.length)
+    for (const [index, card] of Array.from(cards).entries()) {
+      expect(card.textContent?.trim()).toBe(`${source.scenes[index]!.words} 字`)
+    }
+  })
+
+  it('多行粘贴被压成单行，不把单个块拆成额外结构行', async () => {
+    const mounted = mount()
+    await nextTick()
+    const actions = mounted.root.querySelectorAll('textarea[aria-label="动作/画面"]')
+    setValue(actions[0] as HTMLTextAreaElement, '雨点砸在窗棂上。\n灯影摇晃。')
+    await nextTick()
+    const text = mounted.changed.at(-1) ?? ''
+    expect(text).toContain('> 雨点砸在窗棂上。 灯影摇晃。')
+    const doc = parseScript(text, { fileName: '0001-夜雨.script' })
+    expect(doc.scenes[0]!.blocks.map(block => block.type)).toEqual([
+      'action', 'dialogue', 'dialogue', 'transition',
+    ])
+    expect(doc.scenes[0]!.blocks[0]!.text).toBe('雨点砸在窗棂上。 灯影摇晃。')
+  })
 })

@@ -311,7 +311,7 @@ import { markdownFoldExtension } from '../../utils/markdown-fold'
 import { previewTopForLine, sourceLineForScrollTop, type PreviewAnchor } from '../../utils/preview-anchor'
 import { resolveEffectiveViewMode, resolveSplitActive, type EditorViewMode, type EditorActiveSide } from '../../utils/editor-view-mode'
 import { areaFontVars } from '@shared/font-sizes'
-import { formatScriptDuration, isScriptFileName, normalizeScriptContent, parseScript, type ScriptBlock } from '@shared/script-format'
+import { formatScriptDuration, isScriptFileName, isScriptPath, normalizeScriptContent, parseScript, type ScriptBlock } from '@shared/script-format'
 import { scriptDiagnostics, scriptHighlight } from '../../utils/script-highlight'
 import { useTheme } from '../../composables/useTheme'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
@@ -1213,8 +1213,8 @@ function scrollToLine(lineNumber: number) {
 }
 
 
-// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译）──
-const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptFileName(props.activeTab.path)))
+// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 剧本/正文/*.script）──
+const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptPath(props.activeTab.path)))
 const scriptDoc = computed(() => {
   const tab = props.activeTab
   if (!tab || !isScriptTab.value) return null

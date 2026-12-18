@@ -466,4 +466,52 @@ BGM：鼓点逼近
     expect(again.header.title).toBe('第1集 无单元头')
     expect(again.header.novelized).toEqual([{ path: '正文/0001-开端.txt', hash: 'abc12345' }])
   })
+
+  it('结构编辑自由修饰与任意时间可往返（不会把时间并进地点）', () => {
+    const doc = parseScript(`〔集〕第1集 测试
+
+场1 长镜头 内景 老宅 傍晚时分
+> 甲。
+
+场2 梦境·内景·走廊·午夜后
+> 乙。
+`)
+    expect(doc.scenes[0].heading).toMatchObject({ modifier: '长镜头', interior: '内景', location: '老宅', time: '傍晚时分' })
+    expect(doc.scenes[1].heading).toMatchObject({ modifier: '梦境', interior: '内景', location: '走廊', time: '午夜后' })
+    const again = parseScript(serializeScript(doc))
+    expect(again.scenes.map(scene => scene.heading)).toMatchObject([
+      { modifier: '长镜头', interior: '内景', location: '老宅', time: '傍晚时分' },
+      { modifier: '梦境', interior: '内景', location: '走廊', time: '午夜后' },
+    ])
+  })
+
+  it('单元类型无标题时保留单元头，不被重开丢失', () => {
+    const doc = parseScript('〔集〕\n\n场1 内景 夜\n> 甲。\n')
+    const text = serializeScript(doc)
+    expect(text).toContain('〔集〕')
+    expect(parseScript(text).header.unitKind).toBe('集')
+  })
+
+  it('自由文本中的换行在块/头部序列化时压成单行，不污染行式结构', () => {
+    const block = formatScriptBlock({
+      type: 'dialogue',
+      character: '甲\n乙',
+      parenthetical: '低声\r\n停顿',
+      text: '第一行\n第二行',
+      line: 1,
+    })
+    expect(block).toBe('甲 乙（低声 停顿）：第一行 第二行')
+    const doc = parseScript('〔集〕第1集 测试\n\n场1 内景 夜\n> 甲。\n', { fileName: '0001-夜雨.script' })
+    doc.header.title = '第1集\n夜雨'
+    doc.header.hooks = ['钩子\n一']
+    doc.scenes[0].blocks[0]!.text = '动作\n二'
+    const text = serializeScript(doc)
+    expect(text).toContain('〔集〕第1集 夜雨')
+    expect(text).toContain('〔钩子〕钩子 一')
+    expect(text).toContain('> 动作 二')
+    const roundTrip = parseScript(text)
+    expect(roundTrip.header.title).toBe('第1集 夜雨')
+    expect(roundTrip.header.hooks).toEqual(['钩子 一'])
+    expect(roundTrip.scenes[0].blocks[0]!.text).toBe('动作 二')
+  })
 })

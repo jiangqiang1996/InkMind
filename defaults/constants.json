@@ -3300,8 +3300,8 @@
       "modelContextWindowPlaceholder": "留空沿用默认，例如 200000",
       "modelContextWindowHint": "该模型的上下文窗口 token 数；留空沿用官方默认。供应商容量覆盖优先于此处。",
       "modelMaxTokensLabel": "单次输出上限",
-      "modelMaxTokensPlaceholder": "留空表示不限制，例如 8192",
-      "modelMaxTokensHint": "单次请求的最大输出 token 数；设置后长产出可能被截断。",
+      "modelMaxTokensPlaceholder": "留空沿用默认上限 65536，例如 8192",
+      "modelMaxTokensHint": "单次请求的最大输出 token 数；留空沿用默认上限 65536，供应商上限更低时请填写其上限；设置后长产出可能被截断。",
       "modelCompatLabel": "兼容开关",
       "modelCompatPlaceholder": "{\"thinkingFormat\": \"qwen\"}",
       "modelCompatHint": "模型级 pi-ai 兼容开关，JSON 对象；留空表示无，优先级高于供应商级。",
@@ -3455,7 +3455,8 @@
     },
     "customIdPrefix": "custom-",
     "modelDiscovery": {
-      "defaultContextWindow": 1000000
+      "defaultContextWindow": 1000000,
+      "defaultMaxTokens": 65536
     },
     "modelTest": {
       "prompt": "ping",

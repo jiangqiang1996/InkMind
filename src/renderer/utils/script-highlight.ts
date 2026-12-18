@@ -10,7 +10,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from '@codemirror/view'
-import { parseScript } from '../../shared/script-format'
+import { isScriptDialogueCue, parseScript } from '../../shared/script-format'
 
 const metaMark = Decoration.mark({ class: 'cm-script-meta' })
 const sceneMark = Decoration.mark({ class: 'cm-script-scene' })
@@ -24,7 +24,7 @@ const sfxMark = Decoration.mark({ class: 'cm-script-sfx' })
 const musicMark = Decoration.mark({ class: 'cm-script-music' })
 const shotMark = Decoration.mark({ class: 'cm-script-shot' })
 
-const SCENE_LINE_RE = /^(?:场(?:景)?|\d+\s*[.、．]\s*(?:内景|外景|内外景|内\/外|外\/内|内外|内|外))/
+const SCENE_LINE_RE = /^(?:场(?:景)?(?:\s|\d|[：:、.．]|$)|\d+\s*[.、．]\s*(?:内景|外景|内外景|内\/外|外\/内|内外|内|外))/
 const CAST_LINE_RE = /^(?:人物|角色|出场人物|登场人物|出场)[：:]/
 const ACTION_LINE_RE = /^(?:>|动作[：:]|[△▲])/
 const TRANSITION_LINE_RE = /^(?:->|→|转场[：:]|切至(?:[：:]|\s))/
@@ -64,7 +64,7 @@ function buildDecorations(view: EditorView): DecorationSet {
         markLine(shotMark)
       } else {
         const cue = text.match(/^([^：:（(]{1,24})(?:[（(][^）)]*[）)])?[：:]/)
-        if (cue) builder.add(line.from, line.from + cue[0].length, dialogueMark)
+        if (cue && isScriptDialogueCue(cue[1].trim())) builder.add(line.from, line.from + cue[0].length, dialogueMark)
       }
       if (line.to >= doc.length) break
       line = doc.line(line.number + 1)

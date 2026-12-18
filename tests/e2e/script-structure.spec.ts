@@ -114,6 +114,23 @@ test('场次下移写回磁盘并保持场号可重排', async () => {
     .toMatch(/场1 [^\n]*老宅院[\s\S]*场2 [^\n]*新书房/)
 })
 
+test('资料库中的参考 .script 只显示源码面，不暴露受管剧本的结构切换与规范化栏', async () => {
+  const refRel = '资料库/参考/0001-参考.script'
+  await mkdir(SCRIPT_ABS('资料库', '参考'), { recursive: true })
+  await writeFile(SCRIPT_ABS('资料库', '参考', '0001-参考.script'), '〔集〕第1集 参考\n\n场1 内景 夜\n> 参考内容。\n', 'utf-8')
+  const search = workspace.locator('.sidebar-search input')
+  await search.fill('0001-参考.script')
+  const leaf = workspace.locator(`.file-tree-node[data-tree-path="${refRel}"]`)
+  await expect(leaf).toBeVisible({ timeout: 20_000 })
+  await leaf.click()
+  await search.fill('')
+  await expect(workspace.locator('.file-tab.active')).toContainText('0001-参考.script')
+  await expect(workspace.locator('.canvas-codemirror .cm-content')).toContainText('参考内容')
+  await expect(workspace.locator('.script-view-switch')).toHaveCount(0)
+  await expect(workspace.locator('[data-testid="script-source-bar"]')).toHaveCount(0)
+  await expect(workspace.locator('.script-scene-panel')).toHaveCount(0)
+})
+
 test('新建剧本项目使用独立剧本目录，工作台不提供小说/剧本形态互换', async () => {
   const pureName = '纯剧本目录验证'
   await ctx.page.bringToFront()

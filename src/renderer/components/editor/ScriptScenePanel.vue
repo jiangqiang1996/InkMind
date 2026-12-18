@@ -2,7 +2,7 @@
   <aside class="script-scene-panel" :class="{ 'is-collapsed': collapsed }" :aria-label="`剧本场次导航 - ${title}`">
     <header class="script-panel-head">
       <div class="script-panel-title" :title="path">
-        <span class="script-panel-unit">{{ doc.header.unitKind ? `第${doc.header.unitKind}` : '剧本' }}</span>
+        <span class="script-panel-unit">{{ doc.header.unitKind ? `〔${doc.header.unitKind}〕` : '剧本' }}</span>
         <strong>{{ title || '未命名剧本' }}</strong>
       </div>
       <div v-if="!collapsed" class="script-mode-switch" role="group" aria-label="剧本编辑模式">
@@ -192,8 +192,11 @@ function onExport(key: string | number): void {
 const collapsed = ref(false)
 const parsedContent = ref(props.content)
 let parseTimer: number | undefined
+/** 连续点击「插入场次」时内容尚未回流到 props：保留本轮已生成的场号下界，防同 tick 重复插入同号场次 */
+let pendingSceneNumber = 0
 
 watch(() => props.content, value => {
+  pendingSceneNumber = 0
   window.clearTimeout(parseTimer)
   // 输入时不做逐键全量解析；停顿后刷新导航与统计
   parseTimer = window.setTimeout(() => { parsedContent.value = value }, 160)
@@ -253,6 +256,7 @@ function lineageLabel(state: ScriptLineageState): string {
 }
 
 function sceneSeconds(scene: ScriptScene): number {
+  if (scene.words <= 0) return 0
   return Math.max(1, Math.round((scene.words / Math.max(1, wordsPerMinute)) * 60))
 }
 
@@ -271,7 +275,11 @@ function rangeText(item: ScriptRangeCheckItem): string {
 }
 
 function insertScene(): void {
-  const next = doc.value.scenes.length > 0 ? Math.max(...doc.value.scenes.map(scene => scene.number)) + 1 : 1
+  // 按钮动作按当前 props 实时解析，不读 160ms 防抖后的 doc（连点/刚编辑完不会基于旧场号）
+  const current = parseScript(props.content, { fileName: fileName.value })
+  const base = current.scenes.reduce((max, scene) => Math.max(max, scene.number), 0)
+  const next = Math.max(base, pendingSceneNumber) + 1
+  pendingSceneNumber = next
   const heading = `\n场${next} 内景 地点 夜\n人物：\n\n`
   emit('insert', heading)
 }

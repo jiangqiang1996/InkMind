@@ -401,7 +401,8 @@ export interface Model {
    *（AgentModelBinding.thinkingLevel）与对话输入区，供应商页只按本字段只读展示 */
   reasoningEfforts?: Record<string, string | null>
   /** 模型级容量（token 数）：随 modelSave 持久化进 models.json 条目，由 dsh-runtime toProfile
-   *  直接消费——provider.modelOverrides 的同名覆盖优先，两者均缺省时走 pi-ai catalog/路由默认继承 */
+   *  直接消费——provider.modelOverrides 的同名覆盖优先，两者均缺省时走 pi-ai catalog/路由默认继承
+   *  （自定义路由的默认输出上限由 settings.modelDiscovery.defaultMaxTokens 收口） */
   contextWindow?: number
   maxTokens?: number
   compat?: Record<string, unknown>

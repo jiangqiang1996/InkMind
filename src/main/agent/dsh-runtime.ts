@@ -154,6 +154,8 @@ interface DshProviderProfile {
   baseURL?: string
   headers?: Record<string, string>
   compat?: Record<string, unknown>
+  /** 自定义路由未声明容量时的官方桥路由默认值（模型条目/目录未给容量时由它兜底） */
+  defaultMaxTokens?: number
   /** 目录路由的目录模型覆盖（pi-ai 官方结构：按模型 id 重塑容量等；键必须命中目录模型） */
   modelOverrides?: Record<string, Record<string, unknown>>
   models?: Array<{
@@ -448,9 +450,10 @@ function buildProfileEntries(provider: ProviderConfig, entries: ProviderModelEnt
     const contextWindow = positiveInt(override?.contextWindow) ?? positiveInt(model.contextWindow)
     const maxTokens = positiveInt(override?.maxTokens) ?? positiveInt(model.maxTokens)
     // 容量字段仅在用户显式配置时写入 entry：硬编码回退值会盖住 pi-ai 的继承链
-    // （resolveRouteModels：entry → 已安装 catalog → 路由默认 262,144/32,768），把全部模型钉死在回退容量；
-    // 且显式 maxTokens 会被桥接层记入 configuredMaxTokens 并物化为单次请求输出上限（dsh-llm resolveCallWithInfo），
-    // 长产出回合按 max-tokens 截断。省略时由 catalog/路由默认继承，请求不带输出上限、沿用供应商自身默认。
+    // （resolveRouteModels：entry → 已安装 catalog → 路由默认）。路由默认由 profile.defaultMaxTokens 统一收口，
+    // 自定义路由缺省 65536（constants.settings.modelDiscovery.defaultMaxTokens），而不是官方桥内置的 128000；
+    // 显式 maxTokens 会被桥接层记入 configuredMaxTokens 并物化为单次请求输出上限（dsh-llm resolveCallWithInfo），
+    // 长产出回合按 max-tokens 截断。entry 省略时仍由 catalog/路由默认继承，供应商上限更低时在模型容量中配置。
     // 深度思考能力声明（pi-ai 官方结构）：只认模型条目声明的档位表（settings 的档位编辑器写入），
     // 消毒后透传；未声明即视为无推理能力元数据——请求不带任何思考参数（档位不可知不注入，
     // 见 @shared/model-thinking resolveThinkingLevel）。能力不由偏好反推：偏好只决定用哪档，
@@ -474,6 +477,7 @@ function buildProfileEntries(provider: ProviderConfig, entries: ProviderModelEnt
 
 /** 组 profile 组装（原 toProfile 后半逐字迁移：displayName 回退、凭据引用、headers 消毒、OpenCode 头注入、compat 透传） */
 function buildProviderProfile(providerId: string, provider: ProviderConfig, displayName: string, api: string, baseURL: string, entries: DshProviderProfile['models'], nameSuffix: string, hasKey: boolean): DshProviderProfile {
+  const fallbackMaxTokens = positiveInt(C().settings.modelDiscovery.defaultMaxTokens)
   const profile: DshProviderProfile = {
     // pi-ai 对空 displayName 抛「empty displayName」：空串/非字符串回退供应商 id（`??` 只挡 null/undefined）
     displayName: `${displayName}${nameSuffix}`,
@@ -482,6 +486,9 @@ function buildProviderProfile(providerId: string, provider: ProviderConfig, disp
     ...(hasKey ? { apiKeyEnv: credentialRefFor(providerId) } : {}),
     api,
     baseURL,
+    // 自定义路由未配置模型容量时的路由默认输出上限：官方桥缺省 128000，超过部分供应商上限（如 65536）会直接 400。
+    // 统一由出厂常量给出保守默认值；显式模型/覆盖容量仍优先（resolveRouteModels: entry → 路由默认）。
+    ...(fallbackMaxTokens === undefined ? {} : { defaultMaxTokens: fallbackMaxTokens }),
     models: entries,
   }
   // headers/compat 可能被手工改成非对象（如字符串）：Object.keys/展开会产生索引垃圾键，按缺省处理；

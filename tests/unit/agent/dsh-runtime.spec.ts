@@ -106,9 +106,10 @@ function profileProvider(modelOverrides?: unknown): ProfileProvider {
 }
 
 describe('toProfile 容量继承', () => {
-  it('未配置容量时 entry 不写回退值（catalog/路由默认继承，请求不带输出上限）', () => {
+  it('未配置模型容量时 entry 不写回退值，由路由级 defaultMaxTokens 兜底', () => {
     const profile = toProfile('p1', profileProvider())
     expect(profile?.models).toEqual([{ id: 'm1', name: '模型一' }])
+    expect(profile?.defaultMaxTokens).toBe(65536)
   })
 
   it('合法 override 透传、损坏值按未配置处理', () => {
@@ -119,6 +120,7 @@ describe('toProfile 容量继承', () => {
   it('显式配置的 contextWindow/maxTokens 原样进入 entry（用户选择即请求上限）', () => {
     const profile = toProfile('p1', profileProvider({ m1: { maxTokens: 32768, contextWindow: 131072 } }))
     expect(profile?.models).toEqual([{ id: 'm1', name: '模型一', maxTokens: 32768, contextWindow: 131072 }])
+    expect(profile?.defaultMaxTokens).toBe(65536)
   })
 
   // A27：模型条目自身携带的容量字段（pi-ai 官方结构透传，modelSave 全字段落盘）被 toProfile 直接消费，

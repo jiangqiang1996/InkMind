@@ -124,4 +124,18 @@ describe('script-highlight', () => {
     view.dispatch({ selection: { anchor: 1 } })
     expect(parent.querySelector('.cm-script-line-error')).toBeNull()
   })
+
+  it('高亮与解析同口径：场记/备注等结构词不作场次或对白', () => {
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    view = new EditorView({
+      state: EditorState.create({
+        doc: '〔集〕第1集 夜雨\n场1 内景 房间 夜\n备注：这是备注\n场记：不是对白\n',
+        extensions: [scriptHighlight()],
+      }),
+      parent,
+    })
+    expect(parent.querySelectorAll('.cm-script-scene')).toHaveLength(1)
+    expect(parent.querySelectorAll('.cm-script-dialogue')).toHaveLength(0)
+  })
 })

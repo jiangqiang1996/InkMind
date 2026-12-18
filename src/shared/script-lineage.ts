@@ -28,8 +28,8 @@ export function scriptLineageRefStatus(
   ref: ScriptLinkRef,
   currentHash: string | null,
 ): ScriptLineageRefStatus {
-  if (!ref.hash) return { path: ref.path, recordedHash: ref.hash, currentHash, state: 'unknown' }
   if (currentHash === null) return { path: ref.path, recordedHash: ref.hash, currentHash, state: 'missing' }
+  if (!ref.hash) return { path: ref.path, recordedHash: ref.hash, currentHash, state: 'unknown' }
   return {
     path: ref.path,
     recordedHash: ref.hash,

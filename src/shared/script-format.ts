@@ -255,10 +255,14 @@ export function scriptBodyPathForOutline(outlineRelPath: string): string | null 
   return [dirs().screenplay, dirs().screenplayBody, ...middle, `${stem}${dirs().screenplayBodyFileExt}`].join('/')
 }
 
+function singleLine(value: string): string {
+  return value.replace(/\r\n?|\n/g, ' ')
+}
+
 function sceneHeadingText(scene: ScriptScene): string {
-  return [`场${scene.number}`, scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time]
+  return singleLine([`场${scene.number}`, scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time]
     .filter(part => part.trim() !== '')
-    .join(' ')
+    .join(' '))
 }
 
 function parseMetaLine(line: string): { key: string; value: string } | null {
@@ -310,38 +314,41 @@ function parseHeadingFields(raw: string): ScriptSceneHeading {
   if (trailing && SCENE_MODIFIERS.has(trailing[2].trim())) {
     modifier = trailing[2].trim()
     rest = trailing[1].trim()
-  } else {
-    const leading = rest.match(/^(\S+)\s+(.*)$/)
-    if (leading && SCENE_MODIFIERS.has(leading[1])) {
-      modifier = leading[1]
-      rest = leading[2].trim()
-    }
   }
   let interior = ''
   const dotParts = rest.split(/\s*[·•]\s*/).map(part => part.trim()).filter(part => part !== '')
-  if (dotParts.length >= 2 && INTERIOR_TOKEN_RE.test(dotParts[0])) {
-    interior = normaliseInterior(dotParts[0])
-    rest = dotParts.slice(1).join(' ')
+  const dotInteriorIndex = dotParts.findIndex(part => INTERIOR_TOKEN_RE.test(part))
+  if (dotParts.length >= 2 && dotInteriorIndex >= 0) {
+    const before = dotParts.slice(0, dotInteriorIndex).join(' ')
+    if (before) modifier = modifier ? `${before} ${modifier}` : before
+    interior = normaliseInterior(dotParts[dotInteriorIndex] ?? '')
+    rest = dotParts.slice(dotInteriorIndex + 1).join(' ')
   } else {
-    const interiorMatch = rest.match(/^(内景|外景|内外景|内\/外|外\/内|内外|内|外)\s*(.*)$/)
-    if (interiorMatch) {
-      interior = normaliseInterior(interiorMatch[1])
-      rest = interiorMatch[2] ?? ''
+    // 结构模式允许自由输入修饰语；场号后到内外景 token 之间的词统一视为修饰，
+    // 不再只认 SCENE_MODIFIERS 白名单（否则长修饰/自定义修饰经保存重开会把整行解析错位）。
+    const tokens = rest.split(/\s+/).filter(token => token !== '')
+    const interiorIndex = tokens.findIndex(token => INTERIOR_TOKEN_RE.test(token))
+    if (interiorIndex >= 0) {
+      const before = tokens.slice(0, interiorIndex).join(' ')
+      if (before) modifier = modifier ? `${before} ${modifier}` : before
+      interior = normaliseInterior(tokens[interiorIndex] ?? '')
+      rest = tokens.slice(interiorIndex + 1).join(' ')
     }
   }
   const tokens = rest.split(/\s+/).filter(token => token !== '')
   let location = rest.trim()
   let time = ''
-  if (tokens.length === 1 && isTimeToken(tokens[0])) {
+  if (tokens.length === 1) {
     // 结构编辑器新建场次可以先不填地点：`场3 内景 夜` 的「夜」是时间而非地点
-    location = ''
-    time = tokens[0]
-  } else if (tokens.length >= 2) {
-    const last = tokens[tokens.length - 1]
-    if (isTimeToken(last) || tokens.length >= 3) {
-      time = last
-      location = tokens.slice(0, -1).join(' ')
+    if (isTimeToken(tokens[0] ?? '')) {
+      location = ''
+      time = tokens[0] ?? ''
     }
+  } else if (tokens.length >= 2) {
+    // 格式契约是「地点 时间」；地点/时间都允许自由文本，右侧最后一个 token 归时间，
+    // 保证任意时间的结构编辑往返不把时间并入地点（旧实现仅在命中 TIME_WORDS 时才拆）。
+    location = tokens.slice(0, -1).join(' ')
+    time = tokens[tokens.length - 1] ?? ''
   }
   return { modifier, interior, location, time, raw: raw.trim() }
 }
@@ -540,7 +547,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
     }
 
     const dialogue = line.match(DIALOGUE_RE)
-    if (dialogue && isDialogueCue(dialogue[1].trim())) {
+    if (dialogue && isScriptDialogueCue(dialogue[1].trim())) {
       const character = dialogue[1].trim()
       const cueParenthetical = dialogue[2]?.trim() ?? ''
       const speech = dialogue[3] ?? ''
@@ -588,7 +595,8 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
   return { header, scenes, issues, stats }
 }
 
-function isDialogueCue(value: string): boolean {
+/** 对白角色段判定（解析器与源码高亮共用）：结构标签、带标点或旧符号开头的行不是对白角色 */
+export function isScriptDialogueCue(value: string): boolean {
   if (STRUCTURAL_LABELS.has(value)) return false
   if (/[。！？，、；：〔〕（）()]/.test(value)) return false
   if (/^(场|>|->|▲|△|→)/.test(value)) return false
@@ -639,34 +647,44 @@ function computeStats(scenes: ScriptScene[]): ScriptStats {
 
 /** 单块的标准落盘行形态（剧本序列化、TXT 导出与结构预览共用同一实现） */
 export function formatScriptBlock(block: ScriptBlock): string {
-  if (block.type === 'action') return `> ${block.text}`
+  const text = singleLine(block.text)
+  if (block.type === 'action') return `> ${text}`
   if (block.type === 'dialogue') {
-    return `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
+    const character = singleLine(block.character ?? '')
+    const parenthetical = block.parenthetical ? `（${singleLine(block.parenthetical)}）` : ''
+    return `${character}${parenthetical}：${text}`
   }
-  if (block.type === 'parenthetical') return `（${block.text}）`
-  if (block.type === 'transition') return `-> ${block.text}`
-  if (block.type === 'note') return `〔注〕${block.text}`
-  return `${blockLabel(block)}：${block.text}`
+  if (block.type === 'parenthetical') return `（${text}）`
+  if (block.type === 'transition') return `-> ${text}`
+  if (block.type === 'note') return `〔注〕${text}`
+  return `${singleLine(blockLabel(block))}：${text}`
 }
 
 /** 序列化（唯一落盘形态）：头部字段 → 场次 → 块；空行只作可读分隔，解析时忽略 */
 export function serializeScript(doc: ScriptDocument): string {
   const lines: string[] = []
-  if (doc.header.unitKind && doc.header.title) lines.push(`〔${doc.header.unitKind}〕${doc.header.title}`)
-  else if (doc.header.title) lines.push(doc.header.title)
+  const title = singleLine(doc.header.title)
+  if (doc.header.unitKind) lines.push(`〔${doc.header.unitKind}〕${title}`)
+  else if (title) lines.push(title)
   for (const source of doc.header.sources) {
-    lines.push(`〔改编自〕${source.path}${source.hash ? ` ${source.hash}` : ''}`)
+    const path = singleLine(source.path)
+    const hash = singleLine(source.hash)
+    lines.push(`〔改编自〕${path}${hash ? ` ${hash}` : ''}`)
   }
   for (const target of doc.header.novelized) {
-    lines.push(`〔已小说化〕${target.path}${target.hash ? ` ${target.hash}` : ''}`)
+    const path = singleLine(target.path)
+    const hash = singleLine(target.hash)
+    lines.push(`〔已小说化〕${path}${hash ? ` ${hash}` : ''}`)
   }
-  for (const hook of doc.header.hooks) lines.push(`〔钩子〕${hook}`)
-  for (const [key, value] of Object.entries(doc.header.fields)) lines.push(`〔${key}〕${value}`)
+  for (const hook of doc.header.hooks) lines.push(`〔钩子〕${singleLine(hook)}`)
+  for (const [key, value] of Object.entries(doc.header.fields)) {
+    lines.push(`〔${singleLine(key)}〕${singleLine(value)}`)
+  }
   if (lines.length > 0) lines.push('')
 
   for (const scene of doc.scenes) {
     lines.push(sceneHeadingText(scene))
-    if (scene.cast.length > 0) lines.push(`人物：${scene.cast.join('、')}`)
+    if (scene.cast.length > 0) lines.push(`人物：${singleLine(scene.cast.join('、'))}`)
     for (const block of scene.blocks) lines.push(formatScriptBlock(block))
     lines.push('')
   }

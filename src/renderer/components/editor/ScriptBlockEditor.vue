@@ -24,7 +24,7 @@
       <div class="sbe-stats" aria-label="剧本统计">
         <span>{{ doc.stats.scenes }} 场</span>
         <span>{{ doc.stats.words }} 字</span>
-        <span title="按每分钟 300 字估算">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
+        <span :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
         <span class="sbe-range" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
         <span class="sbe-range" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span class="sbe-range" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
@@ -123,7 +123,7 @@
             @input="emitChange"
             @keydown="onSceneFieldKeydown($event, sceneIndex, 'time')"
           />
-          <span class="sbe-scene-meta">{{ sceneWords(scene) }} 字</span>
+          <span class="sbe-scene-meta">{{ sceneWords(sceneIndex) }} 字</span>
           <button type="button" class="sbe-icon-btn" :disabled="locked" :aria-label="collapsed.has(scene) ? '展开本场' : '收起本场'" :title="collapsed.has(scene) ? '展开本场' : '收起本场'" @click="toggleScene(scene)">
             {{ collapsed.has(scene) ? '▸' : '▾' }}
           </button>
@@ -256,7 +256,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { countWords } from '@shared/word-count'
+import { C } from '@shared/app-config'
 import {
   checkScriptRanges,
   effectiveScriptRanges,
@@ -304,6 +304,7 @@ function keyOf(value: object): number {
 }
 const lastEmitted = ref<string | null>(null)
 const ranges = ref(effectiveScriptRanges())
+const wordsPerMinute = C().writing.screenplay.wordsPerMinute
 
 const fileName = computed(() => props.path.slice(props.path.lastIndexOf('/') + 1))
 const model = ref<ScriptDocument>(parseScript(props.content, { fileName: fileName.value }))
@@ -490,18 +491,9 @@ function onBlockTypeChange(block: ScriptBlock): void {
   emitChange()
 }
 
-function sceneWords(scene: ScriptScene): number {
-  const text = [
-    scene.heading.modifier,
-    scene.heading.location,
-    scene.heading.time,
-    ...scene.blocks.map(block => {
-      if (block.type === 'dialogue') return `${block.character ?? ''}${block.parenthetical ?? ''}${block.text}`
-      if (block.type === 'narration') return `${block.label ?? ''}${block.text}`
-      return block.text
-    }),
-  ].join('')
-  return countWords(text)
+/** 场次字数统一取序列化后的共享解析统计，避免卡片与侧栏/状态栏各算一套口径 */
+function sceneWords(sceneIndex: number): number {
+  return doc.value.scenes[sceneIndex]?.words ?? 0
 }
 
 function rangeClass(item: ScriptRangeCheckItem): string {

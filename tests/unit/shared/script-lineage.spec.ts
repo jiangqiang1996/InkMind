@@ -13,8 +13,9 @@ describe('script-lineage', () => {
     expect(scriptLineageRefStatus({ path: '正文/0001.txt', hash: '9f2c8a1d' }, 'a4b7e210').state).toBe('stale')
   })
 
-  it('源文件读不到 → 文件缺失；未记录指纹 → 未记录版本', () => {
+  it('源文件读不到 → 文件缺失（无指纹也优先判缺失）；未记录指纹 → 未记录版本', () => {
     expect(scriptLineageRefStatus({ path: '正文/0001.txt', hash: '9f2c8a1d' }, null).state).toBe('missing')
+    expect(scriptLineageRefStatus({ path: '正文/0001.txt', hash: '' }, null).state).toBe('missing')
     expect(scriptLineageRefStatus({ path: '正文/0001.txt', hash: '' }, '9f2c8a1d').state).toBe('unknown')
   })
 
