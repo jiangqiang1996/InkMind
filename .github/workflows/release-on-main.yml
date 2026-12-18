@@ -43,7 +43,6 @@ jobs:
             platform: mac
             script: dist:mac:all
     env:
-      # 证书申请、base64 转换与 Secrets 配置见 docs/release-signing.md。
       # 只暴露“是否配置”的布尔值；证书值在下一步按需写入 GITHUB_ENV，
       # 避免 macOS 在未配置证书时收到空 CSC_LINK 而进入证书导入流程。
       HAS_WIN_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
