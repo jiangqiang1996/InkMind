@@ -571,8 +571,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       const pipeline = await getPipeline(cwd, novelId, requireSafeId(String(args.pipelineId), '流水线 ID 无效'))
       if (!pipeline) throw new Error('流水线不存在')
       // 参数先裁决再组装（与 IPC 入口同序）：收窄与校验分离，演化中不易漏拦
-      if (typeof args.limit === 'number' && (!Number.isInteger(args.limit) || args.limit < 1)) {
-        throw new Error('limit 必须为正整数')
+      if (typeof args.limit === 'number' && (!Number.isInteger(args.limit) || args.limit < 0)) {
+        throw new Error('limit 必须为非负整数')
       }
       if (typeof args.from === 'number' && (!Number.isInteger(args.from) || args.from < 1)) {
         throw new Error('from 必须为正整数')
@@ -733,7 +733,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       ...req('versionId', '版本 ID'),
       ...opt('content', '回滚后的内容（缺省取该版本内容）'),
     },
-    mutation: 'direct',
+    mutation: 'confirm',
     run: async (args) => {
       const { cwd, novelId } = await novelContext(String(args.novelId))
       const { getVersionRepository } = await loadVersionRepository()
@@ -749,7 +749,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
       + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
-      + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文）。',
+      + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
     parameters: {
       namespace: {
         type: 'string',

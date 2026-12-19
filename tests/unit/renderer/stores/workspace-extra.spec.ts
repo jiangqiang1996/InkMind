@@ -20,9 +20,8 @@ function makeNovel(overrides: Partial<NovelItem> = {}): NovelItem {
     name: '长夜行',
     path: '/workspace/novels/长夜行',
     createdAt: '2026-01-01T00:00:00.000Z',
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    completedChapters: 0,
-    totalChapters: 0,
+    lastOpenedAt: null,
+    chapterCount: 0,
     ...overrides,
   }
 }

@@ -47,6 +47,8 @@ const { mockSessionManager } = vi.hoisted(() => ({
     getRetainedSession: vi.fn(),
     resolveSessionAgent: vi.fn(),
     registerCommandSession: vi.fn(),
+    createCommandSession: vi.fn(),
+    releaseCommandSessionState: vi.fn(),
     currentPersistKey: vi.fn((novelId: string, sessionId: string) => `inkmind:${novelId}::${sessionId}`),
     releaseRetainedSession: vi.fn(async () => {}),
     // 命令执行窗占用：默认放行并返回释放函数（占用语义单测在 session-manager-extra2）
@@ -426,6 +428,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       await expect(run(base)).resolves.toEqual({ success: false, error: '小说窗口未打开' })
       // 建临时会话前即释放同键保留句柄（防 SessionAlreadyOwned → already exists 同名冲突）
       expect(mockSessionManager.releaseRetainedSession).toHaveBeenCalledWith('novel-1', 's1')
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
@@ -434,6 +437,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       getNovelCwd.mockReturnValue('/novel')
       mockGetWorkspaceRoot.mockResolvedValue(null)
       await expect(run(base)).resolves.toEqual({ success: false, error: '工作空间未初始化' })
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
@@ -442,6 +446,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       mockSessionManager.getLiveSession.mockReturnValue(live)
       await expect(run({ ...base, input: '摘要' })).resolves.toEqual({ success: true })
       expect(live.runCommand).toHaveBeenCalledWith('compact', '摘要')
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
       // 存活会话直用：不触碰保留句柄
       expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
@@ -455,6 +460,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       await expect(run(base)).resolves.toEqual({ success: false, error: C().uiMessages.aiMutexBusy })
       expect(mockSessionManager.getLiveSession).not.toHaveBeenCalled()
       expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
@@ -465,9 +471,10 @@ describe('registerAgentIpc 补充覆盖', () => {
         getNovelCwd.mockReturnValue('/novel')
         mockGetWorkspaceRoot.mockResolvedValue('/ws')
         mockSessionManager.resolveSessionAgent.mockReturnValue('writer')
-        mockCreateDshSession.mockRejectedValue(new Error('模型供应商未配置'))
+        mockSessionManager.createCommandSession.mockRejectedValue(new Error('模型供应商未配置'))
         await expect(run(base)).resolves.toEqual({ success: false, error: '模型供应商未配置' })
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('[agent:command-run]'), expect.any(Error))
+        expect(mockSessionManager.releaseCommandSessionState).not.toHaveBeenCalled()
       } finally {
         warn.mockRestore()
       }

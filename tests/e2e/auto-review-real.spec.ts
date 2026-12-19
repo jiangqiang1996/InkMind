@@ -13,7 +13,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
-import { createNovelViaUI, novelDir, NOVEL_SETUP_TIMEOUT_MS } from './helpers/workspace'
+import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { seedRealModelConfig } from './helpers/real-model'
 
@@ -103,7 +103,7 @@ test.beforeAll(async () => {
   await mkdir(join(novelDir(session, NOVEL), '资料库', '参考资料'), { recursive: true })
   await writeFile(targetPath(), ORIGINAL, 'utf-8')
   await openChatPanel(workspace)
-}, NOVEL_SETUP_TIMEOUT_MS)
+})
 
 test.afterAll(async () => {
   await closeElectronSession(session)
@@ -138,4 +138,4 @@ test('A1 自动审查档：真实模型审查放行后，工具按无沙箱档�
   // 收尾：切回出厂缺省，避免影响同机后续手工使用
   await selectMode(workspace, WORKSPACE_WRITE)
   await expect(workspace.getByTestId('approval-mode-toggle')).toContainText(WORKSPACE_WRITE)
-}, 600_000)
+})

@@ -113,7 +113,7 @@ async function seedProviderConfig(): Promise<void> {
   const agentDir = join(session.workspaceRoot, '.inkmind')
   await mkdir(join(agentDir, 'local'), { recursive: true })
   const target = mockModelTarget(mockServer!.url)
-  await seedTestModel(agentDir, target, plain => mockAuthMap(session.app, target.credential!.providerId).then(map => map[target.credential!.providerId]!))
+  await seedTestModel(agentDir, target, _plain => mockAuthMap(session.app, target.credential!.providerId).then(map => map[target.credential!.providerId]!))
 }
 
 /**

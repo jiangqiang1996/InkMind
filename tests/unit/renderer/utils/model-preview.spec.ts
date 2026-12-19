@@ -18,7 +18,7 @@ interface AgentIpc {
 
 function installBridge(effectiveModel: Mock<EffectiveModelFn>): void {
   const agent: AgentIpc = { effectiveModel }
-  globalThis.window = { inkmind: { agent } } as unknown as Window & { inkmind: { agent: AgentIpc } }
+  globalThis.window = { inkmind: { agent } } as unknown as Window & typeof globalThis & { inkmind: { agent: AgentIpc } }
 }
 
 function deferred<T>() {

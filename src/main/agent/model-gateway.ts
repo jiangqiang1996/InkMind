@@ -29,10 +29,24 @@ interface Runtime {
   server: ReturnType<typeof createServer>
   sockets: Set<import('node:net').Socket>
   backend: Backend
+  backendFingerprint: string
   settings: ModelGatewaySettings
   key: string
   host: string
   generation: number
+}
+
+/** 后端解析结果指纹：供应商端点/协议/模型/凭据/附加头任一变化都必须重建运行态；
+ *  仅比 settings（enabled/providerId/modelId）会让改 Key 或停用供应商后的旧后端继续服务。 */
+function backendFingerprint(backend: Backend): string {
+  return createHash('sha256').update(JSON.stringify([
+    backend.providerId,
+    backend.modelId,
+    backend.modelName,
+    backend.url,
+    backend.apiKey,
+    backend.headers,
+  ])).digest('hex')
 }
 
 let runtime: Runtime | null = null
@@ -305,7 +319,7 @@ async function startOnce(userDataDir: string, rotate: boolean): Promise<ModelGat
         resolve()
       })
     })
-    runtime = { server, sockets, backend, settings, key, host, generation: currentGeneration }
+    runtime = { server, sockets, backend, backendFingerprint: backendFingerprint(backend), settings, key, host, generation: currentGeneration }
     lastError = ''
     writeLog('info', 'model-gateway', `模型网关已启动 provider=${backend.providerId} model=${backend.modelId} address=${host}:${settings.port}`)
     return stateOf(settings, runtime, key)
@@ -369,6 +383,17 @@ export async function modelGatewayState(userDataDir: string): Promise<ModelGatew
       lastError = describeError(error)
       return stateOf(settings, null, key, 'invalid')
     }
+  }
+  // 后端现算核对：磁盘上的 models/auth 可能已改（本进程 IPC 之外的编辑或上一次重挂失败），
+  // 不得继续对外声称 online 或代理使用已撤销的凭据。
+  try {
+    const fresh = await resolveBackend(settings)
+    if (backendFingerprint(fresh) !== current.backendFingerprint) {
+      return stateOf(settings, null, key, 'inactive')
+    }
+  } catch (error) {
+    lastError = describeError(error)
+    return stateOf(settings, null, key, 'invalid')
   }
   return stateOf(settings, current, key)
 }

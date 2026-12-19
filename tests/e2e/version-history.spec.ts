@@ -1,8 +1,8 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
-import { appPath, closeElectronSession, launchElectronSession, projectRoot, setViewport, type ElectronSession } from './helpers/electron-session'
+import { join } from 'node:path'
+import { closeElectronSession, launchElectronApp, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { expandVersionDrawer } from './helpers/editor-nav'
 
@@ -45,17 +45,7 @@ const expandHistoryDrawer = expandVersionDrawer
 async function restartApplication() {
   if (!session) throw new Error('会话尚未启动')
   await session.app.close()
-  // 与 launchElectronSession 同源：仓库根经 helper 定位（不依赖 process.cwd），钉死设备缩放，透传 V8 覆盖率
-  const coverageEnv = process.env.INKMIND_COVERAGE_DIR
-    ? { NODE_V8_COVERAGE: process.env.INKMIND_COVERAGE_DIR }
-    : {}
-  session.app = await electron.launch({
-    args: [appPath, `--user-data-dir=${session.configDir}`, '--force-device-scale-factor=1'],
-    cwd: projectRoot,
-    env: { ...process.env, NODE_ENV: 'test', ...coverageEnv },
-    // 与 launchElectronSession 同口径：启动停滞有界（云桌面瞬态回环挂死），失败交 retries 恢复
-    timeout: 60_000,
-  })
+  session.app = await launchElectronApp(session.configDir)
   const audit = (page: Page) => {
     page.on('console', message => { if (message.type() === 'error') session?.consoleErrors.push(message.text()) })
     page.on('pageerror', error => { session?.consoleErrors.push(error.message) })

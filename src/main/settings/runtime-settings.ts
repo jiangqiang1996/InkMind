@@ -265,9 +265,27 @@ function publicSettingsNamespace(label: string): string {
   }
 }
 
-/** 读取设置段（对外自服务单一入口）：返回真实落盘内容。 */
+/** 公开读取的 MCP 段脱敏：headers/env 可能携带第三方服务凭据，绝不回传明文。
+ *  headers 缺失（或空）的条目视为无该字段，不伪造占位值；写入侧按「省略即保留既有」合并。 */
+function redactMcpServersForPublic(section: Record<string, unknown>): Record<string, unknown> {
+  const servers = section.servers
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return { ...section }
+  const redacted: Record<string, unknown> = {}
+  for (const [name, entry] of Object.entries(servers as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      redacted[name] = entry
+      continue
+    }
+    const { headers: _headers, env: _env, ...safe } = entry as Record<string, unknown>
+    redacted[name] = safe
+  }
+  return { ...section, servers: redacted }
+}
+
+/** 读取设置段（对外自服务单一入口）：返回真实落盘内容；mcp 段脱敏（凭据永不出主进程） */
 export async function getPublicSettingsSection(label: string): Promise<Record<string, unknown>> {
-  return getSection(publicSettingsNamespace(label))
+  const section = await getSection(publicSettingsNamespace(label))
+  return label === 'mcp' ? redactMcpServersForPublic(section) : section
 }
 
 /** websearch 段的字符串公开键（allowedSectionKeys 白名单与 readFreeSearchSettings 逐键读取共用；
@@ -354,11 +372,26 @@ export async function savePublicSettingsSection(label: string, section: Record<s
     })
     return
   }
-  // mcp：servers 由 parseMcpConfig 做与设置页同源的条目级校验；被剔除的条目点名拒绝落盘
+  // mcp：servers 由 parseMcpConfig 做与设置页同源的条目级校验；被剔除的条目点名拒绝落盘。
+  // 公开读取不回传 headers/env（凭据），写入侧对同名服务器省略这两个字段时保留既有值，
+  // 避免「读出再写回」把用户已配置的认证头/环境变量静默清空；显式传 {} 才是清空。
   const servers = section.servers
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('MCP 设置段必须包含 servers 对象')
+  const existing = await getMcpServers()
+  const mergedServers: Record<string, unknown> = {}
+  for (const [name, entry] of Object.entries(servers as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      mergedServers[name] = entry
+      continue
+    }
+    const copy = { ...(entry as Record<string, unknown>) }
+    const previous = Object.hasOwn(existing, name) ? existing[name] : undefined
+    if (previous && !Object.hasOwn(copy, 'headers') && previous.headers !== undefined) copy.headers = previous.headers
+    if (previous && !Object.hasOwn(copy, 'env') && previous.env !== undefined) copy.env = previous.env
+    mergedServers[name] = copy
+  }
   const { parseMcpConfig } = await import('../mcp/mcp-config.js')
-  const accepted = parseMcpConfig(JSON.stringify({ servers }))
+  const accepted = parseMcpConfig(JSON.stringify({ servers: mergedServers }))
   const dropped = Object.keys(servers as Record<string, unknown>).filter(name => !Object.hasOwn(accepted, name))
   if (dropped.length > 0) {
     throw new Error(`MCP 服务器 ${dropped.join('、')} 配置无效：stdio 型须含非空 command，streamable-http 型须含 http(s) url，disabled 须为布尔`)

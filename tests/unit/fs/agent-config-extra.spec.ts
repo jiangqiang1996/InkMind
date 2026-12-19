@@ -168,3 +168,45 @@ describe('persistToolBindings', () => {
     await expect(effectiveToolBindings(dir)).resolves.toEqual(next)
   }, 30_000)
 })
+
+describe('写路径严格读取（strict）', () => {
+  it('strict 工具绑定：缺失回退出厂默认，合法工作空间副本（含 general 行）原样生效', async () => {
+    await expect(effectiveToolBindings(dir, { strict: true })).resolves.toEqual(FACTORY_TOOL_BINDINGS)
+    await writeToolBindingsFile({ bindings: { writer: ['read'], general: ['write'] } })
+    await expect(effectiveToolBindings(dir, { strict: true })).resolves.toEqual({ writer: ['read'], general: ['write'] })
+  })
+
+  it('strict 工具绑定：损坏 JSON 保留 .bak 并拒绝覆盖；形态无效/无效条目逐项拒绝', async () => {
+    await writeToolBindingsFile(null, '{坏')
+    await expect(effectiveToolBindings(dir, { strict: true })).rejects.toThrow(/文件损坏，已保留备份并拒绝覆盖/)
+    expect(await readFile(join(dir, C().paths.agentDir, `${C().paths.toolBindingsFile}.bak`), 'utf-8')).toBe('{坏')
+
+    await writeToolBindingsFile(null, '[1]')
+    await expect(effectiveToolBindings(dir, { strict: true })).rejects.toThrow(/形态无效（须含 bindings 对象）/)
+    await writeToolBindingsFile({ bindings: { writer: 'not-array' } })
+    await expect(effectiveToolBindings(dir, { strict: true })).rejects.toThrow(/无效条目（writer）/)
+  })
+
+  it('strict 工具绑定：备份写入失败仍拒绝覆盖；非缺失读故障拒绝覆盖', async () => {
+    await mkdir(join(dir, C().paths.agentDir, `${C().paths.toolBindingsFile}.bak`), { recursive: true })
+    await writeToolBindingsFile(null, '{坏')
+    await expect(effectiveToolBindings(dir, { strict: true })).rejects.toThrow(/文件损坏/)
+
+    const dirReadError = join(dir, 'read-error')
+    await mkdir(join(dirReadError, C().paths.agentDir, C().paths.toolBindingsFile), { recursive: true })
+    await expect(effectiveToolBindings(dirReadError, { strict: true })).rejects.toThrow(/读取失败，拒绝覆盖/)
+  }, 30_000)
+
+  it('strict 作用域矩阵：缺失回退出厂、合法原样生效；损坏/非对象/非法条目拒绝覆盖', async () => {
+    await expect(effectiveScopes(dir, { strict: true })).resolves.toEqual(FACTORY_SCOPES)
+    await writeScopeFile({ writer: 'both', global: 'list' })
+    await expect(effectiveScopes(dir, { strict: true })).resolves.toEqual({ writer: 'both', global: 'list' })
+
+    await writeScopeFile(null, '[]')
+    await expect(effectiveScopes(dir, { strict: true })).rejects.toThrow(/形态无效（须为 JSON 对象）/)
+    await writeScopeFile({ writer: 'forbidden' })
+    await expect(effectiveScopes(dir, { strict: true })).rejects.toThrow(/含无效条目（writer）/)
+    await writeScopeFile(null, '{坏')
+    await expect(effectiveScopes(dir, { strict: true })).rejects.toThrow(/文件损坏，已保留备份并拒绝覆盖/)
+  }, 30_000)
+})

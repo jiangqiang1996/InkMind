@@ -4,7 +4,7 @@ import { sha256Hex } from './content-hash.js'
 import { dirname, join } from 'node:path'
 import { readFile, writeFile, readdir, stat, mkdir } from 'node:fs/promises'
 import { writeTextAtomically } from './json-ops.js'
-import { filesystemPathKey } from './workspace-path-guard.js'
+import { normalizePathForCompare } from '../../shared/rel-path.js'
 import type { StatusFile, LockStatus, LockKind, LockStatusEntry, LockSnapshot } from '../../shared/types/status.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
@@ -49,7 +49,8 @@ function normalizeMap(raw: Record<string, unknown>): { entries: Record<string, L
  *  拼写即可绕过写保护。导出给展示面（目录树锁定徽章合并）共用——执法与展示必须同一键语义，
  *  展示面按精确键合并时，Windows 上台账键与节点路径大小写不一致会让徽章消失而写执法仍生效。 */
 export function lockKey(path: string): string {
-  return filesystemPathKey(path.replace(/\\/g, '/'))
+  // 段级身份归一（Win32 剥段尾空格/点、大小写折叠、分隔符统一）：与展示面/写执法同键
+  return normalizePathForCompare(path.replace(/\\/g, '/'))
 }
 
 

@@ -476,7 +476,6 @@ describe('usePomodoro', () => {
     })
 
     it('localStorage 为空时使用默认值', async () => {
-      const { store } = stub
       const usePomodoro = await fresh()
       const pom = usePomodoro()
       expect(pom.workDuration.value).toBe(25 * 60)

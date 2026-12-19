@@ -1462,19 +1462,20 @@ function onPanelInput(): void {
   panelTimer = window.setTimeout(() => { void flushPanel() }, saveDebounceMs)
 }
 /** 立即写回在编面板（切换选中/关闭画布前调用；卡片模型此前已由 applyPanelDraft 更新） */
-async function flushPanel(): Promise<void> {
+async function flushPanel(): Promise<boolean> {
   window.clearTimeout(panelTimer)
-  if (!panelPending.value) return
+  if (!panelPending.value) return true
   const owner = panelOwnerPath.value ? nodes.value.find(node => node.path === panelOwnerPath.value) : null
   if (!owner) {
     panelPending.value = false
-    return
+    return true
   }
   panelPending.value = false
   panelSaveLabel.value = '保存中…'
   const ok = await writeCard(owner)
   if (!ok) panelPending.value = true
   panelSaveLabel.value = ok ? '已保存' : '写入失败'
+  return ok
 }
 function closePanel(): void {
   void flushPanel()
@@ -1635,8 +1636,10 @@ async function restoreExcluded(path: string): Promise<void> {
 const unregisterPendingSave = registerPendingSave({
   hasPending: () => sourceDirty.value || panelPending.value,
   flush: async () => {
-    if (mode.value === 'source' && sourceDirty.value) await saveSource()
-    await flushPanel()
+    let ok = true
+    if (mode.value === 'source' && sourceDirty.value) ok = await saveSource()
+    if (ok) ok = await flushPanel()
+    return ok && !sourceDirty.value && !panelPending.value
   },
 })
 

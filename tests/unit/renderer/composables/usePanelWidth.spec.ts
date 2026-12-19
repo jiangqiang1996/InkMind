@@ -67,15 +67,6 @@ function mount(options: {
   }
 }
 
-/** pointer 手势：mousedown 后派发 mousemove，再按收尾方式结束 */
-function drag(h: Harness, fromX: number, moves: number[], finish: 'mouseup' | 'blur' | 'unmount' = 'mouseup'): void {
-  h.startDrag({ clientX: fromX } as MouseEvent)
-  for (const clientX of moves) document.dispatchEvent(new MouseEvent('mousemove', { clientX }))
-  if (finish === 'mouseup') document.dispatchEvent(new MouseEvent('mouseup'))
-  if (finish === 'blur') window.dispatchEvent(new Event('blur'))
-  if (finish === 'unmount') h.app.unmount()
-}
-
 function key(h: Harness, k: string): { preventDefault: ReturnType<typeof vi.fn> } {
   const event = { key: k, preventDefault: vi.fn() }
   h.handleResizeKey(event as unknown as KeyboardEvent)

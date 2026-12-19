@@ -10,7 +10,6 @@ import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '@/renderer/stores/globalAssistant'
 import { C, setAppConstants } from '@/shared/app-config'
-import { discreteMessage } from '@/renderer/composables/discrete'
 
 vi.mock('@/renderer/composables/discrete', () => ({
   discreteMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -76,7 +75,7 @@ describe('globalAssistant store — 合成宿主早退与关窗收口留痕', ()
     const store = useGlobalAssistantStore()
     const before = store.messages.length
 
-    store.handleTextDelta({ taskId: 'plain-task-1', delta: '迟到正文' })
+    store.handleTextDelta({ taskId: 'plain-task-1', delta: '迟到正文', cumulativeOffset: 4 })
 
     // 合成宿主只服务直执行卡委派前缀：普通任务的消息由真实对话轮创建，早到 delta 进缓冲
     expect(store.messages).toHaveLength(before)
@@ -88,8 +87,8 @@ describe('globalAssistant store — 合成宿主早退与关窗收口留痕', ()
     const store = useGlobalAssistantStore()
     const taskId = `${C().globalAssistant.delegateParentTaskPrefix}import-1`
 
-    store.handleTextDelta({ taskId, delta: '导入进度' })
-    store.handleTextDelta({ taskId, delta: '继续' })
+    store.handleTextDelta({ taskId, delta: '导入进度', cumulativeOffset: 4 })
+    store.handleTextDelta({ taskId, delta: '继续', cumulativeOffset: 6 })
 
     const hosts = store.messages.filter(message => message.taskId === taskId)
     expect(hosts).toHaveLength(1)

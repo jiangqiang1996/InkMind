@@ -157,6 +157,21 @@ export function stashEditorSessionState(tabId: string, state: EditorState, scrol
   scrollTops.set(tabId, scrollTop)
 }
 
+/** 重命名/移动后迁移未挂载标签的会话缓存（撤销栈/滚动位置），避免换键把已缓存状态当作已关闭标签清掉 */
+export function remapEditorSessionState(fromId: string, toId: string): void {
+  if (fromId === toId) return
+  const state = states.get(fromId)
+  if (state) {
+    states.delete(fromId)
+    states.set(toId, state)
+  }
+  const scrollTop = scrollTops.get(fromId)
+  if (scrollTop !== undefined) {
+    scrollTops.delete(fromId)
+    scrollTops.set(toId, scrollTop)
+  }
+}
+
 
 /** 按仍打开的标签清单清理缓存：闭掉的标签不拖住失效的文档与撤销栈 */
 export function pruneEditorSessions(keepIds: readonly string[]): void {

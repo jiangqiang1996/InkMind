@@ -24,7 +24,6 @@ vi.mock('@/renderer/composables/discrete', () => ({
 
 const PATH_A = '正文/第一章.txt'
 const PATH_B = '正文/第二章.txt'
-const SESSION_PREFIX = C().paths.floatingSessionPrefix
 
 /** 选区夹具（行号为 0 基，与编辑器 captureSelection 同口径） */
 const SELECTION: EditorSelection = { text: '第二段：他独自走在回家的路上。', startLine: 2, endLine: 2 }
@@ -280,7 +279,7 @@ describe('floatingAssistant store —— 浮窗开关与「开始一次新的使
   })
 
   it('beginUse：有在途任务时不清空（与 openDock 同口径）', async () => {
-    const { agent } = setupInkmindMock()
+    setupInkmindMock()
     const store = useFloatingAssistantStore()
     await store.bindToTab(PATH_A)
     await store.send('第一轮')

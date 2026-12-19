@@ -160,7 +160,6 @@ test.describe('Visual Regression - Novel List Page', () => {
     await expect(session.page.locator('.novel-card').filter({ hasText: '视觉回归常规书' })).toBeVisible()
     await neutralizePointer(session.page)
     await expect(session.page.locator('.novel-list-grid')).toHaveScreenshot('novel-list-with-cards.png', {
-      fullPage: true,
       ...SHOT_OPTS,
     })
   })
@@ -176,7 +175,7 @@ test.describe('Visual Regression - Novel List Page', () => {
     await expect(dialog).toBeVisible({ timeout: 5_000 })
     // 对话框内嵌小说完整目录路径（e2e 工作区是 mkdtemp 随机名 + 8.3 短名）：路径长度逐 run 变化，
     // 换行数随之漂移会把下方内容整体推移——隐藏该行并固定高度占位（几何恒定，基线才可比）
-    await dialog.evaluate((element) => {
+    await dialog.evaluate(() => {
       const style = document.createElement('style')
       style.id = 'e2e-freeze-delete-path'
       style.textContent = `
@@ -248,7 +247,6 @@ test.describe('Visual Regression - Settings Page', () => {
     await workspacePath.evaluate(element => { element.style.visibility = 'hidden' })
     try {
       await expect(layout).toHaveScreenshot('settings-workspace.png', {
-        fullPage: true,
         ...SHOT_OPTS,
       })
     } finally {
@@ -262,7 +260,6 @@ test.describe('Visual Regression - Settings Page', () => {
     await expect(settingsPage.getByText('视觉文本供应商', { exact: true })).toBeVisible()
     await expect(settingsPage.getByText('视觉备用供应商', { exact: true })).toBeVisible()
     await expect(settingsPage.locator('.settings-layout')).toHaveScreenshot('settings-provider.png', {
-      fullPage: true,
       ...SHOT_OPTS,
     })
   })
@@ -272,7 +269,6 @@ test.describe('Visual Regression - Settings Page', () => {
     // 默认模型区异步加载：等待确定态挂载，避免加载骨架与最终布局互相漂移
     await expect(settingsPage.locator('.binding-default')).toBeVisible({ timeout: 30_000 })
     await expect(settingsPage.locator('.settings-layout')).toHaveScreenshot('settings-binding.png', {
-      fullPage: true,
       ...SHOT_OPTS,
     })
   })
@@ -280,7 +276,6 @@ test.describe('Visual Regression - Settings Page', () => {
   test('VR-009: 设置页 — 代理配置合并面板', async () => {
     await clickSettingsNav(settingsPage, '代理配置')
     await expect(settingsPage.locator('.settings-layout')).toHaveScreenshot('settings-agent-config.png', {
-      fullPage: true,
       ...SHOT_OPTS,
     })
   })
@@ -288,7 +283,6 @@ test.describe('Visual Regression - Settings Page', () => {
   test('VR-010: 设置页 — 技能管理面板', async () => {
     await clickSettingsNav(settingsPage, '技能管理')
     await expect(settingsPage.locator('.settings-layout')).toHaveScreenshot('settings-skill.png', {
-      fullPage: true,
       ...SHOT_OPTS,
     })
   })

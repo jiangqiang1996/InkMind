@@ -81,24 +81,33 @@ export const useChatStore = defineStore('chat', () => {
     // 转录回填：模型上下文由主进程持久会话延续，转录按会话 ID 分槽（历史台账），恢复上次可见历史。
     // 无转录时必须清空为 []——store 是渲染进程单例，残留的上一本书消息会被随后的防抖落盘
     // 写进新书的会话槽，造成跨书内容泄漏。
-    messages.value = loadSessionMessages(sessionStorageKey(), sessionId.value) ?? []
+    hydrateMessages(loadSessionMessages(sessionStorageKey(), sessionId.value) ?? [])
+    transcriptDirty = false
     streamBuffers.clear()
   }
 
   // 转录按会话 ID 分槽落盘（与全局助手同款 utils/session-history 台账）：轮换即沉淀、不清空，
   // 历史条目可随时切回继续对话（主进程 dsh 持久会话产物在轮换时未被删除，见 session-manager.newSession）
   let transcriptTimer: number | NodeJS.Timeout | undefined
-  /** 流式逐 delta 写 localStorage 会卡顿：防抖 800ms 落盘，关窗前经 flushPersistTranscript 冲刷尾部 */
+  // 从历史/本地存储水合当前会话转录期间置真：同步长度 watcher 与脏标记不得把「查看历史」当作新编辑刷新 updatedAt
+  let hydrating = false
+  let transcriptDirty = false
+  function hydrateMessages(next: ChatMessage[]): void {
+    hydrating = true
+    try { messages.value = next } finally { hydrating = false }
+  }
   function schedulePersistTranscript(): void {
-    if (!novelId.value) return
+    if (!novelId.value || hydrating) return
+    transcriptDirty = true
     clearTimeout(transcriptTimer)
     transcriptTimer = setTimeout(() => {
       transcriptTimer = undefined
-      persistTranscriptNow()
+      if (transcriptDirty) persistTranscriptNow()
     }, 800)
   }
   /** 立即落盘当前会话转录并刷新历史索引（被淘汰的条目同步通知主进程销毁模型上下文） */
   function persistTranscriptNow(): void {
+    transcriptDirty = false
     const outcome = saveSessionRecord(sessionStorageKey(), sessionId.value, {
       agentId: currentAgent.value?.agentId ?? C().agents.generalId,
       agentLabel: currentAgent.value?.label ?? '',
@@ -107,6 +116,7 @@ export const useChatStore = defineStore('chat', () => {
     // 落盘失败（localStorage 配额等）：只留痕一次，等待下一次内容变更/显式 flush 重试；
     // 不在失败分支重排定时器，避免每 800ms 全量序列化 + 失败日志的死循环。
     if (!outcome.saved && messages.value.length > 0) {
+      transcriptDirty = true
       console.warn('[chat] 会话转录落盘失败，已保留在内存等待下次落盘')
     }
   }
@@ -116,7 +126,8 @@ export const useChatStore = defineStore('chat', () => {
       clearTimeout(transcriptTimer)
       transcriptTimer = undefined
     }
-    if (novelId.value) persistTranscriptNow()
+    // 无未落盘修改时不得重写转录：仅查看/切走不能刷新 updatedAt 把旧会话顶到历史最前
+    if (novelId.value && transcriptDirty) persistTranscriptNow()
   }
   /** 轮换会话标识（新建会话/切换代理/导入外部小说）：旧会话沉淀为历史条目，可切回 */
   function rotateSessionId() {
@@ -135,7 +146,7 @@ export const useChatStore = defineStore('chat', () => {
   // 转录跟随消息流持久化：流式变更由 streamHost.onMutated 通知，结构性变更（增删/清空）由本 store
   // 显式推进——不对整棵消息树开 deep watch（长会话里每个流式 delta 的全树遍历是热路径开销；
   // 防抖 + 关窗前 flushPersistTranscript 保证尾部不丢）
-  watch(() => messages.value.length, () => schedulePersistTranscript())
+  watch(() => messages.value.length, () => schedulePersistTranscript(), { flush: 'sync' })
   const chatState = ref<ChatState>('idle')
   const currentAgent = ref<AgentMeta | null>(null)
   const activeTaskId = ref<string | null>(null)
@@ -209,6 +220,11 @@ export const useChatStore = defineStore('chat', () => {
   /** sending 窗口期中止世代：abortChat 在 IPC 受理前中止时递增；sendMessage 在响应返回后
    *  比对世代，失配 = 本次请求已被本地中止，定向中止已受理任务且不推气泡（消除竞态孤儿气泡） */
   let sendAbortGeneration = 0
+  /** 轮换/切换在途闸：阻止并发发送把消息送进即将被清空的旧现场（返回 false 保留输入）。
+   *  switchAgent 允许并发连切（世代守卫取最新），故与单次轮换分计数；发送在任一在途时一律拒绝 */
+  let rotationInFlight = 0
+  let newSessionInFlight = false
+  const isRotating = (): boolean => rotationInFlight > 0 || newSessionInFlight
 
   // 计算属性
   const hasActiveChat = computed(() => chatState.value === 'sending' || chatState.value === 'streaming')
@@ -278,6 +294,12 @@ export const useChatStore = defineStore('chat', () => {
       discreteMessage?.warning(C().uiMessages.commandInFlightSwitchSession)
       return false
     }
+    if (isRotating()) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return false
+    }
+    rotationInFlight += 1
+    try {
     // 切会话即换对话现场：挂起的文件影响面板随旧会话失效（防御清空）
     cancelPendingImpact()
     historyError.value = null
@@ -309,7 +331,8 @@ export const useChatStore = defineStore('chat', () => {
     sessionId.value = entry.sessionId
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
     currentAgent.value = agent
-    messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? []
+    hydrateMessages(loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [])
+    transcriptDirty = false
     pendingQueue.value = []
     activeTaskId.value = null
     chatState.value = 'idle'
@@ -325,6 +348,9 @@ export const useChatStore = defineStore('chat', () => {
     closeHistory()
     historyEntries.value = listSessionHistory(sessionStorageKey())
     return true
+    } finally {
+      rotationInFlight -= 1
+    }
   }
   function removeHistorySession(id: string): void {
     // 当前会话不可删（正在进行时；「清空历史」同口径保留当前槽）
@@ -418,6 +444,10 @@ export const useChatStore = defineStore('chat', () => {
   async function sendMessage(text: string, options: Pick<AgentChatRequest, 'actionType' | 'sourcePath' | 'selectedText' | 'selectionRange' | 'modelId' | 'thinkingLevel'> = {}, retryContext?: ChatRetryContext, skipUserMessage = false, delivery: PendingDelivery = 'steer', internal = false): Promise<boolean> {
     const agentId = retryContext?.agentId || currentAgent.value?.agentId
     if (!agentId) return false
+    if (isRotating()) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return false
+    }
     // 消息操作（回退/编辑/重新生成/文件回滚）与发送互斥：操作会截断消息与文件，
     // 期间插入的新消息会被随后的截断路径删掉，而任务已受理——气泡消失、模型照跑。
     // internal = 动作自身的重发（编辑/重新生成），它正需要在这段临界区里执行。
@@ -457,9 +487,14 @@ export const useChatStore = defineStore('chat', () => {
     // （技能列表加载失败时重试仍带原样的手势）。
     // 临时模型同款固化：重试/重新生成沿用本轮模型（忠实原轮），新发送才取当前会话覆盖——
     // 同一会话 A 模型聊完切 B 继续时，旧轮重试不跟随切换
-    const effectiveModelId = retryContext?.options?.modelId ?? options.modelId ?? (startsNewTurn ? sessionModelId.value ?? undefined : undefined)
-    // 会话临时变体：重试上下文固化优先（忠实原轮），否则取当前会话状态；不落盘、不改持久默认
-    const effectiveThinkingLevel = retryContext?.options?.thinkingLevel ?? sessionThinkingLevel.value ?? undefined
+    const retrying = retryContext !== undefined
+    // 重试/重新生成严格沿用原轮固化的模型与档位（原轮未设置即不注入），不得回落到当前会话的新覆盖
+    const effectiveModelId = retrying
+      ? retryContext.options?.modelId
+      : options.modelId ?? (startsNewTurn ? sessionModelId.value ?? undefined : undefined)
+    const effectiveThinkingLevel = retrying
+      ? retryContext.options?.thinkingLevel
+      : sessionThinkingLevel.value ?? undefined
     const context: ChatRetryContext = {
       text: effectiveText,
       agentId,
@@ -535,16 +570,15 @@ export const useChatStore = defineStore('chat', () => {
       const response = raw as AgentTurnResponse
       // 会话已轮换或 sending 窗口期已被本地中止：响应一律不进入对话，且各自定向中止已受理任务
       if (requestSessionId !== sessionId.value) {
-        // 会话已被轮换（switchAgent/newSession/切历史）：消息列表整体清空，不得复活已中止任务
+        // 会话已被轮换（switchAgent/newSession/切历史）：消息列表整体清空；返回 false 提示调用方保留输入，
+        // 不清理 aiMode（轮换路径已清且新发送可能已占用槽位）
         await window.inkmind.agent.abort({ taskId: response.taskId }).catch(() => undefined)
-        aiMode.clear('chat', response.taskId)
-        return true
+        return false
       }
       if (sendGeneration !== sendAbortGeneration) {
         // sending 窗口期已被本地中止：本次发送不算受理——撤销本次 user 气泡（调用方保留输入），
-        // 并定向中止已受理任务、释放互斥（与普通对话分支同口径）
+        // 并定向中止已受理任务、释放互斥（槽位由 abortChat 同步清理，不得在此清理可能已归新发送的槽位）
         await window.inkmind.agent.abort({ taskId: response.taskId }).catch(() => undefined)
-        aiMode.clear('chat', response.taskId)
         retractUserMessage()
         return false
       }
@@ -600,8 +634,8 @@ export const useChatStore = defineStore('chat', () => {
       flushPendingEvents(response.taskId)
     } catch (e) {
       if (requestSessionId !== sessionId.value) {
-        // 会话已轮换：IPC 失败的错误气泡不得进入已轮换会话。轮换路径已定向释放互斥，仅丢弃响应
-        return true
+        // 会话已轮换：IPC 失败的错误气泡不得进入已轮换会话。返回 false 让调用方保留输入
+        return false
       }
       if (sendGeneration !== sendAbortGeneration) {
         // sending 窗口期已被本地中止（abortChat 递增世代）：错误气泡不得覆盖 aborted 终态。
@@ -751,13 +785,14 @@ export const useChatStore = defineStore('chat', () => {
         // 世代递增先于 IPC：sendMessage 在响应返回后据此丢弃本次响应并定向中止已受理任务。
         // 中止 IPC 失败不阻断本地终态（任务可能尚未在主进程注册，本地 aborted 语义仍成立）
         sendAbortGeneration++
+        // 本地终态与槽位同步释放（不等 IPC 往返），迟到的旧响应不会误清新发送的互斥
+        chatState.value = 'aborted'
+        aiMode.clear('chat')
         try {
           await window.inkmind.agent.abort({})
         } catch (e) {
           console.warn('[chat] sending 期全量中止失败:', e)
         }
-        chatState.value = 'aborted'
-        aiMode.clear('chat')
       }
       return
     }
@@ -781,47 +816,56 @@ export const useChatStore = defineStore('chat', () => {
       discreteMessage?.warning(C().uiMessages.commandInFlightNewSession)
       return
     }
-    // sending 窗口期 activeTaskId 仍为空：按 hasActiveChat 门控，否则在途请求不被中止，
-    // 随后的消息清空会把用户气泡静默丢弃
-    if (hasActiveChat.value) {
-      await abortChat()
+    if (isRotating()) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return
     }
-
+    newSessionInFlight = true
     try {
-      const result = await window.inkmind.agent.newSession({
-        agentId: currentAgent.value?.agentId ?? undefined,
-        sessionId: sessionId.value,
-      }) as { rotated?: boolean; reason?: string }
-      // 后端闸门只回答「能否此刻轮换」（任务在途时拒绝，避免在途轮次的流式事件与新身份争同一份
-      // dsh 上下文）；旧会话的持久产物不删除——它沉淀为历史条目，切回即 resume 原上下文
-      if (result.rotated === false) {
-        discreteMessage?.warning(result.reason === 'task_running' ? C().uiMessages.newSessionBusy : C().uiMessages.newSessionRotateFailed)
-        return
+      // sending 窗口期 activeTaskId 仍为空：按 hasActiveChat 门控，否则在途请求不被中止，
+      // 随后的消息清空会把用户气泡静默丢弃
+      if (hasActiveChat.value) {
+        await abortChat()
       }
-    } catch (e) {
-      console.warn('会话轮换闸门失败，已完成本地新建会话:', e)
+
+      try {
+        const result = await window.inkmind.agent.newSession({
+          agentId: currentAgent.value?.agentId ?? undefined,
+          sessionId: sessionId.value,
+        }) as { rotated?: boolean; reason?: string }
+        // 后端闸门只回答「能否此刻轮换」（任务在途时拒绝，避免在途轮次的流式事件与新身份争同一份
+        // dsh 上下文）；旧会话的持久产物不删除——它沉淀为历史条目，切回即 resume 原上下文
+        if (result.rotated === false) {
+          discreteMessage?.warning(result.reason === 'task_running' ? C().uiMessages.newSessionBusy : C().uiMessages.newSessionRotateFailed)
+          return
+        }
+      } catch (e) {
+        console.warn('会话轮换闸门失败，已完成本地新建会话:', e)
+      }
+      // 后端确认可轮换后才轮换会话标识并清空本地消息：
+      // 提前轮换会使在途任务的迟到响应绕过会话守卫，且轮换失败后历史键与主进程断裂
+      rotateSessionId()
+      closeHistory()
+      messages.value = []
+      pendingQueue.value = []
+      // 新会话是空上下文：上一会话的接线段不得泄漏到新会话首轮
+      pendingHandoff.value = null
+      fileScope.value = []
+      contextSelectionId.value = undefined
+      activeTaskId.value = null
+      chatState.value = 'idle'
+      contextUsage.value = null
+      // 会话轮换即新上下文：临时模型覆盖随旧会话失效（换模型续聊只在同一会话内成立）
+      sessionModelId.value = null
+      sessionThinkingLevel.value = null
+      refreshModelPreview()
+      streamBuffers.clear()
+      // 只清本宿主自己的 chat 槽位：pipeline/batch/assistant 的互斥属于别人正在跑的任务，
+      // 按无参 clear() 会把运行中的流水线互斥一起释放，随后对话/批量可重复占用同一执行面
+      aiMode.clear('chat')
+    } finally {
+      newSessionInFlight = false
     }
-    // 后端确认可轮换后才轮换会话标识并清空本地消息：
-    // 提前轮换会使在途任务的迟到响应绕过会话守卫，且轮换失败后历史键与主进程断裂
-    rotateSessionId()
-    closeHistory()
-    messages.value = []
-    pendingQueue.value = []
-    // 新会话是空上下文：上一会话的接线段不得泄漏到新会话首轮
-    pendingHandoff.value = null
-    fileScope.value = []
-    contextSelectionId.value = undefined
-    activeTaskId.value = null
-    chatState.value = 'idle'
-    contextUsage.value = null
-    // 会话轮换即新上下文：临时模型覆盖随旧会话失效（换模型续聊只在同一会话内成立）
-    sessionModelId.value = null
-    sessionThinkingLevel.value = null
-    refreshModelPreview()
-    streamBuffers.clear()
-    // 只清本宿主自己的 chat 槽位：pipeline/batch/assistant 的互斥属于别人正在跑的任务，
-    // 按无参 clear() 会把运行中的流水线互斥一起释放，随后对话/批量可重复占用同一执行面
-    aiMode.clear('chat')
   }
 
   async function switchAgent(agentId: string) {
@@ -829,47 +873,59 @@ export const useChatStore = defineStore('chat', () => {
       discreteMessage?.warning(C().uiMessages.commandInFlightSwitchAgent)
       return
     }
+    // 新会话轮换在途不允许插队；并发连切代理允许并以后发世代胜出（陈旧响应由 generation 丢弃）
+    if (newSessionInFlight) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return
+    }
+    rotationInFlight += 1
     const generation = ++switchGeneration
     skillsLoader.invalidate()
-    // 先中止当前流式任务（sending 窗口期 activeTaskId 为空，门控须看 hasActiveChat）
-    if (hasActiveChat.value) await abortChat()
-
     try {
-      const result = await window.inkmind.agent.switch({ agentId, sessionId: sessionId.value }) as AgentSwitchResponse
-      if (generation !== switchGeneration) return
-      if (result.switched) {
-        const agent = agents.value.find(a => a.agentId === agentId)
-        // fromAgentId 必须是切换前的身份（交接块的「上一身份」），先取旧值再覆盖
-        const fromAgentId = currentAgent.value?.agentId ?? ''
-        if (agent) currentAgent.value = agent
-        // 跨代理上下文接力：会话标识不轮换、消息流不清空。主进程据 handoff 把上一身份的
-        // 可见对话压成文字块注入新身份首轮（原始对话含旧工具调用块，直接 resume 到新工具面
-        // 会让 anthropic-messages 以 400 拒绝）。旧覆盖绑定（模型/思考档）随会话延续。
-        const transcript = renderTranscriptHandoff(messages.value)
-        pendingHandoff.value = transcript === '' ? null : { fromAgentId, text: transcript }
-        // 被中止的在途任务留下的运行态必须清：会话虽延续，taskId 已死（新身份下它的
-        // 终态事件会被会话守卫判为孤儿，留着会让 aiMode 互斥长期占位）
-        activeTaskId.value = null
-        chatState.value = 'idle'
-        contextUsage.value = null
-        // 新代理的生效绑定不同：会话前模型预览必须重解（否则用量条与档位回显仍是旧代理的取值）
-        refreshModelPreview()
-        closeHistory()
-        // fileScope 有意不清空：附件跨代理保留（TC-04-SC2-010 钉住「切换后保留文件范围」），随下一次发送携带
-        void skillsLoader.load(agentId)
-      } else {
-        if (result.reason === 'task_running') {
-          discreteMessage?.warning(C().uiMessages.switchAgentBusy)
+      // 先中止当前流式任务（sending 窗口期 activeTaskId 为空，门控须看 hasActiveChat）
+      if (hasActiveChat.value) await abortChat()
+
+      try {
+        const result = await window.inkmind.agent.switch({ agentId, sessionId: sessionId.value }) as AgentSwitchResponse
+        if (generation !== switchGeneration) return
+        if (result.switched) {
+          const agent = agents.value.find(a => a.agentId === agentId)
+          // fromAgentId 必须是切换前的身份（交接块的「上一身份」），先取旧值再覆盖
+          const fromAgentId = currentAgent.value?.agentId ?? ''
+          if (agent) currentAgent.value = agent
+          // 切换身份后历史条目归属需随当前身份更新：标记转录脏供下一次落盘/打开历史时刷新
+          schedulePersistTranscript()
+          // 跨代理上下文接力：会话标识不轮换、消息流不清空。主进程据 handoff 把上一身份的
+          // 可见对话压成文字块注入新身份首轮（原始对话含旧工具调用块，直接 resume 到新工具面
+          // 会让 anthropic-messages 以 400 拒绝）。旧覆盖绑定（模型/思考档）随会话延续。
+          const transcript = renderTranscriptHandoff(messages.value)
+          pendingHandoff.value = transcript === '' ? null : { fromAgentId, text: transcript }
+          // 被中止的在途任务留下的运行态必须清：会话虽延续，taskId 已死（新身份下它的
+          // 终态事件会被会话守卫判为孤儿，留着会让 aiMode 互斥长期占位）
+          activeTaskId.value = null
+          chatState.value = 'idle'
+          contextUsage.value = null
+          // 新代理的生效绑定不同：会话前模型预览必须重解（否则用量条与档位回显仍是旧代理的取值）
+          refreshModelPreview()
+          closeHistory()
+          // fileScope 有意不清空：附件跨代理保留（TC-04-SC2-010 钉住「切换后保留文件范围」），随下一次发送携带
+          void skillsLoader.load(agentId)
         } else {
-          // invalid_agent/mode_unavailable 及未知拒绝原因兜底：静默会让用户点切换无任何反馈
-          discreteMessage?.error(C().uiMessages.switchAgentFailed)
+          if (result.reason === 'task_running') {
+            discreteMessage?.warning(C().uiMessages.switchAgentBusy)
+          } else {
+            // invalid_agent/mode_unavailable 及未知拒绝原因兜底：静默会让用户点切换无任何反馈
+            discreteMessage?.error(C().uiMessages.switchAgentFailed)
+          }
         }
+      } catch (e) {
+        // 过期的切换请求失败不再提示：更新的切换可能已成功，弹出「切换代理失败」会误导用户
+        if (generation !== switchGeneration) return
+        discreteMessage?.error(`切换代理失败：${describeThrown(e)}`)
+        console.error('切换代理失败:', e)
       }
-    } catch (e) {
-      // 过期的切换请求失败不再提示：更新的切换可能已成功，弹出「切换代理失败」会误导用户
-      if (generation !== switchGeneration) return
-      discreteMessage?.error(`切换代理失败：${describeThrown(e)}`)
-      console.error('切换代理失败:', e)
+    } finally {
+      rotationInFlight -= 1
     }
   }
 

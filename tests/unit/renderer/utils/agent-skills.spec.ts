@@ -31,7 +31,7 @@ describe('createAgentSkillsLoader', () => {
   beforeEach(() => {
     forAgent = vi.fn()
     logWrite = vi.fn().mockResolvedValue(undefined)
-    globalThis.window = { inkmind: { skills: { forAgent }, log: { write: logWrite } } } as unknown as Window
+    globalThis.window = { inkmind: { skills: { forAgent }, log: { write: logWrite } } } as unknown as Window & typeof globalThis
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 

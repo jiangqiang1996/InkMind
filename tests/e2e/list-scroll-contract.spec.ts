@@ -20,6 +20,7 @@ test.setTimeout(180_000)
 let session: ElectronSession
 
 test.beforeAll(async () => {
+  test.setTimeout(300_000)
   session = await launchElectronSession('list-scroll')
   // 造够多的卡片触发纵向滚动（网格列宽 280px，1280 宽下每行 3 张，10 张足够滚起来）。
   // 走 workspace.createNovel IPC 而非建书对话框：本组要的是 10 条列表记录，
@@ -31,7 +32,7 @@ test.beforeAll(async () => {
     }
   })
   await expect(session.page.locator('.novel-card')).toHaveCount(10, { timeout: 60_000 })
-}, 300_000)
+})
 
 test.afterAll(async () => {
   await closeElectronSession(session)

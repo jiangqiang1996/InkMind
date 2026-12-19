@@ -211,9 +211,9 @@ describe('能力清单 · 变更类执行体', () => {
     const capability = capabilityOf('run_pipeline')
     expect(capability).toBeTruthy()
     await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', limit: 1.5 }))
-      .rejects.toThrow('limit 必须为正整数')
-    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', limit: 0 }))
-      .rejects.toThrow('limit 必须为正整数')
+      .rejects.toThrow('limit 必须为非负整数')
+    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', limit: -1 }))
+      .rejects.toThrow('limit 必须为非负整数')
     await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', from: 0 }))
       .rejects.toThrow('from 必须为正整数')
     await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', only: 'bogus' }))
@@ -236,6 +236,17 @@ describe('能力清单 · 变更类执行体', () => {
       params: { input: '继续创作' },
       compiled: { plan: { units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] } } },
       authoringDefinition: pipeline,
+    }))
+  })
+
+  it('run_pipeline：limit=0（本轮不产出章节）合法并原样透传', async () => {
+    const pipeline = { id: 'pl-zero', name: '持续创作', blocks: [], authoring: authoringConfig() }
+    h.pipeline = pipeline
+    const capability = capabilityOf('run_pipeline')
+    await capability!.run({ novelId: 'nv-1', pipelineId: pipeline.id, limit: 0 })
+    expect(h.assertPipelineRunInput).toHaveBeenCalledWith({ limit: 0 })
+    expect(h.startPipeline).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      params: { limit: 0 },
     }))
   })
 

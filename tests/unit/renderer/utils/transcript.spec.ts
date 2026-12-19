@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { C, setAppConstants } from '@shared/app-config'
-import type { ChatMessage } from '@shared/types'
+import type { ChatMessage, SubSessionCard } from '@shared/types'
 
 function installLocalStorageStub() {
   const store = new Map<string, string>()
@@ -192,8 +192,8 @@ describe('transcript 流式残留的时间线内部收口', () => {
     return { ...userMessage('1', '半截正文'), role: 'assistant', streamState: 'streaming', ...overrides }
   }
 
-  function sub(overrides: Record<string, unknown> = {}) {
-    return { subTaskId: 'sub-1', agentId: 'general', status: 'done', text: '', toolEvents: [], ...overrides }
+  function sub(overrides: Partial<SubSessionCard> = {}): SubSessionCard {
+    return { subTaskId: 'sub-1', taskId: 'subagent:sub-1', agentId: 'general', status: 'done', text: '', toolEvents: [], ...overrides }
   }
 
   async function restore(message: ChatMessage): Promise<ChatMessage> {

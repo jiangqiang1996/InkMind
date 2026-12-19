@@ -7,7 +7,7 @@
  * 图片能否真正解码由 e2e（settings-ia H2）在真实 Chromium 里以 naturalWidth 复核。
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { createApp, h, type App } from 'vue'
+import { createApp, type App } from 'vue'
 import AboutPanel from '@renderer/components/settings/AboutPanel.vue'
 import { C } from '@shared/app-config'
 

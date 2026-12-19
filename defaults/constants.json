@@ -2373,7 +2373,7 @@
         },
         {
           "name": "视觉资产",
-          "description": "剧本视觉资产提示词（角色/场景/道具的中英文提示词与索引），由资产提取技能或作者维护"
+          "description": "剧本视觉资产外形描述（角色/场景/道具的外形设定，角色含音色描述，与资产索引），由资产提取技能或作者维护"
         }
       ]
     },
@@ -2680,7 +2680,21 @@
       "storageKeys",
       "routes",
       "globalAssistant",
-      "novelImport"
+      "novelImport",
+      "agents",
+      "approval",
+      "builtinTools",
+      "dsh",
+      "files",
+      "imageGeneration",
+      "limits",
+      "mcp",
+      "mcpServer",
+      "modelGateway",
+      "pipeline",
+      "security",
+      "shell",
+      "websearch"
     ],
     "draftPathInvalid": "草稿源路径无效",
     "draftTargetPathInvalid": "草稿目标路径无效: {path}",
@@ -2702,7 +2716,8 @@
       "saveCustomAgent": "自定义代理",
       "deleteCustomAgent": "删除自定义代理",
       "installPlugin": "安装插件",
-      "removePlugin": "移除插件"
+      "removePlugin": "移除插件",
+      "rollbackVersion": "回滚版本"
     },
     "historyMaxSessions": 50,
     "historyTitleMaxChars": 40,
@@ -2752,6 +2767,7 @@
     "placeholderName": "匿名小说",
     "planFile": "搬运计划.json",
     "checksumFile": "搬运校验.json",
+    "stagingTimeoutMs": 1800000,
     "encodings": [
       "utf-8",
       "gb18030",

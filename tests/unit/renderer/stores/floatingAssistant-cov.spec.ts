@@ -76,27 +76,8 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const inkmind = { agent, skills, log }
   // stubGlobal 与 afterEach 的 unstubAllGlobals 配对（同既有 spec 约定）
   vi.stubGlobal('window', { inkmind })
-  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => `msg-${++taskSeq}-uuid`)
+  vi.spyOn(crypto, 'randomUUID').mockImplementation((() => `msg-${++taskSeq}-uuid`) as unknown as typeof crypto.randomUUID)
   return { agent, skills, log, inkmind }
-}
-
-/** 辅助函数消费的 store 最小契约（结构化命名类型；store 模块未导出实例类型，禁止 ReturnType<typeof> 发布契约） */
-interface StreamingCapableStore {
-  send(text: string): Promise<boolean>
-  appendDelta(payload: { taskId: string; delta: string; cumulativeOffset: number }): void
-  markStreamingDone(taskId: string, finishReason?: 'stop' | 'aborted', truncated?: boolean): boolean
-  activeTaskId: string | null
-  messages: ChatMessage[]
-}
-
-/** 发送一轮并定格为 done（重生成/重试用例的前置态；空内容 stop 会被 finishMessageStream 判失败）。
- *  返回定格后的 assistant 消息（携带 retryContext，重生成/重试按钮的数据源） */
-async function sendAndDone(store: StreamingCapableStore, text = '你好'): Promise<ChatMessage> {
-  await store.send(text)
-  const taskId = store.activeTaskId as string
-  store.appendDelta({ taskId, delta: '回复内容', cumulativeOffset: 4 })
-  store.markStreamingDone(taskId, 'stop')
-  return store.messages[store.messages.length - 1]
 }
 
 describe('floatingAssistant store — 覆盖率补齐', () => {
@@ -344,7 +325,7 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
 
     it('sending 窗口期会话轮换后请求恰好失败：不在已清空会话上推入孤儿错误消息', async () => {
       const { promise, reject } = Promise.withResolvers<{ taskId: string }>()
-      const mock = setupInkmindMock({ chat: vi.fn().mockReturnValue(promise) })
+      setupInkmindMock({ chat: vi.fn().mockReturnValue(promise) })
       const store = useFloatingAssistantStore()
       await store.bindToTab(PATH_A)
       const inFlight = store.send('在途消息')
@@ -359,7 +340,7 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
 
     it('sending 窗口期本地中止后请求失败：不覆盖 aborted 终态', async () => {
       const { promise, reject } = Promise.withResolvers<{ taskId: string }>()
-      const mock = setupInkmindMock({ chat: vi.fn().mockReturnValue(promise) })
+      setupInkmindMock({ chat: vi.fn().mockReturnValue(promise) })
       const store = useFloatingAssistantStore()
       await store.bindToTab(PATH_A)
       const inFlight = store.send('在途消息')
@@ -541,6 +522,61 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
 
   // ── newSession / dropConversation ─────────────────────────────────────
   describe('newSession / dropConversation', () => {
+    it('清空 IPC 在途：dispatch 与外部任务收编均被 resetting 闸拒绝', async () => {
+      const clearGate = Promise.withResolvers<{ discarded: string[] }>()
+      const mock = setupInkmindMock({ clearSession: vi.fn().mockReturnValue(clearGate.promise) })
+      const store = useFloatingAssistantStore()
+      await store.bindToTab(PATH_A)
+
+      const clearing = store.newSession()
+      expect(await store.send('在途输入')).toBe(false)
+      expect(discreteWarnThrottled).toHaveBeenCalledWith('floating-resetting', C().uiMessages.aiMutexBusy)
+      expect(store.adoptTask('ext-task', '外部任务')).toBe(false)
+      expect(console.warn).toHaveBeenCalledWith(
+        '[floatingAssistant] adoptTask 被拒绝：该文件会话正在清空重建',
+        PATH_A,
+        'ext-task',
+      )
+      expect(mock.agent.chat).not.toHaveBeenCalled()
+
+      clearGate.resolve({ discarded: [] })
+      await clearing
+      await vi.waitFor(() => expect(store.isFloatingTask('ext-task')).toBe(false))
+    })
+
+    it('清空 IPC 在途：此前已发出的请求在窗口内被受理登记，清空收尾定向中止并复位跟踪态', async () => {
+      const clearGate = Promise.withResolvers<{ discarded: string[] }>()
+      const chatGate = Promise.withResolvers<{ taskId: string }>()
+      const mock = setupInkmindMock({
+        chat: vi.fn().mockReturnValue(chatGate.promise),
+        clearSession: vi.fn().mockReturnValue(clearGate.promise),
+        abort: vi.fn().mockRejectedValue(new Error('中止通道拒绝')),
+      })
+      const store = useFloatingAssistantStore()
+      const aiMode = useAiModeStore()
+      await store.bindToTab(PATH_A)
+
+      // sending 窗口（activeTaskId 仍为空）发起清空，随后在途请求响应先于 clearSession 落地登记任务
+      const inFlight = store.send('在途消息')
+      const clearing = store.newSession()
+      chatGate.resolve({ taskId: 'late-task-9' })
+      expect(await inFlight).toBe(true)
+      expect(store.activeTaskId).toBe('late-task-9')
+      expect(store.chatState).toBe('streaming')
+
+      clearGate.resolve({ discarded: [] })
+      await clearing
+      await flush()
+
+      expect(mock.agent.abort).toHaveBeenCalledWith({ taskId: 'late-task-9' })
+      expect(store.chatState).toBe('idle')
+      expect(store.activeTaskId).toBeNull()
+      expect(store.contextUsage).toBeNull()
+      expect(store.isFloatingTask('late-task-9')).toBe(false)
+      expect(store.messages).toEqual([])
+      expect(aiMode.isRunning).toBe(false)
+    })
+
     it('首次绑定的文件清空：按绑定期登记的会话键通知主进程清理历史', async () => {
       const mock = setupInkmindMock()
       const store = useFloatingAssistantStore()

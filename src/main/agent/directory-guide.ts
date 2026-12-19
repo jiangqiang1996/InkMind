@@ -25,10 +25,10 @@ function screenplayCatalogTree(): CatalogTreeEntry[] {
     { path: `${s}/连续性台账.md`, depth: 1, description: '跨集伏笔、钩子、角色状态与连续性台账' },
     { path: outline, depth: 1, description: '分集大纲：一集一个文件（NNNN-标题.md/.mind/.tl），写清目标、钩子、节拍、反转与结尾' },
     { path: body, depth: 1, description: '分集剧本正文：一集一个 .script 文件（NNNN-标题），由剧本编辑器读写' },
-    { path: assets, depth: 1, description: '视觉资产：角色三视图、场景全景与关键道具的中英文生图提示词与资产索引' },
-    { path: `${assets}/角色`, depth: 2, description: '角色视觉设定与中英文提示词' },
-    { path: `${assets}/场景`, depth: 2, description: '场景视觉设定与中英文提示词' },
-    { path: `${assets}/道具`, depth: 2, description: '关键道具视觉设定与中英文提示词' },
+    { path: assets, depth: 1, description: '视觉资产：角色、场景与关键道具的外形描述（角色含音色描述）与资产索引' },
+    { path: `${assets}/角色`, depth: 2, description: '角色外形设定与音色描述' },
+    { path: `${assets}/场景`, depth: 2, description: '场景外形设定与空间描述' },
+    { path: `${assets}/道具`, depth: 2, description: '关键道具外形设定与状态变化描述' },
     { path: C().dirNames.material, depth: 0, description: '参考资料库：来源小说/来源剧本复制资料、调研与灵感笔记' },
   ]
 }

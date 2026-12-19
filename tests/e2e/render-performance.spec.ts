@@ -547,7 +547,7 @@ test('P10: 进程级内存 RSS（app.getAppMetrics 全进程 workingSet）', asy
   expect(metrics.length, 'app.getAppMetrics 未返回任何进程').toBeGreaterThan(0)
   const browser = metrics.find(metric => metric.type === 'Browser')
   expect(browser, '主进程（Browser）内存读数缺失').toBeDefined()
-  expect(browser.workingSetMb, '主进程 workingSet 读数为 0').toBeGreaterThan(0)
+  expect(browser?.workingSetMb, '主进程 workingSet 读数为 0').toBeGreaterThan(0)
   // 版本真源取 package.json：`app.getVersion()` 在本会话入口（out/main/index.js，同级无 package.json）返回的是 Electron 版本，不标识被测应用
   const { version } = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf-8')) as { version: string }
   baseline.appVersion = version

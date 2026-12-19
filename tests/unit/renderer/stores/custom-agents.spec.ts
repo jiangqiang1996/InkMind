@@ -20,7 +20,6 @@ function makeRecord(overrides: Partial<CustomAgentRecord> = {}): CustomAgentReco
     instructions: '按设定写作',
     tools: [],
     skills: [],
-    permissions: { read: [], write: [] },
     model: { id: null },
     metadata: { createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
     ...overrides,

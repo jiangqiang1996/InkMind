@@ -27,12 +27,12 @@ interface SettingsIpc {
 function mockIpc(get: GetResult, save?: (data: unknown) => SaveResult | Promise<SaveResult>) {
   // 默认实现模拟真实 IPC 行为：归一化后原样回传（真实端返回 { success, suggestions }，
   // store 只消费 suggestions 字段）；避免默认路径返回空表掩盖回填归一化问题。
-  const saveMock = vi.fn(save ?? (async (data: unknown) => data as SaveResult))
+  const saveMock = vi.fn(async (data: unknown) => (save ? await save(data) : (data as SaveResult)))
   const settings: SettingsIpc = {
     agentSuggestionsGet: vi.fn().mockResolvedValue(get),
     agentSuggestionsSave: saveMock,
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
   return { saveMock }
 }
 
@@ -43,7 +43,7 @@ function mockFailingGet(error: Error): void {
     }),
     agentSuggestionsSave: vi.fn(),
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & {
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & {
     inkmind: { settings: SettingsIpc }
   }
 }
@@ -153,7 +153,7 @@ describe('代理空态快捷建议 store', () => {
       agentSuggestionsGet: vi.fn(() => new Promise<GetResult>(resolve => { resolveGet = resolve })),
       agentSuggestionsSave: vi.fn(async (data: unknown) => data as SaveResult),
     }
-    globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+    globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
     const store = useAgentSuggestionsStore()
     const loading = store.load()
     const saved = customMap()
@@ -172,7 +172,7 @@ describe('代理空态快捷建议 store', () => {
       agentSuggestionsGet: vi.fn(() => new Promise<GetResult>((_resolve, reject) => { rejectGet = reject })),
       agentSuggestionsSave: vi.fn(async (data: unknown) => data as SaveResult),
     }
-    globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+    globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
     const store = useAgentSuggestionsStore()
     const loading = store.load()
     const saved = customMap()

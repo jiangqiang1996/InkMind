@@ -7,12 +7,13 @@
  *   2. 悬浮窗 .dock-messages 为纵向 flex 容器，.chat-message-list 具备
  *      min-height:0 + overflow-y:auto，长对话可产生纵向滚动条。
  */
-import { test, expect, _electron as electron, type Page, type ElectronApplication } from '@playwright/test'
+import { test, expect, type Page, type ElectronApplication } from '@playwright/test'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { rmWithRetry } from '../helpers/cleanup'
+import { launchElectronApp } from './helpers/electron-session'
 
 interface FlickerMonitorResult { loadingSeen: boolean; contentRemoved: boolean }
 interface FlickerMonitorWindow extends Window {
@@ -38,11 +39,7 @@ test.beforeAll(async () => {
   configFile = join(configDir, 'config.json')
   workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-no-flicker-'))
   writeFileSync(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
-  app = await electron.launch({
-    args: [join(process.cwd(), 'out', 'main', 'index.js'), `--user-data-dir=${configDir}`],
-    cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: 'test' },
-  })
+  app = await launchElectronApp(configDir)
   page = await app.firstWindow()
   await page.evaluate(() => localStorage.clear()).catch(() => undefined)
 })

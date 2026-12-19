@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '../../../../src/renderer/stores/globalAssistant'
-import { discreteMessage, discreteWarnThrottled } from '../../../../src/renderer/composables/discrete'
+import { discreteMessage } from '../../../../src/renderer/composables/discrete'
 import { C } from '../../../../src/shared/app-config'
 
 vi.mock('../../../../src/renderer/composables/discrete', () => ({
@@ -251,9 +251,9 @@ describe('16-global-assistant store', () => {
     const store = useGlobalAssistantStore()
     await store.loadAgents()
     await store.sendMessage('用量')
-    store.handleContextUsage({ taskId: 'other', totalTokens: 100, usedTokens: 10 })
+    store.handleContextUsage({ taskId: 'other', contextWindow: 1000, inputTokens: 10 })
     expect(store.contextUsage).toBeNull()
-    store.handleContextUsage({ taskId: 't1', totalTokens: 100, usedTokens: 10 })
+    store.handleContextUsage({ taskId: 't1', contextWindow: 1000, inputTokens: 10 })
     expect(store.contextUsage?.taskId).toBe('t1')
   })
 })

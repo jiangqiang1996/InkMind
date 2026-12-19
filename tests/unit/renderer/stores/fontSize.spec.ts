@@ -26,12 +26,12 @@ const customSizes: FontSizes = { sidebar: 15, editor: 20, timeline: 14 }
 
 /** 注入 store 依赖的 window.inkmind.settings IPC mock（默认 save 原样回传，模拟真实归一化端） */
 function mockIpc(get: GetResult, save?: (data: unknown) => SaveResult | Promise<SaveResult>) {
-  const saveMock = vi.fn(save ?? (async (data: unknown) => data as SaveResult))
+  const saveMock = vi.fn(async (data: unknown) => (save ? await save(data) : (data as SaveResult)))
   const settings: SettingsIpc = {
     fontSizesGet: vi.fn().mockResolvedValue(get),
     fontSizesSave: saveMock,
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
   return { saveMock }
 }
 
@@ -41,7 +41,7 @@ function mockFailingGet(error: unknown): void {
       throw error
     }),
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & {
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & {
     inkmind: { settings: SettingsIpc }
   }
 }
@@ -49,7 +49,7 @@ function mockFailingGet(error: unknown): void {
 describe('三区域字号 store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    globalThis.window = { inkmind: { settings: {} } } as unknown as Window & {
+    globalThis.window = { inkmind: { settings: {} } } as unknown as Window & typeof globalThis & {
       inkmind: { settings: SettingsIpc }
     }
   })
@@ -141,7 +141,7 @@ describe('三区域字号 store', () => {
         .mockResolvedValueOnce({ fontSizes: DEFAULT_FONT_SIZES }),
       fontSizesSave: vi.fn(),
     }
-    globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+    globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
     const store = useFontSizeStore()
     await store.load()
     expect(store.fontSizes).toEqual(customSizes)
@@ -157,7 +157,7 @@ describe('三区域字号 store', () => {
       fontSizesGet: vi.fn(() => new Promise<GetResult>(resolve => { resolveGet = resolve })),
       fontSizesSave: vi.fn(async () => ({ fontSizes: customSizes })),
     }
-    globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+    globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
     const store = useFontSizeStore()
     const loading = store.load()
     expect(await store.save()).toBe(true)
@@ -177,7 +177,7 @@ describe('三区域字号 store', () => {
       fontSizesGet: vi.fn(() => new Promise<GetResult>((_resolve, reject) => { rejectGet = reject })),
       fontSizesSave: vi.fn(async () => ({ fontSizes: customSizes })),
     }
-    globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+    globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
     const store = useFontSizeStore()
     const loading = store.load()
     expect(await store.save()).toBe(true)

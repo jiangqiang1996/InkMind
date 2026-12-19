@@ -77,6 +77,7 @@ const confirmCardKinds = {
   delete_custom_agent: 'deleteCustomAgent',
   install_plugin: 'installPlugin',
   remove_plugin: 'removePlugin',
+  rollback_version: 'rollbackVersion',
 } as const
 
 /** 直接执行类能力的工具（能力清单 → defineTool 形态） */
@@ -165,6 +166,10 @@ function previewOf(capability: WorkspaceCapability, args: Record<string, unknown
       return [`安装插件：${String(args.name)}`, `文件数：${Array.isArray(args.files) ? args.files.length : 0}`]
     case 'remove_plugin':
       return [`移除插件：${String(args.name)}`]
+    case 'rollback_version': {
+      const content = typeof args.content === 'string' ? `，恢复内容 ${args.content.length} 字符` : '，恢复该版本写入前内容'
+      return [`回滚版本：作品 ${String(args.novelId)} · 版本 ${String(args.versionId)}${content}`]
+    }
     default:
       return [`能力：${capability.title}`]
   }

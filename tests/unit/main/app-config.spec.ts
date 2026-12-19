@@ -148,13 +148,13 @@ describe('工作空间覆盖层深合并', () => {
     await pointWorkspaceAtFixture()
     await writeOverride({
       app: { name: '测试应用' },
-      pipeline: { nameMaxLength: 100 },
+      skillScript: { timeoutMs: 1000 },
     })
     const { main } = await loadModules()
     const snapshot = main.loadAppConstants()
     expect(snapshot.app.name).toBe('测试应用')
     expect(snapshot.app.titlePrefixTemplate).toBe(FACTORY.app.titlePrefixTemplate)
-    expect(snapshot.pipeline.nameMaxLength).toBe(100)
+    expect(snapshot.skillScript.timeoutMs).toBe(1000)
   })
 
   it('dirNames 的伏笔目录与角色索引文件名支持工作空间覆盖，兄弟键保留', async () => {
@@ -196,13 +196,12 @@ describe('工作空间覆盖层深合并', () => {
   })
 
   it('覆盖层出现内置无此键的遗留深层键：忽略并 warn，快照不含该键', async () => {
-    // limits.defaultReasoningEfforts 是旧思考档位机制的遗物，出厂真源已删除；
-    // 覆盖层里的遗留键按未知键口径处置（忽略留痕，不进快照、不新增键）
+    // 可覆盖段（theme）里的未知键按未知键口径处置（忽略留痕，不进快照、不新增键）
     await pointWorkspaceAtFixture()
-    await writeOverride({ limits: { defaultReasoningEfforts: { off: 'disabled' } } })
+    await writeOverride({ theme: { legacyOff: 'disabled' } })
     const { main } = await loadModules()
-    expect('defaultReasoningEfforts' in main.loadAppConstants().limits).toBe(false)
-    expect(warnMessages().some(m => m.includes('limits.defaultReasoningEfforts'))).toBe(true)
+    expect('legacyOff' in main.loadAppConstants().theme).toBe(false)
+    expect(warnMessages().some(m => m.includes('theme.legacyOff：内置配置无此键'))).toBe(true)
   })
 
   it('覆盖值为 null 一律拒绝（键回退内置并 warn）', async () => {
@@ -226,11 +225,11 @@ describe('覆盖被拒绝的回退路径', () => {
 
   it('标量类型不符回退内置并 warn（键路径留痕）', async () => {
     await pointWorkspaceAtFixture()
-    await writeOverride({ pipeline: { nameMaxLength: '四百' } })
+    await writeOverride({ skillScript: { timeoutMs: '四百' } })
     const { main } = await loadModules()
     const snapshot = main.loadAppConstants()
-    expect(snapshot.pipeline.nameMaxLength).toBe(FACTORY.pipeline.nameMaxLength)
-    expect(warnMessages().some(m => m.includes('pipeline.nameMaxLength'))).toBe(true)
+    expect(snapshot.skillScript.timeoutMs).toBe(FACTORY.skillScript.timeoutMs)
+    expect(warnMessages().some(m => m.includes('skillScript.timeoutMs'))).toBe(true)
   })
 
   it('对象位置给出非对象形态回退内置并 warn', async () => {
@@ -327,13 +326,13 @@ describe('删除副本恢复出厂与重载', () => {
 
   it('覆盖层拒绝告警在 reload 时同样留痕', async () => {
     await pointWorkspaceAtFixture()
-    await writeOverride({ pipeline: { nameMaxLength: true } })
+    await writeOverride({ skillScript: { timeoutMs: -1 } })
     const { main } = await loadModules()
     main.loadAppConstants()
     mockWriteLog.mockClear()
 
     main.reloadAppConstants()
-    expect(warnMessages().some(m => m.includes('pipeline.nameMaxLength'))).toBe(true)
+    expect(warnMessages().some(m => m.includes('skillScript.timeoutMs'))).toBe(true)
   })
 })
 

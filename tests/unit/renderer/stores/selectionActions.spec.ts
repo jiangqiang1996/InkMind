@@ -22,12 +22,12 @@ interface SettingsIpc {
 function mockIpc(get: GetResult, save?: (data: unknown) => SaveResult | Promise<SaveResult>) {
   // 默认实现模拟真实 IPC 行为：归一化后原样回传（真实端返回 { success, actions }，
   // store 只消费 actions 字段）；避免默认路径返回空列表掩盖回填归一化问题。
-  const saveMock = vi.fn(save ?? (async (data: unknown) => data as SaveResult))
+  const saveMock = vi.fn(async (data: unknown) => (save ? await save(data) : (data as SaveResult)))
   const settings: SettingsIpc = {
     selectionActionsGet: vi.fn().mockResolvedValue(get),
     selectionActionsSave: saveMock,
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & { inkmind: { settings: SettingsIpc } }
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & { inkmind: { settings: SettingsIpc } }
   return { saveMock }
 }
 
@@ -37,7 +37,7 @@ function mockFailingGet(error: Error): void {
       throw error
     }),
   }
-  globalThis.window = { inkmind: { settings } } as unknown as Window & {
+  globalThis.window = { inkmind: { settings } } as unknown as Window & typeof globalThis & {
     inkmind: { settings: SettingsIpc }
   }
 }
@@ -50,7 +50,7 @@ const customActions: SelectionActionConfig[] = [
 describe('选区快捷操作 store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    globalThis.window = { inkmind: { settings: {} } } as unknown as Window & {
+    globalThis.window = { inkmind: { settings: {} } } as unknown as Window & typeof globalThis & {
       inkmind: { settings: SettingsIpc }
     }
   })

@@ -2,7 +2,7 @@
 // 剧本结构模式组件契约：场景卡片渲染、字段编辑回写、Enter 新增块、Tab 焦点流转、
 // 场次/块上下移动、纯文本序列化与 .script 格式一致。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, type App , type VNodeChild } from 'vue'
 import ScriptBlockEditor from '@/renderer/components/editor/ScriptBlockEditor.vue'
 import { parseScript } from '@shared/script-format'
 
@@ -44,8 +44,8 @@ function mount(content = SAMPLE): { changed: string[]; focusScenes: number[]; ro
   })
   // 单测不加载 unplugin 自动组件：给 n-popconfirm 一个只渲染 trigger 的桩
   app.component('n-popconfirm', {
-    setup(_props, { slots }) {
-      return () => h('span', slots.trigger?.())
+    setup(_props: unknown, { slots }: { slots: Record<string, (() => VNodeChild) | undefined> }) {
+      return () => h('span', slots.trigger?.() as never)
     },
   })
   app.mount(root)
@@ -245,8 +245,8 @@ describe('ScriptBlockEditor', () => {
       }),
     })
     app.component('n-popconfirm', {
-      setup(_props, { slots }) {
-        return () => h('span', slots.trigger?.())
+      setup(_props: unknown, { slots }: { slots: Record<string, (() => VNodeChild) | undefined> }) {
+        return () => h('span', slots.trigger?.() as never)
       },
     })
     app.mount(root)

@@ -163,6 +163,11 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   function actionsKey(): string { return `${sessionStorageKey()}:actions` }
   let transcriptTimer: number | undefined | NodeJS.Timeout
   let transcriptDirty = false
+  /** 水合/恢复期间抑制 dirty 与落盘：查看历史会话不得刷新 updatedAt 排序 */
+  let hydrating = false
+  let rotationInFlight = 0
+  let newSessionInFlight = false
+  const isRotating = (): boolean => rotationInFlight > 0 || newSessionInFlight
 
   function logStoreFailure(message: string): void {
     try {
@@ -189,6 +194,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     }
   }
   function markTranscriptDirty(): void {
+    if (hydrating) return
     transcriptDirty = true
     if (transcriptTimer !== undefined) clearTimeout(transcriptTimer)
     transcriptTimer = setTimeout(() => {
@@ -219,8 +225,10 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       && ['pending', 'executing', 'executed', 'failed', 'discarded'].includes(card.status)
   }
   function restorePersistedState(): void {
-    const restored = loadSessionMessages(sessionStorageKey(), sessionId.value)
-    if (restored) messages.value = restored
+    hydrating = true
+    try {
+      const restored = loadSessionMessages(sessionStorageKey(), sessionId.value)
+      if (restored) messages.value = restored
     let storedActions: GlobalActionCard[] | null = null
     try {
       const raw = localStorage.getItem(actionsKey())
@@ -246,11 +254,14 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       })
       markTranscriptDirty()
     }
+    } finally {
+      hydrating = false
+    }
   }
   restorePersistedState()
   // 只观察数组长度：外部追加消息仍可触发落盘，流式字段归约由显式 dirty 标记负责，
-  // 不恢复对整棵消息树的 deep watch 热路径。
-  watch(() => messages.value.length, () => markTranscriptDirty())
+  // 不恢复对整棵消息树的 deep watch 热路径。同步监听配合 hydrating 闸门阻止水合触发落盘
+  watch(() => messages.value.length, () => { if (!hydrating) markTranscriptDirty() }, { flush: 'sync' })
   watch(() => actions.value.length, () => persistActions())
 
   // ── 历史会话（沉淀全部会话及其子会话记录，可切回继续对话） ──
@@ -317,7 +328,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     pendingHandoff.value = null
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
     currentAgent.value = agent
-    messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? []
+    hydrating = true
+    try { messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [] } finally { hydrating = false }
+    transcriptDirty = false
     actions.value = []
     clearTranscript(actionsKey())
     activeTaskId.value = null
@@ -568,6 +581,10 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   async function sendMessage(text: string, retryContextOverride?: ChatRetryContext, skipUserMessage = false, delivery: PendingDelivery = 'steer', internal = false): Promise<boolean> {
     const agentId = currentAgent.value?.agentId
     if (!agentId) return false
+    if (isRotating()) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return false
+    }
     // 与消息操作（回退/编辑/重新生成/文件回滚）互斥：操作会截断消息与文件，
     // 期间插入的新消息会被随后的截断路径删掉，而任务已受理。
     // internal = 动作自身的重发（编辑/重新生成），它正需要在这段临界区里执行。
@@ -598,11 +615,14 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     const slash = overrideText === undefined ? parseSlashSkill(trimmed, skillsForAgent.value) : { text: overrideText }
     if (slash.unmatched) discreteWarnThrottled('slash-skill-unmatched', C().uiMessages.slashSkillUnmatched)
     const effectiveText = slash.text
-    // 临时模型：重试沿用原轮固化值（忠实原轮），新发送取当前会话覆盖；缺省走生效绑定逻辑
-    const effectiveModelId = retryContextOverride?.options?.modelId ?? sessionModelId.value ?? undefined
-    // 会话临时思考档位：与模型同口径（重试沿用原轮，新发送取当前会话覆盖）。
-    // 不携带 = 走模型绑定/目录默认，未设置时不得注入任何值
-    const effectiveThinkingLevel = retryContextOverride?.options?.thinkingLevel ?? sessionThinkingLevel.value ?? undefined
+    const retrying = retryContextOverride !== undefined
+    // 重试/重新生成严格沿用原轮固化的模型与档位；原轮未设置即不注入，不回落当前会话覆盖
+    const effectiveModelId = retrying
+      ? retryContextOverride.options?.modelId
+      : sessionModelId.value ?? undefined
+    const effectiveThinkingLevel = retrying
+      ? retryContextOverride.options?.thinkingLevel
+      : sessionThinkingLevel.value ?? undefined
     const retryContext: ChatRetryContext = {
       text: effectiveText,
       agentId,
@@ -672,8 +692,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       // 本地中止时本次发送不算受理，须撤销气泡并返回 false，否则面板清空输入框却在流里留下
       // 模型从未处理的 user 气泡，retryMessage 的原位恢复也被 accepted=true 跳过（错误气泡被静默删除）
       if (requestSessionId !== sessionId.value) {
+        // 返回 false：轮换已清空消息流，调用方须保留输入（不得当成已受理静默清空输入框）
         await window.inkmind.globalAssistant.abort({ taskId: response.taskId }).catch(() => undefined)
-        return true
+        return false
       }
       if (sendGeneration !== sendAbortGeneration) {
         await window.inkmind.globalAssistant.abort({ taskId: response.taskId }).catch(() => undefined)
@@ -725,7 +746,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       streamHost.flushPendingEvents(response.taskId)
     } catch (e) {
       // 与成功路径同口径拆分（见上方注释）：会话轮换丢弃响应；本地中止撤销气泡并按未受理返回
-      if (requestSessionId !== sessionId.value) return true
+      if (requestSessionId !== sessionId.value) return false
       if (sendGeneration !== sendAbortGeneration) {
         retractUserMessage()
         return false
@@ -978,8 +999,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     if (!activeTaskId.value) {
       if (chatState.value === 'sending') {
         sendAbortGeneration++
-        try { await window.inkmind.globalAssistant.abort({}) } catch (e) { console.warn('[global-assistant] sending 期中止失败:', e) }
+        // 本地终态先行（不等 IPC 往返）：发送窗口与新任务互斥都立即收口
         chatState.value = 'aborted'
+        try { await window.inkmind.globalAssistant.abort({}) } catch (e) { console.warn('[global-assistant] sending 期中止失败:', e) }
       }
       return
     }
@@ -1001,6 +1023,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   async function newSession(): Promise<void> {
     // 轮换会话即换对话现场：挂起的文件影响面板随旧会话失效（防御清空）
     cancelPendingImpact()
+    if (isRotating()) return
+    newSessionInFlight = true
+    try {
     if (hasActiveChat.value) await abortChat()
     // 后端闸门只回答「能否此刻轮换」（任务在途时拒绝，避免在途轮次的流式事件与新身份争同一份
     // dsh 上下文）；旧会话的持久产物不删除——它沉淀为历史条目，切回即 resume 原上下文。
@@ -1033,11 +1058,20 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     sessionModelId.value = null
     sessionThinkingLevel.value = null
     refreshModelPreview()
+    } finally {
+      newSessionInFlight = false
+    }
   }
 
   async function switchAgent(agentId: string): Promise<void> {
     if (agentId === currentAgent.value?.agentId) return
+    if (newSessionInFlight) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return
+    }
+    rotationInFlight += 1
     const generation = ++switchGeneration
+    try {
     if (hasActiveChat.value) await abortChat()
     try {
       const result = await window.inkmind.globalAssistant.switchAgent({ agentId, sessionId: sessionId.value }) as { agentId: string; switched: boolean; reason?: string }
@@ -1056,6 +1090,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       // fromAgentId 必须是切换前的身份（交接块的「上一身份」），先取旧值再覆盖
       const fromAgentId = currentAgent.value?.agentId ?? ''
       currentAgent.value = agents.value.find(agent => agent.agentId === agentId) ?? currentAgent.value
+      markTranscriptDirty()
       // 跨代理上下文接力：会话标识不轮换、消息流不清空。主进程据 handoff 把上一身份的可见
       // 对话压成文字块注入新身份首轮（原始对话含旧工具调用块，直接 resume 到新工具面会让
       // anthropic-messages 以 400 拒绝）。转录仍沉淀在当前会话槽——同一会话续聊，
@@ -1079,6 +1114,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       if (generation !== switchGeneration) return
       discreteMessage?.error(`切换代理失败：${describeThrown(e)}`)
       console.error('[global-assistant] 切换代理失败:', e)
+    }
+    } finally {
+      rotationInFlight -= 1
     }
   }
 

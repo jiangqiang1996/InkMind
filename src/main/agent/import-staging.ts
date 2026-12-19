@@ -32,11 +32,27 @@ export function detachImportStagingWindowManager(): void {
 /** 在途导入登记：novelId → 发起它的任务 id。打开守卫的运行时判据（记录态之外的第二道），
  *  同时承担「任务收尾即收口」的归属关系：任务结束（含失败/中止/模型忘了调 import_finish）时
  *  由 session-manager 按任务 id 统一把仍在途的导入归一为 unfinished。 */
-const activeImports = new Map<string, string>()
+const activeImports = new Map<string, ActiveImport>()
+
+interface ActiveImport {
+  ownerTaskId: string
+  timer: ReturnType<typeof setTimeout> | null
+}
 
 /** 本次导入是否仍在途（开窗守卫：记录态为 importing 且本进程持有在途登记才拦） */
 export function isImportRunning(novelId: string): boolean {
   return activeImports.has(novelId)
+}
+
+/** 校验在途导入归属（工具调用前）：非在途作品或其它任务发起的导入一律拒绝，避免任意
+ *  novelId 借 import_place/import_finish 改写他书导入态或跳过搬运台账。 */
+export function assertActiveImport(novelId: string, ownerTaskId?: string): string {
+  const entry = activeImports.get(novelId)
+  if (!entry) throw new Error(`作品 ${novelId} 当前没有进行中的导入（未发起或已收口）`)
+  if (ownerTaskId !== undefined && entry.ownerTaskId !== ownerTaskId) {
+    throw new Error(`无权操作其它任务发起的导入：${novelId}`)
+  }
+  return entry.ownerTaskId
 }
 
 /** 跨进程导入忙判定：本进程登记或磁盘 importing 记录任一命中即拒绝并发写入。 */
@@ -48,14 +64,45 @@ export async function isImportBusy(novelId: string): Promise<boolean> {
   return record?.importState === 'importing'
 }
 
-/** 在途登记（置备成功后登记；收口或任务结束时摘除） */
+/** 在途登记（置备成功后登记；收口、任务结束或租约超时摘除） */
 function markImportActive(novelId: string, ownerTaskId: string): void {
-  activeImports.set(novelId, ownerTaskId)
+  const timeoutMs = C().novelImport.stagingTimeoutMs
+  let timer: ReturnType<typeof setTimeout> | null = null
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => { void expireStagedImport(novelId, ownerTaskId) }, timeoutMs)
+    // 租约定时器不阻止进程退出
+    timer.unref?.()
+  }
+  activeImports.set(novelId, { ownerTaskId, timer })
+}
+
+/** 摘除在途登记并清理租约定时器 */
+function clearActiveImport(novelId: string): ActiveImport | undefined {
+  const entry = activeImports.get(novelId)
+  if (!entry) return undefined
+  if (entry.timer) clearTimeout(entry.timer)
+  activeImports.delete(novelId)
+  return entry
 }
 
 /** 置备后调用方主动回滚（如授权意图已被并发消费、占位书已删除）时摘除在途登记 */
 export function abandonStagedImport(novelId: string): void {
-  activeImports.delete(novelId)
+  clearActiveImport(novelId)
+}
+
+/** 在途导入租约超时：自动归一为 unfinished 并释放登记，外部客户端中断不再永久锁书 */
+async function expireStagedImport(novelId: string, ownerTaskId: string): Promise<void> {
+  const current = activeImports.get(novelId)
+  if (!current || current.ownerTaskId !== ownerTaskId) return
+  clearActiveImport(novelId)
+  const root = await getWorkspaceRoot().catch(() => null)
+  if (root) {
+    await updateNovelImportState(root, novelId, 'unfinished', getAppConfigPath()).catch(error => {
+      writeLog('warn', 'main', `[import-staging] 导入租约超时归一失败 novel=${novelId}: ${describeError(error)}`)
+    })
+  }
+  writeLog('warn', 'main', `[import-staging] 导入租约超时未收口，已标记未完成 novel=${novelId} owner=${ownerTaskId}`)
+  windowManager?.broadcastNovelsChanged()
 }
 
 /**
@@ -153,7 +200,7 @@ export async function stageImport(sources: readonly string[], options: { signal?
     await deleteNovel(root, novel.id, true, getAppConfigPath()).catch(cleanError => {
       writeLog('warn', 'main', `[import-staging] 置备失败清理未竟 novel=${novel.id}: ${describeError(cleanError)}`)
     })
-    activeImports.delete(novel.id)
+    clearActiveImport(novel.id)
     throw error
   }
 }
@@ -247,7 +294,9 @@ async function inspectPlaceLedger(root: string, novelId: string): Promise<string
  *  两种结局都会摘除在途登记并广播列表——书永远不会卡在「导入中」进不去。
  *  done 另过一道程序侧核对（搬运校验台账），不达标即抛错退回模型，不动导入态。
  */
-export async function finishImport(novelId: string, outcome: 'done' | 'unfinished', note?: string): Promise<void> {
+export async function finishImport(novelId: string, outcome: 'done' | 'unfinished', note?: string, ownerTaskId?: string): Promise<void> {
+  // 归属/在途校验先于任何写盘：对未在途或他任务发起的导入拒收，不能凭任意 novelId 改书状态
+  assertActiveImport(novelId, ownerTaskId)
   const root = await getWorkspaceRoot()
   if (outcome === 'done') {
     // fail-closed：拿不到工作空间就无从核对台账，done 一律拒绝——不能放行一本没核对过的书进列表
@@ -260,7 +309,7 @@ export async function finishImport(novelId: string, outcome: 'done' | 'unfinishe
     // 谎报成功，而磁盘记录永久停在 importing（只能等启动自愈）。
     await updateNovelImportState(root, novelId, outcome === 'done' ? undefined : 'unfinished', getAppConfigPath())
   }
-  activeImports.delete(novelId)
+  clearActiveImport(novelId)
   writeLog('info', 'main', `[import-staging] 导入收口 novel=${novelId} outcome=${outcome}${note ? ` note=${note}` : ''}`)
   windowManager?.broadcastNovelsChanged()
 }
@@ -273,9 +322,10 @@ export async function finishImport(novelId: string, outcome: 'done' | 'unfinishe
  */
 export async function settleStagedImportsForTask(taskId: string): Promise<void> {
   const root = await getWorkspaceRoot()
-  for (const [novelId, owner] of [...activeImports]) {
-    if (owner !== taskId) continue
+  for (const [novelId, entry] of [...activeImports]) {
+    if (entry.ownerTaskId !== taskId) continue
     activeImports.delete(novelId)
+    if (entry.timer) clearTimeout(entry.timer)
     if (!root) continue
     await updateNovelImportState(root, novelId, 'unfinished', getAppConfigPath()).catch(error => {
       writeLog('warn', 'main', `[import-staging] 任务收尾导入态归一失败 novel=${novelId}: ${describeError(error)}`)

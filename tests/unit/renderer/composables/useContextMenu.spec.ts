@@ -699,7 +699,7 @@ describe('useContextMenu', () => {
     ctx.context.value.node = createFileNode({ name: 'old.md', path: 'chapters/old.md' })
     mockRenameEntry.mockRejectedValue(new Error('rename conflict'))
 
-    const renamePromise = ctx.rename()
+    void ctx.rename()
 
     ctx.renameInput.value = 'new.md'
     ctx.confirmRename()

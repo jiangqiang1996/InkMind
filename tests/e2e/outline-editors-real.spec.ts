@@ -85,10 +85,6 @@ async function readWorkspace(relPath: string): Promise<string> {
   return readFile(join(cwd, relPath), 'utf-8')
 }
 
-/** 等待范围（限流重试辅助要求 Locator，不接受 Page） */
-function scope(): Locator {
-  return page.locator('.workspace-shell')
-}
 
 /**
  * 驱动一次真实模型回合：等目标上画布（限流自动点重试），回合收口即返回；

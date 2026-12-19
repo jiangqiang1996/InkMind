@@ -107,9 +107,21 @@ interface WhiteboxState {
   activeTaskIds: Set<string>
   taskControllers: Map<string, AbortController>
   taskHistoryKeys: Map<string, string>
+  taskAbortSessions: Map<string, () => void>
   goalWatches: Map<string, { stop: () => void }>
   retainedSessions: Map<string, unknown>
   writeTaskRefs: Map<string, { taskId: string }>
+  pendingMessages: Array<{
+    id: string
+    historyKey: string
+    ownerTaskId: string
+    delivery: 'steer' | 'queue'
+    text: string
+    dshMessageId?: string
+    data?: { agentId: string; text: string }
+  }>
+  fileChanges: Map<string, unknown[]>
+  closing: boolean
 }
 function whitebox(novelId: string): WhiteboxState {
   const sessions = (manager as unknown as { sessions: Map<string, WhiteboxState> }).sessions
@@ -393,5 +405,260 @@ describe('goal 续行轮观察者', () => {
     expect(state.activeTaskIds.has('task-other')).toBe(true)
     // 无在途 goal 轮时返回 false（幂等）
     expect(manager.abortGoalRounds(NOVEL, 'slot-10')).toBe(false)
+  })
+})
+
+describe('goal 续行轮 · 待送达/会话事件与待送达对账', () => {
+  it('pending_claimed：未知消息 no-op；插话沿用当前轮、排队认领换挂条目 id 并更新写入归属与中止回调', async () => {
+    const { session, state } = await retainViaChat('slot-pending')
+    const pending = state.pendingMessages
+    session.emit({ type: 'turn_start', turn: 1, seq: 1 })
+    const firstTaskId = C().paths.goalTaskPrefix + 'slot-pending:1'
+    expect(state.activeTaskIds.has(firstTaskId)).toBe(true)
+
+    // 台账无对应消息：直接忽略
+    session.emit({ type: 'pending_claimed', messageId: 'unknown-id', turn: 2 })
+
+    // 插话（steer）：通知渲染层但不换轮
+    pending.push({ id: 'p-steer', historyKey: 'slot-pending', ownerTaskId: firstTaskId, delivery: 'steer', text: '插话', dshMessageId: 'dsh-steer' })
+    session.emit({ type: 'pending_claimed', messageId: 'dsh-steer', turn: 1 })
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_PENDING_DELIVERED
+      && item.payload.pendingId === 'p-steer' && item.payload.asTurn === false)).toBe(true)
+    expect(state.activeTaskIds.has(firstTaskId)).toBe(true)
+    expect(pending.some(item => item.id === 'p-steer')).toBe(false)
+
+    // 排队消息下一轮被认领：当前在途轮改挂条目 id
+    pending.push({ id: 'p-queue', historyKey: 'slot-pending', ownerTaskId: firstTaskId, delivery: 'queue', text: '排队', dshMessageId: 'dsh-queue' })
+    session.emit({ type: 'pending_claimed', messageId: 'dsh-queue', turn: 2 })
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_PENDING_DELIVERED
+      && item.payload.pendingId === 'p-queue' && item.payload.asTurn === true && item.payload.taskId === 'p-queue')).toBe(true)
+    expect(state.activeTaskIds.has(firstTaskId)).toBe(false)
+    expect(state.activeTaskIds.has('p-queue')).toBe(true)
+    expect(state.taskHistoryKeys.get('p-queue')).toBe('slot-pending')
+    expect(state.writeTaskRefs.get('slot-pending')?.taskId).toBe('p-queue')
+
+    // rekey 后的任务中止回调：同时中止官方会话与控制器
+    const roundController = state.taskControllers.get('p-queue')!
+    const controllerAbort = vi.spyOn(roundController, 'abort')
+    const sessionAbort = session.handle.abort as ReturnType<typeof vi.fn>
+    state.taskAbortSessions.get('p-queue')!()
+    expect(sessionAbort).toHaveBeenCalled()
+    expect(controllerAbort).toHaveBeenCalled()
+
+    session.emit({ type: 'text_delta', delta: '续写' })
+    session.emit({ type: 'turn_end', turn: 2, reason: 'completed', seq: 4 })
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_DONE && item.payload.taskId === 'p-queue')).toBe(true)
+  })
+
+  it('pending_claimed：轮间认领的排队条目预占下一轮 taskId；收轮结算本任务名下待送达，保留他任务归属', async () => {
+    const { session, state } = await retainViaChat('slot-pending-turn')
+    const pending = state.pendingMessages
+    pending.push({ id: 'p-next', historyKey: 'slot-pending-turn', ownerTaskId: '', delivery: 'queue', text: '下一轮', dshMessageId: 'dsh-next' })
+    pending.push({ id: 'p-other', historyKey: 'slot-pending-turn', ownerTaskId: 'other-task', delivery: 'queue', text: '他人', dshMessageId: 'dsh-other' })
+
+    session.emit({ type: 'pending_claimed', messageId: 'dsh-next', turn: 2 })
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_PENDING_DELIVERED
+      && item.payload.pendingId === 'p-next' && item.payload.taskId === 'p-next')).toBe(true)
+
+    session.emit({ type: 'turn_start', turn: 2, seq: 1 })
+    expect(state.activeTaskIds.has('p-next')).toBe(true)
+    expect(state.writeTaskRefs.get('slot-pending-turn')?.taskId).toBe('p-next')
+
+    pending.push({ id: 'p-owned', historyKey: 'slot-pending-turn', ownerTaskId: 'p-next', delivery: 'queue', text: '未送达', dshMessageId: 'dsh-owned' })
+    session.emit({ type: 'turn_end', turn: 2, reason: 'completed', seq: 2 })
+
+    expect(pending.find(item => item.id === 'p-owned')).toMatchObject({ ownerTaskId: '' })
+    expect(pending.find(item => item.id === 'p-owned')?.dshMessageId).toBeUndefined()
+    expect(pending.find(item => item.id === 'p-other')?.ownerTaskId).toBe('other-task')
+  })
+
+  it('日志序号读取异常按 0 兜底；挂载后首条轮内事件与跨轮事件都能直接开轮', async () => {
+    const session = installSession()
+    let seqCalls = 0
+    session.handle.sessionSeq = () => {
+      seqCalls += 1
+      if (seqCalls === 1) return 0
+      throw new Error('会话日志不可用')
+    }
+    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '先聊', sessionId: 'slot-seq' })
+    await waitForDone((task as { taskId: string }).taskId)
+
+    // 首个事件即带 seq 的正文：按挂载后事件开轮（无需 turn_start）
+    session.emit({ type: 'text_delta', delta: '直接开轮', seq: 3 })
+    const firstId = C().paths.goalTaskPrefix + 'slot-seq:1'
+    expect(goalRoundText(firstId)).toBe('直接开轮')
+    expect(whitebox(NOVEL).activeTaskIds.has(firstId)).toBe(true)
+
+    session.emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 4 })
+    // 已开过轮且当前轮已收尾：下一条轮内事件（非 turn_start）开新一轮
+    session.emit({ type: 'reasoning_delta', delta: '第二轮推理', seq: 5 })
+    const secondId = C().paths.goalTaskPrefix + 'slot-seq:2'
+    expect(whitebox(NOVEL).activeTaskIds.has(secondId)).toBe(true)
+    session.emit({ type: 'turn_end', turn: 2, reason: 'completed', seq: 6 })
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_REASONING && item.payload.taskId === secondId)).toBe(true)
+  })
+
+  it('goal 续行轮转发上下文用量/子会话/压缩事件，taskId 归属当前轮', async () => {
+    const { session } = await retainViaChat('slot-forward')
+    session.emit({ type: 'turn_start', turn: 1, seq: 1 })
+    const taskId = C().paths.goalTaskPrefix + 'slot-forward:1'
+    session.emit({
+      type: 'context_usage',
+      provider: 'p1',
+      providerName: '供应商',
+      model: 'm1',
+      contextWindow: 1000,
+      usage: { inputTokens: 10, outputTokens: 2 },
+    })
+    session.emit({ type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'start' })
+    session.emit({ type: 'compaction', compactionId: 'cmp-1', shadowedCount: 1, shadowedTokens: 5, provider: 'p1', model: 'm1' })
+    session.emit({ type: 'text_delta', delta: '产出' })
+    session.emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 2 })
+
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_CONTEXT_USAGE && item.payload.taskId === taskId)).toBe(true)
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_SUB_SESSION_EVENT && item.payload.taskId === taskId)).toBe(true)
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_COMPACTION
+      && item.payload.sessionId === 'slot-forward' && item.payload.taskId === taskId)).toBe(true)
+  })
+})
+
+describe('保留句柄异常与命令面临时会话', () => {
+  it('retainGoalSession：无状态或正在关闭时直接释放句柄并立即 dispose（释放失败静默吞掉）', async () => {
+    const missing = installSession()
+    ;(missing.handle.dispose as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('句柄释放失败'))
+    const missingDispose = missing.handle.dispose as ReturnType<typeof vi.fn>
+    manager.retainGoalSession('不存在的书', 'slot-missing', missing.handle as never)
+    await vi.waitFor(() => expect(missingDispose).toHaveBeenCalled())
+    // 等 catch 回调执行，确认无未处理拒绝
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    const { state } = await retainViaChat('slot-closing')
+    state.closing = true
+    const closingHandle = installSession()
+    manager.retainGoalSession(NOVEL, 'slot-closing', closingHandle.handle as never)
+    await vi.waitFor(() => expect(closingHandle.disposed()).toBe(1))
+  })
+
+  it('listAgents 传入项目类型时按代理作品类型过滤', async () => {
+    const result = await manager.listAgents('novel')
+    expect(Array.isArray(result.agents)).toBe(true)
+    expect(result.agents.length).toBeGreaterThan(0)
+    expect(result.agents.some(agent => agent.agentId === C().agents.generalId)).toBe(true)
+  })
+
+  it('替换保留句柄与 dispose 时旧句柄释放失败：只留痕不阻断当前句柄接管/清理', async () => {
+    const { session, state } = await retainViaChat('slot-replace')
+    const replacement = installSession()
+    const previousDispose = vi.fn(async () => { throw new Error('旧句柄释放失败') })
+    ;(session.handle.dispose as ReturnType<typeof vi.fn>).mockImplementation(previousDispose)
+    // 旧保留句柄替换时释放失败不得掀翻新句柄接管
+    manager.retainGoalSession(NOVEL, 'slot-replace', replacement.handle as never)
+    await vi.waitFor(() => expect(previousDispose).toHaveBeenCalled())
+    expect(state.retainedSessions.get('slot-replace')).toBe(replacement.handle)
+
+    const retainedDispose = vi.fn(async () => { throw new Error('保留句柄销毁失败') })
+    ;(replacement.handle.dispose as ReturnType<typeof vi.fn>).mockImplementation(retainedDispose)
+    manager.dispose(NOVEL)
+    await vi.waitFor(() => expect(retainedDispose).toHaveBeenCalled())
+  })
+
+  it('createCommandSession：未初始化空间拒绝；完整装配 scope/直写车道并登记归属，释放清理引用', async () => {
+    mockRoot.current = ''
+    await expect(manager.createCommandSession({
+      novelId: NOVEL,
+      sessionId: 'cmd-no-root',
+      cwd: novelDir,
+      agentId: C().agents.generalId,
+      persistentId: 'persist-0',
+      sandboxMode: 'workspace-write',
+    })).rejects.toThrow('工作空间未初始化')
+    expect(mockSdk.createDshSession).not.toHaveBeenCalled()
+
+    mockRoot.current = root
+    const session = installSession()
+    const created = await manager.createCommandSession({
+      novelId: NOVEL,
+      sessionId: 'cmd-session-1',
+      cwd: novelDir,
+      agentId: C().agents.generalId,
+      persistentId: 'persist-1',
+      sandboxMode: 'workspace-write',
+    })
+    expect(created).toBe(session.handle)
+    const options = mockSdk.createDshSession.mock.calls.at(-1)![0] as {
+      agentDir: string
+      cwd: string
+      agentId: string
+      persistentId: string
+      sandboxMode: string
+      trackSandboxMode: boolean
+      domain: string
+      scope: { novelId: string; sessionId: string; taskId: string; hostSurface: string }
+      onWrite: (req: { relPath: string; content: string; agentId: string }) => Promise<{ filePath: string }>
+      onRead: (obs: { relPath: string; content: string }) => void
+      getWriteBaseline: (relPath: string) => Promise<string | null | undefined>
+      onFileCommitted: (notice: never) => void
+    }
+    expect(options).toMatchObject({
+      agentDir: join(root, '.inkmind'),
+      cwd: novelDir,
+      agentId: C().agents.generalId,
+      persistentId: 'persist-1',
+      sandboxMode: 'workspace-write',
+      trackSandboxMode: false,
+      domain: 'novel',
+      scope: { novelId: NOVEL, sessionId: 'cmd-session-1', taskId: expect.any(String), hostSurface: 'novel' },
+    })
+    expect(options.onWrite).toBeTypeOf('function')
+    expect(options.onRead).toBeTypeOf('function')
+    expect(options.getWriteBaseline).toBeTypeOf('function')
+    expect(options.onFileCommitted).toBeTypeOf('function')
+
+    const state = whitebox(NOVEL)
+    const taskId = options.scope.taskId
+    expect(state.writeTaskRefs.get('cmd-session-1')?.taskId).toBe(taskId)
+
+    // 通过命令会话装配的直写车道写入：归属当前命令任务并转发文件变更事件
+    const writeResult = await options.onWrite({
+      relPath: '角色/命令会话.md',
+      content: '# 角色\n\n命令会话写入。\n',
+      agentId: C().agents.generalId,
+    })
+    expect(writeResult.filePath).toContain('角色/命令会话.md')
+    expect(state.fileChanges.get(taskId)?.length).toBeGreaterThan(0)
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_FILE_CHANGE && item.payload.taskId === taskId)).toBe(true)
+    expect(await options.getWriteBaseline('角色/命令会话.md')).toBe('# 角色\n\n命令会话写入。\n')
+    options.onRead({ relPath: '角色/命令会话.md', content: '观察内容' })
+    expect(await options.getWriteBaseline('角色/命令会话.md')).toBe('观察内容')
+
+    // 释放归属：无状态小说早退；有状态小说删除登记
+    manager.releaseCommandSessionState('不存在', 'cmd-session-1')
+    manager.releaseCommandSessionState(NOVEL, 'cmd-session-1')
+    expect(state.writeTaskRefs.has('cmd-session-1')).toBe(false)
+  })
+
+  it('runChat 补投待送达对账失败：只留痕，不阻断宿主轮与任务终态', async () => {
+    const session = installSession()
+    ;(session.handle.pending as ReturnType<typeof vi.fn>).mockImplementation(() => { throw new Error('inbox 读取失败') })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '你好', sessionId: 'slot-reconcile-fail' })
+    await waitForDone((task as { taskId: string }).taskId)
+    expect(sent.some(item => item.channel === C().ipcChannels.AGENT_DONE && item.payload.taskId === (task as { taskId: string }).taskId)).toBe(true)
+  })
+
+  it('事件转发出口异常兜底：窗口销毁竞态不向上抛出', () => {
+    const throwingManager = {
+      getNovelCwd: () => novelDir,
+      getWebContents: () => { throw new Error('Object has been destroyed') },
+      onNovelWindowClosed: () => () => undefined,
+    } as unknown as WindowManager
+    const isolated = new SessionManager(throwingManager)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const forward = (isolated as unknown as { forward(novelId: string, channel: string, payload: unknown): void }).forward.bind(isolated)
+      expect(() => forward(NOVEL, 'test-channel', { ok: true })).not.toThrow()
+      expect(errorSpy).toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })

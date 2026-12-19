@@ -37,6 +37,8 @@ const { mockSessionManager } = vi.hoisted(() => ({
     getRetainedSession: vi.fn(),
     resolveSessionAgent: vi.fn(),
     registerCommandSession: vi.fn(),
+    createCommandSession: vi.fn(),
+    releaseCommandSessionState: vi.fn(),
     currentPersistKey: vi.fn((novelId: string, sessionId: string) => `inkmind:${novelId}::${sessionId}`),
     releaseRetainedSession: vi.fn(async () => {}),
     retainGoalSession: vi.fn(),
@@ -453,14 +455,14 @@ describe('registerAgentIpc', () => {
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
-    it('无存活会话：以稳定持久 ID 建临时会话执行后销毁，goal 变更转发渲染层', async () => {
+    it('无存活会话：经 SessionManager 完整装配临时会话执行后销毁并清理写入归属，goal 变更转发渲染层', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
       mockSessionManager.resolveSessionAgent.mockReturnValue('writer')
       const runCommand = vi.fn().mockResolvedValue({ success: true, output: '压缩完成' })
       const dispose = vi.fn().mockResolvedValue(undefined)
       let goalChanged: ((goal: unknown) => void) | undefined
-      mockCreateDshSession.mockImplementation(async (options: { onGoalChanged?: (goal: unknown) => void }) => {
+      mockSessionManager.createCommandSession.mockImplementation(async (options: { onGoalChanged?: (goal: unknown) => void }) => {
         goalChanged = options.onGoalChanged
         return { runCommand, dispose }
       })
@@ -471,16 +473,20 @@ describe('registerAgentIpc', () => {
       expect(mockSessionManager.releaseRetainedSession).toHaveBeenCalledWith('novel-1', 's1')
       // 首个交互就是命令时也登记持久键，之后切代理不会 resume 到旧稳定键
       expect(mockSessionManager.registerCommandSession).toHaveBeenCalledWith('novel-1', 's1', '/novel', 'writer')
-      // 临时会话以与 runChat 同源的持久会话 ID resume 上下文；代理经会话键映射解析
-      expect(mockCreateDshSession).toHaveBeenCalledWith(expect.objectContaining({
-        agentDir: expect.stringContaining('.inkmind'),
+      // 完整身份装配（scope/身份/直写车道）交给 SessionManager，不在 IPC 层裸建会话
+      expect(mockSessionManager.createCommandSession).toHaveBeenCalledWith(expect.objectContaining({
+        novelId: 'novel-1',
+        sessionId: 's1',
         cwd: '/novel',
         agentId: 'writer',
         persistentId: 'inkmind:novel-1::s1',
+        sandboxMode: expect.any(String),
       }))
+      expect(mockCreateDshSession).not.toHaveBeenCalled()
       expect(runCommand).toHaveBeenCalledWith('compact', '附加参数')
-      // 执行后立即销毁（临时会话不驻留）
+      // 执行后立即销毁（临时会话不驻留）并清理写入归属
       expect(dispose).toHaveBeenCalledOnce()
+      expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
       // onGoalChanged 回调 → AGENT_GOAL_CHANGED 广播（载荷与 runChat 转发同构）
       const goal = { id: 'g1', objective: '写完第一章', phase: 'active', roundsStarted: 1, maxGoalRounds: 5 }
       goalChanged!(goal)
@@ -495,6 +501,7 @@ describe('registerAgentIpc', () => {
       expect(result).toEqual({ success: true, output: '目标已解除' })
       expect(mockSessionManager.getLiveSession).toHaveBeenCalledWith('novel-1', 's1')
       expect(runCommand).toHaveBeenCalledWith('goal', '解除')
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
       // 存活会话直用：不触碰保留句柄
       expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
@@ -509,6 +516,7 @@ describe('registerAgentIpc', () => {
       expect(result).toEqual({ success: true, output: 'Goal updated' })
       expect(runCommand).toHaveBeenCalledWith('goal', '优化全书正文')
       expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
+      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
@@ -519,7 +527,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.resolveSessionAgent.mockReturnValue('general')
       const dispose = vi.fn().mockResolvedValue(undefined)
       const runCommand = vi.fn().mockResolvedValue({ success: true, output: 'Goal created' })
-      mockCreateDshSession.mockResolvedValue({ runCommand, dispose })
+      mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose })
       const handler = getHandler('agent:command-run')
       const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal', input: '写完第一章' })
 
@@ -527,6 +535,7 @@ describe('registerAgentIpc', () => {
       // 关键：goal 的 activation / Goal Round 是 Session 对象的进程内状态，
       // dispose 会让第 1 轮永远不跑（目标建了、状态条也在，却零产出）。
       expect(dispose).not.toHaveBeenCalled()
+      expect(mockSessionManager.releaseCommandSessionState).not.toHaveBeenCalled()
       expect(mockSessionManager.retainGoalSession).toHaveBeenCalledWith('novel-1', 's1', expect.objectContaining({ runCommand }))
     })
 
@@ -536,7 +545,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.getRetainedSession.mockReturnValue(undefined)
       mockSessionManager.resolveSessionAgent.mockReturnValue('general')
       const dispose = vi.fn().mockResolvedValue(undefined)
-      mockCreateDshSession.mockResolvedValue({
+      mockSessionManager.createCommandSession.mockResolvedValue({
         runCommand: vi.fn().mockResolvedValue({ success: false, error: 'A goal is already active' }),
         dispose,
       })
@@ -545,6 +554,7 @@ describe('registerAgentIpc', () => {
 
       expect(result).toMatchObject({ success: false })
       expect(dispose).toHaveBeenCalledOnce()
+      expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
       expect(mockSessionManager.retainGoalSession).not.toHaveBeenCalled()
     })
 
@@ -553,7 +563,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
       mockSessionManager.resolveSessionAgent.mockReturnValue('general')
       const dispose = vi.fn().mockResolvedValue(undefined)
-      mockCreateDshSession.mockResolvedValue({
+      mockSessionManager.createCommandSession.mockResolvedValue({
         runCommand: vi.fn().mockResolvedValue({ success: true, output: '压缩完成' }),
         dispose,
       })
@@ -561,7 +571,19 @@ describe('registerAgentIpc', () => {
       await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
 
       expect(dispose).toHaveBeenCalledOnce()
+      expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
       expect(mockSessionManager.retainGoalSession).not.toHaveBeenCalled()
+    })
+
+    it('建会话失败不留下写入归属，也不销毁未建成的会话', async () => {
+      mockGetWorkspaceRoot.mockResolvedValue('/ws')
+      mockSessionManager.getLiveSession.mockReturnValue(undefined)
+      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
+      mockSessionManager.createCommandSession.mockRejectedValueOnce(new Error('模型供应商未配置'))
+      const handler = getHandler('agent:command-run')
+      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('模型供应商未配置') })
+      expect(mockSessionManager.releaseCommandSessionState).not.toHaveBeenCalled()
     })
 
     it('无存活会话时 resume 的是当前生效持久键（切代理/回退后的键，不是稳定键）', async () => {
@@ -571,11 +593,11 @@ describe('registerAgentIpc', () => {
       // 切代理后当前生效键已旋转；命令面若从 sessionId 反推稳定键，会 resume 旧身份的日志
       mockSessionManager.currentPersistKey.mockReturnValueOnce('inkmind:novel-1::s1::general')
       const runCommand = vi.fn().mockResolvedValue({ success: true })
-      mockCreateDshSession.mockResolvedValue({ runCommand, dispose: vi.fn().mockResolvedValue(undefined) })
+      mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose: vi.fn().mockResolvedValue(undefined) })
       const handler = getHandler('agent:command-run')
       await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
       expect(mockSessionManager.currentPersistKey).toHaveBeenCalledWith('novel-1', 's1')
-      expect(mockCreateDshSession).toHaveBeenCalledWith(expect.objectContaining({
+      expect(mockSessionManager.createCommandSession).toHaveBeenCalledWith(expect.objectContaining({
         persistentId: 'inkmind:novel-1::s1::general',
       }))
     })

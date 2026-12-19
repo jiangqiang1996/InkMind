@@ -31,7 +31,6 @@ function makeSettings(overrides: Partial<ModelGatewaySettings> = {}): ModelGatew
 function makeState(overrides: Partial<ModelGatewayState> = {}): ModelGatewayState {
   return {
     settings: makeSettings(),
-    eligible: true,
     reason: 'granted',
     online: true,
     host: '127.0.0.1',

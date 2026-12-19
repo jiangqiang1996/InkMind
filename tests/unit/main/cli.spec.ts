@@ -349,6 +349,18 @@ describe('config / novel / skills 命令面', () => {
     expect(await runCli(['novel', 'delete', 'nv-1', '--keep-files'], deleteIo.io)).toBe(0)
     expect(mockDeleteNovel).toHaveBeenCalledWith('C:/ws', 'nv-1', false, 'C:/ud/config.json')
 
+    // 布尔开关显式 true/false 均可解析；非法取值是用法错误且不得落盘删除
+    const deleteFalseIo = makeIo()
+    expect(await runCli(['novel', 'delete', 'nv-1', '--keep-files=false'], deleteFalseIo.io)).toBe(0)
+    expect(mockDeleteNovel).toHaveBeenLastCalledWith('C:/ws', 'nv-1', true, 'C:/ud/config.json')
+    const deleteTrueIo = makeIo()
+    expect(await runCli(['novel', 'delete', 'nv-1', '--keep-files=true'], deleteTrueIo.io)).toBe(0)
+    expect(mockDeleteNovel).toHaveBeenLastCalledWith('C:/ws', 'nv-1', false, 'C:/ud/config.json')
+    const badBool = makeIo()
+    expect(await runCli(['novel', 'delete', 'nv-1', '--keep-files=maybe'], badBool.io)).toBe(2)
+    expect(badBool.stderr[0]).toContain('只接受布尔开关')
+    expect(mockDeleteNovel).toHaveBeenCalledTimes(3)
+
     const missing = makeIo()
     expect(await runCli(['novel', 'create'], missing.io)).toBe(2)
     expect(missing.stderr[0]).toContain('缺少书名')
@@ -736,6 +748,13 @@ describe('pipeline 流水线命令面', () => {
       windowManager: { registerBackgroundCwd: (id: string) => void; unregisterBackgroundCwd: (id: string) => void }
     }).windowManager
     expect(() => { host.registerBackgroundCwd('nv-1'); host.unregisterBackgroundCwd('nv-1') }).not.toThrow()
+
+    // limit=0（本轮不产出章节）合法；--json=false 按非 JSON 人类行输出
+    const zeroIo = makeIo()
+    expect(await runCli(['pipeline', 'run', 'nv-1', 'pl-1', '--limit', '0', '--json=false'], zeroIo.io)).toBe(0)
+    expect(mockCompilePlan).toHaveBeenLastCalledWith(PIPELINE, 'C:/ws/nv-1', { limit: 0 }, { agentDir: expect.any(String) })
+    expect(zeroIo.stdout.join('\n')).toContain('结束：completed')
+    expect(zeroIo.stdout.some(line => line.trim().startsWith('{'))).toBe(false)
   })
 
   it('retry-failed：来源运行有失败/中断单元时以同一计划重跑并复用终态', async () => {
@@ -982,7 +1001,7 @@ describe('pipeline 流水线命令面', () => {
     mockEngine.hasActiveRun.mockReturnValue(false)
     const badLimit = makeIo()
     expect(await runCli(['pipeline', 'run', 'nv-1', 'pl-1', '--limit', 'abc'], badLimit.io)).toBe(2)
-    expect(badLimit.stderr[0]).toContain('--limit 必须为正整数（范围数量）')
+    expect(badLimit.stderr[0]).toContain('--limit 必须为非负整数（范围数量')
 
     // 范围起点同样在用法层拒绝（第 M–N 项 / 后 N 项的 M 必须 ≥ 1）
     const badFrom = makeIo()
@@ -998,6 +1017,14 @@ describe('pipeline 流水线命令面', () => {
     const missRun = makeIo()
     expect(await runCli(['pipeline', 'run', 'nv-1'], missRun.io)).toBe(2)
     expect(missRun.stderr[0]).toContain('缺少流水线 id')
+
+    // 拼错/不适用于子命令的开关一律用法错误，不能被静默忽略
+    const badFlag = makeIo()
+    expect(await runCli(['config', 'path', '--nope'], badFlag.io)).toBe(2)
+    expect(badFlag.stderr[0]).toContain('不支持参数 --nope')
+    const badRunFlag = makeIo()
+    expect(await runCli(['run', '任务', '--nope'], badRunFlag.io)).toBe(2)
+    expect(badRunFlag.stderr[0]).toContain('不支持参数 --nope')
   })
 })
 

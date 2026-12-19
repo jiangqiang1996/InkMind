@@ -13,6 +13,7 @@ import type { WindowManager } from '../window-manager.js'
 import { requireRecord } from './validation.js'
 import { writeLog } from '../logger.js'
 import { getMcpServerSettings, saveMcpServerSettings } from '../settings/runtime-settings.js'
+import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 
 /** 状态出口：把运行实况（mcp-server 模块）、用户启停意图与运行模式（settings.yaml）合成面板契约。
  *  语义分离由面板分别呈现：开关看意图、状态行看实况、模式单选看 settings.yaml。
@@ -59,10 +60,13 @@ export function registerMcpServerIpc(windowManager: WindowManager): void {
     }
     const requireAuth: boolean | undefined = typeof input.requireAuth === 'boolean' ? input.requireAuth : undefined
     // 先落盘再动作：意图是权威真源，即使随后启停失败也要记住用户的选择（下次启动按此重试）。
-    // 启停 / 模式 / 认证开关同段一次写入，避免多次 updateSection 互相覆盖。
-    await saveMcpServerSettings({ enabled, ...(mode ? { mode } : {}), ...(requireAuth === undefined ? {} : { requireAuth }) })
-    const { syncMcpServerEnabledWithWorkspace } = await import('../mcp-server/index.js')
-    await syncMcpServerEnabledWithWorkspace(app.getPath('userData'))
+    // 启停 / 模式 / 认证开关同段一次写入，且与迁移/恢复出厂共用设置写锁：避免在迁移窗口
+    // 把旧根的 settings.yaml 重新写活或按旧根启停服务。
+    await withSettingsFileLock(async () => {
+      await saveMcpServerSettings({ enabled, ...(mode ? { mode } : {}), ...(requireAuth === undefined ? {} : { requireAuth }) })
+      const { syncMcpServerEnabledWithWorkspace } = await import('../mcp-server/index.js')
+      await syncMcpServerEnabledWithWorkspace(app.getPath('userData'))
+    })
     const status = await statusSnapshot()
     if (enabled) {
       writeLog('info', 'mcp-server', `用户启用对外 MCP 服务（模式=${status.mode}，接入认证=${status.requireAuth ? '令牌' : '免认证'}）：${status.running ? '已运行' : status.error || '未运行'}`)

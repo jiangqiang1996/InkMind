@@ -50,7 +50,7 @@ function createStorageStub(): StorageStub {
 let storage: StorageStub
 
 function makeAgent(agentId: AgentId): AgentMeta {
-  return { agentId, label: agentId, directory: null, trigger: 'manual' }
+  return { agentId, label: agentId, directory: null, trigger: 'manual', kind: 'builtin' }
 }
 
 let msgSeq = 0
@@ -74,6 +74,7 @@ function stubInkmind(agentOverrides: Record<string, unknown> = {}) {
       chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 't1', accepted: true }),
       switch: vi.fn().mockImplementation(async (req: { agentId: AgentId }) => ({ switched: true, agentId: req.agentId })),
       abort: vi.fn().mockResolvedValue({ aborted: true }),
+      clearSession: vi.fn().mockResolvedValue({ discarded: [] }),
       newSession: vi.fn().mockResolvedValue({ rotated: true }),
       effectiveModel: vi.fn().mockResolvedValue({ model: null }),
       ...agentOverrides,
@@ -254,7 +255,7 @@ describe('chat store — 发送竞态与陈旧响应', () => {
   it('一致性检查陈旧响应（本地中止）：定向中止失败仍被静默吞掉，撤销气泡并拒绝受理', async () => {
     const { store, inkmind } = await freshChat()
     inkmind.agent.abort = vi.fn().mockRejectedValue(new Error('abort channel down'))
-    store.currentAgent = { agentId: 'consistency', label: '一致性检查代理', directory: null, trigger: 'manual' }
+    store.currentAgent = { agentId: 'consistency', label: '一致性检查代理', directory: null, trigger: 'manual', kind: 'builtin' } as unknown as AgentMeta
     inkmind.agent.chat = vi.fn(async () => {
       // sending 窗口期用户点了停止：中止世代递增，响应返回即陈旧
       await store.abortChat()
@@ -274,7 +275,7 @@ describe('chat store — 发送竞态与陈旧响应', () => {
 
   it('一致性检查陈旧响应（会话轮换）：保留 user 气泡并受理返回，与本地中止分支分道', async () => {
     const { store, inkmind } = await freshChat()
-    store.currentAgent = { agentId: 'consistency', label: '一致性检查代理', directory: null, trigger: 'manual' }
+    store.currentAgent = { agentId: 'consistency', label: '一致性检查代理', directory: null, trigger: 'manual', kind: 'builtin' } as unknown as AgentMeta
     inkmind.agent.chat = vi.fn(async () => {
       // 请求在途时会话被轮换（newSession/switchAgent 的净效应：会话标识换新、状态回 idle）
       store.sessionId = 'rotated-session'
@@ -284,8 +285,8 @@ describe('chat store — 发送竞态与陈旧响应', () => {
 
     const accepted = await store.sendMessage('检查一致性')
 
-    // 轮换分支：已受理返回（调用方按已发送清空输入），气泡不撤销——撤稿只属本地中止分支
-    expect(accepted).toBe(true)
+    // 轮换分支：未受理返回 false（调用方保留输入），气泡随新会话清空；撤稿只属本地中止分支
+    expect(accepted).toBe(false)
     expect(inkmind.agent.abort).toHaveBeenCalledWith({ taskId: 'c-rotated' })
     expect(store.messages).toHaveLength(1)
     expect(store.messages[0]).toMatchObject({ role: 'user', content: '检查一致性' })
@@ -326,7 +327,8 @@ describe('chat store — 发送竞态与陈旧响应', () => {
 
     const accepted = await store.sendMessage('你好')
 
-    expect(accepted).toBe(true)
+    // 会话已轮换且请求失败：未受理，返回 false 保留输入
+    expect(accepted).toBe(false)
     // 轮换已清空对话：失败气泡不得进入新会话，状态停在轮换后的 idle 而非 error
     expect(store.messages).toHaveLength(0)
     expect(store.chatState).toBe('idle')
@@ -664,7 +666,7 @@ describe('chat store — 选区 ticket 与历史产物销毁', () => {
     expect(() => store.flushPersistTranscript()).not.toThrow()
 
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
-    expect(console.warn.mock.calls.some(call => String(call[0]).includes('历史会话产物销毁失败'))).toBe(true)
+    expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('历史会话产物销毁失败'))).toBe(true)
   })
 
   it('openHistory 未绑定小说时早退：不打开历史面板', async () => {
@@ -1285,6 +1287,86 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     await vi.waitFor(() => expect(store.messages.map(item => item.id)).toEqual([ask.id, failed.id]))
     expect(store.chatState).toBe('idle')
     aiMode.clear('pipeline', 'pipeline-task-2')
+  })
+})
+
+describe('chat store — goal 续行轮事件与轮换闸', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    storage = createStorageStub()
+    vi.stubGlobal('localStorage', storage)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('newSession 在途：发送/切历史/切代理均被轮换闸拒绝并提示', async () => {
+    const { store, inkmind } = await freshChat()
+    store.setNovelId('novel-rot-gate')
+    store.messages = [makeMessage('user', '旧消息')]
+    store.flushPersistTranscript()
+    const oldId = store.sessionId
+    store.openHistory()
+    const { promise, resolve } = Promise.withResolvers<{ rotated: boolean }>()
+    inkmind.agent.newSession = vi.fn().mockReturnValue(promise)
+
+    const clearing = store.newSession()
+    expect(await store.sendMessage('新输入')).toBe(false)
+    expect(await store.switchHistorySession(oldId)).toBe(false)
+    await store.switchAgent('writer')
+    await store.newSession()
+
+    expect(discreteWarnThrottled).toHaveBeenCalledWith('chat-rotating', C().uiMessages.aiMutexBusy)
+    expect(inkmind.agent.chat).not.toHaveBeenCalled()
+    expect(inkmind.agent.switch).not.toHaveBeenCalled()
+    expect(inkmind.agent.newSession).toHaveBeenCalledTimes(1)
+    expect(store.currentAgent?.agentId).toBe(GENERAL_ID)
+
+    resolve({ rotated: true })
+    await clearing
+  })
+
+  it('goal 续行轮：首个早到事件建模合成承载气泡，后续事件归并同一消息并在收尾按 goal 轮释放互斥', async () => {
+    const { store } = await freshChat()
+    store.setNovelId('novel-goal-events')
+    const aiMode = useAiModeStore()
+    aiMode.clear()
+    const goalTaskId = `${C().paths.goalTaskPrefix}goal-session:1`
+
+    store.appendDelta('续行正文', goalTaskId)
+    const created = store.messages.find(item => item.taskId === goalTaskId)
+    expect(created).toMatchObject({ role: 'assistant', content: '续行正文', streamState: 'streaming' })
+
+    // 同一任务再来正文/思考/工具/子会话/压缩：复用已有消息而非重复新建
+    store.appendDelta(' 继续', goalTaskId)
+    store.appendReasoning({ taskId: goalTaskId, delta: '推理' })
+    store.appendToolEvent({ taskId: goalTaskId, tool: 'read', phase: 'start', callId: 'c1' })
+    store.appendSubSessionEvent({ taskId: goalTaskId, subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
+    store.appendCompaction({
+      sessionId: store.sessionId,
+      taskId: goalTaskId,
+      compactionId: 'cmp-1',
+      shadowedCount: 2,
+      shadowedTokens: 100,
+      provider: 'p1',
+      model: 'm1',
+    })
+    expect(store.messages.filter(item => item.taskId === goalTaskId)).toHaveLength(1)
+    expect(created?.content).toBe('续行正文 继续')
+
+    // goal 轮终态：只清 chat 槽位、不改写宿主 chatState/任务态
+    store.activeTaskId = goalTaskId
+    expect(aiMode.activate('chat', goalTaskId)).toBe(true)
+    expect(store.markStreamingDone(goalTaskId, 'stop')).toBe(true)
+    expect(aiMode.isRunning).toBe(false)
+    expect(store.chatState).toBe('idle')
+    store.flushPersistTranscript()
   })
 })
 

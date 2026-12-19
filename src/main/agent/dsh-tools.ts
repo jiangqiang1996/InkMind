@@ -1254,7 +1254,7 @@ export function createRunSkillScriptTool() {
         if (!skillDir) return errorText('EAGENT_PATH', `技能不存在或未安装: ${input.skillId}`)
         // 绑定门控（与 skill 工具可见性同源单一真源）：未绑定技能对该代理彻底不可用——
         // 目录不出现、skill 工具被 restrict 隐藏，脚本执行同样拒绝，杜绝「不可见却可执行」
-        const bound = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: skillGateDeniedTools(identity), allowedTools: identity.allowedTools })
+        const bound = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: skillGateDeniedTools(identity), allowedTools: identity.allowedTools, projectKind: identity.projectKind ?? null })
         if (!bound.some(skill => skill.id === input.skillId)) {
           return errorText('EAGENT_PERM', `代理 ${identity.agentId} 未绑定技能，无权执行其脚本: ${input.skillId}`)
         }

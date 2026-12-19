@@ -2,7 +2,7 @@
 // 剧本场次导航面板契约：统计/血缘刷新、场次插入按实时内容计算（不走 160ms 防抖旧值）、
 // 连点不重复场号，单元类型标签按元数据展示。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, ref, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App , type VNodeChild } from 'vue'
 import ScriptScenePanel from '@/renderer/components/editor/ScriptScenePanel.vue'
 
 const BASE = `〔集〕第1集 夜雨
@@ -31,8 +31,8 @@ function mount(initial = BASE, onInsert?: (text: string) => void) {
     }),
   })
   app.component('n-dropdown', {
-    setup(_props, { slots }) {
-      return () => h('span', slots.trigger?.())
+    setup(_props: unknown, { slots }: { slots: Record<string, (() => VNodeChild) | undefined> }) {
+      return () => h('span', slots.trigger?.() as never)
     },
   })
   app.mount(root)

@@ -398,25 +398,27 @@ export function registerAgentIpc(windowManager: WindowManager): void {
       if (!cwd) throw new Error('小说窗口未打开')
       const root = await getWorkspaceRoot()
       if (!root) throw new Error('工作空间未初始化')
-      const { createDshSession } = await loadDshRuntime()
       const agentId = sessionManager.resolveSessionAgent(novelId, sessionId)
       sessionManager.registerCommandSession(novelId, sessionId, cwd, agentId)
       // 当前生效持久键（切代理/回退/分支后并非稳定键）：命令必须作用在当前对话上
       const persistentId = await sessionManager.currentPersistKey(novelId, sessionId)
       writeLog('info', 'agent', `command_run_resume novel=${novelId} session=${sessionId} agent=${agentId} persistentId=${persistentId} command=${command}`)
-      const session = await createDshSession({
-        agentDir: join(root, INKMIND_DIR),
+      // 完整会话装配（scope/身份/直写车道）由 SessionManager 统一提供：缺身份会让 /goal
+      // 自动续行轮的所有工具调用被 guard 以 EAGENT_SESSION 拒绝，整轮只剩对话。
+      const session = await sessionManager.createCommandSession({
+        novelId,
+        sessionId,
         cwd,
         agentId,
         persistentId,
         // 命令面临时会话同样按当前模式写入沙箱档位（否则 /goal 等命令建的会话会落回部署默认）
         sandboxMode: await currentSessionSandboxMode(),
-        // 与 runChat 的转发同口径：临时会话中的 goal 投影变更同样刷新渲染层状态条
         onGoalChanged: goal => {
           // 与全部 main→renderer 事件同口径统一出口（sendRendererEvent）
           sendRendererEvent(windowManager.getWebContents(novelId), C().ipcChannels.AGENT_GOAL_CHANGED, { novelId, sessionId, goal })
         },
       })
+      let retained = false
       try {
         const result = await session.runCommand(command, commandInput)
         // goal 命令可能刚把目标置为 armed：此处**不得** dispose。官方续行轮的 activation 与
@@ -425,13 +427,15 @@ export function registerAgentIpc(windowManager: WindowManager): void {
         // 续行轮观察者，让后续轮次成为可见任务；非 goal / 命令失败仍按原语义即时销毁。
         if (command === 'goal' && result.success) {
           sessionManager.retainGoalSession(novelId, sessionId, session)
+          retained = true
           return result
         }
-        await session.dispose()
         return result
-      } catch (error) {
-        await session.dispose().catch(() => {})
-        throw error
+      } finally {
+        if (!retained) {
+          await session.dispose().catch(() => {})
+          sessionManager.releaseCommandSessionState(novelId, sessionId)
+        }
       }
     } catch (error) {
       const message = describeError(error)

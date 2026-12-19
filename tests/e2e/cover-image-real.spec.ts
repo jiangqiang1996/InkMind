@@ -204,7 +204,7 @@ test.beforeAll(async () => {
     if (!models.success) throw new Error('对话模型条目保存失败')
     const binding = await window.inkmind.settings.bindingSave({
       defaultModelId: `${saved.id}:${textModel}`,
-      bindings: [{ agentId: 'publish', modelId: `${saved.id}:${textModel}` }]
+      bindings: [{ agentId: 'publish', agentName: '发版与封面代理', modelId: `${saved.id}:${textModel}` }]
     })
     if (!binding.success) throw new Error('封面代理模型绑定保存失败')
     const image = await window.inkmind.image.providerSave({

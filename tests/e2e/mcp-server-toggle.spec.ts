@@ -104,8 +104,8 @@ test.beforeAll(async () => {
   const page = await openSettingsWindow()
   // 端口与 settings.yaml 文件名读渲染层常量快照（constants 单一真源）
   const constants = await page.evaluate(() => ({
-    port: window.inkmindConstants.mcpServer.port,
-    settingsFile: window.inkmindConstants.paths.settingsFile,
+    port: window.inkmindConstants!.mcpServer.port,
+    settingsFile: window.inkmindConstants!.paths.settingsFile,
   }))
   port = constants.port
   settingsFileName = constants.settingsFile

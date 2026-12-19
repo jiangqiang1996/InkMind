@@ -121,10 +121,12 @@ async function readSingleArtifact(cwd: string, path: string, fullContent: boolea
       // 正文与剧本正文都要全文读取：验收判定需要完整结构，截断前缀会把尾部场次误判为缺失
       const isBodyArtifact = body.startsWith(`${C().dirNames.mainText}/`) || isScriptPath(body)
       const cap = C().pipeline.artifactReadMaxBytes
-      if (fullContent && opened.size > C().limits.readMaxBytes) {
-        throw new Error(`产物超过写入基线读取上限（${C().limits.readMaxBytes} 字节）`)
+      // 正文与剧本正文也要全文读取（验收判定需要完整结构，截断前缀会把尾部场次误判为缺失），
+      // 但必须受读取上限约束：文件被外部替换成超大文件时不得按 opened.size 无界分配内存。
+      if ((fullContent || isBodyArtifact) && opened.size > C().limits.readMaxBytes) {
+        throw new Error(`产物超过读取上限（${C().limits.readMaxBytes} 字节）`)
       }
-      const length = fullContent || isBodyArtifact ? opened.size : cap
+      const length = fullContent || isBodyArtifact ? opened.size : Math.min(opened.size, cap)
       const content = await readHandlePrefix(handle, length)
       const afterRead = await handle.stat()
       const afterPath = await lstat(absPath)

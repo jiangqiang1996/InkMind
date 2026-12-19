@@ -138,9 +138,9 @@ test.describe('官方目录供应商接入', () => {
     await expect(card.locator('.n-tag').filter({ hasText: '已配置' })).toBeVisible()
     const inkmindDir = join(session.workspaceRoot, '.inkmind')
     const paths = await win.evaluate(() => ({
-      modelsFile: window.inkmindConstants.paths.modelsFile,
-      localDir: window.inkmindConstants.paths.localDir,
-      authFile: window.inkmindConstants.paths.authFile,
+      modelsFile: window.inkmindConstants!.paths.modelsFile,
+      localDir: window.inkmindConstants!.paths.localDir,
+      authFile: window.inkmindConstants!.paths.authFile,
     }))
     const models = JSON.parse(await readFile(join(inkmindDir, paths.modelsFile), 'utf-8')) as { providers: Array<{ id: string; catalog?: boolean }> }
     expect(models.providers).toContainEqual(expect.objectContaining({ id: CATALOG_ID, catalog: true }))

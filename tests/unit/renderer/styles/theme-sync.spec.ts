@@ -162,16 +162,16 @@ describe('naive-theme 色板 ↔ variables.scss 对账（两轴全组合）', ()
     for (const id of C().theme.palettes) {
       const brand = THEME_BRANDS[id]
       const lightBlock = brandLightBlock(id)
-      expect(brand.light.primary.toUpperCase()).toBe(hexIn(lightBlock, 'primary'), `${id} 亮色 primary`)
-      expect(brand.light.primaryHover.toUpperCase()).toBe(hexIn(lightBlock, 'primary-hover'), `${id} 亮色 primaryHover`)
-      expect(brand.light.onPrimary.toUpperCase()).toBe(hexIn(lightBlock, 'on-primary'), `${id} 亮色 onPrimary`)
-      expect(brand.light.accent.toUpperCase()).toBe(hexIn(lightBlock, 'accent'), `${id} 亮色 accent`)
+      expect(brand.light.primary.toUpperCase(), `${id} 亮色 primary`).toBe(hexIn(lightBlock, 'primary'))
+      expect(brand.light.primaryHover.toUpperCase(), `${id} 亮色 primaryHover`).toBe(hexIn(lightBlock, 'primary-hover'))
+      expect(brand.light.onPrimary.toUpperCase(), `${id} 亮色 onPrimary`).toBe(hexIn(lightBlock, 'on-primary'))
+      expect(brand.light.accent.toUpperCase(), `${id} 亮色 accent`).toBe(hexIn(lightBlock, 'accent'))
 
       const darkBlock = brandDarkBlock(id)
-      expect(brand.dark.primary.toUpperCase()).toBe(hexIn(darkBlock, 'primary'), `${id} 暗色 primary`)
-      expect(brand.dark.primaryHover.toUpperCase()).toBe(hexIn(darkBlock, 'primary-hover'), `${id} 暗色 primaryHover`)
-      expect(brand.dark.onPrimary.toUpperCase()).toBe(hexIn(darkBlock, 'on-primary'), `${id} 暗色 onPrimary`)
-      expect(brand.dark.accent.toUpperCase()).toBe(hexIn(darkBlock, 'accent'), `${id} 暗色 accent`)
+      expect(brand.dark.primary.toUpperCase(), `${id} 暗色 primary`).toBe(hexIn(darkBlock, 'primary'))
+      expect(brand.dark.primaryHover.toUpperCase(), `${id} 暗色 primaryHover`).toBe(hexIn(darkBlock, 'primary-hover'))
+      expect(brand.dark.onPrimary.toUpperCase(), `${id} 暗色 onPrimary`).toBe(hexIn(darkBlock, 'on-primary'))
+      expect(brand.dark.accent.toUpperCase(), `${id} 暗色 accent`).toBe(hexIn(darkBlock, 'accent'))
     }
   })
 

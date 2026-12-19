@@ -725,22 +725,38 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
   // 残留条目移入 skills/.trash-<时间戳>/ 而非直接删除：即使命中判定失误（如用户手工备份
   // 恰好同名），数据仍保留在回收目录中可找回，消除无提示的数据丢失
   const currentEntries = await readdir(skillsDir).catch(() => [] as string[])
-  const backupBases = new Set<string>()
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const backupBases = new Set<string>(currentEntries.filter(name => !name.startsWith('.')))
+  const internalTemps = new Set<string>()
   for (const name of currentEntries) {
     if (name.startsWith('.tmp-')) {
-      const tmpId = name.slice('.tmp-'.length)
+      internalTemps.add(name)
+      // 安装器旧临时目录 .tmp-<id>-<uuid>：剥 UUID 后缀还原技能 ID 基名，让同次崩溃留下的备份可配对回收
+      const rest = name.slice('.tmp-'.length)
+      const uuidAt = rest.length - 37
+      const tmpId = uuidAt > 0 && rest[uuidAt] === '-' && UUID_RE.test(rest.slice(uuidAt + 1))
+        ? rest.slice(0, uuidAt)
+        : rest
       if (tmpId) {
         backupBases.add(tmpId)
         backupBases.add(`${tmpId}.md`)
       }
-    } else {
-      backupBases.add(name)
+      continue
+    }
+    if (name.startsWith('.')) continue
+    // replaceSkillPackage 的原子替换中转目录 <target>.tmp-<uuid>：纯内部命名，配对还原目标基名
+    const tmpMatch = /^(.+)\.tmp-([0-9a-f-]{36})$/i.exec(name)
+    if (tmpMatch && UUID_RE.test(tmpMatch[2]!)) {
+      internalTemps.add(name)
+      backupBases.add(tmpMatch[1]!)
     }
   }
   const staleEntries = currentEntries.filter(name => {
     if (name.startsWith('.tmp-')) return true
-    const backup = /^(.+)\.bak-[A-Za-z0-9-]+$/.exec(name)
-    return backup !== null && backupBases.has(backup[1])
+    if (internalTemps.has(name)) return true
+    // 备份后缀必须是受控生成格式（UUID 或旧版毫秒时间戳），不得命中用户手工备份 foo.bak-v2
+    const backup = /^(.+)\.bak-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{10,13})$/i.exec(name)
+    return backup !== null && backupBases.has(backup[1]!)
   })
   // 本轮新建的回收目录名（进入下方 trashDirs 参与保留上限计算；时间戳最新不会被误删）。
   // 仅在目录确实建成时计数：创建失败（如磁盘满）时不存在滞留，不得虚增计数挤掉一个真实旧目录

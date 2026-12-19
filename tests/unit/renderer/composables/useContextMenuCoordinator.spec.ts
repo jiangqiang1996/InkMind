@@ -145,7 +145,7 @@ describe('useContextMenuCoordinator 菜单互斥协调器', () => {
   it('卸载一个实例不影响其他实例继续响应广播', async () => {
     const closeA = vi.fn()
     const closeB = vi.fn()
-    const menuA = await mountMenu(closeA)
+    await mountMenu(closeA)
     const menuB = await mountMenu(closeB)
 
     await menuB.unmount()

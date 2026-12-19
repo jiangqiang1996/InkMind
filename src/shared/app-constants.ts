@@ -2601,6 +2601,8 @@ interface NovelImportConfig {
   planFile: string
   /** 程序产出的搬运校验（逐章 sha256 与来源行区间） */
   checksumFile: string
+  /** 在途导入租约：超时未收口自动归一为 unfinished，防止外部客户端中途断开后书籍永久卡在导入中 */
+  stagingTimeoutMs: number
   /** 编码探测候选序列（BOM 与往返校验之外的严格解码顺序） */
   encodings: string[]
   containerFormats: ImportContainerFormatsConfig

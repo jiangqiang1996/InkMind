@@ -69,6 +69,14 @@ vi.mock('../../../src/main/fs/models-config.js', () => ({
   readModelsFile: mockReadModelsFile
 }))
 
+const { mockFsReadFile } = vi.hoisted(() => ({
+  mockFsReadFile: vi.fn()
+}))
+vi.mock('node:fs/promises', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:fs/promises')>()),
+  readFile: mockFsReadFile,
+}))
+
 // image-service 整体 mock（生成执行与模型解析在 image-service-extra.spec.ts 覆盖，此处只验处理器编排）
 const {
   mockGenerateImages,
@@ -128,6 +136,7 @@ function resetAndRegister() {
   vi.clearAllMocks()
   mockGetWorkspaceRoot.mockResolvedValue('/mock/root')
   mockReadModelsFile.mockResolvedValue({ providers: [], imageProviders: [], defaultImageModelId: null })
+  mockFsReadFile.mockResolvedValue(JSON.stringify({ providers: [], imageProviders: [], defaultImageModelId: null }))
   mockLoadAuthMap.mockResolvedValue({})
   mockSaveAuthMap.mockResolvedValue(undefined)
   mockWriteJson.mockResolvedValue(undefined)
@@ -706,12 +715,14 @@ describe('SETTINGS_IMAGE_DEFAULT_SAVE', () => {
     await expect(save({ modelId: null })).resolves.toEqual({ success: false, reason: C().uiMessages.workspaceNotReady })
   })
 
-  it('字符串引用经 resolveImageModelRef 校验后 trim 落盘', async () => {
+  it('字符串引用经 resolveImageModelRef 校验后 trim 落盘，原文件未知字段原样保留', async () => {
     const models = { providers: [], imageProviders: [], defaultImageModelId: null }
     mockReadModelsFile.mockResolvedValue(models)
+    const diskFile = { providers: [], imageProviders: [], defaultImageModelId: null, customField: { keep: true } }
+    mockFsReadFile.mockResolvedValue(JSON.stringify(diskFile))
     await expect(save({ modelId: ' p1:m1 ' })).resolves.toEqual({ success: true })
     expect(mockResolveImageModelRef).toHaveBeenCalledWith(models, ' p1:m1 ')
-    expect(mockWriteJson).toHaveBeenCalledWith(modelsPath, { providers: [], imageProviders: [], defaultImageModelId: 'p1:m1' })
+    expect(mockWriteJson).toHaveBeenCalledWith(modelsPath, { ...diskFile, defaultImageModelId: 'p1:m1' })
   })
 
   it('引用不存在时透出解析中文错误且不落盘', async () => {
@@ -720,11 +731,29 @@ describe('SETTINGS_IMAGE_DEFAULT_SAVE', () => {
     expect(mockWriteJson).not.toHaveBeenCalled()
   })
 
-  it('null 清除默认模型（不经解析校验）', async () => {
+  it('null 清除默认模型（不经解析校验）且保留原文件其它字段', async () => {
     mockReadModelsFile.mockResolvedValue({ providers: [], imageProviders: [], defaultImageModelId: 'p1:m1' })
+    const diskFile = { providers: [], imageProviders: [], defaultImageModelId: 'p1:m1', customField: 1 }
+    mockFsReadFile.mockResolvedValue(JSON.stringify(diskFile))
     await expect(save({ modelId: null })).resolves.toEqual({ success: true })
     expect(mockResolveImageModelRef).not.toHaveBeenCalled()
-    expect(mockWriteJson).toHaveBeenCalledWith(modelsPath, { providers: [], imageProviders: [], defaultImageModelId: null })
+    expect(mockWriteJson).toHaveBeenCalledWith(modelsPath, { ...diskFile, defaultImageModelId: null })
+  })
+
+  it('磁盘 models.json 损坏或顶层非对象：拒绝回写，不用宽容默认值覆盖供应商', async () => {
+    for (const content of ['{bad', '[]', '"x"']) {
+      mockWriteJson.mockClear()
+      mockFsReadFile.mockResolvedValueOnce(content)
+      const out = await save({ modelId: null }) as { success: boolean }
+      expect(out.success, content).toBe(false)
+      expect(mockWriteJson, content).not.toHaveBeenCalled()
+    }
+  })
+
+  it('磁盘文件缺失：新建最小对象并写入默认模型字段', async () => {
+    mockFsReadFile.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+    await expect(save({ modelId: 'p1:m1' })).resolves.toEqual({ success: true })
+    expect(mockWriteJson).toHaveBeenCalledWith(modelsPath, { providers: [], defaultImageModelId: 'p1:m1' })
   })
 })
 

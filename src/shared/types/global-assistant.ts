@@ -21,6 +21,7 @@ export type GlobalActionKind =
   | 'deleteCustomAgent'
   | 'installPlugin'
   | 'removePlugin'
+  | 'rollbackVersion'
 
 export type GlobalActionStatus = 'pending' | 'executing' | 'executed' | 'failed' | 'discarded'
 
@@ -156,6 +157,14 @@ export interface RemovePluginActionParams {
   name: string
 }
 
+/** rollback_version 工具参数：把某文件回滚到指定版本（确认后执行同一能力执行体） */
+export interface RollbackVersionActionParams {
+  novelId: string
+  versionId: string
+  /** 回滚后的内容（缺省取该版本内容） */
+  content?: string
+}
+
 /** 对话创建技能的附加文件（多文件技能包：references/、scripts/ 等） */
 export interface ManageSkillsCreateFile {
   /** 技能包内相对路径（posix；不允许绝对路径、上溯与保留文件 SKILL.md / skill.json） */
@@ -210,6 +219,7 @@ export type GlobalActionParams =
   | DeleteCustomAgentActionParams
   | InstallPluginActionParams
   | RemovePluginActionParams
+  | RollbackVersionActionParams
 /** 确认卡（GLOBAL_ACTION_LIST / CHANGED 推送 / CONFIRM 响应共用载荷） */
 export interface GlobalActionCard {
   id: string

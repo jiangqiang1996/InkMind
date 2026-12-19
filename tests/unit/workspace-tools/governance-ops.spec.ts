@@ -76,9 +76,17 @@ describe('update_app_settings', () => {
     await expect(updateAppSettingsOperation({ patch: { 'ui.constructor.x': 1 } })).rejects.toThrow('危险段')
     await expect(updateAppSettingsOperation({ patch: { 'ui.prototype.x': 1 } })).rejects.toThrow('危险段')
     await expect(updateAppSettingsOperation({ patch: { 'app.untitledNovelName': '新名' } })).rejects.toThrow('受保护配置')
-    await expect(updateAppSettingsOperation({ patch: { 'agents.readPolicy.rules': '改' } })).rejects.toThrow('装载期安全锚点')
+    await expect(updateAppSettingsOperation({ patch: { 'agents.readPolicy.rules': '改' } })).rejects.toThrow('受保护配置')
+    for (const key of [
+      'approval.autoReviewMaxTokens', 'security.maxPathLength', 'limits.readMaxBytes',
+      'files.maxOpenTabs', 'pipeline.maxParallelTasks', 'mcpServer.external.maxResults',
+      'dsh.compaction.modelPolicies', 'agents.delegationToolNames', 'modelGateway.enabled',
+      'builtinTools.defaultEnabled', 'imageGeneration.timeoutMs', 'shell.timeoutMs',
+    ]) {
+      await expect(updateAppSettingsOperation({ patch: { [key]: 1 } }), key).rejects.toThrow('受保护配置')
+    }
     await expect(updateAppSettingsOperation({ patch: { 'ui.notARealKey': 1 } })).rejects.toThrow('键不存在')
-    await expect(updateAppSettingsOperation({ patch: { 'agents.listOnlyToolGroups.0': 'x' } })).rejects.toThrow('键路径穿过数组元素')
+    await expect(updateAppSettingsOperation({ patch: { 'theme.palettes.0': 'x' } })).rejects.toThrow('键路径穿过数组元素')
     await expect(updateAppSettingsOperation({ patch: { 'ui.commandPaletteMaxResults': 'bad' } })).rejects.toThrow('新值形态与当前配置不符')
   })
 

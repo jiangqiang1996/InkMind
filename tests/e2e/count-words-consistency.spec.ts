@@ -15,13 +15,11 @@ import { test, expect, type Page } from '@playwright/test'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { mockAuthMap } from './helpers/mock-credentials'
-import { readFactoryAgentLabels, type FactoryAgentLabels } from './fixtures/factory-json'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -45,7 +43,6 @@ const TARGET_TOOL = 'count_words'
 const CHAPTER_TEXT = '第1章 起风\n\n　　他推开门。Hello World，2024。\n'
 const EXPECTED_WORDS = 15
 
-let AGENT: FactoryAgentLabels
 let session: ElectronSession
 let page: Page
 let mockServer: http.Server | null = null
@@ -115,7 +112,6 @@ async function statusBarWords(ws: Page): Promise<number> {
 }
 
 test.beforeAll(async () => {
-  AGENT = await readFactoryAgentLabels()
 
   mkdirSync(e2eResultsRoot, { recursive: true })
   mockServer = await startMockServer()

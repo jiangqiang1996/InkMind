@@ -6,7 +6,7 @@
  * 内容变更重算/关闭清理，以及 CSS Custom Highlight API 存在与缺失两条路径。
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { createApp, nextTick, ref, type App } from 'vue'
+import { createApp, nextTick, ref, type App, type Ref } from 'vue'
 import { C } from '@shared/app-config'
 import { usePreviewSearch } from '@renderer/composables/usePreviewSearch'
 import { dispatchEscape } from '@renderer/utils/escape-layers'
@@ -15,7 +15,7 @@ let app: App | null = null
 let api: ReturnType<typeof usePreviewSearch>
 let preview: HTMLElement
 let input: HTMLInputElement
-let rendered: ReturnType<typeof ref<string>>
+let rendered: Ref<string>
 let root: HTMLElement
 
 function mountComposable(): void {

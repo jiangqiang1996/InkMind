@@ -293,7 +293,7 @@ describe('数组元素形状校验与安全锚点', () => {
 
     const snapshot = main.loadAppConstants()
     expect(snapshot.ipcChannels).toEqual(FACTORY.ipcChannels)
-    expect(warnMessages().some(message => message.includes('ipcChannels：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnMessages().some(message => message.includes('ipcChannels：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
   })
 
   it('出厂工具词表已退役：agents 段不再有 allTools，覆盖它按未知键拒绝并留痕', async () => {
@@ -306,7 +306,8 @@ describe('数组元素形状校验与安全锚点', () => {
 
     const snapshot = main.loadAppConstants()
     expect(snapshot.agents).not.toHaveProperty('allTools')
-    expect(warnMessages().some(message => message.includes('agents.allTools：内置配置无此键，已忽略'))).toBe(true)
+    // agents 整段为受保护配置：覆盖在顶级段即被拒绝并留痕（不再等到未知键检查）
+    expect(warnMessages().some(message => message.includes('agents：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
   })
 
   it('治理词表 agents.webToolNames 禁止覆盖：联网族名不被工作空间旧快照裁剪', async () => {
@@ -321,7 +322,7 @@ describe('数组元素形状校验与安全锚点', () => {
     const snapshot = main.loadAppConstants()
     expect(snapshot.agents.webToolNames).toEqual(FACTORY.agents.webToolNames)
     expect(snapshot.agents.webToolNames).toEqual(['web_search', 'web_fetch'])
-    expect(warnMessages().some(message => message.includes('agents.webToolNames：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnMessages().some(message => message.includes('agents：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
   })
 
   it('宿主硬规则段（读取范围/写作政策/产出指令）禁止覆盖：旧工作空间全量快照不得固化旧版本', async () => {
@@ -337,51 +338,61 @@ describe('数组元素形状校验与安全锚点', () => {
     expect(snapshot.writing.writingPolicyInstruction).toBe(FACTORY.writing.writingPolicyInstruction)
     expect(snapshot.fileOutputInstructions).toEqual(FACTORY.fileOutputInstructions)
     const warnings = warnMessages()
-    expect(warnings.some(message => message.includes('agents.readPolicy：治理词表禁止覆盖，已回退内置值'))).toBe(true)
-    expect(warnings.some(message => message.includes('writing.writingPolicyInstruction：治理词表禁止覆盖，已回退内置值'))).toBe(true)
-    expect(warnings.some(message => message.includes('fileOutputInstructions：治理词表禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnings.some(message => message.includes('agents：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnings.some(message => message.includes('writing.writingPolicyInstruction：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
+    expect(warnings.some(message => message.includes('fileOutputInstructions：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
   })
 
-  it('agents 段其余键仍是可覆盖偏好：委派族与技能族名不纳入保护名单', async () => {
-    // delegationToolNames 只用于子会话工具面收窄，skillToolNames 只用于面板分组：
-    // 两者都不与「运行时注册集」同刻同源，覆盖它们不产生「出厂新增工具到不了用户」那类失效。
-    await useOverride({ agents: { delegationToolNames: ['subagent'], skillToolNames: ['skill'] } })
+  it('非保护段仍是可覆盖偏好：theme / skillScript / editor 等偏好键照常生效且无告警', async () => {
+    await useOverride({ theme: { darkBackground: '#010203' }, skillScript: { timeoutMs: 12345 } })
     const main = await loadMain()
 
     const snapshot = main.loadAppConstants()
-    expect(snapshot.agents.delegationToolNames).toEqual(['subagent'])
-    expect(snapshot.agents.skillToolNames).toEqual(['skill'])
-    expect(warnMessages().filter(message => message.includes('治理词表禁止覆盖'))).toEqual([])
+    expect(snapshot.theme.darkBackground).toBe('#010203')
+    expect(snapshot.skillScript.timeoutMs).toBe(12345)
+    expect(warnMessages().filter(message => message.includes('受保护配置禁止覆盖'))).toEqual([])
   })
 
-  it('agents 段的非词表键仍可覆盖（禁覆盖只精确命中词表路径，不连坐整段）', async () => {
+  it('agents 整段纳入保护：嵌套的 toolLabels 等键也随段回退内置并留痕', async () => {
     await useOverride({ agents: { toolLabels: { read: '自定义读文件' } } })
     const main = await loadMain()
 
     const snapshot = main.loadAppConstants()
-    expect(snapshot.agents.toolLabels.read).toBe('自定义读文件')
-    // 未命中词表路径的键不受影响：webToolNames 仍回出厂值（它自身才是被保护的那一张）
+    expect(snapshot.agents.toolLabels.read).toBe(FACTORY.agents.toolLabels.read)
     expect(snapshot.agents.webToolNames).toEqual(FACTORY.agents.webToolNames)
+    expect(warnMessages().some(message => message.includes('agents：受保护配置禁止覆盖，已回退内置值'))).toBe(true)
   })
 
   it('isLoaderProtectedConfigPath：装载期安全锚点按前缀语义判定（工具面预检与装载期同一份清单）', async () => {
     const main = await loadMain()
     // 命中自身
     expect(main.isLoaderProtectedConfigPath('ipcChannels')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.readPolicy')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.readPolicy.defaultScopes.general')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('writing.writingPolicyInstruction')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('fileOutputInstructions.chat')).toBe(true)
+    // 安全边界段整体受保护（审批/沙箱/工具/技能脚本/上限/对外服务/模型网关/流水线等）
+    for (const key of [
+      'approval.autoReviewMaxTokens', 'builtinTools.defaultEnabled', 'dsh.sandbox.defaultMode',
+      'files.maxOpenTabs', 'imageGeneration.timeoutMs', 'limits.readMaxBytes', 'mcp.maxServers',
+      'mcpServer.external.maxResults', 'modelGateway.port', 'pipeline.nameMaxLength',
+      'security.maxPathLength', 'shell.timeoutMs', 'websearch.timeoutMs',
+    ]) {
+      expect(main.isLoaderProtectedConfigPath(key), key).toBe(true)
+    }
     // 命中更深层键（前缀语义：锚点整棵子树都不可写）
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames.0')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('paths.workspaceInstructionsFile')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('dirNames.temp')).toBe(false)
     expect(main.isLoaderProtectedConfigPath('ipcChannels.agentChat')).toBe(true)
-    // agents 段其余键不连坐（词表面只保护 webToolNames 那一条路径）
-    expect(main.isLoaderProtectedConfigPath('agents.toolLabels')).toBe(false)
-    expect(main.isLoaderProtectedConfigPath('agents.delegationToolNames')).toBe(false)
-    expect(main.isLoaderProtectedConfigPath('agents.webToolNamesX')).toBe(false)
+    // agents 段其余键随整段受保护
+    expect(main.isLoaderProtectedConfigPath('agents.toolLabels')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents.delegationToolNames')).toBe(true)
+    // 前缀按段边界匹配（同名前缀的其它键不误伤）
+    expect(main.isLoaderProtectedConfigPath('agentsX.foo')).toBe(false)
+    expect(main.isLoaderProtectedConfigPath('limitsX.foo')).toBe(false)
     // 其它可覆盖键照常放行
     expect(main.isLoaderProtectedConfigPath('theme.darkBackground')).toBe(false)
     expect(main.isLoaderProtectedConfigPath('skillScript.timeoutMs')).toBe(false)

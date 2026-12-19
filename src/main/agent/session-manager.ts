@@ -33,9 +33,8 @@ import { describeModelFailure } from './model-failure-text.js'
 import { isContentMutationRequest, type SelectionRange } from '../../shared/content-splice.js'
 import { isSafeRelativePath, toPosixRelativePath } from '../../shared/rel-path.js'
 import { isBodyPath } from '../../shared/body-format.js'
-import { writeAgentFile, WriteOkHistoryFailedError } from './agent-write.js'
 import { readSessionPersistLedger, writeSessionPersistLedger, type PersistLedger } from './session-persist-ledger.js'
-import type { AgentFileCommit, AgentWriteRequest } from './dsh-tools.js'
+import { createSessionWriteLane } from './session-write-lane.js'
 import {
   contextPathKey,
   normalizeContextPath,
@@ -68,6 +67,7 @@ import { describeError } from '../../shared/error-text.js'
  *  / 工作空间级 chat 能力共用）：`inkmind:${novelId}::${historyKey}`，historyKey 前缀真源 paths 段 */
 import { persistentSessionId } from './session-keys.js'
 import { currentSessionSandboxMode } from './sandbox-enforcement.js'
+import { applySandboxModeToTrackedSessions } from './session-sandbox-registry.js'
 
 /** 跨代理上下文交接块（文案真源 constants.agents.handoffBlockTemplate）。
  *  转录是用户/模型自由文本：占位符替换单源 replacePlaceholder（$&/$' 等序列不被二次解释）。 */
@@ -396,6 +396,13 @@ export class SessionManager {
    *
    *  建会话窗口：chat() 同步登记任务后 runChat 才异步建 dsh 会话，两者之间到达的消息先入账，
    *  由 runChat 在登记存活会话后经 reconcilePending 补投，消除「连续两次 Enter 第二条被互斥拒绝」的竞态。 */
+  /** 运行中可投递待送达消息的会话句柄：存活会话或空闲保留句柄（goal 续行轮跑在保留句柄上，
+   *  不属于 liveSessions）。收尾窗口返回 undefined，由台账收尾路径兜底。 */
+  private deliverableSession(state: SessionState, historyKey: string): DshSession | undefined {
+    if (state.finalizingSessions.has(historyKey)) return undefined
+    return state.liveSessions.get(historyKey) ?? state.retainedSessions.get(historyKey)
+  }
+
   private enqueuePending(novelId: string, state: SessionState, historyKey: string, data: ChatRequestData): AgentTurnResponse {
     const ownerTaskId = [...state.activeTaskIds].find(id => state.taskHistoryKeys.get(id) === historyKey)
     const controller = ownerTaskId ? state.taskControllers.get(ownerTaskId) : undefined
@@ -424,7 +431,7 @@ export class SessionManager {
     state.pendingMessages.push(entry)
     // 收尾窗口（prompt 已结算、会话即将退订/销毁）不直接投递：订阅已/将退订，
     // 投出去的轮次事件没人接收，收尾还会把同一台账条目当「未送达」再续跑一次
-    const session = state.finalizingSessions.has(historyKey) ? undefined : state.liveSessions.get(historyKey)
+    const session = this.deliverableSession(state, historyKey)
     if (session) {
       try {
         entry.dshMessageId = this.deliverPendingEntry(state, session, entry)
@@ -941,6 +948,72 @@ export class SessionManager {
     return this.sessions.get(novelId)?.liveSessions.get(sessionId)
   }
 
+  /** 命令面临时会话（/compact、/goal）：与 runChat 同口径装配完整身份、工具域与直写车道——
+   *  缺 scope/onWrite 时模型看不到身份，goal 自动续行轮的所有工具调用都会以 EAGENT_SESSION 失败。 */
+  async createCommandSession(input: {
+    novelId: string
+    sessionId: string
+    cwd: string
+    agentId: string
+    persistentId: string
+    sandboxMode: string
+    onGoalChanged?: (goal: import('./dsh-runtime.js').GoalProjectionView | null) => void
+  }): Promise<DshSession> {
+    const root = await getWorkspaceRoot()
+    if (!root) throw new Error('工作空间未初始化')
+    const agentDir = join(root, INKMIND_DIR)
+    const state = this.getOrCreateState(input.novelId, input.cwd)
+    const persona = await buildAgentPersona(agentDir, input.agentId)
+    const observations = new Map<string, string | null>()
+    const taskId = makeTaskId('command')
+    const writeTaskRef = { taskId }
+    const writeLane = createSessionWriteLane({
+      novelId: input.novelId,
+      cwd: input.cwd,
+      observations,
+      taskIdRef: writeTaskRef,
+      aborted: () => state.closing,
+      onRecorded: (fileChange) => {
+        const ownerTaskId = writeTaskRef.taskId
+        state.fileChanges.set(ownerTaskId, [...(state.fileChanges.get(ownerTaskId) ?? []), fileChange])
+        this.forward(input.novelId, C().ipcChannels.AGENT_FILE_CHANGE, fileChange)
+      },
+    })
+    const { createDshSession } = await loadDshRuntime()
+    const session = await createDshSession({
+      agentDir,
+      cwd: input.cwd,
+      agentId: input.agentId,
+      persistentId: input.persistentId,
+      sandboxMode: input.sandboxMode,
+      trackSandboxMode: false,
+      scope: {
+        novelId: input.novelId,
+        sessionId: input.sessionId,
+        taskId,
+        hostSurface: input.novelId === C().globalAssistant.sessionId ? 'list' : 'novel',
+      },
+      domain: 'novel',
+      persona,
+      feature: resolveUsageFeature(input.novelId, input.sessionId, false),
+      onWrite: writeLane.onWrite,
+      onRead: writeLane.onRead,
+      getWriteBaseline: writeLane.getWriteBaseline,
+      onFileCommitted: writeLane.recordCommitted,
+      ...(input.onGoalChanged ? { onGoalChanged: input.onGoalChanged } : {}),
+    })
+    // 建会话成功后才登记写入归属：构建失败不留下悬空引用
+    state.writeTaskRefs.set(input.sessionId, writeTaskRef)
+    return session
+  }
+
+  /** 命令面临时会话销毁后的写入归属清理（goal 成功的保留会话不调用，由 goal 观察者接管该引用） */
+  releaseCommandSessionState(novelId: string, sessionId: string): void {
+    const state = this.sessions.get(novelId)
+    if (!state) return
+    state.writeTaskRefs.delete(sessionId)
+  }
+
   /** 当前有会话状态的小说 id（权限模式切换时据此把沙箱档位广播到全部会话） */
   activeNovelIds(): string[] {
     return [...this.sessions.keys()]
@@ -968,6 +1041,7 @@ export class SessionManager {
         writeLog('warn', 'agent', `sandbox_mode_apply_failed novel=${novelId} mode=${sandboxMode}: ${describeError(error)}`)
       }
     }
+    applied += applySandboxModeToTrackedSessions(novelId, sandboxMode)
     writeLog('info', 'agent', `sandbox_mode_broadcast novel=${novelId} mode=${sandboxMode} applied=${applied}`)
     return applied
   }
@@ -1012,11 +1086,25 @@ export class SessionManager {
       }
     })()
     let seeded = false
+    /** 排队消息被认领为本轮宿主时可预占本轮 taskId（官方先 claim 后 turn_start 的时序兜底） */
+    let pendingTurnTaskId: string | null = null
+
+    /** 收轮时结算本任务名下未送达的待送达条目：重置归属、插话续跑/排队停放（与 finishTask 同口径） */
+    const settleRoundPending = (taskId: string, outcome: 'stop' | 'aborted' | 'error'): void => {
+      for (const entry of state.pendingMessages) {
+        if (entry.ownerTaskId !== taskId) continue
+        entry.ownerTaskId = ''
+        entry.dshMessageId = undefined
+      }
+      this.resumePendingAfterSettle(novelId, state, taskId, historyKey, outcome)
+    }
 
     const finishRound = (reason: 'completed' | 'aborted' | 'error' | 'blocked' | 'interrupted' | 'max-tokens' | 'unknown'): void => {
       if (!active) return
       const round = active
       active = null
+      // 文件变更必须先快照再清表：只写文件的 goal 轮同样有可见产出，清表后再判会误报「未回复」
+      const fileChanges = state.fileChanges.get(round.taskId) ?? []
       // 章节草稿只有内存态：goal 轮收尾未提交的草稿必须释放，否则同一文件后续写入会被
       // 「draft in flight」永久拒绝。同时清会话宿主任务 id（identity.scope.taskId）。
       if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
@@ -1026,17 +1114,24 @@ export class SessionManager {
       state.taskAbortSessions.delete(round.taskId)
       state.taskHistoryKeys.delete(round.taskId)
       state.fileChanges.delete(round.taskId)
-      // 空产出且非中止：如实报失败，别让界面显示一条「什么都没有但已完成」的气泡
-      const hasOutput = round.text.trim().length > 0 || round.reasoning > 0
-      if (!hasOutput && reason !== 'aborted' && reason !== 'interrupted') {
+      const outcome: 'stop' | 'aborted' | 'error' = reason === 'aborted' || reason === 'interrupted'
+        ? 'aborted'
+        : reason === 'error' || reason === 'blocked' || reason === 'unknown' ? 'error' : 'stop'
+      // 审阅/拒绝/运行错误即使已有部分产出也必须按失败收口：伪装成 stop 会让失败轮次
+      // 与正常完成无法区分；空产出且非中止同样报错，别让界面显示空壳「已完成」气泡。
+      const hasOutput = round.text.trim().length > 0 || round.reasoning > 0 || fileChanges.length > 0
+      if (reason === 'error' || reason === 'blocked' || (!hasOutput && reason !== 'aborted' && reason !== 'interrupted')) {
+        const errorReason = reason === 'error' || reason === 'blocked' ? reason : 'unknown'
         this.forward(novelId, C().ipcChannels.AGENT_ERROR, {
           taskId: round.taskId,
-          error: turnEndFailureMessage(reason === 'unknown' ? 'error' : reason),
+          error: turnEndFailureMessage(errorReason === 'unknown' ? 'error' : errorReason),
         })
+        settleRoundPending(round.taskId, outcome === 'error' ? 'error' : outcome)
         return
       }
       if (reason === 'aborted' || reason === 'interrupted') {
         this.forward(novelId, C().ipcChannels.AGENT_DONE, { taskId: round.taskId, finishReason: 'aborted' })
+        settleRoundPending(round.taskId, 'aborted')
         return
       }
       this.forward(novelId, C().ipcChannels.AGENT_DONE, {
@@ -1044,12 +1139,10 @@ export class SessionManager {
         finishReason: 'stop',
         ...(reason === 'max-tokens' ? { truncated: true } : {}),
       })
+      settleRoundPending(round.taskId, 'stop')
     }
 
-    const beginRound = (): NonNullable<typeof active> => {
-      roundSeq += 1
-      const taskId = `${C().paths.goalTaskPrefix}${historyKey}:${roundSeq}`
-      const controller = new AbortController()
+    const registerRound = (taskId: string, controller: AbortController): NonNullable<typeof active> => {
       state.activeTaskIds.add(taskId)
       state.taskControllers.set(taskId, controller)
       state.taskHistoryKeys.set(taskId, historyKey)
@@ -1063,7 +1156,35 @@ export class SessionManager {
         session.abort()
         controller.abort()
       })
-      const next = { taskId, controller, text: '', reasoning: 0, sawEvent: false }
+      return { taskId, controller, text: '', reasoning: 0, sawEvent: false }
+    }
+
+    /** 排队消息被认领为本轮宿主：把本轮任务 id 改挂到该待送达条目上（渲染层按条目 id 物化气泡） */
+    const rekeyRound = (round: NonNullable<typeof active>, nextTaskId: string): void => {
+      if (round.taskId === nextTaskId) return
+      state.activeTaskIds.delete(round.taskId)
+      state.taskControllers.delete(round.taskId)
+      state.taskAbortSessions.delete(round.taskId)
+      state.taskHistoryKeys.delete(round.taskId)
+      state.fileChanges.delete(round.taskId)
+      round.taskId = nextTaskId
+      state.activeTaskIds.add(nextTaskId)
+      state.taskControllers.set(nextTaskId, round.controller)
+      state.taskHistoryKeys.set(nextTaskId, historyKey)
+      state.taskAbortSessions.set(nextTaskId, () => {
+        session.abort()
+        round.controller.abort()
+      })
+      const writeRef = state.writeTaskRefs.get(historyKey)
+      if (writeRef) writeRef.taskId = nextTaskId
+    }
+
+    const beginRound = (): NonNullable<typeof active> => {
+      roundSeq += 1
+      const taskId = pendingTurnTaskId ?? `${C().paths.goalTaskPrefix}${historyKey}:${roundSeq}`
+      pendingTurnTaskId = null
+      const controller = new AbortController()
+      const next = registerRound(taskId, controller)
       active = next
       writeLog('info', 'agent', `goal_round_started novel=${novelId} key=${historyKey} task=${taskId}`)
       return next
@@ -1071,6 +1192,28 @@ export class SessionManager {
 
     const unsubscribe = session.subscribe((event: DshSessionEvent) => {
       if (stopped) return
+      // 待送达消息被官方驱动认领：从台账出账并通知渲染层物化/穿插气泡。
+      // 插话并入当前轮（不换轮）；排队消息下一轮作为独立宿主轮（rekey 本轮任务 id）。
+      if (event.type === 'pending_claimed') {
+        const pendingIndex = state.pendingMessages.findIndex(item => item.dshMessageId === event.messageId)
+        if (pendingIndex < 0) return
+        const entry = state.pendingMessages[pendingIndex]
+        state.pendingMessages.splice(pendingIndex, 1)
+        const asTurn = entry.delivery === 'queue' && event.turn > 1
+        if (asTurn) {
+          if (active) rekeyRound(active, entry.id)
+          else pendingTurnTaskId = entry.id
+        }
+        this.forward(novelId, C().ipcChannels.AGENT_PENDING_DELIVERED, {
+          pendingId: entry.id,
+          asTurn,
+          ...(asTurn ? { taskId: entry.id } : {}),
+          text: entry.text,
+          sessionId: entry.historyKey,
+        })
+        writeLog('info', 'agent', `goal_pending_delivered novel=${novelId} key=${historyKey} pending=${entry.id} asTurn=${asTurn} turn=${event.turn}`)
+        return
+      }
       // 开轮判定：优先看官方 `turn_start`（驱动器每轮必发）；同时容忍「挂载后首个轮内事件
       // 即为正文/工具」的形态（官方驱动器在 followup 已入 inbox 时可能先发增量）。
       // 关键防重：**必须是一次新的轮**——收尾残留事件不能让观察者再开一轮，
@@ -1470,115 +1613,27 @@ export class SessionManager {
     // selectedText 仍随身份下发，供 get_selection 工具读取；写入目标由 rewriteTargetPath 裁决，
     // 渲染层收到写回结果后再用同一份选区把替换文本拼回原文。
     const prompt = [handoffBlock, contextText, data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
-    /** 同一任务同一目标的显式写入串行：并发工具调用共享观察台账，后到者只能基于前一次成功结果继续。 */
-    const directWriteQueues = new Map<string, Promise<unknown>>()
     // 文件写入的任务归属引用：runChat 内指向宿主任务；保留句柄上的 goal 续行轮由观察者
     // 改指到该轮 taskId（见 startGoalRoundWatch），版本元数据与文件变更卡随写入时刻的
     // 真实轮次走，不再挂在已经结束的旧任务上。
     const writeTaskRef = { taskId }
     state.writeTaskRefs.set(historyKey, writeTaskRef)
-    /** 写入归属：默认沿用调用方（identity.scope.taskId）；只有观察者把引用改指到
-     *  goal 续行轮（`goal:` 前缀）时才覆盖——那一轮在渲染层是独立气泡，写进旧任务上会串卡。 */
-    const writeAttribution = (fallback: string): string =>
-      writeTaskRef.taskId.startsWith(C().paths.goalTaskPrefix) ? writeTaskRef.taskId : fallback
-    // 文件变更记账单一出口：onWrite 直写车道与章节事务（onFileCommitted）共用。
-    // 归属取写入时刻的归属引用（而非建会话时的宿主任务 id）。
-    const recordCommitted = (notice: AgentFileCommit): void => {
-      const ownerTaskId = writeAttribution(taskId)
-      const fileChange: FileChangeSummary = { ...notice.fileChange, taskId: ownerTaskId }
-      observations.set(observationKey(notice.relPath), notice.content)
-      state.fileChanges.set(ownerTaskId, [...(state.fileChanges.get(ownerTaskId) ?? []), fileChange])
-      this.forward(novelId, C().ipcChannels.AGENT_FILE_CHANGE, fileChange)
-      if (data.batchTargets?.length) {
-        markBatchWritten(batchWrittenPaths, notice.relPath)
-        this.forward(novelId, C().ipcChannels.AGENT_BATCH_PROGRESS, this.buildBatchProgress(ownerTaskId, data.batchTargets, batchWrittenPaths, notice.relPath))
-      }
-    }
-    // 直写内核必须先于 onWrite 声明：onWrite 体内立即引用 writeDirectTarget，
-    // 声明在其后会命中 TDZ（Cannot access before initialization），整条直写车道直接不可用
-    const writeDirectTarget = async (params: AgentWriteRequest, targetPath: string): Promise<{ filePath: string }> => {
-      if (state.closing || controller.signal.aborted) throw new Error('任务已中止')
-      // 基线 CAS：模型最近一次观察到的内容即基线——观察后磁盘未变即放行，被改动即拒绝，
-      // 绝不覆盖用户在任务期间的编辑；从观察过的目标按「必须仍不存在」裁决
-      // （官方 FS_NOT_OBSERVED 同口径：先读取再写，模型读一次即可继续）。
-      // 观察台账里没有该目标（模型本轮没读过、任务开始也没登记）时同样按 null 传下去：
-      // 这里若省略 baseline，agent-write 会退回「以当前内容为基线」的无条件覆盖，静默吃掉用户文件。
-      // 调用方自带基线（已按自身闸门读盘）时以调用方为准。
-      const baseline = params.baseline !== undefined ? params.baseline : observations.get(observationKey(targetPath)) ?? null
-      let fileChange: FileChangeSummary
-      let writtenFilePath = targetPath
-      let writtenCwd = cwd
-      /** 部分成功（磁盘已落新内容、仅历史提交失败）：记账后仍把错误交给模型 */
-      let pendingError: WriteOkHistoryFailedError | null = null
-      try {
-        const written = await writeAgentFile({
-          cwd,
-          novelId,
-          relPath: targetPath,
-          content: params.content,
-          agentId: params.agentId,
-          taskId: writeAttribution(params.taskId),
-          baseline,
-        })
-        fileChange = written.fileChange
-        // 回执路径跟随归属重键：列表页全局会话写 `<小说目录>/...` 时落盘路径是该书的相对路径，
-        // 回执仍报会话侧原路径会让模型与工具卡指向一个并不存在的文件
-        writtenFilePath = written.filePath
-        writtenCwd = written.cwd
-      } catch (error) {
-        if (!(error instanceof WriteOkHistoryFailedError)) {
-          logAgentError(`direct_write_failed novel=${novelId} task=${taskId} path=${targetPath}`, error)
-          throw error
+    // 直写车道与命令面临时会话共用同一实现（基线 CAS / 同目标串行 / 部分成功记账 / 观察回填）
+    const writeLane = createSessionWriteLane({
+      novelId,
+      cwd,
+      observations,
+      taskIdRef: writeTaskRef,
+      aborted: () => state.closing || controller.signal.aborted,
+      onRecorded: (fileChange, notice, ownerTaskId) => {
+        state.fileChanges.set(ownerTaskId, [...(state.fileChanges.get(ownerTaskId) ?? []), fileChange])
+        this.forward(novelId, C().ipcChannels.AGENT_FILE_CHANGE, fileChange)
+        if (data.batchTargets?.length) {
+          markBatchWritten(batchWrittenPaths, notice.relPath)
+          this.forward(novelId, C().ipcChannels.AGENT_BATCH_PROGRESS, this.buildBatchProgress(ownerTaskId, data.batchTargets, batchWrittenPaths, notice.relPath))
         }
-        // 磁盘已是新内容：按落盘事实记账与广播，再把「历史提交失败」交给模型如实汇报。
-        // 若照失败路径直接上抛，观察台账停在旧内容——模型的下一次写入会拿陈旧基线
-        // 被当成「外部改动」误拒（自己刚写的文件自己却写不进去）。
-        pendingError = error
-        fileChange = error.fileChange
-        writtenFilePath = error.fileChange.filePath
-        writtenCwd = error.cwd
-      }
-      // 回填基线取实际落盘内容而非请求内容：正文路径经 prepareBodyText 装配（标题行/缩进/尾随换行）
-      // 后与请求内容不同，用请求内容当基线会让同一文件的第二次写入被误判为漂移。
-      // 回读失败（IO 故障）时退回请求内容：正文路径会因此保守地拒绝下一次写入（宁拒勿覆盖）。
-      let observedContent = params.content
-      try {
-        observedContent = await readTextIfExists(join(writtenCwd, writtenFilePath)) ?? params.content
-      } catch (error) {
-        writeLog('warn', 'agent', `chat_write_backfill_read_failed novel=${novelId} task=${taskId} path=${targetPath} error=${describeError(error)}`)
-      }
-      recordCommitted({
-        relPath: targetPath,
-        filePath: writtenFilePath,
-        cwd: writtenCwd,
-        content: observedContent,
-        operation: baseline === null ? 'create' : 'replace',
-        fileChange,
-      })
-      if (pendingError) {
-        logAgentError(`direct_write_failed novel=${novelId} task=${taskId} path=${targetPath}`, pendingError)
-        throw pendingError
-      }
-      return { filePath: writtenFilePath }
-    }
-    const onWrite = (params: AgentWriteRequest) => {
-      const targetPath = params.relPath
-      if (!isSafeRelativePath(targetPath)) throw new Error('写入目标路径无效')
-      // 串行键按文件系统身份归一（大小写不敏感平台同一文件只有一条队列）：
-      // 两种拼写各排一条队列时，同一目标的并发写入会同时落到版本仓库。
-      const queueKey = filesystemPathKey(targetPath)
-      const previous = directWriteQueues.get(queueKey) ?? Promise.resolve()
-      // 串行化同目标写入：前一次成功或失败都继续执行本次（失败由各自调用方感知）。
-      // 只挂 onFulfilled 即可：directWriteQueues 的值恒为下面的 tail（两个分支都归一为 undefined，
-      // 永不 reject），故 previous 不存在 rejected 态。
-      const result = previous.then(() => writeDirectTarget(params, targetPath))
-      const tail = result.then(() => undefined, () => undefined)
-      directWriteQueues.set(queueKey, tail)
-      void tail.finally(() => {
-        if (directWriteQueues.get(queueKey) === tail) directWriteQueues.delete(queueKey)
-      })
-      return result
-    }
+      },
+    })
     // 用量 feature 显式分派：全局会话=global-assistant、文章重写=rewrite（会话键 rewrite: 前缀）、
     // 浮窗=floating、其余右侧对话/批量=chat；identityFeature 兜底不再依赖 agentId 有无推断
     const usageFeature = resolveUsageFeature(novelId, historyKey, data.floating)
@@ -1594,6 +1649,7 @@ export class SessionManager {
       // 读失败不阻断建会话（fail-open 到部署默认）：档位是为安全加的一层，不该让一次
       // 设置读盘故障把「开不了会话」变成新的故障面。
       sandboxMode: await currentSessionSandboxMode(),
+      trackSandboxMode: false,
       // 本轮临时模型覆盖：缺省走代理绑定/全局默认的生效逻辑；持久会话键不变，
       // 同一会话换模型续聊时历史经 resume 延续（agentOptions 按覆盖值装配）
       ...(data.modelId ? { modelOverride: data.modelId } : {}),
@@ -1609,20 +1665,18 @@ export class SessionManager {
       persona: sessionPersona,
       ...(readGrant ? { readGrant } : {}),
       feature: usageFeature,
-      onWrite,
+      onWrite: writeLane.onWrite,
       // 章节事务（chapter_write / chapter_commit / chapter_patch）的基线取同一份观察台账；
       // 落盘后的记账走同一出口（文件变更卡 / 批量进度 / 观察回填），不重复写盘
-      getWriteBaseline: async relPath => observations.get(observationKey(relPath)) ?? null,
-      onFileCommitted: recordCommitted,
+      getWriteBaseline: writeLane.getWriteBaseline,
+      onFileCommitted: writeLane.recordCommitted,
       // 「覆写既有文件前先读」提示只在本车道注入：对话直写车道的写入基线取模型最近一次观察到的
       // 内容（观察台账），没读过的既有文件会被拦下，提示词须与闸门同口径。改写类请求带自身
       // 契约（只输出替换片段）且其目标在任务开始已登记基线，不注入——否则模型会去读整篇并照抄原文。
       readBeforeWriteRule: !contentMutation,
       // 读取观察回报：官方 read 工具读到一份内容即登记为该路径的写入基线（观察台账），
       // 写既有文件不再被「本轮未登记 → 按新建处理」误拒，读后被改动仍拒。
-      onRead: observation => {
-        observations.set(observationKey(observation.relPath), observation.content)
-      },
+      onRead: writeLane.onRead,
       // 模型上下文由 dsh 持久会话承担：稳定键命中磁盘产物时 resume 延续跨任务上下文，
       // 无产物/损坏时 dsh-runtime 回退新建（会话内多轮由 followup 天然延续）。
       // 本会话内代理身份变过时用 resolveSessionPersistKey 重铸的键（见其上注释）；
@@ -2162,7 +2216,7 @@ export class SessionManager {
       if (entry.delivery === 'queue') return { ok: true }
       // 收尾窗口（prompt 已结算、订阅即将退订）与 enqueuePending 同口径：不得把消息投进
       // 无人订阅的轮次；已投出的副本无法安全撤回时如实回报「已送达」。
-      const session = state.finalizingSessions.has(entry.historyKey) ? undefined : state.liveSessions.get(entry.historyKey)
+      const session = this.deliverableSession(state, entry.historyKey)
       if (entry.dshMessageId) {
         // 收尾窗口 ≠ 已送达：台账条目仍在，收尾后 reconcile 会按插话补投——如实回报「按原计划送达」，
         // 不误报「已送达」（那会让用户以为内容丢了）
@@ -2184,7 +2238,7 @@ export class SessionManager {
       if (state.activeTaskIds.size > 0) return { ok: false, reason: C().uiMessages.pendingCrossSession }
       return this.startPendingTask(novelId, state, entry, 'promote')
     }
-    const session = state.finalizingSessions.has(entry.historyKey) ? undefined : state.liveSessions.get(entry.historyKey)
+    const session = this.deliverableSession(state, entry.historyKey)
     if (entry.dshMessageId) {
       // 与 demote 同口径：收尾窗口 ≠ 已送达（收尾后按插话补投），不误报
       if (!session) return { ok: false, reason: C().uiMessages.pendingFinalizing }
@@ -2203,7 +2257,8 @@ export class SessionManager {
 
   /** 主进程侧移除一条待送达消息：摘除 inbox 副本、留痕并推送终态（渲染层清对应待送达状态） */
   private cancelPendingEntry(novelId: string, entry: PendingMessage, cause: PendingCancelCause, reason: string): void {
-    if (entry.dshMessageId) this.sessions.get(novelId)?.liveSessions.get(entry.historyKey)?.removePending(entry.dshMessageId)
+    const state = this.sessions.get(novelId)
+    if (state && entry.dshMessageId) this.deliverableSession(state, entry.historyKey)?.removePending(entry.dshMessageId)
     writeLog('warn', 'agent', `chat_pending_cancelled novel=${novelId} pending=${entry.id} cause=${cause} reason=${reason}`)
     this.forward(novelId, C().ipcChannels.AGENT_PENDING_CANCELLED, { pendingId: entry.id, cause, reason, sessionId: entry.historyKey })
   }
@@ -2375,6 +2430,23 @@ export class SessionManager {
   // 上下文收集
   // ────────────────────────────────────────────────────────────────────
 
+  /** 上下文候选文件读取：经真实路径围栏解析后再读，阻断目录枚举后被替换成指向工作空间外
+   *  或 .inkmind 的链接；测试替身的虚拟 cwd 才退回词法 join（与 collectScriptContext 原口径）。 */
+  private async readContextCandidate(cwd: string, relPath: string): Promise<string | null> {
+    try {
+      let absolutePath: string
+      try {
+        absolutePath = resolveEntryAbsPath(cwd, relPath).absPath
+      } catch (error) {
+        if (!canUseVirtualCwd(cwd)) throw error
+        absolutePath = join(cwd, relPath)
+      }
+      return await readFile(absolutePath, 'utf-8')
+    } catch {
+      return null
+    }
+  }
+
   private async collectWriterContext(cwd: string, currentFilePath?: string): Promise<{ files: Array<{ path: string; category: string }>; fileContents: Map<string, string> }> {
     // 二层防御：即便未来新增调用点绕过 chat 入口，四件推导也不得接收含 .. 的路径扩大扫描根。
     if (currentFilePath !== undefined && !isSafeRelativePath(currentFilePath)) throw new Error('当前文件路径必须是文件域内的相对路径')
@@ -2421,13 +2493,7 @@ export class SessionManager {
     const files: Array<{ path: string; category: string }> = []
     /** 保留文件 path → 内容（随结果带出，buildContextText 直接复用，避免每条消息二次读盘） */
     const fileContents = new Map<string, string>()
-    const contents = await Promise.all(unique.map(async candidate => {
-      try {
-        return await readFile(join(cwd, candidate.path), 'utf-8')
-      } catch {
-        return null // 读取竞态（文件在目录树变更中消失）
-      }
-    }))
+    const contents = await Promise.all(unique.map(async candidate => this.readContextCandidate(cwd, candidate.path)))
     for (let i = 0; i < unique.length; i++) {
       const content = contents[i]
       if (content === null) continue
@@ -2447,12 +2513,14 @@ export class SessionManager {
     const d = C().dirNames
     const outlineDir = `${d.screenplay}/${d.screenplayOutline}`
     const bodyDir = `${d.screenplay}/${d.screenplayBody}`
+    const characterRel = `${d.screenplay}/${d.screenplayCharacterFile}`
+    const continuityRel = `${d.screenplay}/${d.screenplayContinuityFile}`
     const [mainOutlineFiles, outlineFiles, scriptFiles, characterContent, continuityContent] = await Promise.all([
       listOutlineFiles(cwd, d.mainOutline),
       listOutlineFiles(cwd, outlineDir),
       listScriptFiles(cwd, bodyDir),
-      readTextIfExists(join(cwd, d.screenplay, d.screenplayCharacterFile)),
-      readTextIfExists(join(cwd, d.screenplay, d.screenplayContinuityFile)),
+      this.readContextCandidate(cwd, characterRel),
+      this.readContextCandidate(cwd, continuityRel),
     ])
     // 来源声明在剧本正文头部；锚点是大纲时按同集号找对应的剧本正文
     const anchorBody = isScriptPath(currentFilePath)
@@ -2463,15 +2531,13 @@ export class SessionManager {
         })()
     let sources: string[] = []
     if (anchorBody) {
-      try {
-        const content = await readFile(join(cwd, anchorBody), 'utf-8')
+      const content = await this.readContextCandidate(cwd, anchorBody)
+      if (content !== null) {
         // 头部路径是模型可写的自由文本：只接受工作空间内的安全相对路径，拒绝越界与 .inkmind，
         // 否则后续 join(cwd, path) 会读到工作空间外或配置目录
         sources = parseScript(content, { fileName: anchorBody }).header.sources
           .map(source => source.path)
           .filter(path => isSafeRelativePath(path) && !path.split(/[\\/]/).some(isInkmindPathSegment))
-      } catch {
-        // 来源文件读不到：按缺省处理，不阻断本轮
       }
     }
     const plan = planScriptContext({
@@ -2493,21 +2559,7 @@ export class SessionManager {
     const unique = Array.from(new Map(candidates.map(item => [item.path, item])).values()).sort((a, b) => compareNaturalName(a.path, b.path))
     const files: Array<{ path: string; category: string }> = []
     const fileContents = new Map<string, string>()
-    const contents = await Promise.all(unique.map(async candidate => {
-      try {
-        let absolutePath: string
-        try {
-          absolutePath = resolveEntryAbsPath(cwd, candidate.path).absPath
-        } catch (error) {
-          // 测试替身使用不存在的虚拟 cwd：词法围栏已由 list/过滤完成，退回 join 保持桩可读
-          if (!canUseVirtualCwd(cwd)) throw error
-          absolutePath = join(cwd, candidate.path)
-        }
-        return await readFile(absolutePath, 'utf-8')
-      } catch {
-        return null
-      }
-    }))
+    const contents = await Promise.all(unique.map(async candidate => this.readContextCandidate(cwd, candidate.path)))
     for (let i = 0; i < unique.length; i++) {
       const content = contents[i]
       if (content === null) continue

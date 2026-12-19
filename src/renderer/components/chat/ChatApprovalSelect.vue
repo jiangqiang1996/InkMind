@@ -74,6 +74,7 @@ import { ChevronDown, Eye, Robot, ShieldCheck } from '@vicons/tabler'
 import { computed, onMounted, ref, type VNodeChild } from 'vue'
 import { C } from '@shared/app-config'
 import { requiresRiskConfirmation, type ApprovalMode } from '@shared/types/approval'
+import { useEscapeClose } from '../../composables/useEscapeClose'
 import { useApprovalStore } from '../../stores/approval'
 import { buildApprovalOptions, hintFor, renderApprovalLabel, type ApprovalMenuText } from './approval-menu'
 
@@ -156,6 +157,9 @@ function confirmSelection(): void {
   cancelConfirm()
   if (mode) void approval.setMode(mode)
 }
+
+// 风险确认弹窗接入仲裁 Esc 栈：一次 Esc 只收起最上层确认框（提交中不允许关闭）
+useEscapeClose(() => pendingConfirm.value !== null && !approval.saving, () => { cancelConfirm() })
 </script>
 
 <style scoped>

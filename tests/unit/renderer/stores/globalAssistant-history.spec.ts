@@ -66,11 +66,12 @@ function setupInkmindMock() {
 
 const subCard: SubSessionCard = {
   subTaskId: 'sub-1',
+  taskId: 'subagent:sub-1',
   agentId: 'general',
   agentLabel: '通用代理',
   status: 'done',
   text: '导入汇总',
-  toolEvents: [{ id: 't1', tool: 'write', phase: 'end', success: true }],
+  toolEvents: [{ id: 't1', tool: 'write', phase: 'end', success: true, loading: false }],
 }
 
 let activeStore: ReturnType<typeof useGlobalAssistantStore> | null = null
@@ -177,7 +178,7 @@ describe('globalAssistant store — 会话历史', () => {
     expect(store.historyEntries.map(entry => entry.sessionId)).toEqual([oldId])
 
     // 切回会清空旧会话的排队区（待送达条目归属旧会话，不残留在新会话视图）
-    store.pendingQueue.push({ id: 'p-1', text: '待送达', createdAt: new Date().toISOString() })
+    store.pendingQueue.push({ id: 'p-1', text: '待送达', createdAt: new Date().toISOString(), retryContext: { text: '待送达', agentId: GLOBAL_AGENT, sessionId: store.sessionId, fileScope: [] } })
     await expect(store.switchHistorySession(oldId)).resolves.toBe(true)
     expect(store.historyOpen).toBe(false)
     expect(store.pendingQueue).toEqual([])
@@ -192,7 +193,6 @@ describe('globalAssistant store — 会话历史', () => {
     await store.loadAgents()
     seedConversation(store)
     await nextTick()
-    const oldId = store.sessionId
     await store.newSession()
 
     store.openHistory()
@@ -215,7 +215,6 @@ describe('globalAssistant store — 会话历史', () => {
     await store.loadAgents()
     seedConversation(store)
     await nextTick()
-    const oldId = store.sessionId
     await store.newSession()
     store.openHistory()
     const target = store.historyEntries[0]?.sessionId
@@ -370,6 +369,6 @@ describe('globalAssistant store — 会话历史', () => {
     expect(() => store.flushPersistTranscript()).not.toThrow()
 
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
-    expect(console.warn.mock.calls.some(call => String(call[0]).includes('历史会话产物销毁失败'))).toBe(true)
+    expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('历史会话产物销毁失败'))).toBe(true)
   })
 })

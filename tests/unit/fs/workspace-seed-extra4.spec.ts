@@ -83,16 +83,16 @@ describe('出厂技能包摘要：包目录读取 IO 故障', () => {
     return marker.seededSkillDigests ?? {}
   }
 
-  it('包目录枚举失败 → 该包摘要按零文件记账，技能包本身照常交付到工作空间', async () => {
+  it('包目录枚举失败 → 摘要读取失败不落假摘要，技能包本身照常交付到工作空间', async () => {
     stubSkillPackageReaddirFault()
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
     // 交付不受摘要故障牵连：技能包文件真实落盘（复制走 fs/promises 面，与同步枚举故障互不相干）
     expect(existsSync(join(inkmindDir, C().paths.skillsDir, SKILL_ID, 'SKILL.md'))).toBe(true)
-    // 摘要按「读不到任何文件」记账：与零文件包的摘要一致，且不同于真实包内容的摘要
+    // 读不全即不产出缺项摘要（不写零文件/缺项值进台账，避免下次启动误判内容变化反复覆盖）
     const digests = await readMarkerDigests()
-    expect(digests[SKILL_ID]).toBe(EMPTY_PACKAGE_DIGEST)
+    expect(digests[SKILL_ID]).toBeUndefined()
   }, 60_000)
 
   it('无故障对照：同一技能包在枚举正常时摘要非零文件包值（证明上一例的零值只由枚举故障造成）', async () => {
@@ -103,7 +103,7 @@ describe('出厂技能包摘要：包目录读取 IO 故障', () => {
     expect(digests[SKILL_ID]).not.toBe(EMPTY_PACKAGE_DIGEST)
   }, 60_000)
 
-  it('包目录枚举故障 → 摘要台账推进到零文件包值，在盘副本按内容变化整包覆盖（哨兵清除）', async () => {
+  it('包目录枚举故障 → 无法核对摘要时跳过更新，现有副本与台账保持原值（不误覆盖）', async () => {
     // 先正常种子建立台账基线，再在增量交付那轮注入枚举故障
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
     const baseline = (await readMarkerDigests())[SKILL_ID]
@@ -118,8 +118,8 @@ describe('出厂技能包摘要：包目录读取 IO 故障', () => {
     stubSkillPackageReaddirFault()
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
-    // 摘要与台账不一致即按内容变化整包覆盖：哨兵清除，台账推进到本次算出的零文件包摘要
-    expect(existsSync(sentinel)).toBe(false)
-    expect((await readMarkerDigests())[SKILL_ID]).toBe(EMPTY_PACKAGE_DIGEST)
+    // 包摘要无法完整读取：不当作「内容变化」整包覆盖，现有副本与交付台账保持原样
+    expect(existsSync(sentinel)).toBe(true)
+    expect((await readMarkerDigests())[SKILL_ID]).toBe(baseline)
   }, 60_000)
 })

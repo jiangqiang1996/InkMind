@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSettingsStore } from '@/renderer/stores/settings'
 import { C } from '@shared/app-config'
@@ -80,24 +80,28 @@ function makeProviderFormData(overrides: Partial<ProviderFormData> = {}): Provid
 // ---------------------------------------------------------------------------
 
 interface MockSettingsApi {
-  providerList: vi.Mock
-  providerSave: vi.Mock
-  providerDelete: vi.Mock
-  providerEnabledSet: vi.Mock
-  providerCatalog: vi.Mock
-  modelDiscover: vi.Mock
-  modelList: vi.Mock
-  modelSave: vi.Mock
-  bindingGet: vi.Mock
-  bindingSave: vi.Mock
-  toolBindingsGet: vi.Mock
-  toolBindingsSave: vi.Mock
-  apiKeyStatus: vi.Mock
+  providerList: Mock
+  providerSave: Mock
+  providerDelete: Mock
+  providerEnabledSet: Mock
+  providerCatalog: Mock
+  modelDiscover: Mock
+  modelList: Mock
+  modelSave: Mock
+  bindingGet: Mock
+  bindingSave: Mock
+  toolBindingsGet: Mock
+  toolBindingsSave: Mock
+  apiKeyStatus: Mock
 }
 
 interface MockInkmind {
   settings: MockSettingsApi
   log: { write: ReturnType<typeof vi.fn> }
+}
+
+function settingsMock(): MockSettingsApi {
+  return (window as unknown as { inkmind: { settings: MockSettingsApi } }).inkmind.settings
 }
 
 function setupWindowMock(overrides: { settings?: Partial<MockSettingsApi> } = {}) {
@@ -184,7 +188,7 @@ describe('settings store', () => {
     it('handles array response', async () => {
       setupWindowMock()
       const providers: Provider[] = [makeProvider({ id: 'p1' }), makeProvider({ id: 'p2' })]
-      window.inkmind.settings.providerList.mockResolvedValue(providers)
+      settingsMock().providerList.mockResolvedValue(providers)
 
       const store = useSettingsStore()
       await store.loadProviders()
@@ -196,7 +200,7 @@ describe('settings store', () => {
 
     it('handles empty array response', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerList.mockResolvedValue([])
+      settingsMock().providerList.mockResolvedValue([])
 
       const store = useSettingsStore()
       await store.loadProviders()
@@ -207,7 +211,7 @@ describe('settings store', () => {
 
     it('handles Error instance', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerList.mockRejectedValue(new Error('network error'))
+      settingsMock().providerList.mockRejectedValue(new Error('network error'))
 
       const store = useSettingsStore()
       await store.loadProviders()
@@ -219,11 +223,11 @@ describe('settings store', () => {
     it('providersError 持久保留失败原因，成功加载后清空（SettingsLayout 错误态与引导的数据源）', async () => {
       setupWindowMock()
       const store = useSettingsStore()
-      window.inkmind.settings.providerList.mockRejectedValueOnce(new Error('工作空间未初始化'))
+      settingsMock().providerList.mockRejectedValueOnce(new Error('工作空间未初始化'))
       await store.loadProviders()
       expect(store.providersState).toBe('error')
       expect(store.providersError).toBe('工作空间未初始化')
-      window.inkmind.settings.providerList.mockResolvedValueOnce([makeProvider()])
+      settingsMock().providerList.mockResolvedValueOnce([makeProvider()])
       await store.loadProviders()
       expect(store.providersError).toBe('')
       expect(store.providersState).toBe('loaded')
@@ -231,7 +235,7 @@ describe('settings store', () => {
 
     it('handles non-Error rejection', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerList.mockRejectedValue('string error')
+      settingsMock().providerList.mockRejectedValue('string error')
 
       const store = useSettingsStore()
       await store.loadProviders()
@@ -252,7 +256,7 @@ describe('settings store', () => {
         keySupported: true, oauthSupported: true, keyOptional: false, requiresBaseUrl: false,
         envFields: [], configured: false,
       }]
-      window.inkmind.settings.providerCatalog.mockResolvedValue({ providers })
+      settingsMock().providerCatalog.mockResolvedValue({ providers })
 
       const store = useSettingsStore()
       await store.loadCatalogProviders()
@@ -263,7 +267,7 @@ describe('settings store', () => {
 
     it('degrades to empty list with reason on failure (手工供应商链路不受影响)', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerCatalog.mockRejectedValue(new Error('目录不可读'))
+      settingsMock().providerCatalog.mockRejectedValue(new Error('目录不可读'))
 
       const store = useSettingsStore()
       await store.loadCatalogProviders()
@@ -279,23 +283,23 @@ describe('settings store', () => {
   describe('saveProvider', () => {
     it('saves provider successfully and reloads', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerSave.mockResolvedValue(undefined)
+      settingsMock().providerSave.mockResolvedValue(undefined)
       const providers: Provider[] = [makeProvider()]
-      window.inkmind.settings.providerList.mockResolvedValue(providers)
+      settingsMock().providerList.mockResolvedValue(providers)
 
       const store = useSettingsStore()
       const data = makeProviderFormData()
       await store.saveProvider(data)
 
-      expect(window.inkmind.settings.providerSave).toHaveBeenCalledWith(data)
+      expect(settingsMock().providerSave).toHaveBeenCalledWith(data)
       expect(store.providerFormState).toBe('success')
       expect(store.providers).toEqual(providers)
     })
 
     it('guards against submitting while already submitting', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerSave.mockResolvedValue(undefined)
-      window.inkmind.settings.providerList.mockResolvedValue([])
+      settingsMock().providerSave.mockResolvedValue(undefined)
+      settingsMock().providerList.mockResolvedValue([])
 
       const store = useSettingsStore()
       store.providerFormState = 'submitting'
@@ -304,12 +308,12 @@ describe('settings store', () => {
       await store.saveProvider(data)
 
       // Should not call providerSave since guard returns early
-      expect(window.inkmind.settings.providerSave).not.toHaveBeenCalled()
+      expect(settingsMock().providerSave).not.toHaveBeenCalled()
     })
 
     it('handles Error instance on save failure', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerSave.mockRejectedValue(new Error('save failed'))
+      settingsMock().providerSave.mockRejectedValue(new Error('save failed'))
 
       const store = useSettingsStore()
       const data = makeProviderFormData()
@@ -321,7 +325,7 @@ describe('settings store', () => {
 
     it('handles non-Error rejection on save failure', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerSave.mockRejectedValue('unknown error')
+      settingsMock().providerSave.mockRejectedValue('unknown error')
 
       const store = useSettingsStore()
       const data = makeProviderFormData()
@@ -333,8 +337,8 @@ describe('settings store', () => {
 
     it('clears previous form errors before saving', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerSave.mockResolvedValue(undefined)
-      window.inkmind.settings.providerList.mockResolvedValue([])
+      settingsMock().providerSave.mockResolvedValue(undefined)
+      settingsMock().providerList.mockResolvedValue([])
 
       const store = useSettingsStore()
       store.providerFormErrors.name = 'previous error'
@@ -355,21 +359,21 @@ describe('settings store', () => {
   describe('deleteProvider', () => {
     it('deletes provider successfully and reloads', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerDelete.mockResolvedValue(undefined)
+      settingsMock().providerDelete.mockResolvedValue(undefined)
       const providers: Provider[] = []
-      window.inkmind.settings.providerList.mockResolvedValue(providers)
+      settingsMock().providerList.mockResolvedValue(providers)
 
       const store = useSettingsStore()
       store.error = 'previous error'
       await store.deleteProvider('prov-1')
 
-      expect(window.inkmind.settings.providerDelete).toHaveBeenCalledWith({ id: 'prov-1' })
+      expect(settingsMock().providerDelete).toHaveBeenCalledWith({ id: 'prov-1' })
       expect(store.error).toBe('')
     })
 
     it('失败原样上抛且共享错误槽不留痕（toast 为单一错误通道）', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerDelete.mockRejectedValue(new Error('delete failed'))
+      settingsMock().providerDelete.mockRejectedValue(new Error('delete failed'))
 
       const store = useSettingsStore()
       await expect(store.deleteProvider('prov-1')).rejects.toThrow('delete failed')
@@ -378,7 +382,7 @@ describe('settings store', () => {
 
     it('非 Error 拒绝原样上抛且共享错误槽不留痕', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerDelete.mockRejectedValue('string error')
+      settingsMock().providerDelete.mockRejectedValue('string error')
 
       const store = useSettingsStore()
       await expect(store.deleteProvider('prov-1')).rejects.toBe('string error')
@@ -389,21 +393,21 @@ describe('settings store', () => {
   describe('setProviderEnabled', () => {
     it('切换停用开关后重拉供应商清单与模型清单', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerEnabledSet.mockResolvedValue({ success: true, enabled: false })
-      window.inkmind.settings.providerList.mockResolvedValue([])
-      window.inkmind.settings.modelList.mockResolvedValue({ models: [] })
+      settingsMock().providerEnabledSet.mockResolvedValue({ success: true, enabled: false })
+      settingsMock().providerList.mockResolvedValue([])
+      settingsMock().modelList.mockResolvedValue({ models: [] })
 
       const store = useSettingsStore()
       await store.setProviderEnabled('prov-1', false)
 
-      expect(window.inkmind.settings.providerEnabledSet).toHaveBeenCalledWith({ id: 'prov-1', enabled: false })
-      expect(window.inkmind.settings.providerList).toHaveBeenCalled()
-      expect(window.inkmind.settings.modelList).toHaveBeenCalled()
+      expect(settingsMock().providerEnabledSet).toHaveBeenCalledWith({ id: 'prov-1', enabled: false })
+      expect(settingsMock().providerList).toHaveBeenCalled()
+      expect(settingsMock().modelList).toHaveBeenCalled()
     })
 
     it('失败原样上抛（受控开关不翻转，toast 由面板承担）', async () => {
       setupWindowMock()
-      window.inkmind.settings.providerEnabledSet.mockRejectedValue(new Error('供应商不存在'))
+      settingsMock().providerEnabledSet.mockRejectedValue(new Error('供应商不存在'))
 
       const store = useSettingsStore()
       await expect(store.setProviderEnabled('prov-1', true)).rejects.toThrow('供应商不存在')
@@ -417,7 +421,7 @@ describe('settings store', () => {
     it('handles array response', async () => {
       setupWindowMock()
       const models: Model[] = [makeModel({ id: 'p1:m1' }), makeModel({ id: 'p1:m2' })]
-      window.inkmind.settings.modelDiscover.mockResolvedValue({ models })
+      settingsMock().modelDiscover.mockResolvedValue({ models })
 
       const store = useSettingsStore()
       const result = await store.discoverModels('prov-1')
@@ -430,7 +434,7 @@ describe('settings store', () => {
 
     it('handles error', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelDiscover.mockRejectedValue(new Error('discover failed'))
+      settingsMock().modelDiscover.mockRejectedValue(new Error('discover failed'))
 
       const store = useSettingsStore()
       const result = await store.discoverModels('prov-1')
@@ -453,7 +457,7 @@ describe('settings store', () => {
         makeModel({ id: 'p2:m1', providerId: 'p2' })
       ]
 
-      window.inkmind.settings.modelList.mockResolvedValue({ models })
+      settingsMock().modelList.mockResolvedValue({ models })
 
       const store = useSettingsStore()
       store.providers = providers
@@ -474,7 +478,7 @@ describe('settings store', () => {
       // 第一次调用挂起（模拟慢请求），第二次调用立即返回最新数据
       let resolveStale!: (value: { models: Model[] }) => void
       const stalePromise = new Promise<{ models: Model[] }>(resolve => { resolveStale = resolve })
-      const modelList = window.inkmind.settings.modelList as vi.Mock
+      const modelList = settingsMock().modelList as Mock
       modelList.mockImplementationOnce(() => stalePromise)
       modelList.mockResolvedValueOnce({ models: freshModels })
 
@@ -495,7 +499,7 @@ describe('settings store', () => {
 
     it('handles error', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelList.mockRejectedValue(new Error('load failed'))
+      settingsMock().modelList.mockRejectedValue(new Error('load failed'))
 
       const store = useSettingsStore()
       await store.loadModels()
@@ -513,38 +517,38 @@ describe('settings store', () => {
       const store = useSettingsStore()
       // 模型引用取 modelId → id → label 的回退链；三者皆空即无引用可落盘
       await expect(store.saveModel({ providerId: 'p1', label: '   ' })).rejects.toThrow(C().uiMessages.failureGenericPrefix)
-      expect(window.inkmind.settings.modelSave).not.toHaveBeenCalled()
+      expect(settingsMock().modelSave).not.toHaveBeenCalled()
     })
 
     it('modelId 为真实引用、label 仅作展示名（两者可不同）', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing', bindings: [] })
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing', bindings: [] })
 
       const store = useSettingsStore()
       store.providers = [makeProvider({ id: 'p1', name: 'OpenAI' })]
       store.models = [makeModel({ id: 'p1:existing', providerId: 'p1', label: 'existing' })]
 
-      await store.saveModel({ providerId: 'p1', modelId: 'gpt-4o', name: 'GPT-4o 正式版' })
+      await store.saveModel({ providerId: 'p1', modelId: 'gpt-4o', label: '', name: 'GPT-4o 正式版' })
 
-      expect(window.inkmind.settings.modelSave).toHaveBeenCalledWith({
+      expect(settingsMock().modelSave).toHaveBeenCalledWith({
         providerId: 'p1',
         models: [expect.objectContaining({ id: 'p1:gpt-4o', label: 'GPT-4o 正式版', name: 'GPT-4o 正式版' })],
       })
       // modelId 是入参便捷键，不进落盘结构
-      const savedModels = (window.inkmind.settings.modelSave.mock.calls[0] as [{ models: Array<Record<string, unknown>> }])[0].models
+      const savedModels = (settingsMock().modelSave.mock.calls[0] as [{ models: Array<Record<string, unknown>> }])[0].models
       expect(savedModels[0]).not.toHaveProperty('modelId')
     })
 
     it('saves model and merges into existing tree', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // saveModel 在绑定未加载过时补 loadBindings（if (!bindingsLoaded)，防陈旧默认模型误判；
       // 本文件各用例均为全新 store，故必然触发）：mock 须返回成功响应，
       // 否则默认 vi.fn() 的 undefined 会走静默异常降级路径、污染 store.error
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing', bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing', bindings: [] })
 
       const existingModel = makeModel({ id: 'p1:existing', providerId: 'p1', label: 'existing' })
 
@@ -555,7 +559,7 @@ describe('settings store', () => {
 
       await store.saveModel({ providerId: 'p1', label: 'new-model' })
 
-      expect(window.inkmind.settings.modelSave).toHaveBeenCalled()
+      expect(settingsMock().modelSave).toHaveBeenCalled()
       expect(store.models).toHaveLength(2)
       // providerModelTree 为 computed 派生：providers × models 自动重建
       expect(store.providerModelTree[0].models).toHaveLength(2)
@@ -563,10 +567,10 @@ describe('settings store', () => {
 
     it('saveModel 后新模型出现在派生树中', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // setDefaultModel 守卫：agentBindings 空且未加载时先补 loadBindings，mock 需返回成功响应（否则静默走设默认失败降级路径，污染 store.error）
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
       const store = useSettingsStore()
       store.providers = [makeProvider({ id: 'p1', name: 'OpenAI' })]
@@ -582,9 +586,9 @@ describe('settings store', () => {
 
     it('unknown provider does not produce tree entry', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
       const store = useSettingsStore()
       store.providers = []
@@ -600,10 +604,10 @@ describe('settings store', () => {
 
     it('sets default model when defaultModelId is null', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // setDefaultModel 守卫：agentBindings 空且未加载时先补 loadBindings（防全量覆盖清空磁盘绑定）
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
       const store = useSettingsStore()
       store.providers = [makeProvider({ id: 'p1' })]
@@ -613,7 +617,7 @@ describe('settings store', () => {
       await store.saveModel({ providerId: 'p1', label: 'model-1' })
 
       expect(store.defaultModelId).toBe('p1:model-1')
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:model-1',
         defaultThinkingLevel: null,
         bindings: []
@@ -622,9 +626,9 @@ describe('settings store', () => {
 
     it('does not set default model when defaultModelId already set', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
       // 同上：saveModel 在绑定未加载过时补 loadBindings（本文件各用例均为全新 store，故必然触发），mock 返回与既有默认模型一致的成功响应
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing-model', bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:existing-model', bindings: [] })
 
       const store = useSettingsStore()
       store.providers = [makeProvider({ id: 'p1' })]
@@ -634,7 +638,7 @@ describe('settings store', () => {
       await store.saveModel({ providerId: 'p1', label: 'model-2' })
 
       expect(store.defaultModelId).toBe('p1:existing-model')
-      expect(window.inkmind.settings.bindingSave).not.toHaveBeenCalled()
+      expect(settingsMock().bindingSave).not.toHaveBeenCalled()
     })
   })
 
@@ -644,12 +648,12 @@ describe('settings store', () => {
   describe('removeModel', () => {
     it('removes model from tree and models list', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // removeModel 在绑定未加载过时补 loadBindings（if (!bindingsLoaded)，防陈旧绑定失明；
       // 本文件各用例均为全新 store，故必然触发）：mock 须返回与预置态一致的成功响应，
       // 否则默认 vi.fn() 的 undefined 会走静默异常降级路径、污染 store.error
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
       const model1 = makeModel({ id: 'p1:m1', providerId: 'p1' })
       const model2 = makeModel({ id: 'p1:m2', providerId: 'p1' })
@@ -661,7 +665,7 @@ describe('settings store', () => {
 
       await store.removeModel('p1', 'p1:m1')
 
-      expect(window.inkmind.settings.modelSave).toHaveBeenCalledWith({
+      expect(settingsMock().modelSave).toHaveBeenCalledWith({
         providerId: 'p1',
         models: [model2],
         replace: true
@@ -672,10 +676,10 @@ describe('settings store', () => {
 
     it('删除模型：其容量覆盖键一并清除（孤儿键残留 = 不可命中的死配置）', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
-      window.inkmind.settings.providerSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().providerSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       store.models = [makeModel({ id: 'p1:m1', providerId: 'p1', label: 'm1' })]
@@ -689,7 +693,7 @@ describe('settings store', () => {
       await store.removeModel('p1', 'p1:m1')
 
       // 全字段覆盖契约：清空即显式 undefined（不得以缺省键残留空覆盖）
-      expect(window.inkmind.settings.providerSave).toHaveBeenCalledWith({
+      expect(settingsMock().providerSave).toHaveBeenCalledWith({
         id: 'p1',
         name: 'OpenAI',
         baseUrl: 'https://api.openai.com',
@@ -706,13 +710,13 @@ describe('settings store', () => {
     it('容量覆盖同步失败不阻断改名本身（模型与绑定已落盘，留痕即可）', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingGet.mockResolvedValue({
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
         bindings: [makeBinding({ modelId: 'p1:m1' })]
       })
-      window.inkmind.settings.providerSave.mockRejectedValue(new Error('供应商写入失败'))
+      settingsMock().providerSave.mockRejectedValue(new Error('供应商写入失败'))
 
       const store = useSettingsStore()
       store.models = [makeModel({ id: 'p1:m1', providerId: 'p1', label: 'm1' })]
@@ -729,8 +733,8 @@ describe('settings store', () => {
 
     it('no-op when model not found for providerId', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       store.models = []
@@ -740,17 +744,17 @@ describe('settings store', () => {
       await store.removeModel('p1', 'p1:m1')
 
       // 目标模型不在列表中：直接返回，不触发 IPC
-      expect(window.inkmind.settings.modelSave).not.toHaveBeenCalled()
+      expect(settingsMock().modelSave).not.toHaveBeenCalled()
       expect(store.models).toEqual([])
     })
 
     it('clears default model when removed model is default', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // 同上约定：loadBindings 成功后状态须与预置态等价（默认模型 p1:m1 + 指向它的绑定），
       // 使 hadStaleBinding/defaultModelId 分支走正常路径而非内部异常降级路径
-      window.inkmind.settings.bindingGet.mockResolvedValue({
+      settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
         bindings: [makeBinding({ modelId: 'p1:m1' })]
       })
@@ -766,7 +770,7 @@ describe('settings store', () => {
       await store.removeModel('p1', 'p1:m1')
 
       expect(store.defaultModelId).toBeNull()
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: null,
         defaultThinkingLevel: null,
         bindings: [{ agentId: 'worldview', agentName: 'worldview', modelId: null }]
@@ -775,9 +779,9 @@ describe('settings store', () => {
 
     it('does not clear default when removed model is not default', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
       // 同上约定：mock 返回与预置默认模型一致的成功响应，走正常路径
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:other-model', bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:other-model', bindings: [] })
 
       const model = makeModel({ id: 'p1:m1', providerId: 'p1' })
 
@@ -789,7 +793,7 @@ describe('settings store', () => {
       await store.removeModel('p1', 'p1:m1')
 
       expect(store.defaultModelId).toBe('p1:other-model')
-      expect(window.inkmind.settings.bindingSave).not.toHaveBeenCalled()
+      expect(settingsMock().bindingSave).not.toHaveBeenCalled()
     })
   })
 
@@ -799,10 +803,10 @@ describe('settings store', () => {
   describe('updateModel', () => {
     it('重命名模型：replace 落盘新列表并迁移默认模型与代理绑定', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // bindingsLoaded=false 的全新 store 在重命名分支补 loadBindings：mock 须与预置态一致
-      window.inkmind.settings.bindingGet.mockResolvedValue({
+      settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
         bindings: [makeBinding({ modelId: 'p1:m1' })]
       })
@@ -815,16 +819,16 @@ describe('settings store', () => {
       store.agentBindings = [makeBinding({ modelId: 'p1:m1' })]
 
       // 引用与展示名分离：modelId 决定真实引用（p1:m1-new），name 决定展示名
-      await store.updateModel('p1:m1', { providerId: 'p1', modelId: 'm1-new', name: '新名字', label: '', reasoning: true })
+      await store.updateModel('p1:m1', { providerId: 'p1', modelId: 'm1-new', name: '新名字', label: '' })
 
-      expect(window.inkmind.settings.modelSave).toHaveBeenCalledWith({
+      expect(settingsMock().modelSave).toHaveBeenCalledWith({
         providerId: 'p1',
-        models: [model2, expect.objectContaining({ id: 'p1:m1-new', label: '新名字', name: '新名字', reasoning: true })],
+        models: [model2, expect.objectContaining({ id: 'p1:m1-new', label: '新名字', name: '新名字' })],
         replace: true
       })
       expect(store.models.map(m => m.id)).toEqual(['p1:m2', 'p1:m1-new'])
       expect(store.defaultModelId).toBe('p1:m1-new')
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:m1-new',
         defaultThinkingLevel: null,
         bindings: [{ agentId: 'worldview', agentName: 'worldview', modelId: 'p1:m1-new' }]
@@ -833,10 +837,10 @@ describe('settings store', () => {
 
     it('重命名模型：供应商容量覆盖键同步迁移到新裸 id（contextWindow 不静默失效）', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
-      window.inkmind.settings.providerSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+      settingsMock().providerSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       // 覆盖键与磁盘模型条目同形（裸 id 'm1'，无 provider 前缀）
@@ -851,7 +855,7 @@ describe('settings store', () => {
       await store.updateModel('p1:m1', { providerId: 'p1', modelId: 'm1-new', label: 'm1' })
 
       // 全字段覆盖契约：其余覆盖键原样保留，旧键迁到新裸 id
-      expect(window.inkmind.settings.providerSave).toHaveBeenCalledWith({
+      expect(settingsMock().providerSave).toHaveBeenCalledWith({
         id: 'p1',
         name: 'OpenAI',
         baseUrl: 'https://api.openai.com',
@@ -866,14 +870,13 @@ describe('settings store', () => {
       expect(store.providers[0]?.modelOverrides).toEqual({ 'm1-new': { contextWindow: 200000 }, 'm2': { maxTokens: 4096 } })
     })
 
-    it('关闭深度思考声明：清除 reasoning 与手写 reasoningEfforts，保留未暴露的高级字段', async () => {
+    it('清除手写 reasoningEfforts 声明，保留未暴露的高级字段', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
       const store = useSettingsStore()
       store.models = [makeModel({
         id: 'p1:m1',
         providerId: 'p1',
-        reasoning: true,
         reasoningEfforts: { off: null, high: 'high' },
         contextWindow: 123
       })]
@@ -884,18 +887,18 @@ describe('settings store', () => {
       expect(saved?.reasoningEfforts).toBeUndefined()
       expect(saved?.contextWindow).toBe(123)
       // ID 未变：无绑定迁移，不落盘 bindings
-      expect(window.inkmind.settings.bindingSave).not.toHaveBeenCalled()
+      expect(settingsMock().bindingSave).not.toHaveBeenCalled()
     })
 
     it('目标模型不存在：抛错且不触发 IPC', async () => {
       setupWindowMock()
-      window.inkmind.settings.modelSave.mockResolvedValue(undefined)
+      settingsMock().modelSave.mockResolvedValue(undefined)
       const store = useSettingsStore()
       store.models = []
 
       await expect(store.updateModel('p1:missing', { providerId: 'p1', modelId: 'm1', name: 'm1', label: 'm1', reasoningEfforts: undefined }))
         .rejects.toThrow(C().settings.ui.editModelFailed)
-      expect(window.inkmind.settings.modelSave).not.toHaveBeenCalled()
+      expect(settingsMock().modelSave).not.toHaveBeenCalled()
     })
   })
 
@@ -905,7 +908,7 @@ describe('settings store', () => {
   describe('defaultThinkingLevel', () => {
     it('loadBindings：读入默认模型的变体偏好', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingGet.mockResolvedValue({
+      settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'high',
         bindings: []
@@ -918,20 +921,20 @@ describe('settings store', () => {
 
     it('setDefaultThinkingLevel：落盘 defaultThinkingLevel，auto/null 归零（键省略）', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', bindings: [] })
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', bindings: [] })
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       const store = useSettingsStore()
       await store.loadBindings()
 
       await store.setDefaultThinkingLevel('high')
-      expect(window.inkmind.settings.bindingSave).toHaveBeenLastCalledWith(expect.objectContaining({
+      expect(settingsMock().bindingSave).toHaveBeenLastCalledWith(expect.objectContaining({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'high',
       }))
       expect(store.defaultThinkingLevel).toBe('high')
 
       await store.setDefaultThinkingLevel(null)
-      const payload = window.inkmind.settings.bindingSave.mock.calls.at(-1)![0] as Record<string, unknown>
+      const payload = settingsMock().bindingSave.mock.calls.at(-1)![0] as Record<string, unknown>
       // 显式下发 null（缺键 = 主进程沿用磁盘旧值；只有显式 null 才是「清除」）
       expect(payload.defaultThinkingLevel).toBeNull()
       expect(store.defaultThinkingLevel).toBeNull()
@@ -939,20 +942,20 @@ describe('settings store', () => {
 
     it('setDefaultThinkingLevel：绑定未加载时先补加载；补加载失败即拒绝且不落盘', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingGet.mockRejectedValue(new Error('读取失败'))
+      settingsMock().bindingGet.mockRejectedValue(new Error('读取失败'))
       const store = useSettingsStore()
       // 全新 store：agentBindings 空且未加载 → 守卫先补加载，失败即抛中文原因
       await expect(store.setDefaultThinkingLevel('high')).rejects.toThrow(C().settings.ui.bindingsLoadFailed)
-      expect(window.inkmind.settings.bindingSave).not.toHaveBeenCalled()
+      expect(settingsMock().bindingSave).not.toHaveBeenCalled()
     })
 
     it('setDefaultThinkingLevel：绑定未加载但补加载成功时照常落盘', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', bindings: [] })
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', bindings: [] })
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       const store = useSettingsStore()
       await store.setDefaultThinkingLevel('off')
-      expect(window.inkmind.settings.bindingSave).toHaveBeenLastCalledWith(expect.objectContaining({
+      expect(settingsMock().bindingSave).toHaveBeenLastCalledWith(expect.objectContaining({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'off',
       }))
@@ -961,13 +964,13 @@ describe('settings store', () => {
 
     it('setDefaultModel：换默认模型即把默认变体归零（变体随模型）', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [] })
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [] })
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       const store = useSettingsStore()
       await store.loadBindings()
 
       await store.setDefaultModel('p1:m2')
-      const payload = window.inkmind.settings.bindingSave.mock.calls.at(-1)![0] as Record<string, unknown>
+      const payload = settingsMock().bindingSave.mock.calls.at(-1)![0] as Record<string, unknown>
       expect(payload.defaultModelId).toBe('p1:m2')
       expect(payload.defaultThinkingLevel).toBeNull()
       expect(store.defaultThinkingLevel).toBeNull()
@@ -983,7 +986,7 @@ describe('settings store', () => {
       const bindings: AgentModelBinding[] = [
         makeBinding({ agentId: 'worldview', modelId: 'p1:m1' })
       ]
-      window.inkmind.settings.bindingGet.mockResolvedValue({
+      settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
         bindings
       })
@@ -1002,14 +1005,14 @@ describe('settings store', () => {
   describe('saveBindings', () => {
     it('saves bindings successfully', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'worldview', modelId: 'p1:m1' })]
 
       await store.saveBindings(bindings, 'p1:m1')
 
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
@@ -1023,7 +1026,7 @@ describe('settings store', () => {
 
     it('uses current defaultModelId when nextDefaultModelId not provided', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       store.defaultModelId = 'p1:existing'
@@ -1031,7 +1034,7 @@ describe('settings store', () => {
 
       await store.saveBindings(bindings)
 
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:existing',
         defaultThinkingLevel: null,
         bindings: []
@@ -1040,7 +1043,7 @@ describe('settings store', () => {
 
     it('guards against concurrent saves', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       store.saving = true
@@ -1048,12 +1051,12 @@ describe('settings store', () => {
       const bindings: AgentModelBinding[] = [makeBinding()]
       await store.saveBindings(bindings)
 
-      expect(window.inkmind.settings.bindingSave).not.toHaveBeenCalled()
+      expect(settingsMock().bindingSave).not.toHaveBeenCalled()
     })
 
     it('throws on error and resets saving', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockRejectedValue(new Error('save failed'))
+      settingsMock().bindingSave.mockRejectedValue(new Error('save failed'))
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [makeBinding()]
@@ -1064,7 +1067,7 @@ describe('settings store', () => {
 
     it('序列化保留词表档位，缺失时归一为开启', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [
@@ -1076,7 +1079,7 @@ describe('settings store', () => {
 
       await store.saveBindings(bindings, 'p1:m1')
 
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
@@ -1089,7 +1092,7 @@ describe('settings store', () => {
 
     it('温度序列化：合法值随条目不随模型绑定下发，缺省/越界一律省略键', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [
@@ -1102,7 +1105,7 @@ describe('settings store', () => {
 
       await store.saveBindings(bindings, 'p1:m1')
 
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
@@ -1121,7 +1124,7 @@ describe('settings store', () => {
   describe('setDefaultModel', () => {
     it('delegates to saveBindings with current agentBindings', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'worldview' })]
@@ -1129,7 +1132,7 @@ describe('settings store', () => {
 
       await store.setDefaultModel('p1:new-default')
 
-      expect(window.inkmind.settings.bindingSave).toHaveBeenCalledWith({
+      expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:new-default',
         defaultThinkingLevel: null,
         bindings: [
@@ -1141,9 +1144,9 @@ describe('settings store', () => {
 
     it('handles null modelId', async () => {
       setupWindowMock()
-      window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
+      settingsMock().bindingSave.mockResolvedValue(undefined)
       // setDefaultModel 守卫：agentBindings 空且未加载时先补 loadBindings，mock 需返回成功响应
-      window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: 'p1:old', bindings: [] })
+      settingsMock().bindingGet.mockResolvedValue({ defaultModelId: 'p1:old', bindings: [] })
 
       const store = useSettingsStore()
       store.agentBindings = []
@@ -1162,7 +1165,7 @@ describe('settings store', () => {
     it('完整响应写入代理行、工具目录、MCP 目录与分组文案', async () => {
       setupWindowMock()
       const response = makeToolBindingsResponse()
-      window.inkmind.settings.toolBindingsGet.mockResolvedValue(response)
+      settingsMock().toolBindingsGet.mockResolvedValue(response)
 
       const store = useSettingsStore()
       await store.loadToolBindings()
@@ -1178,7 +1181,7 @@ describe('settings store', () => {
 
     it('handles error', async () => {
       setupWindowMock()
-      window.inkmind.settings.toolBindingsGet.mockRejectedValue(new Error('工具绑定读取失败'))
+      settingsMock().toolBindingsGet.mockRejectedValue(new Error('工具绑定读取失败'))
 
       const store = useSettingsStore()
       await store.loadToolBindings()
@@ -1195,8 +1198,8 @@ describe('settings store', () => {
   describe('saveToolBindings', () => {
     it('保存成功：落盘并按提交值回写勾选态', async () => {
       setupWindowMock()
-      window.inkmind.settings.toolBindingsSave.mockResolvedValue(undefined)
-      window.inkmind.settings.toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
+      settingsMock().toolBindingsSave.mockResolvedValue(undefined)
+      settingsMock().toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
 
       const store = useSettingsStore()
       await store.loadToolBindings()
@@ -1205,7 +1208,7 @@ describe('settings store', () => {
       const ok = await store.saveToolBindings(rows)
 
       expect(ok).toBe(true)
-      expect(window.inkmind.settings.toolBindingsSave).toHaveBeenCalledWith({ rows })
+      expect(settingsMock().toolBindingsSave).toHaveBeenCalledWith({ rows })
       expect(store.toolBindingAgents[0].bindings).toEqual(['read'])
       // 出厂基线原样保留（回写只覆盖勾选清单，逐项维护无豁免旁路）
       expect(store.toolBindingAgents[0].factoryBindings).toEqual(['read', 'write'])
@@ -1214,8 +1217,8 @@ describe('settings store', () => {
 
     it('handles error gracefully', async () => {
       setupWindowMock()
-      window.inkmind.settings.toolBindingsSave.mockRejectedValue(new Error('工具绑定写入失败'))
-      window.inkmind.settings.toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
+      settingsMock().toolBindingsSave.mockRejectedValue(new Error('工具绑定写入失败'))
+      settingsMock().toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
 
       const store = useSettingsStore()
       await store.loadToolBindings()
@@ -1254,9 +1257,9 @@ describe('mergeModels', () => {
 
   it('deduplicates by id', async () => {
     setupWindowMock()
-    window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-    window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-    window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+    settingsMock().modelSave.mockResolvedValue(undefined)
+    settingsMock().bindingSave.mockResolvedValue(undefined)
+    settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
     const store = useSettingsStore()
     store.providers = [makeProvider({ id: 'p1' })]
@@ -1269,9 +1272,9 @@ describe('mergeModels', () => {
 
   it('overwrites by id', async () => {
     setupWindowMock()
-    window.inkmind.settings.modelSave.mockResolvedValue(undefined)
-    window.inkmind.settings.bindingSave.mockResolvedValue(undefined)
-    window.inkmind.settings.bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
+    settingsMock().modelSave.mockResolvedValue(undefined)
+    settingsMock().bindingSave.mockResolvedValue(undefined)
+    settingsMock().bindingGet.mockResolvedValue({ defaultModelId: null, bindings: [] })
 
     const store = useSettingsStore()
     store.providers = [makeProvider({ id: 'p1' })]
@@ -1291,7 +1294,7 @@ describe('toolBindingToolsByGroup', () => {
 
   it('按 group 归拢目录工具，已登记分组取中文组名', async () => {
     setupWindowMock()
-    window.inkmind.settings.toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
+    settingsMock().toolBindingsGet.mockResolvedValue(makeToolBindingsResponse())
 
     const store = useSettingsStore()
     await store.loadToolBindings()
@@ -1306,7 +1309,7 @@ describe('toolBindingToolsByGroup', () => {
 
   it('未登记分组回落分组 id；MCP 工具不进分组（由 MCP 服务器目录整台勾选）', async () => {
     setupWindowMock()
-    window.inkmind.settings.toolBindingsGet.mockResolvedValue(makeToolBindingsResponse({
+    settingsMock().toolBindingsGet.mockResolvedValue(makeToolBindingsResponse({
       tools: [
         { name: 'read', label: '读取文件', group: 'files', description: '', mcp: false },
         { name: 'custom_tool', label: 'custom_tool', group: '未登记组', description: '', mcp: false },

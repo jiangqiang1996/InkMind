@@ -15,12 +15,6 @@
       "reason": "命令面与建会话的故障/兜底分支（4 行 + 2 个箭头）：(1) goal 命令的 pause/clear 主动叫停在途轮（需要先有一条真实的续行轮在跑，命令面临时会话路径的 e2e 覆盖面）；(2) 建会话时读权限模式失败回退出厂缺省（设置读盘故障才可达，属 fail-open 到安全默认的纵深——档位是安全增强，不该让一次读盘故障把「开不了会话」变成新故障面）；(3) 命令临时会话 dispose 失败与 error 重抛（清理语义不得吞掉原始业务错误）。均为命令面收口纵深，删除会让清理失败掀翻原始错误或让读盘故障阻断建会话。"
     },
     {
-      "file": "src/renderer/stores/chat.ts",
-      "maxUncoveredLines": 6,
-      "maxUncoveredFunctions": 0,
-      "reason": "渲染层会话状态机的防御早退（6 行）：(1) ensureStreamingMessage 命中同 taskId 已有消息时不再建承载消息（goal 续行轮 / 插话续段的去重闸门，只在同一 taskId 二次到达时命中）；(2) 回退/分支动作在「找不到下标或目标会话」时的 false 早退（真实 UI 只在计数器与实际列表一致时下发，单测构造不到错位）；(3) 排队区动作在 in-flight 时的重复提交闸门（需要两次点击在同一微任务窗口内）。都是状态机纵深，删掉会出现重复气泡或重复下发。"
-    },
-    {
       "file": "src/main/agent/dsh-runtime.ts",
       "maxUncoveredLines": 3,
       "maxUncoveredFunctions": 8,
@@ -34,15 +28,9 @@
     },
     {
       "file": "src/main/agent/session-manager.ts",
-      "maxUncoveredLines": 25,
-      "maxUncoveredFunctions": 3,
-      "reason": "会话状态机的竞态/纵深 25 行 + 3 个函数：(0) collectScriptContext 的 currentFilePath 路径形态复核——chat 入口已用 isScriptPath 判定后才进入该函数，新增调用点绕过入口时兜底，单测无法从合法入口构造；(1) 回退锚点清理时「别的会话的待送达锚点原样保留」的 continue——需要同一进程内两个会话键的待送达锚点交错，单测脚手架按单会话键构造，真实窗口多标签时才可达；(2) 直写成功后回填观察基线时的回读失败 catch——只在写入成功而随后读取遇到句柄/权限故障时可达；(3) 最后一个 await 之后到达的 abort 竞态前置判定（半截文本不得以终态帧收口）；(4) forward 的 send 失败 catch（窗口销毁竞态，getWebContents 已带 isDestroyed 守卫）；(5) collectWriterContext 的 currentFilePath 第二层防御（公共入口已过滤，新增调用点绕过时兜底）；(6) goal 续行轮观察者与驱动器协作的分支（轮内子会话/压缩转发、aborted 收口、第二轮开轮判定）——这些行需要「官方 dsh-goal-round-driver 在真实 Agent 上逐轮 followup」这一运行时行为，单测脚手架只能合成事件序列，真实驱动器路径属于 e2e 覆盖面；(7) 保留句柄释放失败的留痕与命令面注册分支。均为竞态收口与状态机纵深；删除会让中止/关窗竞态掀翻任务终态或让越过入口校验的路径扩大扫描根。"
-    },
-    {
-      "file": "src/main/skills/skills-manager.ts",
-      "maxUncoveredLines": 4,
-      "maxUncoveredFunctions": 1,
-      "reason": "技能目录树与只读读取的四处 TOCTOU/平台边界（4 行 + 1 个箭头）：(1) buildSkillTreeNodes 的 readdir 失败回空（条目在枚举与递归之间被删除或权限变化）；(2) 非 file/dir/symlink 的 dirent（POSIX FIFO/socket，Windows 上不存在）；(3) listSkillTree 中 resolveSkillEnableStates 拒绝时的空表回退（该函数自身吞掉读盘失败，只有编程性异常才走这里）；(4) 单文件技能 lstat 失败回退（列表与 lstat 之间文件消失）。四者都是枚举竞态/平台边界的纵深防线，删掉会让一次竞态删除掀翻整个设置页的技能树；保留为纵深。"
+      "maxUncoveredLines": 1,
+      "maxUncoveredFunctions": 0,
+      "reason": "会话状态机剩余单行覆盖残差：forkSessionLocked 生成 fork 持久键的表达式行在 V8 行级映射中未计入；fork 边界/种子消费/连续续聊/分支重试均已由 session-manager-fork 用例实测覆盖，其余命令面临时会话、goal 续行轮、待送达归属、事件转发与 dispose 失败收口分支均已补齐确定性用例；保留该 1 行残差豁免，不作为删除行为或放宽断言的理由。"
     },
     {
       "file": "src/main/fs/workspace-init.ts",
@@ -93,12 +81,6 @@
       "reason": "外部模式的 IO/异常边界（5 行 + 3 个错误路径回调）：目录枚举失败回空（目录在枚举与递归之间被删除或权限变化）、正文文件在 stat 后不是普通文件、单文件读取在 stat 之后失败时按 skipped 逐文件回报、技能脚本执行器抛出的非边界异常原样上抛。这些都是外部文件系统竞态/第三方脚本故障的收口，单测临时目录无法稳定构造「stat 后消失/变成目录」与「脚本运行器内部非边界异常」，保留为逐文件容错与错误透传的纵深。"
     },
     {
-      "file": "src/main/mcp-server/external/instructions-inline.ts",
-      "maxUncoveredLines": 1,
-      "maxUncoveredFunctions": 0,
-      "reason": "指令文件存在但读取失败（1 行）：路径存在性检查通过后、readFile 之前文件被删除或权限变化时返回带 error 的结构化回执。该窗口只能在真实并发删除/ACL 故障下命中，单测临时目录无法稳定构造；保留为「读失败不丢整段提示」的收口。"
-    },
-    {
       "file": "src/main/pipeline/compile.ts",
       "maxUncoveredLines": 4,
       "maxUncoveredFunctions": 0,
@@ -123,12 +105,6 @@
       "reason": "章节标题扫描的文件系统竞态与跨进程串行化边界：根目录 lstat 非 ENOENT 故障、递归条目在 readdir 与 lstat 之间消失、readdir 权限故障包装，以及同书写锁在进程内交错时的收尾分支。主路径已由真实临时目录用例覆盖，上述窗口需要 ACL/精确调度；保留为不覆盖并发同名章纲的防线。"
     },
     {
-      "file": "src/main/image/openai-image-fetch.ts",
-      "maxUncoveredLines": 12,
-      "maxUncoveredFunctions": 3,
-      "reason": "OpenAI 兼容图像 URL 归一化的网络边界分支：IPv6/映射地址判定、DNS 解析失败或私有地址、无响应体的回退路径、下载流超过上限后的取消以及不再有可下载 URL 的透传。单测覆盖公网 IP、内网拒绝与 HTTP 400/成功路径，DNS/流关闭受本机网络环境影响无法稳定构造；保留为防 SSRF 与防内存峰值的纵深。"
-    },
-    {
       "file": "src/main/pipeline/authoring.ts",
       "maxUncoveredLines": 18,
       "maxUncoveredFunctions": 6,
@@ -139,12 +115,6 @@
       "maxUncoveredLines": 1,
       "maxUncoveredFunctions": 0,
       "reason": "产物读取在真实路径复核与打开句柄之间的极窄窗口分支；主链、符号链接、越界与超大文件均有定向用例，剩余单行需在 open 前后精确替换目录实体，单测无法稳定构造；保留为读取安全纵深。"
-    },
-    {
-      "file": "src/main/pipeline/command-bus.ts",
-      "maxUncoveredLines": 2,
-      "maxUncoveredFunctions": 0,
-      "reason": "命令总线在取得启动锁后复检导入态的两条让位路径：一条来自非法 runId 的 fail-fast，一条来自跨进程导入刚落盘的竞态。主路径已单测，精确窗口需要两个真实进程同步交错；保留为不让导入与流水线并发写同一本书的防线。"
     },
     {
       "file": "src/main/pipeline/definition-store.ts",

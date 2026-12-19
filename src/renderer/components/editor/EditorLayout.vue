@@ -941,6 +941,7 @@ import { useAgentGoalStore } from '../../stores/agent-goal'
 import { useQuestionsStore } from '../../stores/questions'
 import { useApprovalStore } from '../../stores/approval'
 import { flushPendingSaves, hasPendingSaves } from '../../utils/pending-saves'
+import { remapEditorSessionState } from '../../utils/editor-view-session'
 import { baseName } from '../../utils/editor-paths'
 import { useFloatingAssistantStore } from '../../stores/floatingAssistant'
 import { useAiModeStore } from '../../stores/aiMode'
@@ -2288,6 +2289,16 @@ function remapOpenedTab(oldPath: string, newPath: string, isDirectory: boolean) 
   }
   saveTimers.clearMany(dirtyOldToNew.keys())
   saveTimers.clear(oldPath)
+  // 未挂载标签的编辑器会话缓存（撤销栈/滚动位置）随路径换键迁移：旧键随后会被 prune 清掉，
+  // 不迁移则切回改名后的文件撤销历史清零
+  for (const tab of editor.tabs) {
+    const nextId = tab.path === oldPath
+      ? newPath
+      : isDirectory && tab.path.startsWith(prefix) ? `${newPath}/${tab.path.slice(oldPath.length + 1)}` : null
+    if (!nextId || nextId === tab.id) continue
+    if (editor.tabs.some(other => other !== tab && other.id === nextId)) continue
+    remapEditorSessionState(tab.id, nextId)
+  }
   const convertedTextTabs = editor.remapTabPath(oldPath, newPath, isDirectory)
   for (const newId of dirtyOldToNew.values()) {
     if (editor.tabs.some(tab => tab.id === newId)) scheduleTabSave(newId, newId)
@@ -2605,7 +2616,7 @@ function scheduleTabSave(tabId: string, tabPath: string) {
  *  performWriteTab 成功按版本号标记 saved，失败回退 dirty 并提示；返回是否已写盘（全局替换 flush 据此剔除失败文件）。
  *  allowDivergence：仅「保留我的版本」使用——用户已明确授权覆盖，横幅在写盘成功前不撤（撤早了
  *  测试/用户会以为已落定，Ctrl+S 可能在首个写入在途时再发一次）。 */
-function writeTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean } = {}): Promise<boolean> {
+function writeTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean; manual?: boolean } = {}): Promise<boolean> {
   const previous = tabWriteChains.get(tabId) ?? Promise.resolve(true)
   const run = previous.catch(() => false).then(() => performWriteTab(tabId, tabPath, version, options))
   tabWriteChains.set(tabId, run)
@@ -2616,7 +2627,7 @@ function writeTab(tabId: string, tabPath: string, version?: number, options: { a
   return run
 }
 
-async function performWriteTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean } = {}): Promise<boolean> {
+async function performWriteTab(tabId: string, tabPath: string, version?: number, options: { allowDivergence?: boolean; manual?: boolean } = {}): Promise<boolean> {
   if (!editor.tabs.some(item => item.id === tabId)) return false
   // §一-34：磁盘分叉未裁决前拦截自动保存，防止防抖定时器静默覆盖磁盘新内容
   if (!options.allowDivergence && diskDivergencePaths.has(tabPath)) return false
@@ -2651,9 +2662,15 @@ async function performWriteTab(tabId: string, tabPath: string, version?: number,
     // 不弹「自动保存失败」——那会把外部改动说成故障，且横幅才有处置入口。
     if (isDiskConflictError(error)) {
       diskDivergencePaths.add(tabPath)
+      if (options.manual) message.warning(C().uiMessages.editorDiskDivergenceSaveBlocked)
       return false
     }
-    message.error(`自动保存失败：${describeThrown(error)}`)
+    if (options.manual) {
+      notify(APP_NAME, `保存失败：${describeThrown(error)}`)
+      message.error(`保存失败：${describeThrown(error)}`)
+    } else {
+      message.error(`自动保存失败：${describeThrown(error)}`)
+    }
     return false
   }
 }
@@ -2708,32 +2725,9 @@ async function saveActive() {
   // 使已完成的旧写入仍能经 isCurrent 判定过期，不误报 dirty
   // （置于锁定/脏检查之后：早退路径不得吞掉已在途的防抖保存）
   saveTimers.cancelPending(tab.id)
-  const content = activeContent.value
-  editor.setTabSaveState(tab.id, 'saving')
-  rememberSelfWrite(tab.path, content)
-  // 写前比较（CAS）与自动保存同一口径：手动保存同样不得覆盖外部改动（§一-34 的检测是
-  // 事件驱动的第二道，防抖窗口内的外部写入只有主侧锁内比较才拦得住）
-  const expectedContent = editor.tabDiskContent(tab.id)
-  try {
-    await window.inkmind.editor.writeFile({
-      filePath: tab.path,
-      content,
-      ...(expectedContent === undefined ? {} : { expectedContent }),
-    })
-    // 写成功：写进去的内容就是新的磁盘事实——不刷新会让下一次自动保存拿陈旧基准判成冲突
-    editor.setTabDiskContent(tab.id, content)
-    editor.setTabSaveState(tab.id, editor.editorContents[tab.id]?.content === content ? 'saved' : 'dirty')
-  } catch (error) {
-    clearSelfWrite(tab.path)
-    editor.setTabSaveState(tab.id, 'dirty')
-    if (isDiskConflictError(error)) {
-      diskDivergencePaths.add(tab.path)
-      message.warning(C().uiMessages.editorDiskDivergenceSaveBlocked)
-      return
-    }
-    notify(APP_NAME, `保存失败：${describeThrown(error)}`)
-    message.error(`保存失败：${describeThrown(error)}`)
-  }
+  // 与自动保存共用同一条 tabWriteChains 串行车道：后一次写入等前一次回执后才读 CAS 基准，
+  // 手动保存不再绕过队列与在途自动保存并发写盘（旧实现会拿旧快照冲突或覆盖新内容）
+  await writeTab(tab.id, tab.path, undefined, { manual: true })
 }
 
 async function closeTab(tabId: string) {
@@ -3469,6 +3463,7 @@ const unregisterEscapeFallback = registerEscapeLayer(() => {
 useEscapeClose(() => renameDialogVisible.value && !renameSubmitting.value, () => { cancelRename() })
 useEscapeClose(() => workspaceScopeDialogVisible.value, () => { workspaceScopeDialogVisible.value = false })
 useEscapeClose(() => replaceReportVisible.value, () => { replaceReportVisible.value = false })
+useEscapeClose(() => scriptPreviewOpen.value, () => { scriptPreviewOpen.value = false })
 
 /** 是否有模态对话框打开：宿主快捷键在模态期间一律不分发（否则 Ctrl+W 会在弹窗背后关标签、
  *  Ctrl+Shift+N 会叠出第二个新建框）。流水线抽屉虽然非模态，但它遮住半屏工作区，宿主快捷键
@@ -3478,6 +3473,7 @@ const modalDialogOpen = computed(() => Boolean(
   || renameDialogVisible.value
   || workspaceScopeDialogVisible.value
   || replaceReportVisible.value
+  || scriptPreviewOpen.value
   || renameBookVisible.value
   || writing.rewriteDialogOpen
   || writing.batchDialogOpen
@@ -4502,14 +4498,19 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = false
   if (windowClosePending) return
   windowClosePending = true
-  void flushPendingSaves()
-    .then(() => prepareCloseTabs(editor.tabs.map(tab => tab.id)))
-    .then(ok => {
-      if (ok) {
-        allowWindowClose = true
-        window.close()
-      }
-    }).finally(() => { windowClosePending = false })
+  void (async () => {
+    const pendingSaved = await flushPendingSaves()
+    if (!pendingSaved) {
+      // 可视编辑面仍有未落盘内容：中止关闭并提示（窗口保持打开，内容留在编辑器里可重试/复制）
+      message.warning(C().uiMessages.saveCancelledNotSaved)
+      return
+    }
+    const ok = await prepareCloseTabs(editor.tabs.map(tab => tab.id))
+    if (ok) {
+      allowWindowClose = true
+      window.close()
+    }
+  })().finally(() => { windowClosePending = false })
 }
 
 onBeforeRouteLeave(() => {
@@ -4518,7 +4519,13 @@ onBeforeRouteLeave(() => {
   chat.flushPersistTranscript()
   fontSizeStore.flush()
   // 可视化编辑器与流水线编排同样先落盘再离开：切书会卸载组件，防抖尾部不冲就丢
-  return flushPendingSaves().then(() => prepareCloseTabs(editor.tabs.map(tab => tab.id)))
+  return flushPendingSaves().then(saved => {
+    if (!saved) {
+      message.warning(C().uiMessages.saveCancelledNotSaved)
+      return false
+    }
+    return prepareCloseTabs(editor.tabs.map(tab => tab.id))
+  })
 })
 </script>
 

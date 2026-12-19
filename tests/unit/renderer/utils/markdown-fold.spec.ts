@@ -87,7 +87,7 @@ describe('markdownFoldExtension：接入 CM6 foldService', () => {
   it('标题行可折叠，折叠区间覆盖整节', () => {
     const doc = '# T\n## A\nx\ny\n## B\nz'
     const state = EditorState.create({ doc, extensions: [markdownFoldExtension()] })
-    const range = foldable(state, state.doc.line(2).from)
+    const range = foldable(state, state.doc.line(2).from, state.doc.line(2).to)
     expect(range).not.toBeNull()
     expect(range!.from).toBe(state.doc.line(2).to)
     expect(range!.to).toBe(state.doc.line(4).to)
@@ -95,6 +95,6 @@ describe('markdownFoldExtension：接入 CM6 foldService', () => {
 
   it('不可折叠行返回 null', () => {
     const state = EditorState.create({ doc: 'plain paragraph', extensions: [markdownFoldExtension()] })
-    expect(foldable(state, state.doc.line(1).from)).toBeNull()
+    expect(foldable(state, state.doc.line(1).from, state.doc.line(1).to)).toBeNull()
   })
 })

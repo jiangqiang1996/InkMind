@@ -47,7 +47,8 @@
     "dist:linux:zip": "node scripts/pack/dist.mjs linux zip",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "typecheck:main": "tsc --noEmit -p tsconfig.node.json",
-    "lint": "npm run typecheck && npm run typecheck:main",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
+    "lint": "npm run typecheck && npm run typecheck:main && npm run typecheck:tests",
     "test": "vitest run && vitest run -c vitest.integration.config.ts",
     "test:unit": "vitest run",
     "test:integration": "vitest run -c vitest.integration.config.ts",
@@ -68,7 +69,7 @@
     "test:e2e:acceptance": "playwright test -c tests/e2e/playwright.acceptance.config.ts",
     "test:real": "node scripts/test/real-model-lane.mjs",
     "test:real:check": "node scripts/test/real-model-lane.mjs --check",
-    "test:verify": "npm run typecheck:main && npm run typecheck && npm run test:unit && npm run test:integration && npm run test:coverage"
+    "test:verify": "npm run typecheck:main && npm run typecheck && npm run typecheck:tests && npm run test:unit && npm run test:integration && npm run test:coverage"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.101",
@@ -176,12 +177,16 @@
     "@koromix/koffi-linux-arm64": "3.3.3",
     "@koromix/koffi-linux-x64": "3.3.3",
     "@koromix/koffi-win32-arm64": "3.3.3",
-    "@koromix/koffi-win32-x64": "3.3.3"
+    "@koromix/koffi-win32-x64": "3.3.3",
+    "koffi": "3.3.3"
   },
   "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
     "@codemirror/merge": "6.12.3",
+    "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.4",
     "@codemirror/view": "^6.43.15",
     "@modelcontextprotocol/server-everything": "^2026.8.31",
@@ -222,17 +227,13 @@
     "koffi": "3.3.3"
   },
   "allowScripts": {
-    "esbuild@0.25.12": true,
-    "esbuild@0.28.2": true,
     "koffi@3.3.3": true,
     "node-pty@1.2.0-beta.15": true,
     "protobufjs@7.6.6": true,
     "@parcel/watcher@2.6.0": true,
     "vue-demi@0.14.10": true,
     "electron-winstaller@5.4.0": true,
-    "@google/genai@2.21.0": true,
-    "@google/genai@1.52.0": true,
     "@deepseek-ai/dsh-subprocess-local@0.3.0-rc.2": true,
-    "electron@44.7.0": true
+    "fsevents@2.3.3": true
   }
 }

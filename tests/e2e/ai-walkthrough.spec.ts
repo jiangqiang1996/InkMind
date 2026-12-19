@@ -335,7 +335,7 @@ test('W2: 全状态遍历采集', async () => {
             novelId: nid,
             name: '走查演示流水线',
             description: 'AI 视觉走查探针创建',
-            stages: [{ id: 'stage-1', agentId: 'writer', label: '走查阶段', instruction: '写一句话开篇。', dependsOn: [], enabled: true }],
+            blocks: [{ kind: 'task', id: 'walkthrough-task', agentId: 'writer', goal: '写一句话开篇。', writes: ['正文/走查.md'] }],
           })
         }, novelId)
       }

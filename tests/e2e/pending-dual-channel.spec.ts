@@ -154,7 +154,7 @@ async function startSlowRound(text: string) {
 }
 
 /** 面板截图取证（落 e2e 证据根，文件名带序号便于逐帧比对） */
-async function shot(ga: ReturnType<typeof panel>, name: string) {
+async function shot(ga: Awaited<ReturnType<typeof panel>>, name: string) {
   await ga.screenshot({ path: join(e2eResultsRoot, `pending-${name}.png`) })
 }
 

@@ -30,7 +30,7 @@ import { readCharacterCard } from '../../../shared/character-card-format.js'
 import { importChapterFileStem } from '../../../shared/import-naming.js'
 import { chapterBodyPath } from '../../agent/import-place.js'
 import { placeImportFromDisk } from '../../agent/import-ops.js'
-import { finishImport, resolveImportSources, stageImport } from '../../agent/import-staging.js'
+import { assertActiveImport, finishImport, resolveImportSources, stageImport } from '../../agent/import-staging.js'
 import { newMcpTaskId } from '../task-id.js'
 import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
@@ -614,27 +614,33 @@ async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
 async function bookStatsTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
   const bodyFiles = await listTextFiles(context.novelPath, C().dirNames.mainText)
+  const volumeFilter = typeof args.volume === 'string' ? args.volume.trim() : ''
   const maxChapters = Math.max(1, C().mcpServer.external.bookStatsMaxChapters)
-  if (bodyFiles.length > maxChapters) {
+  // 卷筛选先于上限判定：超限书按报错建议传 volume 分批统计时不得仍被整书计数拒绝
+  const scopedFiles = volumeFilter
+    ? bodyFiles.filter(rel => {
+        const parts = rel.split('/')
+        return (parts.length >= 3 ? parts[1] : '') === volumeFilter
+      })
+    : bodyFiles
+  if (scopedFiles.length > maxChapters) {
     throw new ToolCallError('正文文件数超过统计上限', {
       ok: false,
       code: 'TOO_MANY_CHAPTERS',
-      message: `正文文件 ${bodyFiles.length} 个，超过统计上限 ${maxChapters}；请用 volume 参数按卷分批统计。`,
-      files: bodyFiles.length,
+      message: `正文文件 ${scopedFiles.length} 个，超过统计上限 ${maxChapters}；请用 volume 参数按卷分批统计。`,
+      files: scopedFiles.length,
       limit: maxChapters,
     })
   }
-  const volumeFilter = typeof args.volume === 'string' ? args.volume.trim() : ''
   const detailLimit = Math.max(1, C().mcpServer.external.bookStatsDetailLimit)
   const maxFileBytes = C().bodyInspect.inspectMaxFileBytes
   const chapters: Array<{ number: number; title: string; volume: string | null; relPath: string; words: number }> = []
   const skipped: Array<{ relPath: string; reason: string }> = []
   const volumeTotals = new Map<string, { chapterCount: number; words: number }>()
   let totalWords = 0
-  for (const rel of bodyFiles) {
+  for (const rel of scopedFiles) {
     const parts = rel.split('/')
     const volume = parts.length >= 3 ? parts[1] : ''
-    if (volumeFilter && volume !== volumeFilter) continue
     const number = parseChapterNumber(basename(rel))
     if (number === null) {
       skipped.push({ relPath: rel, reason: '文件名解析不出章号（章节文件名契约 = NNNN-标题）' })
@@ -746,6 +752,7 @@ async function importNovelTool(args: Record<string, unknown>): Promise<unknown> 
 
 async function importPlaceTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
+  assertActiveImport(context.novelId)
   const planPath = requireAbsolutePath(args.planPath, 'planPath')
   const placed = await placeImportFromDisk({
     novelId: context.novelId,

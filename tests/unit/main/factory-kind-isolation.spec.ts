@@ -62,23 +62,23 @@ describe('出厂技能 projectKind 隔离契约', () => {
     }
   })
 
-  it('资产提取技能：中英文提示词双交付、默认只交付提示词、按需出图工具声明齐全', async () => {
+  it('资产提取技能：角色外形与音色描述、场景/道具外形描述，只写描述不写生图提示词', async () => {
     const dir = join(skillsDir, 'extract-visual-assets')
     const skill = await readFile(join(dir, 'SKILL.md'), 'utf-8')
-    expect(skill).toContain('## 中文提示词')
-    expect(skill).toContain('## English Prompt')
-    expect(skill).toContain('默认只交付提示词')
+    expect(skill).toContain('## 外形描述')
+    expect(skill).toContain('## 音色描述')
+    expect(skill).not.toContain('## 中文提示词')
+    expect(skill).not.toContain('## English Prompt')
+    expect(skill).toContain('只交付外形与音色描述')
+    expect(skill).toContain('不写生图提示词')
     expect(skill).toContain('角色')
     expect(skill).toContain('场景')
     expect(skill).toContain('道具')
     expect(skill).toContain('剧本/视觉资产/')
-    expect(skill).toContain('cover_text: false')
-    expect(skill).toContain('用户没有明确')
-    expect(skill).toContain('generate_image')
-    expect(skill).toContain('image-edit')
+    expect(skill).not.toContain('generate_image')
     expect(existsSync(join(dir, 'references'))).toBe(true)
     const manifest = JSON.parse(await readFile(join(dir, 'skill.json'), 'utf-8')) as { tools?: string[] }
-    expect(manifest.tools).toEqual(expect.arrayContaining(['read', 'write', 'generate_image']))
+    expect(manifest.tools).toEqual(['read', 'write'])
   })
 
   it('代理技能绑定隔离：小说代理不绑定剧本专属技能，screenwriter 绑定 4 个剧本专属技能', async () => {

@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   importRunning: false,
   importChecks: 0,
   importBusyAt: 0,
+  pausedChecks: 0,
+  pausedAt: 0,
   leaseAt: 0,
 }))
 
@@ -36,7 +38,10 @@ vi.mock('../../../src/main/pipeline/run-registry.js', () => ({
   activeRunHandle: () => state.handle,
 }))
 vi.mock('../../../src/main/pipeline/records.js', () => ({
-  hasPausedRun: async () => state.paused,
+  hasPausedRun: async () => {
+    state.pausedChecks += 1
+    return state.paused || state.pausedAt === state.pausedChecks
+  },
   hasForeignLiveLease: async () => false,
   isRunLeaseLive: () => state.liveLease,
   abortPausedRun: async () => { state.abortCalls += 1; return state.abortedPaused },
@@ -121,6 +126,8 @@ beforeEach(() => {
   state.importRunning = false
   state.importChecks = 0
   state.importBusyAt = 0
+  state.pausedChecks = 0
+  state.pausedAt = 0
   state.leaseAt = 0
   state.live = null
   state.liveLease = false
@@ -163,6 +170,25 @@ describe('command-bus', () => {
     })).rejects.toThrow('正在导入')
     expect(state.releases).toEqual(['r1'])
     expect(state.begin).toHaveLength(0)
+  })
+
+  it('取得启动锁后复检暂停软锁：锁内出现暂停运行则释放锁且不起跑', async () => {
+    state.pausedAt = 2
+    await expect(startPipeline(context, {
+      runId: 'r1', pipelineId: 'p1', pipelineName: '测试', compiled, params: {},
+    })).rejects.toThrow('暂停中的运行')
+    expect(state.releases).toEqual(['r1'])
+    expect(state.begin).toHaveLength(0)
+  })
+
+  it('继续取得启动锁后复检导入态：锁内才发现导入则释放锁且不写租约', async () => {
+    state.run = { runId: 'r1', status: 'paused', pipelineId: 'p1', attempt: 2 } as PipelineRun
+    state.plan = { units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] } }
+    state.importBusyAt = 2
+    await expect(resumePipeline(context, 'r1')).rejects.toThrow('正在导入')
+    expect(state.releases).toEqual(['r1'])
+    expect(state.leases).toEqual([])
+    expect(state.resume).toHaveLength(0)
   })
 
   it('启动返回权威单元键与句柄', async () => {

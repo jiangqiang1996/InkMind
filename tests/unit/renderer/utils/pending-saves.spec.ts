@@ -7,22 +7,24 @@ describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
     const off = registerPendingSave({ hasPending: () => false, flush })
     try {
       expect(hasPendingSaves()).toBe(false)
-      await flushPendingSaves()
+      await expect(flushPendingSaves()).resolves.toBe(true)
       expect(flush).not.toHaveBeenCalled()
     } finally {
       off()
     }
   })
 
-  it('任一探针有待落盘即报告，flush 并行收口全部待落盘项', async () => {
-    const flushA = vi.fn(async () => undefined)
-    const flushB = vi.fn(async () => undefined)
-    const offA = registerPendingSave({ hasPending: () => true, flush: flushA })
-    const offB = registerPendingSave({ hasPending: () => true, flush: flushB })
+  it('任一探针有待落盘即报告，flush 并行收口全部待落盘项并返回全部成功', async () => {
+    let pendingA = true
+    let pendingB = true
+    const flushA = vi.fn(async () => { pendingA = false })
+    const flushB = vi.fn(async () => { pendingB = false })
+    const offA = registerPendingSave({ hasPending: () => pendingA, flush: flushA })
+    const offB = registerPendingSave({ hasPending: () => pendingB, flush: flushB })
     const offClean = registerPendingSave({ hasPending: () => false, flush: vi.fn() })
     try {
       expect(hasPendingSaves()).toBe(true)
-      await flushPendingSaves()
+      await expect(flushPendingSaves()).resolves.toBe(true)
       expect(flushA).toHaveBeenCalledTimes(1)
       expect(flushB).toHaveBeenCalledTimes(1)
     } finally {
@@ -32,16 +34,28 @@ describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
     }
   })
 
-  it('单个探针抛错不阻断其余探针（allSettled 隔离）', async () => {
-    const ok = vi.fn()
+  it('单个探针抛错不阻断其余探针（allSettled 隔离），但整体判失败', async () => {
+    let pendingOk = true
+    const ok = vi.fn(async () => { pendingOk = false })
     const offBad = registerPendingSave({ hasPending: () => true, flush: () => { throw new Error('保存失败') } })
-    const offOk = registerPendingSave({ hasPending: () => true, flush: ok })
+    const offOk = registerPendingSave({ hasPending: () => pendingOk, flush: ok })
     try {
-      await expect(flushPendingSaves()).resolves.toBeUndefined()
+      await expect(flushPendingSaves()).resolves.toBe(false)
       expect(ok).toHaveBeenCalledTimes(1)
     } finally {
       offBad()
       offOk()
+    }
+  })
+
+  it('探针 flush 后仍待落盘或显式返回 false：整体判失败（宿主据此中止关闭/离开）', async () => {
+    const offStuck = registerPendingSave({ hasPending: () => true, flush: vi.fn(async () => undefined) })
+    const offFailed = registerPendingSave({ hasPending: () => true, flush: vi.fn(async () => false) })
+    try {
+      await expect(flushPendingSaves()).resolves.toBe(false)
+    } finally {
+      offStuck()
+      offFailed()
     }
   })
 

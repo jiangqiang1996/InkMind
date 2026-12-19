@@ -144,7 +144,7 @@ afterEach(async () => {
 })
 
 describe('出厂技能增量交付：清单外但已在盘的技能', () => {
-  it('技能目录已在盘而清单未记录：认领入清单且不覆盖用户改动', async () => {
+  it('技能目录已在盘而清单未记录：认领入清单并按出厂包恢复内容（副本不是定制通道）', async () => {
     await seedOnce()
     const marker = await readMarker()
     const ids = marker.seededSkills as string[]
@@ -157,8 +157,9 @@ describe('出厂技能增量交付：清单外但已在盘的技能', () => {
     // 认领入清单（追加到清单末尾，顺序无关紧要）
     expect((await readMarker()).seededSkills).toEqual(expect.arrayContaining(ids))
     expect(((await readMarker()).seededSkills as string[]).sort()).toEqual([...ids].sort())
-    // 认领而非重交付：盘上内容（用户改动）未被出厂内容覆盖
-    expect(await readFile(skillPath(adopted!), 'utf-8')).toBe('# 用户改动')
+    // 出厂管理内容：清单外但已在盘的同名出厂技能目录被认领后按捆绑包恢复
+    const bundledMd = await readFile(join(bundled.real.resolveBundledDefaultsDir(), 'skills', adopted!, 'SKILL.md'), 'utf-8')
+    expect(await readFile(skillPath(adopted!), 'utf-8')).toBe(bundledMd)
   }, 60_000)
 })
 
@@ -334,15 +335,16 @@ describe('出厂技能包内容更新交付（seededSkillDigests 台账）', () 
     expect(((await readMarker()).seededSkillDigests as Record<string, string>)[SKILL_ID]).toBe(bundledSkillDigest())
   }, 60_000)
 
-  it('用户手改工作空间副本：出厂包内容未变时保留手改（摘要判定的是出厂交付基线）', async () => {
+  it('用户手改工作空间副本：与出厂包不一致即整包恢复（副本不是定制通道）', async () => {
     await seedOnce()
-    const edited = '用户手改正文（出厂包未变不得覆盖）'
+    const edited = '用户手改正文（出厂包未变也不保留：出厂技能包由版本更新维护）'
     await writeFile(skillPath(SKILL_ID), edited, 'utf-8')
 
     await seedOnce()
 
-    expect(await readFile(skillPath(SKILL_ID), 'utf-8')).toBe(edited)
+    expect(await readFile(skillPath(SKILL_ID), 'utf-8')).toBe(await bundledSkillFile('SKILL.md'))
     expect(await stagingResidue(SKILL_ID)).toEqual([])
+    expect(((await readMarker()).seededSkillDigests as Record<string, string>)[SKILL_ID]).toBe(bundledSkillDigest())
   }, 60_000)
 
   it('出厂包内容变化（摘要台账落后）：整包覆盖交付且摘要台账更新', async () => {

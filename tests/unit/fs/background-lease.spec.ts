@@ -163,4 +163,19 @@ describe('hasForeignLiveTaskLease', () => {
     expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
     expect(existsSync(leaseFileOf(novelDir, 'broken'))).toBe(false)
   })
+
+  it('非 .json 条目跳过；读取失败的 .json 条目（目录占用）跳过且不删除；残畸形对象/非法 pid 清理', () => {
+    mkdirSync(leaseDirOf(novelDir), { recursive: true })
+    writeFileSync(join(leaseDirOf(novelDir), 'notes.txt'), 'ignore', 'utf-8')
+    mkdirSync(join(leaseDirOf(novelDir), 'unreadable.json'), { recursive: true })
+    writeFileSync(leaseFileOf(novelDir, 'array-shape'), '[]', 'utf-8')
+    writeFileSync(leaseFileOf(novelDir, 'bad-pid'), JSON.stringify({ pid: 0, at: '' }), 'utf-8')
+
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
+    // 目录占用条目不删除；可读的畸形残留被清理
+    expect(existsSync(join(leaseDirOf(novelDir), 'unreadable.json'))).toBe(true)
+    expect(existsSync(leaseFileOf(novelDir, 'array-shape'))).toBe(false)
+    expect(existsSync(leaseFileOf(novelDir, 'bad-pid'))).toBe(false)
+    expect(existsSync(join(leaseDirOf(novelDir), 'notes.txt'))).toBe(true)
+  })
 })

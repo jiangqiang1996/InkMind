@@ -16,7 +16,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
-import { createNovelViaUI, novelDir, NOVEL_SETUP_TIMEOUT_MS } from './helpers/workspace'
+import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { seedRealModelConfig } from './helpers/real-model'
 
@@ -98,7 +98,7 @@ test.beforeAll(async () => {
   await mkdir(join(novelDir(session, NOVEL), '资料库', '参考资料'), { recursive: true })
   await writeFile(targetPath(), ORIGINAL, 'utf-8')
   await openChatPanel(workspace)
-}, NOVEL_SETUP_TIMEOUT_MS)
+})
 
 test.afterAll(async () => {
   await closeElectronSession(session)
@@ -130,7 +130,7 @@ test('P1 仅可查看：真实模型改写资料文件被沙箱拒绝，磁盘�
   // 拒绝原因必须对用户/模型可见且是可执行的（提到「仅可查看」），不是静默失败
   const transcript = (await workspace.locator('.workspace-panel.open').allInnerTexts()).join('\n')
   expect(transcript).toContain('仅可查看')
-}, 600_000)
+})
 
 test('P3 仅可查看下不推审批卡（沙箱注定拒绝的写入不再打扰用户）', async () => {
   // 与 P1 同一档位、同一类写入：整轮工具循环里审批卡一次都不该出现。
@@ -165,7 +165,7 @@ test('P2 工作区内修改：同一文件同一句话真的写得进去', async
   // 磁盘内容确实变了（真实模型真的调用了写入工具并落盘）——这是本组唯一的「写成功」断言
   await expect.poll(changed, { timeout: 120_000, intervals: [1_000] }).toBe(true)
   expect(await readFile(targetPath(), 'utf-8')).toContain('沙箱放行验证')
-}, 600_000)
+})
 
 test('P4 档位跨窗口同源：列表窗切换后工作台不改交互即跟随', async () => {
   await session.page.bringToFront()

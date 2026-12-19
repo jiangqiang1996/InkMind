@@ -9,12 +9,13 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
-import { _electron as electron, test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { probeRealModel, resolveRealModelTarget, seedRealModelProvider, isRateLimitErrorText, writeRealModelBindings, type RealModelTarget } from '../helpers/model-preflight'
 import { rmWithRetry } from '../helpers/cleanup'
 import { factoryToolBindingsWith } from './fixtures/factory-json'
 import { novelDir as resolveNovelDir } from './helpers/workspace'
 import { encryptTestSecret } from './helpers/mock-credentials'
+import { launchElectronApp } from './helpers/electron-session'
 
 /** 环境注入的 provider 目标；未配置时整组跳过。 */
 let realModel: RealModelTarget | null = null
@@ -48,11 +49,7 @@ test.describe('真实模型 UI 全流程：世界观生成', () => {
     workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-wv-'))
     writeFileSync(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-    app = await electron.launch({
-      args: [join(process.cwd(), 'out/main/index.js'), `--user-data-dir=${configDir}`],
-      cwd: process.cwd(),
-      env: { ...process.env, NODE_ENV: 'test' },
-    })
+    app = await launchElectronApp(configDir)
     page = await app.firstWindow()
     const audit = (target: Page) => {
       target.on('console', m => { if (m.type() === 'error') uiErrors.push(`console.error: ${m.text()}`) })

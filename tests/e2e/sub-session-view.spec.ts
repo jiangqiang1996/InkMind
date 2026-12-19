@@ -12,7 +12,7 @@
  *   R6 全程无渲染进程报错
  * 模型来自环境注入的 provider 目标，provider 不可达则跳过。
  */
-import { test, expect, _electron as electron, type Page, type ElectronApplication } from '@playwright/test'
+import { test, expect, type Page, type ElectronApplication } from '@playwright/test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
@@ -21,7 +21,7 @@ import { rmWithRetry } from '../helpers/cleanup'
 import { factoryToolBindingsWith } from './fixtures/factory-json'
 import { novelDir as resolveNovelDir } from './helpers/workspace'
 import { encryptTestSecret } from './helpers/mock-credentials'
-import { e2eResultsRoot } from './helpers/electron-session'
+import { e2eResultsRoot, launchElectronApp } from './helpers/electron-session'
 
 /** 环境注入的 provider 目标；未配置时整组跳过。 */
 let realModel: RealModelTarget | null = null
@@ -55,11 +55,7 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-sub-'))
     await writeFile(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-    app = await electron.launch({
-      args: [join(process.cwd(), 'out', 'main', 'index.js'), `--user-data-dir=${configDir}`],
-      cwd: process.cwd(),
-      env: { ...process.env, NODE_ENV: 'test' },
-    })
+    app = await launchElectronApp(configDir)
     page = await app.firstWindow()
     const audit = (target: Page) => {
       target.on('console', m => { if (m.type() === 'error') uiErrors.push(`console.error: ${m.text()}`) })

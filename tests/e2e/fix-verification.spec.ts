@@ -13,13 +13,13 @@
  *   V10 修改 selection-actions.json 后选区栏按钮动态变化（非写死）
  * 注意：声明顺序 V10 先于 V9（serial 按声明顺序执行）——V9 依赖 V10 写入又删除自定义配置后回到默认，勿按编号调整声明顺序
  */
-import { test, expect, _electron as electron, type Page, type ElectronApplication } from '@playwright/test'
+import { test, expect, type Page, type ElectronApplication } from '@playwright/test'
 import { mkdtemp, writeFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedOutlineFile, seedBodyChapter } from './helpers/workspace'
 import { readFactoryJson } from './fixtures/factory-json'
-import { e2eResultsRoot } from './helpers/electron-session'
+import { e2eResultsRoot, launchElectronApp } from './helpers/electron-session'
 
 test.setTimeout(120_000)
 
@@ -48,11 +48,7 @@ test.describe('V1-V10 修复验证（串行）', () => {
     workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-fix-'))
     await writeFile(join(userDataDir, 'config.json'), JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-    app = await electron.launch({
-      args: [join(process.cwd(), 'out', 'main', 'index.js'), `--user-data-dir=${userDataDir}`],
-      cwd: process.cwd(),
-      env: { ...process.env, NODE_ENV: 'test' },
-    })
+    app = await launchElectronApp(userDataDir)
     page = await app.firstWindow()
     // 等待渲染窗真正就绪后再清理 localStorage：首窗异常立即暴露，不吞错
     await page.waitForSelector('.novel-list-view', { timeout: 20_000 })
@@ -145,7 +141,6 @@ test.describe('V1-V10 修复验证（串行）', () => {
     // 窄视口下富余可能不足 40px，故只断言「比收窄态宽」，不复制上限推导
     await drag(-2000)
     await expect.poll(async () => await width()).toBeGreaterThan(narrowed)
-    const after = await width()
     // 落盘宽度轮询：宽度在 mousemove 期间即变化，localStorage 写入由 mouseup 同步触发，
     // 轮询保证 up 事件已落地再断言（替代固定等待）
     await expect.poll(() => page.evaluate(() => localStorage.getItem('inkmind-panel-width'))).not.toBeNull()

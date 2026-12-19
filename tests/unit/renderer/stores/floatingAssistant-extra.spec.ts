@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { discreteMessage, discreteWarnThrottled } from '@/renderer/composables/discrete'
+import { discreteWarnThrottled } from '@/renderer/composables/discrete'
 import { useAiModeStore } from '@/renderer/stores/aiMode'
 import { C } from '@/shared/app-config'
 import type { EffectiveModelResponse, ResolveByPathResponse } from '@/shared/types/agent'

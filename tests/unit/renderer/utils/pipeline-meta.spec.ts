@@ -26,7 +26,7 @@ import {
   validateBlockDraft,
 } from '../../../../src/renderer/utils/block-tree-editor.js'
 import { C } from '../../../../src/shared/app-config.js'
-import type { PipelineBlock, PipelineUnitStatus } from '../../../../src/shared/types/pipeline.js'
+import type { PipelineBlock, PipelineRunStatus, PipelineUnitStatus } from '../../../../src/shared/types/pipeline.js'
 
 const ui = C().pipeline.ui
 
@@ -67,13 +67,13 @@ describe('状态元数据', () => {
 
 describe('运行态判定', () => {
   it('终态含成功、部分完成、失败、中止与预算截止', () => {
-    expect(['completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'].every(isTerminalRunStatus)).toBe(true)
-    expect(['pending', 'running', 'paused'].some(isTerminalRunStatus)).toBe(false)
+    expect((['completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'] as PipelineRunStatus[]).every(isTerminalRunStatus)).toBe(true)
+    expect((['pending', 'running', 'paused'] as PipelineRunStatus[]).some(isTerminalRunStatus)).toBe(false)
   })
 
   it('活动两态（pending 属活动：受理后先落 pending 记录）', () => {
-    expect(['pending', 'running'].every(isActiveRunStatus)).toBe(true)
-    expect(['paused', 'completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'].some(isActiveRunStatus)).toBe(false)
+    expect((['pending', 'running'] as PipelineRunStatus[]).every(isActiveRunStatus)).toBe(true)
+    expect((['paused', 'completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'] as PipelineRunStatus[]).some(isActiveRunStatus)).toBe(false)
   })
 })
 

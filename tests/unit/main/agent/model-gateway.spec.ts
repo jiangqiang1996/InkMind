@@ -268,6 +268,18 @@ describe('模型网关生命周期', () => {
     expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'invalid' })
   })
 
+  it('运行中磁盘后端指纹变化或现算配置失效：状态查询不伪报 online', async () => {
+    await start()
+    // 配置本身未变（sameSettings 命中运行态），但磁盘供应商后端指纹已变化：返回 inactive
+    h.providers[0]!.baseUrl = 'https://changed.example/v1'
+    expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'inactive' })
+    // 现算解析抛错（模型被删）：落 lastError 并返回 invalid
+    h.providers[0]!.models = []
+    const invalid = await modelGatewayState(userDataDir)
+    expect(invalid).toMatchObject({ online: false, reason: 'invalid' })
+    expect(invalid.error).not.toBe('')
+  })
+
   it('配置变化后再次应用替换旧运行时', async () => {
     const first = await start()
     h.settings.port = await freePort()

@@ -9,7 +9,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { closeElectronSession, launchElectronSession, navigateTo, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, NOVEL_SETUP_TIMEOUT_MS, readFileText, readJson } from './helpers/workspace'
-import { factoryToolBindingsWith, readFactoryJson, type FactoryToolBindings } from './fixtures/factory-json'
+import { readFactoryJson, type FactoryToolBindings } from './fixtures/factory-json'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'

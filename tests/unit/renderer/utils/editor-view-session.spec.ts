@@ -24,6 +24,7 @@ import {
   forwardCompositionStart,
   forwardEditorUpdate,
   pruneEditorSessions,
+  remapEditorSessionState,
   runEditorInlineFormat,
   runEditorInsertLink,
   runEditorListEnter,
@@ -163,6 +164,17 @@ describe('共享扩展转发', () => {
     expect(shared).toContain(editorInkSearchKeymap)
     expect(shared).toContain(editorUpdateListener)
     expect(shared).toContain(editorCompositionGuard)
+  })
+
+  it('remapEditorSessionState 迁移未挂载标签的 EditorState 与滚动位置，同键/缺失键安全 no-op', () => {
+    const state = { doc: { toString: () => 'x' } } as never
+    stashEditorSessionState('旧路径', state, 120)
+    remapEditorSessionState('旧路径', '新路径')
+    expect(takeEditorSession('新路径')).toEqual({ state, scrollTop: 120 })
+    expect(takeEditorSession('旧路径')).toBeUndefined()
+    expect(() => remapEditorSessionState('同键', '同键')).not.toThrow()
+    expect(() => remapEditorSessionState('缺失', '目标')).not.toThrow()
+    expect(takeEditorSession('目标')).toBeUndefined()
   })
 
   it('三个 Compartment 为独立实例（跨实例收敛的前提）', () => {

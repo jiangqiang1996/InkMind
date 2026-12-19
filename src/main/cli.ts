@@ -202,6 +202,25 @@ function requireStringFlag(flags: Map<string, string | true>, key: string, label
   return raw
 }
 
+/** 布尔开关解析：`--flag` / `--flag=true` / `--flag=false`；其它取值报用法错误，不得静默按 false 处理 */
+function booleanFlag(flags: Map<string, string | true>, key: string): boolean {
+  const raw = flags.get(key)
+  if (raw === undefined) return false
+  if (raw === true) return true
+  const value = raw.trim().toLowerCase()
+  if (value === 'true') return true
+  if (value === 'false') return false
+  throw new CliUsageError(`--${key} 只接受布尔开关（true/false），收到：${raw}`)
+}
+
+/** 未知参数校验：拼错/不适用于该子命令的开关一律报用法错误，避免静默忽略造成危险默认行为 */
+function requireAllowedFlags(label: string, flags: Map<string, string | true>, allowed: readonly string[]): void {
+  const allowedSet = new Set(allowed)
+  for (const key of flags.keys()) {
+    if (!allowedSet.has(key)) throw new CliUsageError(`${label} 不支持参数 --${key}`)
+  }
+}
+
 function truncateForCli(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   return flat.length > max ? `${flat.slice(0, max)}…` : flat
@@ -209,6 +228,7 @@ function truncateForCli(text: string, max: number): string {
 
 async function commandConfig(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
   const sub = positional[0]
+  requireAllowedFlags(`config ${sub ?? ''}`.trim(), flags, [])
   if (sub === 'path') {
     const root = await requireRoot()
     const inkmindDir = join(root, INKMIND_DIR)
@@ -243,6 +263,10 @@ async function commandConfig(positional: string[], flags: Map<string, string | t
 
 async function commandNovel(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
   const sub = positional[0]
+  const allowedBySub: Record<string, readonly string[]> = {
+    list: [], create: ['author'], delete: ['keep-files'], export: ['out', 'force'], import: ['agent', 'json'],
+  }
+  requireAllowedFlags(`novel ${sub ?? ''}`.trim(), flags, allowedBySub[sub ?? ''] ?? [])
   if (sub === 'import') return await commandNovelImport(positional, flags, io)
   const root = await requireRoot()
   const recordsPath = getAppConfigPath()
@@ -263,7 +287,7 @@ async function commandNovel(positional: string[], flags: Map<string, string | tr
   }
   if (sub === 'delete') {
     const id = requirePositional(positional, 1, '小说 id')
-    const keepFiles = flags.get('keep-files') === true
+    const keepFiles = booleanFlag(flags, 'keep-files')
     // 在途任务守卫与列表页删除同族（novel-busy-guard）：CLI 进程看不见桌面端的内存登记，
     // 按磁盘事实裁决——记录态 importing（任一进程的在途导入）与跨进程流水线租约（心跳存活）；
     // 记录不存在交给 deleteNovel 按既有口径报「小说不存在」
@@ -287,7 +311,7 @@ async function commandNovel(positional: string[], flags: Map<string, string | tr
     const outPath = resolve(outRaw ?? join(process.cwd(), fallbackName))
     if (existsSync(outPath)) {
       if (statSync(outPath).isDirectory()) throw new Error(`导出目标不能是目录：${outPath}`)
-      if (flags.get('force') !== true) throw new Error(`导出目标已存在：${outPath}（加 --force 覆盖）`)
+      if (!booleanFlag(flags, 'force')) throw new Error(`导出目标已存在：${outPath}（加 --force 覆盖）`)
     }
     await writeBookTxt(outPath, novel.name, chapters)
     io.stdout(JSON.stringify({ exported: outPath, novel: novel.id, chapters: chapters.length }))
@@ -317,7 +341,7 @@ async function commandNovelImport(positional: string[], flags: Map<string, strin
     novelId: C().globalAssistant.sessionId,
     cwd: root,
     hostSurface: 'list',
-    json: flags.get('json') === true,
+    json: booleanFlag(flags, 'json'),
     feature: 'global-assistant',
   })
 }
@@ -338,6 +362,7 @@ async function resolveCliListAgent(agentDir: string, requested: string | undefin
 
 async function commandSkills(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
   const sub = positional[0]
+  requireAllowedFlags(`skills ${sub ?? ''}`.trim(), flags, [])
   const root = await requireRoot()
   const agentDir = join(root, INKMIND_DIR)
   if (sub === 'list') {
@@ -481,6 +506,7 @@ async function runCliTask(io: CliIo, options: CliTaskOptions): Promise<number> {
 
 /** 一次性代理任务：以指定代理在目标小说（缺省第一本）执行一句话任务，正文流式打印 */
 async function commandRun(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
+  requireAllowedFlags('run', flags, ['agent', 'novel', 'json'])
   const text = requirePositional(positional, 0, '任务文本')
   const root = await requireRoot()
   const agentDir = join(root, INKMIND_DIR)
@@ -497,7 +523,7 @@ async function commandRun(positional: string[], flags: Map<string, string | true
     novelId: novel?.id ?? C().globalAssistant.sessionId,
     cwd: novel?.path ?? root,
     hostSurface: novel ? 'novel' : 'list',
-    json: flags.get('json') === true,
+    json: booleanFlag(flags, 'json'),
     feature: 'chat',
   })
 }
@@ -684,7 +710,7 @@ async function commandPipeline(positional: string[], flags: Map<string, string |
   }
   if (sub === 'pause') {
     const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const force = flags.get('force') === true
+    const force = booleanFlag(flags, 'force')
     const paused = await pausePipeline(cwd, novelId, runId, force ? 'force' : 'graceful')
     if (!paused) throw new Error(`未找到在途运行：${runId}`)
     io.stdout(JSON.stringify({ paused }, null, 2))
@@ -692,7 +718,7 @@ async function commandPipeline(positional: string[], flags: Map<string, string |
   }
   if (sub === 'resume') {
     const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const json = flags.get('json') === true
+    const json = booleanFlag(flags, 'json')
     const host = createHeadlessPipelineHost(io, json)
     const handle = await resumePipeline({ windowManager: host, cwd, novelId, agentDir }, runId)
     if (!handle) throw new Error(`运行不可继续：${runId}`)
@@ -725,7 +751,7 @@ async function commandPipeline(positional: string[], flags: Map<string, string |
       ? { plan: createAuthoringPlan() }
       : await compilePlan(pipeline, cwd, params, { agentDir, retryableUnits: retryable })
     const runId = newRunId()
-    const json = flags.get('json') === true
+    const json = booleanFlag(flags, 'json')
     const host = createHeadlessPipelineHost(io, json)
     const { handle } = await startPipeline({ windowManager: host, cwd, novelId, agentDir }, {
       runId,
@@ -749,7 +775,7 @@ async function commandPipeline(positional: string[], flags: Map<string, string |
     let limit: number | undefined
     if (limitRaw !== undefined) {
       limit = Number(limitRaw)
-      if (!Number.isInteger(limit) || limit < 1) throw new CliUsageError(`--limit 必须为正整数（范围数量）：${limitRaw}`)
+      if (!Number.isInteger(limit) || limit < 0) throw new CliUsageError(`--limit 必须为非负整数（范围数量，0 = 本轮不产出章节）：${limitRaw}`)
     }
     const fromRaw = requireStringFlag(flags, 'from', '--from')
     let from: number | undefined
@@ -780,7 +806,7 @@ async function commandPipeline(positional: string[], flags: Map<string, string |
       ? { plan: createAuthoringPlan() }
       : await compilePlan(pipeline, cwd, params, { agentDir })
     const runId = newRunId()
-    const json = flags.get('json') === true
+    const json = booleanFlag(flags, 'json')
     const host = createHeadlessPipelineHost(io, json)
     const { handle } = await startPipeline({ windowManager: host, cwd, novelId, agentDir }, {
       runId,
