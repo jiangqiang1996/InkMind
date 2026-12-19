@@ -1,6 +1,6 @@
 // 工作空间出厂数据种子（选择工作空间时把出厂初始数据一次性复制到工作空间）
 // 架构：出厂捆绑 defaults/ 是安装真源，工作空间副本是运行时真源——
-// 技能、代理配置、代理提示词、流水线模板、模型配置、工作空间指令全部落盘工作空间，
+// 技能、代理配置、代理提示词、工作流模板、模型配置、工作空间指令全部落盘工作空间，
 // 与用户自装内容完全同权（可改可删）；删除整个工作空间目录 = 恢复出厂设置，
 // 下次启动重新引导选择工作空间并再次种子。
 // 种子标记文件（.seed-marker.json）保证全量种子只发生一次：用户删除的技能/配置不会在重启后复活；
@@ -37,7 +37,6 @@ function copyFiles(): ReadonlyArray<{ from: string; to: string }> {
   return [
     { from: CONSTANTS_FILE, to: CONSTANTS_FILE },
     { from: paths.agentPresetsFile, to: paths.agentPresetsFile },
-    { from: paths.pipelineTemplatesFile, to: paths.pipelineTemplatesFile },
     { from: paths.modelsFile, to: paths.modelsFile },
     { from: join(paths.agentDir, paths.toolBindingsFile), to: join(paths.agentDir, paths.toolBindingsFile) },
     { from: join(paths.agentDir, paths.skillBindingsFile), to: join(paths.agentDir, paths.skillBindingsFile) },
@@ -671,8 +670,8 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
 /**
  * 恢复默认重种子（设置页「恢复默认」）：删除工作空间副本后从捆绑重新复制
  * 代理配置页所辖的带出厂默认值文件（代理配置四矩阵 + agent-presets）。
- * 模型供应商配置（models.json）与流水线模板不在范围内：前者是用户凭据资产、
- * 后者有独立恢复入口（SETTINGS_TEMPLATE_DEFAULTS_RESET，PipelinePanel「恢复内置模板」按钮）；
+ * 模型供应商配置（models.json）与全局常量不在范围内：前者是用户凭据资产，
+ * 后者由全局常量覆盖机制独立回落，不在此处重复重种子。
  * constants.json 是全局常量覆盖（非代理配置页所辖，删除即自动回退内置，无需重种子入口）；
  * 技能包与加密凭据（local/auth.json）保持原状（前者用户可自由增删、后者是用户密钥）。
  */
@@ -680,7 +679,7 @@ export async function reseedAgentConfig(inkmindDir: string): Promise<void> {
   console.info('[workspace-seed] 恢复默认：重新种子全部带默认值的设置文件:', inkmindDir)
   // 恢复默认重种子范围 = 代理配置页所辖的带出厂默认值文件（agent-presets + 代理配置四矩阵），排除项见函数头注
   const paths = C().paths
-  const reseedFiles = copyFiles().filter(file => file.to !== paths.modelsFile && file.to !== paths.pipelineTemplatesFile && file.to !== CONSTANTS_FILE)
+  const reseedFiles = copyFiles().filter(file => file.to !== paths.modelsFile && file.to !== CONSTANTS_FILE)
   // 删除范围与重种子白名单精确对齐（逐文件 rm）：整目录 rm 会把用户置于 .inkmind/agents/ 下的
   // 自定义文件一并永久删除，删除面大于恢复面是脆弱的隐式不变量
   for (const file of reseedFiles) {

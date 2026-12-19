@@ -300,7 +300,7 @@ async function handleSave() {
 async function handleDelete(agent: CustomAgentRecord) {
   const ok = await confirm({
     title: '删除自定义代理',
-    content: `确定删除代理「${agent.name}」（${agent.id}）？使用该代理的流水线阶段将无法再运行。`,
+    content: `确定删除代理「${agent.name}」（${agent.id}）？使用该代理的工作流节点将无法再运行。`,
     positiveText: '删除',
     negativeText: C().settings.ui.cancel,
   })

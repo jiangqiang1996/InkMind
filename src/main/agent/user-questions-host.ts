@@ -115,6 +115,11 @@ export function attachUserQuestionsAnswerer(ctx: Context): void {
       writeLog('warn', 'main', '[user-questions] 提问缺少代理身份，拒绝')
       return Promise.reject(abortError())
     }
+    // 工作流节点会话 / 非交互会话绝不得向渲染端推送问答卡：宿主 seam 兜底直接拒绝
+    if (identity.workflowScope || identity.questionsVisible === false || identity.approvalExempt === true) {
+      writeLog('warn', 'main', `[user-questions] 非交互会话提问已拒绝 agent=${identity.agentId}`)
+      return Promise.reject(abortError())
+    }
     // 全局助手身份在部分运行时没有 novelId；锚定到全局会话，WindowManager 会路由到列表窗。
     const novelId = identity.scope.novelId || C().globalAssistant.sessionId
     const taskId = identity.scope.taskId || identity.scope.sessionId || 'session'

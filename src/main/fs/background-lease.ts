@@ -1,21 +1,21 @@
 // 无窗后台任务租约（跨书委派 / 工作空间 chat 等在发起进程后台写小说目录的车道）：
-// 删除守卫的跨进程磁盘信号。流水线运行有运行目录租约（pipeline/records.ts），委派与 chat
-// 车道此前只有发起进程的内存登记（backgroundCwd）——另一进程（CLI novel delete）看不见，
+// 删除守卫的跨进程磁盘信号。工作流运行与无窗后台会话（跨书委派/chat 等）都会在小说目录写盘，
+// 跨进程（含 CLI）删除守卫据此识别未结束任务，避免删盘后运行把已删目录重建为孤儿目录。
 // 删盘后运行会把已删目录逐段重建为孤儿目录并继续空烧 token。租约落
-// <小说>/.inkmind/<backgroundTasksDir>/<taskId>.json（PID + 心跳 at），与流水线租约同一套
+// <小说>/.inkmind/<backgroundTasksDir>/<taskId>.json（PID + 心跳 at），与工作流租约同一套
 // 存活判据：PID 存活且心跳新鲜；崩溃残留自动失效，扫描时顺带清理死租约文件。
 //
 // 本进程持有的租约在跨进程判定里跳过（pid === process.pid）：本进程在途由内存登记
-// （backgroundCwd / 流水线活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
+// （backgroundCwd / 工作流活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { hashString } from '../../shared/pipeline/fingerprint.js'
+import { hashString } from '../../shared/hash.js'
 import { writeLog } from '../logger.js'
 import { writeJsonSync } from './json-ops.js'
 
-/** 租约文件形状（与流水线 RunLease 同构：pid + 心跳 ISO 时间戳） */
+/** 租约文件形状（与工作流 RunLease 同构：pid + 心跳 ISO 时间戳） */
 interface BackgroundTaskLease {
   pid: number
   at: string
@@ -44,7 +44,7 @@ function leaseAlive(lease: BackgroundTaskLease): boolean {
   if (!Number.isInteger(lease.pid) || lease.pid <= 0) return false
   if (typeof lease.at === 'string' && lease.at) {
     const at = Date.parse(lease.at)
-    if (Number.isFinite(at) && Date.now() - at > C().pipeline.leaseTtlMs) return false
+    if (Number.isFinite(at) && Date.now() - at > C().misc.backgroundLeaseTtlMs) return false
   }
   try {
     process.kill(lease.pid, 0)
@@ -56,7 +56,7 @@ function leaseAlive(lease: BackgroundTaskLease): boolean {
 }
 
 /** 取得租约并启动心跳（幂等：同 taskId 重复取得只刷新心跳内容）。写盘失败只留痕不阻断任务：
- *  守卫侧按「无租约」处理（降级为只有本进程内存登记可见），与流水线租约的失败口径一致。 */
+ *  守卫侧按「无租约」处理（降级为只有本进程内存登记可见），与工作流租约的失败口径一致。 */
 export function acquireBackgroundTaskLease(novelDir: string, taskId: string): void {
   const id = safeTaskId(taskId)
   const path = leasePath(novelDir, id)
@@ -72,7 +72,7 @@ export function acquireBackgroundTaskLease(novelDir: string, taskId: string): vo
   }
   write()
   if (heartbeats.has(path)) return
-  const timer = setInterval(write, C().pipeline.leaseHeartbeatMs)
+  const timer = setInterval(write, C().misc.backgroundLeaseHeartbeatMs)
   timer.unref?.()
   heartbeats.set(path, timer)
 }

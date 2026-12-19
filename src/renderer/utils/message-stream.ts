@@ -29,7 +29,7 @@ function settleReasoningInTimeline(timeline: ChatTimelineItem[]): void {
   }
 }
 
-/** 派生镜像字段同步：状态行/watch 签名/流水线历史映射等扁平消费点与 timeline 共享对象引用 */
+/** 派生镜像字段同步：状态行/watch 签名/工作流历史映射等扁平消费点与 timeline 共享对象引用 */
 function syncMirrorViews(msg: ChatMessage): void {
   const timeline = msg.timeline ?? []
   const reasoningItems = timeline.filter(item => item.kind === 'reasoning')

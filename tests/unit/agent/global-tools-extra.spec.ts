@@ -5,7 +5,7 @@
  * - list_novels：只读直调（novel-ops 桩化），工作空间未就绪中文拒绝
  * - delegate_task：参数校验 + 委派直调（global-delegate 桩化，断言调用上下文/中继/信号透传）
  * - import_novel：授权 intent 闸门（未登记/不存在拒绝、逐项命中）+ 置备直调（无确认卡）+
- *   置备成功消费 intent（commit 返回值裁决：并发/会话清空时清理占位书且不起流水线）
+ *   置备成功消费 intent（commit 返回值裁决：并发/会话清空时清理占位书且不起工作流）
  * - create_novel initialTask：形态校验 + 预览行
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -403,7 +403,7 @@ describe('import_novel 置备直调', () => {
     expect(holders.mockStageImport).toHaveBeenCalledTimes(1)
   })
 
-  it('置备期间 intent 被并发消费：清理占位书、不起流水线、回 EAGENT_PERM', async () => {
+  it('置备期间 intent 被并发消费：清理占位书、不起工作流、回 EAGENT_PERM', async () => {
     const manuscript = join(externalDir, '并发.txt')
     await writeFile(manuscript, '第一章\n正文', 'utf-8')
     authorizeImport([manuscript])

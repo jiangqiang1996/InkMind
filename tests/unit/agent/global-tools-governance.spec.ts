@@ -1,12 +1,10 @@
 /**
- * global-tools 治理与编排工具的单测（工具权限 / 恢复出厂 / 流水线族）。
+ * global-tools 治理与编排工具的单测（工具权限 / 恢复出厂）。
  *
  * 覆盖各工具自身的契约面（会话守卫 → 参数校验 → 建卡 → 预览文案）：
  * - update_tool_bindings：未知代理与非法工具名在建卡前就拒（不浪费用户一次确认）；
  *   合法入参建卡（卡种 = 工具权限），工具清单经归一后落进卡片参数；
  * - factory_reset：建卡且预览必须同时写明「清除」与「保留」（小说产物保留）；
- * - create_pipeline：blocks 非 JSON 直接拒；tasks 快捷形态转成扁平任务区块树再建卡；
- * - run_pipeline / list_pipelines / pipeline_status：缺参与未知小说一律中文拒绝。
  *
  * mock 说明：
  * - dsh-tools 的 defineTool 以恒等替换（同 global-tools.spec.ts：被测对象是工具自身的
@@ -30,11 +28,6 @@ import { setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/ds
 import {
   createUpdateToolBindingsTool,
   createFactoryResetTool,
-  createListPipelinesTool,
-  createCreatePipelineTool,
-  createRunPipelineTool,
-  createPipelineStatusTool,
-  summarizePipelineRun,
 } from '../../../src/main/agent/global-tools.js'
 import { clearGlobalActions, getGlobalAction, listGlobalActions } from '../../../src/main/agent/global-action-store.js'
 import { C } from '../../../src/shared/app-config.js'
@@ -94,10 +87,6 @@ interface RawTool {
 
 const toolBindingsTool = createUpdateToolBindingsTool() as unknown as RawTool
 const factoryResetTool = createFactoryResetTool() as unknown as RawTool
-const listPipelinesTool = createListPipelinesTool() as unknown as RawTool
-const createPipelineTool = createCreatePipelineTool() as unknown as RawTool
-const runPipelineTool = createRunPipelineTool() as unknown as RawTool
-const pipelineStatusTool = createPipelineStatusTool() as unknown as RawTool
 
 const SESSION = 'sess-governance-1'
 const NO_IDENTITY_PAYLOAD = { code: 'EAGENT_SESSION', message: '会话未初始化' }
@@ -131,26 +120,6 @@ function parsed(text: string): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>
 }
 
-const authoringBlocks = (): Array<Record<string, unknown>> => [
-  ...(['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
-    .map(id => ({ kind: 'task', id, goal: '创作', agentId: 'writer', writes: [`${id}/result.md`] })),
-  { kind: 'task', id: 'assessment', goal: '评估', agentId: 'general', mode: 'readonly' },
-  { kind: 'task', id: 'completion', goal: '核验', agentId: 'general', mode: 'readonly' },
-]
-
-const authoringConfig = () => ({
-  version: 1,
-  mode: 'continuous',
-  assessmentBlockId: 'assessment',
-  assessmentAgentId: 'general',
-  completionBlockId: 'completion',
-  completionAgentId: 'general',
-  stages: (['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
-    .map(phase => ({ phase, blockIds: [phase], batchSize: 1 })),
-  maxGenerations: 5,
-  noProgressLimit: 2,
-})
-
 beforeEach(async () => {
   workspaceRoot = await mkdtemp(join(tmpdir(), 'inkmind-governance-tools-'))
   agentDir = join(workspaceRoot, '.inkmind')
@@ -176,7 +145,7 @@ afterEach(async () => {
 
 describe('会话守卫（无身份一律拒）', () => {
   it('六个治理与编排工具都返回 EAGENT_SESSION', async () => {
-    for (const tool of [toolBindingsTool, factoryResetTool, listPipelinesTool, createPipelineTool, runPipelineTool, pipelineStatusTool]) {
+    for (const tool of [toolBindingsTool, factoryResetTool]) {
       const result = parsed(await tool.execute({}, { agent: {} } as unknown as ToolRunContext))
       expect(result, tool.name).toEqual(NO_IDENTITY_PAYLOAD)
     }
@@ -239,172 +208,5 @@ describe('factory_reset（恢复出厂设置）', () => {
     expect(preview).toContain('保留')
     expect(preview).toContain('小说产物')
     expect(preview).toContain('小说产物')
-  })
-})
-
-describe('create_pipeline（创建流水线）', () => {
-  it('blocks 非 JSON 文本 → EAGENT_MODEL（不建卡）', async () => {
-    const result = parsed(await run(createPipelineTool, { novelId: 'novel-1', name: 'p1', blocks: '{不是 JSON' }))
-    expect(result.code).toBe('EAGENT_MODEL')
-    expect(String(result.message)).toContain('JSON')
-  })
-
-  it('未知小说 → EAGENT_MODEL', async () => {
-    const result = parsed(await run(createPipelineTool, { novelId: 'ghost', name: 'p1', tasks: [] }))
-    expect(result.code).toBe('EAGENT_MODEL')
-    expect(String(result.message)).toContain('小说不存在')
-  })
-
-  it('tasks 快捷形态 → 扁平任务区块树并建卡', async () => {
-    const result = parsed(await run(createPipelineTool, {
-      novelId: 'novel-1',
-      name: '验收流水线',
-      tasks: [{ goal: '写一行字', agentId: 'general', writes: ['资料库/x.txt'] }],
-    }))
-    expect(result.ok, JSON.stringify(result)).toBe(true)
-    const card = getGlobalAction(String(result.actionId))
-    expect(card?.kind).toBe('createPipeline')
-    const params = card?.params as { blocks: Array<{ kind: string; goal: string; agentId: string; writes: string[] }> }
-    expect(params.blocks).toHaveLength(1)
-    expect(params.blocks[0]).toMatchObject({ kind: 'task', goal: '写一行字', agentId: 'general', writes: ['资料库/x.txt'] })
-  })
-
-  it('持续创作配置保留到确认卡，预览明确单元按代次动态生成', async () => {
-    const authoring = authoringConfig()
-    const result = parsed(await run(createPipelineTool, {
-      novelId: 'novel-1', name: '持续创作', blocks: JSON.stringify(authoringBlocks()), authoring,
-    }))
-    expect(result.ok, JSON.stringify(result)).toBe(true)
-    const card = getGlobalAction(String(result.actionId))
-    expect(card?.kind).toBe('createPipeline')
-    expect((card?.params as { authoring: unknown }).authoring).toEqual(authoring)
-    expect(card?.preview.join('|')).toContain('执行单元按代次动态规划')
-  })
-
-  it('持续创作配置显式 null 在建卡前拒绝，不浪费确认次数', async () => {
-    const result = parsed(await run(createPipelineTool, {
-      novelId: 'novel-1', name: '持续创作', blocks: JSON.stringify(authoringBlocks()), authoring: null,
-    }))
-    expect(result.code).toBe('EAGENT_MODEL')
-    expect(String(result.message)).toContain('自动创作配置无效')
-    expect(listGlobalActions()).toEqual([])
-  })
-
-  it('blocks 全功能形态（任务/循环/分组）→ 预览行逐区块给出形态', async () => {
-    const blocks = [
-      { kind: 'task', id: 't1', goal: '写第一章', agentId: 'writer' },
-      {
-        kind: 'loop',
-        id: 'l1',
-        source: { kind: 'chapters', from: 'body' },
-        select: { only: 'missing' },
-        children: [{ kind: 'task', id: 't2', goal: '续写', agentId: 'writer' }],
-      },
-      {
-        kind: 'group',
-        id: 'g1',
-        mode: 'parallel',
-        children: [{ kind: 'task', id: 't3', goal: '检查', agentId: 'general' }],
-      },
-    ]
-    const result = parsed(await run(createPipelineTool, { novelId: 'novel-1', name: '全功能流水线', blocks: JSON.stringify(blocks) }))
-    expect(result.ok, JSON.stringify(result)).toBe(true)
-    const card = getGlobalAction(String(result.actionId))
-    const preview = card?.preview.join('|') ?? ''
-    expect(preview).toContain('任务：写第一章（writer）')
-    expect(preview).toContain('循环：来源 chapters（仅 missing）')
-    expect(preview).toContain('分组：并发')
-  })
-})
-
-describe('run_pipeline / list_pipelines / pipeline_status', () => {
-  it('run_pipeline 缺 novelId / pipelineId → EAGENT_MODEL', async () => {
-    expect(parsed(await run(runPipelineTool, { pipelineId: 'p1' })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(runPipelineTool, { novelId: 'novel-1' })).code).toBe('EAGENT_MODEL')
-  })
-
-  it('run_pipeline 的范围参数非法 → EAGENT_MODEL（limit 非整数 / only 非法）', async () => {
-    expect(parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: 'p1', limit: 1.5 })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: 'p1', limit: 0 })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: 'p1', from: 0 })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: 'p1', only: 'nope' })).code).toBe('EAGENT_MODEL')
-  })
-
-  it('未知小说 → EAGENT_MODEL', async () => {
-    expect(parsed(await run(runPipelineTool, { novelId: 'ghost', pipelineId: 'p1' })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(listPipelinesTool, { novelId: 'ghost' })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(pipelineStatusTool, { novelId: 'ghost', runId: 'r1' })).code).toBe('EAGENT_MODEL')
-  })
-
-  it('流水线存在 → 建卡（预览给出小说、流水线与区块数，运行由用户确认后启动）', async () => {
-    const { createPipeline } = await import('../../../src/main/pipeline/definition-store.js')
-    const novelPath = join(workspaceRoot, 'novel-1')
-    await mkdir(novelPath, { recursive: true })
-    const created = await createPipeline(novelPath, {
-      novelId: 'novel-1',
-      name: '章节流水线',
-      blocks: [{ kind: 'task', id: 't1', goal: '写第一章', agentId: 'writer' }],
-    })
-    const result = parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: created.id }))
-    expect(result.ok, JSON.stringify(result)).toBe(true)
-    const card = getGlobalAction(String(result.actionId))
-    expect(card?.kind).toBe('runPipeline')
-    const preview = card?.preview.join('|') ?? ''
-    expect(preview).toContain('小说：测试书')
-    expect(preview).toContain('流水线：章节流水线')
-    expect(preview).toContain('区块数：1')
-  })
-
-  it('持续创作流水线运行预览明确首次 unitKeys 为空、实际单元动态生成', async () => {
-    const { createPipeline } = await import('../../../src/main/pipeline/definition-store.js')
-    const novelPath = join(workspaceRoot, 'novel-1')
-    await mkdir(novelPath, { recursive: true })
-    const created = await createPipeline(novelPath, {
-      novelId: 'novel-1', name: '持续创作', blocks: authoringBlocks(), authoring: authoringConfig(),
-    })
-    const result = parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: created.id }))
-    expect(result.ok, JSON.stringify(result)).toBe(true)
-    const card = getGlobalAction(String(result.actionId))
-    expect(card?.kind).toBe('runPipeline')
-    const preview = card?.preview.join('|') ?? ''
-    expect(preview).toContain('实际单元由规划器按代次生成')
-    expect(preview).toContain('首次启动的 unitKeys 为空')
-  })
-
-  it('流水线不存在 → EAGENT_MODEL（不建卡）', async () => {
-    const result = parsed(await run(runPipelineTool, { novelId: 'novel-1', pipelineId: 'no-such-pipeline' }))
-    expect(result.code).toBe('EAGENT_MODEL')
-    expect(String(result.message)).toContain('流水线不存在')
-  })
-})
-
-describe('summarizePipelineRun（运行结果摘要）', () => {
-  it('逐单元汇总状态/产物/错误/输出，并带运行级字段', () => {
-    const summary = summarizePipelineRun({
-      runId: 'run-1',
-      pipelineId: 'pl-1',
-      novelId: 'nv-1',
-      status: 'completed',
-      startedAt: 1,
-      finishedAt: 2,
-      plannedUnitCount: 2,
-      units: {
-        u1: { key: 'u1', status: 'completed', agentId: 'writer', fileChanges: [{ filePath: '正文/0001.txt' }], output: '产出内容' },
-        u2: { key: 'u2', status: 'failed', agentId: 'writer', error: '写盘失败' },
-      },
-    } as never) as { runId: string; status: string; units: Array<{ key: string; status: string; files: string[]; error?: string; output?: string }> }
-    expect(summary.runId).toBe('run-1')
-    expect(summary.status).toBe('completed')
-    expect(summary.units).toHaveLength(2)
-    expect(summary.units[0]).toMatchObject({ key: 'u1', status: 'completed', files: ['正文/0001.txt'], output: '产出内容' })
-    expect(summary.units[1]).toMatchObject({ key: 'u2', status: 'failed', error: '写盘失败' })
-  })
-
-  it('无单元时给空清单（运行记录读取失败的回执也据此成文）', () => {
-    const summary = summarizePipelineRun({
-      runId: 'run-2', pipelineId: 'pl-1', novelId: 'nv-1', status: 'running', startedAt: 1, plannedUnitCount: 0,
-    } as never) as { units: unknown[]; finishedAt?: number }
-    expect(summary.units).toEqual([])
-    expect(summary.finishedAt).toBeUndefined()
   })
 })

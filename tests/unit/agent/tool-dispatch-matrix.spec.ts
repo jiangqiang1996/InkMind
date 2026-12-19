@@ -59,15 +59,13 @@ const tools: ExecutableTool[] = [
   globalTools.createUpdateMcpConfigTool(), globalTools.createManageSkillsTool(), globalTools.createListNovelsTool(),
   globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(), globalTools.createImportPlaceTool(),
   globalTools.createImportFinishTool(), globalTools.createUpdateToolBindingsTool(), globalTools.createFactoryResetTool(),
-  globalTools.createListPipelinesTool(), globalTools.createCreatePipelineTool(), globalTools.createRunPipelineTool(),
-  globalTools.createPipelineStatusTool(),
   ...createGlobalCapabilityTools(),
   renameTools.createRenameScanTool(),
 ] as unknown as ExecutableTool[]
 
 describe('55 个自研工具 execute 入口', () => {
   it('逐个真实调用 execute：未注册身份的会话统一返回字符串错误回执，不抛 TypeError', async () => {
-    expect(tools).toHaveLength(55)
+    expect(tools).toHaveLength(47)
     const exec = { agent: {}, signal: new AbortController().signal }
     const failures: string[] = []
     for (const tool of tools) {

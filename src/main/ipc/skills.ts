@@ -78,7 +78,7 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     const agentDir = await requireInkmindDir()
     const input = requireRecord(data, '技能停用参数无效')
     await setSkillDisabled(agentDir, requireSkillId(input.skillId), input.disabled === true)
-    // 停用/启用立即影响 AI 味词库的可用性：清掉已解析缓存，否则流水线仍拿停用技能的词库出结论
+    // 停用/启用立即影响 AI 味词库的可用性：清掉已解析缓存，否则工作流仍拿停用技能的词库出结论
     invalidateFlavorLexiconCache()
     // 停用态改动后其余已打开窗口的技能目录与代理配置都要跟着收口
     windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })

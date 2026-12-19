@@ -2,11 +2,11 @@
  * 集成测试：权限模式沙箱轴对**无人值守会话**的执法。
  *
  * 背景（真实缺口）：四档权限模式的沙箱轴最初只落在官方 `write`/`edit` 的提供方
- * （`InkMindFileSystem.enforceWrite`）与审批闸上。无人值守会话（流水线单元、CLI、
+ * （`InkMindFileSystem.enforceWrite`）与审批闸上。无人值守会话（工作流单元、CLI、
  * 外部 MCP 驱动）带 `approvalExempt` —— **审批轴对它完全豁免**，只靠沙箱轴兜底。
  * 而正文的常规车道是章节事务族（`chapter_write`/`chapter_begin`/`chapter_commit`/
  * `chapter_patch`）与出图，它们各走自己的落盘通道、不经官方 fs 契约：
- * 「仅可查看」于是只挡住资料文件，流水线照样把正文写进磁盘。
+ * 「仅可查看」于是只挡住资料文件，工作流照样把正文写进磁盘。
  *
  * 本组用脚本化 mock 模型直接驱动 `createDshSession`（无人值守、approvalExempt），
  * 断言每个自定义落盘动词在 `read-only` 档位下都被拒、磁盘一字不动，且模型拿到
@@ -78,7 +78,7 @@ afterEach(async () => {
 })
 
 /**
- * 跑一轮无人值守会话（approvalExempt = 流水线/CLI 同款），返回模型看到的工具结果文本。
+ * 跑一轮无人值守会话（approvalExempt = 工作流/CLI 同款），返回模型看到的工具结果文本。
  *
  * 沙箱档位走**产品同一条路**：`createDshSession({ sandboxMode })` 把档位写成官方
  * `sandbox/mode` 事件（各建会话入口都由当前权限模式映射而来），闸门再经
@@ -102,7 +102,7 @@ async function runUnattended(
     // 挡住下一个用例的整篇写入（与权限模式无关）
     scope: { novelId: `测试小说-${tag}`, sessionId: `sandbox-${tag}`, taskId: `sandbox-${tag}-task`, hostSurface: 'novel' },
     sandboxMode,
-    // 与流水线单元 / CLI 同款：无人值守，审批轴豁免，只剩沙箱轴兜底
+    // 与工作流单元 / CLI 同款：无人值守，审批轴豁免，只剩沙箱轴兜底
     approvalExempt: true,
   })
   const toolResults: string[] = []

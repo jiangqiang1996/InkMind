@@ -75,7 +75,6 @@ import { rmWithRetry } from '../../helpers/cleanup'
 const CONFIG_RELS = [
   CONSTANTS_FILE,
   C().paths.agentPresetsFile,
-  C().paths.pipelineTemplatesFile,
   C().paths.modelsFile,
   join(C().paths.agentDir, C().paths.toolBindingsFile),
   join(C().paths.agentDir, C().paths.skillBindingsFile),

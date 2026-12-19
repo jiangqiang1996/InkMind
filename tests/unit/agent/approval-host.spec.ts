@@ -661,6 +661,18 @@ describe('approval host', () => {
       expect(send).not.toHaveBeenCalled()
     })
 
+    it.each(['read-only', 'workspace-write', 'danger-full-access', 'auto'] as const)('%s 下工作流会话不询问、不推卡', async mode => {
+      mocks.mode = mode
+      const agent = registerAgent(identity({
+        workflowScope: { runId: 'r1', nodeId: 'p1', visit: 1, attempt: 1, profile: 'prompt-write' },
+      }))
+      for (const name of MUTATING_TOOLS) {
+        expect((await preExecute(agent, name)).result).toEqual({ kind: 'allow' })
+      }
+      await expect(request({ agent, toolName: 'pwsh' })).resolves.toBe('allowed-once')
+      expect(send).not.toHaveBeenCalled()
+    })
+
     it('派发前无代理身份时不打扰用户', async () => {
       const next = vi.fn(async () => ({ kind: 'allow' }))
       expect(await listenerOf('tools/pre-execute')({ name: 'write', arguments: {} }, next)).toEqual({ kind: 'allow' })

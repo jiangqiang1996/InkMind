@@ -201,8 +201,8 @@ watch(() => floating.boundPath, () => { inputText.value = '' })
 // 上一轮键入但未发送的文字同样不得残留到下一轮（与「上一轮状态不残留」同一契约）。
 watch(() => floating.useGeneration, () => { inputText.value = '' })
 // 开窗即聚焦输入框：浮窗的唯一交互入口就是输入区，唤起后直接可打字。
-// 监听用户意图（store.open）而非有效可见性（props.open = 意图 × 未被 diff/流水线遮挡）：
-// 关闭 diff 标签或流水线抽屉时浮窗会重新露出，那只是恢复显示，不应把焦点从编辑器抢走
+// 监听用户意图（store.open）而非有效可见性（props.open = 意图 × 未被 diff/工作流遮挡）：
+// 关闭 diff 标签或工作流抽屉时浮窗会重新露出，那只是恢复显示，不应把焦点从编辑器抢走
 watch(() => floating.open, (open) => {
   if (!open) return
   void nextTick(() => inputRef.value?.focus())

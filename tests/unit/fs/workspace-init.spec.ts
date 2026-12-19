@@ -5,7 +5,7 @@
  * readAppConfig / writeAppConfig / migrateWorkspace
  * （ensureWorkspaceStructure 为模块私有函数，经 initWorkspace/migrateWorkspace 间接覆盖）
  * 新契约：选择工作空间时出厂捆绑 defaults/ 一次性种子进工作空间——.inkmind/ 内落全量配置
- * （agent-presets.yml / pipeline-templates.json / models.json /
+ * （agent-presets.yml / models.json /
  * agents 四配置 / .seed-marker.json），skills/ 种子全部捆绑技能，工作空间根落 AGENTS.md，
  * 此后工作空间副本即运行时真源；种子标记存在则重启不再种子（用户删除的内容不复活）；
  * workspaceRoot 指向已删除目录（卷仍可达）= 恢复出厂（清空配置，下次启动重新引导选择）；
@@ -60,13 +60,11 @@ import {
 import {
   listBundledSkills,
   readBundledAgentPresets,
-  readBundledPipelineTemplates,
 } from '../../../src/main/fs/builtin-defaults'
 import { C } from '../../../src/shared/app-config'
 
 // 期望值真源：出厂捆绑 defaults/（代理配置文本与模板全量列表，动态读取不硬编码）
 const BUNDLED_AGENT_PRESETS = await readBundledAgentPresets()
-const BUNDLED_TEMPLATES = await readBundledPipelineTemplates()
 
 /**
  * 断言工作空间已完成一次性出厂种子（新契约的完整落盘集合）：
@@ -76,7 +74,6 @@ async function expectFullySeeded(wsRoot: string): Promise<void> {
   const inkmindDir = join(wsRoot, '.inkmind')
   const seededFiles = [
     C().paths.agentPresetsFile,
-    C().paths.pipelineTemplatesFile,
     C().paths.modelsFile,
     join(C().paths.agentDir, C().paths.toolBindingsFile),
     join(C().paths.agentDir, C().paths.skillBindingsFile),
@@ -350,10 +347,6 @@ describe('migrateWorkspace 首次设置（oldRoot 为 null）的种子路径', (
     const presetsPath = join(inkmindDir, C().paths.agentPresetsFile)
     expect(existsSync(presetsPath)).toBe(true)
     expect(await readFile(presetsPath, 'utf-8')).toBe(BUNDLED_AGENT_PRESETS)
-    // 流水线模板全量文件：与出厂同构的 { templates } 形态，条目与捆绑全量一致
-    const templatesFile = JSON.parse(await readFile(join(inkmindDir, 'pipeline-templates.json'), 'utf-8')) as { templates: Array<{ id: string }> }
-    expect(Array.isArray(templatesFile.templates)).toBe(true)
-    expect(templatesFile.templates.map(t => t.id).sort()).toEqual(BUNDLED_TEMPLATES.map(t => t.id).sort())
     // local/ 凭据目录（用户环境绑定文件与可迁移配置分离）
     expect(existsSync(join(inkmindDir, 'local'))).toBe(true)
   }, 15_000)

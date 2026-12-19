@@ -1,0 +1,173 @@
+// 工作流命令总线（IPC / 启动恢复 / 外部工具共用的单一入口）
+import { join } from 'node:path'
+import type { WindowManager } from '../window-manager.js'
+import { C } from '../../shared/app-config.js'
+import { describeError } from '../../shared/error-text.js'
+import { INKMIND_DIR } from '../../shared/protocol.js'
+import type { WorkflowRun } from '../../shared/types/workflow.js'
+import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
+import { isImportBusy } from '../agent/import-staging.js'
+import { writeLog } from '../logger.js'
+import { requireSafeId } from '../ipc/validation.js'
+import { readRun, readGraphSnapshot, writeGraphSnapshot, writeRun, newWorkflowRunId, pruneOldRuns, listRuns, readAttemptDetail } from './run-store.js'
+import {
+  abortActiveWorkflow,
+  activeWorkflowEntry,
+  allActiveWorkflowRuns,
+  hasActiveWorkflowRun,
+  type ActiveWorkflowEntry,
+} from './run-registry.js'
+import { WorkflowEngine, createFreshRun } from './engine.js'
+import { assertWorkflowAgentsRegistered, getWorkflow } from './definition-store.js'
+import { isTerminalWorkflowRunStatus } from '../../shared/types/workflow.js'
+
+// 同书启动受理锁：覆盖「检查 → 写快照 → 引擎登记」的异步窗口，防止并发双击启动两条运行
+const startingNovels = new Set<string>()
+
+export interface WorkflowCommandContext {
+  windowManager: WindowManager
+  cwd: string
+  novelId: string
+  agentDir: string
+}
+
+export async function ensureWorkflowStartAllowed(novelId: string): Promise<void> {
+  if (await isImportBusy(novelId)) throw new Error('该小说正在导入，导入完成后再启动工作流')
+  if (hasActiveWorkflowRun(novelId)) throw new Error(C().workflow.ui.activeRunHint)
+}
+
+function validateRunInput(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length > C().workflow.inputMaxLength || value.includes('\0')) throw new Error('任务输入无效')
+  const trimmed = value.trim()
+  return trimmed ? trimmed : undefined
+}
+
+export async function startWorkflow(
+  context: WorkflowCommandContext,
+  input: { workflowId: string; input?: unknown },
+): Promise<{ runId: string; handle: ActiveWorkflowEntry }> {
+  if (startingNovels.has(context.novelId)) throw new Error(C().workflow.ui.activeRunHint)
+  startingNovels.add(context.novelId)
+  try {
+    const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
+    const runInput = validateRunInput(input.input)
+    await ensureWorkflowStartAllowed(context.novelId)
+    const workflow = await getWorkflow(context.cwd, context.novelId, workflowId)
+    if (!workflow) throw new Error(C().workflow.ui.notFound)
+    const parsed = parseWorkflowGraph(workflow.graph)
+    if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流图无效')
+    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
+    const runId = newWorkflowRunId()
+    const run = createFreshRun({
+      runId,
+      workflowId: workflow.id,
+      novelId: context.novelId,
+      workflowName: workflow.name,
+      graph: parsed.graph,
+      ...(runInput !== undefined ? { input: runInput } : {}),
+    })
+    await writeGraphSnapshot(context.cwd, runId, parsed.graph)
+    await writeRun(context.cwd, run)
+    const handle = WorkflowEngine.start({
+      windowManager: context.windowManager,
+      cwd: context.cwd,
+      novelId: context.novelId,
+      agentDir: context.agentDir,
+      run,
+      graph: parsed.graph,
+      fresh: true,
+    })
+    void pruneOldRuns(context.cwd).catch(error => writeLog('warn', 'workflow', `prune_old_runs_failed detail=${describeError(error)}`))
+    writeLog('info', 'workflow', `workflow_started novel=${context.novelId} workflow=${workflowId} run=${runId}`)
+    return { runId, handle }
+  } finally {
+    startingNovels.delete(context.novelId)
+  }
+}
+
+export async function abortWorkflow(context: { novelId: string }, runId: string): Promise<boolean> {
+  requireSafeId(runId, '运行 ID 无效')
+  const aborted = abortActiveWorkflow(context.novelId, runId)
+  writeLog('info', 'workflow', `workflow_abort novel=${context.novelId} run=${runId} accepted=${aborted}`)
+  return aborted
+}
+
+/** 启动恢复：读取检查点并以全新会话继续当前节点 */
+export async function resumeWorkflow(context: WorkflowCommandContext, runId: string): Promise<ActiveWorkflowEntry | null> {
+  requireSafeId(runId, '运行 ID 无效')
+  if (hasActiveWorkflowRun(context.novelId)) throw new Error(C().workflow.ui.activeRunHint)
+  const run = await readRun(context.cwd, context.novelId, runId)
+  if (!run || isTerminalWorkflowRunStatus(run.status)) return null
+  const snapshot = await readGraphSnapshot(context.cwd, runId)
+  if (!snapshot) {
+    const failed: WorkflowRun = {
+      ...run, status: 'failed', finishedAt: new Date().toISOString(),
+      terminalReason: '运行图快照缺失，无法恢复', currentNodeId: undefined,
+    }
+    await writeRun(context.cwd, failed)
+    return null
+  }
+  const parsed = parseWorkflowGraph(snapshot)
+  if (!parsed.graph) {
+    const failed: WorkflowRun = {
+      ...run, status: 'failed', finishedAt: new Date().toISOString(),
+      terminalReason: `运行图快照无效：${parsed.errors[0] ?? ''}`, currentNodeId: undefined,
+    }
+    await writeRun(context.cwd, failed)
+    return null
+  }
+  await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
+  const normalized: WorkflowRun = {
+    ...run,
+    status: 'running',
+    ...(run.currentNodeId ? {} : { currentNodeId: parsed.graph.entryNodeId }),
+  }
+  return WorkflowEngine.start({
+    windowManager: context.windowManager,
+    cwd: context.cwd,
+    novelId: context.novelId,
+    agentDir: context.agentDir,
+    run: normalized,
+    graph: parsed.graph,
+    fresh: false,
+  })
+}
+
+export async function listWorkflowRunsWithLive(cwd: string, novelId: string): Promise<WorkflowRun[]> {
+  const disk = await listRuns(cwd, novelId)
+  const live = new Map<string, WorkflowRun>()
+  for (const entry of allActiveWorkflowRuns()) {
+    if (entry.novelId === novelId) live.set(entry.runId, entry.run())
+  }
+  const merged = new Map<string, WorkflowRun>()
+  for (const run of disk) merged.set(run.runId, run)
+  for (const [runId, run] of live) merged.set(runId, run)
+  return [...merged.values()]
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, C().workflow.runRetentionLimit)
+}
+
+export async function getWorkflowRunDetail(cwd: string, novelId: string, runId: string): Promise<WorkflowRun | null> {
+  requireSafeId(runId, '运行 ID 无效')
+  const live = activeWorkflowEntry(novelId, runId)
+  if (live) return live.run()
+  return readRun(cwd, novelId, runId)
+}
+
+export async function getWorkflowAttemptDetail(
+  cwd: string,
+  runId: string,
+  nodeId: string,
+  visit: number,
+  attempt: number,
+) {
+  requireSafeId(runId, '运行 ID 无效')
+  requireSafeId(nodeId, '节点 ID 无效')
+  if (!Number.isInteger(visit) || visit < 1 || !Number.isInteger(attempt) || attempt < 1) throw new Error('尝试定位参数无效')
+  return readAttemptDetail(cwd, runId, nodeId, visit, attempt)
+}
+
+export function workflowAgentDir(root: string): string {
+  return join(root, INKMIND_DIR)
+}

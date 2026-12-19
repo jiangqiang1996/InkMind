@@ -228,19 +228,19 @@ describe('持久化版本仓库', () => {
     expect(await readFile(join(cwd, '正文/锁定.txt'), 'utf-8')).toBe('再改\n\n')
   })
 
-  it('流水线写入车道（source=ai）同样过章纲标题查重闸门：重复标题拒收且磁盘零新增', async () => {
+  it('工作流写入车道（source=ai）同样过章纲标题查重闸门：重复标题拒收且磁盘零新增', async () => {
     const outline = C().dirNames.chapterOutline
     const existing = `${outline}/第一卷/0001-起风.md`
     await mkdir(join(cwd, outline, '第一卷'), { recursive: true })
     await writeFile(join(cwd, existing), '已有章纲', 'utf-8')
     const duplicate = `${outline}/第二卷/0012-第十二章 起风.tl`
-    // 流水线 writeArtifact 走 versionRepository.write(source='ai') → file-ops.writeFile → 章纲查重闸门。
-    await expect(repository.write({ filePath: duplicate, content: '重复标题章纲', source: 'ai', taskId: 'pipeline-unit' }))
+    // 工作流 writeArtifact 走 versionRepository.write(source='ai') → file-ops.writeFile → 章纲查重闸门。
+    await expect(repository.write({ filePath: duplicate, content: '重复标题章纲', source: 'ai', taskId: 'workflow-unit' }))
       .rejects.toThrow('章节标题「起风」已存在')
     // 被拒文件未落盘，也未产生版本记录
     expect(await readFile(join(cwd, duplicate), 'utf-8').catch(() => null)).toBeNull()
     expect((await repository.listVersions()).items).toEqual([])
     // 不同标题的章纲经同一写入车道正常落盘
-    expect(await repository.write({ filePath: `${outline}/第二卷/0013-落雨.tl`, content: '新章纲', source: 'ai', taskId: 'pipeline-unit' })).toBeDefined()
+    expect(await repository.write({ filePath: `${outline}/第二卷/0013-落雨.tl`, content: '新章纲', source: 'ai', taskId: 'workflow-unit' })).toBeDefined()
   })
 })

@@ -37,7 +37,7 @@ const { handlers } = vi.hoisted(() => ({
 }))
 
 // app.getPath 指向 mkdtemp 临时目录（beforeAll 赋值）：硬编码 C:/inkmind-fake-userdata 会在
-// Windows 上向真实文件系统落盘且跨平台失效（与 real-pipeline.spec.ts:32-38 对齐）
+// Windows 上向真实文件系统落盘且跨平台失效（与 workflow-real.spec.ts:32-38 对齐）
 // safeStorage 走 identity 密文桩：provider 车道播种的凭据须经真实加解密往返（明文前缀 fail-closed）
 const { fakeUserData } = vi.hoisted(() => ({ fakeUserData: { path: '' } }))
 vi.mock('electron', () => ({
@@ -61,7 +61,7 @@ const factoryBindings = await readBundledToolBindings()
 const factoryPresets = await readFactoryAgentPresets()
 
 // 兜底清理：beforeEach 中途失败时 afterEach 可能未执行到删除，afterAll 再删一次（force rm 对不存在路径静默）；
-// fakeUserData 临时目录同样兜底删除（与 real-pipeline.spec.ts:99-102 一致）
+// fakeUserData 临时目录同样兜底删除（与 workflow-real.spec.ts:99-102 一致）
 afterAll(async () => {
   if (root) await rmWithRetry(root)
   if (fakeUserData.path) await rmWithRetry(fakeUserData.path)

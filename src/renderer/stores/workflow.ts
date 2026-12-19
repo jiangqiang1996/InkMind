@@ -1,0 +1,388 @@
+// 工作流渲染端 Store：定义、运行历史、活动运行实时事件归约、AI 互斥占槽
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { C } from '@shared/app-config'
+import type {
+  WorkflowAttemptDetail,
+  WorkflowCompletePayload,
+  WorkflowDefinition,
+  WorkflowNodeProgressPayload,
+  WorkflowNodeRunState,
+  WorkflowNodeSettledPayload,
+  WorkflowNodeStartPayload,
+  WorkflowRun,
+  WorkflowTransitionPayload,
+  WorkflowVisitSummary,
+} from '@shared/types/workflow'
+import { isTerminalWorkflowRunStatus, WORKFLOW_SCHEMA_VERSION } from '@shared/types/workflow'
+import { useAiModeStore } from './aiMode'
+import { notify } from '../composables/useNotifications'
+import { describeThrown } from '../utils/errors'
+
+export interface WorkflowNodeLiveProgress {
+  text: string
+  reasoning: string
+  tool: string
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+export const useWorkflowStore = defineStore('workflow', () => {
+  const aiMode = useAiModeStore()
+  const workflows = ref<WorkflowDefinition[]>([])
+  const runs = ref<WorkflowRun[]>([])
+  const activeRun = ref<WorkflowRun | null>(null)
+  const loading = ref(false)
+  const error = ref<string | null>(null)
+  const panelOpen = ref(false)
+  const nodeProgress = ref<Record<string, WorkflowNodeLiveProgress>>({})
+
+  let currentNovelId = ''
+  let workflowsVersion = 0
+  let runsVersion = 0
+  let runRequestVersion = 0
+  let eventCleanup: (() => void) | null = null
+
+  const hasActiveRun = computed(() => activeRun.value !== null && !isTerminalWorkflowRunStatus(activeRun.value.status))
+  const liveRun = computed(() => hasActiveRun.value ? activeRun.value : null)
+  const activeWorkflow = computed(() => {
+    const run = activeRun.value
+    if (!run) return null
+    return workflows.value.find(item => item.id === run.workflowId) ?? null
+  })
+  const runProgress = computed(() => {
+    const run = liveRun.value
+    if (!run) return { done: 0, total: 0, currentNodeId: null as string | null }
+    const states = Object.values(run.nodeStates)
+    const done = states.filter(state => state.status === 'completed').length
+    return { done, total: states.length, currentNodeId: run.currentNodeId ?? null }
+  })
+
+  function selectNovel(novelId: string): void {
+    if (currentNovelId === novelId) return
+    currentNovelId = novelId
+    workflowSelectVersionReset()
+    workflows.value = []
+    runs.value = []
+    activeRun.value = null
+    nodeProgress.value = {}
+    loading.value = false
+    error.value = null
+    aiMode.clear('workflow')
+  }
+
+  function workflowSelectVersionReset(): void {
+    workflowsVersion += 1
+    runsVersion += 1
+  }
+
+  async function loadWorkflows(novelId: string): Promise<void> {
+    selectNovel(novelId)
+    const version = ++workflowsVersion
+    loading.value = true
+    error.value = null
+    try {
+      const result = await window.inkmind.workflow.list({ novelId })
+      if (version !== workflowsVersion || currentNovelId !== novelId) return
+      workflows.value = Array.isArray(result?.workflows) ? result.workflows : []
+    } catch (err) {
+      if (version === workflowsVersion && currentNovelId === novelId) error.value = describeThrown(err, '工作流列表加载失败')
+    } finally {
+      if (version === workflowsVersion) loading.value = false
+    }
+  }
+
+  async function loadRuns(novelId: string): Promise<void> {
+    selectNovel(novelId)
+    const version = ++runsVersion
+    try {
+      const result = await window.inkmind.workflow.runs({ novelId })
+      if (version !== runsVersion || currentNovelId !== novelId) return
+      runs.value = Array.isArray(result?.runs) ? result.runs : []
+      const current = activeRun.value
+      if (current && current.novelId === novelId && !isTerminalWorkflowRunStatus(current.status)) {
+        const updated = runs.value.find(run => run.runId === current.runId)
+        if (updated && isTerminalWorkflowRunStatus(updated.status)) activeRun.value = updated
+      } else if (!current || (current.novelId === novelId && isTerminalWorkflowRunStatus(current.status))) {
+        const nextLive = runs.value.find(run => !isTerminalWorkflowRunStatus(run.status)) ?? null
+        if (nextLive) {
+          activeRun.value = nextLive
+          if (!aiMode.isBusy) aiMode.activate('workflow', nextLive.runId)
+        }
+      }
+    } catch {
+      // 历史加载失败不阻断画布编辑
+    }
+  }
+
+  async function createWorkflow(novelId: string, name: string, description?: string): Promise<WorkflowDefinition> {
+    selectNovel(novelId)
+    const result = await window.inkmind.workflow.create({
+      novelId,
+      name,
+      ...(description !== undefined ? { description } : {}),
+    })
+    if (currentNovelId === novelId) workflows.value = [result.workflow, ...workflows.value]
+    return result.workflow
+  }
+
+  async function updateWorkflow(
+    novelId: string,
+    workflowId: string,
+    patch: { name?: string; description?: string; graph?: WorkflowDefinition['graph']; viewport?: WorkflowDefinition['viewport'] },
+  ): Promise<WorkflowDefinition> {
+    const result = await window.inkmind.workflow.update({ novelId, workflowId, ...patch })
+    if (currentNovelId === novelId) {
+      const index = workflows.value.findIndex(item => item.id === workflowId)
+      if (index >= 0) workflows.value[index] = result.workflow
+    }
+    return result.workflow
+  }
+
+  async function deleteWorkflow(novelId: string, workflowId: string): Promise<void> {
+    const result = await window.inkmind.workflow.delete({ novelId, workflowId })
+    if (!result.deleted) throw new Error(C().workflow.ui.notFound)
+    if (currentNovelId === novelId) workflows.value = workflows.value.filter(item => item.id !== workflowId)
+    if (activeRun.value?.workflowId === workflowId) activeRun.value = null
+  }
+
+  function buildOptimisticRun(workflow: WorkflowDefinition, runId: string, input?: string): WorkflowRun {
+    const nodeStates: Record<string, WorkflowNodeRunState> = {}
+    for (const node of workflow.graph.nodes) {
+      nodeStates[node.id] = { nodeId: node.id, kind: node.kind, title: node.title, status: 'pending', visits: [] }
+    }
+    return {
+      schemaVersion: WORKFLOW_SCHEMA_VERSION,
+      runId,
+      workflowId: workflow.id,
+      novelId: workflow.novelId,
+      workflowName: workflow.name,
+      status: 'running',
+      ...(input ? { input } : {}),
+      startedAt: nowIso(),
+      currentNodeId: workflow.graph.entryNodeId,
+      entryNodeId: workflow.graph.entryNodeId,
+      nodeStates,
+      transitions: [],
+      stats: { nodeRuns: 0, attempts: 0 },
+    }
+  }
+
+  async function runWorkflow(novelId: string, workflowId: string, input?: string): Promise<string> {
+    selectNovel(novelId)
+    if (aiMode.isBusy) throw new Error(C().uiMessages.aiMutexBusy)
+    if (!aiMode.activate('workflow')) throw new Error(C().uiMessages.aiMutexBusy)
+    const requestVersion = ++runRequestVersion
+    const workflow = workflows.value.find(item => item.id === workflowId)
+    try {
+      const result = await window.inkmind.workflow.run({
+        novelId,
+        workflowId,
+        ...(input && input.trim() ? { input: input.trim() } : {}),
+      })
+      if (result.accepted !== true || !result.runId) throw new Error(C().workflow.ui.runNotAccepted)
+      if (currentNovelId !== novelId) return result.runId
+      const existing = runs.value.find(run => run.runId === result.runId) ?? (activeRun.value?.runId === result.runId ? activeRun.value : null)
+      const optimistic = existing ?? (workflow ? buildOptimisticRun(workflow, result.runId, input?.trim()) : null)
+      if (optimistic) {
+        activeRun.value = optimistic
+        runs.value = [optimistic, ...runs.value.filter(run => run.runId !== result.runId)]
+      }
+      nodeProgress.value = {}
+      aiMode.setTask(result.runId, 'workflow')
+      return result.runId
+    } catch (err) {
+      if (requestVersion === runRequestVersion && currentNovelId === novelId) aiMode.clear('workflow')
+      throw err
+    }
+  }
+
+  async function abortRun(novelId: string, runId: string): Promise<void> {
+    if (currentNovelId !== novelId) return
+    const result = await window.inkmind.workflow.abort({ novelId, runId })
+    if (!result.aborted) throw new Error(C().workflow.ui.abortFinished)
+    if (activeRun.value?.runId === runId) {
+      activeRun.value = { ...activeRun.value, status: 'aborted', finishedAt: nowIso(), terminalReason: C().workflow.ui.runAborted }
+    }
+    aiMode.clear('workflow', runId)
+    await loadRuns(novelId)
+  }
+
+  async function loadAttemptDetail(
+    novelId: string,
+    runId: string,
+    nodeId: string,
+    visit: number,
+    attempt: number,
+  ): Promise<WorkflowAttemptDetail | null> {
+    const result = await window.inkmind.workflow.attempt({ novelId, runId, nodeId, visit, attempt })
+    return result.attempt ?? null
+  }
+
+  function currentRunForEvents(runId: string): WorkflowRun | null {
+    if (activeRun.value?.runId === runId) return activeRun.value
+    const found = runs.value.find(run => run.runId === runId) ?? null
+    if (found) activeRun.value = found
+    return found
+  }
+
+  function ensureNodeState(run: WorkflowRun, nodeId: string, kind: 'prompt' | 'review', title: string): WorkflowNodeRunState {
+    let state = run.nodeStates[nodeId]
+    if (!state) {
+      state = { nodeId, kind, title, status: 'pending', visits: [] }
+      run.nodeStates[nodeId] = state
+    }
+    return state
+  }
+
+  function ensureVisit(state: WorkflowNodeRunState, visitNo: number): WorkflowVisitSummary {
+    let visit = state.visits.find(item => item.visit === visitNo)
+    if (!visit) {
+      visit = { visit: visitNo, status: 'running', startedAt: nowIso(), attempts: [] }
+      state.visits.push(visit)
+    }
+    return visit
+  }
+
+  function handleNodeStart(data: WorkflowNodeStartPayload): void {
+    const run = currentRunForEvents(data.runId)
+    if (!run || isTerminalWorkflowRunStatus(run.status)) return
+    run.status = 'running'
+    run.currentNodeId = data.nodeId
+    const state = ensureNodeState(run, data.nodeId, data.kind, data.title)
+    state.status = 'running'
+    const visit = ensureVisit(state, data.visit)
+    visit.status = 'running'
+    if (!visit.attempts.some(item => item.attempt === data.attempt)) {
+      visit.attempts.push({ attempt: data.attempt, status: 'running', startedAt: nowIso() })
+    }
+    nodeProgress.value = { ...nodeProgress.value, [data.nodeId]: { text: '', reasoning: '', tool: '' } }
+  }
+
+  function handleNodeProgress(data: WorkflowNodeProgressPayload): void {
+    const run = activeRun.value
+    if (!run || run.runId !== data.runId) return
+    const previous = nodeProgress.value[data.nodeId] ?? { text: '', reasoning: '', tool: '' }
+    const next = { ...previous }
+    if (data.textDelta) {
+      const merged = `${next.text}${data.textDelta}`
+      next.text = merged.length > 6000 ? merged.slice(-6000) : merged
+    }
+    if (data.reasoningDelta) {
+      const merged = `${next.reasoning}${data.reasoningDelta}`
+      next.reasoning = merged.length > 2000 ? merged.slice(-2000) : merged
+    }
+    if (data.toolEvent) {
+      next.tool = `${data.toolEvent.tool} ${data.toolEvent.phase === 'start' ? '执行中' : data.toolEvent.success === false ? '失败' : '完成'}`
+    }
+    nodeProgress.value = { ...nodeProgress.value, [data.nodeId]: next }
+  }
+
+  function handleNodeSettled(data: WorkflowNodeSettledPayload): void {
+    const run = currentRunForEvents(data.runId)
+    if (!run) return
+    const state = ensureNodeState(run, data.nodeId, data.kind, data.title)
+    const visit = ensureVisit(state, data.visit)
+    let attempt = visit.attempts.find(item => item.attempt === data.attempt)
+    if (!attempt) {
+      attempt = { attempt: data.attempt, status: data.status, startedAt: nowIso() }
+      visit.attempts.push(attempt)
+    }
+    attempt.status = data.status
+    attempt.finishedAt = nowIso()
+    if (data.error) attempt.error = data.error
+    if (data.status === 'completed') {
+      visit.status = 'completed'
+      visit.finishedAt = nowIso()
+      if (data.verdict) visit.verdict = data.verdict
+      if (data.handoffSummary !== undefined) visit.handoffSummary = data.handoffSummary
+      state.status = 'completed'
+    } else if (data.status === 'aborted') {
+      visit.status = 'aborted'
+      visit.finishedAt = nowIso()
+      state.status = 'aborted'
+    } else {
+      // 失败尝试：仍待下一次重试或最终收口，节点保持运行态等待后续事件/终态
+      run.status = 'running'
+    }
+  }
+
+  function handleTransition(data: WorkflowTransitionPayload): void {
+    const run = currentRunForEvents(data.runId)
+    if (!run) return
+    run.currentNodeId = data.toNodeId
+    run.transitions.push({
+      at: nowIso(),
+      from: data.fromNodeId,
+      ...(data.toNodeId ? { to: data.toNodeId } : {}),
+      ...(data.edgeId ? { edgeId: data.edgeId } : {}),
+      when: data.when,
+    })
+  }
+
+  function handleComplete(data: WorkflowCompletePayload): void {
+    const run = currentRunForEvents(data.runId)
+    if (run) {
+      run.status = data.status
+      run.currentNodeId = undefined
+      if (data.finishedAt) run.finishedAt = data.finishedAt
+      if (data.terminalReason) run.terminalReason = data.terminalReason
+    }
+    if (data.status === 'completed') void notify(C().app.name, C().workflow.ui.runCompleted)
+    else if (data.status === 'failed') void notify(C().app.name, C().workflow.ui.runFailed)
+    else if (data.status === 'aborted') void notify(C().app.name, C().workflow.ui.runAborted)
+    aiMode.clear('workflow', data.runId)
+    nodeProgress.value = {}
+    if (currentNovelId === run?.novelId || currentNovelId) void loadRuns(currentNovelId)
+  }
+
+  function subscribeWorkflowEvents(novelId: string): () => void {
+    selectNovel(novelId)
+    eventCleanup?.()
+    const unsubs: Array<() => void> = []
+    const guarded = <T>(fn: (payload: T) => void) => (payload: T): void => {
+      if (currentNovelId !== novelId) return
+      fn(payload)
+    }
+    unsubs.push(window.inkmind.workflow.onNodeStart(guarded(handleNodeStart)))
+    unsubs.push(window.inkmind.workflow.onNodeProgress(guarded(handleNodeProgress)))
+    unsubs.push(window.inkmind.workflow.onNodeSettled(guarded(handleNodeSettled)))
+    unsubs.push(window.inkmind.workflow.onTransition(guarded(handleTransition)))
+    unsubs.push(window.inkmind.workflow.onComplete(guarded(handleComplete)))
+    const cleanup = (): void => {
+      for (const unsubscribe of unsubs.splice(0)) {
+        try { unsubscribe() } catch { /* ignore */ }
+      }
+      if (eventCleanup === cleanup) eventCleanup = null
+    }
+    eventCleanup = cleanup
+    return cleanup
+  }
+
+  function togglePanel(): void {
+    panelOpen.value = !panelOpen.value
+  }
+
+  function setPanelOpen(open: boolean): void {
+    panelOpen.value = open
+  }
+
+  function findWorkflow(workflowId: string): WorkflowDefinition | null {
+    return workflows.value.find(item => item.id === workflowId) ?? null
+  }
+
+  function findRun(runId: string): WorkflowRun | null {
+    if (activeRun.value?.runId === runId) return activeRun.value
+    return runs.value.find(run => run.runId === runId) ?? null
+  }
+
+  return {
+    workflows, runs, activeRun, liveRun, activeWorkflow, loading, error, panelOpen, nodeProgress,
+    hasActiveRun, runProgress,
+    selectNovel, loadWorkflows, loadRuns, createWorkflow, updateWorkflow, deleteWorkflow,
+    runWorkflow, abortRun, loadAttemptDetail, subscribeWorkflowEvents, togglePanel, setPanelOpen,
+    findWorkflow, findRun,
+  }
+})

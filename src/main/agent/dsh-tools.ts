@@ -13,6 +13,7 @@ import type { Stats } from 'node:fs'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { createGetSelectionTool } from './selection-tool.js'
 import type { AgentError, AgentPersonaConfig } from '../../shared/types/agent.js'
+import type { WorkflowSessionBinding } from '../../shared/types/workflow.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { describeError } from '../../shared/error-text.js'
@@ -23,7 +24,7 @@ import { replacePlaceholder } from '../../shared/text-template.js'
 import { countWords } from '../../shared/word-count.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
-import { inspectBody, type FlavorLexicon } from '../../shared/pipeline/body-inspect.js'
+import { inspectBody, type FlavorLexicon } from '../../shared/body-inspect.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
 import { pathIsWithin, toNativePosix, validatePath, WorkspaceBoundaryError, type FencedPath } from '../fs/path-fence.js'
 import { getCurrentFile } from './current-file.js'
@@ -97,7 +98,7 @@ export interface AgentWriteRequest {
   /**
    * 显式基线 CAS（调用方已按自己的闸门读盘取得基线时传入），
    * 由它裁决而不是任务起始快照。缺省 undefined = 按会话的任务起始快照裁决（对话直写、
-   * 流水线单元、委派会话的常规口径）。
+   * 工作流单元、委派会话的常规口径）。
    */
   baseline?: string | null
 }
@@ -110,7 +111,7 @@ export interface AgentWriteOutcome {
  * 章节事务已落盘后的宿主记账载荷（不重复写盘）。
  *
  * 章节事务自己完成格式装配、完整性闸门与版本快照，不走 writeAgentFile；但文件变更卡、
- * 流水线产物、委派结果与 MCP 任务结果都只认 onWrite 记账。这里把「已提交」这一事实交给
+ * 工作流产物、委派结果与 MCP 任务结果都只认 onWrite 记账。这里把「已提交」这一事实交给
  * 会话装配方的同一记账出口，磁盘写入仍只有章节事务一条。
  */
 export interface AgentFileCommit {
@@ -194,7 +195,7 @@ export interface AgentIdentity {
   /** 章节事务的写入基线（观察台账 / 车道自有基线）：缺省 undefined = 不做基线裁决。
    *  null = 目标在基线时不存在（必须仍不存在）；字符串 = 观察到的内容（CAS）。 */
   getWriteBaseline?: (relPath: string) => Promise<string | null | undefined>
-  /** 章节事务已落盘后的记账回调（文件变更卡 / 流水线产物 / 委派结果）：不得再次写盘。 */
+  /** 章节事务已落盘后的记账回调（文件变更卡 / 工作流产物 / 委派结果）：不得再次写盘。 */
   onFileCommitted?: (params: AgentFileCommit) => void
   /** 子会话内部事件回调（文本/思考/工具调用），供父会话观察者渲染内部会话 */
   onSubSessionEvent?: (subTaskId: string, subAgentId: string, event: SubSessionInternalEvent) => void
@@ -221,9 +222,9 @@ export interface AgentIdentity {
   toolDomain?: 'list' | 'novel'
   /** 问答工具可见性裁决（非交互会话预计算）：false = 本会话 restrict 隐藏 ask_user_question，子会话经身份桥同步继承 */
   questionsVisible?: boolean
-  /** 审批豁免（无人值守会话：CLI / 流水线 / 纯模型会话）：manual 模式下不产生审批请求、直接放行 */
+  /** 审批豁免（无人值守会话：CLI / 工作流 / 纯模型会话）：manual 模式下不产生审批请求、直接放行 */
   approvalExempt?: boolean
-  /** 只读会话（流水线只读审阅）：denyTools 之外再硬拒全部 MCP / shell / 技能脚本工具 */
+  /** 只读会话（工作流只读审阅）：denyTools 之外再硬拒全部 MCP / shell / 技能脚本工具 */
   readonlySession?: boolean
   /** 纯模型/核验会话的整体工具隐藏裁决；子会话必须继承 */
   toolsHidden?: boolean
@@ -233,6 +234,8 @@ export interface AgentIdentity {
   sessionDeniedTools?: readonly string[]
   /** generate_image 的会话级可见性裁决（绑定 + 图像模型配置 + 会话 deny 的合取） */
   imageToolsVisible?: boolean
+  /** 工作流节点会话身份：非交互白名单与节点定位；存在即按工作流白名单硬执法 */
+  workflowScope?: WorkflowSessionBinding
 }
 
 // 身份登记与读取的实现独立成模块（agent/agent-identity.ts）：注册方与读取方分属同一个
@@ -308,6 +311,31 @@ function readonlyScriptDenied(name: string, args: unknown): boolean {
   return action !== 'inspect'
 }
 
+/** 工作流写入节点的产物白名单执法：写路径参数必须落在节点声明的产物清单内。
+ *  只检查会落盘且携带 file_path 的工具；读取/浏览器/技能加载等不在此列。 */
+const WORKFLOW_WRITE_PATH_TOOLS: ReadonlySet<string> = new Set([
+  'write', 'edit', 'chapter_write', 'chapter_begin', 'chapter_patch', 'script',
+])
+
+function workflowUndeclaredWrite(identity: AgentIdentity, toolName: string, args: unknown): string | undefined {
+  const scope = identity.workflowScope
+  if (!scope || scope.profile !== 'prompt-write') return undefined
+  if (!WORKFLOW_WRITE_PATH_TOOLS.has(toolName)) return undefined
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+  const record = args as Record<string, unknown>
+  if (toolName === 'script' && record.action === 'inspect') return undefined
+  const raw = record.file_path ?? record.path ?? record.filePath
+  if (typeof raw !== 'string' || !raw.trim()) return undefined
+  let normalized: string
+  try {
+    normalized = validatePath(identity.cwd, raw.trim()).normalizedRel
+  } catch {
+    normalized = raw.trim().replaceAll('\\', '/')
+  }
+  const allowed = scope.allowedWrites ?? []
+  return allowed.includes(normalized) ? undefined : normalized
+}
+
 function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined {
   const identity = getAgentIdentity(exec.agent)
   if (!identity) return `EAGENT_SESSION: 会话未初始化（代理身份未注册），拒绝执行工具 ${exec.name}`
@@ -319,6 +347,23 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   }
   if (identity.denyTools?.includes(exec.name) || identity.sessionDeniedTools?.includes(exec.name)) {
     return `EAGENT_PERM: 当前会话已隐藏工具 ${exec.name}`
+  }
+  // 工作流会话先过 allowlist（最高优先级硬边界）：任何非本 profile 白名单工具
+  // （含问答/委派/嵌套 workflow/MCP/全局 UI 工具）一律拒绝，绑定表与其它门控不能架空
+  if (identity.workflowScope) {
+    const tools = C().workflow.tools
+    const allow = identity.workflowScope.profile === 'review'
+      ? tools.review
+      : identity.workflowScope.profile === 'prompt-readonly'
+        ? tools.promptReadonly
+        : tools.promptWrite
+    if (exec.name === 'ask_user_question' || !allow.includes(exec.name)) {
+      return `EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 ${exec.name}`
+    }
+    if (identity.workflowScope.profile === 'prompt-write') {
+      const miss = workflowUndeclaredWrite(identity, exec.name, exec.arguments)
+      if (miss !== undefined) return `EWORKFLOW_TOOL_DENIED: 工作流会话禁止写入未声明产物 ${miss}`
+    }
   }
   // 只读会话的硬边界先于 MCP 早退：MCP（外部副作用不可枚举）、系统命令、技能脚本、
   // 会落盘的写作/编辑/出图工具与跨会话委派一律拒绝——它们都能绕过只读会话的写入执法（onWrite）。
@@ -379,7 +424,7 @@ export function registerInkMindGlobalTools(ctx: {
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
   // 写作参数已融入具体工具（count_words / 章节事务 / script（action=inspect）），不再有独立读取工具。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
-  // 正文体检（格式 / AI 味）：与落盘闸门、流水线判定共用 shared/pipeline/body-inspect
+  // 正文体检（格式 / AI 味）：与落盘闸门、程序化判定共用 shared/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
   // 章节标题查重：章纲/正文分域扫描，global 会话按工作空间小说记录逐书检查。
   disposers.push(ctx.tools.register(createCheckChapterTitlesTool() as never))
@@ -747,7 +792,7 @@ export function createChapterCommitTool() {
       const denied = await enforceWritePermission(identity, fenced, 'chapter_commit', target.cwd)
       if (denied) return denied
       const displayPath = sessionPathOf(identity, target.cwd, target.normalizedRel)
-      // 章节字数区间：写作参数设置的硬约束口径（与流水线/提示词同源）
+      // 章节字数区间：写作参数设置的硬约束口径（与工作流/提示词同源）
       const range = await readChapterWordsRange()
       let committed: Awaited<ReturnType<typeof commitChapterDraft>>
       try {
@@ -1575,7 +1620,7 @@ function denyReadTarget(error: ReadableTargetFailure): string {
  * 数字与模型说的数字对不上时，无从判断该改哪边。
  *
  * 口径单一真源 = shared/word-count 的 countWords，**全文含章节标题行**（与编辑器状态栏、
- * 目录树字数、底栏正文总字数、章节提交回执、流水线 word-count 判定同一个函数、同一个输入）。
+ * 目录树字数、底栏正文总字数、章节提交回执、工作流 word-count 判定同一个函数、同一个输入）。
  * 模型报出的数与作者在起点 / 番茄 / 七猫后台看到的数因此同源可比。
  *
  * 区间核对（min / max → within）由本工具独占：inspect_body 曾带一个 words 模式做同一件事，
@@ -1721,14 +1766,14 @@ export function createCountWordsTool() {
 /**
  * 正文体检（inspect_body）
  *
- * 解决的问题：正文的体检此前有三份实现——落盘闸门、流水线 `body-format` 与 `ai-flavor` 判定、
- * 以及技能包内自带脚本。三份各写一套，口径迟早漂移：技能脚本判过的结论和流水线判的不一样，
+ * 解决的问题：正文的体检此前有三份实现——落盘闸门、工作流 `body-format` 与 `ai-flavor` 判定、
+ * 以及技能包内自带脚本。三份各写一套，口径迟早漂移：技能脚本判过的结论和工作流判的不一样，
  * 作者看到的报告就自相矛盾。
  *
- * 求值面单一真源 = `shared/pipeline/body-inspect.ts` 的 `inspectBody`（纯函数，无 Electron
- * 依赖），与落盘闸门、流水线判定同一个函数。本工具只做两件事：按 `read` 同一执法读文件、
+ * 求值面单一真源 = `shared/body-inspect.ts` 的 `inspectBody`（纯函数，无 Electron
+ * 依赖），与落盘闸门、工作流判定同一个函数。本工具只做两件事：按 `read` 同一执法读文件、
  * 把纯函数需要的外部数据（AI 味词库 / 繁简字表）装配好——后者经
- * `main/skills/body-inspect-context.ts` 与流水线判定共用一份。
+ * `main/skills/body-inspect-context.ts` 与工作流判定共用一份。
  *
  * 两个模式：
  *   - `format`：正文格式（标题行 / 空行 / 缩进 / 超长无标点行 / 繁体占比），blockers 阻断；
@@ -1764,11 +1809,11 @@ export function createInspectBodyTool() {
       if (paths.length > limit) return errorText('EAGENT_MODEL', `一次最多体检 ${limit} 个文件，当前 ${paths.length} 个，请分批调用`)
       try {
         // AI 味模式要先确认词库可用：技能被停用 / 词库缺失一律按不可用放行，
-        // 与流水线 ai-flavor 判定的处置同款（停用技能不该连带让体检失败，也不该偷偷出结论）
+        // 与工作流 ai-flavor 判定的处置同款（停用技能不该连带让体检失败，也不该偷偷出结论）
         let lexicon: FlavorLexicon | undefined
         if (mode === 'flavor') {
-          const lexicons = await resolveFlavorLexicons(identity.agentDir, [C().pipeline.aiFlavorLexiconPath])
-          lexicon = lexicons.get(C().pipeline.aiFlavorLexiconPath)?.lexicon
+          const lexicons = await resolveFlavorLexicons(identity.agentDir, [C().bodyInspect.aiFlavorLexiconPath])
+          lexicon = lexicons.get(C().bodyInspect.aiFlavorLexiconPath)?.lexicon
           if (!lexicon) {
             return result(JSON.stringify({
               mode,

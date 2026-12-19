@@ -11,13 +11,13 @@ import type { WindowManager } from '../../../src/main/window-manager.js'
 const mockWindowManager = {} as unknown as WindowManager
 
 // 捕获子模块注册函数
-const { registeredWorkspace, registeredEditor, registeredAgent, registeredStatus, registeredPipeline, registeredSettings, registeredSkills, registeredLogging, registeredGlobalAssistant, registeredImage, registeredUsage, registeredRename, registeredCustomAgents, registeredMcpServer, registeredAppInfo, registeredSnip } = vi.hoisted(() => ({
+const { registeredWorkspace, registeredEditor, registeredAgent, registeredStatus, registeredWorkflow, registeredSettings, registeredSkills, registeredLogging, registeredGlobalAssistant, registeredImage, registeredUsage, registeredRename, registeredCustomAgents, registeredMcpServer, registeredAppInfo, registeredSnip } = vi.hoisted(() => ({
   registeredWorkspace: vi.fn(),
   registeredEditor: vi.fn(),
   registeredAgent: vi.fn(),
   registeredStatus: vi.fn(),
   registeredSettings: vi.fn(),
-  registeredPipeline: vi.fn(),
+  registeredWorkflow: vi.fn(),
   registeredSkills: vi.fn(),
   registeredLogging: vi.fn(),
   registeredGlobalAssistant: vi.fn(),
@@ -57,8 +57,8 @@ vi.mock('../../../src/main/ipc/settings.js', () => ({
   registerSettingsIpc: registeredSettings
 }))
 
-vi.mock('../../../src/main/ipc/pipeline.js', () => ({
-  registerPipelineIpc: registeredPipeline
+vi.mock('../../../src/main/ipc/workflow.js', () => ({
+  registerWorkflowIpc: registeredWorkflow
 }))
 
 vi.mock('../../../src/main/ipc/skills.js', () => ({
@@ -106,7 +106,7 @@ describe('registerAllIpcHandlers', () => {
     expect(registeredAgent).toHaveBeenCalledWith(mockWindowManager)
     expect(registeredStatus).toHaveBeenCalledWith(mockWindowManager)
     expect(registeredSettings).toHaveBeenCalledWith(mockWindowManager)
-    expect(registeredPipeline).toHaveBeenCalledWith(mockWindowManager)
+    expect(registeredWorkflow).toHaveBeenCalledWith(mockWindowManager)
     expect(registeredGlobalAssistant).toHaveBeenCalledWith(mockWindowManager)
     expect(registeredLogging).toHaveBeenCalled()
     expect(registeredImage).toHaveBeenCalledWith(mockWindowManager)
@@ -124,8 +124,8 @@ describe('registerAllIpcHandlers', () => {
     registeredWorkspace.mockImplementationOnce(() => {
       throw new Error('workspace 注册失败')
     })
-    registeredPipeline.mockImplementationOnce(() => {
-      throw new Error('pipeline 注册失败')
+    registeredWorkflow.mockImplementationOnce(() => {
+      throw new Error('workflow 注册失败')
     })
 
     registerAllIpcHandlers(mockWindowManager)
@@ -135,7 +135,7 @@ describe('registerAllIpcHandlers', () => {
     expect(registeredAgent).toHaveBeenCalled()
     expect(registeredStatus).toHaveBeenCalled()
     expect(registeredSettings).toHaveBeenCalled()
-    expect(registeredPipeline).toHaveBeenCalled()
+    expect(registeredWorkflow).toHaveBeenCalled()
     expect(registeredSkills).toHaveBeenCalled()
     expect(registeredLogging).toHaveBeenCalled()
     expect(registeredGlobalAssistant).toHaveBeenCalled()
@@ -148,7 +148,7 @@ describe('registerAllIpcHandlers', () => {
     expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
     // 日志文案宽松匹配（消息含模块名即可）：精确文案属实现细节，改名不应红；次数断言保留在上一行
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('workspace'), expect.any(Error))
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('pipeline'), expect.any(Error))
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('workflow'), expect.any(Error))
   })
 
   it('所有模块都失败时不应抛出异常', () => {
@@ -159,7 +159,7 @@ describe('registerAllIpcHandlers', () => {
     registeredAgent.mockImplementationOnce(() => { throw new Error('fail') })
     registeredStatus.mockImplementationOnce(() => { throw new Error('fail') })
     registeredSettings.mockImplementationOnce(() => { throw new Error('fail') })
-    registeredPipeline.mockImplementationOnce(() => { throw new Error('fail') })
+    registeredWorkflow.mockImplementationOnce(() => { throw new Error('fail') })
     registeredSkills.mockImplementationOnce(() => { throw new Error('fail') })
     registeredLogging.mockImplementationOnce(() => { throw new Error('fail') })
     registeredGlobalAssistant.mockImplementationOnce(() => { throw new Error('fail') })

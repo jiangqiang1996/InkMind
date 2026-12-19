@@ -327,11 +327,11 @@ describe('floatingAssistant store —— adoptTask 互斥槽位守卫', () => {
     const store = useFloatingAssistantStore()
     await store.bindToTab(PATH_A)
     const aiMode = useAiModeStore()
-    // 提交→采纳窗口内右栏对话/流水线合法占槽（ArticleRewriteDialog 预检只覆盖提交前一刻）：
+    // 提交→采纳窗口内右栏对话/工作流合法占槽（ArticleRewriteDialog 预检只覆盖提交前一刻）：
     // 拒绝采纳，槽位原样保留——无参 clear 会抹掉在跑任务的互斥（chat store 同纪律）
-    aiMode.activate('pipeline', 'pipe-task-1')
+    aiMode.activate('workflow', 'pipe-task-1')
     expect(store.adoptTask('task-a', '提示词')).toBe(false)
-    expect(aiMode.activeMode).toBe('pipeline')
+    expect(aiMode.activeMode).toBe('workflow')
     expect(aiMode.taskId).toBe('pipe-task-1')
     // assistant 陈旧槽（受理窗口残留）：定向清理后照常收编新任务
     aiMode.clear()

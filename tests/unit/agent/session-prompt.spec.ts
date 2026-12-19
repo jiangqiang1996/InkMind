@@ -2,7 +2,7 @@
  * 会话续写策略（promptWithContinuation）单测。
  *
  * 重点钉住入口中止检查：abort 落在两回合之间时对空闲代理 cancel 是 no-op，入口不拦
- * 就会照常烧满一轮模型调用（委派/流水线修复轮/infra 重试的 continue 都会走到这里）。
+ * 就会照常烧满一轮模型调用（委派/工作流修复轮/infra 重试的 continue 都会走到这里）。
  * 另覆盖 max-tokens 续写循环的既有契约：续写只在「截断 + 无可见产出 + 未中止」时发生。
  */
 import { describe, expect, it, vi } from 'vitest'

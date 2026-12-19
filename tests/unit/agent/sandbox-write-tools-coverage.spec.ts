@@ -5,7 +5,7 @@
  * （`InkMindFileSystem.enforceWrite`）与审批闸上，而正文的常规车道是章节事务族
  * （`chapter_write`/`chapter_begin`/`chapter_commit`/`chapter_patch`）与出图
  * （`generate_image`）——它们各走自己的落盘通道、不经官方 fs 契约。
- * 于是「仅可查看」在无人值守会话（流水线单元、CLI、外部 MCP 驱动）里只挡住资料文件，
+ * 于是「仅可查看」在无人值守会话（工作流单元、CLI、外部 MCP 驱动）里只挡住资料文件，
  * 正文与封面照样写得进去：档位名不副实，而那几条车道恰恰没有审批卡兜底。
  *
  * 本用例机械核对：**每个把内容落盘的章节/出图工具都调用了 `sandboxWriteDenial`**。

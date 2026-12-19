@@ -9,12 +9,11 @@ import { app } from 'electron'
 import { DEFAULTS_DIR_NAME, CONSTANTS_FILE } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { writeLog } from '../logger.js'
-import type { PipelineTemplate } from '../../shared/types/pipeline.js'
 import { isAgentScope, type AgentId, type AgentScope } from '../../shared/types/agent.js'
 
 import { describeError } from '../../shared/error-text.js'
 import { pathContains } from './path-fence.js'
-// 主题/窗口启动/流水线等可调参数的旧 Tunables 接口与 BundledConstants 已随
+// 主题/窗口启动/工作流等可调参数的旧 Tunables 接口与 BundledConstants 已随
 // readBundledConstants 删除：消费方一律同步读 C()（shared/app-config.ts）
 /** 内置技能条目：id = 目录名，dir = 技能包目录绝对路径 */
 interface BundledSkill {
@@ -23,10 +22,6 @@ interface BundledSkill {
 }
 
 // 捆绑目录相对路径（main 侧禁止模块顶层 C()，文件名经惰性函数/使用点取）
-function pipelineTemplatesJson(): string {
-  return C().paths.pipelineTemplatesFile
-}
-
 function toolBindingsJson(): string {
   return join(C().paths.agentDir, C().paths.toolBindingsFile)
 }
@@ -174,17 +169,6 @@ export async function readBundledChineseVariantPairs(relPath: string): Promise<s
 
 export function readBundledAgentPresets(): Promise<string> {
   return readBundleText(C().paths.agentPresetsFile)
-}
-
-export async function readBundledPipelineTemplates(): Promise<PipelineTemplate[]> {
-  const relPath = pipelineTemplatesJson()
-  return parsePipelineTemplatesFile(await readBundleJsonObject(relPath), relPath)
-}
-
-function parsePipelineTemplatesFile(file: { templates?: unknown }, relPath: string): PipelineTemplate[] {
-  if (!Array.isArray(file.templates)) throw new Error(`内置默认值文件无效（${relPath}）：缺少 templates 数组`)
-  // JSON.parse 产物本身即全新无共享引用的对象，无需再深拷贝
-  return file.templates as PipelineTemplate[]
 }
 
 function assertScopeArray(value: unknown, relPath: string, field: string): string[] {

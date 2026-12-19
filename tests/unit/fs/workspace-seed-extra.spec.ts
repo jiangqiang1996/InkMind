@@ -713,9 +713,8 @@ describe('reseedAgentConfig（恢复默认）范围边界', () => {
     expect(existsSync(join(inkmindDir, C().paths.agentDir, C().paths.toolBindingsFile))).toBe(true)
     expect(existsSync(join(inkmindDir, C().paths.agentDir, C().paths.skillBindingsFile))).toBe(true)
     expect(existsSync(join(inkmindDir, C().paths.agentDir, C().paths.scopeMatrixFile))).toBe(true)
-    // 排除项（模型凭据/流水线模板/全局常量）不创建
+    // 排除项（模型凭据/工作流模板/全局常量）不创建
     expect(existsSync(join(inkmindDir, C().paths.modelsFile))).toBe(false)
-    expect(existsSync(join(inkmindDir, C().paths.pipelineTemplatesFile))).toBe(false)
     expect(existsSync(join(inkmindDir, CONSTANTS_FILE))).toBe(false)
   }, 60_000)
 })

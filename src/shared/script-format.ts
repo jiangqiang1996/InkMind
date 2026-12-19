@@ -246,7 +246,7 @@ export function scriptOutlineCandidates(scriptRelPath: string): string[] {
     .map(ext => [d.screenplay, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
 }
 
-/** 剧本/大纲/NNNN-标题.* → 剧本/正文/NNNN-标题.script（同构映射；用于流水线锚点） */
+/** 剧本/大纲/NNNN-标题.* → 剧本/正文/NNNN-标题.script（同构映射；用于工作流锚点） */
 export function scriptBodyPathForOutline(outlineRelPath: string): string | null {
   if (!isScriptOutlinePath(outlineRelPath)) return null
   const segments = posix(outlineRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
@@ -703,7 +703,7 @@ export function normalizeScriptContent(content: string, options: ParseScriptOpti
   return serializeScript({ ...doc, scenes })
 }
 
-/** 区间核对（字数/时长/场数）：工具回执、编辑器状态条与流水线判定共用 */
+/** 区间核对（字数/时长/场数）：工具回执、编辑器状态条与工作流判定共用 */
 export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): ScriptRangeCheck {
   const item = (range: WordRange | undefined, actual: number): ScriptRangeCheckItem => ({
     min: range?.min ?? null,

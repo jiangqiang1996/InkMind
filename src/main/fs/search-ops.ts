@@ -59,7 +59,7 @@ function flattenFiles(nodes: FileTreeNodeData[], out: string[]): void {
 }
 
 // glob → RegExp 单一来源 shared/glob-match.ts：仅支持 * 与 ?（* 跨 '/'，? 不跨 '/'），其余字符转义。
-// （与流水线工作集 glob 同一份实现；历史上两处各自维护、`?` 语义分歧）
+// （与工作流工作集 glob 同一份实现；历史上两处各自维护、`?` 语义分歧）
 
 interface MaskRule {
   exclude: boolean

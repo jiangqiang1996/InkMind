@@ -111,7 +111,7 @@ export function resetSandboxEnforcementForTests(): void {
  *
  * 权限模式是工作空间级偏好（settings.yaml 的 inkmind-approval 段），沙箱档位由
  * `approval.sandboxMode` 映射到官方 SandboxMode 词汇。七个建会话入口（主对话、
- * 命令面、跨书委派、对外 MCP 驱动、流水线单元、流水线驱动器、CLI）全部从这里取，
+ * 命令面、跨书委派、对外 MCP 驱动、工作流单元、工作流驱动器、CLI）全部从这里取，
  * 保证「用户切了档位」在所有入口一致落地——各写一份映射会让新入口静默落回部署默认。
  *
  * 读设置失败一律回退出厂模式（fail-open 到安全默认）：档位是安全增强，不该让一次

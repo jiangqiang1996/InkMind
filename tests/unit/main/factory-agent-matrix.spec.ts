@@ -180,8 +180,7 @@ describe('按交付范围差异化的工具授予面', () => {
   const CHAPTER_TOOLS = ['chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort']
 
   it('正文事务族只授予 general/writer/global：域代理不写正文（正文唯一车道是章节事务）', () => {
-    // 流水线全部正文写入单元都在 writer 名下、write-body/de-ai-flavor 只绑 writer/global——
-    // 域代理拿到 chapter_* 只会鼓励越出交付范围写正文；委派正文应路由到 writer
+    //     // 域代理拿到 chapter_* 只会鼓励越出交付范围写正文；委派正文应路由到 writer
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
       if (agentId === generalId || agentId === globalId || agentId === 'writer') {
         for (const name of CHAPTER_TOOLS) expect(entries, `${agentId} 缺章节事务工具 ${name}`).toContain(name)
@@ -302,28 +301,5 @@ describe('常量真源：退役键一个不留、新键齐备', () => {
   it('版本历史文案段改挂 ui.versionHistory（pendingReview 段随审阅面退役）', () => {
     expect(C().ui).not.toHaveProperty('pendingReview')
     expect(C().ui.versionHistory).toBeTruthy()
-  })
-})
-
-describe('流水线模板与判定派生', () => {
-  it('出厂模板不再声明判定/输入/失败策略（编译期按产出派生；AI 味词库路径单一真源在常量）', async () => {
-    const templates = JSON.parse(await readFile(join(repoRoot, 'defaults', 'pipeline-templates.json'), 'utf-8')) as {
-      templates: Array<{ blocks: unknown }>
-    }
-    const legacy: string[] = []
-    const walk = (node: unknown): void => {
-      if (Array.isArray(node)) return void node.forEach(walk)
-      if (!node || typeof node !== 'object') return
-      for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-        if (['label', 'instruction', 'reads', 'checks', 'keeps', 'onFailure', 'gate', 'budgets', 'auditOnly', 'onItemFailure'].includes(key)) legacy.push(key)
-        else walk(value)
-      }
-    }
-    walk(templates.templates)
-    expect([...new Set(legacy)], `模板里仍残留旧配置字段：${[...new Set(legacy)].join(', ')}`).toHaveLength(0)
-    // 判定集（含 ai-flavor/word-count/consistency）由 compile.ts 派生，词库路径只从常量读取
-    const compile = await readFile(join(repoRoot, 'src', 'main', 'pipeline', 'compile.ts'), 'utf-8')
-    expect(compile).toContain('aiFlavorLexiconPath')
-    expect(C().pipeline.aiFlavorLexiconPath).toBeTruthy()
   })
 })

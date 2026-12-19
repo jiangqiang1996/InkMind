@@ -22,7 +22,6 @@ import {
   defaultPersona,
   type AgentPresetsConfig,
 } from '../fs/agent-presets-format.js'
-import { saveTemplate, deleteTemplate, resetTemplatesToDefaults, mergeFactoryTemplates, listAllTemplates } from '../pipeline/template-store.js'
 import { isAnyNovelBusy } from '../fs/novel-busy-guard.js'
 import { applySandboxModeToAllTrackedSessions } from '../agent/session-sandbox-registry.js'
 import { getSessionManager } from './agent.js'
@@ -185,7 +184,7 @@ let factoryResetApplied = false
 let factoryResetRestartScheduled = false
 
 /** 工作空间级破坏性操作前置忙判定（迁移与恢复出厂共用）：在途会话任务 + 逐书统一在途裁决
- *  （流水线活动运行/跨进程租约、导入内存登记/记录态、无窗后台会话内存登记/跨进程租约）。
+ *  （工作流活动运行/跨进程租约、导入内存登记/记录态、无窗后台会话内存登记/跨进程租约）。
  *  任一条车道在跑都在往旧根/将被清盘的目录写盘，必须先拒绝。 */
 async function assertWorkspaceIdle(windowManager: WindowManager, message: string): Promise<void> {
   if (getSessionManager()?.hasActiveTasks()) throw invalidSettingsInput(message)
@@ -193,12 +192,12 @@ async function assertWorkspaceIdle(windowManager: WindowManager, message: string
   if (await isAnyNovelBusy(config.novels, windowManager)) throw invalidSettingsInput(message)
 }
 
-/** 工作空间迁移前置忙判定：与恢复出厂同源（在途 AI 任务 / 流水线 / 导入/后台任务都在写旧根目录） */
+/** 工作空间迁移前置忙判定：与恢复出厂同源（在途 AI 任务 / 工作流 / 导入/后台任务都在写旧根目录） */
 async function assertWorkspaceMigrationIdle(windowManager: WindowManager): Promise<void> {
-  await assertWorkspaceIdle(windowManager, '有 AI 任务、流水线或导入正在进行，请等待完成或中止后再迁移工作空间')
+  await assertWorkspaceIdle(windowManager, '有 AI 任务、工作流或导入正在进行，请等待完成或中止后再迁移工作空间')
 }
 
-/** 恢复出厂设置前置忙判定：在途 AI 任务 / 流水线运行 / 导入 / 后台会话均拒绝——它们都在重置中被
+/** 恢复出厂设置前置忙判定：在途 AI 任务 / 工作流运行 / 导入 / 后台会话均拒绝——它们都在重置中被
  *  抽掉配置或继续写已清盘目录（关窗只能中止会话，不能保证后台任务/失败写盘收口）。 */
 async function assertFactoryResetIdle(windowManager: WindowManager): Promise<void> {
   await assertWorkspaceIdle(windowManager, C().factoryReset.ui.busy)
@@ -671,7 +670,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
           else models.providers.push(entry)
           data.id = DEEPSEEK_NATIVE_ROUTE_ID
         } else {
-          // 创建模式：时间戳 + 随机后缀（pipeline-executor runId 同款），同毫秒并发创建不得碰撞 id
+          // 创建模式：时间戳 + 随机后缀（工作流 runId 同款），同毫秒并发创建不得碰撞 id
           const id = `provider-${Date.now()}-${randomUUID().slice(0, 8)}`
           models.providers.push({ id, name: data.name.trim(), baseUrl: data.baseUrl.trim(), api: data.api, headers: data.headers, compat: data.compat, modelOverrides: data.modelOverrides, models: [] })
           data.id = id
@@ -1573,7 +1572,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         // 权威复核：fail-fast 之后配置可能已变（或 getWorkspaceRoot 缓存缺失），按本次读到的
         // 工作空间根再走一遍同一校验（含双向嵌套守卫），以配置文件为准
         validateMigrationPath(toPath, current.workspaceRoot)
-        // 迁移前忙判定（与恢复出厂同源）：在途会话/流水线/导入都在往旧根写盘，搬目录会与它们竞态
+        // 迁移前忙判定（与恢复出厂同源）：在途会话/工作流/导入都在往旧根写盘，搬目录会与它们竞态
         await assertWorkspaceMigrationIdle(windowManager)
         // 常驻服务必须先于目录搬迁收口：受管服务/内嵌插件/运行时都绑定旧根的 DSH_HOME，
         // 搬迁期间仍持有文件句柄与异步写。放下面的关窗之后再做就晚了。
@@ -1612,31 +1611,21 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         }
         // 迁移前停掉绑定旧根的目录监听：Windows 上子目录句柄会让 .inkmind/plugins 的 rename
         // 直接 EPERM（本次实测：.inkmind → 新根失败）；失败路径再挂回旧根。
-        const [{ stopWorkspaceConfigWatch }, { stopPluginWatch, startPluginWatch }, { stopNetworkRunResumes }] = await Promise.all([
+        const [{ stopWorkspaceConfigWatch }, { stopPluginWatch, startPluginWatch }, { stopWorkflowRecovery }] = await Promise.all([
           import('../settings/workspace-config-watch.js'),
           import('../agent/plugin-loader.js'),
-          import('../pipeline/startup-auto-resume.js'),
+          import('../workflow/startup-recovery.js'),
         ])
         stopWorkspaceConfigWatch()
         stopPluginWatch()
         // 网络自动恢复定时器按旧根的运行记录排程；迁移期间不得触发，成功/失败后按对应根重排
-        stopNetworkRunResumes()
-        const oldRoot = current.workspaceRoot
+        stopWorkflowRecovery()
         try {
           await migrateWorkspace(current.workspaceRoot, toPath)
         } catch (error) {
           void import('../settings/workspace-config-watch.js')
             .then(module => module.restartWorkspaceConfigWatch())
             .catch(restartError => writeLog('warn', 'settings', `迁移失败后配置目录监听重挂失败: ${describeError(restartError)}`))
-          if (oldRoot) {
-            void import('../pipeline/startup-auto-resume.js')
-              .then(module => module.scheduleNetworkRunResumes({
-                windowManager,
-                workspaceRoot: oldRoot,
-                agentDir: join(oldRoot, INKMIND_DIR),
-              }))
-              .catch(restartError => writeLog('warn', 'settings', `迁移失败后网络自动恢复重排失败: ${describeError(restartError)}`))
-          }
           startPluginWatch()
           throw error
         }
@@ -1651,14 +1640,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       // 常量覆盖层随工作空间迁移切换：新根的 .inkmind/constants.json 成为覆盖真源，
       // 本进程快照必须重载（窗口随后关闭重建，preload 会取到新快照；不重载则残留引用持旧覆盖值）
       reloadAppConstants()
-      // 网络暂停运行的自动恢复定时器按新根重排（旧根定时器已在迁移前停止；运行记录已随 .inkmind 搬迁）
-      void import('../pipeline/startup-auto-resume.js')
-        .then(module => module.scheduleNetworkRunResumes({
-          windowManager,
-          workspaceRoot: toPath,
-          agentDir: join(toPath, INKMIND_DIR),
-        }))
-        .catch(err => writeLog('warn', 'settings', `网络自动恢复迁移重排失败: ${describeError(err)}`))
       // 工作空间配置目录监听随根切换重挂（技能/代理矩阵热更新继续指向新根）；失败只留痕
       void import('../settings/workspace-config-watch.js')
         .then(module => module.restartWorkspaceConfigWatch())
@@ -1690,7 +1671,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
   })
 
   // 恢复出厂设置（执行段）：清盘 .inkmind 自定义设置 + 出厂重种子 + 复位界面偏好，全程不碰
-  // 小说产物。忙则拒（AI 任务/流水线/导入）→ 关闭全部小说窗口（未保存确认被取消即
+  // 小说产物。忙则拒（AI 任务/工作流/导入）→ 关闭全部小说窗口（未保存确认被取消即
   // 中止）→ 双文件锁内清盘（与迁移同锁序，期间并发设置写不落到清盘后的旧快照上）。
   // 重启不在此处触发：渲染层收到成功回执后先清空 localStorage，再调 RESTART 频道（两段式——
   // 一步到位会在响应送达前杀死窗口，清理代码永远跑不到）。
@@ -1831,27 +1812,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     })
   })
 
-  // 流水线模板：新增/更新（工作空间共享配置文件，可迁移）
-  ipcMain.handle(C().ipcChannels.SETTINGS_TEMPLATE_SAVE, async (_event, data) => {
-    return withSettingsFileLock(async () => {
-      const root = await requireWorkspaceRoot()
-      const template = await saveTemplate(join(root, INKMIND_DIR), data)
-      // 失败一律 throw（settings 域统一约定），响应不携带恒真 success（类型已收窄）
-      return { template }
-    })
-  })
-
-  // 流水线模板：删除（至少保留一个模板）
-  ipcMain.handle(C().ipcChannels.SETTINGS_TEMPLATE_DELETE, async (_event, data) => {
-    const input = requireRecord(data, '模板删除参数无效')
-    const id = requireString(input, 'id', '模板删除参数无效')
-    return withSettingsFileLock(async () => {
-      const root = await requireWorkspaceRoot()
-      return deleteTemplate(join(root, INKMIND_DIR), id)
-    })
-  })
-
-  // 代理配置恢复默认：从出厂捆绑重新种子代理矩阵/提示词/流水线模板（覆盖工作空间副本）。
+  // 代理配置恢复默认：从出厂捆绑重新种子代理配置域文件（覆盖工作空间副本）。
   // 入 settings 文件队列：同批文件的其他保存路径均入队，脱离队列的整档覆盖会销毁并发保存结果
   ipcMain.handle(C().ipcChannels.SETTINGS_AGENT_DEFAULTS_RESET, async () => {
     await withSettingsFileLock(async () => {
@@ -1859,26 +1820,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       await reseedAgentConfig(join(root, INKMIND_DIR))
     })
     return { success: true }
-  })
-
-  // 流水线模板恢复默认：以内置模板全量重建模板文件
-  ipcMain.handle(C().ipcChannels.SETTINGS_TEMPLATE_DEFAULTS_RESET, async () => {
-    return withSettingsFileLock(async () => {
-      const root = await requireWorkspaceRoot()
-      const templates = await resetTemplatesToDefaults(join(root, INKMIND_DIR))
-      return { success: true, templates }
-    })
-  })
-
-  // 流水线模板增量补齐：把出厂新增的模板追加进工作空间模板文件（已有条目一律不动）。
-  // 与「恢复出厂模板」分工：后者是全量覆盖（会连用户自建模板一起没），本通道只做加法。
-  ipcMain.handle(C().ipcChannels.SETTINGS_TEMPLATE_FACTORY_MERGE, async () => {
-    return withSettingsFileLock(async () => {
-      const root = await requireWorkspaceRoot()
-      const added = await mergeFactoryTemplates(join(root, INKMIND_DIR))
-      const templates = await listAllTemplates(join(root, INKMIND_DIR))
-      return { success: true, templates, added: added.map(item => item.id) }
-    })
   })
 
   // 工作空间级设置：代理指令 AGENTS.md（工作空间根）+ MCP 服务器配置（.inkmind/settings.yaml inkmind-mcp 段）。
@@ -2044,7 +1985,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         manager.applySandboxModeToNovel(novelId, sandboxMode)
       }
     }
-    // 跨书委派 / 对外 MCP / 流水线单元会话不归 SessionManager 的 live/retained 表，统一由
+    // 跨书委派 / 对外 MCP / 工作流单元会话不归 SessionManager 的 live/retained 表，统一由
     // 运行时登记表广播；否则切到「仅可查看」后这些在跑会话仍按旧档位写盘。
     applySandboxModeToAllTrackedSessions(sandboxMode)
     windowManager.broadcastRendererConfigChanged({ kind: 'approvalMode' })

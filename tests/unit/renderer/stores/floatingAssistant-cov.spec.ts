@@ -431,12 +431,12 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
       const askId = store.messages[0].id
       const aiMode = useAiModeStore()
       aiMode.clear()
-      expect(aiMode.activate('pipeline', 'pipeline-task-9')).toBe(true)
+      expect(aiMode.activate('workflow', 'workflow-task-9')).toBe(true)
 
       store.retryMessage(failed)
       await vi.waitFor(() => expect(store.messages.map(item => item.id)).toEqual([askId, failed.id]))
       expect(store.messages).toHaveLength(2)
-      aiMode.clear('pipeline', 'pipeline-task-9')
+      aiMode.clear('workflow', 'workflow-task-9')
     })
   })
 

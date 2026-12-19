@@ -1,4 +1,4 @@
-// glob → RegExp 的单一真源：流水线工作集 `{ kind: 'files'; baseDir; match }`（main/pipeline/security）
+// glob 到 RegExp 的单一真源：搜索过滤与文件匹配共用
 // 与编辑器搜索 File mask（main/fs/search-ops）共用同一语义。
 // 两处历史上各有一份实现且 `?` 语义分歧（一个跨分隔符一个不跨）——统一为：
 //   `*` 跨分隔符（`*.txt` 命中任意深度下的同名文件）

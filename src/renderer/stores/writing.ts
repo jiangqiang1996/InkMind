@@ -43,7 +43,7 @@ function logWritingRace(action: string, generation: number, taskId: string | nul
 }
 
 export const useWritingStore = defineStore('writing', () => {
-  // AI 全局互斥：批量生成经 'batch' 模式占用全局槽位，与右侧对话/浮窗/流水线互斥
+  // AI 全局互斥：批量生成经 'batch' 模式占用全局槽位，与右侧对话/浮窗/工作流互斥
   const aiMode = useAiModeStore()
   // ── 批量生成 ────────────────────────────────────
   const batchDialogOpen = ref(false)

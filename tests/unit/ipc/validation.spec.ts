@@ -164,7 +164,7 @@ describe('requireString', () => {
 
 describe('requireSafeId', () => {
   it('接受字母数字与 -_', () => {
-    expect(requireSafeId('pipeline-1_A', MESSAGE)).toBe('pipeline-1_A')
+    expect(requireSafeId('workflow-1_A', MESSAGE)).toBe('workflow-1_A')
   })
 
   it.each([
@@ -173,7 +173,7 @@ describe('requireSafeId', () => {
     ['反斜杠', 'a\\b'],
     ['冒号（NTFS ADS）', 'a:b'],
     ['超长（129 字符）', 'a'.repeat(129)],
-    ['中文', '流水线'],
+    ['中文', '工作流'],
     ['空白', '   '],
   ])('拒绝：%s', (_label, value) => {
     expect(() => requireSafeId(value, MESSAGE)).toThrow(MESSAGE)

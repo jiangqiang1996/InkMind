@@ -92,7 +92,7 @@ describe('工具依赖闸门（技能正文引用的工具必须已授权）', (
     await writeSkillWithTools('needs-write', ['write'])
     await saveSkillBindings(agentDir, { writer: ['needs-write'] })
     await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { writer: ['read', 'write'] } }), 'utf-8')
-    // 绑定表允许，但本会话 deny 了 write（只读流水线单元/核验会话）：技能必须整组消失
+    // 绑定表允许，但本会话 deny 了 write（只读工作流单元/核验会话）：技能必须整组消失
     expect((await resolveSkillsForAgent(agentDir, 'writer')).map(skill => skill.id)).toEqual(['needs-write'])
     expect(await resolveSkillsForAgent(agentDir, 'writer', { deniedTools: ['write'] })).toEqual([])
   })

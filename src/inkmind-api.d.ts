@@ -103,40 +103,30 @@ import type {
   QuestionSettledPayload
 } from './shared/types/agent.js'
 import type {
-  PipelineListRequest,
-  PipelineListResponse,
-  PipelineCreateRequest,
-  PipelineCreateResponse,
-  PipelineUpdateRequest,
-  PipelineUpdateResponse,
-  PipelineDeleteRequest,
-  PipelineDeleteResponse,
-  PipelineRunRequest,
-  PipelineRunResponse,
-  PipelineAbortRequest,
-  PipelineAbortResponse,
-  PipelinePauseRequest,
-  PipelinePauseResponse,
-  PipelineResumeRequest,
-  PipelineResumeResponse,
-  PipelineTemplatesResponse,
-  PipelineAuthoringStatePayload,
-  PipelineUnitStartPayload,
-  PipelineUnitDonePayload,
-  PipelineUnitErrorPayload,
-  PipelinePlanRequest,
-  PipelinePlanResponse,
-  PipelineCompletePayload,
-  PipelineProgressPayload,
-  PipelineRunsListRequest,
-  PipelineRunsListResponse,
-  PipelineRunDetailRequest,
-  PipelineRunDetailResponse,
-  PipelineTemplateSaveRequest,
-  PipelineTemplateSaveResponse,
-  PipelineTemplateDeleteRequest,
-  PipelineTemplateDeleteResponse
-} from './shared/types/pipeline.js'
+  WorkflowListRequest,
+  WorkflowListResponse,
+  WorkflowCreateRequest,
+  WorkflowCreateResponse,
+  WorkflowUpdateRequest,
+  WorkflowUpdateResponse,
+  WorkflowDeleteRequest,
+  WorkflowDeleteResponse,
+  WorkflowRunRequest,
+  WorkflowRunResponse,
+  WorkflowAbortRequest,
+  WorkflowAbortResponse,
+  WorkflowRunsListRequest,
+  WorkflowRunsListResponse,
+  WorkflowRunDetailRequest,
+  WorkflowRunDetailResponse,
+  WorkflowAttemptRequest,
+  WorkflowAttemptResponse,
+  WorkflowNodeStartPayload,
+  WorkflowNodeProgressPayload,
+  WorkflowNodeSettledPayload,
+  WorkflowTransitionPayload,
+  WorkflowCompletePayload
+} from './shared/types/workflow.js'
 import type {
   BatchGenerateRequest,
   BatchGenerateResponse,
@@ -353,25 +343,21 @@ declare global {
       /** 作答：allow = 仅本次放行，reject = 拒绝本次调用 */
       respond: (data: { requestId: string; decision: ApprovalDecision }) => Promise<{ success: boolean }>
     }
-    pipeline: {
-      list: (data: PipelineListRequest) => Promise<PipelineListResponse>
-      create: (data: PipelineCreateRequest) => Promise<PipelineCreateResponse>
-      update: (data: PipelineUpdateRequest) => Promise<PipelineUpdateResponse>
-      delete: (data: PipelineDeleteRequest) => Promise<PipelineDeleteResponse>
-      plan: (data: PipelinePlanRequest) => Promise<PipelinePlanResponse>
-      run: (data: PipelineRunRequest) => Promise<PipelineRunResponse>
-      abort: (data: PipelineAbortRequest) => Promise<PipelineAbortResponse>
-      pause: (data: PipelinePauseRequest) => Promise<PipelinePauseResponse>
-      resume: (data: PipelineResumeRequest) => Promise<PipelineResumeResponse>
-      templates: () => Promise<PipelineTemplatesResponse>
-      runs: (data: PipelineRunsListRequest) => Promise<PipelineRunsListResponse>
-      runDetail: (data: PipelineRunDetailRequest) => Promise<PipelineRunDetailResponse>
-      onUnitStart: (callback: (data: PipelineUnitStartPayload) => void) => (() => void)
-      onUnitDone: (callback: (data: PipelineUnitDonePayload) => void) => (() => void)
-      onUnitError: (callback: (data: PipelineUnitErrorPayload) => void) => (() => void)
-      onAuthoringState: (callback: (data: PipelineAuthoringStatePayload) => void) => (() => void)
-      onComplete: (callback: (data: PipelineCompletePayload) => void) => (() => void)
-      onProgress: (callback: (data: PipelineProgressPayload) => void) => (() => void)
+    workflow: {
+      list: (data: WorkflowListRequest) => Promise<WorkflowListResponse>
+      create: (data: WorkflowCreateRequest) => Promise<WorkflowCreateResponse>
+      update: (data: WorkflowUpdateRequest) => Promise<WorkflowUpdateResponse>
+      delete: (data: WorkflowDeleteRequest) => Promise<WorkflowDeleteResponse>
+      run: (data: WorkflowRunRequest) => Promise<WorkflowRunResponse>
+      abort: (data: WorkflowAbortRequest) => Promise<WorkflowAbortResponse>
+      runs: (data: WorkflowRunsListRequest) => Promise<WorkflowRunsListResponse>
+      runDetail: (data: WorkflowRunDetailRequest) => Promise<WorkflowRunDetailResponse>
+      attempt: (data: WorkflowAttemptRequest) => Promise<WorkflowAttemptResponse>
+      onNodeStart: (callback: (data: WorkflowNodeStartPayload) => void) => (() => void)
+      onNodeProgress: (callback: (data: WorkflowNodeProgressPayload) => void) => (() => void)
+      onNodeSettled: (callback: (data: WorkflowNodeSettledPayload) => void) => (() => void)
+      onTransition: (callback: (data: WorkflowTransitionPayload) => void) => (() => void)
+      onComplete: (callback: (data: WorkflowCompletePayload) => void) => (() => void)
     }
     writing: {
       batchGenerate: (data: BatchGenerateRequest) => Promise<BatchGenerateResponse>
@@ -419,12 +405,8 @@ declare global {
       agentPresetsGet: () => Promise<AgentPresetsGetResponse>
       /** 代理配置保存（可选字段分别落盘；persona 逐字段校验） */
       agentPresetsSave: (data: AgentPresetsSaveRequest) => Promise<{ success: boolean }>
-      templateSave: (data: PipelineTemplateSaveRequest) => Promise<PipelineTemplateSaveResponse>
-      templateDelete: (data: PipelineTemplateDeleteRequest) => Promise<PipelineTemplateDeleteResponse>
       agentDefaultsReset: () => Promise<{ success: boolean }>
-      templateDefaultsReset: () => Promise<{ success: boolean; templates: PipelineTemplatesResponse['templates'] }>
       /** 出厂模板增量补齐：把出厂新增模板追加进工作空间模板文件（已有条目不动） */
-      templateFactoryMerge: () => Promise<{ success: boolean; templates: PipelineTemplatesResponse['templates']; added: string[] }>
       workspaceGet: () => Promise<{ path: string | null }>
       workspaceMigrate: (data: { toPath: string }) => Promise<{ success: boolean }>
       /** 打开运行日志目录（系统文件管理器）；目录不存在时先创建。失败软返回，reason 携带系统错误串 */
@@ -453,7 +435,7 @@ declare global {
       /** 全量设置导入：同名覆盖回写工作空间，常量层/MCP/主题随之热应用；取消返回 canceled */
       importAll: () => Promise<ImportSettingsResponse>
       /** 全局恢复出厂设置（执行段）：清盘工作空间自定义设置并重种子，保留小说产物；
-       *  忙（AI 任务/流水线/导入）或关窗被取消时以中文原因拒绝 */
+       *  忙（AI 任务/工作流/导入）或关窗被取消时以中文原因拒绝 */
       factoryReset: () => Promise<{ success: boolean }>
       /** 恢复出厂设置（重启段）：渲染层清空 localStorage 与草稿脏标记后调用，延迟调度自动重启；
        *  测试会话不重启（restarted:false） */

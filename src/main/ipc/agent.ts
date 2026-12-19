@@ -223,7 +223,7 @@ export function registerAgentIpc(windowManager: WindowManager): void {
   windowManager.onNovelWindowClosed(cancelApprovalsForNovel)
 
   // 当前选中文件镜像随窗释放：窗口关掉后不存在「用户正在看哪个文件」，
-  // 留着残值会让关窗期间在途的后台任务（委派/流水线）读到一条已无对应的选中项。
+  // 留着残值会让关窗期间在途的后台任务（委派/工作流）读到一条已无对应的选中项。
   // 重开窗口时渲染层 onMounted 会补报一次，值只来自新会话的真实操作。
   windowManager.onNovelWindowClosed(clearCurrentFile)
 

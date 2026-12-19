@@ -2,9 +2,8 @@
 // 频道名/草稿目录/白名单等取值真源 defaults/constants.json globalAssistant 段；本文件只定义形状。
 import type { AgentId } from './agent.js'
 import type { PendingDelivery, WorkTrack } from './index.js'
-import type { PipelineAuthoringConfig } from './pipeline.js'
 
-/** 确认卡类型（全局变更族：建书/建剧本 / 设置段 / MCP / 技能 / 工具权限 / 恢复出厂 / 建流水线 / 跑流水线 /
+/** 确认卡类型（全局变更族：建书/建剧本 / 设置段 / MCP / 技能 / 工具权限 / 恢复出厂 /
  *  单键设置 / 自定义代理增删改 / 插件装卸；模型经全局工具创建，用户确认后主进程执行） */
 export type GlobalActionKind =
   | 'createNovel'
@@ -14,8 +13,6 @@ export type GlobalActionKind =
   | 'manageSkills'
   | 'updateToolBindings'
   | 'factoryReset'
-  | 'createPipeline'
-  | 'runPipeline'
   | 'setSetting'
   | 'saveCustomAgent'
   | 'deleteCustomAgent'
@@ -45,8 +42,6 @@ export interface CreateNovelActionParams {
   kind?: WorkTrack
   /** 跨类型参考来源作品 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）；源作品只读 */
   sourceNovelId?: string
-  /** 建项目时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；缺省=空白骨架） */
-  templateId?: string
   drafts: Array<{ draftName: string; fileName: string; targetPath: string }>
   /** 建项目后直做的后置任务（缺省 = 只建空项目）；agentId 须为对应类型作品域代理（小说域 / 剧本域），task 为具体写作要求 */
   initialTask?: { agentId: string; task: string; skillIds?: string[] }
@@ -84,40 +79,6 @@ export interface UpdateToolBindingsActionParams {
  * 保留全部小说产物。
  */
 type FactoryResetActionParams = Record<string, never>
-
-/**
- * create_pipeline 工具参数：在目标小说里新建流水线定义（区块树）。
- *
- * blocks 形态 = PipelineBlock[]（task/loop/group 嵌套）；空数组是合法的「还没编排」中间态。
- * 任务级快捷形态由工具层转换（tasks → 扁平任务区块树），落盘形态一律是区块树。
- */
-export interface CreatePipelineActionParams {
-  /** 目标小说 ID */
-  novelId: string
-  name: string
-  description?: string
-  /** 区块树（JSON 文本或已解析数组；执行时刻经 definition-store 校验） */
-  blocks: unknown
-  /** 持续创作配置（执行时刻结合区块树经同一校验器归一） */
-  authoring?: PipelineAuthoringConfig
-}
-
-/**
- * run_pipeline 工具参数：启动某本小说的流水线运行（无人值守，产物直写 + 版本快照）。
- */
-export interface RunPipelineActionParams {
-  /** 目标小说 ID */
-  novelId: string
-  pipelineId: string
-  /** 运行输入（补充构想/要求） */
-  input?: string
-  /** 范围数量：前 N 项 / 后 N 项 / 第 M–N 项的项数 */
-  limit?: number
-  /** 范围起点：第 M 项起（1 基；只给 from 不给 limit 时 = 后 N 项） */
-  from?: number
-  /** 范围覆盖：仅缺失 / 全部 */
-  only?: 'all' | 'missing' | 'unsatisfied'
-}
 
 /**
  * set_setting 工具参数：按「分段 + 键」写工作空间 settings.yaml（整段替换）。
@@ -212,8 +173,6 @@ export type GlobalActionParams =
   | ManageSkillsActionParams
   | UpdateToolBindingsActionParams
   | FactoryResetActionParams
-  | CreatePipelineActionParams
-  | RunPipelineActionParams
   | SetSettingActionParams
   | SaveCustomAgentActionParams
   | DeleteCustomAgentActionParams

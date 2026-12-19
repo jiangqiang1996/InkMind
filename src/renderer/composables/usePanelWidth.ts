@@ -119,7 +119,7 @@ export function usePanelWidth(options: PanelWidthOptions): PanelWidthController 
   }
   onBeforeUnmount(() => {
     if (clampOnResize) window.removeEventListener('resize', onViewportResize)
-    // 拖拽中卸载（切窗口/切布局）：先把最后一帧宽度落盘，与 usePipelineDrawer 同口径。
+    // 拖拽中卸载（切窗口/切布局）：先把最后一帧宽度落盘。
     if (dragging.value) savePanelWidth(storageKey, width.value)
     cleanupDrag()
   })

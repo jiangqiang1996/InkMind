@@ -1,4 +1,4 @@
-export type UsageFeature = 'chat' | 'floating' | 'rewrite' | 'consistency' | 'global-assistant' | 'pipeline'
+export type UsageFeature = 'chat' | 'floating' | 'rewrite' | 'consistency' | 'global-assistant' | 'workflow'
 export type UsageGroupBy = 'day' | 'month' | 'feature' | 'model' | 'provider' | 'novel' | 'agent'
 export interface UsageQuery { startMs:number; endMs:number; scope:'all'|'workspace'|'novel'|'agent'; scopeId?:string; groupBy:UsageGroupBy[] }
 export interface UsageSummary { key:string; count:number; usage:{input:number;output:number;cacheRead:number} }

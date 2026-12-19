@@ -1,5 +1,5 @@
 // IPC 参数校验共享工具：统一严格实现（长度上限、\0 拒绝、安全 ID、相对路径）。
-// editor/pipeline/status/agent/workspace/settings 等处理器复用 requireRecord/requireString/requireSafeId
+// editor/workflow/status/agent/workspace/settings 等处理器复用 requireRecord/requireString/requireSafeId
 // （settings.ts 经 errorFactory 注入 EAGENT_CONFIG 错误码，其余缺省 new Error）。
 // requireRelativePath 为 status/editor/agent 三处相对路径校验的单一来源：
 // 历史三份近似实现的规则漂移（'.' 段、':' 段、结尾斜杠、纯空白段）经 RelativePathRules 参数化。
@@ -35,8 +35,8 @@ export function requireStringArray(value: unknown, message: string, maxLength: n
   return value.map(item => requireString(item, message, maxLength))
 }
 
-/** 安全 ID 形态（仅字母数字与 -_；与流水线/运行/模板 ID 同款）：真源 validation.safeIdPattern，
- *  惰性编译（禁止模块顶层 new RegExp/C()）；pipeline-store/template-store 共用本单一来源 */
+/** 安全 ID 形态（仅字母数字与 -_；与工作流/运行/模板 ID 同款）：真源 validation.safeIdPattern，
+ *  惰性编译（禁止模块顶层 new RegExp/C()）；workflow-store 共用本单一来源 */
 export function safeIdPattern(): RegExp {
   return compiledRegex(C().validation.safeIdPattern)
 }
@@ -46,16 +46,6 @@ export function requireSafeId(value: unknown, message: string): string {
   const id = requireString(value, message)
   if (!safeIdPattern().test(id)) throw new Error(message)
   return id
-}
-
-/** 流水线单元键专用校验（形态真源 shared/pipeline/plan.unitKeyOf：作用域标签与任务 id 以 `::`
- *  连接、中文原样保留）。不得复用 requireSafeId——ASCII 安全 ID 口径会把全部真实单元键挡掉；
- *  落盘侧 readUnitShard 另有 safeSegment 折名防遍历，这里拒路径分隔符与上溯段是入口第二道。 */
-export function requireUnitKey(value: unknown, message: string): string {
-  const key = requireString(value, message, C().pipeline.unitKeyMaxLength)
-  if (/[\\/]/.test(key)) throw new Error(message)
-  if (key.split('::').some(segment => segment === '..' || segment === '.')) throw new Error(message)
-  return key
 }
 
 /** 相对路径校验的调用点差异（三处历史实现的规则漂移全部参数化，缺省为最常用口径） */
@@ -131,7 +121,7 @@ export function optionalPendingDelivery(value: unknown): PendingDelivery | undef
  *  共用的单一实现。fromAgentId 须是合法代理 id，text 有界（limits.agentHandoffMaxChars）——
  *  文字稿的截断在渲染层完成，这里是入口侧的最后一道闸。
  *
- *  fromAgentId 的取值域 = 内置 labels 键集 ∪ 自定义代理 id 形态（与 pipeline/definition-store
+ *  fromAgentId 的取值域 = 内置 labels 键集 ∪ 自定义代理 id 形态（与 workflow/definition-store
  *  的代理格式校验同口径）：交接块只用于给模型看的文字稿里标注「上一身份」
  *  （session-manager.buildHandoffBlock 对未知名回退原文），不构成授权/寻址面。
  *  只认内置词表会让「从自定义代理切走」后的第一条消息必被拒——渲染层正是以切换前的

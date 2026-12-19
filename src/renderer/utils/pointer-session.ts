@@ -1,5 +1,5 @@
 /**
- * 按住拖动会话原语：面板拖拽（EditorLayout 侧栏/右栏）、抽屉缩放（PipelinePanel）、
+ * 按住拖动会话原语：面板拖拽（EditorLayout 侧栏/右栏）、抽屉缩放（侧栏/画布面板）、
  * 悬浮窗拖动/缩放（FloatingAssistant）四处共用的监听装配与拆除。
  */
 

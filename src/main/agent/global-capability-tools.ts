@@ -41,10 +41,6 @@ const alreadyRegistered = new Set([
   'list_novels',
   'create_novel',
   'create_screenplay',
-  'create_pipeline',
-  'run_pipeline',
-  'pipeline_status',
-  'list_pipelines',
   'update_tool_bindings',
   // 以下能力与内置代理工具（dsh-tools）或已显式注册的全局工具同名同能力：
   // 全局助手侧已由对应工具注册承载，能力清单不再重复注册一份（避免工具名冲突）。

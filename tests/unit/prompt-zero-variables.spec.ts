@@ -1,5 +1,5 @@
 // 提示词零变量审计：AGENTS.md / 技能 / 代理人设 / 对外 MCP 提示词里不得再出现
-// {{...}}、{selection}、{range} 等模型可见占位符。流水线模板与 constants 的编译语法是唯一例外。
+// {{...}}、{selection}、{range} 等模型可见占位符。工作流模板与 constants 的编译语法是唯一例外。
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'

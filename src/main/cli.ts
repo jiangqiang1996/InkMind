@@ -1,6 +1,6 @@
 // ink-mind CLI（headless 入口，`<应用二进制> --cli <命令>`）：不创建窗口，复用主进程模块
-// 完成「工作空间级操作 + 一次性代理任务 + 流水线运行」，让 CLI 与 GUI 共用同一工作空间、
-// 同一配置与同一会话/工具/流水线内核。
+// 完成「工作空间级操作 + 一次性代理任务」，让 CLI 与 GUI 共用同一工作空间、
+// 同一配置与同一会话/工具内核。
 //
 // 命令面（`inkmind --help` 打印同一份清单）：
 //   config path                        工作空间根与关键配置文件路径（JSON）
@@ -16,15 +16,8 @@
 //   skills install <目录>               从目录安装技能包
 //   skills remove <id>                 卸载技能
 //   skills disable <id> / enable <id>  停用 / 恢复启用
-//   pipeline list <小说 id>             列出该小说的流水线定义
-//   pipeline run <小说 id> <流水线 id> [--input <文本>] [--limit <N>] [--from <M>] [--only all|missing|unsatisfied] [--json]
-//                                      运行流水线直到终态（无人值守，产物直写 + 版本快照）
-//   pipeline runs <小说 id>             最近运行记录
-//   pipeline status <小说 id> <runId>   运行状态（内存态优先，终态读记录）
-//   pipeline pause <小说 id> <runId> [--force]   优雅暂停/强制暂停在途运行
-//   pipeline resume <小说 id> <runId>   恢复暂停的运行
-//   pipeline abort <小说 id> <runId>    中止在途运行
-//   pipeline retry-failed <小说 id> <runId>  以来源运行的失败/中断/跳过单元重跑一轮
+//   workflow (removed) <小说 id>             列出该小说的工作流定义
+//                                      运行工作流直到终态（无人值守，产物直写 + 版本快照）
 //   run "<任务>" [--agent <id>] [--novel <id>] [--json]
 //                                      以指定代理执行一次性任务；正文流式打印，工具与错误走 stderr；
 //                                      --json 输出按行 NDJSON 事件（text/tool/error/final）
@@ -32,7 +25,7 @@
 //
 // 无命令且 stdin 为交互终端时进入交互式 shell（一行一条命令，help/exit）；否则打印用法。
 //
-// 退出码：0 成功；1 业务失败（中文原因写 stderr）；2 用法错误；3 流水线停在暂停态。
+// 退出码：0 成功；1 业务失败（中文原因写 stderr）；2 用法错误；3 工作流停在暂停态。
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { C } from '../shared/app-config.js'
@@ -41,7 +34,6 @@ import { isSafeRelativePath } from '../shared/rel-path.js'
 import { INKMIND_DIR } from '../shared/protocol.js'
 import { agentLabels } from '../shared/types/agent.js'
 import type { UsageFeature } from '../shared/types/usage.js'
-import type { PipelineRunParams, PipelineProgressPayload, PipelineUnitResult, PipelineUnitStartPayload, PipelineUnitErrorPayload, PipelineUnitStatus } from '../shared/types/pipeline.js'
 import { getAppConfigPath, getWorkspaceRoot } from './fs/workspace-init.js'
 import { createNovel, deleteNovel, listNovels, listNovelRecords, getNovelRecord, validateAuthorName, validateNovelDisplayName } from './fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from './fs/novel-busy-guard.js'
@@ -59,15 +51,7 @@ import { filesystemPathKey } from './fs/workspace-path-guard.js'
 import { resolveImportSources } from './agent/import-staging.js'
 import { registerImportIntent } from './agent/global-mount-registry.js'
 import { assertAgentScopeForList, assertAgentScopeForNovel } from './ipc/agent-scope.js'
-import { requireSafeId } from './ipc/validation.js'
-import { assertBlockAgentsRegistered, assertPipelineRunInput, createAuthoringPlan, listPipelines, getPipeline } from './pipeline/definition-store.js'
-import { compilePlan } from './pipeline/compile.js'
-import { Engine } from './pipeline/engine.js'
-import { abortPipeline, ensurePipelineStartAllowed, pausePipeline, resumePipeline, startPipeline, type RunHandle } from './pipeline/command-bus.js'
-import { newRunId, readRun, stripRunConversations } from './pipeline/records.js'
-import { listRunsWithLive } from './pipeline/run-query.js'
 import { writeLog } from './logger.js'
-import type { WindowManager } from './window-manager.js'
 
 import { describeError } from '../shared/error-text.js'
 interface CliIo {
@@ -98,18 +82,10 @@ const USAGE = [
   '  skills install <目录>',
   '  skills remove <id>',
   '  skills disable <id> / enable <id>',
-  '  pipeline list <小说 id>             列出该小说的流水线定义',
-  '  pipeline run <小说 id> <流水线 id> [--input <文本>] [--limit <N>] [--from <M>] [--only all|missing|unsatisfied] [--json]',
-  '  pipeline runs <小说 id>             最近运行记录',
-  '  pipeline pause <小说 id> <runId> [--force]  暂停运行',
-  '  pipeline resume <小说 id> <runId>   继续已暂停的运行',
-  '  pipeline abort <小说 id> <runId>    中止运行',
-  '  pipeline retry-failed <小说 id> <runId>  以来源运行的失败/中断/跳过单元重跑一轮',
-  '  pipeline status <小说 id> <runId>   运行状态（内存态优先）',
   '  run "<任务>" [--agent <id>] [--novel <id>] [--json]',
   '  version',
   '',
-  '  退出码：0 成功 / 1 业务失败 / 2 用法错误 / 3 流水线停在暂停态',
+  '  退出码：0 成功 / 1 业务失败 / 2 用法错误',
 ].join('\n')
 
 /** 参数解析：位置参数 + `--键 值` / `--开关`（布尔） */
@@ -221,11 +197,6 @@ function requireAllowedFlags(label: string, flags: Map<string, string | true>, a
   }
 }
 
-function truncateForCli(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat
-}
-
 async function commandConfig(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
   const sub = positional[0]
   requireAllowedFlags(`config ${sub ?? ''}`.trim(), flags, [])
@@ -289,7 +260,7 @@ async function commandNovel(positional: string[], flags: Map<string, string | tr
     const id = requirePositional(positional, 1, '小说 id')
     const keepFiles = booleanFlag(flags, 'keep-files')
     // 在途任务守卫与列表页删除同族（novel-busy-guard）：CLI 进程看不见桌面端的内存登记，
-    // 按磁盘事实裁决——记录态 importing（任一进程的在途导入）与跨进程流水线租约（心跳存活）；
+    // 按磁盘事实裁决——记录态 importing（任一进程的在途导入）与跨进程工作流租约（心跳存活）；
     // 记录不存在交给 deleteNovel 按既有口径报「小说不存在」
     const record = await getNovelRecord(root, id, recordsPath)
     if (record) {
@@ -531,299 +502,6 @@ async function commandRun(positional: string[], flags: Map<string, string | true
   })
 }
 
-/** 流水线宿主面（headless）：引擎只消费 register/unregisterBackgroundCwd 与 getWebContents().send；
- *  这里把推送桥到 CLI 输出（人类可读进度行或 NDJSON 事件），不建窗口。 */
-function createHeadlessPipelineHost(io: CliIo, json: boolean): WindowManager {
-  const send = (channel: string, payload: unknown): void => {
-    const channels = C().ipcChannels
-    if (channel === channels.PIPELINE_PROGRESS) {
-      renderPipelineProgress(payload as PipelineProgressPayload, io, json)
-    } else if (channel === channels.PIPELINE_UNIT_START) {
-      renderPipelineUnitEvent('start', payload as PipelineUnitEventPayload, io, json)
-    } else if (channel === channels.PIPELINE_UNIT_DONE) {
-      renderPipelineUnitEvent('done', payload as PipelineUnitEventPayload, io, json)
-    } else if (channel === channels.PIPELINE_UNIT_ERROR) {
-      renderPipelineUnitEvent('error', payload as PipelineUnitEventPayload, io, json)
-    }
-  }
-  return {
-    registerBackgroundCwd: () => {},
-    unregisterBackgroundCwd: () => {},
-    getWebContents: () => ({ send }),
-  } as unknown as WindowManager
-}
-
-/** 单元生命周期事件载荷：与渲染层消费的推送面同源（shared/types/pipeline），CLI 侧只声明用到的形态 */
-type PipelineUnitEventPayload = Partial<PipelineUnitStartPayload & PipelineUnitErrorPayload> & {
-  runId: string
-  unitKey: string
-  error?: string
-  unitStatus?: PipelineUnitStatus
-  result?: PipelineUnitResult
-}
-
-/** 单元终态渲染：人类模式打一行开始/完成/未完成（失败原因就地可见，不必等整轮 final）；
- *  --json 输出 NDJSON 事件。机器消费面与渲染层同口径（label/itemLabel/agentId/blockPath 随事件下发）。 */
-function renderPipelineUnitEvent(kind: 'start' | 'done' | 'error', payload: PipelineUnitEventPayload, io: CliIo, json: boolean): void {
-  const unitKey = payload.unitKey
-  if (json) {
-    const status = payload.result?.status ?? payload.unitStatus
-    io.stdout(JSON.stringify({
-      type: `unit-${kind}`,
-      runId: payload.runId,
-      unitKey,
-      ...(payload.label ? { label: payload.label } : {}),
-      ...(payload.itemLabel ? { itemLabel: payload.itemLabel } : {}),
-      ...(payload.agentId ? { agentId: payload.agentId } : {}),
-      ...(payload.blockPath?.length ? { blockPath: payload.blockPath } : {}),
-      ...(status ? { status } : {}),
-      ...(kind === 'error' && payload.error ? { error: payload.error } : {}),
-    }))
-    return
-  }
-  if (kind === 'start') {
-    const label = payload.itemLabel ?? payload.label
-    io.stdout(`[${unitKey}] 开始${label ? `：${truncateForCli(label, 120)}` : ''}`)
-  } else if (kind === 'done') {
-    io.stdout(`[${unitKey}] 完成`)
-  } else {
-    io.stdout(`[${unitKey}] 未完成${payload.error ? `：${truncateForCli(payload.error, 160)}` : ''}`)
-  }
-}
-
-/** 进度渲染：人类可读模式只打事件行（产物是文件，不逐字回显）；--json 输出全量 NDJSON（含正文增量） */
-function renderPipelineProgress(payload: PipelineProgressPayload, io: CliIo, json: boolean): void {
-  const unitKey = payload.unitKey
-  if (json) {
-    io.stdout(JSON.stringify({
-      type: 'unit',
-      runId: payload.runId,
-      unitKey,
-      ...(payload.separator ? { separator: payload.separator } : {}),
-      ...(payload.turn ? { turn: payload.turn.instruction, repair: payload.turn.repair === true } : {}),
-      ...(payload.toolEvent ? { tool: payload.toolEvent } : {}),
-      ...(payload.fileChange ? { file: payload.fileChange.filePath } : {}),
-      ...(payload.textDelta ? { text: payload.textDelta } : {}),
-      // 与渲染层消费面同口径（cli.ts 顶部「机器消费面同口径」注释）：思考增量与截断标记
-      // 是还原对话流必需的字段，机器消费者拿不到就无法与面板一致
-      ...(payload.reasoningDelta ? { reasoning: payload.reasoningDelta } : {}),
-      ...(payload.truncated ? { truncated: true } : {}),
-    }))
-    return
-  }
-  if (payload.separator) io.stdout(`[${unitKey}] ${payload.separator.trim()}`)
-  else if (payload.turn) io.stdout(`[${unitKey}] ${payload.turn.repair === true ? '修复回合' : '新一轮'}：${truncateForCli(payload.turn.instruction, 120)}`)
-  else if (payload.toolEvent) io.stdout(`[${unitKey}] 工具 ${payload.toolEvent.tool} ${payload.toolEvent.phase === 'start' ? '开始' : payload.toolEvent.success === false ? '失败' : '完成'}`)
-  else if (payload.fileChange) io.stdout(`[${unitKey}] 落盘 ${payload.fileChange.filePath}`)
-}
-
-/** 等待流水线到终态/暂停：Ctrl+C 首次优雅暂停、再次中止 */
-async function waitPipelineCompletion(handle: RunHandle, ctx: { cwd: string; novelId: string; runId: string; io: CliIo; json: boolean }): Promise<number> {
-  const { io, json, cwd, novelId, runId } = ctx
-  let sigints = 0
-  const onSigint = (): void => {
-    sigints += 1
-    if (sigints === 1) {
-      io.stderr(C().cli.pipelinePausing)
-      void handle.pause('graceful')
-      return
-    }
-    if (sigints === 2) {
-      io.stderr(C().cli.pipelineAborting)
-      handle.abort()
-      return
-    }
-    process.exit(130)
-  }
-  process.on('SIGINT', onSigint)
-  try {
-    // 必须等引擎收口（事件、分片与 run.json 都写完）再读记录：轮询 handle.status()
-    // 会先看到内存态终态、后等到摘要落盘，成功运行偶发被报成 running 并返回退出码 1。
-    await handle.settled()
-  } finally {
-    process.off('SIGINT', onSigint)
-  }
-  const run = await readRun(cwd, novelId, runId)
-  if (json) {
-    io.stdout(JSON.stringify({
-      type: 'final',
-      run: run
-        ? {
-            runId, status: run.status, stats: run.stats, terminalReason: run.terminalReason ?? null,
-            ...(run.pauseReason ? { pauseReason: run.pauseReason } : {}),
-            ...(run.retryAt ? { retryAt: run.retryAt } : {}),
-          }
-        : { runId, status: 'unknown' },
-    }))
-  } else {
-    io.stdout(`流水线运行 ${runId} 结束：${run?.status ?? '未知'}${run?.terminalReason ? `（${run.terminalReason}）` : ''}`)
-  }
-  if (run?.status === 'paused') return 3
-  return run?.status === 'completed' || run?.status === 'completed_with_warnings' ? 0 : 1
-}
-
-async function commandPipeline(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
-  const sub = positional[0]
-  const allowedFlags: Record<string, readonly string[]> = {
-    list: [], runs: [], status: [], abort: [],
-    pause: ['force'], resume: ['json'], retry_failed: ['json'],
-    run: ['input', 'limit', 'from', 'only', 'json'],
-  }
-  const normalizedSub = sub === 'retry-failed' ? 'retry_failed' : sub ?? ''
-  const allowed = new Set(allowedFlags[normalizedSub] ?? [])
-  for (const key of flags.keys()) {
-    if (!allowed.has(key)) throw new CliUsageError(`pipeline ${sub ?? '(空)'} 不支持参数 --${key}`)
-  }
-  const root = await requireRoot()
-  const agentDir = join(root, INKMIND_DIR)
-  const novelId = requirePositional(positional, 1, '小说 id')
-  const novel = await getNovelRecord(root, novelId, getAppConfigPath())
-  if (!novel) throw new Error(`未找到小说：${novelId}`)
-  const cwd = novel.path
-  if (sub === 'list') {
-    const pipelines = await listPipelines(cwd, novelId)
-    io.stdout(JSON.stringify(pipelines.map(pipeline => ({
-      id: pipeline.id, name: pipeline.name, description: pipeline.description ?? '', blockCount: pipeline.blocks.length,
-      ...(pipeline.authoring ? { authoring: pipeline.authoring } : {}),
-    })), null, 2))
-    return 0
-  }
-  if (sub === 'runs') {
-    const runs = await listRunsWithLive(cwd, novelId)
-    io.stdout(JSON.stringify(runs.map(run => ({
-      runId: run.runId, pipelineId: run.pipelineId, status: run.status,
-      startedAt: run.startedAt, finishedAt: run.finishedAt ?? null, terminalReason: run.terminalReason ?? null,
-      pauseReason: run.pauseReason ?? null, retryAt: run.retryAt ?? null, lastError: run.lastError ?? null,
-    })), null, 2))
-    return 0
-  }
-  if (sub === 'status') {
-    const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const live = Engine.liveRun(novelId, runId)
-    if (live) {
-      // 与 IPC 同口径：单元对话按分片另存，状态视图恒不带（一次运行的对话可达数十 MB，
-      // 直倾终端会拖垮输出与管道消费方）
-      io.stdout(JSON.stringify(stripRunConversations(live), null, 2))
-      return 0
-    }
-    const run = await readRun(cwd, novelId, runId)
-    if (!run) throw new Error(`未找到运行：${runId}`)
-    io.stdout(JSON.stringify(run, null, 2))
-    return 0
-  }
-  if (sub === 'pause') {
-    const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const force = booleanFlag(flags, 'force')
-    const paused = await pausePipeline(cwd, novelId, runId, force ? 'force' : 'graceful')
-    if (!paused) throw new Error(`未找到在途运行：${runId}`)
-    io.stdout(JSON.stringify({ paused }, null, 2))
-    return 0
-  }
-  if (sub === 'resume') {
-    const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const json = booleanFlag(flags, 'json')
-    const host = createHeadlessPipelineHost(io, json)
-    const handle = await resumePipeline({ windowManager: host, cwd, novelId, agentDir }, runId)
-    if (!handle) throw new Error(`运行不可继续：${runId}`)
-    return await waitPipelineCompletion(handle, { cwd, novelId, runId, io, json })
-  }
-  if (sub === 'abort') {
-    const runId = requireSafeId(requirePositional(positional, 2, 'runId'), '运行 ID 无效')
-    const aborted = await abortPipeline(cwd, novelId, runId)
-    io.stdout(JSON.stringify({ aborted }, null, 2))
-    return aborted ? 0 : 1
-  }
-  if (sub === 'retry-failed') {
-    const sourceRunId = requireSafeId(requirePositional(positional, 2, '来源运行 ID'), '来源运行 ID 无效')
-    const source = await readRun(cwd, novelId, sourceRunId)
-    if (!source) throw new Error(`未找到运行：${sourceRunId}`)
-    const pipeline = await getPipeline(cwd, novelId, source.pipelineId)
-    if (!pipeline) throw new Error(`未找到流水线：${source.pipelineId}`)
-    // 可重试集合含 skipped：deadline 收口把未起跑单元按 skipped 结算，设计 §3.2 承诺「靠
-    // retry-failed 找回」——空工作集/停用导致的 skipped 重跑一次也只是再次跳过，无害
-    const retryable = Object.values(source.units).filter(unit => unit.status === 'failed' || unit.status === 'interrupted' || unit.status === 'skipped')
-    if (retryable.length === 0) throw new Error('来源运行没有失败、被中断或已跳过的单元')
-    await ensurePipelineStartAllowed(cwd, novelId)
-    const params: PipelineRunParams = source.params ?? {}
-    if (pipeline.authoring) {
-      if (!source.authoring) throw new Error('来源运行缺少持续创作状态，无法保留断点历史')
-      await assertBlockAgentsRegistered(agentDir, pipeline.blocks)
-      assertPipelineRunInput(params)
-    }
-    const compiled = pipeline.authoring
-      ? { plan: createAuthoringPlan() }
-      : await compilePlan(pipeline, cwd, params, { agentDir, retryableUnits: retryable })
-    const runId = newRunId()
-    const json = booleanFlag(flags, 'json')
-    const host = createHeadlessPipelineHost(io, json)
-    const { handle } = await startPipeline({ windowManager: host, cwd, novelId, agentDir }, {
-      runId,
-      pipelineId: pipeline.id,
-      pipelineName: pipeline.name,
-      compiled,
-      params,
-      ...(pipeline.authoring ? { authoringDefinition: pipeline } : {}),
-      reuseFrom: source.units,
-      ...(pipeline.authoring ? { reuseAuthoring: source.authoring! } : {}),
-    })
-    return await waitPipelineCompletion(handle, { cwd, novelId, runId, io, json })
-  }
-  if (sub === 'run') {
-    const pipelineId = requireSafeId(requirePositional(positional, 2, '流水线 id'), '流水线 ID 无效')
-    await ensurePipelineStartAllowed(cwd, novelId)
-    const pipeline = await getPipeline(cwd, novelId, pipelineId)
-    if (!pipeline) throw new Error(`未找到流水线：${pipelineId}`)
-    const input = requireStringFlag(flags, 'input', '--input')
-    const limitRaw = requireStringFlag(flags, 'limit', '--limit')
-    let limit: number | undefined
-    if (limitRaw !== undefined) {
-      limit = Number(limitRaw)
-      if (!Number.isInteger(limit) || limit < 0) throw new CliUsageError(`--limit 必须为非负整数（范围数量，0 = 本轮不产出章节）：${limitRaw}`)
-    }
-    const fromRaw = requireStringFlag(flags, 'from', '--from')
-    let from: number | undefined
-    if (fromRaw !== undefined) {
-      from = Number(fromRaw)
-      if (!Number.isInteger(from) || from < 1) throw new CliUsageError(`--from 必须为正整数（范围起点，1 基）：${fromRaw}`)
-    }
-    const onlyRaw = requireStringFlag(flags, 'only', '--only')
-    let only: PipelineRunParams['only']
-    if (onlyRaw !== undefined) {
-      if (onlyRaw !== 'all' && onlyRaw !== 'missing' && onlyRaw !== 'unsatisfied') {
-        throw new CliUsageError(`--only 必须为 all / missing / unsatisfied：${onlyRaw}`)
-      }
-      only = onlyRaw
-    }
-    const params: PipelineRunParams = {
-      // 超长/非法输入在静态编译或持续创作启动分支统一硬拒：静默截断会让指纹与调用方预期不符
-      ...(input ? { input } : {}),
-      ...(limit !== undefined ? { limit } : {}),
-      ...(from !== undefined ? { from } : {}),
-      ...(only !== undefined ? { only } : {}),
-    }
-    if (pipeline.authoring) {
-      await assertBlockAgentsRegistered(agentDir, pipeline.blocks)
-      assertPipelineRunInput(params)
-    }
-    const compiled = pipeline.authoring
-      ? { plan: createAuthoringPlan() }
-      : await compilePlan(pipeline, cwd, params, { agentDir })
-    const runId = newRunId()
-    const json = booleanFlag(flags, 'json')
-    const host = createHeadlessPipelineHost(io, json)
-    const { handle } = await startPipeline({ windowManager: host, cwd, novelId, agentDir }, {
-      runId,
-      pipelineId,
-      pipelineName: pipeline.name,
-      compiled,
-      params,
-      ...(pipeline.authoring ? { authoringDefinition: pipeline } : {}),
-    })
-    return await waitPipelineCompletion(handle, { cwd, novelId, runId, io, json })
-  }
-  throw new CliUsageError(`未知的 pipeline 子命令：${sub ?? '(空)'}`)
-}
-
 /** 交互式 shell：一行一条命令；help 打用法，exit/quit 退出；命令失败只打印原因并继续 */
 async function runRepl(io: CliIo & { readLine: (prompt: string) => Promise<string | null> }): Promise<number> {
   io.stdout(C().cli.replBanner)
@@ -866,12 +544,11 @@ async function dispatchCommand(command: string, positional: string[], flags: Map
   if (command === 'config') return await commandConfig(positional, flags, io)
   if (command === 'novel') return await commandNovel(positional, flags, io)
   if (command === 'skills') return await commandSkills(positional, flags, io)
-  if (command === 'pipeline') return await commandPipeline(positional, flags, io)
   if (command === 'run') return await commandRun(positional, flags, io)
   throw new CliUsageError(`未知命令：${command}`)
 }
 
-/** 入口：返回进程退出码（0 成功 / 1 业务失败 / 2 用法错误 / 3 流水线停在暂停态）；所有输出走注入的 io（单测可捕获） */
+/** 入口：返回进程退出码（0 成功 / 1 业务失败 / 2 用法错误 / 3 工作流停在暂停态）；所有输出走注入的 io（单测可捕获） */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const { positional, flags } = parseCliArgs(argv)
   const command = positional.shift()

@@ -61,7 +61,7 @@ const describeReal = configured ? describe : describe.skip
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 // 本 spec 走真实 createDshSession：usage-ledger 会向 app.getPath('userData') 落盘 usage-*.jsonl。
 // 硬编码 'C:/inkmind-fake-userdata' 会向真实 C 盘 mkdir+appendFile 且无清理，
-// 与 real-pipeline/real-worldview 同口径改指 mkdtemp 临时目录（beforeAll 赋值，afterAll 回收）
+// 与 workflow-real/real-worldview 同口径改指 mkdtemp 临时目录（beforeAll 赋值，afterAll 回收）
 const { fakeUserData } = vi.hoisted(() => ({ fakeUserData: { path: '' } }))
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn((channel: string, fn: (...args: unknown[]) => unknown) => handlers.set(channel, fn)) },

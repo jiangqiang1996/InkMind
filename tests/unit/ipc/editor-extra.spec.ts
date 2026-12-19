@@ -15,7 +15,7 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { mkdir as fsMkdir, mkdtemp, rm as fsRm, writeFile as fsWriteFileReal } from 'node:fs/promises'
-import { hashString } from '../../../src/shared/pipeline/fingerprint.js'
+import { hashString } from '../../../src/shared/hash.js'
 import { tmpdir } from 'node:os'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { WindowManager } from '../../../src/main/window-manager.js'

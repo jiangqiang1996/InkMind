@@ -114,14 +114,14 @@ async function freePort(): Promise<number> {
 }
 
 describe('外部驱动模式（同一端点、无内置模型）', () => {
-  it('工具面只含确定性工具与提示词，不含 chat/流水线/版本/文件 IO', async () => {
+  it('工具面只含确定性工具与提示词，不含 chat/工作流/版本/文件 IO', async () => {
     const client = await connect()
     const tools = await client.listTools()
     const names = tools.tools.map(tool => tool.name)
     for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script']) {
       expect(names, expected).toContain(expected)
     }
-    for (const forbidden of ['chat', 'run_pipeline', 'write_file', 'read_file', 'list_versions', 'rollback_version']) {
+    for (const forbidden of ['chat', 'write_file', 'read_file', 'list_versions', 'rollback_version']) {
       expect(names, forbidden).not.toContain(forbidden)
     }
     const prompts = await client.listPrompts()

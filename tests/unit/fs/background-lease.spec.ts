@@ -151,7 +151,7 @@ describe('hasForeignLiveTaskLease', () => {
     stubKill('alive')
     writeForeignLease(novelDir, 'stale', {
       pid: 424242,
-      at: new Date(Date.now() - C().pipeline.leaseTtlMs - 60_000).toISOString(),
+      at: new Date(Date.now() - C().misc.backgroundLeaseTtlMs - 60_000).toISOString(),
     })
     expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
     expect(existsSync(leaseFileOf(novelDir, 'stale'))).toBe(false)

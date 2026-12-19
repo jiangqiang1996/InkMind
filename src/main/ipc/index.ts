@@ -5,7 +5,7 @@ import { registerWorkspaceIpc } from './workspace.js'
 import { registerEditorIpc } from './editor.js'
 import { registerAgentIpc } from './agent.js'
 import { registerStatusIpc } from './status.js'
-import { registerPipelineIpc } from './pipeline.js'
+import { registerWorkflowIpc } from './workflow.js'
 import { registerSettingsIpc } from './settings.js'
 import { registerSkillsIpc } from './skills.js'
 import { registerLoggingIpc } from './logging.js'
@@ -25,7 +25,7 @@ export function registerAllIpcHandlers(windowManager: WindowManager): void {
     { name: 'agent', fn: () => registerAgentIpc(windowManager) },
     { name: 'status', fn: () => registerStatusIpc(windowManager) },
     { name: 'settings', fn: () => registerSettingsIpc(windowManager) },
-    { name: 'pipeline', fn: () => registerPipelineIpc(windowManager) },
+    { name: 'workflow', fn: () => registerWorkflowIpc(windowManager) },
     { name: 'skills', fn: () => registerSkillsIpc(windowManager) },
     { name: 'logging', fn: () => registerLoggingIpc() },
     { name: 'global-assistant', fn: () => registerGlobalAssistantIpc(windowManager) },

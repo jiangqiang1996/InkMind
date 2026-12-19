@@ -15,7 +15,6 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import type { SubSessionEventPayload, DonePayload } from '../../shared/types/agent.js'
-import type { PipelinePauseReason, PipelineRunStatus, PipelineUnitStatus } from '../../shared/types/pipeline.js'
 import type { SubSessionInternalEvent } from '../agent/dsh-tools.js'
 import type {
   GlobalActionConfirmResponse,
@@ -27,8 +26,6 @@ import type {
   UpdateMcpActionParams,
   UpdateSettingsActionParams,
   UpdateToolBindingsActionParams,
-  CreatePipelineActionParams,
-  RunPipelineActionParams,
   SetSettingActionParams,
   SaveCustomAgentActionParams,
   DeleteCustomAgentActionParams,
@@ -40,19 +37,11 @@ import { capabilityOf } from '../agent/global-capability-tools.js'
 import { requireRecord, requireString, requireStringArray, optionalHandoff, optionalModelRef, optionalPendingDelivery, optionalThinkingLevel } from './validation.js'
 import { getAppConfigPath, readAppConfigStrict } from '../fs/workspace-init.js'
 import { requireWorkspaceRoot } from './workspace-dir.js'
-import { createNovel, getNovelRecord } from '../fs/novel-ops.js'
-import { createPipelineFromTemplate } from '../pipeline/template-store.js'
-import { assertBlockAgentsRegistered, assertPipelineRunInput, createAuthoringPlan, createPipeline, getPipeline, validatePipelineBlocks } from '../pipeline/definition-store.js'
-import { compilePlan } from '../pipeline/compile.js'
-import { liveRun } from '../pipeline/run-registry.js'
-import { startPipeline } from '../pipeline/command-bus.js'
-import { newRunId, readRun } from '../pipeline/records.js'
+import { createNovel } from '../fs/novel-ops.js'
 import { isAnyNovelBusy } from '../fs/novel-busy-guard.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
 import { applyFactoryResetRuntimeRefresh } from './factory-reset-common.js'
-import { summarizePipelineRun } from '../agent/global-tools.js'
 import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
-import { getActiveWindowManager } from '../active-window-manager.js'
 import { runDelegatedNovelTask, abortDelegatedRun, attachGlobalDelegateWindowManager, registerDelegatedRun, releaseDelegatedRun } from '../agent/global-delegate.js'
 import { draftsRootDir } from '../agent/global-mount-registry.js'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
@@ -86,57 +75,6 @@ function requireSessionManager() {
   const sessionManager = getSessionManager()
   if (!sessionManager) throw new Error('会话引擎未就绪')
   return sessionManager
-}
-
-type PipelineUiLabelKey = keyof ReturnType<typeof C>['pipeline']['ui']
-
-const PIPELINE_UNIT_STATUS_ORDER: readonly PipelineUnitStatus[] = [
-  'pending', 'running', 'completed', 'satisfied', 'failed', 'skipped', 'interrupted',
-]
-const PIPELINE_UNIT_STATUS_LABEL_KEYS: Record<PipelineUnitStatus, PipelineUiLabelKey> = {
-  pending: 'statusPending',
-  running: 'statusRunning',
-  completed: 'statusCompleted',
-  satisfied: 'statusSatisfied',
-  failed: 'statusFailed',
-  skipped: 'statusSkipped',
-  interrupted: 'statusInterrupted',
-}
-const PIPELINE_PAUSE_REASON_LABEL_KEYS: Record<PipelinePauseReason, PipelineUiLabelKey> = {
-  user: 'pauseUser',
-  network: 'pauseNetwork',
-  auth: 'pauseAuth',
-  recovery: 'pauseRecovery',
-}
-const PIPELINE_RUN_OUTCOME_LABEL_KEYS: Record<PipelineRunStatus, PipelineUiLabelKey> = {
-  pending: 'runPending',
-  running: 'runRunning',
-  paused: 'runPaused',
-  completed: 'runCompleted',
-  completed_with_warnings: 'runCompletedWithWarnings',
-  partial: 'runPartial',
-  failed: 'runFailed',
-  aborted: 'runAborted',
-  deadline: 'runDeadline',
-}
-
-function pipelineUnitStatusLabel(status: PipelineUnitStatus): string {
-  return C().pipeline.ui[PIPELINE_UNIT_STATUS_LABEL_KEYS[status]]
-}
-
-function pipelinePauseReasonLabel(reason: PipelinePauseReason | undefined): string {
-  return reason
-    ? C().pipeline.ui[PIPELINE_PAUSE_REASON_LABEL_KEYS[reason]]
-    : C().pipeline.ui.runPaused
-}
-
-function pipelineRunOutcomeLabel(status: PipelineRunStatus): string {
-  return C().pipeline.ui[PIPELINE_RUN_OUTCOME_LABEL_KEYS[status]]
-}
-
-function formatPipelineRetryAt(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString('zh-CN')
 }
 
 /** 技能绑定目标代理的展示名：只接受内置代理（绑定矩阵的键面）。
@@ -563,11 +501,6 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         ...(params.sourceNovelId ? { sourceNovelId: params.sourceNovelId } : {}),
       }, getAppConfigPath())
       const actionWord = kind === 'screenplay' ? '建剧本' : '建书'
-      // 模板的唯一作用是快速初始化流水线的区块树；模板缺失或区块代理不可用时只记留痕，项目照常建
-      if (params.templateId) {
-        await createPipelineFromTemplate(novel.path, agentDir, novel.id, novel.name, params.templateId)
-          .catch(err => writeLog('warn', 'main', `[global-assistant] ${actionWord}模板初始化失败 id=${novel.id} templateId=${params.templateId} detail=${describeError(err)}`))
-      }
       windowManager.broadcastNovelsChanged()
       // 不再自动开窗：执行完毕告知书名，用户在对应列表手动点击进入
       let copied = 0
@@ -681,7 +614,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
 
   registerGlobalActionExecutor('factoryReset', async card => {
     const root = await requireWorkspaceRoot()
-    // 忙判定：会话任务/流水线运行/导入/无窗后台会话在途一律拒绝（跨进程租约同源裁决）
+    // 忙判定：会话任务/工作流运行/导入/无窗后台会话在途一律拒绝（跨进程租约同源裁决）
     const config = await readAppConfigStrict()
     if (getSessionManager()?.hasActiveTasks() || await isAnyNovelBusy(config.novels, windowManager)) {
       throw new Error(C().factoryReset.ui.busy)
@@ -706,100 +639,6 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         + '全部小说产物（正文、设定、章纲等）原样保留。'
         + '本次不重启应用，重启后完全生效。',
     }
-  })
-
-  registerGlobalActionExecutor('createPipeline', async card => {
-    const params = card.params as CreatePipelineActionParams
-    if (!params || typeof params.novelId !== 'string' || typeof params.name !== 'string' || params.blocks === undefined) {
-      throw new Error('流水线创建参数无效')
-    }
-    const root = await requireWorkspaceRoot()
-    const agentDir = join(root, INKMIND_DIR)
-    const record = await getNovelRecord(root, params.novelId, getAppConfigPath())
-    if (!record) throw new Error(`小说不存在：${params.novelId}`)
-    // 确认时刻重跑校验（建卡到确认之间代理可被删除或改作用域）
-    const blocks = validatePipelineBlocks(params.blocks, { allowEmpty: true })
-    await assertBlockAgentsRegistered(agentDir, blocks)
-    const pipeline = await createPipeline(record.path, {
-      novelId: record.id,
-      name: params.name,
-      ...(params.description !== undefined ? { description: params.description } : {}),
-      blocks,
-      ...(params.authoring !== undefined ? { authoring: params.authoring } : {}),
-    })
-    writeLog('info', 'main', `[global-assistant] 流水线已创建 novel=${record.id} pipeline=${pipeline.id} blocks=${blocks.length}`)
-    return {
-      ok: true,
-      message: pipeline.authoring
-        ? `持续创作流水线「${pipeline.name}」已创建（ID：${pipeline.id}）；实际执行单元将按代次动态规划。`
-        : `流水线「${pipeline.name}」已创建（${blocks.length} 个区块，ID：${pipeline.id}）；可在小说工作台的流水线抽屉里运行。`,
-    }
-  })
-
-  registerGlobalActionExecutor('runPipeline', async card => {
-    const params = card.params as RunPipelineActionParams
-    if (!params || typeof params.novelId !== 'string' || typeof params.pipelineId !== 'string') {
-      throw new Error('流水线运行参数无效')
-    }
-    const root = await requireWorkspaceRoot()
-    const agentDir = join(root, INKMIND_DIR)
-    const record = await getNovelRecord(root, params.novelId, getAppConfigPath())
-    if (!record) throw new Error(`小说不存在：${params.novelId}`)
-    const pipeline = await getPipeline(record.path, record.id, params.pipelineId)
-    if (!pipeline) throw new Error('流水线不存在')
-    // 运行启动前重新裁决代理成员资格与作用域（保存后被删除或改作用域的区块在此硬拒绝）
-    await assertBlockAgentsRegistered(agentDir, pipeline.blocks)
-    const runParams = {
-      ...(params.input ? { input: params.input } : {}),
-      ...(params.limit !== undefined ? { limit: params.limit } : {}),
-      ...(params.from !== undefined ? { from: params.from } : {}),
-      ...(params.only !== undefined ? { only: params.only } : {}),
-    }
-    if (pipeline.authoring) assertPipelineRunInput(runParams)
-    const compiled = pipeline.authoring
-      ? { plan: createAuthoringPlan() }
-      : await compilePlan(pipeline, record.path, runParams, { agentDir })
-    const runId = newRunId()
-    const manager = getActiveWindowManager()
-    if (!manager) throw new Error('窗口管理器未就绪，无法启动流水线运行')
-    // 与 IPC / CLI / MCP 共用命令总线：活动运行、外来租约与暂停软锁都在入口裁决。
-    const { handle } = await startPipeline(
-      { windowManager: manager, cwd: record.path, novelId: record.id, agentDir },
-      { runId, pipelineId: pipeline.id, pipelineName: pipeline.name, compiled, params: runParams, ...(pipeline.authoring ? { authoringDefinition: pipeline } : {}) },
-    )
-    writeLog('info', 'main', `[global-assistant] 流水线运行已启动 novel=${record.id} pipeline=${pipeline.id} run=${runId}`)
-    // 等运行收口再回报结果：对话方要拿到执行结果（终态 + 各单元状态 + 产物清单）
-    await handle.settled()
-    const run = liveRun(record.id, runId) ?? await readRun(record.path, record.id, runId)
-    if (!run) {
-      return { ok: true, message: `流水线「${pipeline.name}」已启动（运行 ID：${runId}）；运行记录读取失败，请到流水线抽屉查看。` }
-    }
-    const summary = summarizePipelineRun(run)
-    const units = summary.units as Array<{ key: string; status: string; files: string[]; error?: string }>
-    const failed = units.filter(unit => unit.status === 'failed')
-    const counts: Record<PipelineUnitStatus, number> = {
-      pending: 0, running: 0, completed: 0, satisfied: 0, failed: 0, skipped: 0, interrupted: 0,
-    }
-    for (const unit of Object.values(run.units)) counts[unit.status] += 1
-    // 只读单元的 reportPath 不在 fileChanges 里，也是本次运行实际产出的报告，必须进入回执。
-    const produced = [...new Set(units.flatMap(unit => {
-      const full = run.units[unit.key]
-      const reportPath = full?.reportPath ?? full?.acceptance?.reportPath
-      return reportPath ? [...unit.files, reportPath] : unit.files
-    }))]
-    const lines = [
-      `流水线「${pipeline.name}」运行${pipelineRunOutcomeLabel(run.status)}`,
-      `运行 ID：${runId}`,
-      `单元：${units.length} 个（${PIPELINE_UNIT_STATUS_ORDER.map(status => `${pipelineUnitStatusLabel(status)} ${counts[status]}`).join('，')}）`,
-    ]
-    if (run.status === 'paused') {
-      lines.push(`暂停原因：${pipelinePauseReasonLabel(run.pauseReason)}`)
-      if (run.retryAt) lines.push(`下次重试：${formatPipelineRetryAt(run.retryAt)}`)
-    }
-    if (run.terminalReason) lines.push(`终止原因：${run.terminalReason}`)
-    for (const unit of failed) lines.push(`失败单元：${unit.key}${unit.error ? `（${unit.error}）` : ''}`)
-    if (produced.length) lines.push(`产物：${produced.join('、')}`)
-    return { ok: run.status === 'completed' || run.status === 'completed_with_warnings', message: lines.join('\n') }
   })
 
   registerGlobalActionExecutor('setSetting', async card => {

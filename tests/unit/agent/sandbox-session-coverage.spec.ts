@@ -2,7 +2,7 @@
  * 沙箱档位覆盖守卫（回归护栏）
  *
  * 真实缺陷：权限模式四档的沙箱轴靠「建会话时把当前档位写进会话」生效。首轮实现只补了
- * 主对话与命令面两个入口，漏了跨书委派、外部 MCP 驱动、流水线单元/驱动器与 CLI——
+ * 主对话与命令面两个入口，漏了跨书委派、外部 MCP 驱动、工作流单元/驱动器与 CLI——
  * 用户切到「仅可查看」后，这五条路径依然能写盘（它们各自独立建会话，不吃彼此的档位）。
  *
  * 本用例机械核对**每一个 createDshSession 调用点**都传了 sandboxMode：
@@ -60,8 +60,8 @@ describe('沙箱档位覆盖：每个建会话入口都必须带当前权限模�
 
   it('至少覆盖到全部已知建会话入口（数量守卫：入口增减时本用例随之复核）', () => {
     // 已知入口：session-manager（主对话）/ ipc/agent（命令面）/ global-delegate（跨书委派）
-    // / capabilities（对外 MCP 驱动）/ pipeline/unit-runner + engine（流水线）/ cli
-    expect(calls.length).toBeGreaterThanOrEqual(7)
+    // / capabilities（对外 MCP 驱动）/ workflow/session-launcher（工作流节点）/ cli
+    expect(calls.length).toBeGreaterThanOrEqual(6)
   })
 
   it('main/ipc/agent.ts 的命令面经 SessionManager.createCommandSession 装配并显式传 sandboxMode', () => {
@@ -81,14 +81,14 @@ describe('沙箱档位覆盖：每个建会话入口都必须带当前权限模�
   it.each(
     // 逐入口断言：漏传 sandboxMode 的入口会在这里直接失败
     ['main/agent/session-manager.ts', 'main/agent/global-delegate.ts',
-      'main/workspace-tools/capabilities.ts', 'main/pipeline/unit-runner.ts', 'main/pipeline/engine.ts', 'main/cli.ts'],
+      'main/workspace-tools/capabilities.ts', 'main/workflow/session-launcher.ts', 'main/cli.ts'],
   )('%s 的建会话调用带 sandboxMode', (file) => {
     const hit = calls.find(call => call.file === file)
     expect(hit, `${file} 未找到 createDshSession 调用（路径改名时同步本用例）`).toBeDefined()
     expect(hit!.text).toContain('sandboxMode:')
   })
 
-  it('全部建会话调用一律带 sandboxMode（不止已知那七个）', () => {
+  it('全部建会话调用一律带 sandboxMode（不止已知那几个）', () => {
     const missing = calls.filter(call => !call.text.includes('sandboxMode:')).map(call => call.file)
     expect(missing, `以下入口会落回部署默认档位、绕过「仅可查看」：\n${missing.join('\n')}`).toEqual([])
   })

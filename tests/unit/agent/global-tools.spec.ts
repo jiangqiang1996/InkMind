@@ -45,10 +45,6 @@ import {
   createManageSkillsTool,
   createUpdateToolBindingsTool,
   createFactoryResetTool,
-  createListPipelinesTool,
-  createCreatePipelineTool,
-  createRunPipelineTool,
-  createPipelineStatusTool,
   registerGlobalAssistantTools,
 } from '../../../src/main/agent/global-tools.js'
 import { createGlobalCapabilityTools } from '../../../src/main/agent/global-capability-tools.js'
@@ -133,10 +129,6 @@ function makeAllTools(): RawTool[] {
     createManageSkillsTool(),
     createUpdateToolBindingsTool(),
     createFactoryResetTool(),
-    createListPipelinesTool(),
-    createCreatePipelineTool(),
-    createRunPipelineTool(),
-    createPipelineStatusTool(),
     // 工作空间级能力工具（与对外 MCP 同一份能力清单）
     ...createGlobalCapabilityTools(),
   ] as unknown as RawTool[]
@@ -250,8 +242,8 @@ describe('会话守卫与工具清单自证', () => {
 
   it('全部工厂产物的 tool.name 互不重复', () => {
     const factoryNames = makeAllTools().map(tool => tool.name)
-    expect(factoryNames).toHaveLength(40)
-    expect(new Set(factoryNames).size).toBe(40)
+    expect(factoryNames).toHaveLength(32)
+    expect(new Set(factoryNames).size).toBe(32)
   })
 
   it('全部工具的 output.render 都按 SDK 契约把结果值渲染为文本块', () => {
@@ -392,18 +384,6 @@ describe('create_novel 建书确认卡', () => {
     const card = getGlobalAction(filled.actionId as string)
     expect(card?.params).toEqual({ name: '星海', author: '李四', drafts: [] })
     expect(card?.preview).toContain('作者名：李四')
-  })
-
-  it('templateId 非字符串报 EAGENT_MODEL；空白串按留空处理、合法值去空白后进卡', async () => {
-    const agent = globalAgent()
-    expect(parsed(await run(createNovelTool, { name: '星海', templateId: 42 }, agent)))
-      .toEqual({ code: 'EAGENT_MODEL', message: 'templateId 参数必须是字符串' })
-    const blank = parsed(await run(createNovelTool, { name: '星海', templateId: '   ' }, agent))
-    // 空白模板 = 空白骨架（只建空书），不落 templateId 键
-    expect(getGlobalAction(blank.actionId as string)?.params).toEqual({ name: '星海', drafts: [] })
-    const filled = parsed(await run(createNovelTool, { name: '星海', templateId: ' template-long-form ' }, agent))
-    expect(getGlobalAction(filled.actionId as string)?.params)
-      .toEqual({ name: '星海', templateId: 'template-long-form', drafts: [] })
   })
 
   it('drafts 条目 draftName/fileName 含路径注入字符报 EAGENT_PATH（与 save_draft 同口径）', async () => {

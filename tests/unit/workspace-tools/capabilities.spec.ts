@@ -1,5 +1,5 @@
 // 能力清单的变更类执行体（workspace-tools/capabilities）单测：
-// 钉住「能力本体只定义一次」的落点——建书、建流水线、配置工具权限三个执行体的行为：
+// 钉住「能力本体只定义一次」的落点——建书与配置工具权限两个执行体的行为：
 // 参数校验 → 委派 → 落盘/创建 → 按变更域广播 → 回执形状。
 // 工具绑定的归一/作用域/落点分权由 fs/tool-binding-edit 自己钉住，此处只验适配层。
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -13,26 +13,13 @@ const h = vi.hoisted(() => ({
   createNovel: vi.fn(async (_root: string, args: { name?: string; author?: string }) => ({
     id: 'nv-new', name: args.name ?? '未命名小说', path: '/ws/nv-new',
   })),
-  createPipeline: vi.fn(async (_cwd: string, args: { name: string; blocks: unknown[]; authoring?: unknown }) => ({
-    id: 'pl-1', name: args.name, blocks: args.blocks, ...(args.authoring ? { authoring: args.authoring } : {}),
-  })),
   broadcastConfig: vi.fn(),
   broadcastNovels: vi.fn(),
-  validateBlocks: vi.fn((blocks: unknown) => blocks as unknown[]),
-  assertAgents: vi.fn(async () => undefined),
   updateToolBindings: vi.fn(async (_dir: string, agentId: string, entries: readonly string[]) => ({
     agentId,
     label: agentId === 'general' ? '通用代理' : '我的代理',
     toolNames: [...entries],
     target: 'builtin' as 'builtin' | 'custom',
-  })),
-  pipeline: null as Record<string, unknown> | null,
-  getPipeline: vi.fn(async () => h.pipeline),
-  startPipeline: vi.fn(async () => ({ runId: 'run-1', unitKeys: [], handle: {} })),
-  compilePlan: vi.fn(async () => ({ plan: { units: [{ key: 'static' }] } })),
-  assertPipelineRunInput: vi.fn(),
-  createAuthoringPlan: vi.fn(() => ({
-    units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] },
   })),
 }))
 
@@ -51,24 +38,6 @@ vi.mock('../../../src/main/fs/novel-ops.js', () => ({
   createNovel: h.createNovel,
 }))
 
-vi.mock('../../../src/main/pipeline/definition-store.js', () => ({
-  validatePipelineBlocks: h.validateBlocks,
-  assertBlockAgentsRegistered: h.assertAgents,
-  createPipeline: h.createPipeline,
-  getPipeline: h.getPipeline,
-  assertPipelineRunInput: h.assertPipelineRunInput,
-  createAuthoringPlan: h.createAuthoringPlan,
-}))
-
-vi.mock('../../../src/main/pipeline/command-bus.js', () => ({
-  ensurePipelineStartAllowed: vi.fn(async () => undefined),
-  startPipeline: h.startPipeline,
-  resumePipeline: vi.fn(async () => null),
-  pausePipeline: vi.fn(async () => true),
-  abortPipeline: vi.fn(async () => true),
-}))
-
-vi.mock('../../../src/main/pipeline/compile.js', () => ({ compilePlan: h.compilePlan }))
 vi.mock('../../../src/main/workspace-tools/window-manager.js', () => ({ getWorkspaceWindowManager: vi.fn(() => ({})) }))
 
 vi.mock('../../../src/main/fs/tool-binding-edit.js', () => ({
@@ -84,33 +53,12 @@ vi.mock('../../../src/main/mcp-server/broadcast.js', () => ({
 import { capabilityOf } from '../../../src/main/workspace-tools/capabilities.js'
 import { C } from '../../../src/shared/app-config.js'
 
-const authoringBlocks = (): Array<Record<string, unknown>> => [
-  ...(['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
-    .map(id => ({ kind: 'task', id, goal: '创作', agentId: 'writer', writes: [`${id}/result.md`] })),
-  { kind: 'task', id: 'assessment', goal: '评估', agentId: 'general', mode: 'readonly' },
-  { kind: 'task', id: 'completion', goal: '核验', agentId: 'general', mode: 'readonly' },
-]
-
-const authoringConfig = () => ({
-  version: 1,
-  mode: 'continuous',
-  assessmentBlockId: 'assessment',
-  assessmentAgentId: 'general',
-  completionBlockId: 'completion',
-  completionAgentId: 'general',
-  stages: (['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
-    .map(phase => ({ phase, blockIds: [phase], batchSize: 1 })),
-  maxGenerations: 5,
-  noProgressLimit: 2,
-})
-
 describe('能力清单 · 变更类执行体', () => {
   beforeEach(() => {
     h.root = '/ws'
     h.novel = { id: 'nv-1', name: '书甲', path: '/ws/nv-1' }
     h.broadcastConfig.mockClear()
     h.broadcastNovels.mockClear()
-    h.createPipeline.mockClear()
     h.createNovel.mockClear()
     h.updateToolBindings.mockClear()
     h.updateToolBindings.mockImplementation(async (_dir: string, agentId: string, entries: readonly string[]) => ({
@@ -119,7 +67,6 @@ describe('能力清单 · 变更类执行体', () => {
       toolNames: [...entries],
       target: 'builtin' as 'builtin' | 'custom',
     }))
-    h.pipeline = { id: 'pl-1', name: '全书流水线', blocks: [] }
   })
 
   it('create_novel：建书后广播小说列表变更（不是配置面板）并回执 id/name/path', async () => {
@@ -173,84 +120,6 @@ describe('能力清单 · 变更类执行体', () => {
       expect(capability, `缺少能力 ${name}`).toBeTruthy()
       await expect(capability!.run(input), name).rejects.toThrow()
     }
-  })
-
-  it('create_pipeline：校验区块树 → 建流水线 → 广播配置变更', async () => {
-    const capability = capabilityOf('create_pipeline')
-    expect(capability).toBeTruthy()
-    const result = await capability!.run({ novelId: 'nv-1', name: '章节流水线', blocks: [{ kind: 'task', goal: '写一章', agentId: 'writer' }] }) as { id: string; name: string; blockCount: number }
-    expect(h.validateBlocks).toHaveBeenCalled()
-    expect(h.assertAgents).toHaveBeenCalled()
-    expect(h.createPipeline).toHaveBeenCalledWith('/ws/nv-1', expect.objectContaining({ name: '章节流水线' }))
-    expect(h.broadcastConfig).toHaveBeenCalledWith()
-    expect(result).toMatchObject({ id: 'pl-1', name: '章节流水线', blockCount: 1 })
-  })
-
-  it('create_pipeline：持续创作配置校验后透传创建层并原样回执', async () => {
-    const capability = capabilityOf('create_pipeline')
-    const authoring = authoringConfig()
-    const result = await capability!.run({ novelId: 'nv-1', name: '持续创作', blocks: authoringBlocks(), authoring }) as {
-      id: string; authoring: unknown
-    }
-    expect(h.createPipeline).toHaveBeenCalledWith('/ws/nv-1', expect.objectContaining({ name: '持续创作', authoring }))
-    expect(result.authoring).toEqual(authoring)
-  })
-
-  it('create_pipeline：持续创作配置显式 null 在建流水线前拒绝', async () => {
-    const capability = capabilityOf('create_pipeline')
-    await expect(capability!.run({ novelId: 'nv-1', name: '持续创作', blocks: authoringBlocks(), authoring: null }))
-      .rejects.toThrow('自动创作配置无效')
-    expect(h.createPipeline).not.toHaveBeenCalled()
-  })
-
-  it('create_pipeline：小说不存在 → 中文原因（不建流水线）', async () => {
-    h.novel = null
-    const capability = capabilityOf('create_pipeline')
-    await expect(capability!.run({ novelId: 'nv-x', name: 'x', blocks: [] })).rejects.toThrow(/小说不存在/)
-    expect(h.createPipeline).not.toHaveBeenCalled()
-  })
-
-  it('run_pipeline：范围参数非法在编排前拒绝（能力体自身的第二道裁决，全局工具层之外直达入口仍被拦）', async () => {
-    const capability = capabilityOf('run_pipeline')
-    expect(capability).toBeTruthy()
-    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', limit: 1.5 }))
-      .rejects.toThrow('limit 必须为非负整数')
-    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', limit: -1 }))
-      .rejects.toThrow('limit 必须为非负整数')
-    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', from: 0 }))
-      .rejects.toThrow('from 必须为正整数')
-    await expect(capability!.run({ novelId: 'nv-1', pipelineId: 'pl-1', only: 'bogus' }))
-      .rejects.toThrow('only 必须为 all / missing / unsatisfied')
-  })
-
-  it('run_pipeline：持续创作不静态编译，传空计划与作者定义并返回空 unitKeys', async () => {
-    const pipeline = { id: 'pl-continuous', name: '持续创作', blocks: [], authoring: authoringConfig() }
-    h.pipeline = pipeline
-    const capability = capabilityOf('run_pipeline')
-    const result = await capability!.run({ novelId: 'nv-1', pipelineId: pipeline.id, input: '继续创作' }) as {
-      runId: string; unitKeys: string[]
-    }
-    expect(result).toEqual({ runId: expect.any(String), unitKeys: [] })
-    expect(h.compilePlan).not.toHaveBeenCalled()
-    expect(h.createAuthoringPlan).toHaveBeenCalledTimes(1)
-    expect(h.assertPipelineRunInput).toHaveBeenCalledWith({ input: '继续创作' })
-    expect(h.startPipeline).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      pipelineId: pipeline.id,
-      params: { input: '继续创作' },
-      compiled: { plan: { units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] } } },
-      authoringDefinition: pipeline,
-    }))
-  })
-
-  it('run_pipeline：limit=0（本轮不产出章节）合法并原样透传', async () => {
-    const pipeline = { id: 'pl-zero', name: '持续创作', blocks: [], authoring: authoringConfig() }
-    h.pipeline = pipeline
-    const capability = capabilityOf('run_pipeline')
-    await capability!.run({ novelId: 'nv-1', pipelineId: pipeline.id, limit: 0 })
-    expect(h.assertPipelineRunInput).toHaveBeenCalledWith({ limit: 0 })
-    expect(h.startPipeline).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      params: { limit: 0 },
-    }))
   })
 
   it('update_tool_bindings：委派统一编排器并广播工具绑定变更', async () => {

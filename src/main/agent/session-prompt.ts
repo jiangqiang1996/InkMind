@@ -13,7 +13,7 @@ export async function promptWithContinuation(
 ): Promise<{ text: string; interrupted: boolean; truncated: boolean; continuations: number }> {
   const maxContinuations = C().agentContext.maxOutputContinuations
   // 入口中止检查：abort 恰落在两回合之间时对空闲代理 cancel 是 no-op（dsh-agent-loop 空闲取消
-  // 只清 inbox、不设持久取消态），不在这里拦住就会照常烧满一轮模型调用（委派/流水线修复轮/
+  // 只清 inbox、不设持久取消态），不在这里拦住就会照常烧满一轮模型调用（委派/工作流修复轮/
   // infra 重试的 continue 都会走到这里）。会话宿主（session-manager）在调用前已有同口径检查。
   if (guards.aborted()) throw new Error('任务已中止')
   let outcome = await session.prompt(text)

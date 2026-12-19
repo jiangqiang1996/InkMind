@@ -99,29 +99,15 @@ vi.mock('../../../src/main/fs/novel-ops.js', async (importOriginal) => ({
   getNovelRecord: mockGetNovelRecord
 }))
 
-// 删除守卫的跨进程租约判定替身：真实实现读磁盘租约，本文件按返回值控制「其它进程有活运行」
-const { mockHasForeignLiveLease } = vi.hoisted(() => ({ mockHasForeignLiveLease: vi.fn(async (_cwd: string) => false) }))
-vi.mock('../../../src/main/pipeline/records.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof recordsMod>()),
-  hasForeignLiveLease: mockHasForeignLiveLease
-}))
-
-// 会话历史冲刷钩子已随 dsh 持久会话迁移删除：workspace.ts 不再依赖 ipc/agent.js 的会话单例
-// 提案登记清理钩子亦随审阅车道退役删除：删盘后无需再丢弃任何待确认提案
-
-// 导出/导入归档：真实实现走 fflate+磁盘，整体替换为 mock；
-// sanitizeFileName 保留真实实现（导出对话框 defaultPath 消毒逻辑由真源承担，测试不复制规则）
 vi.mock('../../../src/main/fs/transfer.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof transferMod>()),
+  ...(await importOriginal<typeof import('../../../src/main/fs/transfer.js')>()),
   exportNovelArchive: mockExportNovelArchive,
   importNovelArchive: mockImportNovelArchive
 }))
 
-// 仅拦截 readdir/stat，其余委托真实实现（collectFiles 驱动用）；rm 加故障注入开关：
-// 导入注册失败后清理解包目录时 rm 抛错也不得掩盖根因（workspace.ts 的 .catch(() => undefined)）
 const rmFailure = vi.hoisted(() => ({ current: null as Error | null }))
 vi.mock('node:fs/promises', async (importOriginal) => {
-  const mod = await importOriginal<typeof fsPromises>()
+  const mod = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...mod,
     readdir: vi.fn(),
@@ -133,20 +119,18 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
+
 import { C } from '../../../src/shared/app-config'
 import { registerWorkspaceIpc } from '../../../src/main/ipc/workspace.js'
-import { registerActiveRun, unregisterActiveRun, type ActiveRunEntry } from '../../../src/main/pipeline/run-registry.js'
+import { registerWorkflowRun, unregisterWorkflowRun, type ActiveWorkflowEntry } from '../../../src/main/workflow/run-registry.js'
 import { mkdir, mkdtemp, readdir, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { rmWithRetry } from '../../helpers/cleanup'
-import type * as fsPromises from 'node:fs/promises'
 import type { WindowManager } from '../../../src/main/window-manager.js'
 import type { NovelItem } from '../../../src/shared/types/index.js'
 import type * as novelOps from '../../../src/main/fs/novel-ops.js'
-import type * as transferMod from '../../../src/main/fs/transfer.js'
-import type * as recordsMod from '../../../src/main/pipeline/records.js'
 
 const IPC_CHANNELS = C().ipcChannels
 const MAX_FILE_COUNT = C().limits.externalPickMaxFileCount
@@ -384,31 +368,25 @@ describe('delete-novels 补充分支', () => {
   })
 })
 
-describe('删除守卫（在途流水线 / 导入 / 后台会话 / 跨进程租约）', () => {
+describe('删除守卫（在途工作流 / 导入 / 后台会话 / 跨进程租约）', () => {
   const busyHint = C().novelListUi.deleteDialog.busyHint
 
   /** 活跃运行登记的最小形状：守卫只读登记表键，RunHandle 消费面在引擎，桩即可 */
-  function activeEntry(novelId: string): ActiveRunEntry {
+  function activeEntry(novelId: string): ActiveWorkflowEntry {
     return {
       novelId,
       runId: `run-${novelId}`,
-      pipelineId: 'pipe-guard',
+      workflowId: 'wf-guard',
       isFinished: () => false,
-      handle: () => ({
-        runId: `run-${novelId}`,
-        abort: () => undefined,
-        pause: async () => false,
-        status: () => 'running' as const,
-        settled: async () => undefined,
-      }),
-      liveRun: () => undefined,
+      run: () => ({}) as never,
+      abort: () => undefined,
+      settled: Promise.resolve(),
     }
   }
 
   beforeEach(() => {
     mockListNovelRecords.mockResolvedValue([{ ...novel }])
-    mockHasForeignLiveLease.mockResolvedValue(false)
-  })
+      })
 
   it('记录态 importing 拒绝删除：不关窗、不删盘、逐本回报中文原因（磁盘信号覆盖其它进程的在途导入）', async () => {
     mockListNovelRecords.mockResolvedValue([{ ...novel, importState: 'importing' }])
@@ -429,16 +407,16 @@ describe('删除守卫（在途流水线 / 导入 / 后台会话 / 跨进程租�
     expect(mockDeleteNovels).not.toHaveBeenCalled()
   })
 
-  it('本进程流水线活动登记拒绝删除（run-registry 内存表）', async () => {
+  it('本进程工作流活动登记拒绝删除（run-registry 内存表）', async () => {
     const entry = activeEntry('novel-1')
-    registerActiveRun(entry)
+    registerWorkflowRun(entry)
     try {
       const handler = getHandler(IPC_CHANNELS.WORKSPACE_DELETE_NOVELS)
       const result = await handler(fakeEvent, { novelIds: ['novel-1'], deleteFiles: true })
       expect(result).toEqual({ deleted: [], failed: [{ novelId: 'novel-1', reason: busyHint }] })
       expect(mockDeleteNovels).not.toHaveBeenCalled()
     } finally {
-      unregisterActiveRun(entry)
+      unregisterWorkflowRun(entry)
     }
   })
 
@@ -450,14 +428,6 @@ describe('删除守卫（在途流水线 / 导入 / 后台会话 / 跨进程租�
     expect(mockDeleteNovels).not.toHaveBeenCalled()
   })
 
-  it('其它进程的存活流水线租约拒绝删除（磁盘事实裁决，CLI 与桌面端可并存）', async () => {
-    mockHasForeignLiveLease.mockResolvedValue(true)
-    const handler = getHandler(IPC_CHANNELS.WORKSPACE_DELETE_NOVELS)
-    const result = await handler(fakeEvent, { novelIds: ['novel-1'], deleteFiles: true })
-    expect(result).toEqual({ deleted: [], failed: [{ novelId: 'novel-1', reason: busyHint }] })
-    expect(mockHasForeignLiveLease).toHaveBeenCalledWith(novel.path)
-    expect(mockDeleteNovels).not.toHaveBeenCalled()
-  })
 
   it('批量混合：busy 书跳过关窗与删盘，可删书照常删除，两类 failed 共存回报', async () => {
     const busy: NovelItem = { ...novel, id: 'novel-busy', name: '忙书', path: '/mock/workspace/nv-busy', importState: 'importing' }
@@ -477,7 +447,6 @@ describe('删除守卫（在途流水线 / 导入 / 后台会话 / 跨进程租�
     const handler = getHandler(IPC_CHANNELS.WORKSPACE_DELETE_NOVELS)
     const result = await handler(fakeEvent, { novelIds: ['novel-1'], deleteFiles: false })
     expect(result).toEqual({ deleted: [], failed: [{ novelId: 'novel-1', reason: '小说不存在' }] })
-    expect(mockHasForeignLiveLease).not.toHaveBeenCalled()
     expect(mockDeleteNovels).toHaveBeenCalledWith('/mock/workspace', ['novel-1'], false, '/mock/app/config')
   })
 })

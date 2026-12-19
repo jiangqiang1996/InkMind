@@ -20,7 +20,7 @@ export const NOVEL_CREATE_TIMEOUT_MS = 120_000
  *  窗口时，用例会先于收敛被杀，失败信息指向通用 TimeoutError 而非真实契约。 */
 export const NOVEL_SETUP_TIMEOUT_MS = 300_000
 
-export async function createNovelViaUI(page: Page, name: string, options: { author?: string; templateId?: string } = {}): Promise<void> {
+export async function createNovelViaUI(page: Page, name: string, options: { author?: string } = {}): Promise<void> {
   // 同名书合法（卡片副标题靠作者名区分），故「同名卡片数 +1」才是本次创建落列表的信号；
   // 单看「同名卡片可见」在已有同名书时会立刻命中旧卡，把列表刷新慢判成创建失败
   const cards = page.locator('.novel-card').filter({ hasText: name })
@@ -32,22 +32,10 @@ export async function createNovelViaUI(page: Page, name: string, options: { auth
   await page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
-  // 弹窗进场过渡期间内容会被重渲染：先等过渡落定再碰模板下拉，避免元素脱离 DOM 的竞态
+  // 弹窗进场过渡期间内容会被重渲染：先等过渡落定再操作，避免元素脱挂 DOM 的竞态
   await page.waitForTimeout(400)
   const nameInput = dialog.getByPlaceholder('可选，留空稍后在工作台命名')
   await nameInput.fill(name)
-  // 模板选择可选：缺省 = 空白骨架（只建书不建流水线）；给了 id 就选中那套出厂模板。
-  // 模板档位是卡片（与样本一致）：模板候选在 @after-enter 后才异步加载，卡片加载完成才可点。
-  // templateId 直接命中卡片 testid；传入 name 时按文案回退（调用方历史写法两种都有）。
-  if (options.templateId !== undefined) {
-    const wanted = options.templateId
-    const byId = dialog.getByTestId(`novel-create-template-${wanted}`)
-    const byText = dialog.locator('.template-card').filter({ hasText: wanted }).first()
-    const target = (await byId.count()) > 0 ? byId : byText
-    await target.waitFor({ state: 'visible', timeout: 10_000 })
-    await target.click({ timeout: 5_000 })
-    await expect(target).toHaveAttribute('aria-checked', 'true')
-  }
   // 作者名留值（副标题区分面/author 落记录断言用）：placeholder 以「可选，留空」起首（全局默认动态文案兜底同款前缀）
   if (options.author !== undefined) await dialog.getByPlaceholder(/^可选，留空(将)?使用/).fill(options.author)
   await dialog.getByRole('button', { name: '创建' }).click()
