@@ -753,6 +753,70 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(writeBody).toContain('不套用短剧区间')
     expect(doctorBody).toContain('其他形态核对 `剧本/00-剧本设定.md` 的目标时长与篇幅')
   })
+
+  it('红果题材与合规参考三包同口径，写明最新政策、应避免与推荐题材、轻量可拍和续集钩子', async () => {
+    const rel = join('references', '红果短剧十二月合规红线.md')
+    const contents = await Promise.all(
+      ['write-script', 'script-doctor', 'adapt-to-script'].map(id => readFile(join(skillsDir, id, rel), 'utf-8')),
+    )
+    expect(contents[0]).toBe(contents[1])
+    expect(contents[0]).toBe(contents[2])
+    const ref = (contents[0] as string).replaceAll('\r\n', '\n')
+    for (const term of [
+      '微短剧发展管理办法',
+      '2026-12-10',
+      '应避免 / 降权题材',
+      '推荐题材方向',
+      '五个一批工程',
+      '红果用户口味',
+      '禁用烂大街套路与 AI 味（AI味）命名',
+      '契约婚姻',
+      '云岚宗',
+      '聚灵珠',
+      '轻量可拍',
+      '续集钩子',
+      '单集主要拍摄场景（地点）不超过 2 个',
+      '有台词角色以 2–4 人为宜',
+      '核心道具 1–2 件',
+    ]) {
+      expect(ref, `红果参考应含「${term}」`).toContain(term)
+    }
+  })
+
+  it('编写与改编默认逐场增量写作，三技能写入轻量可拍、推荐题材与结局续集钩子', async () => {
+    const { body: writeBody } = await readSkill('write-script')
+    const { body: adaptBody } = await readSkill('adapt-to-script')
+    const { body: doctorBody } = await readSkill('script-doctor')
+    expect(writeBody).toContain('默认逐场增量落盘')
+    expect(writeBody).toContain('不一口气写完整集')
+    expect(writeBody).not.toContain('整集一次写入')
+    expect(writeBody).toContain('endLine')
+    expect(writeBody).toContain('续集钩子')
+    expect(writeBody).toContain('主要场景（地点）不超过 2 个')
+    expect(writeBody).toContain('有台词角色以 2–4 人为宜')
+    expect(writeBody).toContain('核心道具 1–2 件')
+    expect(writeBody).toContain('推荐题材')
+    expect(writeBody).toContain('避免 / 降权题材')
+    expect(writeBody).toContain('红果用户口味')
+    expect(writeBody).toContain('禁用烂大街套路与 AI 味（AI味）命名')
+    expect(writeBody).toContain('契约婚姻')
+    expect(writeBody).toContain('云岚宗')
+    expect(writeBody).toContain('AI 味模板名')
+    expect(adaptBody).toContain('默认逐场增量写作')
+    expect(adaptBody).toContain('不一口气写完整集')
+    expect(adaptBody).toContain('续集钩子')
+    expect(adaptBody).toContain('默认 2–4 人')
+    expect(adaptBody).toContain('红果目标受众口味')
+    expect(adaptBody).toContain('禁用烂大街套路与 AI 味（AI味）命名')
+    expect(adaptBody).toContain('烂大街套路')
+    expect(adaptBody).toContain('AI 味模板名')
+    expect(doctorBody).toContain('结尾钩子与续集钩子')
+    expect(doctorBody).toContain('轻量可拍')
+    expect(doctorBody).toContain('不一口气整集重写')
+    expect(doctorBody).toContain('用户口味、烂大街套路与 AI 味命名')
+    expect(doctorBody).toContain('云岚宗')
+    expect(doctorBody).toContain('AI 味模板名')
+  })
 })
 
 describe('技能合并与下线的出厂形态', () => {
