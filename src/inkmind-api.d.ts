@@ -58,6 +58,7 @@ import type {
   ImportSettingsResponse
 } from './shared/types/transfer.js'
 import type { AppConstants } from './shared/app-constants.js'
+import type { DiagnosticsExportRequest, DiagnosticsExportResponse } from './shared/types/diagnostics.js'
 import type {
   SearchInFilesInput,
   SearchInFilesResult,
@@ -191,6 +192,8 @@ import type {
   ImageProviderDeleteResponse,
   ImageTestRequest,
   ImageTestResponse,
+  ImageModelDiscoverRequest,
+  ImageModelDiscoverResponse,
   ImageDefaultSaveRequest,
   ImageDefaultSaveResponse,
   AuthorGetResponse,
@@ -455,6 +458,8 @@ declare global {
       onRendererConfigChanged: (callback: (data: RendererConfigChangedPayload) => void) => (() => void)
       /** 全量设置导出：工作空间 .inkmind（排除加密凭据/小说记录/种子标记）+ 根 AGENTS.md + 界面偏好 */
       exportAll: () => Promise<ExportSettingsResponse>
+      /** 导出诊断包 zip（主进程本地程序化收集日志/会话/配置/环境；取消返回 canceled:true） */
+      exportDiagnostics: (data?: DiagnosticsExportRequest) => Promise<DiagnosticsExportResponse>
       /** 全量设置导入：同名覆盖回写工作空间，常量层/MCP/主题随之热应用；取消返回 canceled */
       importAll: () => Promise<ImportSettingsResponse>
       /** 全局恢复出厂设置（执行段）：清盘工作空间自定义设置并重种子，保留小说产物；
@@ -517,6 +522,7 @@ declare global {
       providerSave: (data: ImageProviderSaveRequest) => Promise<ImageProviderSaveResponse>
       providerDelete: (data: ImageProviderDeleteRequest) => Promise<ImageProviderDeleteResponse>
       test: (data: ImageTestRequest) => Promise<ImageTestResponse>
+      discover: (data: ImageModelDiscoverRequest) => Promise<ImageModelDiscoverResponse>
       saveDefault: (data: ImageDefaultSaveRequest) => Promise<ImageDefaultSaveResponse>
       authorGet: () => Promise<AuthorGetResponse>
       authorSave: (data: AuthorSaveRequest) => Promise<AuthorSaveResponse>

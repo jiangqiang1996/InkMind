@@ -75,6 +75,8 @@ import { requireRecord as validateRecord, requireString as validateString } from
 import { invalidConfigInput as invalidSettingsInput, requireInkmindDir, assertValidHttpUrl, readLimitedJsonResponse } from './provider-validation.js'
 import { requireWorkspaceRoot } from './workspace-dir.js'
 import { exportSettingsArchive, importSettingsArchive } from '../fs/transfer.js'
+import { buildDiagnosticsArchive } from '../diagnostics/export.js'
+import type { DiagnosticsExportMode, DiagnosticsExportResponse } from '../../shared/types/diagnostics.js'
 import { clearCustomAgentModelRefs, listCustomAgents } from '../fs/custom-agent-store.js'
 import type { ToolBindingAgentRow, ToolBindingMcpRow, ToolBindingToolRow } from '../../shared/types/plan-features.js'
 import { withConfigWriteLock, withSettingsFileLock } from '../settings/settings-write-queue.js'
@@ -1572,6 +1574,43 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     writeLog('info', 'main', `[settings] 已打开日志目录: ${dir}`)
     return { success: true, path: dir }
   })
+  // 导出诊断包（纯程序化本地打包，不调用模型/网络）：完整诊断默认包含完整对话原文与完整日志，
+  // 精简诊断仅保留脱敏日志/结构化事件/配置摘要；auth.json 永不导出、已配置密钥明文替换为 ***。
+  ipcMain.handle(C().ipcChannels.SETTINGS_EXPORT_DIAGNOSTICS, async (event, data: unknown): Promise<DiagnosticsExportResponse> => {
+    let mode: DiagnosticsExportMode = 'full'
+    if (data !== undefined && data !== null) {
+      const record = validateRecord(data, '诊断导出参数无效', invalidSettingsInput)
+      if (record.mode !== undefined && record.mode !== null) {
+        if (record.mode !== 'full' && record.mode !== 'minimal') throw invalidSettingsInput('诊断导出参数无效')
+        mode = record.mode
+      }
+    }
+    const now = new Date()
+    const pad = (value: number, len = 2) => String(value).padStart(len, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    const options: Electron.SaveDialogOptions = {
+      title: '导出诊断包',
+      defaultPath: `InkMind-诊断包-${stamp}.zip`,
+      filters: [{ name: '墨灵诊断包', extensions: ['zip'] }]
+    }
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const save = parent && !parent.isDestroyed()
+      ? await dialog.showSaveDialog(parent, options)
+      : await dialog.showSaveDialog(options)
+    if (save.canceled || !save.filePath) return { canceled: true }
+    const result = await buildDiagnosticsArchive(save.filePath, { mode })
+    writeLog('info', 'main', `诊断包已导出 mode=${mode} files=${result.fileCount} bytes=${result.totalBytes} skipped=${result.skippedFiles} path=${save.filePath}`)
+    return {
+      canceled: false,
+      success: true,
+      path: save.filePath,
+      mode,
+      fileCount: result.fileCount,
+      totalBytes: result.totalBytes,
+      skippedFiles: result.skippedFiles
+    }
+  })
+
   ipcMain.handle(C().ipcChannels.SETTINGS_WORKSPACE_MIGRATE, async (event, data) => {
     const toPath = requireString(requireRecord(data, '工作空间迁移参数无效'), 'toPath', '工作空间迁移参数无效')
     // fail-fast：窗口关闭与搬迁编排之前先按当前工作空间根做全量校验（含双向嵌套守卫）

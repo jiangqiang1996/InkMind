@@ -1462,7 +1462,8 @@ async function executeImageTool(rawInput: unknown, exec: CouldBeToolExec): Promi
     if (error instanceof WorkspaceBoundaryError) {
       return errorText('EAGENT_PATH', `${error.message}。参考图与输出目录必须在当前工作空间内。`)
     }
-    return errorText('EAGENT_MODEL', `图片生成失败: ${errorMessageOf(error)}`)
+    const rawMessage = errorMessageOf(error)
+    return errorText('EAGENT_MODEL', rawMessage.startsWith('图片生成失败') ? rawMessage : `图片生成失败: ${rawMessage}`)
   }
 }
 

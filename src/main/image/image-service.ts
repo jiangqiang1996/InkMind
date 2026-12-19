@@ -478,6 +478,32 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
 }
 
+/** 图像生成错误诊断摘要（仅写日志，绝不包含 API Key/headers 原值）：把 AI SDK APICallError 的
+ *  statusCode/脱敏 URL/响应体摘要/cause 链带出来，避免只留下 "Invalid JSON response" 这类孤立文案。 */
+function imageErrorDiagnostics(err: unknown): Record<string, unknown> {
+  if (!err || typeof err !== 'object') return {}
+  const record = err as Record<string, unknown>
+  const safeUrl = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string' || !raw) return undefined
+    try {
+      const url = new URL(raw)
+      return `${url.protocol}//${url.host}${url.pathname}`
+    } catch { return undefined }
+  }
+  const cause = record.cause
+  return {
+    ...(typeof record.name === 'string' ? { errorName: record.name } : {}),
+    ...(typeof record.statusCode === 'number' ? { statusCode: record.statusCode } : {}),
+    ...(typeof record.url === 'string' ? { requestUrl: safeUrl(record.url) } : {}),
+    ...(typeof record.responseBody === 'string' && record.responseBody
+      ? { responseBodyPreview: record.responseBody.slice(0, 1000) }
+      : {}),
+    ...(cause instanceof Error
+      ? { cause: `${cause.name}: ${cause.message}` }
+      : typeof cause === 'string' && cause ? { cause } : {})
+  }
+}
+
 /** 错误消息归一：非 Error 值转字符串；Error 取其 message 原样透传——
  *  调用方（generateImages 的 throw）统一拼接中文前缀「图片生成失败：」，
  *  SDK 英文详情保留在前缀之后供用户排查（不做逐码翻译，映射表会随 SDK 演进失准） */
@@ -638,7 +664,15 @@ export async function generateImages(req: GenerateImageRequest): Promise<Generat
       console.warn(`[image-service] 生成中止（耗时 ${elapsedMs}ms）: ${message}`, { model: resolved.fullId })
       throw new Error(message)
     }
-    console.error(`[image-service] 生成失败（耗时 ${elapsedMs}ms）:`, { model: resolved.fullId, error: toChineseMessage(err) })
+    console.error(`[image-service] 生成失败（耗时 ${elapsedMs}ms）:`, {
+      providerId: resolved.provider.id,
+      model: resolved.fullId,
+      mode: operation,
+      size,
+      n,
+      error: toChineseMessage(err),
+      ...imageErrorDiagnostics(err)
+    })
     throw new Error(`图片生成失败：${toChineseMessage(err)}`, { cause: err })
   }
   for (const warning of result.warnings) warnings.push(describeSdkWarning(warning))

@@ -29,6 +29,11 @@
         <!-- 运行日志落在工作空间 logs/（未配置工作空间回退应用配置目录），目录解析在 main 侧与 logger 写入口径同源 -->
         <n-button :disabled="saving" :loading="openingLogs" @click="openLogsDir">打开日志目录</n-button>
         <n-button
+          :disabled="saving || picking"
+          :loading="exportingDiagnostics"
+          @click="showDiagnosticsModal = true"
+        >导出诊断包</n-button>
+        <n-button
           type="primary"
           :disabled="!selectedPath || selectedPath === currentPath"
           :loading="saving"
@@ -36,6 +41,44 @@
         >保存并迁移</n-button>
       </div>
     </div>
+
+    <n-modal
+      v-model:show="showDiagnosticsModal"
+      preset="card"
+      title="导出诊断包"
+      class="ink-modal-md"
+      :mask-closable="!exportingDiagnostics"
+      :closable="!exportingDiagnostics"
+      :close-on-esc="!exportingDiagnostics"
+    >
+      <div class="diagnostics-modal">
+        <p class="diagnostics-hint">
+          由本地程序自动收集并打包，用于排查模型对话与软件运行逻辑问题；不调用模型、不发起网络请求。
+        </p>
+        <n-radio-group v-model:value="diagnosticsMode" :disabled="exportingDiagnostics" class="diagnostics-options">
+          <div class="diagnostics-option">
+            <n-radio value="full">完整诊断（推荐）</n-radio>
+            <div class="diagnostics-option-desc">
+              完整日志、完整对话原文（含创作内容）、模型/代理/技能/流水线配置现场、环境与工作空间现场。仅建议发送给可信人员。
+            </div>
+          </div>
+          <div class="diagnostics-option">
+            <n-radio value="minimal">精简诊断</n-radio>
+            <div class="diagnostics-option-desc">
+              不含对话正文、创作内容、作者名/作品名与代理提示词，仅脱敏日志、结构化事件与配置摘要。
+            </div>
+          </div>
+        </n-radio-group>
+        <n-alert type="info" :closable="false" show-icon title="密钥保护">
+          auth.json、API Key 与配置中的 headers/敏感字段值永不导出；已配置密钥若出现在日志/对话原文中会替换为 ***。
+        </n-alert>
+        <div v-if="diagnosticsError" class="diagnostics-error">{{ diagnosticsError }}</div>
+      </div>
+      <template #footer>
+        <n-button :disabled="exportingDiagnostics" @click="showDiagnosticsModal = false">取消</n-button>
+        <n-button type="primary" :loading="exportingDiagnostics" @click="exportDiagnostics">开始导出</n-button>
+      </template>
+    </n-modal>
   </SettingsSection>
 </template>
 
@@ -53,6 +96,10 @@ const messageType = ref<'success' | 'error'>('success')
 const saving = ref(false)
 const picking = ref(false)
 const openingLogs = ref(false)
+const exportingDiagnostics = ref(false)
+const showDiagnosticsModal = ref(false)
+const diagnosticsMode = ref<'full' | 'minimal'>('full')
+const diagnosticsError = ref('')
 
 // 列表窗口发起迁移后主进程推送 workspace-changed：本面板路径显示随之刷新（与 NovelListView 订阅模式一致）
 let unsubscribeWorkspaceChanged: (() => void) | null = null
@@ -140,6 +187,27 @@ async function savePath() {
 }
 
 /** 打开运行日志目录（main 侧 shell.openPath）：软失败/异常统一落到面板 message 区 */
+/** 导出完整/精简诊断包（主进程本地程序化打包；取消保存对话框静默留在弹窗） */
+async function exportDiagnostics() {
+  if (exportingDiagnostics.value) return
+  exportingDiagnostics.value = true
+  diagnosticsError.value = ''
+  message.value = ''
+  try {
+    const result = await window.inkmind.settings.exportDiagnostics({ mode: diagnosticsMode.value })
+    if (result.canceled) return
+    showDiagnosticsModal.value = false
+    messageType.value = 'success'
+    message.value = `诊断包已导出到：${result.path}${result.skippedFiles > 0 ? `（跳过 ${result.skippedFiles} 个超限/不可读条目）` : ''}`
+  } catch (error) {
+    diagnosticsError.value = describeThrown(error, '导出诊断包失败')
+    messageType.value = 'error'
+    message.value = diagnosticsError.value
+  } finally {
+    exportingDiagnostics.value = false
+  }
+}
+
 async function openLogsDir() {
   openingLogs.value = true
   message.value = ''
@@ -170,4 +238,10 @@ async function openLogsDir() {
 .workspace-message { font-size: var(--ink-fs-base); }
 .success { color: var(--ink-success); }
 .error { color: var(--ink-error); }
+.diagnostics-modal { display: grid; gap: var(--ink-sp-4); }
+.diagnostics-hint { margin: 0; color: var(--ink-text-sub); font-size: var(--ink-fs-sm); line-height: 1.6; }
+.diagnostics-options { display: grid; gap: var(--ink-sp-3); align-items: start; }
+.diagnostics-option { display: grid; gap: var(--ink-sp-1); }
+.diagnostics-option-desc { margin-left: 24px; color: var(--ink-text-sub); font-size: var(--ink-fs-sm); line-height: 1.6; }
+.diagnostics-error { color: var(--ink-error); font-size: var(--ink-fs-sm); }
 </style>

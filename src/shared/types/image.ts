@@ -147,6 +147,17 @@ export type ImageTestResponse =
   | { success: true; models: Array<{ id: string; name?: string }> }
   | { success: false; reason: string }
 
+/** SETTINGS_IMAGE_DISCOVER 模型列表获取：支持已保存供应商或配置弹窗中的草稿字段。
+ *  providerId 存在且 apiKey 留空时，主进程回退使用该供应商已保存的密钥；未配置密钥的草稿按匿名请求探测。 */
+export interface ImageModelDiscoverRequest {
+  providerId?: string
+  api?: string
+  baseUrl?: string
+  apiKey?: string
+  headers?: Record<string, string>
+}
+export type ImageModelDiscoverResponse = ImageTestResponse
+
 export interface ImageDefaultSaveRequest { modelId: string | null }
 /** 同上：失败分支携带中文原因（main 侧 catch 返回 { success:false, reason }） */
 export type ImageDefaultSaveResponse = { success: true } | { success: false; reason: string }

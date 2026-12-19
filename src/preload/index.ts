@@ -234,6 +234,8 @@ const api = {
     // 全量设置导出/导入（zip 包；取消返回 canceled:true）
     exportAll: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_EXPORT),
     importAll: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMPORT),
+    // 诊断包导出（纯主进程本地程序化打包；完整诊断含完整对话原文，密钥/凭据永不导出）
+    exportDiagnostics: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_EXPORT_DIAGNOSTICS, data),
     // 全局恢复出厂设置（两段式：factoryReset 清盘+重种子，成功后渲染层清 localStorage，
     // 再调 factoryResetRestart 触发自动重启；测试会话重启段返回 restarted:false 不重启）
     factoryReset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_FACTORY_RESET),
@@ -288,6 +290,7 @@ const api = {
     providerSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMAGE_PROVIDER_SAVE, data),
     providerDelete: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMAGE_PROVIDER_DELETE, data),
     test: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMAGE_TEST, data),
+    discover: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMAGE_DISCOVER, data),
     saveDefault: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMAGE_DEFAULT_SAVE, data),
     authorGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AUTHOR_GET),
     authorSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AUTHOR_SAVE, data)

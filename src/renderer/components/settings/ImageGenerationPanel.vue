@@ -25,6 +25,13 @@
                 <span class="provider-model-count">模型（{{ provider.models.length }}）</span>
               </div>
               <div class="provider-card-actions">
+                <n-button
+                  size="small"
+                  :loading="store.discoverState === 'fetching' && store.discoveredProviderId === provider.id"
+                  :disabled="store.saving"
+                  :data-testid="`image-provider-fetch-models-${provider.id}`"
+                  @click="openFetchModels(provider)"
+                >{{ UI.getModels }}</n-button>
                 <n-button size="small" @click="openEditForm(provider)">编辑</n-button>
                 <n-popconfirm
                   positive-text="删除"
@@ -160,16 +167,15 @@
               <n-button size="small" dashed @click="modelRows.push(newModelRow())">添加模型条目</n-button>
             </div>
             <div class="test-row">
-              <n-button size="small" :loading="testState === 'testing'" :disabled="!form.id || submitting" @click="handleTest">{{ UI.testConnection }}</n-button>
-              <span v-if="testState === 'testing'" class="test-status">测试中…</span>
+              <n-button size="small" :loading="testState === 'testing'" :disabled="submitting" @click="handleTest">{{ UI.getModels }}</n-button>
+              <span v-if="testState === 'testing'" class="test-status">获取中…</span>
               <span v-else-if="testState === 'error'" class="test-status error">{{ testError }}</span>
-              <span v-else-if="!form.id" class="hint">保存供应商后可测试连接</span>
-              <!-- 测试连接按已保存的 providerId 走主进程配置：表单未保存的修改不参与测试，显式注明避免误读 -->
-              <span v-else class="hint">测试以已保存配置为准：Base URL / API Key 等未保存的修改不会生效</span>
+              <!-- 获取模型使用当前表单草稿（协议/Base URL/API Key/headers），无需先保存；编辑态 Key 留空回退已保存密钥 -->
+              <span v-else class="hint">使用当前表单配置获取模型列表；编辑已有供应商时 API Key 留空将使用已保存密钥</span>
             </div>
             <div v-if="testState === 'success'" class="discovered">
               <div class="discovered-head">
-                <span>连接成功，发现 {{ discoveredModels.length }} 个模型：</span>
+                <span>发现 {{ discoveredModels.length }} 个模型：</span>
                 <n-button v-if="discoveredModels.length" size="tiny" secondary @click="fillAllModels">{{ UI.fillAllModels }}</n-button>
               </div>
               <div v-if="discoveredModels.length === 0" class="hint">未发现可用模型，可继续手动填写条目</div>
@@ -202,6 +208,20 @@
         </n-form-item>
       </n-form>
     </n-modal>
+
+    <!-- 获取模型弹窗（已保存供应商卡片入口）：复选后批量并入该供应商模型清单 -->
+    <ImageModelFetchDialog
+      v-if="activeFetchProvider"
+      v-model:show="showFetchDialog"
+      :provider="activeFetchProvider"
+      :discover-state="store.discoverState"
+      :discover-error="store.discoverError"
+      :discovered-models="store.discoveredModels"
+      :discovered-provider-id="store.discoveredProviderId"
+      :on-save-selected="handleSaveDiscoveredModels"
+      @discover="handleDiscover"
+      @cancel-discover="handleCancelDiscover"
+    />
   </div>
 </template>
 
@@ -214,6 +234,7 @@ import { C } from '@shared/app-config'
 import { useImageSettingsStore } from '../../stores/image-settings'
 import SettingsEmpty from './SettingsEmpty.vue'
 import ApiKeyInput from './ApiKeyInput.vue'
+import ImageModelFetchDialog from './ImageModelFetchDialog.vue'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { usePanelDirtyFlag } from './useDraftPanel'
 
@@ -409,7 +430,7 @@ async function closeForm(): Promise<void> {
   showForm.value = false
 }
 
-// ── 测试连接 ──
+// ── 获取模型（编辑弹窗草稿态） ──
 type TestState = 'idle' | 'testing' | 'success' | 'error'
 const testState = ref<TestState>('idle')
 const testError = ref('')
@@ -423,24 +444,98 @@ function resetTestState() {
   discoveredModels.value = []
 }
 
+/** 解析表单高级请求头草稿：留空=无；非法 JSON/非字符串值返回错误文案（不发起网络请求） */
+function parseDraftHeaders(): { ok: true; headers?: Record<string, string> } | { ok: false; error: string } {
+  const raw = form.headers.trim()
+  if (!raw) return { ok: true }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ok: false, error: '高级请求头不是合法 JSON，请检查语法（常见原因：多余/缺失逗号、引号未闭合）' }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)
+    || Object.values(parsed as Record<string, unknown>).some(value => typeof value !== 'string')) {
+    return { ok: false, error: '高级请求头必须是值全为字符串的 JSON 对象' }
+  }
+  return { ok: true, headers: parsed as Record<string, string> }
+}
+
 async function handleTest() {
-  if (!form.id || testState.value === 'testing') return
+  if (testState.value === 'testing' || submitting.value) return
+  const parsedHeaders = parseDraftHeaders()
+  if (!parsedHeaders.ok) {
+    testState.value = 'error'
+    testError.value = parsedHeaders.error
+    return
+  }
   const id = ++testRequestId
   const providerId = form.id
   testState.value = 'testing'
   testError.value = ''
   discoveredModels.value = []
-  const result = await store.testProvider(providerId)
+  const apiKey = form.apiKey.trim()
+  const baseUrl = form.baseUrl.trim()
+  const result = await store.discoverProviderModels({
+    ...(providerId ? { providerId } : {}),
+    api: form.api,
+    ...(baseUrl ? { baseUrl } : {}),
+    ...(apiKey ? { apiKey } : {}),
+    ...(parsedHeaders.headers ? { headers: parsedHeaders.headers } : {})
+  })
   if (id !== testRequestId || form.id !== providerId || !showForm.value) return
   if (result.success) {
     testState.value = 'success'
     discoveredModels.value = result.models ?? []
-    if (discoveredModels.value.length === 0) message.info('连接成功，但未发现可用模型')
+    if (discoveredModels.value.length === 0) message.info('未发现可用模型，可继续手动填写条目')
   } else {
     testState.value = 'error'
     testError.value = result.reason
     message.warning(result.reason)
   }
+}
+
+// ── 获取模型（已保存供应商卡片弹窗：复选批量保存） ──
+const fetchProviderId = ref<string | null>(null)
+const showFetchDialog = ref(false)
+const activeFetchProvider = computed(() => (
+  fetchProviderId.value ? store.providers.find(provider => provider.id === fetchProviderId.value) ?? null : null
+))
+
+function openFetchModels(provider: ImageProviderInfo) {
+  fetchProviderId.value = provider.id
+  showFetchDialog.value = true
+}
+
+async function handleDiscover(providerId: string) {
+  if (!providerId) {
+    store.cancelDiscover()
+    return
+  }
+  await store.discoverModels(providerId)
+}
+
+function handleCancelDiscover() {
+  store.cancelDiscover()
+  showFetchDialog.value = false
+}
+
+async function handleSaveDiscoveredModels(providerId: string, models: Array<{ id: string; name?: string }>): Promise<boolean> {
+  const result = await store.addDiscoveredModels(providerId, models)
+  if (!result.success) {
+    message.error(result.reason || '保存图像模型失败')
+    return false
+  }
+  if (result.added === 0) {
+    message.info(UI.getModelsAllAdded)
+  } else {
+    message.success(
+      result.defaultApplied
+        ? `已添加 ${result.added} 个模型，唯一模型已自动设为默认图像模型`
+        : `已添加 ${result.added} 个模型${result.skipped > 0 ? `，跳过 ${result.skipped} 个已存在/无效条目` : ''}`
+    )
+  }
+  return true
 }
 
 function hasRow(modelId: string): boolean {

@@ -863,6 +863,7 @@ export interface IpcChannelNames {
   SETTINGS_FONT_SIZES_GET: string
   SETTINGS_FONT_SIZES_SAVE: string
   SETTINGS_EXPORT: string
+  SETTINGS_EXPORT_DIAGNOSTICS: string
   SETTINGS_IMPORT: string
   /** 全局恢复出厂设置：执行（清盘+重种子）与重启调度（两段式，渲染层清 localStorage 后调重启） */
   SETTINGS_FACTORY_RESET: string
@@ -874,6 +875,7 @@ export interface IpcChannelNames {
   SETTINGS_IMAGE_PROVIDER_SAVE: string
   SETTINGS_IMAGE_PROVIDER_DELETE: string
   SETTINGS_IMAGE_TEST: string
+  SETTINGS_IMAGE_DISCOVER: string
   SETTINGS_IMAGE_DEFAULT_SAVE: string
   SETTINGS_AUTHOR_GET: string
   SETTINGS_AUTHOR_SAVE: string
