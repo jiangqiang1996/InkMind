@@ -23,6 +23,7 @@
 import { inspectText } from '../text-integrity.js'
 import { countWords } from '../word-count.js'
 import { assembleBody, isBodyPath } from '../body-format.js'
+import { isScriptBodyPath, parseScript } from '../script-format.js'
 import { C } from '../app-config.js'
 
 export type BodyInspectMode = 'format' | 'words' | 'flavor'
@@ -77,6 +78,15 @@ interface BodyInspection {
   /** 候选项（不计入通过判定） */
   candidates: BodyFinding[]
   words?: { count: number; range: { min: number; max: number }; within: boolean }
+  /** 剧本文件（.script）追加结论：场次统计与剧本结构问题 */
+  script?: {
+    scenes: number
+    estimatedSeconds: number
+    sceneDurations: Array<{ number: number; seconds: number }>
+    characters: string[]
+    locations: string[]
+    issues: Array<{ severity: string; code: string; message: string; line: number }>
+  }
   flavor?: {
     hits: number
     hitsPer1000: number
@@ -172,8 +182,52 @@ function excerptAround(line: string, index: number, length: number, radius = 10)
   return line.slice(start, index + length + radius)
 }
 
+/** 剧本格式判定（.script）：按 script-format 解析器出结构问题，字符完整性同源；
+ *  不套用小说正文的标题行/缩进/空行规则（剧本头与场次块是独立文法）。 */
+function inspectScriptBodyFormat(text: string, options: BodyInspectOptions): BodyInspection {
+  const blockers: BodyFinding[] = []
+  const candidates: BodyFinding[] = []
+  for (const finding of inspectText(text)) {
+    blockers.push({
+      rule: 'character-integrity',
+      line: finding.line,
+      excerpt: finding.excerpt,
+      message: `${finding.codepoint} 字符完整性问题（${finding.code}）`,
+    })
+  }
+  const fileName = options.path ? options.path.slice(options.path.lastIndexOf('/') + 1) : undefined
+  const doc = parseScript(text, fileName ? { fileName } : {})
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  for (const issue of doc.issues) {
+    const lineText = (lines[issue.line - 1] ?? '').trim()
+    const finding: BodyFinding = {
+      rule: `script-${issue.code}`,
+      line: issue.line,
+      excerpt: lineText.slice(0, 60),
+      message: issue.message,
+    }
+    if (issue.severity === 'error') blockers.push(finding)
+    else candidates.push(finding)
+  }
+  return {
+    mode: 'format',
+    stats: computeStats(text, options.traditionalChars),
+    blockers,
+    candidates,
+    script: {
+      scenes: doc.stats.scenes,
+      estimatedSeconds: doc.stats.estimatedSeconds,
+      sceneDurations: doc.stats.sceneDurations,
+      characters: doc.stats.characters,
+      locations: doc.stats.locations,
+      issues: doc.issues.map(issue => ({ severity: issue.severity, code: issue.code, message: issue.message, line: issue.line })),
+    },
+  }
+}
+
 /** 正文格式判定：硬性问题进 blockers，可读性类进 candidates */
 function inspectBodyFormat(text: string, options: BodyInspectOptions = {}): BodyInspection {
+  if (options.path && isScriptBodyPath(options.path)) return inspectScriptBodyFormat(text, options)
   const blockers: BodyFinding[] = []
   const candidates: BodyFinding[] = []
 

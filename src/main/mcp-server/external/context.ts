@@ -12,7 +12,10 @@ import { getCatalogTree } from '../../../shared/design-catalog.js'
 import { listScriptFiles, listTextFiles } from '../../fs/dir-listing.js'
 import { parseChapterNumber } from '../../../shared/chapter-title.js'
 import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
-import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
+import { getChapterWordsSetting, getScreenplayRangesSetting } from '../../settings/runtime-settings.js'
+import { effectiveScriptRanges, type ScriptRanges } from '../../../shared/script-format.js'
+import { mergeScreenplayRanges, screenplaySettingsPath } from '../../../shared/screenplay-settings.js'
+import { loadScreenplayProjectSettings } from '../../agent/screenplay-settings.js'
 import { filesystemPathKey } from '../../fs/workspace-path-guard.js'
 import type { NovelItem } from '../../../shared/types/index.js'
 import type { NovelOption } from '../../workspace-tools/basic-ops.js'
@@ -93,6 +96,16 @@ export interface NovelLayout extends NovelContext {
   chapterCount: number
   volumes: string[]
   chapterWords: ChapterWordRange
+  /** 剧本项目专属设定与生效区间（设计/剧本设定/00-剧本设定.md 优先于全局缺省） */
+  screenplay?: {
+    settingsPath: string
+    form: string
+    aspect: string
+    seasons: string
+    episodeCount: string
+    outlineBatch: number | null
+    ranges: ScriptRanges
+  }
   directories: Array<{ relPath: string; absPath: string; depth: number; description: string }>
   /** 导入原稿目录（存在时）；外部导入的原稿永久保留在这里 */
   importArchiveDir: string | null
@@ -112,9 +125,9 @@ async function fileExists(path: string): Promise<boolean> {
 export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
   const dirs = C().dirNames
   const kind = context.novel.kind === 'screenplay' ? 'screenplay' : 'novel'
-  // 小说取「正文/*.txt」章节，剧本取「剧本/正文/*.script」集；下一章号/集号口径同用文件名 NNNN 契约
+  // 小说取「正文/*.txt」章节，剧本取「正文/*.script」集；下一章号/集号口径同用文件名 NNNN 契约
   const bodyFiles = kind === 'screenplay'
-    ? await listScriptFiles(context.novelPath, `${dirs.screenplay}/${dirs.screenplayBody}`)
+    ? await listScriptFiles(context.novelPath, dirs.screenplayBody)
     : await listTextFiles(context.novelPath, dirs.mainText)
   const numbers = bodyFiles.map(path => parseChapterNumber(path.slice(path.lastIndexOf('/') + 1))).filter((value): value is number => value !== null)
   const nextChapterNumber = numbers.length > 0 ? Math.max(...numbers) + 1 : 1
@@ -125,6 +138,22 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
       .filter(parts => parts.length >= 3)
       .map(parts => parts[1]))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
   const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  let screenplay: NovelLayout['screenplay']
+  if (kind === 'screenplay') {
+    const projectSettings = await loadScreenplayProjectSettings(context.novelPath)
+    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
+    const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
+    const ranges = projectSettings ? mergeScreenplayRanges(base, projectSettings) : base
+    screenplay = {
+      settingsPath: screenplaySettingsPath(),
+      form: projectSettings?.form ?? '',
+      aspect: projectSettings?.aspect ?? '',
+      seasons: projectSettings?.seasons ?? '',
+      episodeCount: projectSettings?.episodeCount ?? '',
+      outlineBatch: projectSettings?.outlineBatch ?? null,
+      ranges,
+    }
+  }
   const archive = join(context.novelPath, dirs.material, C().novelImport.sourceDir)
   const archiveDirExists = await stat(archive).then(info => info.isDirectory()).catch(() => false)
   const instructions = await readInstructionPair(
@@ -143,6 +172,7 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
     chapterCount: bodyFiles.length,
     volumes,
     chapterWords: { ...range, text: formatWordRange(range) },
+    ...(screenplay ? { screenplay } : {}),
     directories: getCatalogTree(kind).map(entry => ({
       relPath: entry.path,
       absPath: join(context.novelPath, ...entry.path.split('/')),

@@ -77,26 +77,28 @@ export interface OutlineFormatOption {
   ext: string
 }
 
-/** 大纲域判定：路径落在 总纲/卷纲/章纲（含其子目录）时返回 true。
+/** 大纲域判定：路径落在 总纲/卷纲/章纲/集纲（含其子目录）时返回 true。
  *  「新建」的格式推荐按目录分档时用（该域额外推荐时间轴）；思维导图是全域通用项，不受此判定约束。 */
 export function isOutlineFormatDir(relPath: string): boolean {
   const dirs = C().dirNames
   const first = relPath.replace(/\\/g, '/').split('/').find(segment => segment !== '' && segment !== '.')
   if (!first) return false
   return first === dirs.mainOutline || first === dirs.volumeOutline || first === dirs.chapterOutline
+    || first === dirs.screenplayOutline
 }
 
-/** 剧本轨道判定：路径落在 剧本/（含子目录）时返回 true。 */
+/** 剧本顶层内容目录判定：集纲/正文/伏笔（顶层与小说同构，没有 剧本/ 一层） */
 export function isScreenplayDir(relPath: string): boolean {
+  const dirs = C().dirNames
   const first = relPath.replace(/\\/g, '/').split('/').find(segment => segment !== '' && segment !== '.')
-  return first === C().dirNames.screenplay
+  return first === dirs.screenplayOutline || first === dirs.screenplayBody || first === dirs.foreshadow
 }
 
-/** 剧本正文域判定：路径落在 剧本/正文（含其子目录）时返回 true。 */
+/** 剧本正文域判定：路径落在顶层 正文（含其子目录）时返回 true（与小说同名；调用方按项目类型区分格式） */
 export function isScreenplayBodyDir(relPath: string): boolean {
   const dirNames = C().dirNames
   const segments = relPath.replace(/\\/g, '/').split('/').filter(segment => segment !== '' && segment !== '.')
-  return segments[0] === dirNames.screenplay && segments[1] === dirNames.screenplayBody
+  return segments[0] === dirNames.screenplayBody
 }
 
 /** 角色设计域判定：路径落在 设计/角色设计（含其子目录）时返回 true。
@@ -113,7 +115,7 @@ export function isCharacterDesignDir(relPath: string): boolean {
  *  - 总纲/卷纲/章纲（含子目录）→ Markdown .md / 思维导图 .mind / 时间轴 .tl
  *  - 其余目录（含根/空白）→ Markdown .md / 思维导图 .mind
  *  选择只是补后缀的快捷方式：名字已带已知扩展名时以输入为准（用户可手写任意后缀创建）。 */
-export function outlineFormatOptions(parentPath: string): OutlineFormatOption[] | null {
+export function outlineFormatOptions(parentPath: string, projectKind?: 'novel' | 'screenplay' | null): OutlineFormatOption[] | null {
   const dirs = C().dirNames
   const first = parentPath.replace(/\\/g, '/').split('/').find(segment => segment !== '' && segment !== '.')
   const f = C().outlineFormats
@@ -123,12 +125,16 @@ export function outlineFormatOptions(parentPath: string): OutlineFormatOption[] 
     description: f[kind].description,
     ext: f[kind].ext,
   })
-  if (first === dirs.mainText) return [optionOf('text')]
-  if (isScreenplayBodyDir(parentPath)) return [optionOf('screenplay')]
-  if (isScreenplayDir(parentPath)) return [optionOf('markdown'), optionOf('mind'), optionOf('timeline')]
   if (isCharacterDesignDir(parentPath)) {
     return [optionOf('characterCard'), optionOf('mind'), optionOf('characterGraph')]
   }
+  if (projectKind === 'screenplay') {
+    // 剧本项目顶层 正文/ 用 .script；总纲/集纲/其它目录默认 md/mind/tl（看内容形态选用）
+    if (first === dirs.screenplayBody) return [optionOf('screenplay')]
+    if (isOutlineFormatDir(parentPath)) return [optionOf('markdown'), optionOf('mind'), optionOf('timeline')]
+    return [optionOf('markdown'), optionOf('mind')]
+  }
+  if (first === dirs.mainText) return [optionOf('text')]
   if (isOutlineFormatDir(parentPath)) {
     return [optionOf('markdown'), optionOf('mind'), optionOf('timeline')]
   }

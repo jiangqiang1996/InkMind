@@ -98,19 +98,26 @@ describe('createNovel', () => {
     expect(existsSync(join(novel.path, '剧本'))).toBe(false)
   })
 
-  it('剧本项目：独立剧本目录结构，不创建小说目录', async () => {
+  it('剧本项目：与小说同构的顶层目录（无顶层 剧本/），不创建小说专属世界观/卷纲/章纲目录', async () => {
+    const d = C().dirNames
     const novel = await createNovel(workspaceRoot, { name: '剧本项目', kind: 'screenplay' }, recordsPath)
     expect(novel.kind).toBe('screenplay')
-    expect(existsSync(join(novel.path, '剧本', '大纲'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '正文'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '00-剧本设定.md'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '角色表.md'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '连续性台账.md'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '视觉资产', '角色'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '视觉资产', '场景'))).toBe(true)
-    expect(existsSync(join(novel.path, '剧本', '视觉资产', '道具'))).toBe(true)
-    expect(existsSync(join(novel.path, '资料库'))).toBe(true)
-    for (const dir of ['设计', '总纲', '卷纲', '章纲', '正文', '伏笔']) {
+    expect(existsSync(join(novel.path, '剧本'))).toBe(false)
+    expect(existsSync(join(novel.path, d.design, d.screenplaySettingsDir))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.characterDesign))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsCharacterDir))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsSceneDir))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsPropDir))).toBe(true)
+    expect(existsSync(join(novel.path, d.mainOutline))).toBe(true)
+    expect(existsSync(join(novel.path, d.screenplayOutline))).toBe(true)
+    expect(existsSync(join(novel.path, d.screenplayBody))).toBe(true)
+    expect(existsSync(join(novel.path, d.foreshadow))).toBe(true)
+    expect(existsSync(join(novel.path, d.material))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.screenplaySettingsDir, d.screenplaySettingsFile))).toBe(true)
+    expect(existsSync(join(novel.path, d.design, d.characterDesign, d.screenplayCharacterFile))).toBe(true)
+    expect(existsSync(join(novel.path, d.foreshadow, d.screenplayContinuityFile))).toBe(true)
+    for (const dir of [d.worldview, d.volumeOutline, d.chapterOutline]) {
+      expect(existsSync(join(novel.path, d.design, dir)), dir).toBe(false)
       expect(existsSync(join(novel.path, dir)), dir).toBe(false)
     }
   })

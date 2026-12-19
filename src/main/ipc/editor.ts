@@ -4,7 +4,7 @@ import { join, basename, extname, posix } from 'node:path'
 import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
-import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, resolveEntryAbsPath } from '../fs/file-ops.js'
+import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, importExternalEntries, resolveEntryAbsPath } from '../fs/file-ops.js'
 import { searchInFiles, replaceInFiles } from '../fs/search-ops.js'
 import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
@@ -363,7 +363,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!novelId) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '导出剧本参数无效')
     const scriptPath = requireRelativePath(input.path, '剧本路径无效')
-    if (!isScriptPath(scriptPath)) throw new Error('只能导出 剧本/正文/ 下的 .script 文件')
+    if (!isScriptPath(scriptPath)) throw new Error('只能导出 正文/ 下的 .script 文件')
     const format = input.format
     if (format !== 'txt' && format !== 'html' && format !== 'pdf') throw new Error('导出格式无效')
     const root = await getWorkspaceRoot()
@@ -417,7 +417,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!cwd) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '读取剧本血缘参数无效')
     const scriptPath = requireRelativePath(input.path, '剧本路径无效')
-    if (!isScriptPath(scriptPath)) throw new Error('只能检查 剧本/正文/ 下的 .script 文件')
+    if (!isScriptPath(scriptPath)) throw new Error('只能检查 正文/ 下的 .script 文件')
     const content = typeof input.content === 'string'
       ? input.content
       : await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
@@ -548,6 +548,23 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const destDirPath = requireRelativePath(input.destDirPath, '目标目录路径无效')
     const { finalPath } = await copyEntry(cwd, srcPath, destDirPath)
     return { success: true, finalPath }
+  })
+
+  // EP-02-import-external：把系统外部文件/文件夹导入目标目录（左侧树粘贴/拖入，绝对路径由渲染层
+  // 通过 Electron webUtils 取回后传入；路径围栏、符号链接拒绝、同名副本与写锁均在主进程裁决）
+  ipcMain.handle(C().ipcChannels.EDITOR_IMPORT_EXTERNAL, async (event, data: unknown) => {
+    const cwd = windowManager.getNovelCwdByEvent(event)
+    if (!cwd) throw new Error('小说窗口未打开')
+    const input = requireRecord(data, '导入外部文件参数无效')
+    const destDirPath = requireRelativePath(input.destDirPath, '目标目录路径无效')
+    if (!Array.isArray(input.sourcePaths)) throw new Error('外部路径列表无效')
+    if (input.sourcePaths.length > 200) throw new Error('一次最多导入 200 个外部条目')
+    const sourcePaths = input.sourcePaths.map((item, index) => {
+      if (typeof item !== 'string' || item.trim() === '') throw new Error(`第 ${index + 1} 个外部路径无效`)
+      return item
+    })
+    const result = await importExternalEntries(cwd, destDirPath, sourcePaths)
+    return { success: true, ...result }
   })
 
   // EP-02-resolve-abs-path：相对路径 → 工作空间绝对路径（文件树「复制路径」子菜单；

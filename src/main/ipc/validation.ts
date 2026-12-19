@@ -123,7 +123,7 @@ export function optionalModelRef(value: unknown): string | undefined {
  *  steer=插话（缺省），queue=排队，其余值入口即拒 */
 export function optionalPendingDelivery(value: unknown): PendingDelivery | undefined {
   if (value === undefined) return undefined
-  if (value !== 'steer' && value !== 'queue') throw new Error('投递方式无效')
+  if (value !== 'steer' && value !== 'queue' && value !== 'after') throw new Error('投递方式无效')
   return value
 }
 

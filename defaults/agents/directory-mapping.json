@@ -3,11 +3,14 @@
   "设计/角色设计/": "character",
   "设计/封面设计/": "publish",
   "设计/发版介绍/": "publish",
+  "设计/剧本设定/": "screenwriter",
+  "设计/视觉资产/": "screenwriter",
+  "设计/角色设计/角色表.md": "screenwriter",
   "伏笔/": "outline",
   "总纲/": "outline",
   "卷纲/": "outline",
   "章纲/": "outline",
+  "集纲/": "screenwriter",
   "正文/": "writer",
-  "剧本/": "screenwriter",
   "资料库/": "research"
 }

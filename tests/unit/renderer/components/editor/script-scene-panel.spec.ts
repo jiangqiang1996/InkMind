@@ -22,7 +22,7 @@ function mount(initial = BASE, onInsert?: (text: string) => void) {
   app = createApp({
     render: () => h(ScriptScenePanel, {
       content: content.value,
-      path: '剧本/正文/0001-夜雨.script',
+      path: '正文/0001-夜雨.script',
       activeLine: 1,
       onInsert: (text: string) => {
         inserts.push(text)

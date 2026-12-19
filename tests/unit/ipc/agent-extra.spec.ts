@@ -522,10 +522,12 @@ describe('registerAgentIpc 补充覆盖', () => {
   })
 
   describe('agent:chat 投递方式与待送达管理', () => {
-    it('delivery 合法值透传；非法值在入口拒绝', async () => {
+    it('delivery 合法值透传（steer/queue/after）；非法值在入口拒绝', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'queue' })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ delivery: 'queue' }))
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'after' })
+      expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ delivery: 'after' }))
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'now' }))
         .rejects.toThrow('投递方式无效')
     })

@@ -1,5 +1,5 @@
 /**
- * 剧本结构模式 e2e：真实 Electron 中打开 剧本/正文/*.script，
+ * 剧本结构模式 e2e：真实 Electron 中打开 正文/*.script，
  * 验证场景卡片渲染、字段编辑与自动保存、Enter 新增块、结构/源码切换、场次导航。
  * 结构编辑必须与源码编辑共用同一 .script 缓冲与保存车道——磁盘内容才是判定依据。
  */
@@ -11,7 +11,7 @@ import { closeElectronSession, launchElectronSession, type ElectronSession } fro
 import { createNovelViaUI, novelDir, NOVEL_SETUP_TIMEOUT_MS, reopenWorkspace } from './helpers/workspace'
 
 const NOVEL = '剧本结构模式验证'
-const SCRIPT_REL = '剧本/正文/0001-夜雨.script'
+const SCRIPT_REL = '正文/0001-夜雨.script'
 
 const SAMPLE = `〔集〕第1集 夜雨
 
@@ -56,7 +56,7 @@ test.beforeEach(async () => {
     workspace = await reopenWorkspace(ctx.app, ctx.page, NOVEL)
     const tree = workspace.getByRole('tree', { name: '作品文件树' })
     await tree.locator('.file-tree-node[data-tree-path="剧本"]').click()
-    await tree.locator('.file-tree-node[data-tree-path="剧本/正文"]').click()
+    await tree.locator('.file-tree-node[data-tree-path="正文"]').click()
     await tree.locator(`.file-tree-node[data-tree-path="${SCRIPT_REL}"]`).click()
     await expect(workspace.locator('.file-tab.active')).toContainText('0001-夜雨.script')
     editor = workspace.getByTestId('script-block-editor')

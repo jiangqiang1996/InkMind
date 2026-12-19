@@ -71,6 +71,8 @@ export interface ScriptScene {
   startLine: number
   endLine: number
   words: number
+  /** 本场预计时长（秒，按 wordsPerMinute 估算） */
+  estimatedSeconds: number
 }
 
 /** 剧本头（单元类型、标题、来源/产物链接、钩子与自定义字段） */
@@ -104,6 +106,8 @@ export interface ScriptStats {
   exteriorScenes: number
   estimatedSeconds: number
   estimatedMinutes: number
+  /** 逐场预计时长（秒）：场号 + 估算秒数 */
+  sceneDurations: Array<{ number: number; seconds: number }>
 }
 
 /** 完整剧本文档（解析结果 + 体检问题 + 统计） */
@@ -128,11 +132,24 @@ export interface ScriptRangeCheckItem {
   ok: boolean
 }
 
-/** 剧本区间核对：字数、时长（秒）、场数三族各自独立 */
+/** 逐场时长核对结果：每一场预计秒数都必须落在单场时长区间内（一般 15 秒以内，可按作品调整） */
+export interface ScriptSceneSecondsCheck {
+  min: number | null
+  max: number | null
+  /** 全部场次都落在区间内（未配置单场区间时恒 true） */
+  ok: boolean
+  /** 最长一场的预计秒数 */
+  longest: number
+  /** 越界场次（场号与预计秒数） */
+  violations: Array<{ number: number; seconds: number }>
+}
+
+/** 剧本区间核对：字数、单集时长（秒）、场数、逐场时长四族各自独立 */
 export interface ScriptRangeCheck {
   words: ScriptRangeCheckItem
   seconds: ScriptRangeCheckItem
   scenes: ScriptRangeCheckItem
+  sceneSeconds: ScriptSceneSecondsCheck
   ok: boolean
 }
 
@@ -140,6 +157,7 @@ export interface ScriptRanges {
   words?: WordRange
   seconds?: WordRange
   scenes?: WordRange
+  sceneSeconds?: WordRange
 }
 
 const UNIT_KINDS = new Set<string>(['集', '幕', '片', '场', '单元'])
@@ -216,43 +234,73 @@ export function isScriptFileName(fileName: string): boolean {
   return fileName.toLowerCase().endsWith(ext)
 }
 
-/** 路径是否剧本正文（剧本/正文/ 下 .script）：写入闸门、编辑器路由与树图标共用 */
+/** 路径是否剧本正文（顶层 正文/ 下的 .script）：写入闸门、编辑器路由与树图标共用 */
 export function isScriptPath(relPath: string): boolean {
   if (!isScriptFileName(relPath)) return false
   const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
-  if (segments.length < 3) return false
-  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplay)
-    && normalizePathSegmentForCompare(segments[1]) === normalizePathSegmentForCompare(dirs().screenplayBody)
+  if (segments.length < 2) return false
+  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplayBody)
 }
 
-/** 路径是否剧本大纲（剧本/大纲/ 下任意文件） */
+/** 路径是否位于某层 正文/ 下且为 .script（含工作空间列表页的 `<作品目录>/正文/x.script` 与
+ *  `资料库/来源剧本/正文/x.script`）。注意写入闸门仍需顶层 `正文/`：使用 isScriptPath。 */
+export function isScriptBodyPath(relPath: string): boolean {
+  if (!isScriptFileName(relPath)) return false
+  const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  if (segments.length < 2) return false
+  const body = normalizePathSegmentForCompare(dirs().screenplayBody)
+  const outline = normalizePathSegmentForCompare(dirs().screenplayOutline)
+  // 顶层 正文/、工作空间相对路径 <作品目录>/正文/ 与 来源剧本副本 资料库/来源剧本/正文/ 均识
+  return segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === body)
+    && !segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === outline)
+}
+
+/** 路径是否位于某层 集纲/ 下任意文件（顶层 集纲/、工作空间列表页与 来源剧本/集纲/ 副本均识） */
+export function isScriptOutlineBodyPath(relPath: string): boolean {
+  const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
+  if (segments.length < 2) return false
+  const outline = normalizePathSegmentForCompare(dirs().screenplayOutline)
+  const body = normalizePathSegmentForCompare(dirs().screenplayBody)
+  return segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === outline)
+    && !segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === body)
+}
+
+/** 路径是否剧本大纲（顶层 集纲/ 下任意文件；写入与锚点判定兼容来源副本请用 isScriptOutlineBodyPath） */
 export function isScriptOutlinePath(relPath: string): boolean {
   const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
-  if (segments.length < 3) return false
-  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplay)
-    && normalizePathSegmentForCompare(segments[1]) === normalizePathSegmentForCompare(dirs().screenplayOutline)
+  if (segments.length < 2) return false
+  return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplayOutline)
 }
 
-/** 剧本正文同 stem 的候选大纲路径（.md/.mind/.tl；调用方按磁盘存在性取首个命中） */
+/** 剧本正文同 stem 的候选大纲路径（集纲/ 下 .md/.mind/.tl；调用方按磁盘存在性取首个命中）。
+ *  保持正文目录前缀（<前缀>/正文/... → <前缀>/集纲/...）：顶层与 来源剧本 副本通用。 */
 export function scriptOutlineCandidates(scriptRelPath: string): string[] {
   const d = dirs()
   const segments = posix(scriptRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
-  if (segments.length < 3) return []
-  // 保留剧本/正文下的卷/分组子目录：剧本/正文/第一卷/0001-x.script → 剧本/大纲/第一卷/0001-x.*
-  const middle = segments.slice(2, -1)
+  if (segments.length < 2) return []
+  const bodyDir = normalizePathSegmentForCompare(d.screenplayBody)
+  const bodyIndex = segments.findIndex(segment => normalizePathSegmentForCompare(segment) === bodyDir)
+  if (bodyIndex < 0) return []
+  const prefix = segments.slice(0, bodyIndex)
+  // 保留正文下的卷/分组子目录：正文/第一卷/0001-x.script → 集纲/第一卷/0001-x.*
+  const middle = segments.slice(bodyIndex + 1, -1)
   const stem = stemOf(scriptRelPath)
   const formats = C().outlineFormats
   return [formats.markdown.ext, formats.mind.ext, formats.timeline.ext]
-    .map(ext => [d.screenplay, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
+    .map(ext => [...prefix, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
 }
 
-/** 剧本/大纲/NNNN-标题.* → 剧本/正文/NNNN-标题.script（同构映射；用于流水线锚点） */
+/** 集纲/NNNN-标题.* → 正文/NNNN-标题.script（同构映射；保留来源副本前缀，用于流水线锚点） */
 export function scriptBodyPathForOutline(outlineRelPath: string): string | null {
-  if (!isScriptOutlinePath(outlineRelPath)) return null
+  const d = dirs()
   const segments = posix(outlineRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
-  const middle = segments.slice(2, -1)
+  const outlineDir = normalizePathSegmentForCompare(d.screenplayOutline)
+  const outlineIndex = segments.findIndex(segment => normalizePathSegmentForCompare(segment) === outlineDir)
+  if (outlineIndex < 0 || segments.length - outlineIndex < 2) return null
+  const prefix = segments.slice(0, outlineIndex)
+  const middle = segments.slice(outlineIndex + 1, -1)
   const stem = stemOf(outlineRelPath)
-  return [dirs().screenplay, dirs().screenplayBody, ...middle, `${stem}${dirs().screenplayBodyFileExt}`].join('/')
+  return [...prefix, d.screenplayBody, ...middle, `${stem}${d.screenplayBodyFileExt}`].join('/')
 }
 
 function singleLine(value: string): string {
@@ -391,8 +439,15 @@ function issue(issues: ScriptIssue[], severity: ScriptIssueSeverity, code: strin
   issues.push({ severity, code, message, line })
 }
 
+function sceneSecondsEstimate(words: number): number {
+  if (words <= 0) return 0
+  const wpm = Math.max(1, scriptCfg().wordsPerMinute)
+  return Math.max(1, Math.round((words / wpm) * 60))
+}
+
 function finaliseScene(scene: ScriptScene, endLine: number): ScriptScene {
-  return { ...scene, endLine, words: sceneWords(scene) }
+  const words = sceneWords(scene)
+  return { ...scene, endLine, words, estimatedSeconds: sceneSecondsEstimate(words) }
 }
 
 /** 解析剧本文本（纯函数，不抛内容错误；结构性错误进 issues） */
@@ -466,6 +521,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
         startLine: lineNo,
         endLine: lineNo,
         words: 0,
+        estimatedSeconds: 0,
       }
       continue
     }
@@ -628,7 +684,12 @@ function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
     }
   }
   const wpm = Math.max(1, scriptCfg().wordsPerMinute)
+  // 单集预计时长按全文口径（与既有 totalWords 一致：含标题/头部/人物表）
   const estimatedSeconds = totalWords > 0 ? Math.max(1, Math.round((totalWords / wpm) * 60)) : 0
+  const sceneDurations = scenes.map(scene => ({
+    number: scene.number,
+    seconds: scene.estimatedSeconds,
+  }))
   return {
     scenes: scenes.length,
     words: totalWords,
@@ -640,6 +701,7 @@ function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
     exteriorScenes,
     estimatedSeconds,
     estimatedMinutes: Math.round((estimatedSeconds / 60) * 10) / 10,
+    sceneDurations,
   }
 }
 
@@ -703,7 +765,24 @@ export function normalizeScriptContent(content: string, options: ParseScriptOpti
   return serializeScript({ ...doc, scenes })
 }
 
-/** 区间核对（字数/时长/场数）：工具回执、编辑器状态条与流水线判定共用 */
+/** 逐场时长核对：配置了 sceneSeconds 时逐场判断（任一场越界即 ok=false） */
+export function checkSceneSeconds(
+  durations: ReadonlyArray<{ number: number; seconds: number }>,
+  range: WordRange | undefined,
+): ScriptSceneSecondsCheck {
+  const longest = durations.reduce((max, item) => Math.max(max, item.seconds), 0)
+  if (!range) return { min: null, max: null, ok: true, longest, violations: [] }
+  const violations = durations.filter(item => item.seconds < range.min || item.seconds > range.max)
+  return {
+    min: range.min,
+    max: range.max,
+    ok: violations.length === 0,
+    longest,
+    violations: violations.map(item => ({ number: item.number, seconds: item.seconds })),
+  }
+}
+
+/** 区间核对（字数/时长/场数/逐场时长）：工具回执、编辑器状态条与流水线判定共用 */
 export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): ScriptRangeCheck {
   const item = (range: WordRange | undefined, actual: number): ScriptRangeCheckItem => ({
     min: range?.min ?? null,
@@ -714,7 +793,8 @@ export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): Scr
   const words = item(ranges.words, stats.words)
   const seconds = item(ranges.seconds, stats.estimatedSeconds)
   const scenes = item(ranges.scenes, stats.scenes)
-  return { words, seconds, scenes, ok: words.ok && seconds.ok && scenes.ok }
+  const sceneSeconds = checkSceneSeconds(stats.sceneDurations ?? [], ranges.sceneSeconds)
+  return { words, seconds, scenes, sceneSeconds, ok: words.ok && seconds.ok && scenes.ok && sceneSeconds.ok }
 }
 
 /** 生效区间：落盘值合法时使用，否则回退出厂默认；出厂默认损坏时按无上限兜底 */
@@ -722,12 +802,14 @@ export function effectiveScriptRanges(
   rawWords?: string | null,
   rawSeconds?: string | null,
   rawScenes?: string | null,
+  rawSceneSeconds?: string | null,
 ): ScriptRanges {
   const cfg = scriptCfg()
   const words = parseWordRange(rawWords) ?? parseWordRange(cfg.defaultEpisodeWords) ?? undefined
   const seconds = parseWordRange(rawSeconds) ?? parseWordRange(cfg.defaultEpisodeSeconds) ?? undefined
   const scenes = parseWordRange(rawScenes) ?? parseWordRange(cfg.defaultSceneCount) ?? undefined
-  return { words, seconds, scenes }
+  const sceneSeconds = parseWordRange(rawSceneSeconds) ?? parseWordRange(cfg.defaultSceneSeconds) ?? undefined
+  return { words, seconds, scenes, sceneSeconds }
 }
 
 /** 时长展示：90 秒 → 1 分 30 秒；只用于状态条/体检回执 */

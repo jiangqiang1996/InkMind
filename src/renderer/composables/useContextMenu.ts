@@ -34,6 +34,8 @@ export interface WorkspaceContextMenuOptions {
   confirmDelete: (name: string, node?: FileTreeNodeData) => Promise<boolean>
   /** 文件树（beginCreateFor 快捷入口需要按路径定位父目录） */
   tree?: () => FileTreeNodeData[]
+  /** 当前项目类型（决定 正文/ 下推荐 .txt 还是 .script 等格式） */
+  projectKind?: () => 'novel' | 'screenplay' | null
 }
 interface FileTreeContextState {
   visible: boolean
@@ -95,7 +97,9 @@ export function useContextMenu(options: WorkspaceContextMenuOptions) {
   /** 新建文件的目录推荐格式候选项：正文→.txt；角色设计域→角色卡/思维导图/关系图；
    *  大纲域→Markdown/思维导图/时间轴；其余目录→Markdown/思维导图。新建目录恒为 null */
   const createFormatOptions = computed<OutlineFormatOption[] | null>(() =>
-    createDialogType.value === 'file' ? outlineFormatOptions(createDialogParentPath.value) : null,
+    createDialogType.value === 'file'
+      ? outlineFormatOptions(createDialogParentPath.value, options.projectKind?.() ?? null)
+      : null,
   )
 
   function rejectPendingRename(reason: unknown) {

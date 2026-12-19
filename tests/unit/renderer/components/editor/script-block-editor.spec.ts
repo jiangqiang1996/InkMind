@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, type App , type VNodeChild } from 'vue'
 import ScriptBlockEditor from '@/renderer/components/editor/ScriptBlockEditor.vue'
-import { parseScript } from '@shared/script-format'
+import { formatScriptDuration, parseScript } from '@shared/script-format'
 
 const SAMPLE = `〔集〕第1集 夜雨
 
@@ -37,7 +37,7 @@ function mount(content = SAMPLE): { changed: string[]; focusScenes: number[]; ro
     render: () => h(ScriptBlockEditor, {
       ref: (instance: unknown) => { editorInstance = instance as { focusScene: (index: number) => void; focusLine: (line: number) => void } | null },
       content,
-      path: '剧本/正文/0001-夜雨.script',
+      path: '正文/0001-夜雨.script',
       onChange: (value: string) => { changed.push(value) },
       onFocusScene: (index: number) => { focusScenes.push(index) },
     }),
@@ -240,7 +240,7 @@ describe('ScriptBlockEditor', () => {
     app = createApp({
       render: () => h(ScriptBlockEditor, {
         content: SAMPLE,
-        path: '剧本/正文/0001-夜雨.script',
+        path: '正文/0001-夜雨.script',
         'onUpdate:mode': (mode: string) => { emitted.push(mode) },
       }),
     })
@@ -324,7 +324,8 @@ describe('ScriptBlockEditor', () => {
     const cards = mounted.root.querySelectorAll('.sbe-scene-meta')
     expect(cards).toHaveLength(source.scenes.length)
     for (const [index, card] of Array.from(cards).entries()) {
-      expect(card.textContent?.trim()).toBe(`${source.scenes[index]!.words} 字`)
+      const scene = source.scenes[index]!
+      expect(card.textContent?.trim()).toBe(`${scene.words} 字 · 约 ${formatScriptDuration(scene.estimatedSeconds)}`)
     }
   })
 

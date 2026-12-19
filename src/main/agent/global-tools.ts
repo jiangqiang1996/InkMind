@@ -223,7 +223,7 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
         + 'name 为剧本名（可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；author 为作者名（可留空，使用全局默认作者名）；'
         + 'sourceNovelId 可选，为已有【小说项目】ID（把该小说转换为剧本 / 基于已有小说创作剧本时填）：系统会新建剧本项目并把来源小说的设计、大纲、正文等必要产物复制到新项目的 资料库/来源小说/ 作为只读参考，绝不修改原小说；'
         + 'templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树，作者随时可改删）；'
-        + 'drafts 为此前 save_draft 保存的草稿 → 新剧本项目内相对路径映射（如 剧本/00-剧本设定.md、剧本/大纲/0001-第1集.md），无草稿传空数组；'
+        + 'drafts 为此前 save_draft 保存的草稿 → 新剧本项目内相对路径映射（如 设计/剧本设定/00-剧本设定.md、集纲/0001-第1集.md），无草稿传空数组；'
         + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为剧本域代理 ID 如 screenwriter、general，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。'
       : '创建新作品项目（默认小说项目；也可传 kind=screenplay 创建剧本项目，或直接用 create_screenplay 创建剧本）。'
         + '生成确认卡，用户确认后在全局助手内直做到完成：建项目+后置任务，不开窗，完成后告知作品名、用户在对应列表手动进入。'

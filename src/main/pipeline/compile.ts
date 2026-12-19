@@ -39,7 +39,7 @@ import type {
   PipelineWorkSetSource,
 } from '../../shared/types/pipeline.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
-import { scriptBodyPathForOutline } from '../../shared/script-format.js'
+import { isScriptBodyPath, isScriptOutlineBodyPath, scriptBodyPathForOutline } from '../../shared/script-format.js'
 import { filesystemPathKey, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { readFile } from 'node:fs/promises'
 import { workflowAgentCeiling } from './workflow-script.js'
@@ -191,12 +191,17 @@ function deriveAcceptance(writes: readonly string[], chapterWords: WordRange): P
     push({ kind: 'file-nonempty', path, minWords: 1 })
     push({ kind: 'no-placeholder', path, patterns: placeholderPatterns })
   }
-  // 正文类判定只对「章节正文」派生：成篇稿不套单章字数区间。正文不一定在 writes 首位
-  // （例如同时回填台账与写正文），按首条正文产物判定，与 unit-runner 的主产物取法同源。
-  // 剧本正文：格式判定走 script-format（场次/单元/块结构），不套章节字数区间
-  const scriptWrite = writes.find(path => path.startsWith(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/`))
+  // 正文类判定只对「小说章节正文」派生：成篇稿不套单章字数区间。
+  // 小说与剧本顶层同用 正文/，按扩展名区分：.script 走剧本判定，.txt 走小说章节判定。
+  const d = C().dirNames
+  const scriptExt = d.screenplayBodyFileExt.toLowerCase()
+  const isScriptWrite = (path: string): boolean =>
+    isScriptBodyPath(path) && path.toLowerCase().endsWith(scriptExt)
+  const isNovelBodyWrite = (path: string): boolean =>
+    path.startsWith(`${d.mainText}/`) && path.toLowerCase().endsWith(d.bodyFileExt.toLowerCase())
+  const scriptWrite = writes.find(isScriptWrite)
   if (scriptWrite !== undefined) push({ kind: 'script-format', path: scriptWrite })
-  const bodyWrite = writes.find(path => path.startsWith(`${C().dirNames.mainText}/`))
+  const bodyWrite = writes.find(isNovelBodyWrite)
   const isChapterBody = bodyWrite !== undefined
     && parseChapterNumber(bodyWrite.slice(bodyWrite.lastIndexOf('/') + 1)) !== null
   if (isChapterBody) {
@@ -214,26 +219,25 @@ function deriveAcceptance(writes: readonly string[], chapterWords: WordRange): P
 /** 写作上下文锚点：首条正文产物优先；章纲循环写正文时按同名章纲合成 `正文/<同构>.txt`。
  *  章纲路径可以是 `章纲/0001-开端.md` 或 `章纲/<卷>/0001-开端.md`，合成保持同一层结构。 */
 function deriveBodyAnchor(writes: readonly string[], item: PipelineWorkItem | undefined): string | undefined {
-  const direct = writes.find(path => path.startsWith(`${C().dirNames.mainText}/`))
+  const d = C().dirNames
+  const direct = writes.find(path => path.startsWith(`${d.mainText}/`) && path.toLowerCase().endsWith(d.bodyFileExt.toLowerCase()))
   if (direct) return direct
   const itemPath = item?.path
-  if (!itemPath?.startsWith(`${C().dirNames.chapterOutline}/`)) return undefined
-  const rel = itemPath.slice(C().dirNames.chapterOutline.length + 1).replace(/\.[^./]+$/, '')
-  return `${C().dirNames.mainText}/${rel}${C().dirNames.bodyFileExt}`
+  if (!itemPath?.startsWith(`${d.chapterOutline}/`)) return undefined
+  const rel = itemPath.slice(d.chapterOutline.length + 1).replace(/\.[^./]+$/, '')
+  return `${d.mainText}/${rel}${d.bodyFileExt}`
 }
 
-/** 剧本上下文锚点：首条剧本正文产物优先；剧本大纲循环写正文时按同集号映射 剧本/正文/NNNN-标题.script */
+/** 剧本上下文锚点：首条剧本正文产物优先；集纲循环写正文时按同集号映射 正文/NNNN-标题.script。
+ *  支持顶层 正文/集纲 与 来源剧本 副本（资料库/来源剧本/正文|集纲）。 */
 function deriveScriptAnchor(writes: readonly string[], item: PipelineWorkItem | undefined): string | undefined {
-  const d = C().dirNames
-  const bodyPrefix = `${d.screenplay}/${d.screenplayBody}/`
-  const direct = writes.find(path => path.startsWith(bodyPrefix))
+  const direct = writes.find(isScriptBodyPath)
   if (direct) return direct
   const itemPath = item?.path
   if (!itemPath) return undefined
-  // 剧本循环项本身就是来源：剧本正文直接用；剧本大纲映射到同名正文
-  if (itemPath.startsWith(`${d.screenplay}/${d.screenplayBody}/`)) return itemPath
-  const outlinePrefix = `${d.screenplay}/${d.screenplayOutline}/`
-  if (!itemPath.startsWith(outlinePrefix)) return undefined
+  // 剧本循环项本身就是来源：剧本正文直接用；集纲映射到同名正文
+  if (isScriptBodyPath(itemPath)) return itemPath
+  if (!isScriptOutlineBodyPath(itemPath)) return undefined
   return scriptBodyPathForOutline(itemPath) ?? undefined
 }
 
@@ -285,12 +289,17 @@ async function compileTask(
   }
   // 章节域判定：父循环来源为章节类，或任一产物落在 正文/（作者手写正文任务无循环也命中；
   // 正文不必是首条声明产物，例如同时回填台账与写正文）
-  const chapterDomain = cursor.chapterDomain || writes.some(path => path.startsWith(`${C().dirNames.mainText}/`))
-  // 剧本域：父循环来源为剧本类，或产物落在 剧本/正文/。剧本循环内的正文改写在编译期
+  const domainDirs = C().dirNames
+  const isScriptBodyWrite = (path: string): boolean =>
+    path.startsWith(`${domainDirs.screenplayBody}/`) && path.toLowerCase().endsWith(domainDirs.screenplayBodyFileExt.toLowerCase())
+  const isChapterBodyWrite = (path: string): boolean =>
+    path.startsWith(`${domainDirs.mainText}/`) && path.toLowerCase().endsWith(domainDirs.bodyFileExt.toLowerCase())
+  const chapterDomain = cursor.chapterDomain || writes.some(isChapterBodyWrite)
+  // 剧本域：父循环来源为剧本类，或产物落在 正文/*.script。剧本循环内的正文改写在编译期
   // 由 cursor.scriptDomain 继承（剧本小说化单元同时需要剧本上下文与小说上下文），
   // 因此这里不再按 writes 二次推断章节域。
   const scriptDomain = cursor.scriptDomain === true
-    || writes.some(path => path.startsWith(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/`))
+    || writes.some(isScriptBodyWrite)
   const reads = scriptDomain && chapterDomain
     ? [{ of: 'script-context' } as const, { of: 'writing-context' } as const]
     : scriptDomain
@@ -319,9 +328,11 @@ async function compileTask(
     warn(state, [...cursor.blockPath, task.id], '单元声明的参考材料当前均不存在（按缺省继续）')
   }
   if (reads.length > 0 && !bodyAnchor && !scriptAnchor
-    && !(cursor.item?.path?.startsWith(`${C().dirNames.mainText}/`))
-    && !(cursor.item?.path?.startsWith(`${C().dirNames.screenplay}/`))) {
-    warn(state, [...cursor.blockPath, task.id], '上下文单元未能推导锚点（章纲/正文或剧本大纲/正文缺失），只含创作宪章')
+    && !isChapterBodyWrite(cursor.item?.path ?? '')
+    && !isScriptBodyWrite(cursor.item?.path ?? '')
+    && !isScriptOutlineBodyPath(cursor.item?.path ?? '')
+    && !(cursor.item?.path?.startsWith(`${C().dirNames.chapterOutline}/`))) {
+    warn(state, [...cursor.blockPath, task.id], '上下文单元未能推导锚点（章纲/正文或集纲/正文缺失），只含创作宪章')
   }
   const key = unitKeyOf(
     cursor.blockPath,

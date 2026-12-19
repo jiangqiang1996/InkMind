@@ -57,7 +57,7 @@ export function toPosixRelativePath(value: string): string {
  */
 export function normalizePathSegmentForCompare(segment: string): string {
   // 渲染进程（sandbox/contextIsolation）没有 Node 的 process 全局；本函数也会被渲染层
-  // 的路径识别调用（剧本/正文判定）。缺失时退回大小写敏感的词法比较，磁盘事实仍由主进程围栏裁决。
+  // 的路径识别调用（正文判定）。缺失时退回大小写敏感的词法比较，磁盘事实仍由主进程围栏裁决。
   const caseInsensitiveFs = typeof process !== 'undefined'
     && (process.platform === 'win32' || process.platform === 'darwin')
   return caseInsensitiveFs ? segment.replace(/[ .]+$/, '').toLowerCase() : segment

@@ -168,6 +168,8 @@ interface Props {
   siblingNames?: string[]
   /** 目录推荐的新建文件格式候选项（正文→.txt；总纲/卷纲/章纲→三格式；其余目录为 null） */
   formatOptions?: OutlineFormatOption[] | null
+  /** 作品类型：小说与剧本顶层同用 正文/，命名示例按类型区分 */
+  projectKind?: 'novel' | 'screenplay' | null
 }
 
 const props = defineProps<Props>()
@@ -204,7 +206,7 @@ const ui = computed(() => C().ui.createEntry)
 const positionText = computed(() => createEntryPositionText(props.parentPath))
 
 /** 文件名输入提示：按父目录给贴合场景的示例（章节名 / 角色名 / 大纲名 / 通用文件名） */
-const namePlaceholder = computed(() => createEntryNamePlaceholder(props.parentPath))
+const namePlaceholder = computed(() => createEntryNamePlaceholder(props.parentPath, props.projectKind))
 
 /** 用户已手写后缀：按输入创建，不再追加所选格式的扩展名 */
 const customExtension = computed(() => {

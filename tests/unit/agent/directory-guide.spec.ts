@@ -39,14 +39,17 @@ describe('buildDirectoryGuide', () => {
     expect(guide).toContain('【内容拆分规则】')
   })
 
-  it('剧本项目输出剧本专属目录结构（不套用小说结构）', async () => {
+  it('剧本项目输出剧本专属目录结构（与小说同构、没有顶层 剧本/）', async () => {
     const { C } = await import('../../../src/shared/app-config')
-    await mkdir(join(cwd, C().dirNames.screenplay), { recursive: true })
+    await mkdir(join(cwd, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
     const guide = await buildDirectoryGuide(cwd)
     expect(guide).toContain('当前是剧本项目')
-    expect(guide).toContain(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}`)
-    expect(guide).toContain(`${C().dirNames.screenplay}/视觉资产/角色`)
-    expect(guide).not.toContain('- 设计/')
+    expect(guide).toContain(`${C().dirNames.screenplayBody}`)
+    expect(guide).toContain(`${C().dirNames.design}/${C().dirNames.screenplayVisualAssetsDir}/${C().dirNames.screenplayVisualAssetsCharacterDir}`)
+    expect(guide).toContain(`${C().dirNames.screenplayOutline}/`)
+    expect(guide).toContain(`${C().dirNames.design}/${C().dirNames.screenplaySettingsDir}/`)
+    expect(guide).not.toContain('- 设计/世界观/')
+    expect(guide).not.toContain('- 卷纲/')
   })
 
   it('文件域范围块声明 cwd 围栏、配置目录例外与外部只读票据三件事', async () => {
@@ -134,7 +137,7 @@ describe('buildDirectoryGuide', () => {
     await mkdir(join(cwd, '我的书'), { recursive: true })
     const guide = await buildDirectoryGuide(cwd, { surface: 'list' })
     expect(guide).toContain('当前会话的文件域根是整个工作空间')
-    expect(guide).toContain('各作品内部目录结构（相对该作品目录；小说项目使用 设计/总纲/卷纲/章纲/正文/伏笔/资料库，剧本项目使用 剧本/ 与 资料库/）')
+    expect(guide).toContain('各作品内部目录结构（相对该作品目录；均无顶层 剧本/：小说使用 设计/总纲/卷纲/章纲/正文/伏笔/资料库；剧本使用 设计（剧本设定/角色设计/视觉资产）、总纲/、集纲/、正文/、伏笔/、资料库/）：')
     expect(guide).toContain('路径必须带 `<作品目录>/` 前缀')
     expect(guide).toContain('不要在工作空间根直接创建作品内部目录')
     // 不能把模板当成根级已存在目录来给拆分示例

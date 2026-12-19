@@ -28,6 +28,7 @@ import {
   deleteEntry,
   moveEntry,
   copyEntry,
+  importExternalEntries,
   resolveEntryAbsPath,
   evictWordCountCache,
 } from '../../../src/main/fs/file-ops'
@@ -89,12 +90,11 @@ afterEach(async () => {
 })
 
 describe('readTree 剧本节点标记', () => {
-  it('剧本/正文 下的 .script 标记 screenplay（目录树图标与打开路由同源）', async () => {
-    await mkdir(join(cwd, '剧本', '正文'), { recursive: true })
-    await writeFile(join(cwd, '剧本', '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
+  it('正文 下的 .script 标记 screenplay（目录树图标与打开路由同源）', async () => {
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    await writeFile(join(cwd, '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
     const tree = await readTree(cwd)
-    const scriptDir = tree.find(node => node.name === '剧本')
-    const bodyDir = scriptDir?.children?.find(node => node.name === '正文')
+    const bodyDir = tree.find(node => node.name === '正文')
     const script = bodyDir?.children?.find(node => node.name === '0001-夜雨.script')
     expect(script?.outlineKind).toBe('screenplay')
     expect(script?.text).toBe(true)
@@ -1083,5 +1083,78 @@ describe('readTree / 大纲图格式标记', () => {
     expect(tlNode.outlineKind).toBe('timeline')
     // .md 为纯文本兜底：不产出 outlineKind 字段
     expect('outlineKind' in mdNode).toBe(false)
+  })
+})
+
+describe('importExternalEntries（系统外部文件/文件夹导入）', () => {
+  async function withExternalDir<T>(run: (dir: string) => Promise<T>): Promise<T> {
+    const dir = await mkdtemp(join(tmpdir(), 'file-ops-external-'))
+    try {
+      return await run(dir)
+    } finally {
+      await rmWithRetry(dir)
+    }
+  }
+
+  it('导入外部文件与目录：保留名称，同名冲突派生副本名，返回条目与新路径', async () => {
+    await withExternalDir(async external => {
+      await mkdir(join(external, '选角资料', '子目录'), { recursive: true })
+      await writeFile(join(external, '角色小传.md'), '外部角色小传', 'utf-8')
+      await writeFile(join(external, '选角资料', '子目录', '备注.txt'), '外部备注', 'utf-8')
+      await mkdir(join(cwd, '资料库'), { recursive: true })
+      await writeFile(join(cwd, '资料库', '角色小传.md'), '现有内容', 'utf-8')
+
+      const result = await importExternalEntries(cwd, '资料库', [
+        join(external, '角色小传.md'),
+        join(external, '选角资料'),
+      ])
+      expect(result.errors).toEqual([])
+      expect(result.entries).toEqual([
+        { sourcePath: join(external, '角色小传.md'), finalPath: '资料库/角色小传 - 副本.md', kind: 'file' },
+        { sourcePath: join(external, '选角资料'), finalPath: '资料库/选角资料', kind: 'directory' },
+      ])
+      expect(existsSync(join(cwd, '资料库', '角色小传.md'))).toBe(true)
+      expect(existsSync(join(cwd, '资料库', '角色小传 - 副本.md'))).toBe(true)
+      expect(existsSync(join(cwd, '资料库', '选角资料', '子目录', '备注.txt'))).toBe(true)
+      expect(existsSync(join(external, '角色小传.md'))).toBe(true)
+    })
+  })
+
+  it('逐条容错：非法/缺失/配置目录/相对象路径只记 errors，其余条目照常导入', async () => {
+    await withExternalDir(async external => {
+      await writeFile(join(external, '可导入.md'), 'ok', 'utf-8')
+      await mkdir(join(cwd, '.inkmind'), { recursive: true })
+      await writeFile(join(cwd, '.inkmind', 'app.json'), '{}', 'utf-8')
+      const result = await importExternalEntries(cwd, '', [
+        '相对路径.md',
+        join(external, '不存在.md'),
+        join(cwd, '.inkmind', 'app.json'),
+        join(external, '可导入.md'),
+      ])
+      expect(result.entries).toHaveLength(1)
+      expect(result.entries[0]).toMatchObject({ finalPath: '可导入.md', kind: 'file' })
+      expect(result.errors).toHaveLength(3)
+      expect(result.errors[0]!.sourcePath).toBe('相对路径.md')
+      expect(result.errors[0]!.reason).toContain('绝对路径')
+      expect(result.errors[1]!.reason).toContain('路径不存在或不可访问')
+      expect(result.errors[2]!.reason).toContain('配置目录')
+    })
+  })
+
+  it('目标目录缺失/非目录/配置目录、空路径列表、目录导入自身均拒绝', async () => {
+    await withExternalDir(async external => {
+      await writeFile(join(external, '文件.md'), 'x', 'utf-8')
+      await expect(importExternalEntries(cwd, '', [])).rejects.toThrow('缺少要导入的外部路径')
+      await expect(importExternalEntries(cwd, '不存在目录', [join(external, '文件.md')])).rejects.toThrow('目标目录不存在')
+      await writeFile(join(cwd, '普通文件.md'), 'x', 'utf-8')
+      await expect(importExternalEntries(cwd, '普通文件.md', [join(external, '文件.md')])).rejects.toThrow('目标路径不是目录')
+      await mkdir(join(cwd, '.inkmind'), { recursive: true })
+      await expect(importExternalEntries(cwd, '.inkmind', [join(external, '文件.md')])).rejects.toThrow()
+      // 把工作空间目录本身导入其子目录：在锁外即被绝对路径同/后代判定拒绝
+      await mkdir(join(cwd, '资料库'), { recursive: true })
+      const self = await importExternalEntries(cwd, '资料库', [cwd])
+      expect(self.entries).toEqual([])
+      expect(self.errors[0]!.reason).toContain('自身或其子目录')
+    })
   })
 })

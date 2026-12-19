@@ -4,7 +4,7 @@
 import type { WindowManager } from '../window-manager.js'
 import { type AgentId, agentLabels, type AgentPersonaConfig, type AgentTurnResponse, type AgentListResponse, type AgentPendingAction, type PendingCancelCause, type AgentSwitchResponse, type AgentSessionPrunedPayload } from '../../shared/types/agent.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
-import { agentMatchesKind } from '../../shared/work-kind.js'
+import { agentMatchesKind, SOURCE_REFERENCE_DIRS } from '../../shared/work-kind.js'
 import type { BatchProgressPayload } from '../../shared/types/writing.js'
 import type { FileChangeSummary, PendingDelivery } from '../../shared/types/index.js'
 import type { VersionListRequest } from '../../shared/types/version.js'
@@ -42,7 +42,7 @@ import {
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { bodyChapterEntry, planWritingContext } from '../../shared/writing-context.js'
 import { planScriptContext } from '../../shared/script-context.js'
-import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
+import { isScriptBodyPath, isScriptOutlineBodyPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
 import { writeLog } from '../logger.js'
 import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { describeErrorDetail } from '../../shared/error-text.js'
@@ -66,6 +66,7 @@ import { describeError } from '../../shared/error-text.js'
 /** dsh 持久会话 ID 契约单一来源 ./session-keys.ts（createDshSession persistentId / prunePersistedSession
  *  / 工作空间级 chat 能力共用）：`inkmind:${novelId}::${historyKey}`，historyKey 前缀真源 paths 段 */
 import { persistentSessionId } from './session-keys.js'
+import { screenplayCharacterPath, screenplayContinuityPath } from '../../shared/screenplay-settings.js'
 import { currentSessionSandboxMode } from './sandbox-enforcement.js'
 import { applySandboxModeToTrackedSessions } from './session-sandbox-registry.js'
 
@@ -376,9 +377,7 @@ export class SessionManager {
       data: { ...data, delivery: undefined },
     }
     state.pendingMessages.push(entry)
-    // 收尾窗口（prompt 已结算、会话即将退订/销毁）不直接投递：订阅已/将退订，
-    // 投出去的轮次事件没人接收，收尾还会把同一台账条目当「未送达」再续跑一次
-    const session = this.deliverableSession(state, historyKey)
+    const session = delivery === 'after' ? undefined : this.deliverableSession(state, historyKey)
     if (session) {
       try {
         entry.dshMessageId = this.deliverPendingEntry(state, session, entry)
@@ -396,6 +395,8 @@ export class SessionManager {
    *  同时登记回退锚点映射（台账 id → dsh 消息标识 + 会话键）：条目被认领出账后仍可按消息定位日志序号，
    *  会话键供回退裁剪按会话过滤 */
   private deliverPendingEntry(state: SessionState, session: DshSession, entry: PendingMessage): string {
+    // after=结束后发送：宿主台账持有，绝不投进 dsh inbox（不参与当前轮与任何追问轮）
+    if (entry.delivery === 'after') throw new Error('结束后发送条目不得投递到 dsh inbox')
     entry.dshMessageId = entry.delivery === 'steer' ? session.steer(entry.text) : session.followup(entry.text)
     state.messageAnchors.set(entry.id, { dshMessageId: entry.dshMessageId, historyKey: entry.historyKey })
     return entry.dshMessageId
@@ -414,6 +415,11 @@ export class SessionManager {
       // 仍属别的在途任务的条目不越权接管；停放（''）、属主已收尾与本次任务自身的条目一律回归本次任务
       if (entry.ownerTaskId !== '' && entry.ownerTaskId !== taskId && state.activeTaskIds.has(entry.ownerTaskId)) continue
       entry.ownerTaskId = taskId
+      if (entry.delivery === 'after') {
+        // after=结束后发送：归当前任务持有但不进 inbox，由 finishTask 的收尾续接启动下一轮
+        entry.dshMessageId = undefined
+        continue
+      }
       if (entry.dshMessageId && inboxIds.has(entry.dshMessageId)) continue
       entry.dshMessageId = undefined
       try {
@@ -1200,10 +1206,10 @@ export class SessionManager {
     // 当前文件 sourcePath 仍作为写作锚点与写入基线使用，但不等于跨代理读取授权。
     const writingContextAgentIds = C().agents.readPolicy?.writingContextAgentIds ?? []
     const scriptContextAgentIds = C().agents.readPolicy?.scriptContextAgentIds ?? []
-    // 剧本锚点：正文 .script 或剧本/大纲 下的本集规划。写作上下文（正文四件）不在此触发，
+    // 剧本锚点：正文 .script 或顶层 集纲 下的本集规划。写作上下文（正文四件）不在此触发，
     // 两者互斥——同一轮只注入一种材料包，避免总纲/章纲/正文与剧本材料混装。
     const sourcePath = data.sourcePath?.replace(/\\/g, '/')
-    const scriptAnchor = sourcePath !== undefined && (isScriptPath(sourcePath) || isScriptOutlinePath(sourcePath))
+    const scriptAnchor = sourcePath !== undefined && (isScriptBodyPath(sourcePath) || isScriptOutlineBodyPath(sourcePath))
     const context: { files: Array<{ path: string; category: string }>; fileContents: Map<string, string> } =
       scriptAnchor && scriptContextAgentIds.includes(data.agentId as AgentId)
         ? await this.collectScriptContext(cwd, sourcePath as string)
@@ -1725,31 +1731,37 @@ export class SessionManager {
 
   /** 任务收尾后的待送达续接：
    *  - 插话：以最早一条为输入启动后继任务（其余插话随新会话补投），兑现「停止后插话自动续跑」；
+   *  - 结束后发送（after）：等整个任务（含排队追问轮）彻底收尾后，以它启动独立的下一轮任务，
+   *    主进程按同一会话键 resume 持久上下文，模型基于上一轮结果继续；
    *  - 排队：停放（ownerTaskId='')，等下一次任务正常收尾或用户提升，不随中止被静默吞掉；
    *  - 异常收尾（模型/网络失败）不自动续跑：避免失败链上连环开任务，条目停放待用户处置。 */
   private resumePendingAfterSettle(novelId: string, state: SessionState, settledTaskId: string, historyKey: string, outcome: 'stop' | 'aborted' | 'error'): void {
     let firstSteer: PendingMessage | undefined
+    let firstAfter: PendingMessage | undefined
     for (const entry of state.pendingMessages) {
       if (entry.ownerTaskId !== settledTaskId) continue
       // 会话已销毁：inbox 副本一并消失，标识不再可信；台账继续持有文本与投递意图
       entry.ownerTaskId = ''
       entry.dshMessageId = undefined
       if (!firstSteer && entry.delivery === 'steer') firstSteer = entry
+      if (!firstAfter && entry.delivery === 'after') firstAfter = entry
     }
-    if (state.closing || !firstSteer || outcome === 'error') return
-    writeLog('info', 'agent', `chat_pending_resume novel=${novelId} settled=${settledTaskId} pending=${firstSteer.id} outcome=${outcome} key=${historyKey}`)
+    const next = firstSteer ?? firstAfter
+    if (state.closing || !next || outcome === 'error') return
+    const reason = firstSteer ? 'resume' : 'after'
+    writeLog('info', 'agent', `chat_pending_resume novel=${novelId} settled=${settledTaskId} pending=${next.id} reason=${reason} delivery=${next.delivery} outcome=${outcome} key=${historyKey}`)
     // 浮动调用挂兜底 catch（与本文件其余 fire-and-forget 同纪律）：startPendingTask 的
     // settleRotation await 在内部 try 块之外，未来引入可抛调用时拒绝不能成为 unhandled
-    // rejection——「插话自动续跑」失效必须留痕而不是静默
-    void this.startPendingTask(novelId, state, firstSteer, 'resume').catch(error => {
-      writeLog('warn', 'agent', `chat_pending_resume_failed novel=${novelId} pending=${firstSteer.id}: ${describeError(error)}`)
+    // rejection——「插话/结束后自动续跑」失效必须留痕而不是静默
+    void this.startPendingTask(novelId, state, next, reason).catch(error => {
+      writeLog('warn', 'agent', `chat_pending_resume_failed novel=${novelId} pending=${next.id}: ${describeError(error)}`)
     })
   }
 
   /** 以一条待送达消息为输入启动独立任务（插话续跑/空闲期提升为插话共用）：
    *  条目退出台账，渲染层经 AGENT_PENDING_DELIVERED(asTurn) 物化消息气泡，其余条目随新会话补投。
    *  返回是否真正起跑：fork 在途等暂缓路径返回 false（条目保留在台账等待补投）。 */
-  private async startPendingTask(novelId: string, state: SessionState, entry: PendingMessage, reason: 'resume' | 'promote'): Promise<{ ok: boolean; reason?: string }> {
+  private async startPendingTask(novelId: string, state: SessionState, entry: PendingMessage, reason: 'resume' | 'promote' | 'after'): Promise<{ ok: boolean; reason?: string }> {
     const index = state.pendingMessages.indexOf(entry)
     if (index >= 0) state.pendingMessages.splice(index, 1)
     const cwd = this.windowManager.getNovelCwd(novelId)
@@ -1838,6 +1850,21 @@ export class SessionManager {
     }
     if (action === 'demote') {
       if (entry.delivery === 'queue') return { ok: true }
+      if (entry.delivery === 'after') {
+        // 结束后发送 → 改为排队：从「等整个任务结束」变成当前轮结束后的 next-turn 追问
+        const activeTaskId = [...state.activeTaskIds].find(id => state.taskHistoryKeys.get(id) === entry.historyKey)
+        entry.delivery = 'queue'
+        if (activeTaskId) {
+          entry.ownerTaskId = activeTaskId
+          const session = this.deliverableSession(state, entry.historyKey)
+          if (session) {
+            entry.dshMessageId = session.followup(entry.text)
+            state.messageAnchors.set(entry.id, { dshMessageId: entry.dshMessageId, historyKey: entry.historyKey })
+          }
+        }
+        writeLog('info', 'agent', `chat_pending_demoted novel=${novelId} pending=${entry.id} from=after`)
+        return { ok: true }
+      }
       // 收尾窗口（prompt 已结算、订阅即将退订）与 enqueuePending 同口径：不得把消息投进
       // 无人订阅的轮次；已投出的副本无法安全撤回时如实回报「已送达」。
       const session = this.deliverableSession(state, entry.historyKey)
@@ -2135,22 +2162,25 @@ export class SessionManager {
   private async collectScriptContext(cwd: string, currentFilePath: string): Promise<{ files: Array<{ path: string; category: string }>; fileContents: Map<string, string> }> {
     if (!isSafeRelativePath(currentFilePath)) throw new Error('当前文件路径必须是文件域内的相对路径')
     const d = C().dirNames
-    const outlineDir = `${d.screenplay}/${d.screenplayOutline}`
-    const bodyDir = `${d.screenplay}/${d.screenplayBody}`
-    const characterRel = `${d.screenplay}/${d.screenplayCharacterFile}`
-    const continuityRel = `${d.screenplay}/${d.screenplayContinuityFile}`
+    const normalized = currentFilePath.replace(/\\/g, '/')
+    const rootPrefix = normalized.startsWith(`${SOURCE_REFERENCE_DIRS.screenplay}/`) ? SOURCE_REFERENCE_DIRS.screenplay : ''
+    const prefixed = (rel: string): string => rootPrefix ? `${rootPrefix}/${rel}` : rel
+    const outlineDir = prefixed(d.screenplayOutline)
+    const bodyDir = prefixed(d.screenplayBody)
+    const characterRel = screenplayCharacterPath(rootPrefix || undefined)
+    const continuityRel = screenplayContinuityPath(rootPrefix || undefined)
     const [mainOutlineFiles, outlineFiles, scriptFiles, characterContent, continuityContent] = await Promise.all([
-      listOutlineFiles(cwd, d.mainOutline),
+      listOutlineFiles(cwd, prefixed(d.mainOutline)),
       listOutlineFiles(cwd, outlineDir),
       listScriptFiles(cwd, bodyDir),
       this.readContextCandidate(cwd, characterRel),
       this.readContextCandidate(cwd, continuityRel),
     ])
     // 来源声明在剧本正文头部；锚点是大纲时按同集号找对应的剧本正文
-    const anchorBody = isScriptPath(currentFilePath)
-      ? currentFilePath
+    const anchorBody = isScriptBodyPath(normalized)
+      ? normalized
       : (() => {
-          const unit = parseScriptUnitNumber(currentFilePath.slice(currentFilePath.lastIndexOf('/') + 1))
+          const unit = parseScriptUnitNumber(normalized.slice(normalized.lastIndexOf('/') + 1))
           return unit === null ? null : scriptFiles.find(file => parseScriptUnitNumber(file.slice(file.lastIndexOf('/') + 1)) === unit) ?? null
         })()
     let sources: string[] = []
@@ -2165,13 +2195,14 @@ export class SessionManager {
       }
     }
     const plan = planScriptContext({
-      anchorRelPath: currentFilePath,
+      anchorRelPath: normalized,
       mainOutlineFiles,
       outlineFiles,
       scriptFiles,
       sources,
       hasCharacterFile: characterContent !== null,
       hasContinuityFile: continuityContent !== null,
+      ...(rootPrefix ? { rootPrefix } : {}),
     })
     writeLog('info', 'agent', `script_context_planned anchor=${plan.anchorRelPath} unit=${plan.unitNumber ?? '-'} items=${plan.items.map(item => `${item.kind}[${item.paths.length}] ${item.note}`).join(' | ')}`)
     const candidates: Array<{ path: string; category: string }> = []

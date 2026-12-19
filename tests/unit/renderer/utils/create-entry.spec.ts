@@ -63,10 +63,14 @@ describe('createEntryNamePlaceholder', () => {
     expect(createEntryNamePlaceholder('正文\\第一卷')).toBe(ui.namePlaceholderBody)
   })
 
-  it('剧本正文目录给集名示例（含子目录与反斜杠）', () => {
-    expect(createEntryNamePlaceholder('剧本/正文')).toBe(ui.namePlaceholderScript)
-    expect(createEntryNamePlaceholder('剧本/正文/第一季')).toBe(ui.namePlaceholderScript)
-    expect(createEntryNamePlaceholder('剧本\\正文')).toBe(ui.namePlaceholderScript)
+  it('剧本正文目录（与小说同用顶层 正文/）按项目类型给集名示例', () => {
+    expect(createEntryNamePlaceholder('正文', 'screenplay')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('正文/第一季', 'screenplay')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('正文\\第一季', 'screenplay')).toBe(ui.namePlaceholderScript)
+    expect(createEntryNamePlaceholder('正文', 'novel')).toBe(ui.namePlaceholderBody)
+    expect(createEntryNamePlaceholder('集纲', 'screenplay')).toBe(ui.namePlaceholderOutline)
+    expect(createEntryNamePlaceholder('设计/剧本设定', 'screenplay')).toBe(ui.namePlaceholderDefault)
+    expect(createEntryNamePlaceholder('剧本\\正文')).toBe(ui.namePlaceholderDefault)
     expect(createEntryNamePlaceholder('剧本')).toBe(ui.namePlaceholderDefault)
   })
 })

@@ -457,8 +457,8 @@ describe('settings helper functions', () => {
   describe('出厂目录清单（真源 constants.designCatalog 顶层节点）', () => {
     it('目录树八项齐备（顶层节点名 + 尾斜杠即顶级目录名集合；剧本轨为第八项）', () => {
       const topLevel = C().designCatalog.map(node => `${node.name}/`).sort()
-      expect(topLevel).toEqual(expect.arrayContaining(['设计/', '总纲/', '卷纲/', '章纲/', '正文/', '剧本/', '资料库/', '伏笔/']))
-      expect(topLevel).toHaveLength(8)
+      expect(topLevel).toEqual(expect.arrayContaining(['设计/', '总纲/', '卷纲/', '章纲/', '正文/', '资料库/', '伏笔/']))
+      expect(topLevel).toHaveLength(7)
     })
   })
 })

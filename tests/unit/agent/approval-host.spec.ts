@@ -272,7 +272,7 @@ describe('approval host', () => {
     it('script 按 action 分权：工作区内 write/patch 直接放行，工作区外转 ask', async () => {
       const agent = registerAgent(identity({ allowedTools: [...identity().allowedTools, 'script'] }))
       for (const action of ['write', 'patch'] as const) {
-        const inside = await preExecute(agent, 'script', { action, file_path: '剧本/正文/0001-开端.script', content: 'x' })
+        const inside = await preExecute(agent, 'script', { action, file_path: '正文/0001-开端.script', content: 'x' })
         expect(inside.result, `${action} inside`).toEqual({ kind: 'allow' })
         expect(inside.next).toHaveBeenCalledOnce()
       }
@@ -366,12 +366,12 @@ describe('approval host', () => {
       mocks.mode = 'auto'
       mocks.review = 'ask'
       const agent = registerAgent(identity({ allowedTools: [...identity().allowedTools, 'script'] }))
-      const inspect = await preExecute(agent, 'script', { action: 'inspect', paths: '剧本/正文/0001-开端.script' })
+      const inspect = await preExecute(agent, 'script', { action: 'inspect', paths: '正文/0001-开端.script' })
       expect(inspect.result).toEqual({ kind: 'allow' })
       expect(inspect.next).toHaveBeenCalledOnce()
       expect(mocks.lastReviewParams).toBeNull()
       for (const action of ['write', 'patch'] as const) {
-        const result = await preExecute(agent, 'script', { action, file_path: '剧本/正文/0001-开端.script', content: 'x' })
+        const result = await preExecute(agent, 'script', { action, file_path: '正文/0001-开端.script', content: 'x' })
         expect(result.result.kind, action).toBe('ask')
         expect(result.result.origin, action).toBe('auto-review')
         expect(result.next, action).not.toHaveBeenCalled()

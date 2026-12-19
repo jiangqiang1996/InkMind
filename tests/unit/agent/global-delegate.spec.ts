@@ -20,7 +20,7 @@
  * 无提案队列。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -284,7 +284,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
 
   it('代理不适用于当前作品类型时拒绝（剧本项目不可委派小说专属 writer）', async () => {
     const screenplayDir = join(root, 'nv-screenplay')
-    mkdirSync(join(screenplayDir, C().dirNames.screenplay), { recursive: true })
+    await mkdir(join(screenplayDir, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
     holders.record = { id: 'nv-screenplay', name: '委派剧本', path: screenplayDir }
     await expect(runDelegatedNovelTask({ novelId: 'nv-screenplay', agentId: 'writer', task: '写' }))
       .rejects.toThrow('代理「writer」不适用于当前剧本项目')

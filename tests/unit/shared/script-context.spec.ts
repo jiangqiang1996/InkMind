@@ -4,8 +4,11 @@ import { planScriptContext } from '../../../src/shared/script-context'
 import { C } from '../../../src/shared/app-config'
 
 const d = C().dirNames
-const body = `${d.screenplay}/${d.screenplayBody}`
-const outline = `${d.screenplay}/${d.screenplayOutline}`
+const body = d.screenplayBody
+const outline = d.screenplayOutline
+const settingsPath = `${d.design}/${d.screenplaySettingsDir}/${d.screenplaySettingsFile}`
+const characterPath = `${d.design}/${d.characterDesign}/${d.screenplayCharacterFile}`
+const continuityPath = `${d.foreshadow}/${d.screenplayContinuityFile}`
 
 function plan(overrides: Partial<Parameters<typeof planScriptContext>[0]> = {}) {
   return planScriptContext({
@@ -28,7 +31,7 @@ describe('script-context / 材料包', () => {
   it('锚点为剧本正文：设定/总纲/本集大纲/前后集/角色表/连续性/来源', () => {
     const result = plan()
     expect(result.unitNumber).toBe(2)
-    expect(itemOf(result, 'scriptSettings').paths).toEqual([`${d.screenplay}/${d.screenplaySettingsFile}`])
+    expect(itemOf(result, 'scriptSettings').paths).toEqual([settingsPath])
     expect(itemOf(result, 'mainOutline').paths).toEqual([`${d.mainOutline}/00-总纲.md`])
     expect(itemOf(result, 'episodeOutline').paths).toEqual([`${outline}/0002-夜雨.md`])
     // 正文锚点只注入前后集；当前集由模型按需 read，不重复塞上下文
@@ -43,8 +46,8 @@ describe('script-context / 材料包', () => {
       `${body}/0001-开端.script`,
       `${body}/0003-转折.script`,
     ])
-    expect(itemOf(result, 'scriptCharacters').paths).toEqual([`${d.screenplay}/${d.screenplayCharacterFile}`])
-    expect(itemOf(result, 'scriptContinuity').paths).toEqual([`${d.screenplay}/${d.screenplayContinuityFile}`])
+    expect(itemOf(result, 'scriptCharacters').paths).toEqual([characterPath])
+    expect(itemOf(result, 'scriptContinuity').paths).toEqual([continuityPath])
     expect(itemOf(result, 'scriptSources').paths).toEqual([`${d.mainText}/0001-开端.txt`, `${d.mainText}/0002-雨夜.txt`])
   })
 
@@ -81,5 +84,26 @@ describe('script-context / 材料包', () => {
     expect(result.unitNumber).toBeNull()
     expect(itemOf(result, 'episodeOutline').paths).toEqual([])
     expect(itemOf(result, 'scriptNeighbors').paths).toEqual([])
+  })
+
+  it('来源剧本副本前缀：资料库/来源剧本/正文 锚点读取副本内设定/总纲/集纲/台账', () => {
+    const prefix = `资料库/来源剧本`
+    const refBody = `${prefix}/${d.screenplayBody}`
+    const refOutline = `${prefix}/${d.screenplayOutline}`
+    const result = planScriptContext({
+      anchorRelPath: `${refBody}/0002-夜雨.script`,
+      mainOutlineFiles: [`${prefix}/${d.mainOutline}/00-总纲.md`],
+      outlineFiles: [`${refOutline}/0002-夜雨.md`],
+      scriptFiles: [`${refBody}/0001-开端.script`, `${refBody}/0002-夜雨.script`],
+      hasCharacterFile: true,
+      hasContinuityFile: true,
+      rootPrefix: prefix,
+    })
+    expect(result.unitNumber).toBe(2)
+    expect(itemOf(result, 'scriptSettings').paths).toEqual([`${prefix}/${settingsPath}`])
+    expect(itemOf(result, 'scriptCharacters').paths).toEqual([`${prefix}/${characterPath}`])
+    expect(itemOf(result, 'scriptContinuity').paths).toEqual([`${prefix}/${continuityPath}`])
+    expect(itemOf(result, 'episodeOutline').paths).toEqual([`${refOutline}/0002-夜雨.md`])
+    expect(itemOf(result, 'scriptNeighbors').paths).toEqual([`${refBody}/0001-开端.script`])
   })
 })

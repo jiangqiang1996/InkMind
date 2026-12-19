@@ -1235,7 +1235,7 @@ function scrollToLine(lineNumber: number) {
 }
 
 
-// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 剧本/正文/*.script）──
+// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 正文/*.script）──
 const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptPath(props.activeTab.path)))
 const scriptDoc = computed(() => {
   const tab = props.activeTab

@@ -107,6 +107,7 @@
         @contextmenu="handleChildContextMenu"
         @ai-assist="handleChildAiAssist"
         @move-node="(sourcePath: string, targetDirPath: string) => emit('moveNode', sourcePath, targetDirPath)"
+        @import-external-files="(files: File[], targetDirPath: string) => emit('importExternalFiles', files, targetDirPath)"
       />
     </div>
   </div>
@@ -191,6 +192,7 @@ const emit = defineEmits<{
   contextmenu: [event: MouseEvent, node: FileTreeNodeData]
   aiAssist: [node: FileTreeNodeData]
   moveNode: [sourcePath: string, targetDirPath: string]
+  importExternalFiles: [files: File[], targetDirPath: string]
 }>()
 
 /** 工作空间指令文件名（模板与描述判定共用）：真源 defaults/constants.json paths 段 */
@@ -345,6 +347,16 @@ function handleContextMenu(event: MouseEvent) {
 // 子容器又是本节点的兄弟节点，不存在冒泡到达此处的路径），无需重复守卫
 // 自定义拖拽 MIME：仅受理本树发起的拖拽，外部 text/plain（网页链接/选中文本）拖入不进入放置路径
 const TREE_NODE_MIME = 'application/x-inkmind-tree-node'
+/** 系统外部文件拖入（OS 文件管理器拖拽）：DataTransfer 含 Files 且不是树内节点 MIME */
+function isExternalFileDrag(event: DragEvent): boolean {
+  const types = Array.from(event.dataTransfer?.types ?? [])
+  return types.includes('Files') && !types.includes(TREE_NODE_MIME)
+}
+/** 外部文件放置目标：目录本身；文件节点落到其父目录（根级条目落到工作空间根） */
+function externalDropDir(node: FileTreeNodeData): string {
+  if (node.type === 'directory') return node.path
+  return node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : '.'
+}
 function handleDragStart(event: DragEvent) {
   // 上一拖拽会话的 dragend 兜底监听可能残留（dragend 未到达：如拖拽中树刷新卸载了高亮节点），
   // window 级 once 监听会被下一次任意拖拽（含 FileTabs 标签拖拽）的 dragend 触发、误清本次高亮；
@@ -380,7 +392,16 @@ onBeforeUnmount(() => {
 // 但 clearDragOver 是闭包内纯状态复位，无 DOM 访问，残留无害——保持现状不加 AbortController，避免过度设计
 
 function handleDragOver(event: DragEvent) {
-  // 只有目录节点可作为放置目标
+  // 外部文件拖入：目录与文件节点都可接收（文件节点落到父目录）
+  if (isExternalFileDrag(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer!.dropEffect = 'copy'
+    isDragOver.value = true
+    armDragEndFallback()
+    return
+  }
+  // 内部移动只有目录节点可作为放置目标
   if (props.node.type !== 'directory') return
   // 校验拖拽来源类型：外部拖入（不含本树 MIME）不高亮、不放行放置，杜绝无效移动 IPC
   if (!event.dataTransfer?.types.includes(TREE_NODE_MIME)) return
@@ -399,6 +420,14 @@ function handleDragLeave(event: DragEvent) {
 }
 
 function handleDrop(event: DragEvent) {
+  if (isExternalFileDrag(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    clearDragOver()
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    if (files.length > 0) emit('importExternalFiles', files, externalDropDir(props.node))
+    return
+  }
   if (!event.dataTransfer?.types.includes(TREE_NODE_MIME)) return
   event.preventDefault()
   event.stopPropagation()

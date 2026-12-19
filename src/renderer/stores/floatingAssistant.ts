@@ -610,7 +610,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
         ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
         ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
       })
-      const response = raw as { taskId: string; pending?: 'steer' | 'queue' }
+      const response = raw as { taskId: string; pending?: 'steer' | 'queue' | 'after' }
       // 浮窗没有排队面：主进程若把本轮判成运行中入队（关窗重开/会话产物仍在跑），
       // 绝不能把台账 id 当任务 id 登记（之后不会有任何该 id 的流式/终态事件，界面永久卡在 streaming）。
       // 撤回待送达条目并拒绝本次发送，让用户看到明确原因。

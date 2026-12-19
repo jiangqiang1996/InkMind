@@ -23,7 +23,7 @@ describe('getCatalogChildren', () => {
     it('顶层清单恰为规格认定的七项（顺序同出厂常量）', () => {
       // toEqual 钉住完整集合与顺序：目录级别清单是固定契约，多一项、少一项或换序即失败
       expect(getCatalogChildren('.').map(c => c.name)).toEqual([
-        '设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '剧本', '资料库',
+        '设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库',
       ])
     })
 
@@ -124,7 +124,7 @@ describe('getAllCatalogDescriptions', () => {
     // 软件只认定两级目录（顶层 + 设计 下四项），映射里不得出现第三级路径
     const result = getAllCatalogDescriptions()
     expect(Object.keys(result).sort()).toEqual([
-      '卷纲', '伏笔', '总纲', '正文', '章纲', '剧本', '剧本/大纲', '剧本/正文', '剧本/视觉资产', '资料库',
+      '卷纲', '伏笔', '总纲', '正文', '章纲', '资料库',
       '设计', '设计/世界观', '设计/角色设计', '设计/封面设计', '设计/发版介绍',
     ].sort())
   })
@@ -172,24 +172,32 @@ describe('注入清单（模拟工作空间覆盖）', () => {
 })
 
 describe('按作品类型过滤预设目录建议', () => {
-  it('小说项目根建议不含 剧本/；剧本项目根建议仅 剧本/ 与 资料库/，描述映射同步过滤', () => {
+  it('小说项目根建议含小说结构；剧本项目根与小说同构、没有顶层 剧本/ 且含集纲与视觉资产', () => {
     const novelRoot = getCatalogChildren('.', 'novel').map(item => item.name)
     expect(novelRoot).not.toContain('剧本')
+    expect(novelRoot).not.toContain('集纲')
     expect(novelRoot).toContain('正文')
     expect(getCatalogChildren('剧本', 'novel')).toEqual([])
-    expect(Object.keys(getAllCatalogDescriptions('novel')).some(key => key === '剧本' || key.startsWith('剧本/'))).toBe(false)
-    expect(getCatalogTree('novel').some(entry => entry.path === '剧本' || entry.path.startsWith('剧本/'))).toBe(false)
+    expect(Object.keys(getAllCatalogDescriptions('novel')).some(key => key === '剧本' || key.startsWith('剧本/') || key === '集纲' || key.startsWith('集纲/'))).toBe(false)
+    expect(getCatalogTree('novel').some(entry => entry.path === '剧本' || entry.path.startsWith('剧本/') || entry.path === '集纲')).toBe(false)
 
     const screenplayRoot = getCatalogChildren('.', 'screenplay').map(item => item.name)
-    expect(screenplayRoot).toEqual(['剧本', '资料库'])
-    expect(getCatalogChildren('剧本', 'screenplay').map(item => item.name)).toEqual(['大纲', '正文', '视觉资产'])
-    expect(getCatalogChildren('设计', 'screenplay')).toEqual([])
+    expect(screenplayRoot).toEqual(['设计', '总纲', '集纲', '正文', '伏笔', '资料库'])
+    expect(screenplayRoot).not.toContain('剧本')
+    expect(getCatalogChildren('设计', 'screenplay').map(item => item.name)).toEqual(['剧本设定', '角色设计', '视觉资产'])
+    expect(getCatalogChildren('设计/视觉资产', 'screenplay').map(item => item.name)).toEqual(['角色', '场景', '道具'])
+    expect(getCatalogChildren('剧本', 'screenplay')).toEqual([])
     const screenplayDesc = getAllCatalogDescriptions('screenplay')
-    expect(screenplayDesc['剧本']).toBeTruthy()
-    expect(screenplayDesc['剧本/视觉资产']).toBeTruthy()
-    expect(screenplayDesc['设计']).toBeUndefined()
+    expect(screenplayDesc['设计/剧本设定']).toBeTruthy()
+    expect(screenplayDesc['设计/角色设计']).toBeTruthy()
+    expect(screenplayDesc['设计/视觉资产']).toBeTruthy()
+    expect(screenplayDesc['集纲']).toBeTruthy()
+    expect(screenplayDesc['设计']).toBeTruthy()
+    expect(screenplayDesc['剧本']).toBeUndefined()
     expect(getCatalogTree('screenplay').map(entry => entry.path)).toEqual([
-      '剧本', '剧本/大纲', '剧本/正文', '剧本/视觉资产', '资料库',
+      '设计', '设计/剧本设定', '设计/角色设计', '设计/视觉资产',
+      '设计/视觉资产/角色', '设计/视觉资产/场景', '设计/视觉资产/道具',
+      '总纲', '集纲', '正文', '伏笔', '资料库',
     ])
   })
 })

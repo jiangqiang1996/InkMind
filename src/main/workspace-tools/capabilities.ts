@@ -1033,7 +1033,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'create_screenplay',
     title: '创建剧本',
-    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；生成 剧本/ 与 资料库/ 标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
+    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构（设计/总纲/集纲/正文/伏笔/资料库，无顶层 剧本/），生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
       + 'name 为剧本名，author 为作者名（都可留空）；'
       + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源小说/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝。',
     parameters: {

@@ -11,9 +11,11 @@ import { C } from '../../shared/app-config.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
 import { bodyChapterEntry, planWritingContext } from '../../shared/writing-context.js'
 import { planScriptContext } from '../../shared/script-context.js'
-import { isScriptOutlinePath, isScriptPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
+import { isScriptBodyPath, isScriptOutlineBodyPath, parseScript, parseScriptUnitNumber } from '../../shared/script-format.js'
+import { SOURCE_REFERENCE_DIRS } from '../../shared/work-kind.js'
 import { hashString } from '../../shared/pipeline/fingerprint.js'
 import { listScriptFiles, listTextFiles, listEntryNames, listOutlineFiles } from '../fs/dir-listing.js'
+import { screenplayCharacterPath, screenplayContinuityPath } from '../../shared/screenplay-settings.js'
 import { writeLog } from '../logger.js'
 import { readHostText } from './security.js'
 
@@ -122,17 +124,21 @@ async function scriptContext(cwd: string, item: PipelineWorkItem | undefined, sc
   const d = C().dirNames
   const itemPath = item?.path
   const anchor = scriptAnchor
-    ?? (itemPath && (isScriptPath(itemPath) || isScriptOutlinePath(itemPath)) ? itemPath : undefined)
-  const outlineDir = `${d.screenplay}/${d.screenplayOutline}`
-  const bodyDir = `${d.screenplay}/${d.screenplayBody}`
+    ?? (itemPath && (isScriptBodyPath(itemPath) || isScriptOutlineBodyPath(itemPath)) ? itemPath : undefined)
+  // 小说化模板从 来源剧本 副本读剧本材料；剧本项目本体用顶层目录
+  const sourcePrefix = SOURCE_REFERENCE_DIRS.screenplay
+  const rootPrefix = anchor?.replace(/\\/g, '/').startsWith(`${sourcePrefix}/`) ? sourcePrefix : ''
+  const prefixed = (rel: string): string => rootPrefix ? `${rootPrefix}/${rel}` : rel
+  const outlineDir = prefixed(d.screenplayOutline)
+  const bodyDir = prefixed(d.screenplayBody)
   const [mainOutlineFiles, outlineFiles, scriptFiles, characterContent, continuityContent] = await Promise.all([
-    listOutlineFiles(cwd, d.mainOutline),
+    listOutlineFiles(cwd, prefixed(d.mainOutline)),
     listOutlineFiles(cwd, outlineDir),
     listScriptFiles(cwd, bodyDir),
-    readOptional(cwd, `${d.screenplay}/${d.screenplayCharacterFile}`),
-    readOptional(cwd, `${d.screenplay}/${d.screenplayContinuityFile}`),
+    readOptional(cwd, screenplayCharacterPath(rootPrefix)),
+    readOptional(cwd, screenplayContinuityPath(rootPrefix)),
   ])
-  const anchorBody = anchor && isScriptPath(anchor)
+  const anchorBody = anchor && isScriptBodyPath(anchor)
     ? anchor
     : anchor
       ? (() => {
@@ -154,6 +160,7 @@ async function scriptContext(cwd: string, item: PipelineWorkItem | undefined, sc
       sources,
       hasCharacterFile: characterContent !== undefined,
       hasContinuityFile: continuityContent !== undefined,
+      ...(rootPrefix ? { rootPrefix } : {}),
     })
     writeLog('info', 'pipeline', `script_context_planned anchor=${anchor} unit=${plan.unitNumber ?? '-'} items=${plan.items.map(planned => `${planned.kind}[${planned.paths.length}]`).join(' | ')}`)
     for (const planned of plan.items) {

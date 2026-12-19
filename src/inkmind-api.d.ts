@@ -278,6 +278,14 @@ declare global {
       moveEntry: (data: { srcPath: string; destDirPath: string }) => Promise<{ success: boolean; finalPath: string }>
       /** 复制文件/目录到目标目录（粘贴-复制语义）；同名冲突自动派生副本名，finalPath 为最终相对路径 */
       copyEntry: (data: { srcPath: string; destDirPath: string }) => Promise<{ success: boolean; finalPath: string }>
+      /** 导入系统外部文件/文件夹到目标目录（左侧树拖入/粘贴）；同名冲突派生副本名，失败条目进 errors */
+      importExternal: (data: { sourcePaths: string[]; destDirPath: string }) => Promise<{
+        success: boolean
+        entries: Array<{ sourcePath: string; finalPath: string; kind: 'file' | 'directory' }>
+        errors: Array<{ sourcePath: string; reason: string }>
+      }>
+      /** 取 Electron File 对象的磁盘绝对路径（webUtils 代理；非磁盘文件返回空串） */
+      pathForFile: (file: File) => string
       /** 解析条目的工作空间绝对路径（文件树「复制路径」）；拒绝 .inkmind 与越界路径 */
       resolveAbsPath: (data: { path: string }) => Promise<{ absPath: string }>
       searchInFiles: (data: SearchInFilesInput) => Promise<SearchInFilesResult>

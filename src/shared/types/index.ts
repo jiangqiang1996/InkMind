@@ -37,7 +37,7 @@ export interface NovelItem {
   createdAt: string
   /** 上次进入作品工作空间的时刻（ISO 串）；从未打开过为 null */
   lastOpenedAt: string | null
-  /** 小说项目为章节数（正文/*.txt），剧本项目为集数（剧本/正文/*.script） */
+  /** 小说项目为章节数（正文/*.txt），剧本项目为集数（正文/*.script） */
   chapterCount: number
   /** 作品类型（创建时固化；旧记录按目录事实推导） */
   kind?: WorkTrack
@@ -179,15 +179,18 @@ export interface ChatMessage {
   commandResult?: { name: string; ok: boolean }
 }
 
-/** 待送达消息的投递方式（与主进程 dsh inbox 语义一一对应）：
- *  steer=插话（下一个步骤边界送达，不打断当前生成）；queue=排队（当前轮收尾后逐条送达） */
-export type PendingDelivery = 'steer' | 'queue'
+/** 待送达消息的投递方式（与主进程投递语义一一对应）：
+ *  steer=插话（下一个步骤边界送达，不打断当前生成）；queue=排队（当前轮收尾后逐条送达）；
+ *  after=结束后发送（不进当前任务，等整个任务彻底收尾后作为独立下一轮继续，基于上一轮结果） */
+export type PendingDelivery = 'steer' | 'queue' | 'after'
 
-/** 排队区条目（渲染层排队消息汇总条的展示单位；不进入消息流，送达时物化为正式消息） */
+/** 排队区条目（渲染层延期消息汇总条的展示单位；不进入消息流，送达时物化为正式消息） */
 export interface PendingQueueItem {
   id: string
   text: string
   createdAt: string
+  /** 延期投递方式：queue=当前轮结束后排队送达（缺省）；after=整个任务结束后发送下一轮 */
+  delivery?: 'queue' | 'after'
   /** 送达后重放消息的重试上下文（进入消息流时挂到 user/assistant 消息上） */
   retryContext: ChatRetryContext
 }

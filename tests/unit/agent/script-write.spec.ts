@@ -14,7 +14,7 @@ import { rmWithRetry } from '../../helpers/cleanup'
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() } }))
 
 const NOVEL_ID = 'novel-script'
-const SCRIPT = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+const SCRIPT = `${C().dirNames.screenplayBody}/0001-夜雨.script`
 const BROKEN = '\uFFFD'
 
 const SAMPLE = `〔集〕第1集 夜雨
@@ -44,7 +44,7 @@ function domain() {
 
 beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-write-'))
-  await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+  await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
 })
 
 afterEach(async () => {
@@ -128,11 +128,11 @@ describe('script-write / 整集写入', () => {
   it('拒绝非剧本路径', async () => {
     const result = await writeWholeScript(domain(), '正文/0001-开端.txt', SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
     expect(result.ok).toBe(false)
-    expect(result.reason).toContain('剧本/正文')
+    expect(result.reason).toContain('正文')
   })
 
   it('拒绝越界路径与没有场次的空剧本', async () => {
-    const traversal = await writeWholeScript(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
+    const traversal = await writeWholeScript(domain(), `${C().dirNames.screenplayBody}/\u0000逃逸.script`, SAMPLE, { agentId: 'screenwriter', taskId: 't1' })
     expect(traversal.ok).toBe(false)
     const empty = await writeWholeScript(domain(), SCRIPT, '〔集〕第1集 空\n', { agentId: 'screenwriter', taskId: 't1' })
     expect(empty.ok).toBe(false)
@@ -277,7 +277,7 @@ describe('script-write / 按行修补', () => {
     const base = { agentId: 'screenwriter', taskId: 't1' }
     expect((await patchScript(domain(), '正文/0001-开端.txt', [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
     expect((await patchScript(domain(), SCRIPT, [], base)).ok).toBe(false)
-    expect((await patchScript(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
+    expect((await patchScript(domain(), `${C().dirNames.screenplayBody}/\u0000逃逸.script`, [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
     expect((await patchScript(domain(), SCRIPT, [{ startLine: 1, endLine: 1, text: 'x' }], base)).ok).toBe(false)
     await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
     expect((await patchScript(domain(), SCRIPT, [{ startLine: 1.5, endLine: 2, text: 'x' }], base)).ok).toBe(false)
@@ -302,7 +302,7 @@ describe('script-write / 体检', () => {
 
   it('非剧本路径/越界路径/文件缺失返回可读原因', async () => {
     expect((await inspectScriptFile(domain(), '正文/0001-开端.txt')).ok).toBe(false)
-    expect((await inspectScriptFile(domain(), `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`)).ok).toBe(false)
+    expect((await inspectScriptFile(domain(), `${C().dirNames.screenplayBody}/\u0000逃逸.script`)).ok).toBe(false)
     expect((await inspectScriptFile(domain(), SCRIPT)).ok).toBe(false)
   })
 })

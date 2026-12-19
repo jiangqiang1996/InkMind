@@ -224,6 +224,23 @@ describe('chat store — 补充', () => {
     expect(store.pendingQueue[0]).toMatchObject({ id: 'pending-2', text: '第二条' })
   })
 
+  it('sendMessage：显式结束后发送不进消息流，入排队区并标 delivery=after', async () => {
+    const { store, inkmind } = await freshChat()
+    await store.sendMessage('第一条')
+    const ownerTaskId = store.activeTaskId
+
+    inkmind.agent.chat.mockResolvedValue({ kind: 'chat', taskId: 'pending-after', accepted: true, pending: 'after' })
+    const accepted = await store.sendMessage('第二条', {}, undefined, false, 'after')
+
+    expect(accepted).toBe(true)
+    expect(store.chatState).toBe('streaming')
+    expect(store.activeTaskId).toBe(ownerTaskId)
+    expect(store.messages).toHaveLength(2)
+    expect(store.pendingQueue).toHaveLength(1)
+    expect(store.pendingQueue[0]).toMatchObject({ id: 'pending-after', text: '第二条', delivery: 'after' })
+    expect(inkmind.agent.chat).toHaveBeenLastCalledWith(expect.objectContaining({ delivery: 'after' }))
+  })
+
   it('sendMessage：响应到岸时宿主轮已收口（activeTaskId 空）——插话与排队都不把状态钉在 sending', async () => {
     const { store, inkmind } = await freshChat()
     await store.sendMessage('第一条')

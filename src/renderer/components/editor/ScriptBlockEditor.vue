@@ -28,6 +28,7 @@
         <span class="sbe-range" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
         <span class="sbe-range" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span class="sbe-range" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
+        <span class="sbe-range" :class="rangeCheck.sceneSeconds.ok ? 'is-ok' : 'is-bad'">单场 {{ sceneSecondsRangeText }}</span>
         <span v-if="doc.issues.length > 0" class="sbe-issue-chip" :class="{ 'has-error': errorCount > 0 }">{{ errorCount > 0 ? `${errorCount} 个格式错误` : `${doc.issues.length} 条提示` }}</span>
       </div>
       <div class="sbe-actions">
@@ -123,7 +124,7 @@
             @input="emitChange"
             @keydown="onSceneFieldKeydown($event, sceneIndex, 'time')"
           />
-          <span class="sbe-scene-meta">{{ sceneWords(sceneIndex) }} 字</span>
+          <span class="sbe-scene-meta">{{ sceneWords(sceneIndex) }} 字 · 约 {{ sceneSecondsOf(sceneIndex) }} 秒</span>
           <button type="button" class="sbe-icon-btn" :disabled="locked" :aria-label="collapsed.has(scene) ? '展开本场' : '收起本场'" :title="collapsed.has(scene) ? '展开本场' : '收起本场'" @click="toggleScene(scene)">
             {{ collapsed.has(scene) ? '▸' : '▾' }}
           </button>
@@ -268,6 +269,7 @@ import {
   type ScriptRangeCheckItem,
   type ScriptScene,
 } from '@shared/script-format'
+import { mergeScreenplayRanges, parseScreenplaySettings, screenplaySettingsPath } from '@shared/screenplay-settings'
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved'
 
@@ -313,12 +315,26 @@ const doc = computed(() => parseScript(serialized.value, { fileName: fileName.va
 const displayTitle = computed(() => model.value.header.title || fileName.value)
 const errorCount = computed(() => doc.value.issues.filter(item => item.severity === 'error').length)
 const rangeCheck = computed(() => checkScriptRanges(doc.value.stats, ranges.value))
+const sceneSecondsRangeText = computed(() => {
+  const check = rangeCheck.value.sceneSeconds
+  if (check.min === null || check.max === null) return `${check.longest} 秒`
+  return `${check.longest}/${check.min}–${check.max} 秒`
+})
+function sceneSecondsOf(index: number): number {
+  return doc.value.scenes[index]?.estimatedSeconds ?? 0
+}
 
 onMounted(async () => {
   try {
     const response = await window.inkmind.builtinTools.get()
     const variables = response.tools.find((tool: { id: string }) => tool.id === 'writing_params')?.variables
-    ranges.value = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount)
+    const base = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount, variables?.sceneSeconds)
+    try {
+      const projectFile = await window.inkmind.editor.readFile(screenplaySettingsPath())
+      ranges.value = mergeScreenplayRanges(base, parseScreenplaySettings(projectFile.content))
+    } catch {
+      ranges.value = base
+    }
   } catch {
     // 读取失败保留出厂区间；落盘工具仍按宿主持久化值裁决
   }
@@ -374,6 +390,7 @@ function makeScene(number: number): ScriptScene {
     startLine: 0,
     endLine: 0,
     words: 0,
+    estimatedSeconds: 0,
   }
 }
 

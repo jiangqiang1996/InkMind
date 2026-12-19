@@ -1,4 +1,4 @@
-// MCP 创作事务适配执行体（workspace-tools/authoring-ops）单测：
+﻿// MCP 创作事务适配执行体（workspace-tools/authoring-ops）单测：
 // 剧本事务 / 章节事务 / 字数 / 正文体检 / 标题查重 / 草稿保存走真实临时工作空间与真实事务模块。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { rmWithRetry } from '../../helpers/cleanup'
 const state = vi.hoisted(() => ({
   root: '',
   chapterWords: '1-20000',
-  scriptRanges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' },
+  scriptRanges: { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' },
   chapterWordsFail: false,
   scriptRangesFail: false,
   flavorAvailable: false,
@@ -144,7 +144,7 @@ let screenplay: Awaited<ReturnType<typeof createNovel>>
 beforeEach(async () => {
   state.root = await mkdtemp(join(tmpdir(), 'inkmind-authoring-'))
   state.chapterWords = '1-20000'
-  state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+  state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' }
   state.chapterWordsFail = false
   state.scriptRangesFail = false
   state.flavorAvailable = false
@@ -165,7 +165,7 @@ afterEach(async () => {
 
 describe('MCP 创作事务适配执行体', () => {
   it('剧本事务 write/patch/inspect：真实落盘、场号归一与体检回执', async () => {
-    const rel = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+    const rel = `${C().dirNames.screenplayBody}/0001-夜雨.script`
     const written = await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: rel, content: SCRIPT_SAMPLE }) as {
       filePath: string; scenes: number; words: number; range: { ok: boolean }
     }
@@ -192,8 +192,8 @@ describe('MCP 创作事务适配执行体', () => {
 
   it('剧本事务：缺参/非剧本路径/非法 action 均报可读错误', async () => {
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/0001.txt', content: 'x' }))
-      .rejects.toThrow('剧本/正文')
-    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '剧本/正文/0001.script', patches: [] }))
+      .rejects.toThrow('正文')
+    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/0001.script', patches: [] }))
       .rejects.toThrow('缺少 patches')
     await expect(scriptOperation({ action: 'inspect', novelId: screenplay.id, paths: '' }))
       .rejects.toThrow('paths')
@@ -261,7 +261,7 @@ describe('MCP 创作事务适配执行体', () => {
 })
 
 describe('authoring-ops 错误分支与补充路径', () => {
-  const SCRIPT_REL = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+  const SCRIPT_REL = `${C().dirNames.screenplayBody}/0001-夜雨.script`
 
   it('script：参数/路径/格式/回执 notes 与范围回退', async () => {
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, content: 'x' })).rejects.toThrow('file_path')
@@ -272,18 +272,18 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(scriptOperation({ action: 'write', file_path: '/tmp/outside.script', content: SCRIPT_SAMPLE })).rejects.toThrow('不在任何作品目录内')
     await expect(scriptOperation({ action: 'write', file_path: SCRIPT_REL, content: SCRIPT_SAMPLE })).rejects.toThrow('作品目录前缀')
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: SCRIPT_REL, content: '   ' })).rejects.toThrow('缺少 content')
-    await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/x.txt', content: SCRIPT_SAMPLE })).rejects.toThrow('剧本/正文')
+    await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/x.txt', content: SCRIPT_SAMPLE })).rejects.toThrow('正文')
     await expect(scriptOperation({
       action: 'write', novelId: screenplay.id, file_path: SCRIPT_REL, content: '场X 内景 地点 夜',
     })).rejects.toThrow('剧本格式错误')
 
     // 作品内相对路径带作品目录前缀 + 绝对路径两种写法
-    const absScript = join(screenplay.path, C().dirNames.screenplay, C().dirNames.screenplayBody, '0002-绝对.script')
+    const absScript = join(screenplay.path, C().dirNames.screenplayBody, '0002-绝对.script')
     const writtenAbs = await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: absScript, content: SCRIPT_SAMPLE }) as { filePath: string }
-    expect(writtenAbs.filePath).toBe(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0002-绝对.script`)
-    const prefixed = `${screenplay.id}/${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0003-前缀.script`
+    expect(writtenAbs.filePath).toBe(`${C().dirNames.screenplayBody}/0002-绝对.script`)
+    const prefixed = `${screenplay.id}/${C().dirNames.screenplayBody}/0003-前缀.script`
     const writtenPrefixed = await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: prefixed, content: SCRIPT_SAMPLE }) as { filePath: string }
-    expect(writtenPrefixed.filePath).toBe(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0003-前缀.script`)
+    expect(writtenPrefixed.filePath).toBe(`${C().dirNames.screenplayBody}/0003-前缀.script`)
 
     // 区间读取失败按出厂默认回退；默认区间不达标时 notes 写出未达标项
     state.scriptRangesFail = true
@@ -291,7 +291,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
       const shortScript = '〔集〕第1集 短\n\n场1 内景 房间 日\n> 短。\n'
       const fallback = await scriptOperation({
         action: 'write', novelId: screenplay.id,
-        file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0004-回退.script`,
+        file_path: `${C().dirNames.screenplayBody}/0004-回退.script`,
         content: shortScript,
       }) as { range: { ok: boolean }; notes?: string[] }
       expect(fallback.range.ok).toBe(false)
@@ -299,31 +299,31 @@ describe('authoring-ops 错误分支与补充路径', () => {
     } finally {
       state.scriptRangesFail = false
     }
-    state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2' }
+    state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2', sceneSeconds: '1-2' }
     try {
       const narrow = await scriptOperation({
         action: 'write', novelId: screenplay.id,
-        file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0005-区间.script`,
+        file_path: `${C().dirNames.screenplayBody}/0005-区间.script`,
         content: SCRIPT_SAMPLE,
       }) as { notes?: string[] }
       expect(narrow.notes?.join('|')).toContain('字数')
     } finally {
-      state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+      state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' }
     }
 
     // patch：补丁形态错误、非剧本路径、目标缺失与补丁后格式错误
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: 'x' })).rejects.toThrow('补丁数组')
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: [{}] })).rejects.toThrow('start_line')
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: [{ start_line: 1, end_line: 1 }] })).rejects.toThrow('缺 text')
-    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/x.txt', patches: [] })).rejects.toThrow('剧本/正文')
+    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/x.txt', patches: [] })).rejects.toThrow('正文')
     await expect(scriptOperation({
       action: 'patch', novelId: screenplay.id,
-      file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/9999-缺失.script`,
+      file_path: `${C().dirNames.screenplayBody}/9999-缺失.script`,
       patches: [{ start_line: 1, end_line: 1, text: 'x' }],
     })).rejects.toThrow('读取剧本失败')
     await expect(scriptOperation({
       action: 'patch', novelId: screenplay.id,
-      file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0002-绝对.script`,
+      file_path: `${C().dirNames.screenplayBody}/0002-绝对.script`,
       patches: [{ start_line: 1, end_line: 1, text: '场X 内景 地点 夜' }],
     })).rejects.toThrow('剧本格式错误')
 
@@ -332,20 +332,20 @@ describe('authoring-ops 错误分支与补充路径', () => {
       action: 'inspect', novelId: screenplay.id,
       paths: [
         '正文/x.txt',
-        `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/9999-缺失.script`,
+        `${C().dirNames.screenplayBody}/9999-缺失.script`,
         '../escape.script',
-        `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0002-绝对.script`,
+        `${C().dirNames.screenplayBody}/0002-绝对.script`,
       ],
     }) as { files: Array<{ error?: string; scenes?: number }> }
     expect(inspected.files).toHaveLength(4)
-    expect(inspected.files[0].error).toContain('剧本/正文')
+    expect(inspected.files[0].error).toContain('正文')
     expect(inspected.files[1].error).toContain('读取剧本失败')
     expect(inspected.files[2].error).toBeTruthy()
     expect(inspected.files[3].scenes).toBe(3)
   })
 
   it('script：无 novelId 的绝对路径解析与 inspect 无有效路径', async () => {
-    const abs = join(screenplay.path, C().dirNames.screenplay, C().dirNames.screenplayBody, '0001-夜雨.script')
+    const abs = join(screenplay.path, C().dirNames.screenplayBody, '0001-夜雨.script')
     const written = await scriptOperation({ action: 'write', file_path: abs, content: SCRIPT_SAMPLE }) as { filePath: string }
     expect(written.filePath).toContain('0001-夜雨.script')
     await expect(scriptOperation({ action: 'inspect', paths: ' , ' })).rejects.toThrow('paths')
@@ -353,10 +353,10 @@ describe('authoring-ops 错误分支与补充路径', () => {
 
   it('无 novelId 前缀路径解析：目录名命中作品并剥离前缀，仅给作品目录名时拒绝空相对路径', async () => {
     const { resolveAuthoringTarget } = await import('../../../src/main/workspace-tools/authoring-ops.js')
-    const prefixed = `${screenplay.id}/${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+    const prefixed = `${screenplay.id}/${C().dirNames.screenplayBody}/0001-夜雨.script`
     const target = await resolveAuthoringTarget(undefined, prefixed, 'file_path')
     expect(target.novelId).toBe(screenplay.id)
-    expect(target.relPath).toBe(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`)
+    expect(target.relPath).toBe(`${C().dirNames.screenplayBody}/0001-夜雨.script`)
     await expect(resolveAuthoringTarget(undefined, screenplay.id, 'file_path')).rejects.toThrow('不是合法的作品内相对路径')
   })
 
@@ -583,7 +583,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
       await rmWithRetry(externalRoot)
     }
     // 剧本 .script 自动区间 + 显式 min/max
-    const scriptRel = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+    const scriptRel = `${C().dirNames.screenplayBody}/0001-夜雨.script`
     await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: scriptRel, content: SCRIPT_SAMPLE })
     const scriptCount = await countWordsOperation({ path: `${screenplay.id}/${scriptRel}` }) as { autoRange?: string; within: boolean }
     expect(scriptCount.autoRange).toBe('screenplay')

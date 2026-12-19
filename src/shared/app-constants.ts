@@ -765,6 +765,7 @@ export interface IpcChannelNames {
   EDITOR_SCRIPT_LINEAGE: string
   EDITOR_MOVE_ENTRY: string
   EDITOR_COPY_ENTRY: string
+  EDITOR_IMPORT_EXTERNAL: string
   EDITOR_RESOLVE_ABS_PATH: string
   EDITOR_SEARCH_IN_FILES: string
   EDITOR_REPLACE_IN_FILES: string
@@ -1229,20 +1230,30 @@ interface DirNamesConfig {
   characterIndexFile: string
   /** 伏笔目录名（工作空间根顶层） */
   foreshadow: string
-  /** 剧本轨道目录名（工作空间根顶层；不随建书自动创建） */
-  screenplay: string
-  /** 剧本大纲子目录名（剧本/ 下） */
+  /** 剧本分集大纲目录名（工作空间根顶层：集纲） */
   screenplayOutline: string
-  /** 剧本正文子目录名（剧本/ 下） */
+  /** 剧本正文目录名（工作空间根顶层：正文，与小说同用 正文/） */
   screenplayBody: string
   /** 剧本正文扩展名 */
   screenplayBodyFileExt: string
-  /** 剧本设定文件名（剧本/ 下；目标形态、集数、时长、改编尺度） */
+  /** 剧本设定子目录名（设计/ 下） */
+  screenplaySettingsDir: string
+  /** 剧本设定文件名（设计/剧本设定/ 下；目标形态、集数、时长、单场时长、大纲分组、改编尺度） */
   screenplaySettingsFile: string
-  /** 剧本角色表文件名（剧本/ 下） */
+  /** 剧本角色表文件名（设计/角色设计/ 下） */
   screenplayCharacterFile: string
-  /** 剧本连续性台账文件名（剧本/ 下） */
+  /** 剧本连续性台账文件名（伏笔/ 下） */
   screenplayContinuityFile: string
+  /** 剧本视觉资产子目录名（设计/ 下） */
+  screenplayVisualAssetsDir: string
+  /** 剧本视觉资产索引文件名（设计/视觉资产/ 下） */
+  screenplayVisualAssetsIndexFile: string
+  /** 视觉资产：角色子目录名 */
+  screenplayVisualAssetsCharacterDir: string
+  /** 视觉资产：场景子目录名 */
+  screenplayVisualAssetsSceneDir: string
+  /** 视觉资产：道具子目录名 */
+  screenplayVisualAssetsPropDir: string
   /** 全局助手临时文件目录（工作空间根顶层；代理临时产物落点） */
   temp: string
 }
@@ -1832,6 +1843,9 @@ interface UiMessagesConfig {
   pendingDemoteHint: string
   pendingCancel: string
   pendingCancelHint: string
+  /** 结束后发送条目徽标与提示 */
+  pendingAfterTag: string
+  pendingAfterHint: string
   pendingDemoted: string
   pendingPromoted: string
   pendingCancelled: string
@@ -1892,10 +1906,11 @@ interface UiMessagesConfig {
   pendingQueueDockTitle: string
   /** 会话命令不能排队发送的提示 */
   commandCannotQueue: string
-  /** 运行态发送方式菜单与提示行（插话/排队两档） */
+  /** 运行态发送方式菜单与提示行（插话/排队/结束后发送三档） */
   deliveryMenuLabel: string
   deliverySteerSend: string
   deliveryQueueSend: string
+  deliveryAfterSend: string
   deliveryHint: string
   /** AI 互斥占用入口短提示（选区动作/文章重写） */
   aiMutexEntry: string
@@ -2122,6 +2137,10 @@ interface ScreenplayWritingConfig {
   sceneCountKey: string
   /** 出厂缺省单集场数区间 */
   defaultSceneCount: string
+  /** settings.yaml 分节内单场时长区间的键名 */
+  sceneSecondsKey: string
+  /** 出厂缺省单场时长区间（秒；一般 15 秒以内） */
+  defaultSceneSeconds: string
   /** 时长估算语速（字/分钟） */
   wordsPerMinute: number
 }
@@ -2146,7 +2165,7 @@ interface WritingConfig {
   bodyIndent: string
   /** 章节标题行装配（序号取自文件名的章号，标题取自文件名标题段或模型首行） */
   chapterTitle: ChapterTitleConfig
-  /** 剧本/短剧写作参数（单集时长、字数、场数区间与时长估算语速） */
+  /** 剧本写作参数（单集时长、单集字数、单集场数与单场时长区间、时长估算语速） */
   screenplay: ScreenplayWritingConfig
   /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页，
    *  仅保留 writing-range 区间校验实际消费的消息） */
@@ -3472,8 +3491,10 @@ export interface AppConstants {
   websearch: WebSearchConfig
   /** 自定义代理段（plan §3） */
   customAgent: CustomAgentConfig
-  /** 受控目录清单（设计/资料库子树与顶层节点；种子文件与惰性创建由清单驱动） */
+  /** 受控目录清单（小说：设计/资料库子树与顶层节点；种子文件与惰性创建由清单驱动） */
   designCatalog: CatalogNode[]
+  /** 剧本项目目录清单（顶层与小说同构：设计/总纲/集纲/正文/伏笔/资料库，无 剧本/ 一层） */
+  screenplayCatalog: CatalogNode[]
   /** 大纲三格式注册表（扩展名/展示名/骨架；shared/outline-formats.ts 唯一读取面） */
   outlineFormats: OutlineFormatsConfig
   /** 角色关系图段（扫描/解析上限与关系类型词典；shared/character-card-format.ts 唯一读取面） */

@@ -1,0 +1,7 @@
+{
+  "tools": [
+    "read",
+    "script",
+    "inspect_body"
+  ]
+}

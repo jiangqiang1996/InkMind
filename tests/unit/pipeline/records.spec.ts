@@ -293,7 +293,7 @@ describe('写盘失败只留痕不中断运行', () => {
     const plan = crashPlan()
     plan.units[0]!.reads = [{ of: 'script-context' }]
     plan.units[0]!.acceptance = {
-      hard: [{ kind: 'script-format' }, { kind: 'script-format', path: '剧本/正文/0001-开端.script' }],
+      hard: [{ kind: 'script-format' }, { kind: 'script-format', path: '正文/0001-开端.script' }],
       style: [],
       maxQualityRepairs: 1,
     }

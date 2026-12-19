@@ -34,26 +34,29 @@ afterEach(async () => {
 
 describe('剧本上下文材料包', () => {
   async function seed() {
-    await mkdir(join(cwd, '总纲'), { recursive: true })
-    await mkdir(join(cwd, '剧本', '大纲'), { recursive: true })
-    await mkdir(join(cwd, '剧本', '正文'), { recursive: true })
-    await mkdir(join(cwd, '正文'), { recursive: true })
-    await writeFile(join(cwd, '总纲', '00-总纲.md'), '总纲内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '00-剧本设定.md'), '剧本设定内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '角色表.md'), '角色表内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '连续性台账.md'), '连续性内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '大纲', '0001-开端.md'), '本集大纲内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '大纲', '0002-承接.md'), '下一集大纲内容', 'utf-8')
-    await writeFile(join(cwd, '剧本', '正文', '0001-开端.script'), '〔集〕第1集 开端\n〔改编自〕正文/0001-开端.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
-    await writeFile(join(cwd, '剧本', '正文', '0002-承接.script'), '〔集〕第2集 承接\n\n场1 内景 房间 夜\n△ 乙。\n', 'utf-8')
-    await writeFile(join(cwd, '正文', '0001-开端.txt'), '来源章节内容', 'utf-8')
+    const d = (await import('../../../src/shared/app-config')).C().dirNames
+    await mkdir(join(cwd, d.mainOutline), { recursive: true })
+    await mkdir(join(cwd, d.design, d.screenplaySettingsDir), { recursive: true })
+    await mkdir(join(cwd, d.design, d.characterDesign), { recursive: true })
+    await mkdir(join(cwd, d.foreshadow), { recursive: true })
+    await mkdir(join(cwd, d.screenplayOutline), { recursive: true })
+    await mkdir(join(cwd, d.screenplayBody), { recursive: true })
+    await writeFile(join(cwd, d.mainOutline, '00-总纲.md'), '总纲内容', 'utf-8')
+    await writeFile(join(cwd, d.design, d.screenplaySettingsDir, d.screenplaySettingsFile), '剧本设定内容', 'utf-8')
+    await writeFile(join(cwd, d.design, d.characterDesign, d.screenplayCharacterFile), '角色表内容', 'utf-8')
+    await writeFile(join(cwd, d.foreshadow, d.screenplayContinuityFile), '连续性内容', 'utf-8')
+    await writeFile(join(cwd, d.screenplayOutline, '0001-开端.md'), '本集大纲内容', 'utf-8')
+    await writeFile(join(cwd, d.screenplayOutline, '0002-承接.md'), '下一集大纲内容', 'utf-8')
+    await writeFile(join(cwd, d.screenplayBody, '0001-开端.script'), '〔集〕第1集 开端\n〔改编自〕正文/0001-开端.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
+    await writeFile(join(cwd, d.screenplayBody, '0002-承接.script'), '〔集〕第2集 承接\n\n场1 内景 房间 夜\n△ 乙。\n', 'utf-8')
+    await writeFile(join(cwd, d.screenplayBody, '0001-开端.txt'), '来源章节内容', 'utf-8')
   }
 
   it('正文锚点：设定/总纲/本集大纲/前后集/角色表/连续性/来源；重复键只留首条', async () => {
     await seed()
     const inputs = await resolve(
       [{ of: 'script-context' }, { of: 'writing-context' }],
-      { item: item('0001-开端', '剧本/正文/0001-开端.script'), scriptAnchor: '剧本/正文/0001-开端.script' },
+      { item: item('0001-开端', '正文/0001-开端.script'), scriptAnchor: '正文/0001-开端.script' },
     )
     const text = inputs.map(input => input.content).join('\n')
     expect(text).toContain('剧本设定内容')
@@ -61,8 +64,8 @@ describe('剧本上下文材料包', () => {
     expect(text).toContain('本集大纲内容')
     expect(text).toContain('角色表内容')
     expect(text).toContain('连续性内容')
-    expect(text).toContain('【本集剧本大纲｜剧本/大纲/0001-开端.md】')
-    expect(text).toContain('【前后集剧本｜剧本/正文/0002-承接.script】')
+    expect(text).toContain('【本集剧本大纲｜集纲/0001-开端.md】')
+    expect(text).toContain('【前后集剧本｜正文/0002-承接.script】')
     expect(text).toContain('来源章节内容')
     // 大量重复路径只保留一条（创作宪章两域共享）
     expect(inputs.filter(input => input.content.includes('创作宪章')).length).toBeLessThanOrEqual(1)
@@ -72,7 +75,7 @@ describe('剧本上下文材料包', () => {
     await seed()
     const inputs = await resolve(
       [{ of: 'script-context' }],
-      { item: item('0001-开端', '剧本/大纲/0001-开端.md'), scriptAnchor: '剧本/大纲/0001-开端.md' },
+      { item: item('0001-开端', '集纲/0001-开端.md'), scriptAnchor: '集纲/0001-开端.md' },
     )
     const text = inputs.map(input => input.content).join('\n')
     expect(text).toContain('本集大纲内容')

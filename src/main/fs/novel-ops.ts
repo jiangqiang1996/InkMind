@@ -65,7 +65,7 @@ export async function listNovels(workspaceRoot: string, recordsPath: string): Pr
     const chapterCount = cachedCount && cachedCount.generation === generation
       ? cachedCount.count
       : kind === 'screenplay'
-        ? await countFilesWithExt(join(novelPath, C().dirNames.screenplay, C().dirNames.screenplayBody), C().dirNames.screenplayBodyFileExt)
+        ? await countFilesWithExt(join(novelPath, C().dirNames.screenplayBody), C().dirNames.screenplayBodyFileExt)
         : await countTxtFiles(join(novelPath, C().dirNames.mainText))
     chapterCountCache.set(novelPath, { generation, count: chapterCount })
     return {
@@ -275,25 +275,24 @@ export function isValidNovelId(novelId: string): boolean {
   try { validateNovelId(novelId); return true } catch { return false }
 }
 
-/** 剧本轨种子：目录 + 三个设定文件（已存在不覆盖；目录创建幂等）。
- *  不写 AGENTS.md（归作者所有，脚本契约由技能/工具/宿主注入承载）。 */
+/** 剧本轨种子：目录与小说同构（顶层没有 剧本/ 一层）：设计/剧本设定、设计/角色设计、
+ *  设计/视觉资产/{角色,场景,道具}、伏笔/{连续性台账.md} 与三份设定文件；已存在不覆盖。 */
 async function seedScreenplayTrack(novelPath: string): Promise<string[]> {
   const d = C().dirNames
-  const root = join(novelPath, d.screenplay)
-  assertCanonicalPathWithinRoot(novelPath, root, { allowMissing: true, blockConfig: true })
-  await mkdir(join(root, d.screenplayOutline), { recursive: true })
-  await mkdir(join(root, d.screenplayBody), { recursive: true })
-  await mkdir(join(root, '视觉资产', '角色'), { recursive: true })
-  await mkdir(join(root, '视觉资产', '场景'), { recursive: true })
-  await mkdir(join(root, '视觉资产', '道具'), { recursive: true })
+  await mkdir(join(novelPath, d.design, d.screenplaySettingsDir), { recursive: true })
+  await mkdir(join(novelPath, d.design, d.characterDesign), { recursive: true })
+  await mkdir(join(novelPath, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsCharacterDir), { recursive: true })
+  await mkdir(join(novelPath, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsSceneDir), { recursive: true })
+  await mkdir(join(novelPath, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsPropDir), { recursive: true })
+  await mkdir(join(novelPath, d.foreshadow), { recursive: true })
   const seeds: Array<{ rel: string; content: string }> = [
-    { rel: `${d.screenplay}/${d.screenplaySettingsFile}`, content: C().screenplay.settingsTemplate },
-    { rel: `${d.screenplay}/${d.screenplayCharacterFile}`, content: C().screenplay.characterTemplate },
-    { rel: `${d.screenplay}/${d.screenplayContinuityFile}`, content: C().screenplay.continuityTemplate },
+    { rel: `${d.design}/${d.screenplaySettingsDir}/${d.screenplaySettingsFile}`, content: C().screenplay.settingsTemplate },
+    { rel: `${d.design}/${d.characterDesign}/${d.screenplayCharacterFile}`, content: C().screenplay.characterTemplate },
+    { rel: `${d.foreshadow}/${d.screenplayContinuityFile}`, content: C().screenplay.continuityTemplate },
   ]
   const created: string[] = []
   for (const seed of seeds) {
-    const target = join(root, seed.rel.slice(d.screenplay.length + 1))
+    const target = join(novelPath, ...seed.rel.split('/'))
     assertCanonicalPathWithinRoot(novelPath, target, { allowMissing: true, blockConfig: true })
     try {
       await writeFile(target, seed.content, { encoding: 'utf-8', flag: 'wx' })
@@ -348,7 +347,7 @@ export async function createNovel(workspaceRoot: string, data: {
     const instructionsPath = join(novelPath, C().paths.workspaceInstructionsFile)
     assertCanonicalPathWithinRoot(novelPath, instructionsPath, { allowMissing: true, blockConfig: true })
     await writeFile(instructionsPath, C().paths.workspaceInstructionsSeedTemplate.replace('{name}', () => name), { encoding: 'utf-8', flag: 'wx' })
-    // 剧本项目骨架：设定/角色表/连续性台账 + 视觉资产目录（已存在不覆盖）
+    // 剧本项目骨架：设计/剧本设定、设计/角色设计、设计/视觉资产、伏笔/连续性台账（已存在不覆盖）
     if (kind === 'screenplay') await seedScreenplayTrack(novelPath)
 
     // 跨类型创作补偿：基于已有反类型作品复制必要产物到 资料库/来源小说|来源剧本

@@ -76,6 +76,38 @@ export const useChatStore = defineStore('chat', () => {
     return fresh
   }
 
+  /** 当前会话索引中的代理身份是恢复 dsh 上下文的必要条件，先于代理清单加载读取。
+   *  重启后若不按条目恢复代理身份，loadAgents 会回落 general，主进程随即按错误代理键
+   *  轮换/销毁原会话产物，表现为「重启后续聊同一窗口丢失先前上下文」。 */
+  let pendingRestoredAgentId: string | null = null
+  function rememberRestoredAgentIdentity(): void {
+    pendingRestoredAgentId = null
+    if (!novelId.value) return
+    const entry = listSessionHistory(sessionStorageKey()).find(item => item.sessionId === sessionId.value)
+    pendingRestoredAgentId = entry?.agentId ?? null
+  }
+  /** 恢复的历史条目指向已删除/不可用代理：旧 dsh 会话绝不能换代理 resume，
+   *  销毁旧产物并轮换到新会话（与 globalAssistant 恢复口径同源）。 */
+  async function recoverUnavailableRestoredAgent(): Promise<void> {
+    const oldSessionId = sessionId.value
+    try {
+      await window.inkmind.agent.clearSession({ sessionId: oldSessionId })
+    } catch (e) {
+      console.warn('[chat] 恢复代理身份时清理旧会话失败:', oldSessionId, e)
+    }
+    rotateSessionId()
+    hydrateMessages([])
+    pendingHandoff.value = null
+    fileScope.value = []
+    contextUsage.value = null
+  }
+  function defaultAgent(): AgentMeta | null {
+    return agents.value.find(agent => agent.agentId === C().agents.generalId)
+      || agents.value.find(agent => agent.agentId === C().agents.writerId)
+      || agents.value[0]
+      || null
+  }
+
   /** 宿主注入小说 id 后重载会话标识（同一 store 实例服务单一小说窗口，只发生一次有效切换） */
   function setNovelId(id: string) {
     // 切换工作空间即换会话现场：挂起的文件影响面板随旧会话失效（防御清空）
@@ -88,6 +120,7 @@ export const useChatStore = defineStore('chat', () => {
     contextSelectionId.value = undefined
     pendingQueue.value = []
     sessionId.value = loadPersistedSessionId()
+    rememberRestoredAgentIdentity()
     // 转录回填：模型上下文由主进程持久会话延续，转录按会话 ID 分槽（历史台账），恢复上次可见历史。
     // 无转录时必须清空为 []——store 是渲染进程单例，残留的上一本书消息会被随后的防抖落盘
     // 写进新书的会话槽，造成跨书内容泄漏。
@@ -143,6 +176,7 @@ export const useChatStore = defineStore('chat', () => {
   function rotateSessionId() {
     flushPersistTranscript()
     sessionId.value = crypto.randomUUID()
+    pendingRestoredAgentId = null
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
   }
   // 状态
@@ -339,6 +373,7 @@ export const useChatStore = defineStore('chat', () => {
     // 当前会话沉淀（flush 走旧 sessionId 槽；新会话尚未产生消息时无槽可写，天然 no-op）
     flushPersistTranscript()
     sessionId.value = entry.sessionId
+    pendingRestoredAgentId = null
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
     currentAgent.value = agent
     hydrateMessages(loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [])
@@ -417,12 +452,14 @@ export const useChatStore = defineStore('chat', () => {
 
   async function loadAgents() {
     agentsError.value = null
+    let rosterReady = false
     try {
       const result = await window.inkmind.agent.list() as { agents?: AgentMeta[] }
       // Array.isArray 守卫：IPC 异常结构（非数组/缺键）直接 TypeError 会被 catch 吞成
       // 误导性的「加载代理列表失败」文案，守卫后按空列表降级并留痕原始结构
       if (Array.isArray(result?.agents)) {
         agents.value = result.agents
+        rosterReady = true
       } else {
         // 与上方守卫注释的承诺对齐：降级为空列表时留痕原始结构，便于排查 IPC 契约漂移
         console.warn('[chat] agent.list 返回异常结构:', result)
@@ -432,12 +469,20 @@ export const useChatStore = defineStore('chat', () => {
       if (currentAgent.value && !agents.value.some(agent => agent.agentId === currentAgent.value?.agentId)) {
         currentAgent.value = null
       }
+      if (rosterReady && pendingRestoredAgentId) {
+        const restored = agents.value.find(agent => agent.agentId === pendingRestoredAgentId)
+        if (restored) {
+          currentAgent.value = restored
+        } else {
+          // 代理已删除/不可用：旧 dsh 会话绝不能换代理继续 resume
+          await recoverUnavailableRestoredAgent()
+          currentAgent.value = defaultAgent()
+        }
+        pendingRestoredAgentId = null
+      }
       if (!currentAgent.value) {
         // 右侧面板默认使用通用代理（全部权限与技能）
-        currentAgent.value = agents.value.find(agent => agent.agentId === C().agents.generalId)
-          || agents.value.find(agent => agent.agentId === C().agents.writerId)
-          || agents.value[0]
-          || null
+        currentAgent.value = defaultAgent()
       }
     } catch (e) {
       const message = describeThrown(e)
@@ -632,6 +677,7 @@ export const useChatStore = defineStore('chat', () => {
             id: response.taskId,
             text,
             createdAt: new Date().toISOString(),
+            delivery: response.pending,
             retryContext: context,
           })
           schedulePersistTranscript()
@@ -1334,6 +1380,7 @@ export const useChatStore = defineStore('chat', () => {
           id: pendingId,
           text: message.content,
           createdAt: message.timestamp,
+          delivery: 'queue',
           retryContext: message.retryContext ?? fallbackRetryContext(message.content),
         })
         discreteMessage?.success(C().uiMessages.pendingDemoted)

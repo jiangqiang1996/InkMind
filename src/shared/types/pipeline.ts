@@ -34,7 +34,7 @@ export interface PipelineWorkSetSelect {
 /** 工作项集来源 */
 export type PipelineWorkSetSource =
   | { kind: 'chapters'; from: 'outline' | 'body' }
-  /** 剧本工作集：剧本/大纲 或 剧本/正文，`NNNN-标题` 契约与章节同构 */
+  /** 剧本工作集：集纲 或 正文，`NNNN-标题` 契约与章节同构 */
   | { kind: 'scripts'; from: 'outline' | 'body' }
   | { kind: 'volumes' }
   | { kind: 'files'; baseDir: string; match: string }

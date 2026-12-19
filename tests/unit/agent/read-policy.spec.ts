@@ -42,17 +42,21 @@ describe('buildReadPolicyText', () => {
     expect(scope).toContain('发版资料任务')
   })
 
-  it('正文代理默认域覆盖正文/设定/大纲/伏笔', () => {
+  it('正文代理默认域覆盖正文/设定/大纲/伏笔与小说化来源', () => {
     const scope = scopeBlock(buildReadPolicyText('writer'))
-    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/', '剧本/']) {
+    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/', '资料库/来源剧本/']) {
       expect(scope, `writer 默认域应包含 ${path}`).toContain(path)
     }
   })
 
   it('编剧代理改编可读正文来源，上下文注入覆盖编剧/小说化双向', () => {
     const scope = scopeBlock(buildReadPolicyText('screenwriter'))
-    expect(scope).toContain('正文/')
-    expect(scope).toContain('剧本/')
+    for (const path of [
+      '设计/剧本设定/00-剧本设定.md', '设计/角色设计/角色表.md', '设计/视觉资产/',
+      '伏笔/连续性台账.md', '总纲/', '集纲/', '正文/', '资料库/来源小说/',
+    ]) {
+      expect(scope, `screenwriter 默认域应包含 ${path}`).toContain(path)
+    }
     expect(C().agents.readPolicy.scriptContextAgentIds).toEqual(expect.arrayContaining(['screenwriter', 'writer']))
     expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['writer', 'screenwriter']))
   })

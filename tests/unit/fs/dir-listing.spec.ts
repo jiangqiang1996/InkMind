@@ -33,7 +33,7 @@ async function write(relPath: string, content = 'x'): Promise<void> {
 
 describe('listScriptFiles', () => {
   it('只列 .script，按自然序；误传普通文件路径降级为空清单', async () => {
-    const body = `${dirs.screenplay}/${dirs.screenplayBody}`
+    const body = `${dirs.screenplayBody}`
     await write(`${body}/0010-十.script`)
     await write(`${body}/0002-二.script`)
     await write(`${body}/0001-一.txt`)

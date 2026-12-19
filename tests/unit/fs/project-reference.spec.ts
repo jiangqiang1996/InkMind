@@ -1,7 +1,7 @@
 /**
  * 跨类型新建作品参考资料复制（src/main/fs/project-reference.ts 经 novel-ops.createNovel 入口）：
  * - 小说 → 剧本：复制 设计/总纲/卷纲/章纲/正文/伏笔 到 资料库/来源小说/，写 来源说明.md，源项目不变；
- * - 剧本 → 小说：复制 剧本/（设定、角色表、连续性台账、大纲、正文、视觉资产）到 资料库/来源剧本/，源项目不变；
+ * - 剧本 → 小说：复制剧本项目顶层设计（剧本设定/角色设计/视觉资产）、总纲、集纲、正文、伏笔到 资料库/来源剧本/，源项目不变；
  * - 同类型来源与不存在的来源拒绝，失败时新项目目录被清理。
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -61,12 +61,16 @@ describe('跨类型新建作品：复制来源作品必要产物到资料库', (
     expect(await readFile(join(source.path, '正文', '0001-开端.txt'), 'utf-8')).toBe(files['正文/0001-开端.txt'])
   })
 
-  it('剧本 → 小说：复制剧本设定/角色表/大纲/正文/视觉资产到 资料库/来源剧本', async () => {
+  it('剧本 → 小说：复制设计（剧本设定/角色设计/视觉资产）/总纲/集纲/正文/伏笔到 资料库/来源剧本', async () => {
     const source = await createNovel(workspaceRoot, { name: '源剧本', kind: 'screenplay' }, recordsPath)
     const extra: Record<string, string> = {
-      '剧本/正文/0001-夜雨.script': '〔集〕第1集 夜雨\n\n场1 内景 客栈 夜\n△ 雨打窗棂。\n',
-      '剧本/大纲/0001-夜雨.md': '# 第1集大纲\n',
-      '剧本/视觉资产/角色/沈砚.md': '# 角色：沈砚\n\n## 中文提示词\n……\n\n## English Prompt\n……\n',
+      '设计/剧本设定/00-剧本设定.md': '# 剧本设定\n',
+      '设计/角色设计/角色表.md': '# 剧本角色表\n',
+      '设计/视觉资产/角色/沈砚.md': '# 角色：沈砚\n\n## 外形描述\n……\n\n## 音色描述\n……\n',
+      '总纲/第1季-总纲.md': '# 第1季 总纲\n',
+      '集纲/0001-夜雨.md': '# 0001 夜雨\n本集：一句话。\n',
+      '正文/0001-夜雨.script': '〔集〕第1集 夜雨\n\n场1 内景 客栈 夜\n△ 雨打窗棂。\n',
+      '伏笔/连续性台账.md': '# 连续性台账\n',
     }
     for (const [rel, content] of Object.entries(extra)) {
       await mkdir(join(source.path, rel, '..'), { recursive: true })
@@ -82,18 +86,11 @@ describe('跨类型新建作品：复制来源作品必要产物到资料库', (
     expect(target.derivedFrom).toEqual({ id: source.id, name: '源剧本', kind: 'screenplay' })
     expect(existsSync(join(target.path, '正文'))).toBe(true)
     expect(existsSync(join(target.path, '剧本'))).toBe(false)
-    for (const rel of [
-      '00-剧本设定.md',
-      '角色表.md',
-      '连续性台账.md',
-      '大纲/0001-夜雨.md',
-      '正文/0001-夜雨.script',
-      '视觉资产/角色/沈砚.md',
-    ]) {
+    for (const rel of Object.keys(extra)) {
       expect(existsSync(join(target.path, '资料库', '来源剧本', rel)), rel).toBe(true)
+      expect(await readFile(join(target.path, '资料库', '来源剧本', rel), 'utf-8')).toBe(extra[rel])
     }
-    expect(await readFile(join(target.path, '资料库', '来源剧本', '正文', '0001-夜雨.script'), 'utf-8'))
-      .toBe(extra['剧本/正文/0001-夜雨.script'])
+    expect(existsSync(join(target.path, '资料库', '来源剧本', '设计', '剧本设定', '00-剧本设定.md'))).toBe(true)
     const note = await readFile(join(target.path, '资料库', '来源说明.md'), 'utf-8')
     expect(note).toContain('源剧本')
     expect(note).toContain(source.id)

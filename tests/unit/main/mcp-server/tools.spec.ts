@@ -415,6 +415,7 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'inkmind-mcp-tools-'))
   novelDir = join(root, 'n1')
   await mkdir(join(novelDir, '正文'), { recursive: true })
+  await mkdir(join(novelDir, C().dirNames.design, C().dirNames.worldview), { recursive: true })
   await mkdir(join(root, '资料'), { recursive: true })
   await mkdir(join(root, '.inkmind'), { recursive: true })
   await writeFile(join(root, '总纲.md'), '# 总纲\n', 'utf-8')
@@ -558,7 +559,7 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
   })
 
   it('剧本正文路径同样改道 script 事务（write_file 不做整集覆盖）', async () => {
-    const result = await call('write_file', { path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`, content: 'x' })
+    const result = await call('write_file', { path: `${C().dirNames.screenplayBody}/0001-夜雨.script`, content: 'x' })
     expect(rejection(result)).toBe(C().uiMessages.writeRefusesScriptPath)
     expect(state.writeCalls).toHaveLength(0)
   })
@@ -600,7 +601,7 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
     ])
     // 剧本项目：不出现小说专属代理 writer
     const screenplayDir = join(root, 'sc-1')
-    await mkdir(join(screenplayDir, '剧本'), { recursive: true })
+    await mkdir(join(screenplayDir, '集纲'), { recursive: true })
     state.novelRecords.set('n2', { id: 'n2', name: '剧本甲', author: '', path: screenplayDir })
     expect(payload(await call('list_agents', { novelId: 'n2' }))).toEqual([
       { id: 'screenwriter', label: '编剧' },

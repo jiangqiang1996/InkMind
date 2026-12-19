@@ -12,6 +12,11 @@
     <div class="pending-dock-list" role="list">
       <div class="pending-dock-header">{{ title }}</div>
       <div v-for="item in items" :key="item.id" class="pending-dock-item" role="listitem">
+        <span
+          v-if="item.delivery === 'after'"
+          class="pending-dock-item-tag"
+          :title="afterHint"
+        >{{ afterTag }}</span>
         <span class="pending-dock-item-text" :title="item.text">{{ item.text }}</span>
         <div class="pending-dock-item-actions">
           <!-- 在途禁用：双击不发第二次 IPC（主进程会以「已送达」拒绝并弹矛盾提示） -->
@@ -47,6 +52,8 @@ const promoteLabel = computed(() => C().uiMessages.pendingPromote)
 const promoteHint = computed(() => C().uiMessages.pendingPromoteHint)
 const cancelLabel = computed(() => C().uiMessages.pendingCancel)
 const cancelHint = computed(() => C().uiMessages.pendingCancelHint)
+const afterTag = computed(() => C().uiMessages.pendingAfterTag)
+const afterHint = computed(() => C().uiMessages.pendingAfterHint)
 </script>
 
 <style scoped>
@@ -71,6 +78,7 @@ const cancelHint = computed(() => C().uiMessages.pendingCancelHint)
 .pending-dock-list { display: flex; flex-direction: column; gap: var(--ink-sp-1); max-width: 420px; max-height: 320px; overflow-y: auto; }
 .pending-dock-header { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .pending-dock-item { display: flex; align-items: center; gap: var(--ink-sp-2); padding: var(--ink-sp-1) 0; border-top: 1px solid var(--ink-line); }
+.pending-dock-item-tag { flex: 0 0 auto; padding: 0 4px; border-radius: var(--ink-radius-sm); background: var(--ink-accent-soft); color: var(--ink-accent); font-size: var(--ink-fs-micro); line-height: 1.5; }
 .pending-dock-item-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--ink-text); font-size: var(--ink-fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .pending-dock-item-actions { display: flex; flex: 0 0 auto; gap: var(--ink-sp-1); }
 .pending-dock-action { padding: 0 var(--ink-sp-1); color: var(--ink-accent); font-size: var(--ink-fs-xs); }

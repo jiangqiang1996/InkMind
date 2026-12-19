@@ -87,16 +87,16 @@ async function chapterCandidates(
   return items
 }
 
-/** 剧本大纲/正文 枚举：与章节同构的 `NNNN-标题` 契约；剧本/大纲 认三格式，剧本/正文 只认 .script */
+/** 剧本大纲/正文 枚举：与章节同构的 `NNNN-标题` 契约；集纲 认三格式，正文 只认 .script */
 async function scriptCandidates(
   context: WorkSetContext,
   from: 'outline' | 'body',
 ): Promise<WorkItemCandidate[]> {
   const dirNames = C().dirNames
-  // 剧本项目本体目录；小说项目基于已有剧本转换后，参考资料位于 资料库/来源剧本/正文|大纲（回退来源）
+  // 剧本项目本体目录；小说项目基于已有剧本转换后，参考资料位于 资料库/来源正文|大纲（回退来源）
   const primaryDir = from === 'outline'
-    ? `${dirNames.screenplay}/${dirNames.screenplayOutline}`
-    : `${dirNames.screenplay}/${dirNames.screenplayBody}`
+    ? dirNames.screenplayOutline
+    : dirNames.screenplayBody
   const fallbackDir = from === 'outline'
     ? `${dirNames.material}/来源剧本/${dirNames.screenplayOutline}`
     : `${dirNames.material}/来源剧本/${dirNames.screenplayBody}`

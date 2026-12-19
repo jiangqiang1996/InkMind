@@ -55,8 +55,8 @@ async function copyTreeSafe(
 /**
  * 复制来源作品必要产物到新项目的参考资料目录：
  * - 剧本 ← 小说：复制小说的 设计/总纲/卷纲/章纲/正文/伏笔 到 资料库/来源小说/ 下；
- * - 小说 ← 剧本：复制剧本项目的 剧本/ 内容（设定、角色表、台账、大纲、正文、视觉资产）
- *   到 资料库/来源剧本/ 下，并附带其 设计/ 与 总纲/ 到 资料库/来源剧本/ 对应目录（若存在）。
+ * - 小说 ← 剧本：复制剧本项目的顶层产物（设计/总纲/集纲/正文/伏笔；与小说目录同构，
+ *   没有 剧本/ 一层）到 资料库/来源剧本/ 对应目录。
  * 同时写入 资料库/来源说明.md 记录来源与用途。
  */
 export async function copySourceProjectReference(input: {
@@ -77,25 +77,15 @@ export async function copySourceProjectReference(input: {
       await copyTreeSafe(input.sourcePath, targetAbs, dir, dir, counters)
     }
   } else if (input.sourceKind === 'screenplay' && input.targetKind === 'novel') {
-    // 源剧本项目：把 剧本/ 的各产物直接铺到 资料库/来源剧本/（00-剧本设定.md、角色表.md、大纲/、正文/……）
-    const scriptRoot = join(input.sourcePath, dirs.screenplay)
-    const info = await lstat(scriptRoot).catch(() => null)
-    if (info && !info.isSymbolicLink() && info.isDirectory()) {
-      const entries = await readdir(scriptRoot, { withFileTypes: true })
-      for (const entry of entries) {
-        if (entry.name === '.inkmind') continue
-        await copyTreeSafe(input.sourcePath, targetAbs, `${dirs.screenplay}/${entry.name}`, entry.name, counters)
-      }
-    }
-    // 若源剧本项目带设计/总纲目录（历史项目或用户自建），一并复制到参考目录下对应位置
-    for (const extra of [dirs.design, dirs.mainOutline]) {
-      await copyTreeSafe(input.sourcePath, targetAbs, extra, extra, counters)
+    // 源剧本项目顶层目录（与小说同构）整体复制到 资料库/来源剧本/ 对应位置
+    for (const dir of [dirs.design, dirs.mainOutline, dirs.screenplayOutline, dirs.screenplayBody, dirs.foreshadow]) {
+      await copyTreeSafe(input.sourcePath, targetAbs, dir, dir, counters)
     }
   }
   const sourceKindLabel = input.sourceKind === 'novel' ? '小说' : '剧本'
   const targetDesc = input.targetKind === 'screenplay'
     ? '设计、总纲、卷纲、章纲、正文与伏笔资料'
-    : '剧本设定、角色表、连续性台账、分集大纲、剧本正文与视觉资产'
+    : '设计（剧本设定、角色设计、视觉资产）、总纲、集纲、正文与连续性台账'
   const lines = [
     `# 来源说明`,
     '',

@@ -1,16 +1,22 @@
 // 作品类型（小说 / 剧本）的磁盘事实判定单一实现。
-// 新项目创建后目录结构完全分离：小说项目有 正文/ 无 剧本/；剧本项目有 剧本/ 无 正文/。
-// 记录中持久化 kind 字段；旧记录缺失时按目录事实回退判定（小说优先兜底）。
+// 两种目录顶层同构（都没有 剧本/ 这一层）：
+// - 小说项目：设计/世界观、设计/角色设计、总纲/、卷纲/、章纲/、正文/、伏笔/、资料库/；
+// - 剧本项目：设计/剧本设定、设计/角色设计、设计/视觉资产、总纲/、集纲/、正文/、伏笔/、资料库/。
+// 记录中持久化 kind 字段；旧记录缺失时按目录事实回退判定。
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { normalizeWorkKind, type WorkKind } from '../../shared/work-kind.js'
 
-/** 按项目目录判定类型：仅剧本/ => screenplay；仅正文/ => novel；都没有/都有时返回 undefined（由调用方决定兜底） */
+/** 按项目目录判定类型：剧本专属目录/文件存在即 screenplay；小说专属目录存在即 novel；都没有返回 undefined */
 export function detectProjectKind(projectPath: string): WorkKind | undefined {
   const dirs = C().dirNames
-  const hasScreenplay = existsSync(join(projectPath, dirs.screenplay))
-  const hasNovel = existsSync(join(projectPath, dirs.mainText))
+  const hasScreenplay = existsSync(join(projectPath, dirs.design, dirs.screenplaySettingsDir))
+    || existsSync(join(projectPath, dirs.screenplayOutline))
+    || existsSync(join(projectPath, dirs.foreshadow, dirs.screenplayContinuityFile))
+  const hasNovel = existsSync(join(projectPath, dirs.design, dirs.worldview))
+    || existsSync(join(projectPath, dirs.volumeOutline))
+    || existsSync(join(projectPath, dirs.chapterOutline))
   if (hasScreenplay && !hasNovel) return 'screenplay'
   if (hasNovel && !hasScreenplay) return 'novel'
   if (hasScreenplay) return 'screenplay'

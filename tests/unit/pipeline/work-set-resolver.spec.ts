@@ -47,29 +47,29 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true })
 })
 
-describe('scripts 来源：剧本/大纲 与 剧本/正文 的集号契约', () => {
+describe('scripts 来源：集纲 与 正文 的集号契约', () => {
   it('剧本大纲认三格式，脚本正文只认 .script；目录条目不参与', async () => {
-    await mkdir(join(cwd, '剧本', '大纲'), { recursive: true })
-    await mkdir(join(cwd, '剧本', '正文', '子目录'), { recursive: true })
-    await writeFile(join(cwd, '剧本', '大纲', '0001-开端.md'), '大纲', 'utf-8')
-    await writeFile(join(cwd, '剧本', '大纲', '0002-承接.mind'), '{}', 'utf-8')
-    await writeFile(join(cwd, '剧本', '大纲', '随笔.md'), '不是集', 'utf-8')
-    await writeFile(join(cwd, '剧本', '正文', '0001-开端.script'), '剧本', 'utf-8')
-    await writeFile(join(cwd, '剧本', '正文', '0002-承接.txt'), '不是剧本', 'utf-8')
+    await mkdir(join(cwd, '集纲'), { recursive: true })
+    await mkdir(join(cwd, '正文', '子目录'), { recursive: true })
+    await writeFile(join(cwd, '集纲', '0001-开端.md'), '大纲', 'utf-8')
+    await writeFile(join(cwd, '集纲', '0002-承接.mind'), '{}', 'utf-8')
+    await writeFile(join(cwd, '集纲', '随笔.md'), '不是集', 'utf-8')
+    await writeFile(join(cwd, '正文', '0001-开端.script'), '剧本', 'utf-8')
+    await writeFile(join(cwd, '正文', '0002-承接.txt'), '不是剧本', 'utf-8')
     expect(await labelsOf({ kind: 'scripts', from: 'outline' })).toEqual(['0001-开端', '0002-承接'])
     expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0001-开端'])
   })
 
-  it('小说项目无 剧本/ 目录时回退读取 资料库/来源剧本/ 大纲与正文', async () => {
-    await mkdir(join(cwd, '资料库', '来源剧本', '大纲'), { recursive: true })
+  it('小说项目无剧本产物目录时回退读取 资料库/来源剧本/ 集纲与正文', async () => {
+    await mkdir(join(cwd, '资料库', '来源剧本', '集纲'), { recursive: true })
     await mkdir(join(cwd, '资料库', '来源剧本', '正文'), { recursive: true })
-    await writeFile(join(cwd, '资料库', '来源剧本', '大纲', '0001-夜雨.md'), '# 第1集大纲\n', 'utf-8')
+    await writeFile(join(cwd, '资料库', '来源剧本', '集纲', '0001-夜雨.md'), '# 第1集大纲\n', 'utf-8')
     await writeFile(join(cwd, '资料库', '来源剧本', '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n', 'utf-8')
     expect(await labelsOf({ kind: 'scripts', from: 'outline' })).toEqual(['0001-夜雨'])
     expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0001-夜雨'])
     // 本源项目目录存在时优先枚举本源，不混入参考资料
-    await mkdir(join(cwd, '剧本', '正文'), { recursive: true })
-    await writeFile(join(cwd, '剧本', '正文', '0002-本源.script'), '〔集〕第2集 本源\n', 'utf-8')
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    await writeFile(join(cwd, '正文', '0002-本源.script'), '〔集〕第2集 本源\n', 'utf-8')
     expect(await labelsOf({ kind: 'scripts', from: 'body' })).toEqual(['0002-本源'])
   })
 
@@ -80,7 +80,7 @@ describe('scripts 来源：剧本/大纲 与 剧本/正文 的集号契约', () 
   })
 
   it('剧本目录条目超过上限时返回可执行诊断，不抛穿', async () => {
-    const body = join(cwd, '剧本', '正文')
+    const body = join(cwd, '正文')
     await mkdir(body, { recursive: true })
     await Promise.all(Array.from({ length: 501 }, (_, index) =>
       writeFile(join(body, `${String(index + 1).padStart(4, '0')}-超限.script`), '△ x。', 'utf-8')))

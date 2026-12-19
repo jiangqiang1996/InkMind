@@ -133,7 +133,7 @@ export async function writeWholeScript(
   options: { agentId: string; taskId: string; baseline?: string | null; ranges?: ScriptRanges },
 ): Promise<ScriptWriteResult> {
   if (!isScriptPath(relPath)) {
-    return { ok: false, reason: '只接受 剧本/正文/ 目录下的 .script 路径' }
+    return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
   }
   let target: { absPath: string; normalizedRel: string }
   try {
@@ -224,7 +224,7 @@ export async function patchScript(
   patches: readonly ScriptPatchRange[],
   options: { agentId: string; taskId: string; ranges?: ScriptRanges },
 ): Promise<ScriptWriteResult> {
-  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 剧本/正文/ 目录下的 .script 路径' }
+  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
   if (patches.length === 0) return { ok: false, reason: '缺少 patches' }
   let target: { absPath: string; normalizedRel: string }
   try {
@@ -296,7 +296,7 @@ export async function inspectScriptFile(
   relPath: string,
   ranges?: ScriptRanges,
 ): Promise<{ ok: true; content: string; doc: ScriptDocument; range: ScriptRangeCheck } | { ok: false; reason: string }> {
-  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 剧本/正文/ 目录下的 .script 路径' }
+  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
   let target: { absPath: string; normalizedRel: string }
   try {
     target = validatePath(domain.cwd, relPath)

@@ -23,9 +23,12 @@
       "consistency-guard"
     ],
     "screenwriter": [
+      "build-script-setting",
+      "build-script-outline",
       "write-script",
       "adapt-to-script",
       "script-doctor",
+      "script-de-ai-flavor",
       "extract-visual-assets"
     ],
     "research": [
@@ -45,10 +48,13 @@
       "build-character",
       "build-outline",
       "write-body",
+      "build-script-setting",
+      "build-script-outline",
       "write-script",
       "adapt-to-script",
       "novelize-script",
       "script-doctor",
+      "script-de-ai-flavor",
       "webnovel-style",
       "golden-three-chapters",
       "de-ai-flavor",

@@ -141,7 +141,16 @@
         <div class="sidebar-divider" />
 
         <!-- File Tree -->
-        <div class="sidebar-tree" role="tree" aria-label="作品文件树" @contextmenu.prevent="handleRootContextMenu">
+        <div
+          class="sidebar-tree"
+          :class="{ 'is-root-drag-over': treeRootDragOver }"
+          role="tree"
+          aria-label="作品文件树"
+          @contextmenu.prevent="handleRootContextMenu"
+          @dragover="handleTreeRootDragOver"
+          @dragleave="handleTreeRootDragLeave"
+          @drop="handleTreeRootDrop"
+        >
           <div v-if="editor.fileTreeStatus === 'loading'" class="tree-loading">
             <n-spin size="small" />
           </div>
@@ -171,6 +180,7 @@
               @contextmenu="handleTreeContextMenu"
               @moveNode="handleFileMove"
               @aiAssist="handleTreeNodeAiAssist"
+              @importExternalFiles="handleImportExternalFiles"
             />
           </div>
         </div>
@@ -702,6 +712,7 @@
       :directory-options="createDirOptions"
       :directory-options-loading="createDirOptionsLoading"
       :format-options="createFormatOptions"
+      :project-kind="projectKind"
       :sibling-names="createSiblingNames"
       @confirm="handleCreateConfirm"
     />
@@ -827,7 +838,7 @@ import {
   Plus, FolderPlus, Folder, FileImport, Refresh, Copy, Scissors, Clipboard,
   FilePlus, Pencil, Trash, ChevronsDown, ChevronsUp, ChevronsLeft, ChevronsRight, Wand, Writing, Download,
   // MapIcon 别名：避免遮蔽全局 Map 构造函数（remapOpenedTab 等处使用原生 Map）
-  Palette, Map as MapIcon, Stack, Sitemap, Feather, Archive, Lock, LockOpen, AlertTriangle, History, Movie
+  Palette, Map as MapIcon, Stack, Sitemap, Feather, Archive, Lock, LockOpen, AlertTriangle, History
 } from '@vicons/tabler'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import type {
@@ -876,8 +887,9 @@ const DIFF_VERSION_PREFIX = C().routes.diffTabVersionPrefix
 const ROLLBACK_UI = C().ui.versionHistory
 const MAIN_OUTLINE_DIR = C().dirNames.mainOutline
 const MAIN_TEXT_DIR = C().dirNames.mainText
-const SCREENPLAY_DIR = C().dirNames.screenplay
-const SCREENPLAY_BODY_DIR = `${SCREENPLAY_DIR}/${C().dirNames.screenplayBody}`
+const SCREENPLAY_OUTLINE_DIR = C().dirNames.screenplayOutline
+const SCREENPLAY_BODY_DIR = C().dirNames.screenplayBody
+const FORESHADOW_DIR = C().dirNames.foreshadow
 /** 整书导出文案段（菜单项/成功与失败提示；真源 constants bookExport） */
 const bookExportUI = C().bookExport
 const MATERIAL_DIR = C().dirNames.material
@@ -1747,9 +1759,9 @@ const openingPaths = reactive(new Set<string>())
 const activeFileLocked = computed(() => activeTab.value
   ? status.isLocked(activeTab.value.path) || openingPaths.has(activeTab.value.path)
   : false)
-/** 正文/剧本文本目录：小说为「正文」，剧本为「剧本/正文」 */
+/** 正文/剧本正文目录（同名顶层 正文）：小说 .txt / 剧本 .script 均由文件扩展名区分 */
 const bodyDir = computed(() => (isScreenplayProject.value ? SCREENPLAY_BODY_DIR : MAIN_TEXT_DIR))
-const bodyWordsTitle = computed(() => (isScreenplayProject.value ? '仅统计「剧本/正文」目录下文件的字数' : '仅统计「正文」目录下文件的字数'))
+const bodyWordsTitle = computed(() => '仅统计「正文」目录下文件的字数')
 const totalBodyWords = computed(() => {
   // 需要读取节点 wordCount 字段（utils/tree 的路径收集助手不承载）：保留组件内遍历
   let total = 0
@@ -1767,15 +1779,24 @@ const totalBodyWords = computed(() => {
 const navSections = computed(() => {
   // 快捷导航只列真实存在的顶层目录（IDEA 式：树反映磁盘实况，用户删掉的目录不再留空入口）
   const present = new Set(editor.fileTree.filter(n => n.type === 'directory').map(n => n.path))
-  return [
-    { path: DESIGN_DIR, label: '设计', icon: Palette },
-    { path: MAIN_OUTLINE_DIR, label: '总纲', icon: MapIcon },
-    { path: VOLUME_OUTLINE_DIR, label: '卷纲', icon: Stack },
-    { path: CHAPTER_OUTLINE_DIR, label: '章纲', icon: Sitemap },
-    { path: MAIN_TEXT_DIR, label: '正文', icon: Feather },
-    { path: SCREENPLAY_DIR, label: '剧本', icon: Movie },
-    { path: MATERIAL_DIR, label: '资料', icon: Archive },
-  ].filter(section => present.has(section.path))
+  const sections = isScreenplayProject.value
+    ? [
+        { path: DESIGN_DIR, label: '设计', icon: Palette },
+        { path: MAIN_OUTLINE_DIR, label: '总纲', icon: MapIcon },
+        { path: SCREENPLAY_OUTLINE_DIR, label: '集纲', icon: Sitemap },
+        { path: SCREENPLAY_BODY_DIR, label: '正文', icon: Feather },
+        { path: FORESHADOW_DIR, label: '伏笔', icon: Stack },
+        { path: MATERIAL_DIR, label: '资料', icon: Archive },
+      ]
+    : [
+        { path: DESIGN_DIR, label: '设计', icon: Palette },
+        { path: MAIN_OUTLINE_DIR, label: '总纲', icon: MapIcon },
+        { path: VOLUME_OUTLINE_DIR, label: '卷纲', icon: Stack },
+        { path: CHAPTER_OUTLINE_DIR, label: '章纲', icon: Sitemap },
+        { path: MAIN_TEXT_DIR, label: '正文', icon: Feather },
+        { path: MATERIAL_DIR, label: '资料', icon: Archive },
+      ]
+  return sections.filter(section => present.has(section.path))
 })
 
 // 文件树右键菜单视口钳制的预估尺寸真源在 defaults/constants.json editor 段（useContextMenu 钳制同源消费），本地不再双写
@@ -2483,6 +2504,92 @@ async function handlePasteEntry(nodeArg?: FileTreeNodeData) {
     message.error(`复制失败：${describeThrown(error)}`)
   }
 }
+/** 外部文件/文件夹导入（IDEA 式拖入/粘贴到左侧树）：路径从 Electron File 对象取真实磁盘路径，
+ *  复制、同名副本、符号链接拒绝与写锁全部由主进程 IPC 裁决；成功后刷新树并给可感知提示。 */
+const treeRootDragOver = ref(false)
+
+function parentDirPathOf(filePath: string): string {
+  return filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '.'
+}
+
+async function importExternalPaths(sourcePaths: string[], destDirPath: string): Promise<void> {
+  const unique = [...new Set(sourcePaths.filter(path => path.trim() !== ''))]
+  if (unique.length === 0) {
+    message.warning('未识别到可导入的外部文件')
+    return
+  }
+  if (destDirPath !== '.' && status.isLocked(destDirPath)) {
+    message.warning('目标目录已锁定，禁止导入')
+    return
+  }
+  try {
+    const result = await window.inkmind.editor.importExternal({ sourcePaths: unique, destDirPath })
+    await refreshTree()
+    if (result.entries.length > 0) {
+      const targetLabel = destDirPath === '.' ? '工作空间根' : `"${destDirPath}"`
+      message.success(`已导入 ${result.entries.length} 项到${targetLabel}`)
+    }
+    if (result.errors.length > 0) {
+      const first = result.errors[0]
+      const name = first.sourcePath.split(/[\\/]/).pop() || first.sourcePath
+      message.error(result.entries.length > 0
+        ? `部分条目导入失败（${result.errors.length} 项）：${name} — ${first.reason}`
+        : `导入失败：${first.reason}`)
+    }
+  } catch (error) {
+    message.error(`导入失败：${describeThrown(error)}`)
+  }
+}
+
+async function handleImportExternalFiles(files: File[], destDirPath: string): Promise<void> {
+  const paths = files
+    .map(file => window.inkmind.editor.pathForFile(file))
+    .filter(path => typeof path === 'string' && path.trim() !== '')
+  await importExternalPaths(paths, destDirPath)
+}
+
+function handleTreeRootDragOver(event: DragEvent) {
+  const types = Array.from(event.dataTransfer?.types ?? [])
+  if (!types.includes('Files') || types.includes('application/x-inkmind-tree-node')) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  treeRootDragOver.value = true
+}
+
+function handleTreeRootDragLeave(event: DragEvent) {
+  const related = event.relatedTarget as Node | null
+  if (related && (event.currentTarget as HTMLElement).contains(related)) return
+  treeRootDragOver.value = false
+}
+
+function handleTreeRootDrop(event: DragEvent) {
+  treeRootDragOver.value = false
+  const types = Array.from(event.dataTransfer?.types ?? [])
+  if (!types.includes('Files') || types.includes('application/x-inkmind-tree-node')) return
+  event.preventDefault()
+  event.stopPropagation()
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (files.length > 0) void handleImportExternalFiles(files, '.')
+}
+
+/** 系统剪贴板文件粘贴到目录树（Explorer 复制的文件在 Chromium paste 事件里带 File 对象）：
+ *  仅焦点位于目录树且非输入框时接管；树内自有剪贴板条目优先走 handlePasteEntry。 */
+function handleTreePasteEvent(event: ClipboardEvent) {
+  const target = event.target instanceof HTMLElement ? event.target : null
+  if (!target || !target.closest('.sidebar-tree')) return
+  if (isEditableTarget(target)) return
+  if (clipboardEntry.value) return
+  const files = Array.from(event.clipboardData?.files ?? [])
+  if (files.length === 0) return
+  event.preventDefault()
+  const nodePath = target.closest('[data-tree-path]')?.getAttribute('data-tree-path') ?? ''
+  const node = nodePath ? findTreeNode(nodePath, editor.fileTree) : null
+  const destDirPath = node
+    ? (node.type === 'directory' ? node.path : parentDirPathOf(node.path))
+    : '.'
+  void handleImportExternalFiles(files, destDirPath)
+}
+
 /** 键盘入口定位树节点：以事件目标沿 data-tree-path 上溯（真实使用中 keydown 目标即焦点节点，
  *  语义与 document.activeElement 等价且不受窗口 OS 前台状态影响）；目标在搜索框等
  *  非节点控件时返回 null，快捷键让位浏览器默认行为（输入框内复制粘贴不被劫持） */
@@ -3398,6 +3505,7 @@ const contextMenu = useContextMenu({
   status,
   confirmDelete,
   tree: () => editor.fileTree,
+  projectKind: () => projectKind.value,
 })
 
 const {
@@ -4088,10 +4196,13 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (modifier && !event.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
     const node = nodeFromKeyEvent(event)
     if (node) {
-      event.preventDefault()
-      if (key === 'c') handleCopyEntry(node)
-      else if (key === 'x') handleCutEntry(node)
-      else void handlePasteEntry(node)
+      if (key === 'c' || key === 'x' || clipboardEntry.value) {
+        event.preventDefault()
+        if (key === 'c') handleCopyEntry(node)
+        else if (key === 'x') handleCutEntry(node)
+        else void handlePasteEntry(node)
+      }
+      // Ctrl+V 且树内剪贴板为空时放行浏览器默认：paste 事件接管系统剪贴板里的外部文件
       return
     }
   }
@@ -4112,7 +4223,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     if (isTextEntryTarget(event.target)) return
     event.preventDefault()
     if (!beginCreateFor('file', bodyDir.value)) {
-      message.warning(isScreenplayProject.value ? '未找到剧本正文目录（剧本/正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
+      message.warning(isScreenplayProject.value ? '未找到剧本正文目录（正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
     }
     return
   }
@@ -4278,7 +4389,7 @@ function handleCommandExecute(commandId: string) {
       // 静默返回，命令入口必须有可感知结果
       const node = contextMenuState.value.visible ? contextMenuState.value.node : null
       if (!beginCreateFor('file', node?.type === 'directory' ? node.path : bodyDir.value)) {
-        message.warning(isScreenplayProject.value ? '未找到剧本正文目录（剧本/正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
+        message.warning(isScreenplayProject.value ? '未找到剧本正文目录（正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
       }
       break
     }
@@ -4386,6 +4497,7 @@ onMounted(() => {
   // 批量回滚实现（列表窗不注册 → fileRollbackAvailable=false，面板降级为仅丢弃对话）
   chat.setFileRollbackExecutor(executeFileRollbacks)
   document.addEventListener('click', closeContextMenuOnDocumentClick)
+  window.addEventListener('paste', handleTreePasteEvent, true)
   // 树/编辑区滚动时菜单坐标失效：捕获阶段任一滚动即收起（菜单目标已快照，但浮层会压住无关行）
   document.addEventListener('scroll', closeContextMenuOnViewportChange, true)
   // 菜单互斥：其他区域（标签页/编辑器）右键菜单打开时关闭文件树菜单
@@ -4439,6 +4551,7 @@ onUnmounted(() => {
   // 两侧水平面板的拖拽监听由各自 usePanelWidth 控制器在 onBeforeUnmount 收口
   cleanupTimelineDrag()
   document.removeEventListener('click', closeContextMenuOnDocumentClick)
+  window.removeEventListener('paste', handleTreePasteEvent, true)
   document.removeEventListener('scroll', closeContextMenuOnViewportChange, true)
   window.removeEventListener(MENU_OPEN_EVENT, closeContextMenuOnDocumentClick)
   document.removeEventListener('keydown', handleGlobalKeydown)
@@ -4771,6 +4884,10 @@ input.breadcrumb-novel-edit {
   min-height: 0;
   overflow-y: auto;
   padding: var(--ink-sp-2) 0;
+}
+.sidebar-tree.is-root-drag-over {
+  background: var(--ink-surface-tint);
+  box-shadow: inset 0 0 0 1px var(--ink-accent-soft);
 }
 .tree-loading, .tree-error {
   display: flex;

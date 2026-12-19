@@ -50,7 +50,7 @@ function setupWorkspaceMock(overrides: Partial<WorkspaceApiMock> = {}): Workspac
     listNovels: vi.fn().mockResolvedValue({ novels: [] }),
     createNovel: vi.fn().mockResolvedValue({}),
     ensureNovelTrack: vi.fn().mockResolvedValue({ created: ['正文'] }),
-    ensureScreenplayTrack: vi.fn().mockResolvedValue({ created: ['剧本/00-剧本设定.md'] }),
+    ensureScreenplayTrack: vi.fn().mockResolvedValue({ created: ['设计/剧本设定/00-剧本设定.md'] }),
     deleteNovels: vi.fn().mockResolvedValue({ deleted: [], failed: [] }),
     openNovel: vi.fn().mockResolvedValue({}),
     getPath: vi.fn().mockResolvedValue({ path: null }),

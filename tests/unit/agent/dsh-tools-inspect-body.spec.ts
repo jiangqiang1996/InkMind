@@ -246,6 +246,29 @@ describe('两模式求值', () => {
     expect(out.reason).toContain('AI 味词库不可用')
     expect(out.files).toEqual([])
   })
+
+  it('format：.script 按剧本结构解析并回传逐场时长与结构问题', async () => {
+    const scriptRel = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+    await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
+    const content = '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n人物：林舟\n△ 雨落屋檐。\n林舟：走。\n'
+    await writeFile(join(cwd, scriptRel), content, 'utf-8')
+    const out = await run({ paths: scriptRel, mode: 'format' })
+    const inspection = (out.files as FileEntry[])[0]!.inspection as unknown as {
+      stats: { words: number }
+      script: { scenes: number; sceneDurations: Array<{ number: number; seconds: number }> }
+      blockers: Array<{ rule: string }>
+    }
+    expect(inspection.blockers).toEqual([])
+    expect(inspection.script.scenes).toBe(1)
+    expect(inspection.script.sceneDurations).toHaveLength(1)
+    expect(inspection.script.sceneDurations[0]!.seconds).toBeGreaterThan(0)
+    expect(inspection.stats.words).toBe(countWords(content))
+
+    await writeFile(join(cwd, scriptRel), '〔集〕第1集 坏头\n\n场X 内景 茶馆 夜\n△ 雨落屋檐。\n', 'utf-8')
+    const bad = await run({ paths: scriptRel, mode: 'format' })
+    const badInspection = (bad.files as FileEntry[])[0]!.inspection as unknown as { blockers: Array<{ rule: string }> }
+    expect(badInspection.blockers.some(item => item.rule === 'script-scene-heading-invalid')).toBe(true)
+  })
 })
 
 describe('逐文件容错', () => {

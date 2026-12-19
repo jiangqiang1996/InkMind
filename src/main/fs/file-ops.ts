@@ -1,6 +1,6 @@
 // 文件系统操作（02-editor 文件树/读写/增删改）+ 版本化写盘唯一车道（写前 CAS 比较、
 // 文件锁执法、字数统计缓存、角色卡性别取样、目录树监听）
-import { join, dirname, relative, resolve, sep, basename, normalize } from 'node:path'
+import { join, dirname, relative, resolve, sep, basename, normalize, isAbsolute, parse } from 'node:path'
 import { mkdir, rm, readdir, rename, cp, writeFile as fsWriteFile, readFile as fsReadFile, lstat } from 'node:fs/promises'
 import { writeTextAtomically } from './json-ops.js'
 import { assertCanonicalWorkspacePath, bumpWorkspaceMutationGeneration, CONFIG_DIR_ERROR, evictWorkspaceRealPath, filesystemPathKey, isInkmindPathSegment, PATH_ESCAPE_ERROR, withWorkspaceMutationLocks } from './workspace-path-guard.js'
@@ -659,6 +659,97 @@ export async function copyEntry(cwd: string, srcPath: string, destDirPath: strin
     })
     assertCanonicalWorkspacePath(cwd, destAbs, { kind: sourceInfo.isDirectory() ? 'directory' : 'file' })
     return { finalPath }
+  }))
+}
+
+export interface ExternalImportEntry {
+  sourcePath: string
+  finalPath: string
+  kind: 'file' | 'directory'
+}
+
+export interface ExternalImportResult {
+  entries: ExternalImportEntry[]
+  errors: Array<{ sourcePath: string; reason: string }>
+}
+
+/** 外部路径规范化（拖入/粘贴的系统绝对路径）：拒绝相对路径、NUL 与磁盘根目录 */
+function normalizeExternalSourcePath(raw: string): string {
+  const value = raw.trim()
+  if (!value) throw new Error('外部路径为空')
+  if (value.includes('\0')) throw new Error('外部路径含非法字符')
+  if (!isAbsolute(value)) throw new Error('外部路径必须是绝对路径')
+  const normalized = resolve(value)
+  if (parse(normalized).root === normalized) throw new Error('不能导入磁盘根目录')
+  return normalized
+}
+
+/** 把外部文件/文件夹导入到工作空间目标目录（IDEA 式粘贴/拖入语义）：
+ *  - 逐个源复制，同名冲突沿用 copyEntry 的「副本」派生规则；单个失败不阻断其余条目；
+ *  - 源顶层与树内符号链接一律拒绝（防止把外部链接树搬进工作区成为越权载体）；
+ *  - 目标目录走与 copyEntry 同口径的路径围栏、配置目录拒绝与写锁检查。 */
+export async function importExternalEntries(
+  cwd: string,
+  destDirPath: string,
+  sourcePaths: readonly string[],
+): Promise<ExternalImportResult> {
+  if (sourcePaths.length === 0) throw new Error('缺少要导入的外部路径')
+  const destIsRoot = resolve(cwd, destDirPath) === resolve(cwd)
+  const destCanonical = destIsRoot ? '' : assertValidEntryPath(destDirPath)
+  const destDirAbs = join(cwd, destCanonical)
+  assertInsideCwd(cwd, destDirAbs)
+  assertNotConfigPath(toPosix(relative(cwd, destDirAbs)))
+  if (!existsSync(destDirAbs)) throw new Error(DEST_DIR_MISSING)
+  const destInfo = await lstat(destDirAbs).catch(() => { throw new Error(DEST_DIR_MISSING) })
+  if (destInfo.isSymbolicLink() || !destInfo.isDirectory()) throw new Error(DEST_NOT_DIRECTORY)
+  const destinationDir = assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, allowMissing: true, kind: 'directory' })
+  if (!destinationDir.exists) throw new Error(DEST_DIR_MISSING)
+
+  return withOptionalChapterTitleLock(cwd, destCanonical, () => withWorkspaceMutationLocks(cwd, [destDirAbs], async () => {
+    const destinationViolation = await lockViolation(cwd, destCanonical, 'paste')
+    if (destinationViolation) throw new Error(destinationViolation)
+    assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, kind: 'directory' })
+
+    const entries: ExternalImportEntry[] = []
+    const errors: Array<{ sourcePath: string; reason: string }> = []
+    for (const rawSource of sourcePaths) {
+      let sourceAbs: string
+      try {
+        sourceAbs = normalizeExternalSourcePath(rawSource)
+      } catch (error) {
+        errors.push({ sourcePath: rawSource, reason: describeError(error) })
+        continue
+      }
+      try {
+        const info = await lstat(sourceAbs).catch(() => { throw new Error(C().uiMessages.entryOpErrors.ENOENT) })
+        if (info.isSymbolicLink()) throw new Error('不支持导入符号链接')
+        if (!info.isFile() && !info.isDirectory()) throw new Error('路径不是普通文件或目录')
+        if (isInkmindPathSegment(basename(sourceAbs))) throw new Error('不能导入应用配置目录或文件')
+        // 源位于工作区内时同样拒绝把配置目录树搬出来/搬回去
+        const relFromCwd = toPosix(relative(cwd, sourceAbs))
+        if (!relFromCwd.startsWith('../') && relFromCwd !== '..' && !isAbsolute(relFromCwd)
+          && relFromCwd.split('/').some(isInkmindPathSegment)) {
+          throw new Error('不能导入应用配置目录或文件')
+        }
+        // 目录不得导入进自身子树（含拖入外部目录是当前工作区祖先的场景）：按绝对路径比较目标目录与源目录
+        if (info.isDirectory() && isSameOrDescendantPath(resolve(destDirAbs), resolve(sourceAbs))) {
+          throw new Error('不能将目录导入到自身或其子目录内')
+        }
+        await assertCopyTreeHasNoLinks(sourceAbs)
+        const finalName = resolveCopyName(destDirAbs, basename(sourceAbs))
+        const destAbs = join(destDirAbs, finalName)
+        assertInsideCwd(cwd, destAbs)
+        assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
+        await cp(sourceAbs, destAbs, { recursive: info.isDirectory(), errorOnExist: true, dereference: false })
+          .catch((e: NodeJS.ErrnoException) => { throw normalizeEntryOpError(e) })
+        assertCanonicalWorkspacePath(cwd, destAbs, { kind: info.isDirectory() ? 'directory' : 'file' })
+        const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
+        entries.push({ sourcePath: sourceAbs, finalPath, kind: info.isDirectory() ? 'directory' : 'file' })
+      } catch (error) {
+        errors.push({ sourcePath: sourceAbs ?? rawSource, reason: describeError(error) })
+      }
+    }
+    return { entries, errors }
   }))
 }
 

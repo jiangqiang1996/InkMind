@@ -11,7 +11,9 @@ import {
   effectiveScriptRanges,
   isScriptFileName,
   isScriptPath,
+  isScriptBodyPath,
   isScriptOutlinePath,
+  isScriptOutlineBodyPath,
   scriptBodyPathForOutline,
   scriptOutlineCandidates,
   formatScriptDuration,
@@ -174,39 +176,67 @@ describe('script-format / 序列化与归一化', () => {
 })
 
 describe('script-format / 路径与区间', () => {
-  it('识别剧本文件与剧本/正文路径', () => {
+  it('识别剧本文件与正文路径', () => {
     expect(isScriptFileName('0001-夜雨.script')).toBe(true)
     expect(isScriptFileName('0001-夜雨.SCRIPT')).toBe(true)
-    expect(isScriptPath('剧本/正文/0001-夜雨.script')).toBe(true)
-    expect(isScriptPath('剧本/正文/第一幕/0001-夜雨.script')).toBe(true)
-    expect(isScriptPath('正文/0001-夜雨.script')).toBe(false)
-    expect(isScriptPath('剧本/正文/0001-夜雨.md')).toBe(false)
+    expect(isScriptPath('正文/0001-夜雨.script')).toBe(true)
+    expect(isScriptPath('正文/第一幕/0001-夜雨.script')).toBe(true)
+    expect(isScriptPath('剧本/正文/0001-夜雨.script')).toBe(false)
+    expect(isScriptPath('正文/0001-夜雨.md')).toBe(false)
     expect(isScriptPath('0001-夜雨.script')).toBe(false)
-    expect(isScriptOutlinePath('剧本/大纲/0001-夜雨.md')).toBe(true)
+    expect(isScriptOutlinePath('集纲/0001-夜雨.md')).toBe(true)
+    // 规格许可：读取/来源副本/工作空间相对路径用 isScriptBodyPath（写入闸门仍只认顶层 正文/）
+    expect(isScriptBodyPath('资料库/来源剧本/正文/0001-夜雨.script')).toBe(true)
+    expect(isScriptBodyPath('作品甲/正文/0001-夜雨.script')).toBe(true)
+    expect(isScriptBodyPath('正文/0001-夜雨.script')).toBe(true)
+    expect(isScriptBodyPath('集纲/0001-夜雨.script')).toBe(false)
+    expect(isScriptOutlineBodyPath('资料库/来源剧本/集纲/0001-夜雨.md')).toBe(true)
+    expect(isScriptOutlineBodyPath('集纲/0001-夜雨.md')).toBe(true)
   })
 
   it('剧本正文 ↔ 大纲同构映射', () => {
-    expect(scriptOutlineCandidates('剧本/正文/0001-夜雨.script')).toEqual([
-      '剧本/大纲/0001-夜雨.md',
-      '剧本/大纲/0001-夜雨.mind',
-      '剧本/大纲/0001-夜雨.tl',
+    expect(scriptOutlineCandidates('正文/0001-夜雨.script')).toEqual([
+      '集纲/0001-夜雨.md',
+      '集纲/0001-夜雨.mind',
+      '集纲/0001-夜雨.tl',
     ])
-    expect(scriptBodyPathForOutline('剧本/大纲/0001-夜雨.md')).toBe('剧本/正文/0001-夜雨.script')
-    expect(scriptBodyPathForOutline('剧本/大纲/第一卷/0001-夜雨.mind')).toBe('剧本/正文/第一卷/0001-夜雨.script')
+    expect(scriptBodyPathForOutline('集纲/0001-夜雨.md')).toBe('正文/0001-夜雨.script')
+    expect(scriptBodyPathForOutline('集纲/第一卷/0001-夜雨.mind')).toBe('正文/第一卷/0001-夜雨.script')
     expect(scriptBodyPathForOutline('正文/0001-夜雨.md')).toBeNull()
   })
 
-  it('区间核对：字数/时长/场数各自判定', () => {
+  it('区间核对：字数/时长/场数/逐场时长各自判定', () => {
     const doc = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
-    const ranges = effectiveScriptRanges('1-20000', '1-20000', '1-100')
+    const ranges = effectiveScriptRanges('1-20000', '1-20000', '1-100', '1-20000')
     const result = checkScriptRanges(doc.stats, ranges)
     expect(result.ok).toBe(true)
     expect(result.words.actual).toBe(doc.stats.words)
+    expect(result.sceneSeconds.ok).toBe(true)
+    expect(result.sceneSeconds.longest).toBe(Math.max(...doc.stats.sceneDurations.map(item => item.seconds)))
 
     const tooShort = checkScriptRanges(doc.stats, { words: { min: 99999, max: 100000 } })
     expect(tooShort.ok).toBe(false)
     expect(tooShort.words.ok).toBe(false)
     expect(tooShort.seconds.ok).toBe(true)
+
+    // 默认单场时长由 effectiveScriptRanges 第四参数生效；越界给出场号与秒数
+    const defaultRanges = effectiveScriptRanges('1-20000', '1-20000', '1-100', '1-15')
+    const sceneCheck = checkScriptRanges(doc.stats, defaultRanges)
+    expect(sceneCheck.sceneSeconds.min).toBe(1)
+    expect(sceneCheck.sceneSeconds.max).toBe(15)
+    if (doc.stats.sceneDurations.some(item => item.seconds > 15)) {
+      expect(sceneCheck.sceneSeconds.ok).toBe(false)
+      expect(sceneCheck.sceneSeconds.violations.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('来源副本路径同样推导同集集纲与正文（保留前缀）', () => {
+    expect(scriptOutlineCandidates('资料库/来源剧本/正文/0001-夜雨.script')).toEqual([
+      '资料库/来源剧本/集纲/0001-夜雨.md',
+      '资料库/来源剧本/集纲/0001-夜雨.mind',
+      '资料库/来源剧本/集纲/0001-夜雨.tl',
+    ])
+    expect(scriptBodyPathForOutline('资料库/来源剧本/集纲/0001-夜雨.md')).toBe('资料库/来源剧本/正文/0001-夜雨.script')
   })
 
   it('时长展示', () => {

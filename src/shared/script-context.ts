@@ -1,16 +1,16 @@
 // 剧本上下文「材料包」的纯路径推导（宿主注入用，不做文件权限裁决）。
 //
-// 锚点是作者选中的剧本正文（剧本/正文/NNNN-标题.script）或剧本大纲（剧本/大纲/NNNN-标题.*）。
-// 材料包：
-//   1) 剧本设定（剧本/00-剧本设定.md）+ 总纲全部文件
-//   2) 本集/本幕大纲（与正文同 stem 的剧本/大纲 文件）
+// 锚点是作者选中的剧本正文（正文/NNNN-标题.script）或集纲（集纲/NNNN-标题.*）。
+// 目录与小说同构（顶层没有 剧本/ 一层）：
+//   1) 剧本设定（设计/剧本设定/00-剧本设定.md）+ 总纲全部文件
+//   2) 本集集纲（同 stem 的 集纲/ 文件）
 //   3) 前/后集剧本（按集号最近）
-//   4) 角色表 + 连续性台账（存在时）
+//   4) 角色表（设计/角色设计/角色表.md）+ 连续性台账（伏笔/连续性台账.md）
 //   5) 剧本头部〔改编自〕声明的来源章节（改编任务）
 // 本模块只做路径运算，目录清单由调用方读盘后传入；缺件即缺省，不报错。
-import { C } from './app-config.js'
-import { parseScriptUnitNumber, scriptOutlineCandidates, isScriptPath, isScriptOutlinePath } from './script-format.js'
+import { parseScriptUnitNumber, scriptOutlineCandidates, isScriptBodyPath, isScriptOutlineBodyPath } from './script-format.js'
 import { parseChapterNumber } from './chapter-title.js'
+import { screenplayCharacterPath, screenplayContinuityPath, screenplaySettingsPath } from './screenplay-settings.js'
 
 export type ScriptContextItemKind = 'scriptSettings' | 'mainOutline' | 'episodeOutline' | 'scriptNeighbors' | 'scriptCharacters' | 'scriptContinuity' | 'scriptSources'
 
@@ -30,36 +30,34 @@ export interface ScriptContextInput {
   anchorRelPath: string
   /** 总纲/ 子树全部文件 */
   mainOutlineFiles: readonly string[]
-  /** 剧本/大纲/ 子树全部文件 */
+  /** 集纲/ 子树全部文件 */
   outlineFiles: readonly string[]
-  /** 剧本/正文/ 子树全部文件（.script） */
+  /** 正文/ 子树全部文件（.script） */
   scriptFiles: readonly string[]
   /** 剧本头部〔改编自〕声明的来源路径（小说根相对） */
   sources?: readonly string[]
-  /** 剧本/角色表.md 是否存在 */
+  /** 设计/角色设计/角色表.md 是否存在 */
   hasCharacterFile?: boolean
-  /** 剧本/连续性台账.md 是否存在 */
+  /** 伏笔/连续性台账.md 是否存在 */
   hasContinuityFile?: boolean
+  /** 剧本材料根前缀（小说化项目读来源副本时为 `资料库/来源剧本`；缺省作品根） */
+  rootPrefix?: string
 }
 
 function posix(relPath: string): string {
   return relPath.replace(/\\/g, '/')
 }
 
-function scriptsRoot(): string {
-  return C().dirNames.screenplay
+function settingsPath(prefix?: string): string {
+  return screenplaySettingsPath(prefix)
 }
 
-function settingsPath(): string {
-  return `${scriptsRoot()}/${C().dirNames.screenplaySettingsFile}`
+function characterPath(prefix?: string): string {
+  return screenplayCharacterPath(prefix)
 }
 
-function characterPath(): string {
-  return `${scriptsRoot()}/${C().dirNames.screenplayCharacterFile}`
-}
-
-function continuityPath(): string {
-  return `${scriptsRoot()}/${C().dirNames.screenplayContinuityFile}`
+function continuityPath(prefix?: string): string {
+  return screenplayContinuityPath(prefix)
 }
 
 function nearest(files: readonly string[], anchorNumber: number, direction: 'before' | 'after'): string | null {
@@ -81,8 +79,9 @@ function nearest(files: readonly string[], anchorNumber: number, direction: 'bef
 /** 剧本上下文推导（纯函数）：任何一件落空即缺省，各件互不影响。 */
 export function planScriptContext(input: ScriptContextInput): ScriptContextPlan {
   const anchor = posix(input.anchorRelPath)
-  const isScriptAnchor = isScriptPath(anchor)
-  const isOutlineAnchor = isScriptOutlinePath(anchor)
+  const prefix = input.rootPrefix
+  const isScriptAnchor = isScriptBodyPath(anchor)
+  const isOutlineAnchor = isScriptOutlineBodyPath(anchor)
   const anchorNumber = isOutlineAnchor
     ? parseChapterNumber(anchor.slice(anchor.lastIndexOf('/') + 1))
     : isScriptAnchor
@@ -90,7 +89,7 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
       : null
   const items: ScriptContextItem[] = []
 
-  items.push({ kind: 'scriptSettings', paths: [settingsPath()], note: '剧本设定（目标形态/集数/时长/尺度）' })
+  items.push({ kind: 'scriptSettings', paths: [settingsPath(prefix)], note: '剧本设定（目标形态/集数/时长/尺度）' })
   items.push({
     kind: 'mainOutline',
     paths: input.mainOutlineFiles.map(posix).sort(),
@@ -98,9 +97,9 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
   })
 
   // 本集大纲：正文锚点按同 stem 找大纲；大纲锚点直接用自身
-  if (isScriptOutlinePath(anchor)) {
+  if (isOutlineAnchor) {
     items.push({ kind: 'episodeOutline', paths: [anchor], note: '当前剧本大纲' })
-  } else if (isScriptPath(anchor)) {
+  } else if (isScriptAnchor) {
     const candidates = scriptOutlineCandidates(anchor)
     const hit = input.outlineFiles.map(posix).find(file => candidates.includes(file))
     items.push({
@@ -133,13 +132,13 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
 
   items.push({
     kind: 'scriptCharacters',
-    paths: input.hasCharacterFile === false ? [] : [characterPath()],
-    note: input.hasCharacterFile === false ? '缺省：剧本/角色表.md 不存在' : '剧本角色表',
+    paths: input.hasCharacterFile === false ? [] : [characterPath(prefix)],
+    note: input.hasCharacterFile === false ? '缺省：设计/角色设计/角色表.md 不存在' : '剧本角色表',
   })
   items.push({
     kind: 'scriptContinuity',
-    paths: input.hasContinuityFile === false ? [] : [continuityPath()],
-    note: input.hasContinuityFile === false ? '缺省：剧本/连续性台账.md 不存在' : '剧本连续性台账',
+    paths: input.hasContinuityFile === false ? [] : [continuityPath(prefix)],
+    note: input.hasContinuityFile === false ? '缺省：伏笔/连续性台账.md 不存在' : '剧本连续性台账',
   })
 
   const sources = (input.sources ?? []).map(posix).filter(path => path !== '')

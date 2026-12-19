@@ -295,7 +295,7 @@ describe('generate_image 非封面与图片参数映射', () => {
       prompt: '把招牌换掉',
       reference_images: ['素材/底图.png'],
       mask_image: '素材/蒙版.png',
-      output_dir: '剧本/视觉资产/图片/场景',
+      output_dir: '设计/视觉资产/图片/场景',
     })
     expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
     expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
@@ -318,7 +318,7 @@ describe('generate_image 非封面与图片参数映射', () => {
       background: 'transparent',
       output_format: 'webp',
       output_compression: 85,
-      output_dir: '剧本/视觉资产/图片/角色'
+      output_dir: '设计/视觉资产/图片/角色'
     })
     expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
       mode: 'image-to-image',
@@ -329,7 +329,7 @@ describe('generate_image 非封面与图片参数映射', () => {
       background: 'transparent',
       outputFormat: 'webp',
       outputCompression: 85,
-      outputDir: '剧本/视觉资产/图片/角色'
+      outputDir: '设计/视觉资产/图片/角色'
     }))
   })
 })
@@ -351,7 +351,7 @@ describe('generate_image image-edit mode', () => {
 
   it('成功编辑：mode=image-edit、默认 cover_text=false 不读书名作者、蒙版与官方参数透传', async () => {
     const outcome = {
-      files: [{ path: '剧本/视觉资产/图片/场景/改-1.png', mediaType: 'image/png', bytes: 12 }],
+      files: [{ path: '设计/视觉资产/图片/场景/改-1.png', mediaType: 'image/png', bytes: 12 }],
       model: 'p1:gpt-image-1',
       warnings: []
     }
@@ -367,7 +367,7 @@ describe('generate_image image-edit mode', () => {
       input_fidelity: 'high',
       size: '1024x1024',
       n: 2,
-      output_dir: '剧本/视觉资产/图片/场景'
+      output_dir: '设计/视觉资产/图片/场景'
     })
     expect(JSON.parse(text)).toEqual(outcome)
     expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
@@ -386,7 +386,7 @@ describe('generate_image image-edit mode', () => {
       inputFidelity: 'high',
       size: '1024x1024',
       n: 2,
-      outputDir: ['剧本', '视觉资产', '图片', '场景'].join('/'),
+      outputDir: ['设计', '视觉资产', '图片', '场景'].join('/'),
       signal: expect.any(AbortSignal)
     }))
   })

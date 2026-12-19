@@ -42,7 +42,7 @@ vi.mock('electron', () => ({
 }))
 
 // ── file-ops / design-catalog / status-store / search-ops：与 editor.spec.ts 同款隔离 mock ──
-const { mockReadTree, mockReadFile, mockWriteFile, mockCreateEntry, mockRenameEntry, mockDeleteEntry, mockMoveEntry, mockCopyEntry, mockResolveEntryAbsPath } = vi.hoisted(() => ({
+const { mockReadTree, mockReadFile, mockWriteFile, mockCreateEntry, mockRenameEntry, mockDeleteEntry, mockMoveEntry, mockCopyEntry, mockImportExternalEntries, mockResolveEntryAbsPath } = vi.hoisted(() => ({
   mockReadTree: vi.fn(),
   mockReadFile: vi.fn(),
   mockWriteFile: vi.fn(),
@@ -51,6 +51,7 @@ const { mockReadTree, mockReadFile, mockWriteFile, mockCreateEntry, mockRenameEn
   mockDeleteEntry: vi.fn(),
   mockMoveEntry: vi.fn(),
   mockCopyEntry: vi.fn(),
+  mockImportExternalEntries: vi.fn(),
   mockResolveEntryAbsPath: vi.fn()
 }))
 
@@ -63,6 +64,7 @@ vi.mock('../../../src/main/fs/file-ops.js', () => ({
   deleteEntry: mockDeleteEntry,
   moveEntry: mockMoveEntry,
   copyEntry: mockCopyEntry,
+  importExternalEntries: mockImportExternalEntries,
   resolveEntryAbsPath: mockResolveEntryAbsPath
 }))
 
@@ -735,7 +737,8 @@ describe('registerEditorIpc 补充覆盖', () => {
         [channels.EDITOR_RENAME_ENTRY, { oldPath: 'a.md', newName: 'b.md' }],
         [channels.EDITOR_DELETE_ENTRY, { path: 'a.md' }],
         [channels.EDITOR_MOVE_ENTRY, { srcPath: 'a.md', destDirPath: '正文' }],
-        [channels.EDITOR_COPY_ENTRY, { srcPath: 'a.md', destDirPath: '正文' }]
+        [channels.EDITOR_COPY_ENTRY, { srcPath: 'a.md', destDirPath: '正文' }],
+        [channels.EDITOR_IMPORT_EXTERNAL, { sourcePaths: ['C:/外部/a.md'], destDirPath: '资料库' }]
       ]
       for (const [channel, payload] of cases) {
         await expect(getHandler(channel)({ sender: {} }, payload)).rejects.toThrow('小说窗口未打开')
@@ -745,6 +748,30 @@ describe('registerEditorIpc 补充覆盖', () => {
       expect(mockDeleteEntry).not.toHaveBeenCalled()
       expect(mockMoveEntry).not.toHaveBeenCalled()
       expect(mockCopyEntry).not.toHaveBeenCalled()
+      expect(mockImportExternalEntries).not.toHaveBeenCalled()
+    })
+
+    it('importExternal：参数校验拒绝空列表/非数组/超上限/空白路径', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_IMPORT_EXTERNAL)
+      await expect(handler({ sender: {} }, { sourcePaths: 'C:/a.md', destDirPath: '资料库' })).rejects.toThrow('外部路径列表无效')
+      await expect(handler({ sender: {} }, { sourcePaths: ['   '], destDirPath: '资料库' })).rejects.toThrow('第 1 个外部路径无效')
+      await expect(handler({ sender: {} }, { sourcePaths: [42], destDirPath: '资料库' })).rejects.toThrow('第 1 个外部路径无效')
+      await expect(handler({ sender: {} }, { sourcePaths: [], destDirPath: '..' })).rejects.toThrow('目标目录路径无效')
+      const many = Array.from({ length: 201 }, (_, index) => `C:/外部/${index}.md`)
+      await expect(handler({ sender: {} }, { sourcePaths: many, destDirPath: '资料库' })).rejects.toThrow('一次最多导入 200 个外部条目')
+      expect(mockImportExternalEntries).not.toHaveBeenCalled()
+    })
+
+    it('importExternal：合法请求透传工作空间 cwd 与目标目录，返回导入明细与错误清单', async () => {
+      const result = {
+        entries: [{ sourcePath: 'C:/外部/a.md', finalPath: '资料库/a.md', kind: 'file' }],
+        errors: [{ sourcePath: 'C:/外部/b.md', reason: '路径不存在或不可访问' }],
+      }
+      mockImportExternalEntries.mockResolvedValue(result)
+      const handler = getHandler(C().ipcChannels.EDITOR_IMPORT_EXTERNAL)
+      await expect(handler({ sender: {} }, { sourcePaths: ['C:/外部/a.md', 'C:/外部/b.md'], destDirPath: '资料库' }))
+        .resolves.toEqual({ success: true, ...result })
+      expect(mockImportExternalEntries).toHaveBeenCalledWith('/mock/cwd', '资料库', ['C:/外部/a.md', 'C:/外部/b.md'])
     })
   })
 
@@ -1030,7 +1057,7 @@ describe('registerEditorIpc 补充覆盖', () => {
   // 剧本导出与血缘（editor:export-script / editor:script-lineage）：TXT/HTML/PDF 三格式、
   // 路径准入、空场拒绝与来源指纹状态
   describe('export-script 剧本导出与血缘', () => {
-    const SCRIPT_REL = '剧本/正文/0001-夜雨.script'
+    const SCRIPT_REL = '正文/0001-夜雨.script'
     const SAMPLE = '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt hash01\n\n场1 内景 房间 夜\n△ 甲。\n'
     let dir = ''
     beforeEach(async () => {
@@ -1043,7 +1070,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       // 本 spec 全局 mock 了 node:fs/promises.readFile（供图片/大纲用例注入故障）；
       // 本组用例需要真实读盘，改为同步读文件桥接，避免污染其它用例的失败注入。
       mockFsReadFile.mockImplementation((path: string, encoding?: BufferEncoding) => Promise.resolve(readFileSync(path, encoding ?? 'utf-8')))
-      await fsMkdir(join(dir, '剧本/正文'), { recursive: true })
+      await fsMkdir(join(dir, '正文'), { recursive: true })
       await fsMkdir(join(dir, '正文'), { recursive: true })
       await fsWriteFileReal(join(dir, SCRIPT_REL), SAMPLE, 'utf-8')
     })
@@ -1073,10 +1100,10 @@ describe('registerEditorIpc 补充覆盖', () => {
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
       mockWindowManager.getNovelIdByWebContents.mockReturnValueOnce(null)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
-      await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('剧本/正文')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('正文')
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf2' })).rejects.toThrow('导出格式无效')
-      await fsWriteFileReal(join(dir, '剧本/正文/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
-      await expect(handler({ sender: {} }, { path: '剧本/正文/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
+      await fsWriteFileReal(join(dir, '正文/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
+      await expect(handler({ sender: {} }, { path: '正文/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
       mockGetWorkspaceRoot.mockResolvedValue(null)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('工作空间未初始化')
       mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
@@ -1106,7 +1133,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       await fsWriteFileReal(join(dir, SCRIPT_REL), doc, 'utf-8')
       const fromDisk = await handler({ sender: {} }, { path: SCRIPT_REL }) as { sources: Array<{ state: string }> }
       expect(fromDisk.sources[0].state).toBe('in-sync')
-      await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('剧本/正文')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('正文')
     })
   })
 

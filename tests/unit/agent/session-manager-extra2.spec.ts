@@ -1566,11 +1566,12 @@ describe('写作上下文四件', () => {
 
   it('screenwriter 在剧本锚点上注入剧本设定/本集大纲/角色表/连续性/来源章节', async () => {
     stubReaddir({
-      '剧本/正文': [fileEnt('0001-夜雨.script')],
-      '剧本/大纲': [fileEnt('0001-夜雨.md')],
-      '剧本': [fileEnt('00-剧本设定.md'), fileEnt('角色表.md'), fileEnt('连续性台账.md')],
+      '正文': [fileEnt('0001-夜雨.script'), fileEnt('0001-开端.txt')],
+      '集纲': [fileEnt('0001-夜雨.md')],
+      '设计/剧本设定': [fileEnt('00-剧本设定.md')],
+      '设计/角色设计': [fileEnt('角色表.md')],
+      '伏笔': [fileEnt('连续性台账.md')],
       '总纲': [fileEnt('主线.md')],
-      '正文': [fileEnt('0001-开端.txt')],
     })
     stubReadFile([
       { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n' },
@@ -1584,15 +1585,15 @@ describe('写作上下文四件', () => {
     const prompt = await promptOf({
       agentId: 'screenwriter' as AgentId,
       text: 'go',
-      sourcePath: '剧本/正文/0001-夜雨.script',
+      sourcePath: '正文/0001-夜雨.script',
     })
-    expect(prompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
+    expect(prompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
     expect(prompt).toContain('剧本设定内容')
-    expect(prompt).toContain('【episodeOutline｜剧本/大纲/0001-夜雨.md】')
+    expect(prompt).toContain('【episodeOutline｜集纲/0001-夜雨.md】')
     expect(prompt).toContain('本集大纲内容')
-    expect(prompt).toContain('【scriptCharacters｜剧本/角色表.md】')
+    expect(prompt).toContain('【scriptCharacters｜设计/角色设计/角色表.md】')
     expect(prompt).toContain('角色表内容')
-    expect(prompt).toContain('【scriptContinuity｜剧本/连续性台账.md】')
+    expect(prompt).toContain('【scriptContinuity｜伏笔/连续性台账.md】')
     expect(prompt).toContain('连续性内容')
     expect(prompt).toContain('【scriptSources｜正文/0001-开端.txt】')
     expect(prompt).toContain('来源章节内容')
@@ -1601,11 +1602,12 @@ describe('写作上下文四件', () => {
 
   it('writer 在剧本锚点上注入剧本上下文（小说化），并过滤头部越界/.inkmind 来源', async () => {
     stubReaddir({
-      '剧本/正文': [fileEnt('0001-夜雨.script')],
-      '剧本/大纲': [fileEnt('0001-夜雨.md')],
-      '剧本': [fileEnt('00-剧本设定.md'), fileEnt('角色表.md'), fileEnt('连续性台账.md')],
+      '正文': [fileEnt('0001-夜雨.script'), fileEnt('0001-开端.txt')],
+      '集纲': [fileEnt('0001-夜雨.md')],
+      '设计/剧本设定': [fileEnt('00-剧本设定.md')],
+      '设计/角色设计': [fileEnt('角色表.md')],
+      '伏笔': [fileEnt('连续性台账.md')],
       '总纲': [fileEnt('主线.md')],
-      '正文': [fileEnt('0001-开端.txt')],
     })
     stubReadFile([
       { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt abc12345\n〔改编自〕../../越界.txt\n〔改编自〕.inkmind/local/auth.json\n\n场1 内景 房间 夜\n△ 甲。\n' },
@@ -1619,10 +1621,10 @@ describe('写作上下文四件', () => {
     const prompt = await promptOf({
       agentId: WRITER,
       text: '小说化',
-      sourcePath: '剧本/正文/0001-夜雨.script',
+      sourcePath: '正文/0001-夜雨.script',
     })
-    expect(prompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
-    expect(prompt).toContain('【episodeOutline｜剧本/大纲/0001-夜雨.md】')
+    expect(prompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
+    expect(prompt).toContain('【episodeOutline｜集纲/0001-夜雨.md】')
     expect(prompt).toContain('【scriptSources｜正文/0001-开端.txt】')
     expect(prompt).not.toContain('越界.txt')
     expect(prompt).not.toContain('auth.json')
@@ -1630,8 +1632,8 @@ describe('写作上下文四件', () => {
 
   it('screenwriter 大纲锚点：按同集号取剧本正文读取来源；来源/局部文件缺失不阻断', async () => {
     stubReaddir({
-      '剧本/正文': [fileEnt('0001-夜雨.script')],
-      '剧本/大纲': [fileEnt('0001-夜雨.md')],
+      '正文': [fileEnt('0001-夜雨.script')],
+      '集纲': [fileEnt('0001-夜雨.md')],
     })
     stubReadFile([
       { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/9999-缺失.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n' },
@@ -1639,16 +1641,16 @@ describe('写作上下文四件', () => {
     const outlinePrompt = await promptOf({
       agentId: 'screenwriter' as AgentId,
       text: 'go',
-      sourcePath: '剧本/大纲/0001-夜雨.md',
+      sourcePath: '集纲/0001-夜雨.md',
     })
-    expect(outlinePrompt).toContain('【scriptNeighbors｜剧本/正文/0001-夜雨.script】')
+    expect(outlinePrompt).toContain('【scriptNeighbors｜正文/0001-夜雨.script】')
 
     const missingPrompt = await promptOf({
       agentId: 'screenwriter' as AgentId,
       text: 'go',
-      sourcePath: '剧本/正文/9999-不存在.script',
+      sourcePath: '正文/9999-不存在.script',
     })
-    expect(missingPrompt).toContain('【scriptSettings｜剧本/00-剧本设定.md】')
+    expect(missingPrompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
     expect(missingPrompt).not.toContain('来源章节内容')
   })
 
@@ -2779,7 +2781,7 @@ describe('待送达消息管理（插话/排队双通道）', () => {
   })
 
   /** 制造「任务运行中 + 一条待送达」前置态，返回宿主任务与条目标识 */
-  async function admitPending(delivery: 'steer' | 'queue', sessions: MockSession[] = []): Promise<{ taskId: string; pendingId: string; gate: ReturnType<typeof deferred<unknown>> }> {
+  async function admitPending(delivery: 'steer' | 'queue' | 'after', sessions: MockSession[] = []): Promise<{ taskId: string; pendingId: string; gate: ReturnType<typeof deferred<unknown>> }> {
     const gate = deferred<unknown>()
     captureSession(() => {
       const session = makeDshSession({ promptImpl: () => gate.promise })
@@ -2957,6 +2959,88 @@ describe('待送达消息管理（插话/排队双通道）', () => {
     await chatN(manager, 'novel1', { agentId: WRITER, text: 'next', sessionId: 's1' })
     await vi.waitFor(() => expect(sessions[1]!.steer).toHaveBeenCalledWith('steered'), { timeout: 5000 })
     expect(taskId).toBeDefined()
+  })
+
+  it('结束后发送：运行中不入 inbox，整轮收尾后以同一会话键启动下一轮', async () => {
+    const sessions: MockSession[] = []
+    const gate = deferred<unknown>()
+    captureSession(() => {
+      const session = sessions.length === 0
+        ? makeDshSession({ promptImpl: () => gate.promise })
+        : makeDshSession({ finalText: '下一轮回复' })
+      sessions.push(session)
+      return session
+    })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: WRITER, text: 'first', sessionId: 's1' })
+    await vi.waitFor(() => expect(sessions[0]!.prompt).toHaveBeenCalled(), { timeout: 5000 })
+    const pending = await manager.chat('novel1', { agentId: WRITER, text: 'after-turn', sessionId: 's1', delivery: 'after' })
+    expect(pending).toMatchObject({ accepted: true, pending: 'after' })
+    const pendingId = (pending as { taskId: string }).taskId
+    // 结束后发送不参与当前轮：既不 steer 也不 followup
+    expect(sessions[0]!.steer).not.toHaveBeenCalled()
+    expect(sessions[0]!.followup).not.toHaveBeenCalled()
+
+    gate.resolve({ text: 'first done', interrupted: false })
+    await waitForDone(wm, taskId)
+
+    // 第一轮彻底收尾后自动开独立下一轮：asTurn 物化推送 + 文本基于上一轮结果进入新会话
+    await vi.waitFor(() => expect(sessions).toHaveLength(2), { timeout: 5000 })
+    await vi.waitFor(() => expect(sessions[1]!.prompt).toHaveBeenCalled(), { timeout: 5000 })
+    expect(String(sessions[1]!.prompt.mock.calls[0]![0])).toContain('after-turn')
+    expect(sendPayloads(wm.send.mock.calls, IPC.AGENT_PENDING_DELIVERED)
+      .some(p => p.asTurn === true && p.pendingId === pendingId)).toBe(true)
+    await vi.waitFor(() => {
+      expect(sendPayloads(wm.send.mock.calls, IPC.AGENT_DONE).some(p => p.taskId !== taskId)).toBe(true)
+    }, { timeout: 5000 })
+  })
+
+  it('结束后发送：改为排队后立即投 next-turn，再提升改投 next-step', async () => {
+    const sessions: MockSession[] = []
+    const { taskId, pendingId, gate } = await admitPending('after', sessions)
+    expect(sessions[0]!.steer).not.toHaveBeenCalled()
+    expect(sessions[0]!.followup).not.toHaveBeenCalled()
+
+    await expect(manager.updatePending('novel1', pendingId, 'demote')).resolves.toEqual({ ok: true })
+    expect(sessions[0]!.followup).toHaveBeenCalledWith('second')
+    await expect(manager.updatePending('novel1', pendingId, 'promote')).resolves.toEqual({ ok: true })
+    expect(sessions[0]!.removePending).toHaveBeenCalledWith('dsh-followup-second')
+    expect(sessions[0]!.steer).toHaveBeenCalledWith('second')
+
+    await manager.abort('novel1', taskId)
+    gate.resolve({ text: '', interrupted: true })
+    await waitForDone(wm, taskId)
+  })
+
+  it('结束后发送：撤回只清台账并推送取消，不触碰 inbox；异常收尾不自动续跑', async () => {
+    const sessions: MockSession[] = []
+    const { pendingId, gate } = await admitPending('after', sessions)
+    await expect(manager.updatePending('novel1', pendingId, 'cancel')).resolves.toEqual({ ok: true })
+    expect(sendPayloads(wm.send.mock.calls, IPC.AGENT_PENDING_CANCELLED)
+      .some(p => p.pendingId === pendingId && p.cause === 'user')).toBe(true)
+    expect(sessions[0]!.removePending).not.toHaveBeenCalled()
+    gate.reject(new Error('模型调用失败'))
+    await waitForError(wm, '模型调用失败')
+    expect(sessions).toHaveLength(1)
+
+    const secondSessions: MockSession[] = []
+    const secondGate = deferred<unknown>()
+    captureSession(() => {
+      const session = secondSessions.length === 0
+        ? makeDshSession({ promptImpl: () => secondGate.promise })
+        : makeDshSession({ finalText: '不应启动' })
+      secondSessions.push(session)
+      return session
+    })
+    const secondTask = await chatN(manager, 'novel1', { agentId: WRITER, text: 'retry', sessionId: 's2' })
+    await vi.waitFor(() => expect(secondSessions[0]!.prompt).toHaveBeenCalled(), { timeout: 5000 })
+    await manager.chat('novel1', { agentId: WRITER, text: 'after-error', sessionId: 's2', delivery: 'after' })
+    expect(secondSessions[0]!.steer).not.toHaveBeenCalled()
+    expect(secondSessions[0]!.followup).not.toHaveBeenCalled()
+    secondGate.reject(new Error('模型又失败'))
+    await waitForError(wm, '模型又失败')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(secondSessions).toHaveLength(1)
+    expect(secondTask.taskId).toBeTruthy()
   })
 
   it('空闲提升为插话：启动独立任务并推送 asTurn 物化', async () => {

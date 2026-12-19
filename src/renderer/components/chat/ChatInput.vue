@@ -195,13 +195,14 @@ const isRunning = computed(() => props.chatState === 'sending' || props.chatStat
 const resolvedSendAriaLabel = computed(() => isRunning.value ? C().uiMessages.deliverySteerSend : props.sendAriaLabel)
 const deliveryMenuLabel = computed(() => C().uiMessages.deliveryMenuLabel)
 const deliveryHint = computed(() => C().uiMessages.deliveryHint)
-/** 发送方式菜单项：插话（默认）/ 排队；键位提示与提示行同源 */
+/** 发送方式菜单项：插话（默认）/ 排队 / 结束后发送；键位提示与提示行同源 */
 const deliveryOptions = computed(() => [
   { key: 'steer', label: `${C().uiMessages.deliverySteerSend}（Enter）` },
   { key: 'queue', label: `${C().uiMessages.deliveryQueueSend}（Ctrl+Enter）` },
+  { key: 'after', label: C().uiMessages.deliveryAfterSend },
 ])
 function handleDeliverySelect(key: string): void {
-  void handleSend(key === 'queue' ? 'queue' : 'steer')
+  void handleSend(key === 'queue' ? 'queue' : key === 'after' ? 'after' : 'steer')
 }
 
 // ── 斜杠命令与技能智能提示 ──
@@ -310,7 +311,7 @@ async function handleSend(delivery: PendingDelivery = 'steer') {
   const builtinCommand = props.showBuiltinCommands && builtinId !== undefined
     ? BUILTIN_COMMANDS.find(cmd => cmd.id === builtinId)
     : undefined
-  if (delivery === 'queue' && builtinCommand) {
+  if (delivery !== 'steer' && builtinCommand) {
     discreteMessage?.warning(C().uiMessages.commandCannotQueue)
     return
   }

@@ -141,13 +141,13 @@ describe('guard 技能族可见性执法', () => {
     const agent = bindAgent('/ws', { allowedTools: ['read', 'script'], readonlySession: true })
     expect(guardFn({
       name: 'script',
-      arguments: { action: 'inspect', paths: '剧本/正文/0001-开端.script' },
+      arguments: { action: 'inspect', paths: '正文/0001-开端.script' },
       agent,
     } as unknown as Readonly<ToolExecution>)).toBeUndefined()
     for (const action of ['write', 'patch', 'unknown', undefined]) {
       expect(guardFn({
         name: 'script',
-        arguments: { action, file_path: '剧本/正文/0001-开端.script' },
+        arguments: { action, file_path: '正文/0001-开端.script' },
         agent,
       } as unknown as Readonly<ToolExecution>)).toBe('EAGENT_PERM: 只读会话无权使用工具 script')
     }

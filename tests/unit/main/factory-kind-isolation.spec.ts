@@ -17,6 +17,9 @@ const skillsDir = join(repoRoot, 'defaults', 'skills')
 const agentsDir = join(repoRoot, 'defaults', 'agents')
 
 const EXPECTED_SKILL_SCOPE: Record<string, 'novel' | 'screenplay' | 'shared'> = {
+  'build-script-setting': 'screenplay',
+  'build-script-outline': 'screenplay',
+  'script-de-ai-flavor': 'screenplay',
   'write-script': 'screenplay',
   'adapt-to-script': 'screenplay',
   'script-doctor': 'screenplay',
@@ -34,6 +37,7 @@ const EXPECTED_SKILL_SCOPE: Record<string, 'novel' | 'screenplay' | 'shared'> = 
   'consistency-guard': 'novel',
   'build-cover': 'novel',
   'build-publish': 'novel',
+  'fanqie-chapter-upload': 'novel',
   'brainstorm-ideas': 'shared',
   'research-notes': 'shared',
   'web-research': 'shared',
@@ -50,7 +54,7 @@ async function factorySkillDirs(): Promise<string[]> {
 }
 
 describe('出厂技能 projectKind 隔离契约', () => {
-  it('21 个出厂技能齐全，每个 SKILL.md 声明与清单一致的 projectKind', async () => {
+  it('25 个出厂技能齐全，每个 SKILL.md 声明与清单一致的 projectKind', async () => {
     const dirs = await factorySkillDirs()
     expect(dirs).toEqual(Object.keys(EXPECTED_SKILL_SCOPE).sort())
     for (const id of dirs) {
@@ -74,19 +78,20 @@ describe('出厂技能 projectKind 隔离契约', () => {
     expect(skill).toContain('角色')
     expect(skill).toContain('场景')
     expect(skill).toContain('道具')
-    expect(skill).toContain('剧本/视觉资产/')
+    expect(skill).toContain('设计/视觉资产/')
     expect(skill).not.toContain('generate_image')
     expect(existsSync(join(dir, 'references'))).toBe(true)
     const manifest = JSON.parse(await readFile(join(dir, 'skill.json'), 'utf-8')) as { tools?: string[] }
     expect(manifest.tools).toEqual(['read', 'write'])
   })
 
-  it('代理技能绑定隔离：小说代理不绑定剧本专属技能，screenwriter 绑定 4 个剧本专属技能', async () => {
+  it('代理技能绑定隔离：小说代理不绑定剧本专属技能，screenwriter 绑定 7 个剧本专属技能', async () => {
     const bindings = JSON.parse(await readFile(join(skillsDir, '..', 'agents', 'skill-bindings.json'), 'utf-8')) as {
       bindings: Record<string, string[]>
     }
     expect(bindings.bindings.screenwriter).toEqual(expect.arrayContaining([
-      'write-script', 'adapt-to-script', 'script-doctor', 'extract-visual-assets',
+      'build-script-setting', 'build-script-outline', 'write-script', 'adapt-to-script',
+      'script-doctor', 'script-de-ai-flavor', 'extract-visual-assets',
     ]))
     for (const agentId of ['writer', 'worldview', 'character', 'outline', 'publish']) {
       for (const skillId of bindings.bindings[agentId] ?? []) {

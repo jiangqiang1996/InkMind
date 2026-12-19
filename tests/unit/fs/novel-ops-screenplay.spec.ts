@@ -1,6 +1,6 @@
 /**
  * 剧本作品目录统计与种子文件幂等（src/main/fs/novel-ops.ts 补充）：
- * - listNovels 统计剧本项目 剧本/正文 下递归 .script 集数（含子目录）；
+ * - listNovels 统计剧本项目 正文 下递归 .script 集数（含子目录）；
  * - 正文目录缺失/不可读时按 0 集降级；
  * - 播种剧本种子文件遇 EEXIST 保留既有内容、不中断建书。
  */
@@ -46,8 +46,8 @@ afterEach(async () => {
 })
 
 describe('novel-ops 剧本项目补充', () => {
-  it('listNovels 递归统计 剧本/正文 下 .script 文件（缺失正文目录按 0 集降级）', async () => {
-    const scriptRoot = join(workspaceRoot, '剧本书', C().dirNames.screenplay, C().dirNames.screenplayBody)
+  it('listNovels 递归统计 正文 下 .script 文件（缺失正文目录按 0 集降级）', async () => {
+    const scriptRoot = join(workspaceRoot, '剧本书', C().dirNames.screenplayBody)
     await mkdir(join(scriptRoot, '第一卷'), { recursive: true })
     await writeFile(join(scriptRoot, '0001-开端.script'), '〔集〕第1集 开端\n', 'utf-8')
     await writeFile(join(scriptRoot, '第一卷', '0002-后续.script'), '〔集〕第2集 后续\n', 'utf-8')
@@ -71,22 +71,25 @@ describe('novel-ops 剧本项目补充', () => {
     expect(novels.find(item => item.id === '空剧本')?.chapterCount).toBe(0)
   })
 
-  it('新建剧本项目播种种子文件时遇 EEXIST 保留既有内容且建书成功', async () => {
-    const settingsFile = C().dirNames.screenplaySettingsFile
-    fsHook.seedTarget = `${C().dirNames.screenplay}/${settingsFile}`
+  it('新建剧本项目播种种子文件（设计/剧本设定、设计/角色设计、伏笔等）时遇 EEXIST 保留既有内容且建书成功', async () => {
+    const settingsRel = `${C().dirNames.design}/${C().dirNames.screenplaySettingsDir}/${C().dirNames.screenplaySettingsFile}`
+    fsHook.seedTarget = settingsRel
     const recordsPath = join(workspaceRoot, '.inkmind', 'novels.json')
     const novel = await createNovel(workspaceRoot, { name: '幂等剧本', kind: 'screenplay' }, recordsPath)
     expect(novel.kind).toBe('screenplay')
-    const seedPath = join(novel.path, C().dirNames.screenplay, settingsFile)
+    const seedPath = join(novel.path, ...settingsRel.split('/'))
     await expect(readFile(seedPath, 'utf-8')).resolves.toBe('既有内容不被覆盖')
-    // 其余两个种子文件照常落盘
-    await expect(readFile(join(novel.path, C().dirNames.screenplay, C().dirNames.screenplayCharacterFile), 'utf-8'))
-      .resolves.toBe(C().screenplay.characterTemplate)
+    // 其余种子文件照常落盘：角色表、连续性台账与新目录结构
+    const characterRel = `${C().dirNames.design}/${C().dirNames.characterDesign}/${C().dirNames.screenplayCharacterFile}`
+    await expect(readFile(join(novel.path, ...characterRel.split('/')), 'utf-8')).resolves.toBe(C().screenplay.characterTemplate)
+    const continuityRel = `${C().dirNames.foreshadow}/${C().dirNames.screenplayContinuityFile}`
+    await expect(readFile(join(novel.path, ...continuityRel.split('/')), 'utf-8')).resolves.toBe(C().screenplay.continuityTemplate)
+    expect(await readFile(seedPath, 'utf-8')).toBe('既有内容不被覆盖')
   })
 
   it('播种种子文件遇非 EEXIST 故障时向上抛出（建书失败，不装作成功）', async () => {
-    const settingsFile = C().dirNames.screenplaySettingsFile
-    fsHook.seedTarget = `${C().dirNames.screenplay}/${settingsFile}`
+    const settingsRel = `${C().dirNames.design}/${C().dirNames.screenplaySettingsDir}/${C().dirNames.screenplaySettingsFile}`
+    fsHook.seedTarget = settingsRel
     fsHook.seedMode = 'other'
     const recordsPath = join(workspaceRoot, '.inkmind', 'novels.json')
     await expect(createNovel(workspaceRoot, { name: '故障剧本', kind: 'screenplay' }, recordsPath))

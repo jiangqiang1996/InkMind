@@ -13,25 +13,22 @@ import type { WorkKind } from './work-kind.js'
 // 清单数据（惰性读取配置快照——禁止模块顶层 C()，快照替换后自动生效）
 // ============================================================
 
-function rootCatalog(): CatalogNode[] {
+function novelRootCatalog(): CatalogNode[] {
   return C().designCatalog
 }
 
-/** 按作品类型过滤顶层预设目录：小说项目不出现 剧本/ 分支，剧本项目只保留 剧本/ 与 资料库/ */
-function rootCatalogForKind(kind?: WorkKind | null): CatalogNode[] {
-  const root = rootCatalog()
-  if (!kind) return root
-  const dirs = C().dirNames
-  if (kind === 'screenplay') {
-    return root.filter(node => node.name === dirs.screenplay || node.name === dirs.material)
-  }
-  return root.filter(node => node.name !== dirs.screenplay)
+/** 按作品类型取根目录清单：小说项目走设计清单（不含剧集层），剧本项目走剧本清单
+ *  （顶层与小说同构：设计/总纲/集纲/正文/伏笔/资料库，没有 剧本/ 这一层） */
+function rootCatalog(kind?: WorkKind | null): CatalogNode[] {
+  return kind === 'screenplay' ? C().screenplayCatalog : novelRootCatalog()
 }
 
-/** 小说根下顶层目录名集合（无尾部斜杠，供「按目录结构识别小说目录」消费）：
- *  调用方不得自己改写清单派生形态——那会把清单改名的漂移点散落到每个调用方 */
+/** 小说与剧本两套顶层目录名集合（无尾部斜杠，供「按目录结构识别作品目录」消费） */
 export function topLevelDirectoryBaseNames(): Set<string> {
-  return new Set(rootCatalog().map(node => node.name))
+  return new Set([
+    ...novelRootCatalog().map(node => node.name),
+    ...C().screenplayCatalog.map(node => node.name),
+  ])
 }
 
 // ============================================================
@@ -105,7 +102,7 @@ export function getCatalogChildren(parentRelPath: string, projectKind?: WorkKind
   const path = normalizeRelPath(parentRelPath)
   // 非法路径（含 '..'）返回空清单：不与根路径混淆返回顶层清单
   if (path === null) return []
-  const root = rootCatalogForKind(projectKind)
+  const root = rootCatalog(projectKind)
   if (path === '') return toChildInfos(root)
   const node = findNode(path.split('/'), root)
   return toChildInfos(node?.children)
@@ -120,7 +117,7 @@ export function getAllCatalogDescriptions(projectKind?: WorkKind | null): Record
   const result: Record<string, string> = Object.create(null)
   walkCatalog((node, fullPath) => {
     if (node.description) result[fullPath] = node.description
-  }, rootCatalogForKind(projectKind))
+  }, rootCatalog(projectKind))
   return result
 }
 
@@ -141,7 +138,7 @@ export function getCatalogTree(projectKind?: WorkKind | null): CatalogTreeEntry[
   const entries: CatalogTreeEntry[] = []
   walkCatalog((node, fullPath, depth) => {
     entries.push({ path: fullPath, depth, description: node.description ?? '' })
-  }, rootCatalogForKind(projectKind))
+  }, rootCatalog(projectKind))
   return entries
 }
 
@@ -164,20 +161,17 @@ export function getTemplateDirectoryPaths(): string[] {
  * - 剧本项目：按剧本创作组织——剧本/（设定、角色表、连续性台账、大纲/、正文/、视觉资产/）与 资料库/，
  *   不创建小说专属的设计/总纲/卷纲/章纲/正文/伏笔目录。
  */
+function autoCreatePathsOf(nodes: CatalogNode[]): string[] {
+  const result: string[] = []
+  walkCatalog((node, fullPath) => {
+    if (node.autoCreate === true) result.push(fullPath)
+    return undefined
+  }, nodes)
+  return result
+}
+
+/** 自动创建目录：小说为设计/总纲/卷纲/章纲/正文/资料库；剧本为设计（含剧本设定、角色设计、
+ *  视觉资产与三类资产子目录）/总纲/集纲/正文/伏笔/资料库，顶层没有 剧本/ 这一层 */
 export function getTemplateDirectoryPathsForKind(kind: WorkKind): string[] {
-  const dirNames = C().dirNames
-  if (kind === 'screenplay') {
-    const script = dirNames.screenplay
-    return [
-      script,
-      `${script}/${dirNames.screenplayOutline}`,
-      `${script}/${dirNames.screenplayBody}`,
-      `${script}/视觉资产`,
-      `${script}/视觉资产/角色`,
-      `${script}/视觉资产/场景`,
-      `${script}/视觉资产/道具`,
-      dirNames.material,
-    ]
-  }
-  return getTemplateDirectoryPaths()
+  return autoCreatePathsOf(rootCatalog(kind))
 }

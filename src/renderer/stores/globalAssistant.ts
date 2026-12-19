@@ -737,6 +737,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
             id: response.taskId,
             text: trimmed,
             createdAt: new Date().toISOString(),
+            delivery: response.pending,
             retryContext,
           })
           markTranscriptDirty()
@@ -1427,6 +1428,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
           id: pendingId,
           text: message.content,
           createdAt: message.timestamp,
+          delivery: 'queue',
           retryContext: message.retryContext ?? fallbackRetryContext(message.content),
         })
         discreteMessage?.success(C().uiMessages.pendingDemoted)

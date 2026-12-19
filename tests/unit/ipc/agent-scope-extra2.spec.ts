@@ -115,7 +115,7 @@ describe('作用域矩阵读取失败回退', () => {
   it('代理不适用于当前作品类型时拒绝（剧本项目不可用小说专属 writer）', async () => {
     const screenplayDir = await mkdtemp(join(tmpdir(), 'inkmind-scope-kind-'))
     try {
-      await mkdir(join(screenplayDir, C().dirNames.screenplay), { recursive: true })
+      await mkdir(join(screenplayDir, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
       const scopedWindowManager = {
         ...windowManager,
         getNovelCwd: (novelId: string) => (novelId === 'novel-1' ? screenplayDir : null),

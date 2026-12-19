@@ -21,6 +21,12 @@ vi.mock('../../../../src/main/settings/runtime-settings', () => ({
     if (rangeState.fail) throw new Error('settings read failed')
     return '1-100'
   }),
+  getScreenplayRangesSetting: vi.fn(async () => ({
+    seconds: '60-120',
+    words: '300-600',
+    scenes: '3-6',
+    sceneSeconds: '1-15',
+  })),
 }))
 
 const flavorState = vi.hoisted(() => ({ available: true }))
@@ -95,24 +101,31 @@ describe('外部驱动模式能力集', () => {
       kind: string
     }
     expect(screenplay.kind).toBe('screenplay')
-    expect(existsSync(join(screenplay.novelPath, '剧本', '正文'))).toBe(true)
+    expect(existsSync(join(screenplay.novelPath, '正文'))).toBe(true)
+    expect(existsSync(join(screenplay.novelPath, '剧本'))).toBe(false)
     expect(existsSync(join(screenplay.novelPath, '资料库', '来源小说'))).toBe(true)
-    // 剧本布局按剧本目录枚举，不混用小说「正文」与小说专属目录
-    await mkdir(join(screenplay.novelPath, '剧本', '正文'), { recursive: true })
-    await writeFile(join(screenplay.novelPath, '剧本', '正文', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
+    // 剧本布局按剧本目录枚举（与小说同构：设计/总纲/集纲/正文/伏笔/资料库）
+    await mkdir(join(screenplay.novelPath, '正文'), { recursive: true })
+    await writeFile(join(screenplay.novelPath, '正文', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
     const spLayout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
       kind: string
       nextChapterNumber: number
       chapterCount: number
       volumes: string[]
       directories: Array<{ relPath: string }>
+      screenplay?: { settingsPath: string; outlineBatch: number | null; ranges: { words?: { min: number; max: number } } }
     }
     expect(spLayout.kind).toBe('screenplay')
     expect(spLayout.chapterCount).toBe(1)
     expect(spLayout.nextChapterNumber).toBe(8)
     expect(spLayout.volumes).toEqual([])
-    expect(spLayout.directories.some(entry => entry.relPath === '剧本/正文')).toBe(true)
-    expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(false)
+    expect(spLayout.directories.some(entry => entry.relPath === '正文')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '集纲')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '卷纲')).toBe(false)
+    expect(spLayout.screenplay?.settingsPath).toBe('设计/剧本设定/00-剧本设定.md')
+    expect(spLayout.screenplay?.outlineBatch).toBeNull()
+    expect(spLayout.screenplay?.ranges.words).toEqual({ min: 300, max: 600 })
     // 剧本项目不得落回小说章节规划（否则会产出小说正文路径）
     await expect(tool('plan_chapter').run({ novelId: screenplay.novelId, title: '误用' })).rejects.toThrow('只服务小说项目')
     // create_novel 也支持 kind=screenplay 与跨类型来源；基于剧本建小说复制到 来源剧本
@@ -184,6 +197,59 @@ describe('外部驱动模式能力集', () => {
       expect(spec.validation.tool).toBe('validate_file')
     }
   }, 60000)
+
+  it('剧本项目：count_words 与 inspect_body 按剧本解析，项目设定覆盖全局区间', async () => {
+    const screenplay = await tool('create_screenplay').run({ name: '剧本体检书' }) as { novelId: string; novelPath: string }
+    const scriptContent = '〔集〕第1集 雨夜\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n'
+    const d = C().dirNames
+    const scriptPath = join(screenplay.novelPath, d.screenplayBody, '0001-雨夜.script')
+    await mkdir(join(screenplay.novelPath, d.screenplayBody), { recursive: true })
+    await writeFile(scriptPath, scriptContent, 'utf-8')
+    const settingsPath = join(screenplay.novelPath, d.design, d.screenplaySettingsDir, d.screenplaySettingsFile)
+    await writeFile(settingsPath, [
+      '- 单集时长：1-120 秒',
+      '- 单集字数：1-200',
+      '- 每集场数：1-2',
+      '- 单场时长：1-15 秒',
+      '- 大纲分组：每 3 集一纲',
+    ].join('\n'), 'utf-8')
+
+    const layout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
+      screenplay?: { outlineBatch: number | null; ranges: { words?: { min: number; max: number }; sceneSeconds?: { min: number; max: number } } }
+    }
+    expect(layout.screenplay?.outlineBatch).toBe(3)
+    expect(layout.screenplay?.ranges.words).toEqual({ min: 1, max: 200 })
+    expect(layout.screenplay?.ranges.sceneSeconds).toEqual({ min: 1, max: 15 })
+
+    const count = await tool('count_words').run({ path: scriptPath }) as {
+      words: number
+      within: boolean
+      autoRange: string
+      range: { min: number; max: number }
+      screenplay: { range: { ok: boolean; sceneSeconds: { ok: boolean; longest: number } } }
+    }
+    expect(count.autoRange).toBe('screenplay')
+    expect(count.within).toBe(true)
+    expect(count.range).toEqual({ min: 1, max: 200 })
+    expect(count.screenplay.range.ok).toBe(true)
+    expect(count.screenplay.range.sceneSeconds.ok).toBe(true)
+    expect(count.screenplay.range.sceneSeconds.longest).toBeGreaterThan(0)
+
+    const format = await tool('inspect_body').run({ path: scriptPath, mode: 'format' }) as {
+      inspection: { blockers: unknown[]; script: { scenes: number; sceneDurations: unknown[] } }
+      screenplay: { range: { ok: boolean } }
+    }
+    expect(format.inspection.blockers).toEqual([])
+    expect(format.inspection.script.scenes).toBe(1)
+    expect(format.inspection.script.sceneDurations).toHaveLength(1)
+    expect(format.screenplay.range.ok).toBe(true)
+
+    const flavor = await tool('inspect_body').run({ path: scriptPath, mode: 'flavor' }) as {
+      inspection?: { mode: string }
+      screenplay: { range: { ok: boolean } }
+    }
+    expect(flavor.inspection?.mode).toBe('flavor')
+  })
 
   it('小说清单按最近打开倒序（lastOpenedAt 不同）', async () => {
     const recordsPath = join(root, '.inkmind', 'app.json')
@@ -702,7 +768,7 @@ describe('外部驱动模式能力集', () => {
 
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: '../outside' })).rejects.toThrow('dir 必须是')
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, '不存在') })).rejects.toThrow('目录不存在')
-    for (const dir of ['.inkmind', '.INKMIND', '剧本/.inkmind']) {
+    for (const dir of ['.inkmind', '.INKMIND', '集纲/.inkmind']) {
       await expect(tool('list_novel_files').run({ novelId: created.novelId, dir })).rejects.toThrow('.inkmind')
     }
   }, 60000)

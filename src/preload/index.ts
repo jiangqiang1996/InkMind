@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { GET_CONSTANTS_CHANNEL } from '../shared/protocol.js'
 import { setAppConstants } from '../shared/app-config.js'
 import type { AppConstants } from '../shared/app-constants.js'
@@ -69,6 +69,9 @@ const api = {
     scriptLineage: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_SCRIPT_LINEAGE, data),
     moveEntry: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_MOVE_ENTRY, data),
     copyEntry: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_COPY_ENTRY, data),
+    // 外部文件/文件夹导入（拖入/粘贴系统文件到目录树）：渲染层用 pathForFile 取绝对路径后交主进程复制
+    importExternal: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_IMPORT_EXTERNAL, data),
+    pathForFile: (file: File) => webUtils.getPathForFile(file),
     resolveAbsPath: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_RESOLVE_ABS_PATH, data),
     searchInFiles: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_SEARCH_IN_FILES, data),
     replaceInFiles: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_REPLACE_IN_FILES, data),

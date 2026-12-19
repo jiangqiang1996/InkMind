@@ -20,6 +20,9 @@ import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
 import { countWords } from '../../../shared/word-count.js'
 import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
+import { checkScriptRanges, effectiveScriptRanges, isScriptBodyPath, isScriptFileName, parseScript } from '../../../shared/script-format.js'
+import { mergeScreenplayRanges } from '../../../shared/screenplay-settings.js'
+import { loadScreenplayProjectSettings } from '../../agent/screenplay-settings.js'
 import { inspectText, textIntegrityMessage } from '../../../shared/text-integrity.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/pipeline/body-inspect.js'
 import { bodyChapterEntry, planWritingContext } from '../../../shared/writing-context.js'
@@ -35,7 +38,7 @@ import { newMcpTaskId } from '../task-id.js'
 import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
-import { getChapterWordsSetting } from '../../settings/runtime-settings.js'
+import { getChapterWordsSetting, getScreenplayRangesSetting } from '../../settings/runtime-settings.js'
 import { writeLog } from '../../logger.js'
 import { compareNaturalName } from '../../../shared/natural-sort.js'
 import { describeError } from '../../../shared/error-text.js'
@@ -97,6 +100,26 @@ function bodyRelPathOf(path: string): string | null {
   if (index < 0) return null
   const rel = parts.slice(index).join('/')
   return isBodyPath(rel) ? rel : null
+}
+
+/** 绝对路径 → 剧本正文相对路径与作品根（外部模式无会话 cwd，只能从 正文/ 段反推项目目录） */
+function scriptPathOf(path: string): { rel: string; cwd: string } | null {
+  const parts = path.replace(/\\/g, '/').split('/')
+  const index = parts.lastIndexOf(C().dirNames.screenplayBody)
+  if (index <= 0) return null
+  const fileName = parts[parts.length - 1] ?? ''
+  if (!isScriptFileName(fileName)) return null
+  const rel = parts.slice(index).join('/')
+  if (!isScriptBodyPath(rel)) return null
+  return { rel, cwd: parts.slice(0, index).join('/') }
+}
+
+/** 外部模式剧本区间：全局写作参数 + 项目 设计/剧本设定/00-剧本设定.md 覆盖 */
+async function externalScriptRanges(cwd: string) {
+  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
+  const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
+  const project = await loadScreenplayProjectSettings(cwd)
+  return project ? mergeScreenplayRanges(base, project) : base
 }
 
 /** 角色设计目录下的递归 .rel 查找（外部软件不传 graphPath 时用；有界、跳过链接） */
@@ -319,7 +342,7 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
 async function planChapterTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
   if (context.novel.kind === 'screenplay') {
-    throw new Error('plan_chapter 只服务小说项目；剧本项目请用 get_novel_layout 取 剧本/正文 与下一集编号，再用 script 工具写入整集剧本（文件名 NNNN-标题.script）')
+    throw new Error('plan_chapter 只服务小说项目；剧本项目请用 get_novel_layout 取 正文 与下一集编号，再用 script 工具写入整集剧本（文件名 NNNN-标题.script）')
   }
   const layout = await novelLayout(context)
   const dirs = C().dirNames
@@ -579,15 +602,20 @@ async function inspectBodyTool(args: Record<string, unknown>): Promise<unknown> 
     }
   }
   const traditionalChars = await traditionalCharSet()
+  const script = scriptPathOf(path)
   const bodyRel = bodyRelPathOf(path)
+  const inspection = inspectBody(content, mode as BodyInspectMode, {
+    ...(lexicon ? { lexicon } : {}),
+    traditionalChars,
+    ...(script ? { path: script.rel } : bodyRel ? { path: bodyRel } : {}),
+  })
   return {
     path,
     mode,
-    inspection: inspectBody(content, mode as BodyInspectMode, {
-      ...(lexicon ? { lexicon } : {}),
-      traditionalChars,
-      ...(bodyRel ? { path: bodyRel } : {}),
-    }),
+    inspection,
+    ...(script
+      ? { screenplay: { range: checkScriptRanges(parseScript(content, { fileName: basename(path) }).stats, await externalScriptRanges(script.cwd)) } }
+      : {}),
   }
 }
 
@@ -600,12 +628,24 @@ async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
     words,
     lines: content === '' ? 0 : content.split('\n').length,
   }
-  // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对并回执（不再有独立读取参数工具）
+  // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对，剧本路径按单集字数区间（项目设定优先）核对
   if (bodyRelPathOf(path)) {
     const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
     result.chapterWords = { ...range, text: formatWordRange(range) }
     result.within = words >= range.min && words <= range.max
     result.autoRange = 'chapter'
+    return result
+  }
+  const script = scriptPathOf(path)
+  if (script) {
+    const ranges = await externalScriptRanges(script.cwd)
+    const check = checkScriptRanges(parseScript(content, { fileName: basename(path) }).stats, ranges)
+    result.screenplay = { range: check }
+    if (ranges.words) {
+      result.within = check.words.ok
+      result.range = { min: ranges.words.min, max: ranges.words.max }
+      result.autoRange = 'screenplay'
+    }
   }
   return result
 }
@@ -1033,7 +1073,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'create_screenplay',
     title: '创建剧本',
-    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；剧本/ 与 资料库/ 标准目录 + 记录），不写任何内容。'
+    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构：设计/总纲/集纲/正文/伏笔/资料库，无顶层 剧本/；创建标准目录 + 记录），不写任何内容。'
       + '返回 novelId、kind=screenplay 与后续必须携带的上下文。sourceNovelId 可选，为已有【小说项目】ID：新建剧本项目并把源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到 资料库/来源小说/ 作为只读参考，绝不修改源小说；同类型来源会被拒绝。',
     parameters: {
       name: { type: 'string', description: '剧本名（可留空）' },
@@ -1124,7 +1164,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'inspect_body',
     title: '正文体检',
-    description: '对正文文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进）或 AI 味体检（与内置工具同一求值函数）。只读，不修改文件。',
+    description: '对正文/剧本文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进；.script 按剧本结构解析并返回逐场时长 sceneList/range.sceneSeconds）与 AI 味体检（与内置工具同一求值函数，.txt/.script 均可用）。只读，不修改文件。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
       mode: { type: 'string', required: true, enum: ['format', 'flavor'], description: 'format = 格式；flavor = AI 味' },
@@ -1135,7 +1175,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'count_words',
     title: '统计字数',
-    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对，并回执 chapterWords / within / autoRange。',
+    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对并回执 chapterWords / within / autoRange；剧本 .script 按项目 设计/剧本设定/00-剧本设定.md（优先）与全局参数核对单集字数、时长、场数与逐场时长，回执 screenplay.range。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
     },

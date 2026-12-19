@@ -197,15 +197,16 @@ describe('文件通道（宿主唯一读写入口）', () => {
     expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('章节字数区间形状非法'))
   })
 
-  it('短剧三区间读写：落盘、读回、形状非法按缺省回退', async () => {
+  it('短剧四区间读写：落盘、读回、形状非法按缺省回退', async () => {
     const keys = C().writing.screenplay
-    await saveWritingParams({ seconds: '60-120', words: '300-600', scenes: '3-6' })
-    expect(await getScreenplayRangesSetting()).toEqual({ seconds: '60-120', words: '300-600', scenes: '3-6' })
+    await saveWritingParams({ seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-15' })
+    expect(await getScreenplayRangesSetting()).toEqual({ seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-15' })
     const doc = await readYamlFile()
     expect(doc?.[C().writing.settingsNamespace]).toMatchObject({
       [keys.episodeSecondsKey]: '60-120',
       [keys.episodeWordsKey]: '300-600',
       [keys.sceneCountKey]: '3-6',
+      [keys.sceneSecondsKey]: '1-15',
     })
 
     const path = await settingsFilePath()
@@ -214,9 +215,10 @@ describe('文件通道（宿主唯一读写入口）', () => {
         [keys.episodeSecondsKey]: 90,
         [keys.episodeWordsKey]: '300-600',
         [keys.sceneCountKey]: '3-6',
+        [keys.sceneSecondsKey]: '1-30',
       },
     }), 'utf-8')
-    expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6' })
+    expect(await getScreenplayRangesSetting()).toEqual({ seconds: null, words: '300-600', scenes: '3-6', sceneSeconds: '1-30' })
   })
 
   it('写作参数生效值：四键读写、缺省回退、非法项逐项回退', async () => {
@@ -226,6 +228,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
         seconds: C().writing.screenplay.defaultEpisodeSeconds,
         words: C().writing.screenplay.defaultEpisodeWords,
         scenes: C().writing.screenplay.defaultSceneCount,
+        sceneSeconds: C().writing.screenplay.defaultSceneSeconds,
       },
     })
 
@@ -234,10 +237,11 @@ describe('文件通道（宿主唯一读写入口）', () => {
       seconds: '90-150',
       words: '350-650',
       scenes: '4-7',
+      sceneSeconds: '1-30',
     })
     expect(await readWritingParams()).toEqual({
       chapterWords: '1800-2200',
-      screenplay: { seconds: '90-150', words: '350-650', scenes: '4-7' },
+      screenplay: { seconds: '90-150', words: '350-650', scenes: '4-7', sceneSeconds: '1-30' },
     })
 
     const path = await settingsFilePath()
@@ -256,6 +260,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
         seconds: C().writing.screenplay.defaultEpisodeSeconds,
         words: '350-650',
         scenes: C().writing.screenplay.defaultSceneCount,
+        sceneSeconds: C().writing.screenplay.defaultSceneSeconds,
       },
     })
   })

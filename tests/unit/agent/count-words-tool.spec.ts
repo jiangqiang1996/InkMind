@@ -124,12 +124,12 @@ describe('count_words 字数口径', () => {
   })
 
   it('目录：直属 .script 剧本正文文件同样计入统计', async () => {
-    const bodyDir = join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody)
+    const bodyDir = join(cwd, C().dirNames.screenplayBody)
     await mkdir(bodyDir, { recursive: true })
     const content = '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n△ 雨落屋檐。\n沈砚：把灯点上。\n'
     await writeFile(join(bodyDir, '0001-夜雨.script'), content, 'utf-8')
-    const out = JSON.parse(await run(`${C().dirNames.screenplay}/${C().dirNames.screenplayBody}`))
-    expect(out.files).toEqual([{ path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`, words: countWords(content) }])
+    const out = JSON.parse(await run(`${C().dirNames.screenplayBody}`))
+    expect(out.files).toEqual([{ path: `${C().dirNames.screenplayBody}/0001-夜雨.script`, words: countWords(content) }])
     expect(out.total).toBe(countWords(content))
   })
 
@@ -169,8 +169,8 @@ describe('count_words 字数口径', () => {
   })
 
   it('剧本路径未给 min/max 时按短剧单集字数区间自动核对并回执 autoRange=screenplay', async () => {
-    const scriptPath = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
-    await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+    const scriptPath = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+    await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
     await writeFile(join(cwd, scriptPath), '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n△雨落屋檐。\n', 'utf-8')
     const out = JSON.parse(await runArgs({ path: scriptPath })) as {
       autoRange?: string

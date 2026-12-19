@@ -21,12 +21,16 @@ export function createEntryPositionText(parentPath: string): string {
   return `${path}/`
 }
 
-/** 文件名命名示例：按父目录给贴合场景的示例（章节名 / 角色名 / 大纲名 / 通用文件名） */
-export function createEntryNamePlaceholder(parentPath: string): string {
+/** 文件名命名示例：按父目录 + 作品类型给贴合场景的示例（章节名 / 集名 / 角色名 / 大纲名 / 通用文件名）。
+ *  小说与剧本顶层同用 正文/：按 projectKind 区分（缺省按小说章节示例）。 */
+export function createEntryNamePlaceholder(parentPath: string, projectKind?: 'novel' | 'screenplay' | null): string {
   const ui = C().ui.createEntry
   const path = parentPath.replace(/\\/g, '/')
-  if (firstSegment(path) === C().dirNames.mainText) return ui.namePlaceholderBody
-  if (isScreenplayBodyDir(path)) return ui.namePlaceholderScript
+  const isScreenplay = projectKind === 'screenplay'
+  if (firstSegment(path) === C().dirNames.mainText) {
+    return isScreenplay ? ui.namePlaceholderScript : ui.namePlaceholderBody
+  }
+  if (isScreenplay && isScreenplayBodyDir(path)) return ui.namePlaceholderScript
   if (isCharacterDesignDir(path)) return ui.namePlaceholderCharacter
   if (isOutlineFormatDir(path)) return ui.namePlaceholderOutline
   return ui.namePlaceholderDefault

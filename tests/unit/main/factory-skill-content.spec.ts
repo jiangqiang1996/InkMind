@@ -745,13 +745,13 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
   it('剧本技能共享同一口径：开场 3 秒钩子；短剧区间自动核对，其他形态按剧本设定执行', async () => {
     for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
       const { body } = await readSkill(id)
-      expect(body, `${id} 不应残留 15 秒开场口径`).not.toContain('15 秒')
+      expect(body, `${id} 不应残留 15 秒开场口径`).not.toContain('15 秒开场')
       expect(body, `${id} 应统一使用开场 3 秒钩子`).toMatch(/3 秒/)
     }
     const { body: writeBody } = await readSkill('write-script')
     const { body: doctorBody } = await readSkill('script-doctor')
     expect(writeBody).toContain('不套用短剧区间')
-    expect(doctorBody).toContain('其他形态核对 `剧本/00-剧本设定.md` 的目标时长与篇幅')
+    expect(doctorBody).toContain('其他形态核对 `设计/剧本设定/00-剧本设定.md` 的目标时长与篇幅')
   })
 
   it('红果题材与合规参考三包同口径，写明最新政策、应避免与推荐题材、轻量可拍和续集钩子', async () => {

@@ -1,6 +1,6 @@
 /**
  * 跨类型参考资料复制边界（src/main/fs/project-reference.ts 补充）：
- * - 源作品缺少 剧本/ 目录时跳过（lstat 失败不抛）；
+ * - 源作品缺少顶层产物目录时跳过（lstat 失败不抛）；
  * - 来源产物超过 512MB 体积上限时整次复制拒绝（防一次建书把磁盘/内存撑爆）。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -22,7 +22,7 @@ afterEach(async () => {
 })
 
 describe('copySourceProjectReference 边界', () => {
-  it('源剧本项目缺少 剧本/ 目录时跳过复制并正常写来源说明', async () => {
+  it('源剧本项目缺少产物目录时跳过复制并正常写来源说明', async () => {
     const sourcePath = join(workRoot, 'source')
     const targetPath = join(workRoot, 'target')
     await mkdir(sourcePath, { recursive: true })

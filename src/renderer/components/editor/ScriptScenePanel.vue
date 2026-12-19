@@ -27,10 +27,11 @@
         <span class="script-stat" :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
       </div>
 
-      <div class="script-range-row" aria-label="短剧参数核对">
+      <div class="script-range-row" aria-label="剧本参数核对">
         <span class="script-range-chip" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
+        <span class="script-range-chip" :class="rangeCheck.sceneSeconds.ok ? 'is-ok' : 'is-bad'">单场 {{ sceneSecondsRangeText }}</span>
       </div>
 
       <!-- 结构模式由场景卡片自身的插入按钮承接；源码模式保留按光标插入 -->
@@ -89,8 +90,8 @@
               <span class="script-scene-no">{{ scene.number }}</span>
               <span class="script-scene-main">
                 <span class="script-scene-heading">{{ sceneHeading(scene) }}</span>
-                <span class="script-scene-meta">
-                  {{ scene.words }} 字 · {{ sceneSeconds(scene) }} 秒
+                <span class="script-scene-meta" :class="{ 'is-bad': !sceneSecondsOk(scene) }">
+                  {{ scene.words }} 字 · {{ scene.estimatedSeconds }} 秒
                   <template v-if="scene.cast.length > 0"> · {{ scene.cast.slice(0, 4).join('、') }}</template>
                 </span>
               </span>
@@ -151,6 +152,7 @@ import {
   type ScriptScene,
 } from '@shared/script-format'
 import { scriptLineageLabel, type ScriptLineageState, type ScriptLineageStatus } from '@shared/script-lineage'
+import { mergeScreenplayRanges, parseScreenplaySettings, screenplaySettingsPath } from '@shared/screenplay-settings'
 
 const props = defineProps<{
   content: string
@@ -212,7 +214,13 @@ onMounted(async () => {
   try {
     const response = await window.inkmind.builtinTools.get()
     const variables = response.tools.find((tool: { id: string }) => tool.id === 'writing_params')?.variables
-    ranges.value = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount)
+    const base = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount, variables?.sceneSeconds)
+    try {
+      const projectFile = await window.inkmind.editor.readFile(screenplaySettingsPath())
+      ranges.value = mergeScreenplayRanges(base, parseScreenplaySettings(projectFile.content))
+    } catch {
+      ranges.value = base
+    }
   } catch {
     // 读取失败保留出厂区间；体检/写入工具仍会按宿主持久化值裁决
   }
@@ -255,10 +263,16 @@ function lineageLabel(state: ScriptLineageState): string {
   return scriptLineageLabel(state)
 }
 
-function sceneSeconds(scene: ScriptScene): number {
-  if (scene.words <= 0) return 0
-  return Math.max(1, Math.round((scene.words / Math.max(1, wordsPerMinute)) * 60))
+function sceneSecondsOk(scene: ScriptScene): boolean {
+  const range = ranges.value.sceneSeconds
+  return !range || (scene.estimatedSeconds >= range.min && scene.estimatedSeconds <= range.max)
 }
+
+const sceneSecondsRangeText = computed(() => {
+  const check = rangeCheck.value.sceneSeconds
+  if (check.min === null || check.max === null) return `${check.longest} 秒`
+  return `${check.longest}/${check.min}–${check.max} 秒`
+})
 
 function sceneHeading(scene: ScriptScene): string {
   return [scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
@@ -376,6 +390,7 @@ function insertScene(): void {
 .script-scene-main { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .script-scene-heading { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ink-fs-sm); }
 .script-scene-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
+.script-scene-meta.is-bad { color: var(--ink-error); }
 .script-panel-empty { padding: var(--ink-sp-3); color: var(--ink-text-sub); font-size: var(--ink-fs-sm); }
 .script-panel-empty p { margin: 0 0 var(--ink-sp-2); }
 .script-issue-list, .script-source-list { margin: 0; padding: 0 6px 6px; list-style: none; overflow: auto; }

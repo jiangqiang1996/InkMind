@@ -558,6 +558,8 @@ describe('会话控制通道', () => {
     mockSessionManager.chat.mockResolvedValue({ kind: 'chat', taskId: 't1', accepted: true })
     await getHandler(C().ipcChannels.GLOBAL_CHAT)({ sender: LIST_SENDER } as never, { agentId: 'global', text: 'hi', delivery: 'queue' })
     expect(mockSessionManager.chat).toHaveBeenCalledWith(GLOBAL_SESSION, expect.objectContaining({ delivery: 'queue' }))
+    await getHandler(C().ipcChannels.GLOBAL_CHAT)({ sender: LIST_SENDER } as never, { agentId: 'global', text: 'hi', delivery: 'after' })
+    expect(mockSessionManager.chat).toHaveBeenCalledWith(GLOBAL_SESSION, expect.objectContaining({ delivery: 'after' }))
     await expect(getHandler(C().ipcChannels.GLOBAL_CHAT)({ sender: LIST_SENDER } as never, { agentId: 'global', text: 'hi', delivery: 'now' }))
       .rejects.toThrow('投递方式无效')
   })

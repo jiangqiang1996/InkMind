@@ -1,5 +1,5 @@
 // 剧本事务三动词的宿主工具层契约（dsh-tools 的 script_* 段）：
-// 参数守卫、路径准入（只收 剧本/正文/*.script）、写执法链、回执形状与体检读取。
+// 参数守卫、路径准入（只收 正文/*.script）、写执法链、回执形状与体检读取。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -55,7 +55,7 @@ import { parseScript } from '../../../src/shared/script-format'
 import { rmWithRetry } from '../../helpers/cleanup'
 
 const NOVEL_ID = 'n-script-tools'
-const SCRIPT = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`
+const SCRIPT = `${C().dirNames.screenplayBody}/0001-夜雨.script`
 const SAMPLE = `〔集〕第1集 夜雨
 〔改编自〕正文/0001-开端.txt 9f2c8a1d
 
@@ -124,7 +124,7 @@ beforeEach(async () => {
   mockScript.throwRanges = false
   mockScript.fenceFailure = null
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-tools-'))
-  await mkdir(join(cwd, C().dirNames.screenplay, C().dirNames.screenplayBody), { recursive: true })
+  await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
 })
 
 afterEach(async () => {
@@ -151,7 +151,7 @@ describe('script write action', () => {
     expect(String(await tool.execute(missing.args as never, missing.exec))).toContain('EAGENT_MODEL')
     const missingPath = invalidTypeArgs(agent, { action: 'write', file_path: SCRIPT, content: SAMPLE }, { action: 'write', content: SAMPLE })
     expect(String(await tool.execute(missingPath.args as never, missingPath.exec))).toContain('EAGENT_MODEL')
-    expect(String(await tool.execute({ action: 'write', file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, content: SAMPLE } as never, execWith(agent)))).toContain('EAGENT_MODEL')
+    expect(String(await tool.execute({ action: 'write', file_path: `${C().dirNames.screenplayBody}/\u0000逃逸.script`, content: SAMPLE } as never, execWith(agent)))).toContain('EAGENT_MODEL')
     const empty = invalidTypeArgs(agent, { action: 'write', file_path: SCRIPT, content: SAMPLE }, { action: 'write', file_path: SCRIPT, content: ' ' })
     expect(String(await tool.execute(empty.args as never, empty.exec))).toContain('EAGENT_MODEL')
     expect((await run(true, agent, { file_path: '正文/0001-开端.txt', content: SAMPLE })).code).toBe('EAGENT_PATH')
@@ -170,7 +170,7 @@ describe('script write action', () => {
   it('会话缺失/写入域锁定/短剧区间读取失败/区间不达标都有可读回执', async () => {
     const tool = createScriptTool()
     expect(String(await tool.execute({ action: 'write', file_path: SCRIPT, content: SAMPLE } as never, execWith(undefined)))).toContain('EAGENT_SESSION')
-    const denied = bindAgent({ allowedTargetPath: '剧本/正文/其它.script' })
+    const denied = bindAgent({ allowedTargetPath: '正文/其它.script' })
     expect(String(await tool.execute({ action: 'write', file_path: SCRIPT, content: SAMPLE } as never, execWith(denied)))).toContain('EAGENT_PATH')
     mockScript.throwRanges = true
     const fallback = await run(true, bindAgent(), { file_path: SCRIPT, content: SAMPLE })
@@ -207,7 +207,7 @@ describe('script patch action', () => {
     expect(String(await tool.execute(missing.args as never, missing.exec))).toContain('EAGENT_MODEL')
     const missingPath = invalidTypeArgs(agent, { action: 'patch', file_path: SCRIPT, patches: [] }, { action: 'patch', patches: [] })
     expect(String(await tool.execute(missingPath.args as never, missingPath.exec))).toContain('EAGENT_MODEL')
-    expect(String(await tool.execute({ action: 'patch', file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/\u0000逃逸.script`, patches: [] } as never, execWith(agent)))).toContain('EAGENT_MODEL')
+    expect(String(await tool.execute({ action: 'patch', file_path: `${C().dirNames.screenplayBody}/\u0000逃逸.script`, patches: [] } as never, execWith(agent)))).toContain('EAGENT_MODEL')
     expect((await run(false, agent, { file_path: SCRIPT, patches: [{ start_line: 999, end_line: 1000, text: 'x' }] })).code).toBe('EAGENT_MODEL')
     expect((await run(false, agent, { file_path: '正文/0001-开端.txt', patches: [] })).code).toBe('EAGENT_PATH')
   })
@@ -215,7 +215,7 @@ describe('script patch action', () => {
   it('会话缺失/写入域锁定/render 回执可读', async () => {
     const tool = createScriptTool()
     expect(String(await tool.execute({ action: 'patch', file_path: SCRIPT, patches: [] } as never, execWith(undefined)))).toContain('EAGENT_SESSION')
-    const denied = bindAgent({ allowedTargetPath: '剧本/正文/其它.script' })
+    const denied = bindAgent({ allowedTargetPath: '正文/其它.script' })
     expect(String(await tool.execute({ action: 'patch', file_path: SCRIPT, patches: [{ start_line: 1, end_line: 1, text: 'x' }] } as never, execWith(denied)))).toContain('EAGENT_PATH')
     expect((tool.output as { render?: (args: unknown, value: unknown) => unknown }).render?.({}, 'x')).toBeTruthy()
     mockScript.fenceFailure = new WorkspaceBoundaryError('越界')
@@ -240,14 +240,14 @@ describe('script inspect action', () => {
     const agent = bindAgent()
     expect(await tool.execute({ action: 'inspect', paths: '' } as never, execWith(agent))).toContain('EAGENT_MODEL')
     expect(await tool.execute({ action: 'inspect', paths: ' , , ' } as never, execWith(agent))).toContain('paths 为空')
-    const out = JSON.parse(await tool.execute({ action: 'inspect', paths: `正文/0001-开端.txt,${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/不存在.script,${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/.inkmind/x.script` } as never, execWith(agent)) as string) as {
+    const out = JSON.parse(await tool.execute({ action: 'inspect', paths: `正文/0001-开端.txt,${C().dirNames.screenplayBody}/不存在.script,${C().dirNames.screenplayBody}/.inkmind/x.script` } as never, execWith(agent)) as string) as {
       files: Array<Record<string, unknown>>
     }
-    expect(out.files[0].error).toContain('剧本/正文')
+    expect(out.files[0].error).toContain('正文')
     expect(out.files[1].error).toContain('不存在')
     expect(out.files[2].error).toContain('.inkmind')
     // 越界路径按错误条目收回执而非抛穿整批（其余合法路径照常检查）
-    const escapePath = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/../../../../outside.script`
+    const escapePath = `${C().dirNames.screenplayBody}/../../../../outside.script`
     const escaped = JSON.parse(await tool.execute({ action: 'inspect', paths: escapePath } as never, execWith(agent)) as string) as {
       files: Array<Record<string, unknown>>
     }
@@ -256,14 +256,14 @@ describe('script inspect action', () => {
 
   it('单次超过 20 个文件拒绝', async () => {
     const tool = createScriptTool()
-    const paths = Array.from({ length: 21 }, (_, index) => `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/${String(index + 1).padStart(4, '0')}-x.script`).join(',')
+    const paths = Array.from({ length: 21 }, (_, index) => `${C().dirNames.screenplayBody}/${String(index + 1).padStart(4, '0')}-x.script`).join(',')
     expect(await tool.execute({ action: 'inspect', paths } as never, execWith(bindAgent()))).toContain('最多检查 20')
   })
 
   it('会话缺失/目录占用/读取失败/render 回执', async () => {
     const tool = createScriptTool()
     expect(String(await tool.execute({ action: 'inspect', paths: SCRIPT } as never, execWith(undefined)))).toContain('EAGENT_SESSION')
-    const dirPath = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0002-目录.script`
+    const dirPath = `${C().dirNames.screenplayBody}/0002-目录.script`
     await mkdir(join(cwd, dirPath), { recursive: true })
     const out = JSON.parse(await tool.execute({ action: 'inspect', paths: dirPath } as never, execWith(bindAgent())) as string) as { files: Array<Record<string, unknown>> }
     expect(out.files[0].error).toBeTruthy()

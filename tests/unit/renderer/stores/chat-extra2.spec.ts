@@ -123,6 +123,51 @@ describe('chat store — 转录与预填补充', () => {
     expect(store.messages).toEqual([])
   })
 
+  it('重启恢复同一会话：按历史条目恢复原代理身份，不回落默认代理', async () => {
+    const sid = 'sid-writer'
+    const now = new Date().toISOString()
+    storage.map.set(`${SESSION_PREFIX}novel-r`, sid)
+    storage.map.set(`${SESSION_PREFIX}novel-r:history-index`, JSON.stringify([{
+      sessionId: sid, agentId: C().agents.writerId, agentLabel: '执笔', title: '上次对话',
+      createdAt: now, updatedAt: now, messageCount: 1,
+    }]))
+    const inkmind = stubInkmind({
+      list: vi.fn().mockResolvedValue({
+        agents: [makeAgent(GENERAL_ID), makeAgent(C().agents.writerId)],
+      }),
+    })
+    const store = useChatStore()
+
+    store.setNovelId('novel-r')
+    await store.loadAgents()
+
+    expect(inkmind.agent.clearSession).not.toHaveBeenCalled()
+    expect(store.currentAgent?.agentId).toBe(C().agents.writerId)
+    expect(store.sessionId).toBe(sid)
+  })
+
+  it('重启恢复指向已删除代理：销毁旧产物并轮换新会话，回落默认代理', async () => {
+    const sid = 'sid-gone'
+    const now = new Date().toISOString()
+    storage.map.set(`${SESSION_PREFIX}novel-u`, sid)
+    storage.map.set(`${SESSION_PREFIX}novel-u:history:${sid}`, JSON.stringify({ version: 1, messages: [makeMessage('user', '旧问题')] }))
+    storage.map.set(`${SESSION_PREFIX}novel-u:history-index`, JSON.stringify([{
+      sessionId: sid, agentId: 'removed-agent', agentLabel: '已删除代理', title: '旧问题',
+      createdAt: now, updatedAt: now, messageCount: 1,
+    }]))
+    const inkmind = stubInkmind()
+    const store = useChatStore()
+
+    store.setNovelId('novel-u')
+    expect(store.messages).toHaveLength(1)
+    await store.loadAgents()
+
+    expect(inkmind.agent.clearSession).toHaveBeenCalledWith({ sessionId: sid })
+    expect(store.sessionId).not.toBe(sid)
+    expect(store.messages).toEqual([])
+    expect(store.currentAgent?.agentId).toBe(GENERAL_ID)
+  })
+
   it('消息变更后防抖落盘：800ms 后转录写入当前会话的历史槽', async () => {
     stubInkmind()
     const store = useChatStore()
