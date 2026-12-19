@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import type * as FsPromises from 'node:fs/promises'
@@ -81,7 +81,7 @@ describe('出厂技能包摘要读取 IO 故障（增量交付跳过覆盖比对
     await rmWithRetry(workspaceRoot)
   }, 60_000)
 
-  it('捆绑包内容读取故障 → 摘要只剩部分文件 → 与台账不一致则整包覆盖（哨兵清除）', async () => {
+  it('捆绑包内容读取故障：跳过覆盖并保留现有副本（不写入缺项摘要）', async () => {
     const markerPath = seedMarkerPath(inkmindDir)
     const marker = JSON.parse(await readFile(markerPath, 'utf-8')) as {
       seededSkills: string[]
@@ -92,11 +92,10 @@ describe('出厂技能包摘要读取 IO 故障（增量交付跳过覆盖比对
     expect(typeof bundledDigest).toBe('string')
     // 摘要缓存按应用版本复用：跨过版本边界才会重新读取捆绑包（本用例模拟升级后的首启）
     await writeFile(markerPath, JSON.stringify({ ...marker, appVersion: 'stale-release' }), 'utf-8')
-    // 在盘副本留哨兵：整包覆盖（rm + cp）会清除哨兵
     const sentinel = join(inkmindDir, C().paths.skillsDir, SKILL_ID, 'sentinel.txt')
     await writeFile(sentinel, '哨兵', 'utf-8')
 
-    // 条件桩：捆绑包内 SKILL.md 同步读抛 EACCES → 该文件不进摘要 → 摘要与台账不一致 → 触发覆盖
+    // 条件桩：捆绑包内 SKILL.md 同步读抛 EACCES → 无法产出完整摘要 → 跳过本技能的交付/更新
     mockFsSync.readFileSync.mockImplementation((path: unknown, ...rest: unknown[]) => {
       if (String(path).split(sep).join('/').endsWith(BUNDLED_SKILL_MD_SUFFIX.split(sep).join('/'))) {
         throw Object.assign(new Error('包内容读取桩故障'), { code: 'EACCES' })
@@ -106,23 +105,27 @@ describe('出厂技能包摘要读取 IO 故障（增量交付跳过覆盖比对
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
-    // 读取故障使摘要缺项、与台账不一致，按内容变化处理并整包覆盖（哨兵清除）
-    expect(existsSync(sentinel)).toBe(false)
-    const after = JSON.parse(await readFile(markerPath, 'utf-8')) as { seededSkillDigests?: Record<string, string> }
-    // 摘要台账推进到本次算出的值（缺 SKILL.md 的摘要），下次启动内容一致即不再覆盖
-    expect(after.seededSkillDigests?.[SKILL_ID]).not.toBe(bundledDigest)
+    // 读取故障不得把缺项摘要当成「包内容变化」：现有副本不被覆盖，交付台账保持原值
+    expect(existsSync(sentinel)).toBe(true)
+    const after = JSON.parse(await readFile(markerPath, 'utf-8')) as {
+      seededSkillDigests?: Record<string, string>
+      skillBundleDigests?: Record<string, string>
+    }
+    expect(after.seededSkillDigests?.[SKILL_ID]).toBe(bundledDigest)
+    expect(after.skillBundleDigests?.[SKILL_ID]).toBeUndefined()
   }, 60_000)
 
-  it('无故障对照：摘要一致时不触发覆盖（哨兵保留、台账不变）', async () => {
+  it('无故障对照：在盘内容与捆绑包一致时不触发覆盖（目录身份与台账不变）', async () => {
     const markerPath = seedMarkerPath(inkmindDir)
     const marker = JSON.parse(await readFile(markerPath, 'utf-8')) as { seededSkillDigests?: Record<string, string> }
     const bundledDigest = marker.seededSkillDigests?.[SKILL_ID]
-    const sentinel = join(inkmindDir, C().paths.skillsDir, SKILL_ID, 'sentinel.txt')
-    await writeFile(sentinel, '哨兵', 'utf-8')
+    const skillDir = join(inkmindDir, C().paths.skillsDir, SKILL_ID)
+    const beforeIno = statSync(skillDir).ino
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
-    expect(existsSync(sentinel)).toBe(true)
+    // 摘要一致：不发生整包 rename 替换（目录 inode 不变），台账保持
+    expect(statSync(skillDir).ino).toBe(beforeIno)
     const after = JSON.parse(await readFile(markerPath, 'utf-8')) as { seededSkillDigests?: Record<string, string> }
     expect(after.seededSkillDigests?.[SKILL_ID]).toBe(bundledDigest)
   }, 60_000)

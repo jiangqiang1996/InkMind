@@ -70,7 +70,7 @@ export async function locateBoundSkillResource(identity: AgentIdentity, rawPath:
     targetSpellings.some(target => pathIsWithin(root, target)),
   )
   if (!insideSkillsRoot) return null
-  const bound = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: skillGateDeniedTools(identity), allowedTools: identity.allowedTools })
+  const bound = await resolveSkillsForAgent(identity.agentDir, identity.agentId, { deniedTools: skillGateDeniedTools(identity), allowedTools: identity.allowedTools, projectKind: identity.projectKind ?? null })
   for (const skill of bound) {
     const dir = await resolveSkillDir(identity.agentDir, skill.id)
     if (!dir) continue

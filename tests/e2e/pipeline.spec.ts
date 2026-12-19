@@ -124,6 +124,7 @@ interface UnitJson {
 
 interface RunJson {
   runId: string
+  pipelineId: string
   status: string
   finishedAt?: string
   terminalReason?: string
@@ -135,7 +136,7 @@ interface RunJson {
 
 const pipe = {
   create: (name: string, blocks: Array<Record<string, unknown>>) =>
-    ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload), { novelId, name, blocks }),
+    ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload as unknown as Parameters<typeof window.inkmind.pipeline.create>[0]), { novelId, name, blocks }),
   plan: (pipelineId: string, params?: Record<string, unknown>) =>
     ws.evaluate(async (payload) => window.inkmind.pipeline.plan(payload), { novelId, pipelineId, ...(params ? { params } : {}) }),
   run: (pipelineId: string, extra?: { params?: Record<string, unknown>, resumeFromRunId?: string }) =>

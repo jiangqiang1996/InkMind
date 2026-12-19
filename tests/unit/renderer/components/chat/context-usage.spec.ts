@@ -8,7 +8,7 @@
  * 任务期真链路（主进程装配 → SSE usage → 用量条）由 model-preview-usage.spec 承载。
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { createApp, h, type App } from 'vue'
+import { createApp, h, type App , type VNodeChild } from 'vue'
 import ContextUsage from '@renderer/components/chat/ContextUsage.vue'
 import type { ContextUsagePayload } from '@shared/types/agent'
 
@@ -21,8 +21,8 @@ function mount(usage: ContextUsagePayload | null): HTMLElement {
   app = createApp(ContextUsage, { usage })
   // naive-ui 经 unplugin 按需注入（vitest 无该插件）：渲染函数桩保住插槽内容的真实渲染，
   // 未桩的其余部分（读数/明细/进度条）都是原生元素，不受影响
-  app.component('NIcon', { setup: (_props, { slots }) => () => h('i', slots.default?.()) })
-  app.component('NButton', { setup: (_props, { slots, attrs }) => () => h('button', { ...attrs }, slots.default?.()) })
+  app.component('NIcon', { setup: (_props: unknown, { slots }: { slots: { default?: () => VNodeChild } }) => () => h('i', slots.default?.() as never) })
+  app.component('NButton', { setup: (_props: unknown, { slots, attrs }: { slots: { default?: () => VNodeChild }; attrs: Record<string, unknown> }) => () => h('button', { ...attrs } as Record<string, never>, slots.default?.() as never) })
   app.mount(root)
   return root
 }

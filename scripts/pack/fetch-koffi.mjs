@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { resolveTarExecutable } from './tar-executable.mjs'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -93,19 +93,27 @@ let skipped = 0
 const needFetch = targets.filter(v => {
   const dest = join(NM, '@koromix', v.name)
   const destPkg = join(dest, 'package.json')
-  // 已安装且版本一致 → 跳过（宿主平台变体由 npm 正常安装）
-  if (existsSync(destPkg)) {
-    try {
-      const installed = JSON.parse(readFileSync(destPkg, 'utf8'))
-      if (installed.version === v.version) {
+  // 已安装且版本一致、且原生 .node 二进制真实在位才跳过：package.json 存在但 .node 缺失/被杀毒隔离
+  // 时仅比版本会误判「已就位」，打包产物运行期 ERR_MODULE_NOT_FOUND。
+  try {
+    if (existsSync(dest)) {
+      const hasNative = readdirSync(dest, { recursive: true }).some(name => String(name).endsWith('.node'))
+      const installed = existsSync(destPkg) ? JSON.parse(readFileSync(destPkg, 'utf8')) : null
+      if (installed?.version === v.version && hasNative) {
         console.log(`[fetch-koffi] 跳过 ${v.name}@${v.version}（已安装）`)
         skipped++
         return false
       }
-      console.log(`[fetch-koffi] ${v.name} 已装 ${installed.version}，需 ${v.version}，重新下载`)
-    } catch {
-      console.log(`[fetch-koffi] ${v.name} 目录损坏（package.json 不可读），重新下载`)
+      if (installed?.version === v.version && !hasNative) {
+        console.log(`[fetch-koffi] ${v.name} 缺少原生 .node 二进制（安装不完整），重新下载`)
+      } else if (installed) {
+        console.log(`[fetch-koffi] ${v.name} 已装 ${installed.version}，需 ${v.version}，重新下载`)
+      } else {
+        console.log(`[fetch-koffi] ${v.name} 目录损坏（package.json 不可读），重新下载`)
+      }
     }
+  } catch {
+    console.log(`[fetch-koffi] ${v.name} 目录不可读（安装不完整），重新下载`)
   }
   // resolved 指向 registry.npmjs.org，统一改写到 pack.config.json 配置的镜像源
   if (typeof v.resolved !== 'string' || !v.resolved) {

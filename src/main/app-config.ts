@@ -70,6 +70,23 @@ const LOADER_PROTECTED_PATHS: ReadonlySet<string> = new Set([
   'agents.readPolicy',
   'writing.writingPolicyInstruction',
   'fileOutputInstructions',
+  // 安全与运行边界段：工具面（update_app_settings）与覆盖层装载双重禁止改写。
+  // 这些段控制网络监听/认证、权限模式与沙箱档位、审批/技能脚本/命令执行、资源上限与
+  // 工具/技能词表；允许经模型可写配置覆盖会让一次工具调用关闭认证、放宽沙箱或改写工具面。
+  'agents',
+  'approval',
+  'builtinTools',
+  'dsh',
+  'files',
+  'imageGeneration',
+  'limits',
+  'mcp',
+  'mcpServer',
+  'modelGateway',
+  'pipeline',
+  'security',
+  'shell',
+  'websearch',
 ])
 
 /**
@@ -200,9 +217,9 @@ function mergeOverride(base: Record<string, unknown>, override: Record<string, u
       warnings.push(`${path}：内置配置无此键，已忽略`)
       continue
     }
-    // 安全锚点按完整键路径判定（顶级段命中自身，嵌套键命中 'agents.webToolNames' 这类点号路径）
-    if (LOADER_PROTECTED_PATHS.has(path)) {
-      warnings.push(`${path}：治理词表禁止覆盖，已回退内置值`)
+    // 安全锚点按完整键路径判定（前缀语义：整段子树一律拒绝；与 isLoaderProtectedConfigPath 同源）
+    if (isLoaderProtectedConfigPath(path)) {
+      warnings.push(`${path}：受保护配置禁止覆盖，已回退内置值`)
       continue
     }
     merged[key] = mergeOverrideValue(base[key], overrideValue, path, warnings)

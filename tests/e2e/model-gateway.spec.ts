@@ -185,13 +185,14 @@ async function gatewaySnapshot(page: Page): Promise<GatewaySnapshot> {
 }
 
 async function openModelGatewayPanel(): Promise<{ page: Page; panel: ReturnType<Page['locator']> }> {
-  if (!session) throw new Error('Electron 会话尚未启动')
-  const existing = session.app.windows().find(page => page !== session.page && page.url().includes('/settings'))
+  const currentSession = session
+  if (!currentSession) throw new Error('Electron 会话尚未启动')
+  const existing = currentSession.app.windows().find(page => page !== currentSession.page && page.url().includes('/settings'))
   if (existing) {
     settings = existing
   } else {
-    const opened = session.app.waitForEvent('window', { timeout: 30_000 })
-    await session.page.locator('[data-testid="settings-btn"]').first().click()
+    const opened = currentSession.app.waitForEvent('window', { timeout: 30_000 })
+    await currentSession.page.locator('[data-testid="settings-btn"]').first().click()
     settings = await opened
   }
   await expect(settings.locator('.settings-layout')).toBeVisible({ timeout: 30_000 })
@@ -414,6 +415,7 @@ async function requestRealChat(endpoint: string, key: string): Promise<RealChatR
 test('provider 车道：真实免费模型经桌面网关完成一次聊天', async () => {
   if (!realTarget || !realModelReady) {
     test.skip(true, realModelSkipReason || '当前未注入 provider 真实模型车道')
+    return
   }
   const supplier = realTarget.supplier as Record<string, unknown>
   const providerId = String(supplier.id)

@@ -115,6 +115,7 @@ import { attachUserQuestionsAnswerer } from './user-questions-host.js'
 import { attachApprovalAnswerer } from './approval-host.js'
 import { attachReviewRouteResolver } from './auto-review.js'
 import { attachSandboxRuntimeContext } from './sandbox-enforcement.js'
+import { registerSandboxModeSession } from './session-sandbox-registry.js'
 import * as dshSandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import * as dshPtcRuntimeNode from '@deepseek-ai/dsh-ptc-runtime-node'
@@ -748,6 +749,9 @@ export function getDshRuntime(agentDir: string): Promise<DshRuntime> {
  *  这里摘掉模块引用并 dispose 当前代：dispose 的代际守卫与常规重引导同一语义，下一次 getDshRuntime 按新根重建。 */
 export async function releaseDshRuntimeForWorkspaceChange(): Promise<void> {
   const pending = runtimePromise
+  // 先推进代际：旧代 dispose 在 await 期间若新代已开始引导，旧代不得把新代的共享态
+  // （内置工具注册、web fiber 宿主、运行时缓存）误拆或清空。
+  runtimeGeneration += 1
   // 先摘引用再 await dispose：迁移窗口内任何 peek/调用都不得命中旧根运行时
   liveRuntime = null
   runtimePromise = null
@@ -1418,16 +1422,15 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
       async dispose() {
         disposePromptLiteral?.()
         disposeTools?.()
-        // 代际守卫（与下方 runtimePromise 清空同款）：工作空间迁移时旧代 dispose 可能在新代
-        // 引导写入模块级引用之后才执行——MCP 挂载、web fiber、宿主 ctx 与技能订阅此时已属新代，
-        // 无条件拆除会让 web_search/MCP/技能目录静默失效。仅当自己仍是当前代时才清理共享态。
-        const isCurrentGeneration = generation === runtimeGeneration
+        // 代际守卫：在途 dispose 可能跨越新代引导，每个 await 之后都必须重新核对代际，
+        // 不得沿用入口快照把新代已接管的共享态拆除。
+        const isCurrentGeneration = (): boolean => generation === runtimeGeneration
         // webHostCtx 同步复位（先于任何 await）：排队中的 web 重挂（reloadWebTools 已取到本代
         // ctx）在微任务里执行时必须立刻视为过期调用——延后复位会让它在拆除窗口内重挂死栈
-        if (isCurrentGeneration) webHostCtx = null
-        if (isCurrentGeneration) await disposeMcpSupervisor(mcpGeneration)
+        if (isCurrentGeneration()) webHostCtx = null
+        if (isCurrentGeneration()) await disposeMcpSupervisor(mcpGeneration)
         // 内置工具与 MCP 同代收口：旧代 dispose 不得注销新代已注册的 humanize_text / detect_ai_text
-        if (isCurrentGeneration) disposeBuiltinTools()
+        if (isCurrentGeneration()) disposeBuiltinTools()
         // 技能订阅是本次引导的闭包私有引用：每一代只退订自己注册的那一个。
         // 旧代 dispose 晚于新代引导时，模块级引用已指向新代订阅——按引用恒等判定，
         // 只拆自己的，既不误拆新代，也不把旧闭包永久留在监听表里。
@@ -1436,13 +1439,13 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
           if (skillsChangeUnsubscribe === skillSub) skillsChangeUnsubscribe = null
           skillSub = null
         }
-        if (isCurrentGeneration) await disposeWebFibers()
+        if (isCurrentGeneration()) await disposeWebFibers()
         // piAiFiber/deepseekFiber 是本次引导的闭包私有引用：任何代都只拆自己挂载的供应商层
         await deepseekFiber?.dispose().catch(error => logRuntimeError('[dsh-runtime] deepseek provider 销毁失败', error))
         deepseekFiber = undefined
         await piAiFiber?.dispose().catch(error => logRuntimeError('[dsh-runtime] pi-ai provider 销毁失败', error))
         piAiFiber = undefined
-        if (isCurrentGeneration) {
+        if (isCurrentGeneration()) {
           runtimePromise = null
           currentAgentDir = null
           liveRuntime = null
@@ -1971,13 +1974,18 @@ export async function resolveReviewRouteForAgent(
   agentDir: string,
   agentId: string,
 ): Promise<{ provider: string, model: string } | undefined> {
+  // 交给 llm.stream 的 provider 必须是运行时挂载键（多协议供应商的非默认协议组挂在派生键下，
+  // 原供应商 id 查不到该模型）；与 compaction summarization / createDshSession 同一映射点。
+  const resolveMapped = async (id?: string): Promise<{ provider: string, model: string }> => {
+    const route = await resolveAgentModelCall(agentDir, id)
+    const providers = await loadProviderConfigs(agentDir)
+    return { provider: profileKeyForRoute(providers, route.provider, route.model), model: route.model }
+  }
   try {
-    const route = await resolveAgentModelCall(agentDir, agentId)
-    return { provider: route.provider, model: route.model }
+    return await resolveMapped(agentId)
   } catch {
     try {
-      const fallback = await resolveAgentModelCall(agentDir)
-      return { provider: fallback.provider, model: fallback.model }
+      return await resolveMapped(undefined)
     } catch {
       writeLog('warn', 'agent', `[auto-review] 代理 ${agentId} 无可用审查模型（绑定与默认模型均未配置）`)
       return undefined
@@ -2141,6 +2149,8 @@ interface DshSessionOptions {
   sandboxMode?: string
   /** 纯模型会话（识别/一致性检查等）：隐藏全部全局工具面——无身份会话一切工具调用被 guard fail-closed 拒绝，可见却必拒会诱导模型浪费回合并产出脱契约散文 */
   toolsHidden?: boolean
+  /** 是否登记进模式切换广播表（默认 true；SessionManager 自管 live/retained 会话时传 false 防重复应用） */
+  trackSandboxMode?: boolean
   /** 会话级工具隐藏名单（按已注册名过滤后 restrict）：核验任务只读——隐藏 write，
    *  写入面由 onWrite 抛错作第二道执法 */
   denyTools?: readonly string[]
@@ -2870,7 +2880,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     throw err
   }
 
-  return {
+  let unregisterSandbox: (() => void) | undefined
+  const facade: DshSession = {
     nativeAgent: agent,
     subscribe(listener) {
       listeners.add(listener)
@@ -2938,6 +2949,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       return { text: output, interrupted }
     },
     async dispose() {
+      unregisterSandbox?.()
+      unregisterSandbox = undefined
       goalUnsubscribe?.()
       goalActivationUnsubscribe?.()
       goalUnsubscribe = undefined
@@ -3029,6 +3042,12 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       }
     },
   }
+  // 权限模式切换广播：SessionManager 自管句柄之外的在跑会话（跨书委派 / 对外 MCP / 流水线单元）
+  // 也必须跟随工作空间档位；dispose 同步注销，防长驻进程持有旧句柄。
+  if (identity && scope && options.trackSandboxMode !== false) {
+    unregisterSandbox = registerSandboxModeSession(scope.novelId, facade)
+  }
+  return facade
 }
 
 /** 删除持久会话产物（clearSession/newSession 语义）：经持久化后端 locate 定位目录后整目录删除。

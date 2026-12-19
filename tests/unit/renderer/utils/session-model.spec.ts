@@ -20,7 +20,7 @@ function installSettings(modelList: unknown, providerList: unknown): void {
         providerList: vi.fn().mockResolvedValue(providerList),
       },
     },
-  } as unknown as Window & { inkmind: unknown }
+  } as unknown as Window & typeof globalThis & { inkmind: unknown }
 }
 
 describe('splitSessionModelRef', () => {

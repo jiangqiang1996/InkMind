@@ -10,6 +10,7 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, type NovelDeletionReport } from '../fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from '../fs/novel-busy-guard.js'
 import { findNovelCover } from '../fs/novel-cover.js'
+import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { createPipelineFromTemplate } from '../pipeline/template-store.js'
 import { isImportRunning } from '../agent/import-staging.js'
 import { requireRecord, requireStringArray } from './validation.js'
@@ -229,7 +230,9 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
       return { success: false as const, reason: '封面文件超出读取上限' }
     }
     try {
-      const buffer = await readFile(cover.absPath)
+      // 读取前复核真实路径（缩窄枚举→读取窗口内被替换成链接的 TOCTOU）
+      const verified = assertCanonicalWorkspacePath(novel.path, cover.absPath, { kind: 'file', blockConfig: true })
+      const buffer = await readFile(verified.absPath)
       // 媒体类型由取片模块按扩展名白名单给出（单一来源，不在此二次查表）
       return { success: true as const, base64: buffer.toString('base64'), mediaType: cover.mediaType, fileName: cover.fileName, bytes: buffer.byteLength }
     } catch (error) {

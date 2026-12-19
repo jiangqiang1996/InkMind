@@ -15,7 +15,7 @@ import { C } from '../../shared/app-config.js'
 import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { parseChapterNumber } from '../../shared/chapter-title.js'
 import { hashString } from '../../shared/pipeline/fingerprint.js'
-import { assembleWritePaths, hasUnresolvedPlaceholder } from '../../shared/pipeline/plan.js'
+import { assembleWritePaths, hasUnresolvedPlaceholder, normalizeDeclaredPath } from '../../shared/pipeline/plan.js'
 import { evaluateProgramCheck, type CheckFileSnapshot, type CheckFileTable } from '../../shared/pipeline/checks.js'
 import { parseMindmap } from '../../shared/mindmap-format.js'
 import { outlineFormatOf } from '../../shared/outline-formats.js'
@@ -190,7 +190,12 @@ async function inventoryFileDigest(cwd: string, path: string): Promise<string | 
 async function readInventory(cwd: string): Promise<Inventory> {
   const dirs = C().dirNames
   const [design, main, volumes, chapters, bodies, threads] = await Promise.all([
-    listTextFiles(cwd, `${dirs.design}/`),
+    // 设计目录同时含文本设计稿与 .mind/.tl 图格式（世界观/时间轴）：只查文本口径会漏认
+    // 已产出的图格式产物，规划器反复重选世界观阶段直至 noProgressLimit。
+    Promise.all([
+      listTextFiles(cwd, `${dirs.design}/`),
+      listOutlineFiles(cwd, `${dirs.design}/`),
+    ]).then(([text, outline]) => [...new Set([...text, ...outline])].sort()),
     listOutlineFiles(cwd, `${dirs.mainOutline}/`),
     listOutlineFiles(cwd, `${dirs.volumeOutline}/`),
     listOutlineFiles(cwd, `${dirs.chapterOutline}/`),
@@ -250,7 +255,7 @@ function fixedArtifactPaths(blocks: readonly PipelineBlock[], input?: string): s
   for (const task of collectTasks(blocks)) {
     if (task.mode === 'readonly') continue
     for (const path of assembleWritePaths(task.writes, undefined, input ?? '')) {
-      if (!hasUnresolvedPlaceholder(path)) paths.add(path)
+      if (!hasUnresolvedPlaceholder(path)) paths.add(normalizeDeclaredPath(path, '产物路径'))
     }
   }
   return [...paths]

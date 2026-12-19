@@ -26,7 +26,6 @@ test.setTimeout(NOVEL_SETUP_TIMEOUT_MS)
 
 const NOVEL_NAME = '输入法合成保存验证'
 const FILE_NAME = '合成章.txt'
-const REL_PATH = `正文/${FILE_NAME}`
 const BASE = '檐下听雨声初歇，灯下无人。'
 /** 合成期中间字母（拼音）：修复前会落盘并进版本历史 */
 const COMPOSE_LETTERS = 'nihao'

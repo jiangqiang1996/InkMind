@@ -81,13 +81,18 @@ export function requireRelativePath(value: unknown, message: string, rules: Rela
   const stripped = rules.stripTrailingSlash ? path.replace(/\/+$/, '') : path
   if (!stripped) throw new Error(message)
   if (/^[A-Za-z]:/.test(path) || path.startsWith('/')) throw new Error(message)
-  const invalid = stripped.split('/').some(segment =>
-    !segment
-    || segment === '..'
-    || (segment === '.' && !rules.allowDot)
-    || (rules.rejectColon === true && segment.includes(':'))
-    || (rules.rejectBlankSegments === true && !segment.trim())
-  )
+  const invalid = stripped.split('/').some(segment => {
+    if (!segment || segment === '..') return true
+    if (segment === '.' && !rules.allowDot) return true
+    if (rules.rejectColon === true && segment.includes(':')) return true
+    const blank = !segment.trim()
+    if (rules.rejectBlankSegments === true && blank) return true
+    // Win32 CreateFileW 会剥掉段尾空格/点：'正文 /第1章.txt' 与锁定的 '正文/第1章.txt'
+    // 落到同一物理文件却算出不同锁键/版本路径，必须在入口统一拒绝（与 isSafeRelativePath 同口径）。
+    // 例外：allowDot 的 '.' 目录根与缺省放行的纯空白段（由上层 rejectBlankSegments 决定）不属于可利用的尾随点。
+    if (!blank && /[ .]$/.test(segment) && !(segment === '.' && rules.allowDot)) return true
+    return false
+  })
   if (invalid) throw new Error(message)
   return path
 }

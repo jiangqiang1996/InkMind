@@ -8,6 +8,7 @@
 import { ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { C } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import { writeJson } from '../fs/json-ops.js'
@@ -460,16 +461,32 @@ export function registerImageIpc(windowManager: WindowManager): void {
       return await withSettingsFileLock(async () => {
         const inkmindDir = await requireInkmindDir()
         const modelsPath = join(inkmindDir, C().paths.modelsFile)
-        const models: ModelsFile = await readModelsFile(modelsPath)
-        if (typeof raw === 'string') {
-          // 存在性经 resolveImageModelRef 单一来源校验（引用形态/供应商/模型三级，中文报错）
-          resolveImageModelRef(models, raw)
-          models.defaultImageModelId = raw.trim()
-        } else {
-          models.defaultImageModelId = null
-        }
-        await writeJson(modelsPath, models)
-        return { success: true }
+        // 双文件事务 + 严格 JSON 快照：models.json 损坏/不可读时连同备份拒绝，绝不能用
+        // readModelsFile 的宽容默认值回写覆盖全部供应商；只改 defaultImageModelId 单个字段，
+        // 原文件其余字段（含手工扩展未知键）原样保留。
+        return await withProviderConfigTransaction(inkmindDir, async transaction => {
+          const models: ModelsFile = await readModelsFile(modelsPath)
+          let target: Record<string, unknown>
+          try {
+            const parsed: unknown = JSON.parse(await readFile(modelsPath, 'utf-8'))
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('models.json 顶层不是对象')
+            target = parsed as Record<string, unknown>
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+            target = { providers: [] }
+          }
+          if (typeof raw === 'string') {
+            // 存在性经 resolveImageModelRef 单一来源校验（引用形态/供应商/模型三级，中文报错）
+            resolveImageModelRef(models, raw)
+            target.defaultImageModelId = raw.trim()
+          } else {
+            target.defaultImageModelId = null
+          }
+          await transaction.write(async () => {
+            await writeJson(modelsPath, target)
+          })
+          return { success: true }
+        })
       })
     } catch (err) {
       return { success: false as const, reason: toReason(err) }

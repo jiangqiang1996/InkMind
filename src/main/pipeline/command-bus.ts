@@ -65,10 +65,17 @@ export async function startPipeline(context: PipelineCommandContext, input: Pipe
   await ensurePipelineStartAllowed(context.cwd, context.novelId)
   // 原子抢占：检查与起跑之间不能留跨进程窗口（两个进程可能同时通过上面的检查）
   if (!acquirePipelineStartLock(context.cwd, input.runId)) throw new Error(C().pipeline.ui.foreignRunHint)
-  // 锁内复检跨进程导入态，关闭“预检通过→导入开始→流水线起跑”的交错窗口。
-  if (await isImportBusy(context.novelId)) {
+  // 锁内复检全部前置裁决（导入态/活动运行/跨进程租约/暂停软锁）：预检与取锁之间
+  // 另一进程可能起跑、暂停或开始导入；只复检导入会让暂停软锁与活动运行互斥出现窗口。
+  const rejectLocked = (message: string): never => {
     releasePipelineStartLock(context.cwd, input.runId)
-    throw new Error('该小说正在导入，导入完成后再启动流水线')
+    throw new Error(message)
+  }
+  if (await isImportBusy(context.novelId)) rejectLocked('该小说正在导入，导入完成后再启动流水线')
+  if (hasActiveRun(context.novelId)) rejectLocked(C().pipeline.ui.activeRunHint)
+  if (await hasForeignLiveLease(context.cwd)) rejectLocked(C().pipeline.ui.foreignRunHint)
+  if (await hasPausedRun(context.cwd, context.novelId)) {
+    rejectLocked('该小说有暂停中的运行，请先继续或中止后再启动新运行')
   }
   // 控制时效下限 = 锁获取时刻：锁取得后、引擎构造前写入的控制意图属于本次起跑（引擎内
   // controlSinceMs 的语义），起跑首拍消费；锁取得前的遗留意图照旧丢弃

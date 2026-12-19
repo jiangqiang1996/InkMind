@@ -106,7 +106,7 @@ describe('useMermaid', () => {
     ;(globalThis as Record<string, unknown>).window = { inkmindConstants: C(), inkmind: { log: { write: logWrite } } }
     vi.resetModules()
     vi.doMock('mermaid', () => ({ default: mermaidMock }))
-    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid')
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid' as `${string}-${string}-${string}-${string}-${string}`)
   })
 
   afterEach(() => {
@@ -131,7 +131,7 @@ describe('useMermaid', () => {
     // 显式覆盖模块工厂为 { default: null }，使 loadMermaid() 解析为 null（模块不可用）
     vi.resetModules()
     vi.doMock('mermaid', () => ({ default: null }))
-    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid')
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid' as `${string}-${string}-${string}-${string}-${string}`)
 
     const { useMermaid } = await import('@/renderer/composables/useMermaid')
     const root = createMockRoot()
@@ -145,7 +145,7 @@ describe('useMermaid', () => {
   it('render when mermaid import rejects returns early', async () => {
     vi.resetModules()
     vi.doMock('mermaid', () => { throw new Error('import failed') })
-    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid')
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue('test-uuid' as `${string}-${string}-${string}-${string}-${string}`)
 
     const { useMermaid } = await import('@/renderer/composables/useMermaid')
     const root = createMockRoot()

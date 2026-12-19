@@ -228,8 +228,8 @@ const factories: Record<string, (apiKey: string) => unknown> = {
 }
 
 let registerFn: RegisterFn | null = null
-/** 已注册工具（toolName → disposer） */
-const live = new Map<string, () => void>()
+/** 已注册工具（toolName → disposer + 注册签名）：密钥轮换后签名不同即重挂，不能沿用旧闭包密钥 */
+const live = new Map<string, { dispose: () => void; signature: string }>()
 let unsubscribe: (() => void) | null = null
 /** 并发同步串行化链：设置保存与工作空间迁移可能同时触发 sync，交错会双重注册同名工具 */
 let syncChain: Promise<void> = Promise.resolve()
@@ -265,15 +265,18 @@ async function syncInner(expectedGeneration: number): Promise<void> {
   if (expectedGeneration !== generation || !registerFn) return
   const wanted = await wantedTools()
   if (expectedGeneration !== generation) return
-  const wantedNames = new Set(wanted.map(item => item.def.toolName))
-  for (const [toolName, dispose] of [...live]) {
-    if (wantedNames.has(toolName)) continue
+  const signatureOf = (item: { def: BuiltinToolDef; key: string }): string => `${item.def.id}\u0000${item.key}`
+  const wantedByTool = new Map(wanted.map(item => [item.def.toolName, item]))
+  for (const [toolName, entry] of [...live]) {
+    const item = wantedByTool.get(toolName)
+    // 仍需要且密钥/配置签名一致才保留旧注册；密钥变更必须卸载旧闭包并按新密钥重挂
+    if (item && entry.signature === signatureOf(item)) continue
     try {
-      dispose()
+      entry.dispose()
       // 卸载成功才摘所有权条目（mcp-supervisor 同款姿态）：先删后卸的话，dispose 抛错会让
       // 工具仍挂在官方注册表而所有权已丢——下一轮 sync 判空后重复注册同名工具
       live.delete(toolName)
-      writeLog('info', 'builtin-tools', `builtin_tool_unregistered tool=${toolName}`)
+      writeLog('info', 'builtin-tools', `builtin_tool_unregistered tool=${toolName}${item ? ' reason=credentials_changed' : ''}`)
     } catch (error) {
       writeLog('error', 'builtin-tools', `builtin_tool_unregister_failed tool=${toolName} detail=${describeError(error)}（保留所有权，下一轮 sync 重试卸载）`)
     }
@@ -286,7 +289,7 @@ async function syncInner(expectedGeneration: number): Promise<void> {
       continue
     }
     try {
-      live.set(item.def.toolName, registerFn(factory(item.key) as never))
+      live.set(item.def.toolName, { dispose: registerFn(factory(item.key) as never), signature: signatureOf(item) })
       writeLog('info', 'builtin-tools', `builtin_tool_registered tool=${item.def.toolName} id=${item.def.id}`)
     } catch (error) {
       writeLog('error', 'builtin-tools', `builtin_tool_register_failed tool=${item.def.toolName} detail=${describeError(error)}`)
@@ -324,12 +327,12 @@ export function disposeBuiltinTools(): void {
   registerFn = null
   unsubscribe?.()
   unsubscribe = null
-  for (const [toolName, dispose] of [...live]) {
+  for (const [toolName, entry] of [...live]) {
     // 整体销毁语义：旧运行时注册表随 fiber 树一并销毁，所有权必须清空（否则下一次 attach
     // 会因 live 仍有同名条目而跳过注册）；单个 disposer 抛错只留痕，不影响其余注销与清表。
     live.delete(toolName)
     try {
-      dispose()
+      entry.dispose()
     } catch (error) {
       writeLog('error', 'builtin-tools', `builtin_tool_dispose_failed tool=${toolName} detail=${describeError(error)}`)
     }

@@ -222,11 +222,16 @@ function collectFiles(target, state, cwd) {
   }
 }
 
+function roundDecimal(value, digits) {
+  const factor = 10 ** digits
+  return Math.round((value + Number.EPSILON) * factor) / factor
+}
+
 /** 中位数（偶数样本取两中值均值，与字段名「中位」同口径；1 位小数与章均口径一致） */
 function median(sorted) {
   if (sorted.length === 0) return 0
   const mid = Math.floor(sorted.length / 2)
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round(((sorted[mid - 1] + sorted[mid]) / 2) * 10) / 10
+  return sorted.length % 2 === 1 ? sorted[mid] : roundDecimal((sorted[mid - 1] + sorted[mid]) / 2, 1)
 }
 
 function parseChineseNumber(text) {
@@ -370,11 +375,11 @@ function analyzeChapter(rel, text, meta = null) {
     ...(meta ? { chapter: meta.number, chapterTitle: meta.title, chapterPart: meta.part, chapterParts: meta.total } : {}),
     visibleChars,
     paragraphCount: paragraphs.length,
-    paragraphAvgLen: paragraphs.length > 0 ? Math.round((visibleChars / paragraphs.length) * 10) / 10 : 0,
+    paragraphAvgLen: paragraphs.length > 0 ? roundDecimal(visibleChars / paragraphs.length, 1) : 0,
     paragraphMedianLen: median(sorted),
     dialogueChars,
-    dialogueCharRatio: visibleChars > 0 ? Math.round((dialogueChars / visibleChars) * 10000) / 100 : 0,
-    dialogueParaRatio: paragraphs.length > 0 ? Math.round((dialogueParas / paragraphs.length) * 10000) / 100 : 0,
+    dialogueCharRatio: visibleChars > 0 ? roundDecimal(dialogueChars / visibleChars, 2) : 0,
+    dialogueParaRatio: paragraphs.length > 0 ? roundDecimal(dialogueParas / paragraphs.length, 2) : 0,
     tailSentences: tail,
   }
 }
@@ -432,7 +437,7 @@ const chapterChars = valid.map(item => item.visibleChars).sort((a, b) => a - b)
 const aggregate = {
   chapterCount: valid.length,
   totalVisibleChars: totalChars,
-  chapterAvgChars: valid.length > 0 ? Math.round(totalChars / valid.length) : 0,
+  chapterAvgChars: valid.length > 0 ? roundDecimal(totalChars / valid.length, 0) : 0,
   chapterMinChars: chapterChars[0] ?? 0,
   chapterMaxChars: chapterChars[chapterChars.length - 1] ?? 0,
   chapterMedianChars: median(chapterChars),

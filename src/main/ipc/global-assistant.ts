@@ -34,6 +34,7 @@ import type {
   DeleteCustomAgentActionParams,
   InstallPluginActionParams,
   RemovePluginActionParams,
+  RollbackVersionActionParams,
 } from '../../shared/types/global-assistant.js'
 import { capabilityOf } from '../agent/global-capability-tools.js'
 import { requireRecord, requireString, requireStringArray, optionalHandoff, optionalModelRef, optionalPendingDelivery, optionalThinkingLevel } from './validation.js'
@@ -943,6 +944,26 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     if (!capability) throw new Error('能力清单缺少 remove_plugin')
     await capability.run({ name: params.name })
     return { ok: true, message: `插件「${params.name}」已移除并触发运行时重引导` }
+  })
+
+  registerGlobalActionExecutor('rollbackVersion', async card => {
+    const params = card.params as RollbackVersionActionParams
+    if (!params || typeof params.novelId !== 'string' || typeof params.versionId !== 'string' || !params.novelId || !params.versionId) {
+      throw new Error('版本回滚参数无效')
+    }
+    const capability = capabilityOf('rollback_version')
+    if (!capability) throw new Error('能力清单缺少 rollback_version')
+    const result = await capability.run({
+      novelId: params.novelId,
+      versionId: params.versionId,
+      ...(typeof params.content === 'string' ? { content: params.content } : {}),
+    }) as { success?: boolean; filePath?: string; reason?: string }
+    if (result?.success === false) {
+      return { ok: false, message: `回滚未执行（${result.reason ?? '失败'}）：目标文件在查看版本后已被修改，请重新查看版本后再试` }
+    }
+    const suffix = result?.filePath ? `：${result.filePath}` : ''
+    writeLog('info', 'main', `[global-assistant] 版本已回滚 novel=${params.novelId} version=${params.versionId}${suffix}`)
+    return { ok: true, message: `版本已回滚${suffix}` }
   })
 
   registerGlobalActionExecutor('manageSkills', async card => {

@@ -620,7 +620,7 @@ describe('chat store — 补充', () => {
   // ── newSession with agentId ───────────────────────────────────────────
   it('newSession：传递 agentId 到后端', async () => {
     const { store, inkmind } = await freshChat()
-    store.currentAgent = { agentId: 'writer', label: '写作', directory: null, trigger: 'manual' }
+    store.currentAgent = { agentId: 'writer', label: '写作', directory: null, trigger: 'manual', kind: 'builtin' } as never
     await store.newSession()
     expect(inkmind.agent.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'writer', sessionId: expect.any(String) }))
   })

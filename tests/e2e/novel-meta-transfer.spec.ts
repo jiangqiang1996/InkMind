@@ -184,7 +184,7 @@ test('N3: 单本作者名内联编辑落记录，空串清除回落全局默认'
   await clearInput.fill('')
   await clearInput.press('Enter')
   // 清除落记录先行确认（广播刷新后单本 author 已空，副标题暂显幽灵入口）
-  await expect.poll(async () => (await recordByName(novelName)).author ?? '').toBe('', { timeout: 10_000 })
+  await expect.poll(async () => (await recordByName(novelName)).author ?? '', { timeout: 10_000 }).toBe('')
   await session.page.reload()
   await session.page.waitForSelector('.novel-list-view')
   await expect(session.page.locator(`[data-testid="novel-card-subtitle-${novel.id}"]`)).toContainText('全局默认作者', { timeout: 15_000 })

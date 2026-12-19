@@ -243,7 +243,7 @@ test('T6: 主题切换原子性——theme-switching 挂起后摘除，颜色单
   await setTheme(workspace, target)
   await workspace.waitForFunction(
     ({ theme, bg }) => document.documentElement.getAttribute('data-theme') === theme &&
-      getComputedStyle(document.documentElement).getPropertyValue('--ink-bg').trim().toLowerCase() === bg[theme],
+      getComputedStyle(document.documentElement).getPropertyValue('--ink-bg').trim().toLowerCase() === bg[theme as keyof typeof bg],
     { theme: target, bg: THEME_BG },
     { timeout: 10_000 },
   )

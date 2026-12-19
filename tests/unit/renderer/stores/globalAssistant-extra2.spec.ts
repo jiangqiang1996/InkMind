@@ -17,7 +17,6 @@ import { nextTick } from 'vue'
 import { useGlobalAssistantStore } from '@/renderer/stores/globalAssistant'
 import { discreteMessage } from '@/renderer/composables/discrete'
 import { C, setAppConstants } from '@/shared/app-config'
-import type { AppConstants } from '@/shared/app-constants'
 import type { AgentId } from '@/shared/types/agent'
 import type { GlobalActionCard } from '@/shared/types/global-assistant'
 import type { ChatMessage } from '@/shared/types'
@@ -477,7 +476,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
   })
 
   it('switchAgent：被拒（task_running）提示等待且不本地轮换', async () => {
-    const { globalAssistant } = setupInkmindMock({
+    setupInkmindMock({
       switchAgent: vi.fn().mockResolvedValue({ switched: false, reason: 'task_running' }),
     })
     const store = useGlobalAssistantStore()
@@ -492,7 +491,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
   })
 
   it('switchAgent：被拒且未携带原因时兜底错误提示，不静默', async () => {
-    const { globalAssistant } = setupInkmindMock({
+    setupInkmindMock({
       switchAgent: vi.fn().mockResolvedValue({ switched: false }),
     })
     const store = useGlobalAssistantStore()
@@ -505,7 +504,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
   })
 
   it('switchAgent：过期成功响应不覆盖更新的切换结果', async () => {
-    const staleSwitch = Promise.withResolvers<{ agentId: AgentId; switched: boolean }>()
+    const staleSwitch = Promise.withResolvers<{ agentId: string; switched: boolean }>()
     const { globalAssistant } = setupInkmindMock({
       listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.writerId)] }),
       switchAgent: vi.fn()
@@ -526,7 +525,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
 
   it('switchAgent：过期请求失败静默（更新的切换可能已成功，不误导提示）', async () => {
     const staleSwitch = Promise.withResolvers<{ switched: boolean }>()
-    const { globalAssistant } = setupInkmindMock({
+    setupInkmindMock({
       listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.writerId)] }),
       switchAgent: vi.fn()
         .mockReturnValueOnce(staleSwitch.promise)

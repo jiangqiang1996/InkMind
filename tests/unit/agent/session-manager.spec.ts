@@ -395,6 +395,9 @@ describe('SessionManager 直写车道接线', () => {
     const directWrite = await captureDirectWrite(manager, { sourcePath: '伏笔/base.md', actionType: 'rewrite' })
     wm.send.mockClear()
 
+    // onWrite 的宿主任务归属以任务开始登记的本轮 id 为准（goal 续行轮由观察者改指）
+    const taskId = (mockCreateDshSession.mock.calls.at(-1)![0] as { scope?: { taskId?: string } }).scope?.taskId ?? ''
+    expect(taskId).toMatch(/^task-/)
     await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'writer', taskId: 't1' }))
       .resolves.toEqual({ filePath: '伏笔/base.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({
@@ -403,7 +406,7 @@ describe('SessionManager 直写车道接线', () => {
       expectedContent: 'OLD',
       source: 'ai',
       agentId: 'writer',
-      taskId: 't1',
+      taskId,
       operation: 'replace',
     }))
     expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_FILE_CHANGE, expect.objectContaining({ filePath: 'test.txt' }))

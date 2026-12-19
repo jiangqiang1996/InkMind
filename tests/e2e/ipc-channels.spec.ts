@@ -168,7 +168,7 @@ test('N4: tool-bindings 返回逐代理绑定与求交后的可见工具，保�
   expect(rows.agents.length).toBeGreaterThan(0)
   for (const agent of rows.agents) {
     expect(agent.factoryBindings.length).toBeGreaterThan(0)
-    for (const tool of agent.allowedTools) {
+    for (const tool of agent.allowedTools ?? []) {
       expect(agent.bindings).toContain(tool)
       expect(registered).toContain(tool)
     }

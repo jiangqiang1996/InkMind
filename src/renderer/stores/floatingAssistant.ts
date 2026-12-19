@@ -248,6 +248,8 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
   /** sending 窗口期中止世代：abort 在 IPC 受理前递增，dispatch 据此丢弃在途响应，
    *  避免「已中止请求的迟到响应」复活任务或误清其后新发送的互斥（对齐 chat.ts sendAbortGeneration） */
   let sendAbortGeneration = 0
+  /** 正在清空会话（clearSession IPC 在途）的路径：阻止新发送/外部任务收编落进即将被清空的旧现场 */
+  const resettingPaths = new Set<string>()
 
   const messages = computed(() => (boundPath.value ? conversations.value[boundPath.value] ?? [] : []))
   const hasActiveTask = computed(() => chatState.value === 'sending' || chatState.value === 'streaming')
@@ -403,6 +405,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
    */
   function canStartNewRun(prompt: string): boolean {
     if (!boundPath.value || !boundAgent.value) return false
+    if (resettingPaths.has(boundPath.value)) return false
     if (!prompt.trim()) return false
     // 绑定解析在途（bindToTab 的 resolveByPath 未回）：此刻发出的请求会带「旧代理 + 新文件」失配
     if (resolvedGeneration !== bindGeneration) return false
@@ -457,6 +460,8 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       selectedText: ctx.options?.selectedText,
       selectionRange: ctx.options?.selectionRange,
       modelId: ctx.options?.modelId,
+      thinkingLevel: ctx.options?.thinkingLevel,
+      preserveOptions: true,
     }, index >= 0, ctx.sessionId).then(result => {
       if (result === 'rejected' && index >= 0 && sessionIds.value[path] === ctx.sessionId && !list.some(item => item.id === message.id)) {
         list.splice(Math.min(index, list.length), 0, message)
@@ -477,12 +482,20 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     selectionRange?: { startLine: number; endLine: number }
     /** 本轮显式模型（重试/重新生成忠实原轮时传入；缺省取当前文件的临时覆盖） */
     modelId?: string
+    /** 本轮显式思考档位（重试/重新生成忠实原轮时传入） */
+    thinkingLevel?: string
+    /** true = 重试/重新生成：原轮固化的模型/档位缺失即不注入，不回落当前会话覆盖 */
+    preserveOptions?: boolean
   }, skipUserMessage = false, expectedSessionId?: string): Promise<'accepted' | 'rejected' | 'failed'> {
     const sendGeneration = sendAbortGeneration
     const path = boundPath.value
     const binding = boundAgent.value
     const trimmed = request.text.trim()
     if (!path || !binding || !trimmed) return 'rejected'
+    if (resettingPaths.has(path)) {
+      discreteWarnThrottled('floating-resetting', C().uiMessages.aiMutexBusy)
+      return 'rejected'
+    }
     if (expectedSessionId !== undefined && sessionIds.value[path] !== expectedSessionId) return 'rejected'
     // 解析世代守卫：bindToTab 的 resolveByPath 在途时 binding 仍是旧文件解析结果，发送会「新 path + 旧 agentId」失配
     // （主进程按新代理 allowedIds 过滤后静默丢弃技能）→ 不受理，给出可见反馈（对齐互斥拒绝/失败路径，杜绝静默丢消息）
@@ -509,8 +522,13 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     if (slash.unmatched) discreteWarnThrottled('slash-skill-unmatched', C().uiMessages.slashSkillUnmatched)
     const effectiveText = slash.text
     // 本轮生效模型：显式传入（重试/重新生成忠实原轮）优先，否则取当前文件的临时覆盖；
-    // 缺省走生效绑定逻辑（主进程 resolveModelReference）
-    const effectiveModelId = request.modelId ?? sessionModelIds.value[path] ?? undefined
+    // preserveOptions 时原轮未设置即不回落到当前会话覆盖；缺省走生效绑定逻辑（主进程 resolveModelReference）
+    const effectiveModelId = request.preserveOptions
+      ? request.modelId
+      : request.modelId ?? sessionModelIds.value[path] ?? undefined
+    const effectiveThinkingLevel = request.preserveOptions
+      ? request.thinkingLevel
+      : request.thinkingLevel ?? sessionThinkingLevels.value[path] ?? undefined
     const retryContext: ChatRetryContext = {
       // 重试契约（对齐 chat.ts sendMessage 的重试契约注释）：固化归一后的正文，
       // 重试不再依赖可变的 skillsForAgent 二次解析。
@@ -526,7 +544,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
         ...(request.selectionRange ? { selectionRange: request.selectionRange } : {}),
         ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
         // 会话临时档位只在本轮生效（重试上下文一并固化，与临时模型同款口径）
-        ...(sessionThinkingLevel.value ? { thinkingLevel: sessionThinkingLevel.value } : {}),
+        ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
       },
     }
     let pushedUserMessageId: string | null = null
@@ -560,7 +578,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
         selectionRange: request.selectionRange,
         ...(request.actionType ? { actionType: request.actionType } : {}),
         ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
-        ...(sessionThinkingLevel.value ? { thinkingLevel: sessionThinkingLevel.value } : {}),
+        ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
       })
       const response = raw as { taskId: string; pending?: 'steer' | 'queue' }
       // 浮窗没有排队面：主进程若把本轮判成运行中入队（关窗重开/会话产物仍在跑），
@@ -578,16 +596,14 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       }
       if (sessionIds.value[path] !== sessionId) {
         await window.inkmind.agent.abort({ taskId: response.taskId }).catch(() => undefined)
-        // 会话已轮换：定向中止已受理任务。互斥按旧 taskId 定向释放——
-        // 无差别 clear 会把用户在其后新发送任务的互斥一并清掉（全局替换互斥提前解禁）
-        aiMode.clear('assistant', response.taskId)
+        // 会话已由 newSession/清理路径轮换：槽位由轮换侧统一清理；不得在此按旧 taskId 清理，
+        // 否则新发送仍在受理窗口（taskId 为空）时会把新任务的互斥误清
         contextUsage.value = null
         return 'rejected'
       }
       if (sendGeneration !== sendAbortGeneration) {
         await window.inkmind.agent.abort({ taskId: response.taskId }).catch(() => undefined)
-        aiMode.clear('assistant', response.taskId)
-        // 与失败路径对称：任务终态清空用量，本次被中止请求的读数不残留到下次任务
+        // 本地中止分支已同步清理槽位；此处只撤销本次气泡，不能误伤其后新发送的互斥
         contextUsage.value = null
         retractUserMessage()
         return 'rejected'
@@ -673,6 +689,10 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
   function adoptTask(taskId: string, promptText: string): boolean {
     const path = boundPath.value
     if (!path) return false
+    if (resettingPaths.has(path)) {
+      console.warn('[floatingAssistant] adoptTask 被拒绝：该文件会话正在清空重建', path, taskId)
+      return false
+    }
     // 活动任务守卫：浮窗单任务（全局互斥下至多一个在途任务），重入采纳会覆盖
     // activeTaskId/runningTaskPath，让原任务事件失配、互斥被错误释放——拒绝并留痕
     if (hasActiveTask.value) {
@@ -810,8 +830,13 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
           return
         }
         if (ownsRunningTask.value) {
-          // 世代递增先于 IPC：dispatch 在响应返回后据此丢弃本次响应并定向中止已受理任务
+          // 世代递增先于 IPC；本地终态与槽位同步释放（不等 IPC 往返），迟到旧响应不会误清新发送的互斥
           sendAbortGeneration++
+          chatState.value = 'aborted'
+          runningTaskPath.value = null
+          // 任务终态清空用量（对齐 markStreamingDone/markStreamingError 口径）
+          contextUsage.value = null
+          aiMode.clear('assistant')
           try {
             await window.inkmind.agent.abort({})
           } catch (e) {
@@ -819,11 +844,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
             // 对齐 chat.ts abortChat 口径）：只 warn 会让 chatState 卡 'sending'、互斥不释放
             console.warn('[floatingAssistant] sending 期全量中止失败:', e)
           }
-          chatState.value = 'aborted'
-          runningTaskPath.value = null
-          // 任务终态清空用量（对齐 markStreamingDone/markStreamingError 口径）
-          contextUsage.value = null
-          aiMode.clear('assistant')
         } else {
           discreteMessage.info(C().uiMessages.aiMutexBusy)
         }
@@ -849,30 +869,52 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
    *  否则会把他文件任务的跟踪态与互斥一并清掉，其后续事件全部失配 */
   async function newSession() {
     const path = boundPath.value
-    if (!path) return
-    await clearSessionForPath(path)
-    delete conversations.value[path]
-    forgetTaskPaths(path)
-    // 对话已删除：单槽查找缓存同步失效，防止已清空会话的迟到事件命中游离消息对象
-    lastFoundTask = null
-    const freshSessionId = `${C().paths.floatingSessionPrefix}${path}:${crypto.randomUUID()}`
-    sessionIds.value[path] = freshSessionId
-    // 会话轮换即新上下文：该文件的临时模型覆盖随旧会话失效
-    delete sessionModelIds.value[path]
-    delete sessionThinkingLevels.value[path]
-    // 他文件任务在跑：仅清本文件对话与会话键，全局任务态/互斥/缓冲/用量/世代一律不动。
-    // 发送中止代际必须在这之后推进：sendAbortGeneration 是进程级计数器，若在返回前递增，
-    // 他文件仍在 IPC 受理窗口的 dispatch 会被误判为「本地已中止」，把刚受理的任务撤掉。
-    if (runningTaskPath.value !== null && runningTaskPath.value !== path) return
-    stateGeneration += 1
-    contextUsage.value = null
-    sendAbortGeneration += 1
-    chatState.value = 'idle'
-    activeTaskId.value = null
-    runningTaskPath.value = null
-    floatingTasks.clear()
-    streamBuffers.clear()
-    aiMode.clear('assistant')
+    if (!path || resettingPaths.has(path)) return
+    resettingPaths.add(path)
+    const taskAtStart = activeTaskId.value
+    const hadActiveAtStart = runningTaskPath.value === path && hasActiveTask.value
+    try {
+      await clearSessionForPath(path)
+      // 防御性复核：清会话 IPC 在途期间若有本路径新任务被登记（taskId 变化或原本无任务），
+      // 定向中止后再重置跟踪态，不能直接清空 activeTaskId 让其失跟踪；调用前已存在的活动任务
+      // 沿用原语义随本次调用收口（入口按钮本就在其活动期禁用）
+      const runningNow = runningTaskPath.value === path && hasActiveTask.value
+      if (runningNow && (!hadActiveAtStart || activeTaskId.value !== taskAtStart)) {
+        const taskId = activeTaskId.value
+        await window.inkmind.agent.abort(taskId ? { taskId } : {}).catch(() => undefined)
+        chatState.value = 'idle'
+        activeTaskId.value = null
+        runningTaskPath.value = null
+        contextUsage.value = null
+        floatingTasks.clear()
+        streamBuffers.clear()
+        aiMode.clear('assistant')
+      }
+      delete conversations.value[path]
+      forgetTaskPaths(path)
+      // 对话已删除：单槽查找缓存同步失效，防止已清空会话的迟到事件命中游离消息对象
+      lastFoundTask = null
+      const freshSessionId = `${C().paths.floatingSessionPrefix}${path}:${crypto.randomUUID()}`
+      sessionIds.value[path] = freshSessionId
+      // 会话轮换即新上下文：该文件的临时模型覆盖随旧会话失效
+      delete sessionModelIds.value[path]
+      delete sessionThinkingLevels.value[path]
+      // 他文件任务在跑：仅清本文件对话与会话键，全局任务态/互斥/缓冲/用量/世代一律不动。
+      // 发送中止代际必须在这之后推进：sendAbortGeneration 是进程级计数器，若在返回前递增，
+      // 他文件仍在 IPC 受理窗口的 dispatch 会被误判为「本地已中止」，把刚受理的任务撤掉。
+      if (runningTaskPath.value !== null && runningTaskPath.value !== path) return
+      stateGeneration += 1
+      contextUsage.value = null
+      sendAbortGeneration += 1
+      chatState.value = 'idle'
+      activeTaskId.value = null
+      runningTaskPath.value = null
+      floatingTasks.clear()
+      streamBuffers.clear()
+      aiMode.clear('assistant')
+    } finally {
+      resettingPaths.delete(path)
+    }
   }
 
   /** 删除某路径的浮窗会话（文件重命名/删除后由 useContextMenu 调用）：

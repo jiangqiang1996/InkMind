@@ -18,7 +18,7 @@ const makeFile = (name: string, path: string): FileTreeNodeData => ({
 
 /** light KeyboardEvent-like object for the node environment */
 function keyEvent(key: string, ime: { isComposing?: boolean; keyCode?: number } = {}) {
-  return { key, preventDefault: vi.fn(), ...ime }
+  return { key, preventDefault: vi.fn(), ...ime } as unknown as KeyboardEvent & { preventDefault: ReturnType<typeof vi.fn> }
 }
 
 const sampleTree: FileTreeNodeData[] = [
@@ -41,11 +41,11 @@ const sampleTree: FileTreeNodeData[] = [
 
 describe('useTreeSearch', () => {
   let fileTree: Ref<FileTreeNodeData[]>
-  let onSelect: ReturnType<typeof vi.fn>
+  let onSelect: ReturnType<typeof vi.fn<(node: FileTreeNodeData) => void>>
 
   beforeEach(() => {
     fileTree = ref<FileTreeNodeData[]>(JSON.parse(JSON.stringify(sampleTree)))
-    onSelect = vi.fn()
+    onSelect = vi.fn<(node: FileTreeNodeData) => void>()
   })
 
   afterEach(() => {

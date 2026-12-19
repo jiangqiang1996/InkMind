@@ -5,7 +5,7 @@
  * 以及工具实例计数（noteToolEnd 同名工具并发实例的递减/删除语义）。
  * 非 setup 调用的分支（不绑定 onUnmounted）由主 spec useAgentEvents.spec.ts 覆盖。
  */
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { createApp, defineComponent, h, nextTick } from 'vue'
 import { useAgentEvents } from '@/renderer/composables/useAgentEvents'
 import type { AgentEventBridge, WorkspaceAgentEventHandlers } from '@/renderer/composables/useAgentEvents'
@@ -16,8 +16,8 @@ type Remover = () => void
 /** 桩形状与主 spec useAgentEvents.spec.ts 同款：显式函数签名，实际值由 vi.fn 提供 */
 interface InkmindStub {
   removers: Remover[]
-  agent: Record<string, (cb: (payload: unknown) => void) => Remover>
-  editor: { onTreeChanged: (cb: (payload: unknown) => void) => Remover }
+  agent: Record<string, Mock<(cb: (payload: unknown) => void) => Remover>>
+  editor: { onTreeChanged: Mock<(cb: (payload: unknown) => void) => Remover> }
 }
 
 const AGENT_CHANNELS = [
@@ -38,19 +38,21 @@ function createHandlers(): WorkspaceAgentEventHandlers {
     onFileChange: vi.fn(),
     onSubSessionEvent: vi.fn(),
     onCompaction: vi.fn(),
+    onPendingDelivered: vi.fn(),
+    onPendingCancelled: vi.fn(),
   }
 }
 
 function installInkmindStub(): InkmindStub {
   const removers: Remover[] = []
   // MockInstance 类型来自 vitest；subscribe 工厂在全部通道间复用，保持行为一致
-  const subscribe = (): MockInstance<(cb: (payload: unknown) => void) => Remover> =>
+  const subscribe = (): Mock<(cb: (payload: unknown) => void) => Remover> =>
     vi.fn((_cb: (payload: unknown) => void) => {
       const remover = vi.fn(() => {})
       removers.push(remover)
       return remover
     })
-  const agent: Record<string, MockInstance<(cb: (payload: unknown) => void) => Remover>> = {}
+  const agent: Record<string, Mock<(cb: (payload: unknown) => void) => Remover>> = {}
   for (const name of AGENT_CHANNELS) agent[name] = subscribe()
   const editor = { onTreeChanged: subscribe() }
   // jsdom 下 window 即 globalThis：stubGlobal('inkmind') 等价于 window.inkmind 注入

@@ -21,16 +21,17 @@
  *   T11 一致性检查：占位消息 → 检查完成文案（结果列表/未发现矛盾）
  *   T12 全程无渲染进程报错
  */
-import { readFileSync, writeFileSync, copyFileSync, rmSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, writeFile, mkdir, mkdtemp } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { rmWithRetry } from '../helpers/cleanup'
 import { probeRealModel, resolveRealModelTarget, seedRealModelProvider, writeRealModelBindings, type RealModelTarget } from '../helpers/model-preflight'
 import { novelDir as resolveNovelDir } from './helpers/workspace'
 import { dismissAgentSwitchConfirm } from './helpers/agent-switch-confirm'
 import { encryptTestSecret } from './helpers/mock-credentials'
+import { launchElectronApp } from './helpers/electron-session'
 import { readFactoryAgentLabels, readFactoryAgentSuggestions, type FactoryAgentLabels } from './fixtures/factory-json'
 let AGENT: FactoryAgentLabels
 
@@ -40,8 +41,8 @@ let realModel: RealModelTarget | null = null
 let providerId = ''
 let providerDisplayName = ''
 
-const configDir = join(homedir(), '.inkmind')
-const configFile = join(configDir, 'config.json')
+let configDir = ''
+let configFile = ''
 
 // 跨会话共享：渲染进程报错审计（T12 汇总校验）
 const uiErrors: string[] = []
@@ -50,8 +51,6 @@ let app: ElectronApplication
 let page: Page
 let workspace: Page
 let workspaceRoot: string
-let backupFile: string
-let hadOriginalConfig = false
 let novelName: string
 
 /** 轮询等待一轮对话收敛（默认口径）：全程走问答卡感知实现。
@@ -213,18 +212,12 @@ function sweepStaleTempWorkspaces() {
 async function launchWorkspace(name: string) {
   novelName = name
   sweepStaleTempWorkspaces()
-  mkdirSync(configDir, { recursive: true })
-  backupFile = join(configDir, `e2e-chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bak`)
-  hadOriginalConfig = existsSync(configFile)
-  if (hadOriginalConfig) copyFileSync(configFile, backupFile)
+  configDir = await mkdtemp(join(tmpdir(), 'e2e-chat-userdata-'))
+  configFile = join(configDir, 'config.json')
   workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-chat-panel-'))
   writeFileSync(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-  app = await electron.launch({
-    args: [join(process.cwd(), 'out/main/index.js'), `--user-data-dir=${configDir}`],
-    cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: 'test' },
-  })
+  app = await launchElectronApp(configDir)
   page = await app.firstWindow()
   attachAudit(page)
   app.on('window', attachAudit)
@@ -283,18 +276,11 @@ async function ensureWorkspace(): Promise<void> {
 }
 
 async function teardownWorkspace() {  try { if (app) await app.close() } catch { /* ignore */ }
-  // 最高优先级：恢复开发者本机 config.json（真实数据），任一步失败不阻断后续清理
+  // 本测试独享临时 userData：清理即可，不触碰开发者 ~/.inkmind
   try {
-    if (backupFile && existsSync(backupFile)) {
-      writeFileSync(configFile, readFileSync(backupFile))
-      rmSync(backupFile, { force: true })
-    } else if (!hadOriginalConfig) {
-      // 本机原本没有 config.json：删除测试写入的临时配置（workspaceRoot 指向已删除的临时目录），
-      // 避免永久残留在真实 home 目录污染后续手工运行
-      rmSync(configFile, { force: true })
-    }
+    if (configDir) await rmWithRetry(configDir)
   } catch (e) {
-    console.warn('[teardown] 恢复 config.json 失败:', e instanceof Error ? e.message : e)
+    console.warn('[teardown] 清理临时 userData 失败:', e instanceof Error ? e.message : e)
   }
   // Windows 句柄可能未释放：使用带重试的清理，失败不掩盖前序错误
   try {

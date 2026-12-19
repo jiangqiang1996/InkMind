@@ -1,6 +1,6 @@
 // 时间轴画布几何（renderer/utils/timeline-layout）：槽位数、行分配、标签窗口与坐标换算纯函数。
 import { describe, it, expect } from 'vitest'
-import { createTimelineDocument, createTimelineItem, type TimelineItem, type TimelineMark } from '@shared/timeline-format'
+import { createTimelineItem, type TimelineItem, type TimelineMark } from '@shared/timeline-format'
 import {
   clampMoveSpan,
   clampSlotSpan,

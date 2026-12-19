@@ -7,7 +7,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSettingsStore } from '@/renderer/stores/settings'
-import { C } from '@shared/app-config'
 
 function setupWindowMock(options: { trayGet?: ReturnType<typeof vi.fn>; traySet?: ReturnType<typeof vi.fn>; logWrite?: ReturnType<typeof vi.fn> } = {}): void {
   vi.stubGlobal('window', {

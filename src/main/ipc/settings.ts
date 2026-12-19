@@ -25,12 +25,14 @@ import {
 import { saveTemplate, deleteTemplate, resetTemplatesToDefaults, mergeFactoryTemplates, listAllTemplates } from '../pipeline/template-store.js'
 import { hasActiveRun } from '../pipeline/run-registry.js'
 import { isImportRunning } from '../agent/import-staging.js'
+import { applySandboxModeToAllTrackedSessions } from '../agent/session-sandbox-registry.js'
 import { getSessionManager } from './agent.js'
 import { effectiveToolBindings, effectiveScopes, effectiveDirectoryMapping, defaultScopeFor, persistToolBindings, persistScopes, type ScopeMatrix } from '../fs/agent-config.js'
 import { normalizeToolBindingEntries } from '../fs/tool-binding-edit.js'
 import { readBundledToolBindings } from '../fs/builtin-defaults.js'
 import { reseedAgentConfig } from '../fs/workspace-seed.js'
 import { join, resolve, normalize, parse } from 'node:path'
+import { copyFile, readFile } from 'node:fs/promises'
 import { pathContains } from '../fs/path-fence.js'
 import { existsSync, statSync } from 'node:fs'
 import { normalizeSelectionActions } from '../../shared/selection-actions.js'
@@ -57,7 +59,7 @@ import { normalizeFontSizes } from '../../shared/font-sizes.js'
 import { assertToolsAllowedForScope } from '../../shared/tool-catalog.js'
 import { resolveAllowedTools } from '../agent/tool-binding.js'
 import { mcpServerOf, mcpWildcardOf, toolGroupOf, toolLabelOf } from '../../shared/tool-catalog.js'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { withWorkspaceMutationLock } from '../fs/workspace-path-guard.js'
 import { readGlobalInstructions } from '../agent/workspace-context.js'
 import { reinitFileLogging, resolveLogsDir, writeLog } from '../logger.js'
@@ -991,7 +993,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     // 读改写段经串行锁：进入锁后才重新取得工作空间，迁移期间不会把旧根重新写活。
     return withSettingsFileLock(async () => {
       const inkmindDir = await requireInkmindDir()
-      const current = await effectiveToolBindings(inkmindDir)
+      const current = await effectiveToolBindings(inkmindDir, { strict: true })
       const { runtimeToolNames } = await loadDshRuntime()
       const registered = new Set(runtimeToolNames())
       const servers = new Set(Object.keys(await getMcpServers()))
@@ -1074,7 +1076,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     return withSettingsFileLock(async () => {
       const inkmindDir = await requireInkmindDir()
       // 全量覆盖语义（persistToolBindings 同款）：从生效绑定表起步逐行覆盖，未提交的代理保持现值
-      const current: ScopeMatrix = await effectiveScopes(inkmindDir)
+      const current: ScopeMatrix = await effectiveScopes(inkmindDir, { strict: true })
       for (const row of rows) {
         if (!row || typeof row !== 'object' || !('agentId' in row) || typeof row.agentId !== 'string' || !agentIds().has(row.agentId)) throw invalidSettingsInput('作用域参数无效')
         const scope = 'scope' in row ? row.scope : undefined
@@ -1455,8 +1457,36 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     return withSettingsFileLock(async () => {
       const root = await requireWorkspaceRoot()
       const bindingPath = join(root, INKMIND_DIR, C().paths.modelBindingsFile)
-      // 合法 JSON null 兜底与 readModelsFile/readBindingsFile 同口径：防 .defaultModelId 访问抛英文 TypeError
-      const current = await readJson<{ defaultModelId?: string | null; bindings?: unknown[] }>(bindingPath, { defaultModelId: null, bindings: [] }) ?? { defaultModelId: null, bindings: [] }
+      // 读改写路径严格解析：宽容 readJson 会把损坏/不可读文件折成默认结构再整档覆写，
+      // 未提交的既有绑定与可恢复原件会被静默抹掉。损坏先留 .bak 再拒绝；仅缺失按空结构起步。
+      let current: { defaultModelId?: string | null; defaultThinkingLevel?: unknown; bindings?: unknown[] }
+      try {
+        const raw = await readFile(bindingPath, 'utf-8')
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(raw)
+        } catch (parseError) {
+          await copyFile(bindingPath, `${bindingPath}.bak`).catch(() => undefined)
+          throw new Error(`模型绑定文件损坏，已保留备份并拒绝覆盖：${describeError(parseError)}`)
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('模型绑定文件形态无效（须为 JSON 对象），拒绝覆盖')
+        }
+        const record = parsed as Record<string, unknown>
+        if (record.defaultModelId !== undefined && record.defaultModelId !== null && typeof record.defaultModelId !== 'string') {
+          throw new Error('模型绑定文件 defaultModelId 形态无效，拒绝覆盖')
+        }
+        if (record.bindings !== undefined && !Array.isArray(record.bindings)) {
+          throw new Error('模型绑定文件 bindings 形态无效（须为数组），拒绝覆盖')
+        }
+        current = record as { defaultModelId?: string | null; defaultThinkingLevel?: unknown; bindings?: unknown[] }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          current = { defaultModelId: null, bindings: [] }
+        } else {
+          throw error
+        }
+      }
       const models = await readModelsFile(join(root, INKMIND_DIR, C().paths.modelsFile))
       const modelIds = collectModelIds(models)
       // 官方目录供应商模型不在 models.json：绑定/默认模型合法性并集实时目录（与 MODEL_LIST 合成同源）
@@ -1997,24 +2027,28 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     if (def.alwaysEnabled === true && input.enabled === false) {
       throw invalidSettingsInput(`${def.displayName}是常驻工具，不能关闭`)
     }
-    const agentDir = await requireInkmindDir()
-    // 先校验变量再写任何文件：否则非法变量会在密钥已落盘后才报错，UI 显示「保存失败」而凭据已变
-    if (input.variables !== undefined) {
-      validateBuiltinToolVariables(id, input.variables as Record<string, unknown>)
-    }
-    if (typeof input.apiKey === 'string') {
-      await saveBuiltinToolKey(agentDir, id, input.apiKey)
-    }
-    if (input.variables !== undefined) {
-      await saveBuiltinToolVariables(id, input.variables as Record<string, unknown>)
-    }
-    const intents = await getBuiltinToolIntents()
-    const enabled = def.alwaysEnabled === true
-      ? true
-      : typeof input.enabled === 'boolean' ? input.enabled : (intents[id] ?? C().builtinTools.defaultEnabled)
-    // 开关段恒重写：密钥变更也要经 settings 广播驱动 supervisor 重挂（否则新密钥要等下次引导）
-    await saveBuiltinToolIntent(id, enabled)
-    return { success: true, tools: await builtinToolStatuses() }
+    // 凭据/变量/开关三段写入与迁移、恢复出厂共用设置写锁：避免写完 auth.json 后工作空间
+    // 被迁走，剩余 settings.yaml 写入在旧根重建孤儿配置，或半套配置跨两个根。
+    return await withSettingsFileLock(async () => {
+      const agentDir = await requireInkmindDir()
+      // 先校验变量再写任何文件：否则非法变量会在密钥已落盘后才报错，UI 显示「保存失败」而凭据已变
+      if (input.variables !== undefined) {
+        validateBuiltinToolVariables(id, input.variables as Record<string, unknown>)
+      }
+      if (typeof input.apiKey === 'string') {
+        await saveBuiltinToolKey(agentDir, id, input.apiKey)
+      }
+      if (input.variables !== undefined) {
+        await saveBuiltinToolVariables(id, input.variables as Record<string, unknown>)
+      }
+      const intents = await getBuiltinToolIntents()
+      const enabled = def.alwaysEnabled === true
+        ? true
+        : typeof input.enabled === 'boolean' ? input.enabled : (intents[id] ?? C().builtinTools.defaultEnabled)
+      // 开关段恒重写：密钥变更也要经 settings 广播驱动 supervisor 重挂（否则新密钥要等下次引导）
+      await saveBuiltinToolIntent(id, enabled)
+      return { success: true, tools: await builtinToolStatuses() }
+    })
   })
 
   // 审批模式：manual 逐次确认；auto 工作空间内放行；full 完全访问。
@@ -2041,6 +2075,9 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         manager.applySandboxModeToNovel(novelId, sandboxMode)
       }
     }
+    // 跨书委派 / 对外 MCP / 流水线单元会话不归 SessionManager 的 live/retained 表，统一由
+    // 运行时登记表广播；否则切到「仅可查看」后这些在跑会话仍按旧档位写盘。
+    applySandboxModeToAllTrackedSessions(sandboxMode)
     windowManager.broadcastRendererConfigChanged({ kind: 'approvalMode' })
     return { success: true, mode }
   })

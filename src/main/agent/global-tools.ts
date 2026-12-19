@@ -47,7 +47,7 @@ import { assertBlockAgentsRegistered, getPipeline, validatePipelineBlocks } from
 import { validateAuthoringConfig } from '../pipeline/authoring-config.js'
 import { writeLog } from '../logger.js'
 import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-manager.js'
-import { abandonStagedImport, stageImport, finishImport } from './import-staging.js'
+import { abandonStagedImport, assertActiveImport, stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
 import { capabilityOf, capabilityResultText, createGlobalCapabilityTools } from './global-capability-tools.js'
 import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
@@ -1010,8 +1010,8 @@ export function createRunPipelineTool() {
         const pipelineId = requireStringParam(raw.pipelineId)
         if (!pipelineId) return errorText('EAGENT_MODEL', '缺少 pipelineId 参数')
         const input = requireStringParam(raw.input)
-        if (raw.limit !== undefined && raw.limit !== null && (!Number.isInteger(raw.limit) || (raw.limit as number) < 1)) {
-          return errorText('EAGENT_MODEL', 'limit 必须是 ≥1 的整数')
+        if (raw.limit !== undefined && raw.limit !== null && (!Number.isInteger(raw.limit) || (raw.limit as number) < 0)) {
+          return errorText('EAGENT_MODEL', 'limit 必须是非负整数（0 = 本轮不产出章节）')
         }
         if (raw.from !== undefined && raw.from !== null && (!Number.isInteger(raw.from) || (raw.from as number) < 1)) {
           return errorText('EAGENT_MODEL', 'from 必须是 ≥1 的整数')
@@ -1175,7 +1175,10 @@ export function createDelegateTaskTool() {
           ...(relay ? { onSubSessionEvent: relay } : {}),
           ...(exec.signal ? { signal: exec.signal } : {}),
           callerAgentId: identity.agentId,
-          callerDomain: identity.scope.hostSurface === 'list' ? 'list' : 'novel',
+          // 会话域按工具域（toolDomain）裁决而非对话宿主面（hostSurface）：外部 MCP / 委派会话
+          // 的文件域是目标小说，对话面却挂在列表窗；按 hostSurface 会把小说域会话误当列表页
+          // 全局助手，从而放行任意 novelId 的跨书委派。
+          callerDomain: identity.toolDomain ?? (identity.scope.hostSurface === 'list' ? 'list' : 'novel'),
           callerNovelId: identity.scope.novelId,
           callerTools: identity.allowedTools,
         })
@@ -1308,6 +1311,8 @@ export function createImportPlaceTool() {
         if (!novelId) return errorText('EAGENT_MODEL', 'novelId 缺失或非法')
         const planPath = requireStringParam(raw.planPath)
         if (!planPath || !isSafeRelativePath(planPath)) return errorText('EAGENT_PATH', 'planPath 必须是小说目录内的相对 posix 路径')
+        // 归属校验发生在读盘前：只能对自己任务发起的在途导入执行搬运
+        assertActiveImport(novelId, identity.scope.taskId)
         const placed = await placeImportFromDisk({
           novelId,
           planPath,
@@ -1350,7 +1355,7 @@ export function createImportFinishTool() {
         }
         const outcome = raw.outcome
         const note = requireStringParam(raw.note) ?? undefined
-        await finishImport(novelId, outcome, note)
+        await finishImport(novelId, outcome, note, identity.scope.taskId)
         return result(JSON.stringify({ ok: true, novelId, outcome }))
       } catch (err) {
         return errorText('EAGENT_MODEL', `导入收口失败: ${describeError(err)}`)

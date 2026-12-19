@@ -38,7 +38,7 @@ interface PipelineListRow { id: string, blocks: Array<{ goal?: string }> }
 
 const pipe = {
   create: (name: string) =>
-    workspace.evaluate(async (payload) => window.inkmind.pipeline.create(payload), { novelId, name, blocks: [SEEDED_TASK] }),
+    workspace.evaluate(async (payload) => window.inkmind.pipeline.create(payload as Parameters<typeof window.inkmind.pipeline.create>[0]), { novelId, name, blocks: [SEEDED_TASK] }),
   list: () => workspace.evaluate(async (payload) => window.inkmind.pipeline.list(payload), { novelId }),
 }
 

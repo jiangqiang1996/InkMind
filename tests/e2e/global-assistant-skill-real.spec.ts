@@ -39,7 +39,6 @@ const SKILL_NAME = '发布清单核对'
 const TOKEN = 'INKMIND-E2E-TOKEN-7X9Q'
 const CHECKLIST_LINE = '先核对清单，再运行脚本'
 /** 参考文件里的第二行（模型回复通常是摘一句原文，不保证总是第一行） */
-const CHECKLIST_QUOTE = '令牌由 scripts/token.mjs 输出'
 
 let target: RealModelTarget | null = null
 let session: ElectronSession

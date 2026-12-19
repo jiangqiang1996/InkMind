@@ -357,10 +357,10 @@ test.beforeAll(async () => {
 
   // 经出厂模板区块建流水线（与建书路径同源）：只改运行数据，不改代码
   const createFromTemplate = async (page: Page, novelId: string, templateId: string, name: string): Promise<string> => {
-    const templates = (await page.evaluate(async () => window.inkmind.pipeline.templates())).templates as Array<{ id: string; description: string; blocks: unknown[] }>
+    const templates = (await page.evaluate(async () => window.inkmind.pipeline.templates())).templates as unknown as Array<{ id: string; description: string; blocks: unknown[] }>
     const template = templates.find(item => item.id === templateId)
     expect(template, `出厂模板 ${templateId} 应在工作空间模板清单中`).toBeTruthy()
-    const created = await page.evaluate(async (payload) => window.inkmind.pipeline.create(payload), {
+    const created = await page.evaluate(async (payload) => window.inkmind.pipeline.create(payload as Parameters<typeof window.inkmind.pipeline.create>[0]), {
       novelId,
       name,
       description: template!.description,

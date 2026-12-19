@@ -13,7 +13,6 @@
  * 真实模型不可服务时整组 skip（与其它 real-model 套件同口径）。
  */
 import { test, expect, type Page } from '@playwright/test'
-import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI } from './helpers/workspace'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'

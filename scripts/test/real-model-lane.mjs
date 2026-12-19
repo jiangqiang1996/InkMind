@@ -191,6 +191,16 @@ export const TEST_REPORT_RUNNERS = {
   'test:e2e:layout': 'playwright',
   'test:e2e:coverage': 'playwright',
   'test:e2e:acceptance': 'playwright',
+  'test:e2e:delivery': 'playwright',
+}
+
+/** 构造测试子进程环境：先清空父进程残留的所有目标键（含 INKMIND_TEST_MODEL_TARGET），再注入本次凭据映射，
+ *  避免父进程旧配置在 real-model.env 未覆盖某键时渗入测试进程（如残留 API_KEY/HEADERS 串到别的供应商车道）。 */
+export function buildRealModelLaneChildEnv(baseEnv, laneEnv, reportEnv) {
+  const env = { ...baseEnv }
+  delete env.INKMIND_TEST_MODEL_TARGET
+  for (const item of REAL_MODEL_ENV_MAP) delete env[item.target]
+  return { ...env, ...laneEnv, ...(reportEnv ?? {}) }
 }
 
 /** 构造报告参数；纯函数，单测无需安装或启动 npm / Vitest / Playwright */
@@ -345,7 +355,7 @@ async function main() {
       const child = spawn(process.execPath, [npmCli, 'run', scriptName, ...(rest.length > 0 || reportArgs.length > 0 ? ['--', ...rest, ...reportArgs] : [])], {
         cwd: ROOT,
         stdio: 'inherit',
-        env: { ...process.env, ...lane.env, ...reportOptions?.env },
+        env: buildRealModelLaneChildEnv(process.env, lane.env, reportOptions?.env),
       })
       child.once('error', reject)
       child.once('exit', exitCode => resolve(exitCode ?? 1))

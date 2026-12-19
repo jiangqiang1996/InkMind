@@ -11,21 +11,22 @@
  *
  * 模型走环境注入的 provider 目标，provider 不可达时整组跳过。
  */
-import { readFileSync, writeFileSync, copyFileSync, rmSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron as electron, test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { rmWithRetry } from '../helpers/cleanup'
 import { probeRealModel, resolveRealModelTarget, seedRealModelProvider, writeRealModelBindings, type RealModelTarget } from '../helpers/model-preflight'
 import { novelDir as resolveNovelDir } from './helpers/workspace'
 import { encryptTestSecret } from './helpers/mock-credentials'
+import { launchElectronApp } from './helpers/electron-session'
 
 /** 环境注入的 provider 目标；未配置时整组跳过。 */
 let realModel: RealModelTarget | null = null
 
-const configDir = join(homedir(), '.inkmind')
-const configFile = join(configDir, 'config.json')
+let configDir = ''
+let configFile = ''
 const novelName = '缺目录态真实模型验证'
 
 const uiErrors: string[] = []
@@ -34,8 +35,6 @@ let app: ElectronApplication
 let page: Page
 let workspace: Page
 let workspaceRoot: string
-let backupFile: string
-let hadOriginalConfig = false
 
 // 书号解耦：目录名=随机 ID，按展示名经 novels.json 记录反查（helper 单一来源）
 const novelDir = () => resolveNovelDir({ workspaceRoot, configFile }, novelName)
@@ -140,18 +139,12 @@ test.beforeEach(async () => {
 
 test.beforeAll(async () => {
   sweepStaleTempWorkspaces()
-  mkdirSync(configDir, { recursive: true })
-  backupFile = join(configDir, `e2e-missing-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bak`)
-  hadOriginalConfig = existsSync(configFile)
-  if (hadOriginalConfig) copyFileSync(configFile, backupFile)
+  configDir = await mkdtemp(join(tmpdir(), 'e2e-missing-userdata-'))
+  configFile = join(configDir, 'config.json')
   workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-missing-dirs-'))
   writeFileSync(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-  app = await electron.launch({
-    args: [join(process.cwd(), 'out/main/index.js'), `--user-data-dir=${configDir}`],
-    cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: 'test' },
-  })
+  app = await launchElectronApp(configDir)
   page = await app.firstWindow()
   attachAudit(page)
   app.on('window', attachAudit)
@@ -185,14 +178,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   try { if (app) await app.close() } catch { /* ignore */ }
   try {
-    if (backupFile && existsSync(backupFile)) {
-      writeFileSync(configFile, readFileSync(backupFile))
-      rmSync(backupFile, { force: true })
-    } else if (!hadOriginalConfig) {
-      rmSync(configFile, { force: true })
-    }
+    if (configDir) await rmWithRetry(configDir)
   } catch (e) {
-    console.warn('[teardown] 恢复 config.json 失败:', e instanceof Error ? e.message : e)
+    console.warn('[teardown] 清理临时 userData 失败:', e instanceof Error ? e.message : e)
   }
   try {
     await rmWithRetry(workspaceRoot)
@@ -237,7 +225,7 @@ test('T2 手动重建：预设快捷方式与自由命名同口径落盘', async
   await expect(workspace.locator('.file-tree-node[data-tree-path="第一章.txt"]')).toBeVisible({ timeout: 10_000 })
 })
 
-test('T3 真实模型写入：对话指令直写已重建目录下的文件', { retries: 2 }, async () => {
+test('T3 真实模型写入：对话指令直写已重建目录下的文件', async () => {
   if (await workspace.locator('.workspace-panel.open').count() === 0) {
     await workspace.getByRole('button', { name: 'AI 助手' }).click()
   }
@@ -249,7 +237,7 @@ test('T3 真实模型写入：对话指令直写已重建目录下的文件', { 
   await sendWriteAndWaitFile('正文/第一章.txt', '初稿完成', '请使用写入工具把正文/第一章.txt 的内容写为：初稿完成。只回复两个字：收到')
 })
 
-test('T4 真实模型自愈：删除正文后对话写入自动补建目录', { retries: 2 }, async () => {
+test('T4 真实模型自愈：删除正文后对话写入自动补建目录', async () => {
   // UI 删除正文目录（受控目录同权删除）
   await workspace.locator('.file-tree-node[data-tree-path="正文"]').click({ button: 'right' })
   const menu = workspace.locator('.tree-context-menu')

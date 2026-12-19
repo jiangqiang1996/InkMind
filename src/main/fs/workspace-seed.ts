@@ -78,6 +78,9 @@ export interface SeedMarker {
   seededSkills: string[]
   seededTools?: Record<string, string[]>
   seededSkillDigests?: Record<string, string>
+  /** 出厂技能包自身摘要缓存（仅 appVersion 相同时复用；与 seededSkillDigests 交付台账分离，
+   *  后者记录在盘/已交付摘要，不可拿来冒充捆绑包摘要） */
+  skillBundleDigests?: Record<string, string>
   /** 出厂技能包集合聚合摘要：与 appVersion 一起决定摘要缓存是否可复用 */
   skillBundleDigest?: string
   appVersion?: string
@@ -85,29 +88,32 @@ export interface SeedMarker {
 
 /** 包内容摘要（更新交付的唯一判定基线）：遍历技能包全部普通文件，
  *  按「相对路径 + 文件内容」逐项喂进 sha256。任一文件增删改即摘要变化，无需技能自报版本号。
- *  遍历顺序按相对路径排序保证同一份包在任何机器上摘要一致；符号链接与非常规条目跳过。 */
-function digestSkillPackage(skillDir: string): string {
+ *  遍历顺序按相对路径排序保证同一份包在任何机器上摘要一致；符号链接与非常规条目跳过。
+ *  任一目录/文件不可读即返回 null（不产出缺项摘要）：缺项摘要与真实摘要必然不同，会被当成
+ *  「包内容变化」触发整包覆盖并把错误摘要写进缓存，导致每次启动重复覆盖。 */
+function digestSkillPackage(skillDir: string): string | null {
   const hash = createHash('sha256')
   const entries: string[] = []
-  const walk = (dir: string): void => {
+  const walk = (dir: string): boolean => {
     let items: Dirent[]
     try {
       items = readdirSync(dir, { withFileTypes: true })
     } catch {
-      return
+      return false
     }
     for (const item of items) {
       const full = join(dir, item.name)
       if (item.isSymbolicLink()) continue
       if (item.isDirectory()) {
-        walk(full)
+        if (!walk(full)) return false
         continue
       }
       if (!item.isFile()) continue
       entries.push(relative(skillDir, full).split(sep).join('/'))
     }
+    return true
   }
-  walk(skillDir)
+  if (!walk(skillDir)) return null
   entries.sort()
   for (const rel of entries) {
     try {
@@ -116,7 +122,7 @@ function digestSkillPackage(skillDir: string): string {
       hash.update(readFileSync(join(skillDir, rel)))
       hash.update('\0')
     } catch {
-      // 单个文件读不到（占用/权限）时跳过该项：摘要只用于比对，不做完整性校验
+      return null
     }
   }
   return hash.digest('hex')
@@ -178,7 +184,7 @@ export async function replaceSkillPackage(rootPath: string, source: string, targ
  * 内容摘要供种子标记记录——已在盘的遗留目录按用户所有记录其当前摘要，后续更新交付不会覆盖。
  * 用户删除的技能由标记清单保护，重启不复活。
  */
-async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; digests: Record<string, string>; skillBundleDigest: string }> {
+async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; digests: Record<string, string>; skillBundleDigests: Record<string, string>; skillBundleDigest: string }> {
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
   await mkdir(skillsDir, { recursive: true })
@@ -188,11 +194,12 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     bundled = await listBundledSkills()
   } catch (err) {
     console.warn('[workspace-seed] 出厂技能目录读取失败（跳过技能种子）:', err)
-    return { delivered: [], digests: {}, skillBundleDigest: digestSkillBundle({}) }
+    return { delivered: [], digests: {}, skillBundleDigests: {}, skillBundleDigest: digestSkillBundle({}) }
   }
   const bundleDigests: Record<string, string> = {}
   const results = await Promise.all(bundled.map(async (skill): Promise<{ id: string; digest: string | null } | null> => {
-    bundleDigests[skill.id] = digestSkillPackage(skill.dir)
+    const bundledDigest = digestSkillPackage(skill.dir)
+    if (bundledDigest !== null) bundleDigests[skill.id] = bundledDigest
     const target = join(skillsDir, skill.id)
     try {
       if (existsSync(target)) {
@@ -202,7 +209,7 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
         return { id: skill.id, digest: digestSkillPackage(target) }
       }
       await replaceSkillPackage(inkmindDir, skill.dir, target)
-      return { id: skill.id, digest: digestSkillPackage(skill.dir) }
+      return { id: skill.id, digest: bundledDigest }
     } catch (err) {
       console.warn(`[workspace-seed] 出厂技能复制失败（跳过）: ${skill.id}`, err)
       return null
@@ -215,7 +222,7 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     delivered.push(result.id)
     if (result.digest) digests[result.id] = result.digest
   }
-  return { delivered, digests, skillBundleDigest: digestSkillBundle(bundleDigests) }
+  return { delivered, digests, skillBundleDigests: bundleDigests, skillBundleDigest: digestSkillBundle(bundleDigests) }
 }
 
 /**
@@ -251,8 +258,9 @@ async function retireFactorySkills(
   for (const id of retired) {
     const target = join(skillsDir, id)
     try {
-      // 路径身份异常（符号链接/目录联接/越界）一律 fail-closed：不删任何东西，只留痕
-      assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
+      // 路径身份异常（符号链接/目录联接/越界）一律 fail-closed：不删任何东西，只留痕。
+      // 目录已缺失（用户已删）不是异常：仍须从清单/摘要台账摘除并回收绑定，否则标记永久残留。
+      assertCanonicalPathWithinRoot(inkmindDir, target, { allowMissing: true, kind: 'directory', blockConfig: false })
       if (existsSync(target)) await rm(target, { recursive: true, force: true })
       known.delete(id)
       delete digests[id]
@@ -338,33 +346,60 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   const currentAppVersion = resolveAppVersion()
   const cacheReusable = marker.appVersion === currentAppVersion && typeof marker.skillBundleDigest === 'string'
   const currentBundleDigests: Record<string, string> = {}
-  // 摘要缓存只在同一应用版本内复用：捆绑技能包随安装包发布，版本不变即内容不变。
-  // 没有它时每次启动都要同步遍历完整套出厂技能包（asar 逐文件读取），首窗前的启动热路径白付一次 I/O。
-  const cachedDigests = cacheReusable ? digests : {}
+  // 捆绑包摘要缓存只在同一应用版本内复用：必须与 seededSkillDigests（在盘交付台账）分开存储，
+  // 否则旧工作空间台账里记录的在盘摘要会被当成捆绑摘要，导致篡改/旧包永远不被更新。
+  const cachedBundleDigests = cacheReusable ? (marker.skillBundleDigests ?? {}) : {}
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
   const bundledIds = new Set(bundled.map(skill => skill.id))
   const delivered: string[] = []
   const updated: string[] = []
+  let digestsChanged = false
   for (const skill of bundled) {
     const target = join(skillsDir, skill.id)
-    const bundledDigest = cachedDigests[skill.id] ?? digestSkillPackage(skill.dir)
+    const bundledDigest = cachedBundleDigests[skill.id] ?? digestSkillPackage(skill.dir)
+    if (bundledDigest === null || bundledDigest === undefined) {
+      // 捆绑包读不全时不产出摘要、也不覆盖工作空间：缺项摘要会被当成「包内容已变化」，
+      // 既会用可能不完整的包替换现有技能，又会把错误摘要写进缓存导致每次启动重复覆盖。
+      console.warn(`[workspace-seed] 出厂技能包摘要读取失败（跳过交付/更新）: ${skill.id}`)
+      continue
+    }
     currentBundleDigests[skill.id] = bundledDigest
+    // 畸形捆绑包（缺 SKILL.md 或链接形态）不覆盖工作空间：不能拿空壳替换用户在盘技能
+    let bundleValid = false
+    try {
+      const skillMd = lstatSync(join(skill.dir, 'SKILL.md'))
+      bundleValid = skillMd.isFile() && !skillMd.isSymbolicLink()
+    } catch {
+      bundleValid = false
+    }
+    if (!bundleValid) {
+      console.warn(`[workspace-seed] 出厂技能包缺少有效 SKILL.md，跳过交付/更新: ${skill.id}`)
+      continue
+    }
     if (existsSync(target)) {
       assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
       // 标记缺失但技能已在盘：视作上次交付未完成，继续尝试合并出厂绑定。
       if (!known.has(skill.id)) delivered.push(skill.id)
       known.add(skill.id)
-      if (digests[skill.id] !== bundledDigest) {
+      // 判定基线是**在盘包内容**与捆绑包内容，而不是旧标记台账：工作空间副本被改写/损坏
+      // 后即整包恢复，不能靠台账摘要一致跳过恢复。
+      const onDiskDigest = digestSkillPackage(target)
+      if (onDiskDigest !== bundledDigest) {
         try {
           await replaceSkillPackage(inkmindDir, skill.dir, target)
           digests[skill.id] = bundledDigest
+          digestsChanged = true
           updated.push(skill.id)
           console.info(`[workspace-seed] 更新交付出厂技能: ${skill.id}（包内容变化）`)
         } catch (err) {
           // 替换失败时旧包仍在盘，摘要台账不推进，下次启动继续重试。
           console.warn(`[workspace-seed] 出厂技能更新交付失败（保留旧包）: ${skill.id}`, err)
         }
+      } else if (digests[skill.id] !== bundledDigest) {
+        // 在盘内容已与捆绑包一致（如手工恢复或旧台账漂移）：只校正台账，不触发包复制
+        digests[skill.id] = bundledDigest
+        digestsChanged = true
       }
       continue
     }
@@ -388,10 +423,11 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   // 但 appVersion 落后时必须推进一次（一次小写盘，之后整个版本周期回到零写盘）：
   // 摘要缓存按 appVersion / 包集合摘要判定复用，停在旧版本会让升级后每次启动都全量重算
   // 全部捆绑包摘要（asar 逐文件同步读，启动热路径）
-  if (delivered.length === 0 && updated.length === 0 && retired.length === 0 && known.size === marker.seededSkills.length) {
-    if (marker.appVersion !== currentAppVersion || marker.skillBundleDigest !== nextBundleDigest) {
+  if (delivered.length === 0 && updated.length === 0 && retired.length === 0 && !digestsChanged && known.size === marker.seededSkills.length) {
+    if (marker.appVersion !== currentAppVersion || marker.skillBundleDigest !== nextBundleDigest
+      || JSON.stringify(marker.skillBundleDigests ?? {}) !== JSON.stringify(currentBundleDigests)) {
       try {
-        await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
+        await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigests: currentBundleDigests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
       } catch (err) {
         console.warn('[workspace-seed] 种子标记版本推进写入失败（下次启动重试）:', err)
       }
@@ -406,7 +442,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   }
   try {
     // appVersion 同步推进：摘要缓存按它判定是否可复用，停在旧版本会每次启动都重算一遍
-    await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
+    await writeJson(markerPath, { ...marker, seededSkills: [...known], seededSkillDigests: digests, skillBundleDigests: currentBundleDigests, skillBundleDigest: nextBundleDigest, appVersion: currentAppVersion })
   } catch (err) {
     console.warn('[workspace-seed] 种子标记技能清单写入失败（下次启动重试）:', err)
   }
@@ -612,7 +648,7 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
   if (existsSync(bundledInstructions) && (!existsSync(instructionsPath) || !lstatSync(instructionsPath).isFile())) {
     throw new Error(`工作空间指令文件种子失败：${instructionsPath}`)
   }
-  const { delivered: seededSkills, digests: seededSkillDigests, skillBundleDigest } = await seedSkills(inkmindDir)
+  const { delivered: seededSkills, digests: seededSkillDigests, skillBundleDigests: seededSkillBundleDigests, skillBundleDigest } = await seedSkills(inkmindDir)
   // 工具台账与矩阵种子同源：首种子副本即出厂全量，台账记出厂矩阵；
   // 读取失败留空（下次启动经增量路径以出厂为基线补齐台账）
   const seededTools = await readBundledToolBindings().catch((error: unknown) => {
@@ -625,6 +661,7 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
     seededAt: new Date().toISOString(),
     seededSkills,
     seededSkillDigests,
+    skillBundleDigests: seededSkillBundleDigests,
     skillBundleDigest,
     ...(seededTools ? { seededTools } : {}),
     appVersion: resolveAppVersion(),

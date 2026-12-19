@@ -747,8 +747,54 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
 
   it('mcp 段走与设置页同源的条目校验：非法条目整单拒绝', async () => {
     await expect(savePublicSettingsSection('mcp', { servers: { bad: { transport: 'stdio' } } })).rejects.toThrow('配置无效')
+    await expect(savePublicSettingsSection('mcp', { servers: { bad: '非对象条目' } })).rejects.toThrow('配置无效')
     await savePublicSettingsSection('mcp', { servers: { ok: { command: 'npx', args: ['-y', 'demo'] } } })
     expect(Object.keys(await getMcpServers())).toEqual(['ok'])
+  })
+
+  it('mcp 公开读取脱敏 headers/env、保留畸形条目；写回省略凭据字段时保留既有值，显式 {} 才清空', async () => {
+    await saveMcpServers({
+      secret: { command: 'node', args: ['s.js'], env: { TOKEN: 't' } },
+      remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: { Authorization: 'Bearer x' } },
+      clean: { command: 'node' },
+    })
+    // 直写一个非对象条目以覆盖脱敏器的原样透传分支（手工编辑/损坏段形态）
+    const path = await settingsFilePath()
+    const doc = YAML.parse(await readFile(path, 'utf-8')) as Record<string, unknown>
+    const ns = mcpNamespace()
+    ;(doc[ns] as { servers: Record<string, unknown> }).servers.malformed = 'raw'
+    await writeFile(path, YAML.stringify(doc), 'utf-8')
+
+    const publicSection = await getPublicSettingsSection('mcp')
+    const servers = publicSection.servers as Record<string, Record<string, unknown> | string>
+    expect(servers.secret).toEqual({ command: 'node', args: ['s.js'] })
+    expect(servers.remote).toEqual({ transport: 'streamable-http', url: 'https://mcp.example/v1' })
+    expect(servers.clean).toEqual({ command: 'node' })
+    expect(servers.malformed).toBe('raw')
+
+    // 回写省略 env/headers：沿用既有凭据
+    await savePublicSettingsSection('mcp', {
+      servers: {
+        secret: { command: 'node', args: ['s2.js'] },
+        remote: { transport: 'streamable-http', url: 'https://mcp.example/v1' },
+      },
+    })
+    expect(await getMcpServers()).toEqual({
+      secret: { transport: 'stdio', command: 'node', args: ['s2.js'], env: { TOKEN: 't' }, disabled: false },
+      remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: { Authorization: 'Bearer x' }, disabled: false },
+    })
+
+    // 显式 {}：清空凭据
+    await savePublicSettingsSection('mcp', {
+      servers: {
+        secret: { command: 'node', args: ['s2.js'], env: {} },
+        remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: {} },
+      },
+    })
+    expect(await getMcpServers()).toEqual({
+      secret: { transport: 'stdio', command: 'node', args: ['s2.js'], env: {}, disabled: false },
+      remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: {}, disabled: false },
+    })
   })
 
   it('未知设置段与非法段形状一律中文拒绝', async () => {

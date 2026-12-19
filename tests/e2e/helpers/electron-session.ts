@@ -13,6 +13,23 @@ export const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../
 
 export const appPath = join(projectRoot, 'out', 'main', 'index.js')
 
+/** 统一 Electron 启动口径（会话与手动启动/重启用例共用）：
+ *  绝对入口路径 + 仓库根 cwd（不依赖调用方 process.cwd）、钉死设备缩放、透传 V8 覆盖率采集、
+ *  60s 启动停滞上限（云桌面瞬态回环挂死转快速失败交 retries 恢复） */
+export async function launchElectronApp(userDataDir: string, extraEnv: Record<string, string> = {}): Promise<ElectronApplication> {
+  const coverageEnv: Record<string, string> = process.env.INKMIND_COVERAGE_DIR
+    ? { NODE_V8_COVERAGE: process.env.INKMIND_COVERAGE_DIR }
+    : {}
+  return await electron.launch({
+    // 钉死设备缩放：RDP 会话的显示缩放（100%/200%）会改变 DPR，同一视口产出不同物理分辨率
+    // 截图，视觉回归基线跨会话必然失配；固定 scale=1 使截图与基线只随代码变化
+    args: [appPath, `--user-data-dir=${userDataDir}`, '--force-device-scale-factor=1'],
+    cwd: projectRoot,
+    env: { ...process.env, NODE_ENV: 'test', ...coverageEnv, ...extraEnv },
+    timeout: 60_000,
+  })
+}
+
 /** e2e 证据根目录：与 playwright.config.ts 的 outputDir 同址（'test-results'，相对配置文件所在目录
  *  解析 = tests/e2e/test-results/）。spec 内显式截图/日志/走查产物一律 join(e2eResultsRoot, …) 落此处，
  *  禁止直写 process.cwd()/test-results 或仓库根 test-results/（执行 cwd 与配置目录不一致时双根漂移）。 */
@@ -212,23 +229,9 @@ export async function launchElectronSession(name: string, configOverrides: Recor
   const effectiveRoot = typeof config.workspaceRoot === 'string' ? config.workspaceRoot : workspaceRoot
   if (effectiveRoot !== workspaceRoot) await rmWithRetry(workspaceRoot).catch(() => undefined)
 
-  // 主进程 V8 覆盖率采集（Electron 官方 Playwright 测试方案的扩展）：
-  // 设置 INKMIND_COVERAGE_DIR 后，Node 运行时在进程退出时把 V8 覆盖率写入该目录
-  const coverageEnv = process.env.INKMIND_COVERAGE_DIR
-    ? { NODE_V8_COVERAGE: process.env.INKMIND_COVERAGE_DIR }
-    : {}
   let app: ElectronApplication | undefined
   try {
-    app = await electron.launch({
-      // 钉死设备缩放：RDP 会话的显示缩放（100%/200%）会改变 DPR，同一视口产出不同物理分辨率
-      // 截图，视觉回归基线跨会话必然失配；固定 scale=1 使截图与基线只随代码变化
-      args: [appPath, `--user-data-dir=${configDir}`, '--force-device-scale-factor=1'],
-      cwd: projectRoot,
-      env: { ...process.env, NODE_ENV: 'test', ...coverageEnv, ...extraEnv },
-      // 启动停滞有界：云桌面瞬态（回环握手挂死等）让 launch 默认无限等待吞掉整轮 test 预算，
-      // 60s 上限把停滞转为快速失败、交给 retries 恢复（重试间隔后瞬态自愈）
-      timeout: 60_000,
-    })
+    app = await launchElectronApp(configDir, extraEnv)
     const consoleErrors: string[] = []
     const attachConsoleAudit = (target: Page) => {
       target.on('console', message => {

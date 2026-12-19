@@ -571,7 +571,7 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
   it('对象值内嵌的装载期安全锚点与危险原型键在建卡侧同样拒绝', async () => {
     const agent = globalAgent()
     expect(parsed(await run(settingsTool, { patch: { agents: { webToolNames: ['x'] } } }, agent)))
-      .toEqual({ code: 'EAGENT_PERM', message: '键 agents.webToolNames 属装载期安全锚点，拒绝修改' })
+      .toEqual({ code: 'EAGENT_PERM', message: '键 agents 属受保护配置（agents），拒绝修改' })
     const dangerous = JSON.parse('{"theme":{"__proto__":{"polluted":true}}}') as Record<string, unknown>
     expect(parsed(await run(settingsTool, { patch: dangerous }, agent)))
       .toEqual({ code: 'EAGENT_PERM', message: '键 theme.__proto__ 含危险段（__proto__/constructor/prototype），拒绝修改' })
@@ -586,10 +586,10 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
       [{ theme: { nope: '#000' } }, 'theme.nope：内置配置无此键'],
       [{ theme: { darkBackground: 5 } }, 'theme.darkBackground：类型 number 与内置 string 不符'],
       [{ 'skillScript.timeoutMs': '30000' }, 'skillScript.timeoutMs：类型 string 与内置 number 不符'],
-      // 数组类键：非数组形态与元素类型不符（用非受保护锚点的数组键，锚点键在建卡侧已被先行拒绝）
-      [{ 'agents.delegationToolNames': 'subagent' }, 'agents.delegationToolNames：需要数组形态'],
-      [{ 'agents.delegationToolNames': [123] }, 'agents.delegationToolNames[0]：类型 number 与内置 string 不符'],
-      [{ 'agents.delegationToolNames': ['subagent', 5] }, 'agents.delegationToolNames[1]：类型 number 与内置 string 不符'],
+      // 数组类键：非数组形态与元素类型不符（用非受保护命名空间的数组键，受保护段在建卡侧已被先行拒绝）
+      [{ 'theme.palettes': 'ink' }, 'theme.palettes：需要数组形态'],
+      [{ 'theme.palettes': [123] }, 'theme.palettes[0]：类型 number 与内置 string 不符'],
+      [{ 'theme.palettes': ['ink', 5] }, 'theme.palettes[1]：类型 number 与内置 string 不符'],
     ]
     for (const [patch, mismatch] of cases) {
       expect(parsed(await run(settingsTool, { patch }, agent)))
@@ -609,9 +609,9 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
     expect(regexOut.code).toBe('EAGENT_MODEL')
     expect(regexOut.message).toContain('customAgent.idPattern：不是合法正则（')
     // 数组元素键：deepSetPatch 不支持下标写入，显式拒绝而不是落盘被静默回退
-    expect(parsed(await run(settingsTool, { patch: { 'agents.delegationToolNames.0': 'subagent' } }, agent))).toEqual({
+    expect(parsed(await run(settingsTool, { patch: { 'theme.palettes.0': 'ink' } }, agent))).toEqual({
       code: 'EAGENT_MODEL',
-      message: '键路径穿过数组元素，不支持按下标修改: agents.delegationToolNames.0',
+      message: '键路径穿过数组元素，不支持按下标修改: theme.palettes.0',
     })
     expect(listGlobalActions()).toEqual([])
   })
@@ -620,7 +620,7 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
     // limits.defaultReasoningEfforts 是旧思考档位机制的遗物，出厂真源已删除；
     // 设置工具对未知键的预检在「键不存在」处拒绝（strictUnknownKeys 同口径的显式报错面）
     const agent = globalAgent()
-    const deadKey = 'limits.defaultReasoningEfforts.off'
+    const deadKey = 'theme.defaultReasoningEfforts.off'
     const out = parsed(await run(settingsTool, { patch: { [deadKey]: null } }, agent))
     expect(out.code).toBe('EAGENT_MODEL')
     expect(out.message).toContain('键不存在')
@@ -631,10 +631,14 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
     // 此前只查 globalAssistant.protectedConfigKeys（顶级段），agents.webToolNames 这类嵌套锚点漏网：
     // 卡片建得出 → 落盘被 mergeOverride 静默回退 → 执行器仍回执「设置已更新」，模型与用户双双误信生效。
     const agent = globalAgent()
-    for (const key of ['agents.webToolNames', 'agents.webToolNames.0', 'ipcChannels', 'ipcChannels.agentChat']) {
+    for (const key of ['agents.webToolNames', 'agents.webToolNames.0', 'ipcChannels', 'ipcChannels.agentChat', 'approval.autoReviewMaxTokens', 'limits.readMaxBytes']) {
       const out = parsed(await run(settingsTool, { patch: { [key]: ['x'] } }, agent))
       expect(out.code, key).toBe('EAGENT_PERM')
       expect(out.message, key).toContain('拒绝修改')
+    }
+    for (const key of ['writing.writingPolicyInstruction', 'fileOutputInstructions']) {
+      const out = parsed(await run(settingsTool, { patch: { [key]: 'x' } }, agent))
+      expect(out, key).toEqual({ code: 'EAGENT_PERM', message: `键 ${key} 属装载期安全锚点，拒绝修改` })
     }
     // 形态不符不再有机会被报出（锚点检查先行），锚点自身与其深层键一律拒
     expect(parsed(await run(settingsTool, { patch: { 'agents.webToolNames': [1] } }, agent)).code).toBe('EAGENT_PERM')
@@ -642,23 +646,23 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
 
   it('新值形态预检：未知键拒绝、内置空数组放行任意元素；合法 patch 入卡进预览', async () => {
     const agent = globalAgent()
-    const unknownKey = 'limits.defaultReasoningEfforts.off'
+    const unknownKey = 'theme.defaultReasoningEfforts.off'
     expect(parsed(await run(settingsTool, { patch: { [unknownKey]: 5 } }, agent)))
       .toEqual({ code: 'EAGENT_MODEL', message: `键不存在: ${unknownKey}（请核对配置键拼写；不支持新增键）` })
     const patch = {
-      'dsh.compaction.modelPolicies': ['任意元素'],
+      'characterGraph.genderOptions': ['任意元素'],
       // 内置非空数组（元素全合法）走完逐元素校验：与「元素类型不符」成对的通过分支
-      'agents.delegationToolNames': ['subagent'],
+      'theme.palettes': ['ink'],
       theme: { darkBackground: '#000000' },
     }
     const out = parsed(await run(settingsTool, { patch }, agent))
     expect(out.ok).toBe(true)
-    expect(out.keys).toEqual(['dsh.compaction.modelPolicies', 'agents.delegationToolNames', 'theme'])
+    expect(out.keys).toEqual(['characterGraph.genderOptions', 'theme.palettes', 'theme'])
     const card = getGlobalAction(out.actionId as string)
     expect(card?.params).toEqual({ patch })
     expect(card?.preview).toEqual([
-      `dsh.compaction.modelPolicies: ${JSON.stringify(C().dsh.compaction.modelPolicies)} → ${JSON.stringify(['任意元素'])}`,
-      `agents.delegationToolNames: ${JSON.stringify(C().agents.delegationToolNames)} → ${JSON.stringify(['subagent'])}`,
+      `characterGraph.genderOptions: ${JSON.stringify(C().characterGraph.genderOptions)} → ${JSON.stringify(['任意元素'])}`,
+      `theme.palettes: ${JSON.stringify(C().theme.palettes)} → ${JSON.stringify(['ink'])}`,
       `theme: ${JSON.stringify(C().theme)} → ${JSON.stringify({ darkBackground: '#000000' })}`,
     ])
   })

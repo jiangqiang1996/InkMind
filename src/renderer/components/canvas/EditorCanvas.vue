@@ -332,6 +332,7 @@ import {
   editorSharedExtensions,
   editorMainCompartment,
   pruneEditorSessions,
+  remapEditorSessionState,
   stashEditorSessionState,
   takeEditorSession,
   type EditorCanvasRuntime,
@@ -412,6 +413,8 @@ let scrollObserver: (() => void) | null = null
 const cmHostRef = ref<HTMLElement | null>(null)
 /** 当前视图装载的标签 id（null = 无标签）：会话态归档/装载都以它为键 */
 let mountedTabId: string | null = null
+/** 当前装载的标签对象引用：重命名/移动原地改 id 时据此识别同一标签，不重置 EditorState */
+let mountedTabRef: TabItem | null = null
 const markdownPreview = ref<HTMLElement | null>(null)
 const panesRef = ref<HTMLElement | null>(null)
 const { theme: inkTheme } = useTheme()
@@ -702,7 +705,10 @@ function handleContextMenu(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest('.ink-search-panel')) return
   // 预览态是只读文档面：没有编辑类操作，原生菜单（复制/全选/搜索选中文本）是这里唯一的鼠标取词入口。
   // 旧实现先无条件 preventDefault 再早退，右击既不弹应用菜单也不弹原生菜单——选中文字后无法复制
-  if (effectiveMode.value === 'preview') return
+  if (effectiveMode.value === 'preview' || (event.target as Element | null)?.closest?.('.markdown-preview')) return
+  // 分屏模式下预览侧同样是只读文档面：活跃侧为预览（或事件落在预览 DOM）时走原生菜单，
+  // 不得弹出基于 CodeMirror 选区的编辑菜单把原生复制/搜索入口吞掉
+  if (isPreviewSurface.value) return
   // 非放行区一律阻止原生菜单
   event.preventDefault()
   menuCoordinator.open()
@@ -728,7 +734,7 @@ async function handleClipboard(op: 'cut' | 'copy' | 'paste' | 'selectAll') {
   dismissContextMenu()
   // 复制/全选为只读操作，锁定态放行；写操作 cut/paste 由模板按钮 :disabled="isLocked" 结构性拦截，
   // clipboard await 期间锁定态翻转由 cut/paste 分支内的复查兜底
-  if (!view || effectiveMode.value === 'preview') return
+  if (!view || isPreviewSurface.value) return
 
   if (op === 'selectAll') {
     view.dispatch({ selection: { anchor: 0, head: view.state.doc.length }, scrollIntoView: true })
@@ -746,7 +752,7 @@ async function handleClipboard(op: 'cut' | 'copy' | 'paste' | 'selectAll') {
       // 此处覆盖「点击时未锁、await 前翻转」窗口——旧实现只在 writeText 后复查，锁定内容已降级为 copy 外泄）
       if (props.isLocked) return
       await clipboard.writeText(text)
-      if (editorView.value === view && !isPreviewMode() && !props.isLocked) {
+      if (editorView.value === view && !isPreviewSurface.value && !props.isLocked) {
         const current = view.state.selection.main
         // await 窗口内选区可能被用户改变：删除前校验身份，不一致时放弃删除（文本已进剪贴板，降级为 copy），
         // 保证「所删即所拷」的原生 cut 语义
@@ -759,7 +765,7 @@ async function handleClipboard(op: 'cut' | 'copy' | 'paste' | 'selectAll') {
       if (text) await clipboard.writeText(text)
     } else {
       const text = await clipboard.readText()
-      if (text && editorView.value === view && !isPreviewMode() && !props.isLocked) {
+      if (text && editorView.value === view && !isPreviewSurface.value && !props.isLocked) {
         const current = view.state.selection.main
         view.dispatch({ changes: { from: current.from, to: current.to, insert: text } })
       }
@@ -1051,6 +1057,7 @@ function stashCurrentSession(): void {
     stashEditorSessionState(mountedTabId, view.state, view.scrollDOM.scrollTop)
   }
   mountedTabId = null
+  mountedTabRef = null
 }
 
 /** 归档滚动位置回设：CM 在下一测量周期才重建视口，rAF 里回设避免被视口重算覆盖 */
@@ -1062,8 +1069,10 @@ function restoreSessionScroll(view: EditorView, scrollTop: number): void {
 
 /** 宿主元素就绪：装载当前标签（优先归档态），滚动监听与选区首捕随之建立 */
 function mountEditorView(host: HTMLElement): void {
-  const tabId = props.activeTab?.id ?? null
+  const tab = props.activeTab ?? null
+  const tabId = tab?.id ?? null
   mountedTabId = tabId
+  mountedTabRef = tab
   const snapshot = tabId !== null ? takeEditorSession(tabId) : undefined
   const view = new EditorView({ state: snapshot?.state ?? buildEditorState(props.content), parent: host })
   editorView.value = view
@@ -1095,9 +1104,21 @@ function unmountEditorView(): void {
 function syncEditorToTab(): void {
   const view = editorView.value
   if (!view) return
-  const tabId = props.activeTab?.id ?? null
+  const activeTab = props.activeTab ?? null
+  const tabId = activeTab?.id ?? null
   if (tabId === mountedTabId) {
+    mountedTabRef = activeTab
     // 同标签内容同步（键入回声/外部改写/分叉回填）：文档一致即无事，不一致整体替换
+    if (view.state.doc.toString() !== props.content) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
+    }
+    return
+  }
+  // 原地重命名/移动：同一 tab 对象仅 id/path 变了（store.remapTabPath）——视口/撤销栈/选区
+  // 都是同一文档的连续状态，直接迁移键名，不做归档→装载（旧实现会把撤销历史留在旧键并新建空栈）
+  if (mountedTabId !== null && mountedTabRef !== null && activeTab === mountedTabRef && tabId !== null) {
+    remapEditorSessionState(mountedTabId, tabId)
+    mountedTabId = tabId
     if (view.state.doc.toString() !== props.content) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
     }
@@ -1106,6 +1127,7 @@ function syncEditorToTab(): void {
   // 标签切换：先归档当前视图状态（撤销历史随 EditorState 存活），再装载目标标签
   stashCurrentSession()
   mountedTabId = tabId
+  mountedTabRef = activeTab
   // 末标签关闭 / diff 对比标签：宿主即将随 v-if 卸载（cmHostRef watcher 收尾），无需装载
   if (tabId === null || props.activeTab?.kind === 'diff') return
   const snapshot = takeEditorSession(tabId)
@@ -1554,7 +1576,7 @@ function focusEditor(): boolean {
  *  偏移以磁盘内容为基准，缓冲与磁盘不一致时由 CM6 按 doc 长度钳制，不抛错 */
 function revealMatchRange(from: number, to: number) {
   const view = editorView.value
-  if (!view || effectiveMode.value === 'preview') return
+  if (!view || isPreviewSurface.value) return
   const clampedFrom = Math.min(Math.max(0, from), view.state.doc.length)
   const clampedTo = Math.min(Math.max(clampedFrom, to), view.state.doc.length)
   view.focus()

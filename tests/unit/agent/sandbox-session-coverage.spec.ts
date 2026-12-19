@@ -64,9 +64,23 @@ describe('沙箱档位覆盖：每个建会话入口都必须带当前权限模�
     expect(calls.length).toBeGreaterThanOrEqual(7)
   })
 
+  it('main/ipc/agent.ts 的命令面经 SessionManager.createCommandSession 装配并显式传 sandboxMode', () => {
+    const text = readFileSync(join(SRC, 'main/ipc/agent.ts'), 'utf-8')
+    const index = text.indexOf('createCommandSession({')
+    expect(index, 'main/ipc/agent.ts 未找到 createCommandSession 调用（路径改名时同步本用例）').toBeGreaterThanOrEqual(0)
+    const call = callTextAt(text, index + 'createCommandSession'.length)
+    expect(call).toContain('sandboxMode:')
+    const manager = readFileSync(join(SRC, 'main/agent/session-manager.ts'), 'utf-8')
+    const start = manager.indexOf('async createCommandSession(')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const body = manager.slice(start, start + 4000)
+    expect(body).toContain('sandboxMode: input.sandboxMode')
+    expect(body).toContain('createDshSession({')
+  })
+
   it.each(
     // 逐入口断言：漏传 sandboxMode 的入口会在这里直接失败
-    ['main/agent/session-manager.ts', 'main/ipc/agent.ts', 'main/agent/global-delegate.ts',
+    ['main/agent/session-manager.ts', 'main/agent/global-delegate.ts',
       'main/workspace-tools/capabilities.ts', 'main/pipeline/unit-runner.ts', 'main/pipeline/engine.ts', 'main/cli.ts'],
   )('%s 的建会话调用带 sandboxMode', (file) => {
     const hit = calls.find(call => call.file === file)

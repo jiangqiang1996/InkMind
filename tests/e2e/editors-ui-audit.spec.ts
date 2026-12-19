@@ -515,7 +515,6 @@ test('EA-04: 思维导图全按钮走查（缩放/折叠/撤销重做/保存/菜
   await openFromData(MIND_REL)
   await collapseVersionDrawer()
   const editor = page.locator('.mindmap-editor')
-  const header = page.locator('.mindmap-header')
   await expect(editor).toBeVisible()
   await expect.poll(() => page.locator('.markmap-node').count(), { timeout: 10_000 }).toBe(4)
 

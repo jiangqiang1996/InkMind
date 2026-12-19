@@ -103,6 +103,16 @@ vi.mock('../../../src/main/fs/json-ops.js', () => ({
   writeTextAtomically: mockWriteTextAtomically
 }))
 
+// node:fs/promises 部分拦截：仅用于控制 model-bindings.json 的磁盘现状（严格读路径），其余调用透传真实实现
+const fsState = vi.hoisted(() => ({ readFile: null as unknown as typeof import('node:fs/promises').readFile }))
+const { mockReadFile } = vi.hoisted(() => ({ mockReadFile: vi.fn() }))
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  fsState.readFile = actual.readFile
+  mockReadFile.mockImplementation(((...args: unknown[]) => (actual.readFile as (...a: unknown[]) => Promise<unknown>)(...args)) as never)
+  return { ...actual, readFile: mockReadFile }
+})
+
 const { mockReloadWebTools, mockTestModelConnection } = vi.hoisted(() => ({
   mockReloadWebTools: vi.fn(),
   mockTestModelConnection: vi.fn(),
@@ -185,6 +195,17 @@ function getHandler(channel: string) {
   return h
 }
 
+/** 设定 model-bindings.json 的磁盘现状（null = 文件缺失，string = 原样内容）：binding:save 走严格读，不再经宽容 readJson */
+function stubBindingDisk(current: Record<string, unknown> | string | null) {
+  mockReadFile.mockImplementation((async (filePath: unknown, ...args: unknown[]) => {
+    if (typeof filePath === 'string' && filePath.replace(/\\/g, '/').endsWith(C().paths.modelBindingsFile)) {
+      if (current === null) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      return typeof current === 'string' ? current : JSON.stringify(current)
+    }
+    return (fsState.readFile as (...a: unknown[]) => Promise<unknown>)(filePath, ...args)
+  }) as never)
+}
+
 // 两个顶层 describe 共用的重置与注册样板（原为两份逐字重复，收敛于此）
 function resetAndRegister() {
   handlers.clear()
@@ -200,6 +221,7 @@ function resetAndRegister() {
   mockReloadWebTools.mockResolvedValue(undefined)
   mockApplyModelGateway.mockReset().mockResolvedValue({})
   mockStopModelGateway.mockReset().mockResolvedValue(undefined)
+  mockReadFile.mockImplementation(((...args: unknown[]) => (fsState.readFile as (...a: unknown[]) => Promise<unknown>)(...args)) as never)
   mockGetWorkspaceRoot.mockResolvedValue('/mock/root')
   mockGetAppConfigDir.mockReturnValue(join(tmpdir(), 'inkmind-unit-cfg'))
   mockSafeStorageHelper.isAvailable.mockReturnValue(true)
@@ -1034,17 +1056,15 @@ describe('registerSettingsIpc', () => {
     })
 
     it('无效 agentId 时抛出异常', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [] })
+      stubBindingDisk(null)
+      mockReadJson.mockResolvedValueOnce({ providers: [] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, { bindings: [{ agentId: 'invalid', modelId: null }] })).rejects.toThrow('代理模型绑定无效')
     })
 
     it('保存绑定配置', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
       const handler = getHandler('settings:binding:save')
       const result = await handler({}, {
         defaultModelId: 'p1:gpt-4',
@@ -1058,9 +1078,8 @@ describe('registerSettingsIpc', () => {
       // 悬空检测若按「最后一个冒号」或整串比对，会把合法绑定误清成 null。
       const colonId = 'commandcode/recursive/flint-v1.0:free'
       const fullRef = `p1:${colonId}`
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: colonId }] }] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: colonId }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: fullRef,
@@ -1082,7 +1101,8 @@ describe('registerSettingsIpc', () => {
         { id: 'openrouter', catalog: true, enabled: false },
       ]
       const setup = (current: { defaultModelId: string | null; bindings: unknown[] }) => {
-        mockReadJson.mockResolvedValueOnce(current).mockResolvedValueOnce({ providers })
+        stubBindingDisk(current)
+        mockReadJson.mockResolvedValueOnce({ providers })
       }
       const disabled = C().settings.form.modelProviderDisabled
 
@@ -1108,9 +1128,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('温度合法时落盘，未自选模型同样保留（温度与模型绑定解耦）', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: 'p1:gpt-4',
@@ -1128,9 +1147,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('未传温度的条目不落该键（不设置不传入）', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         bindings: [{ agentId: 'writer', modelId: null }]
@@ -1142,9 +1160,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('温度越界/非有限数/null 之外的类型一律拒绝落盘', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [] })
       const handler = getHandler('settings:binding:save')
       const { min, max } = C().agents.temperature
       for (const bad of [min - 0.1, max + 0.1, Number.NaN, '0.5', true]) {
@@ -1587,17 +1604,15 @@ describe('registerSettingsIpc', () => {
 
   describe('binding:save', () => {
     it('默认模型不存在时抛出异常', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, { defaultModelId: 'p1:nonexistent', bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: null }] })).rejects.toThrow('默认模型不存在')
     })
 
     it('显式传 null 清除磁盘默认模型', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:gpt-4', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:gpt-4', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
       const handler = getHandler('settings:binding:save')
       const result = await handler({}, { defaultModelId: null, bindings: [] })
       expect(result).toEqual({ success: true })
@@ -1606,21 +1621,45 @@ describe('registerSettingsIpc', () => {
     })
 
     it('defaultModelId 字段缺省时保留磁盘旧值', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:gpt-4', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:gpt-4', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'gpt-4' }] }] })
       const handler = getHandler('settings:binding:save')
       await handler({}, { bindings: [] })
       const writeCall = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))
       expect(writeCall?.[1]).toMatchObject({ defaultModelId: 'p1:gpt-4' })
     })
+
+    it('磁盘文件损坏：保留备份机会并拒绝覆盖（不写盘）', async () => {
+      stubBindingDisk('{坏 JSON')
+      const handler = getHandler('settings:binding:save')
+      await expect(handler({}, { defaultModelId: null, bindings: [] })).rejects.toThrow(/模型绑定文件损坏，已保留备份并拒绝覆盖/)
+      expect(mockWriteJson.mock.calls.filter((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))).toHaveLength(0)
+    })
+
+    it('磁盘文件形态无效：非对象/defaultModelId 非字符串/bindings 非数组均拒绝覆盖', async () => {
+      const handler = getHandler('settings:binding:save')
+      stubBindingDisk('[1,2]')
+      await expect(handler({}, { defaultModelId: null, bindings: [] })).rejects.toThrow('模型绑定文件形态无效（须为 JSON 对象），拒绝覆盖')
+      stubBindingDisk({ defaultModelId: 7, bindings: [] })
+      await expect(handler({}, { defaultModelId: null, bindings: [] })).rejects.toThrow('模型绑定文件 defaultModelId 形态无效，拒绝覆盖')
+      stubBindingDisk({ defaultModelId: null, bindings: 'not-array' })
+      await expect(handler({}, { defaultModelId: null, bindings: [] })).rejects.toThrow('模型绑定文件 bindings 形态无效（须为数组），拒绝覆盖')
+      expect(mockWriteJson.mock.calls.filter((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))).toHaveLength(0)
+    })
+
+    it('磁盘非缺失读取故障（EACCES）：原样拒绝不降级为空结构覆盖', async () => {
+      const permissionError = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+      mockReadFile.mockRejectedValueOnce(permissionError)
+      const handler = getHandler('settings:binding:save')
+      await expect(handler({}, { defaultModelId: null, bindings: [] })).rejects.toThrow('EACCES: permission denied')
+      expect(mockWriteJson.mock.calls.filter((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))).toHaveLength(0)
+    })
   })
 
   describe('binding:save 思考变体', () => {
     it('白名单落盘：自选模型的代理保留词表变体；未自选（modelId=null）清掉悬空变体', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:m1', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:m1', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await handler({}, {
         defaultModelId: 'p1:m1',
@@ -1643,9 +1682,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('显式 null 清除磁盘默认变体（缺键才保留旧值）', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await handler({}, { defaultModelId: 'p1:m1', defaultThinkingLevel: null, bindings: [] })
       const writeCall = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))
@@ -1654,9 +1692,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('默认模型变体非字符串（类型错误）拒绝落盘', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:m1', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:m1', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: 'p1:m1',
@@ -1668,9 +1705,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('默认模型变体非法取值拒绝落盘（未知变体会让 dsh-llm 拒整轮请求）', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: 'p1:m1', bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: 'p1:m1', bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: 'p1:m1',
@@ -1682,9 +1718,8 @@ describe('registerSettingsIpc', () => {
     })
 
     it('thinkingLevel 非词表取值时拒绝落盘（未知档位会让 dsh-llm 拒整轮请求）', async () => {
-      mockReadJson
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-        .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: null,
@@ -1996,14 +2031,12 @@ describe('settings 官方目录供应商（catalog）', () => {
 
   it('binding:save：目录模型合法（并集口径）；陈旧目录模型拒绝', async () => {
     const handler = getHandler('settings:binding:save')
-    mockReadJson
-      .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-      .mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
+    stubBindingDisk({ defaultModelId: null, bindings: [] })
+    mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
     await expect(handler({}, { defaultModelId: 'openrouter:or-1', bindings: [{ agentId: 'general', modelId: 'openrouter:or-1' }] }))
       .resolves.toEqual({ success: true })
-    mockReadJson
-      .mockResolvedValueOnce({ defaultModelId: null, bindings: [] })
-      .mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
+    stubBindingDisk({ defaultModelId: null, bindings: [] })
+    mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
     await expect(handler({}, { defaultModelId: 'openrouter:ghost', bindings: [] })).rejects.toThrow('默认模型不存在')
   })
 

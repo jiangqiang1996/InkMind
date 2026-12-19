@@ -47,6 +47,7 @@ const holders = vi.hoisted(() => ({
   mockFinishImport: vi.fn(),
   mockAbandonImport: vi.fn(),
   mockWriteLog: vi.fn(),
+  activeImports: new Map<string, string>(),
 }))
 
 vi.mock('@deepseek-ai/dsh-tools', async importOriginal => {
@@ -93,8 +94,24 @@ vi.mock('../../../src/main/agent/global-delegate.js', () => ({
 // 置备 / 搬运 / 收口桩化：工具侧只断言消费契约（真实现由 import-staging / import-place 的单测覆盖）
 vi.mock('../../../src/main/agent/import-staging.js', async importOriginal => {
   const mod = await importOriginal<typeof ImportStagingModule>()
-  return { ...mod, stageImport: holders.mockStageImport, finishImport: holders.mockFinishImport, abandonStagedImport: holders.mockAbandonImport }
+  return {
+    ...mod,
+    stageImport: holders.mockStageImport,
+    finishImport: holders.mockFinishImport,
+    abandonStagedImport: holders.mockAbandonImport,
+    assertActiveImport: (novelId: string, ownerTaskId?: string) => {
+      const owner = holders.activeImports.get(novelId)
+      if (!owner) throw new Error(`作品 ${novelId} 当前没有进行中的导入（未发起或已收口）`)
+      if (ownerTaskId !== undefined && owner !== ownerTaskId) throw new Error(`无权操作其它任务发起的导入：${novelId}`)
+      return owner
+    },
+  }
 })
+
+/** 登记在途导入归属（默认归属当前会话任务 task-1） */
+function activateImport(novelId: string, ownerTaskId = 'task-1'): void {
+  holders.activeImports.set(novelId, ownerTaskId)
+}
 
 vi.mock('../../../src/main/agent/import-place.js', async importOriginal => {
   const mod = await importOriginal<typeof PlaceModule>()
@@ -172,6 +189,7 @@ beforeEach(async () => {
   holders.mockWriteLog.mockClear()
   clearGlobalActions()
   clearMountedPaths(SESSION)
+  holders.activeImports.clear()
 })
 
 afterEach(async () => {
@@ -468,12 +486,14 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：小说不存在时中文拒绝', async () => {
+    activateImport('n9')
     holders.novels = []
     expect(parsed(await run(placeTool, { novelId: 'n9', planPath: '资料库/导入原稿/搬运计划.json' })))
       .toEqual({ code: 'EAGENT_MODEL', message: '搬运失败: 小说不存在: n9' })
   })
 
   it('import_place：工作空间未就绪时中文拒绝（不读盘不落盘）', async () => {
+    activateImport('n9')
     holders.workspaceRoot = ''
     expect(parsed(await run(placeTool, { novelId: 'n9', planPath: '资料库/导入原稿/搬运计划.json' })))
       .toEqual({ code: 'EAGENT_MODEL', message: `搬运失败: ${C().uiMessages.workspaceNotReady}` })
@@ -481,6 +501,7 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：真计划文件 + 真候选表 → 走完整搬运入口并把结果原样回执', async () => {
+    activateImport('n9')
     const novelRoot = await mkdtemp(join(tmpdir(), 'inkmind-ga-place-'))
     const importDir = join(novelRoot, C().dirNames.material, C().novelImport.sourceDir)
     await mkdir(importDir, { recursive: true })
@@ -518,6 +539,7 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：候选表缺失或损坏时按无候选表继续（计划改用显式行号即可）', async () => {
+    activateImport('n9')
     const novelRoot = await mkdtemp(join(tmpdir(), 'inkmind-ga-place-'))
     const importDir = join(novelRoot, C().dirNames.material, C().novelImport.sourceDir)
     await mkdir(importDir, { recursive: true })
@@ -534,6 +556,7 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：候选表形态不合契约（files 不是数组）按无候选表继续', async () => {
+    activateImport('n9')
     const novelRoot = await mkdtemp(join(tmpdir(), 'inkmind-ga-place-'))
     const importDir = join(novelRoot, C().dirNames.material, C().novelImport.sourceDir)
     await mkdir(importDir, { recursive: true })
@@ -550,6 +573,7 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：搬运抛错按 Error 与非 Error 两形态回报', async () => {
+    activateImport('n9')
     const novelRoot = await mkdtemp(join(tmpdir(), 'inkmind-ga-place-'))
     const importDir = join(novelRoot, C().dirNames.material, C().novelImport.sourceDir)
     await mkdir(importDir, { recursive: true })
@@ -567,6 +591,7 @@ describe('import_place / import_finish', () => {
   })
 
   it('import_place：计划缺失或损坏时中文拒绝（先写计划再搬运）', async () => {
+    activateImport('n9')
     expect(parsed(await run(placeTool, { novelId: 'n9', planPath: '资料库/导入原稿/搬运计划.json' })))
       .toEqual({ code: 'EAGENT_MODEL', message: '搬运失败: 搬运计划不存在或格式非法: 资料库/导入原稿/搬运计划.json' })
   })
@@ -578,7 +603,19 @@ describe('import_place / import_finish', () => {
       .toEqual({ code: 'EAGENT_MODEL', message: 'outcome 只能是 done 或 unfinished' })
     expect(parsed(await run(finishTool, { novelId: 'n9', outcome: 'unfinished', note: '模型中断' })))
       .toEqual({ ok: true, novelId: 'n9', outcome: 'unfinished' })
-    expect(holders.mockFinishImport).toHaveBeenCalledWith('n9', 'unfinished', '模型中断')
+    expect(holders.mockFinishImport).toHaveBeenCalledWith('n9', 'unfinished', '模型中断', 'task-1')
+  })
+
+  it('import_place：在途归属校验先于读盘：未发起或他任务发起均拒绝', async () => {
+    const planPath = `${C().dirNames.material}/${C().novelImport.sourceDir}/${C().novelImport.planFile}`
+    expect(parsed(await run(placeTool, { novelId: 'n9', planPath }))).toEqual({
+      code: 'EAGENT_MODEL', message: '搬运失败: 作品 n9 当前没有进行中的导入（未发起或已收口）',
+    })
+    activateImport('n9', 'task-other')
+    expect(parsed(await run(placeTool, { novelId: 'n9', planPath }))).toEqual({
+      code: 'EAGENT_MODEL', message: '搬运失败: 无权操作其它任务发起的导入：n9',
+    })
+    expect(holders.mockPlacePlan).not.toHaveBeenCalled()
   })
 
   it('import_finish：收口失败如实回报', async () => {

@@ -7,12 +7,13 @@
 //
 // 本进程持有的租约在跨进程判定里跳过（pid === process.pid）：本进程在途由内存登记
 // （backgroundCwd / 流水线活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { hashString } from '../../shared/pipeline/fingerprint.js'
 import { writeLog } from '../logger.js'
+import { writeJsonSync } from './json-ops.js'
 
 /** 租约文件形状（与流水线 RunLease 同构：pid + 心跳 ISO 时间戳） */
 interface BackgroundTaskLease {
@@ -63,7 +64,8 @@ export function acquireBackgroundTaskLease(novelDir: string, taskId: string): vo
     try {
       mkdirSync(leaseDir(novelDir), { recursive: true })
       const lease: BackgroundTaskLease = { pid: process.pid, at: new Date().toISOString() }
-      writeFileSync(path, JSON.stringify(lease), 'utf-8')
+      // 原子写：就地截断写时并发读者会读到半截 JSON 并误删存活租约
+      writeJsonSync(path, lease)
     } catch (error) {
       writeLog('warn', 'agent', `background_lease_write_failed path=${path} error=${String(error)}`)
     }
@@ -103,16 +105,32 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue
     const path = join(leaseDir(novelDir), entry)
-    let lease: BackgroundTaskLease
+    let raw: string
     try {
-      lease = JSON.parse(readFileSync(path, 'utf-8')) as BackgroundTaskLease
+      raw = readFileSync(path, 'utf-8')
     } catch {
-      // 无法解析的残留：按死租约清理（本目录由本模块独占，不存在需要保留的外部文件）
+      // 读取故障（权限/占用/并发删除）：无法判定，不删除且继续看其余租约
+      continue
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      // 原子写下损坏 JSON 只可能是崩溃残留：按死租约清理（本目录由本模块独占）
+      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      continue
+    }
+    const lease = parsed as Partial<BackgroundTaskLease>
+    if (typeof lease.pid !== 'number' || !Number.isInteger(lease.pid) || lease.pid <= 0) {
       try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
       continue
     }
     if (lease.pid === process.pid) continue
-    if (leaseAlive(lease)) return true
+    if (leaseAlive({ pid: lease.pid, at: typeof lease.at === 'string' ? lease.at : '' })) return true
     try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
   }
   return false

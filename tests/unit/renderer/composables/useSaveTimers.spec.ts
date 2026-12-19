@@ -5,11 +5,11 @@ import { useSaveTimers, type SaveScheduler } from '@/renderer/composables/useSav
 
 // Provide window global for the composable (vitest node environment lacks it).
 // 模块级赋值、整个文件生效；vi.useFakeTimers 会替换全局定时器，window.setTimeout 与 globalThis.setTimeout 指向同一被替换实现
-(globalThis as unknown as { window: typeof globalThis }).window = globalThis
+(globalThis as unknown as { window: typeof globalThis & { inkmind?: { log?: { write: typeof logWrite } } } }).window = globalThis
 
 /** 防抖保存失败的日志桥桩：留痕必须同时落文件日志（控制台不落盘时靠它取证） */
 const logWrite = vi.fn().mockResolvedValue(undefined)
-;(globalThis as unknown as { window: typeof globalThis }).window.inkmind = { log: { write: logWrite } } as never
+;(globalThis as unknown as { window: typeof globalThis & { inkmind?: { log?: { write: typeof logWrite } } } }).window.inkmind = { log: { write: logWrite } } as never
 
 let scheduler: SaveScheduler
 describe('useSaveTimers', () => {
@@ -270,15 +270,15 @@ describe('useSaveTimers', () => {
     it('日志桥缺失时保存失败仍按控制台留痕收口（不抛未捕获 rejection）', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
       // 无 window.inkmind.log：失败路径的可选链降级，不得连带抛出
-      const withBridge = (globalThis as unknown as { window: typeof globalThis }).window.inkmind
-      delete (globalThis as unknown as { window: typeof globalThis }).window.inkmind
+      const withBridge = (globalThis as unknown as { window: typeof globalThis & { inkmind?: { log?: { write: typeof logWrite } } } }).window.inkmind
+      delete (globalThis as unknown as { window: typeof globalThis & { inkmind?: { log?: { write: typeof logWrite } } } }).window.inkmind
       try {
         scheduler.schedule('doc-c', () => { throw new Error('bridge missing') })
         await vi.advanceTimersByTimeAsync(C().editor.saveDebounceMs)
         expect(consoleError).toHaveBeenCalledTimes(1)
         expect(consoleError.mock.calls[0][0]).toContain('key=doc-c')
       } finally {
-        ;(globalThis as unknown as { window: typeof globalThis }).window.inkmind = withBridge
+        ;(globalThis as unknown as { window: typeof globalThis & { inkmind?: { log?: { write: typeof logWrite } } } }).window.inkmind = withBridge
         consoleError.mockRestore()
       }
     })

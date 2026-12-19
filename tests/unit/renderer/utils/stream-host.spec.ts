@@ -34,8 +34,8 @@ interface Harness {
   host: ReturnType<typeof createStreamHost>
   buffers: ReturnType<typeof createStreamEventBuffers>
   messages: Map<string, ChatMessage>
-  releaseTask: ReturnType<typeof vi.fn>
-  onTaskSettled: ReturnType<typeof vi.fn>
+  releaseTask: ReturnType<typeof vi.fn<(taskId: string) => void>>
+  onTaskSettled: ReturnType<typeof vi.fn<(taskId: string, next: 'done' | 'error' | 'aborted') => void>>
   setActive(active: boolean): void
 }
 
@@ -44,8 +44,8 @@ function setup(options: { active?: boolean; decorateError?: (error: string) => s
   const buffers = createStreamEventBuffers()
   const messages = new Map<string, ChatMessage>()
   let active = options.active ?? true
-  const releaseTask = vi.fn()
-  const onTaskSettled = vi.fn()
+  const releaseTask = vi.fn<(taskId: string) => void>()
+  const onTaskSettled = vi.fn<(taskId: string, next: 'done' | 'error' | 'aborted') => void>()
   const hooks: StreamHostHooks = {
     findMessage: taskId => messages.get(taskId),
     releaseTask,

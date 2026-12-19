@@ -63,6 +63,9 @@ const SCRIPT_SETTLE: Record<string, { needle: string; prefix: string }> = {
   '【剧本:gcf-已删】': { needle: '"dataUsable":false', prefix: '删除后裁决' },
 }
 
+/** 剧本内的单次工具调用形状 */
+interface ScriptedCall { name: string; args: Record<string, unknown> }
+
 /** 剧本：user 文本标记 → 模型应发起的工具调用（标记未命中时按收束文本回复） */
 const SCRIPTS: Record<string, ScriptedCall> = {
   '【剧本:skill】': { name: 'skill', args: { name: 'echo-probe' } },

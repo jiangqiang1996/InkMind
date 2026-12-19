@@ -4,26 +4,24 @@
  * 覆盖「绑定 → 会话流式回复 → 用量台账归属 → 无渲染报错」。模型地址、协议、附加头与
  * 可选凭据统一由 INKMIND_TEST_LLM_* 环境档位注入，本用例不硬编码上游模型或请求头。
  */
-import { _electron as electron, test, expect, type ElectronApplication, type Page, type Locator } from '@playwright/test'
-import { readFileSync, writeFileSync, copyFileSync, rmSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
+import { test, expect, type ElectronApplication, type Page, type Locator } from '@playwright/test'
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { probeRealModel, resolveRealModelTarget, seedRealModelProvider, writeRealModelBindings, type RealModelTarget } from '../helpers/model-preflight'
 import { rmWithRetry } from '../helpers/cleanup'
 import { encryptTestSecret } from './helpers/mock-credentials'
-import { e2eResultsRoot } from './helpers/electron-session'
+import { e2eResultsRoot, launchElectronApp } from './helpers/electron-session'
 
-const configDir = join(homedir(), '.inkmind')
-const configFile = join(configDir, 'config.json')
+let configDir = ''
+let configFile = ''
 
 const uiErrors: string[] = []
 let app: ElectronApplication
 let page: Page
 let workspace: Page
 let workspaceRoot: string
-let backupFile: string
-let hadOriginalConfig = false
 /** 环境注入的真实 provider 目标；未配置时整组跳过。 */
 let realModel: RealModelTarget | null = null
 
@@ -56,18 +54,12 @@ function attachAudit(target: Page) {
 }
 
 async function launchWorkspace(name: string) {
-  mkdirSync(configDir, { recursive: true })
-  backupFile = join(configDir, `e2e-opencode-provider-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bak`)
-  hadOriginalConfig = existsSync(configFile)
-  if (hadOriginalConfig) copyFileSync(configFile, backupFile)
+  configDir = await mkdtemp(join(tmpdir(), 'e2e-opencode-userdata-'))
+  configFile = join(configDir, 'config.json')
   workspaceRoot = await mkdtemp(join(tmpdir(), 'e2e-opencode-provider-'))
   writeFileSync(configFile, JSON.stringify({ workspaceRoot, novels: [], uiPreferences: {} }), 'utf-8')
 
-  app = await electron.launch({
-    args: [join(process.cwd(), 'out/main/index.js'), `--user-data-dir=${configDir}`],
-    cwd: process.cwd(),
-    env: { ...process.env, NODE_ENV: 'test' },
-  })
+  app = await launchElectronApp(configDir)
   page = await app.firstWindow()
   attachAudit(page)
   app.on('window', attachAudit)
@@ -101,14 +93,10 @@ async function launchWorkspace(name: string) {
 async function teardownWorkspace() {
   try { if (app) await app.close() } catch { /* ignore */ }
   try {
-    if (backupFile && existsSync(backupFile)) {
-      writeFileSync(configFile, readFileSync(backupFile))
-      rmSync(backupFile, { force: true })
-    } else if (!hadOriginalConfig) {
-      rmSync(configFile, { force: true })
-    }
+    // 本测试独享临时 userData：会话结束整体清理，不触碰开发者 ~/.inkmind
+    if (configDir) await rmWithRetry(configDir)
   } catch (e) {
-    console.warn('[teardown] 恢复 config.json 失败:', e instanceof Error ? e.message : e)
+    console.warn('[teardown] 清理临时 userData 失败:', e instanceof Error ? e.message : e)
   }
   try {
     await rmWithRetry(workspaceRoot)

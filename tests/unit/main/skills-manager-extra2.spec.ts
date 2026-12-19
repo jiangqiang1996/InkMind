@@ -35,6 +35,7 @@ import { symlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import {
   listSkillFiles,
+  listSkillTree,
   loadDisabledSkills,
   loadSkillBindings,
   onSkillsChanged,
@@ -310,6 +311,7 @@ describe('安装残留自愈与回收目录滚动清理', () => {
     expect(entries).not.toContain('.trash-1')
     expect(entries.filter(n => n.startsWith('.trash-')).sort()).toEqual(['.trash-2', '.trash-3', '.trash-4'])
   })
+
 
   it('本轮新建回收目录并入保留上限计数：稳态磁盘滞留不超 limit', async () => {
     // 差一回归：trashDirs 若只基于创建前快照计数，已有 limit 个旧目录 + 本轮残留清理新建 1 个
@@ -1475,5 +1477,73 @@ describe('卸载定位补边', () => {
     await expect(uninstallSkill(agentDir, 'ambiguous-skill')).rejects.toThrow('技能不存在')
     // 拒绝定位即两个候选目录都不动（避免误删用户数据）
     expect((await readdir(skillsDir)).sort()).toEqual(['dup-one', 'dup-two'])
+  })
+})
+
+
+describe('安装残留补充', () => {
+  it('原子替换中转目录 <target>.tmp-<uuid> 被识别为内部残留并移入回收目录', async () => {
+    const uuid = '00000000-0000-4000-8000-000000000000'
+    const tmpDir = `stale-target.tmp-${uuid}`
+    await mkdir(join(skillsDir, tmpDir), { recursive: true })
+    const source = join(workDir, 'src-tmp-uuid')
+    await writeSkill(source, 'ok-tmp', '技能')
+
+    const result = await installSkillsFromDirectory(agentDir, source)
+    expect(result.installed.map(s => s.id)).toEqual(['ok-tmp'])
+
+    const entries = await readdir(skillsDir)
+    expect(entries).not.toContain(tmpDir)
+    const trash = entries.filter(n => n.startsWith('.trash-'))
+    expect(trash).toHaveLength(1)
+    expect(await readdir(join(skillsDir, trash[0]))).toEqual([tmpDir])
+  })
+})
+
+// ============================================================
+// 技能目录树读取异常与启用态兜底
+// ============================================================
+describe('listSkillTree 边界与容错', () => {
+  it('子目录 readdir 故障降级为空子节点；子文件 lstat 故障跳过该条', async () => {
+    await writeSkill(skillsDir, 'tree-b')
+    const nestedDir = join(skillsDir, 'tree-b', 'references')
+    await mkdir(nestedDir, { recursive: true })
+    await writeFile(join(nestedDir, 'keep.md'), 'x', 'utf-8')
+    await writeFile(join(skillsDir, 'tree-b', 'vanish.md'), 'y', 'utf-8')
+    rules.push({ method: 'readdir', match: args => String(args[0]) === nestedDir, error: errno('EACCES') })
+    rules.push({ method: 'lstat', match: args => String(args[0]).endsWith('vanish.md'), error: errno('EIO') })
+
+    const snapshot = await listSkillTree(agentDir)
+    const root = snapshot.skills.find(node => node.key === 'tree-b')
+    const dirNode = root?.children?.find(child => child.label === 'references')
+    expect(dirNode?.children).toEqual([])
+    expect(root?.children?.some(child => child.label === 'vanish.md')).toBe(false)
+  })
+
+  it('单文件技能列出后 lstat 失败：跳过该根节点而不整体失败', async () => {
+    const singlePath = join(skillsDir, 'solo-vanish.md')
+    await writeFile(singlePath, '独立技能内容', 'utf-8')
+    rules.push({
+      method: 'lstat',
+      match: args => String(args[0]) === singlePath,
+      error: errno('EIO'),
+      skip: 1,
+    })
+
+    const snapshot = await listSkillTree(agentDir)
+    expect(snapshot.skills.some(node => node.key === 'solo-vanish')).toBe(false)
+  })
+
+  it('技能停用清单读取失败时树仍返回，启用态按默认 on 兜底', async () => {
+    await writeSkill(skillsDir, 'tree-a')
+    const bundleBindings = join(bundleDir, 'agents', 'skill-bindings.json')
+    await writeFile(bundleBindings, '{坏', 'utf-8')
+    try {
+      const snapshot = await listSkillTree(agentDir)
+      const node = snapshot.skills.find(item => item.key === 'tree-a')
+      expect(node?.skill?.disabledState).toBe('on')
+    } finally {
+      await writeFile(bundleBindings, JSON.stringify({ bindings: {} }), 'utf-8')
+    }
   })
 })

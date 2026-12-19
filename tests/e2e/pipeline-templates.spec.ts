@@ -33,7 +33,7 @@ const TASK_INPUT = '只写第一场，务必加雨'
 
 /** 区块 / 模板 / 流水线在盘上的 JSON 形态（e2e 只做结构断言，类型就地声明） */
 type Json = Record<string, unknown>
-interface TemplateJson { id: string, name: string, description: string, blocks: Json[] }
+interface TemplateJson { id: string, name: string, description: string, kind?: string, blocks: Json[] }
 interface PipelineJson { id: string, name: string, description?: string, blocks: Json[] }
 interface RunJson {
   runId: string
@@ -59,7 +59,7 @@ const pipe = {
 /** 工作空间模板全集（经模板 IPC 读取，读侧与面板同一份归一化结果） */
 async function workspaceTemplates(): Promise<TemplateJson[]> {
   const result = await ws.evaluate(async () => window.inkmind.pipeline.templates())
-  return result.templates as TemplateJson[]
+  return result.templates as unknown as TemplateJson[]
 }
 
 /** 小说盘上的流水线定义文件（`.inkmind/pipelines/*.json`；目录可能不存在） */
@@ -137,7 +137,7 @@ test.beforeAll(async () => {
   expect(novelId, '工作台窗口的 hash 未给出小说 id').toBeTruthy()
   // T4 前置：工作项撞键流水线（PLAN 编译期硬拒绝）。经原始 IPC 落盘必须在面板首次装载前，
   // 否则渲染层 store 的 pipelines 列表不含它、面板里没有卡片可点
-  await ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload), {
+  await ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload as Parameters<typeof window.inkmind.pipeline.create>[0]), {
     novelId,
     name: COLLIDE_PIPELINE,
     blocks: [{

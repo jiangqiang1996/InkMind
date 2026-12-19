@@ -309,7 +309,7 @@ function hasPendingAuthoring(): boolean {
 
 /** 关窗/切书前真正等待落盘完成（宿主 beforeunload 只等这个 promise）：定时器清掉后
  *  仍以本地草稿为准各发一次保存，失败留在未落盘原因里供作者重试。 */
-async function flushPendingAuthoring(): Promise<void> {
+async function flushPendingAuthoring(): Promise<boolean> {
   const pending = new Set([
     ...authoringTimers.keys(),
     ...authoringMetaTimers.keys(),
@@ -324,6 +324,8 @@ async function flushPendingAuthoring(): Promise<void> {
     const meta = authoringMetaDrafts.value[pipelineId]
     if (meta) await persistAuthoringMeta(pipelineId, meta)
   }))
+  // 任一草稿因校验/写盘失败仍留在本地时返回 false：宿主中止关窗/路由离开并保留重试入口
+  return !hasPendingAuthoring()
 }
 
 const unregisterPendingSave = registerPendingSave({

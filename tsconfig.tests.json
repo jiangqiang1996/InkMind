@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "tests/e2e/**/*.ts",
+    "tests/unit/renderer/**/*.ts",
+    "tests/helpers/**/*.ts",
+    "tests/fixtures/**/*.ts",
+    "src/inkmind-api.d.ts",
+    "src/vite-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "out",
+    "dist"
+  ]
+}

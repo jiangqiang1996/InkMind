@@ -549,3 +549,40 @@ describe('确认卡执行器 · 设置段与自定义代理、插件（能力清
     }
   })
 })
+
+describe('确认卡执行器 · 版本回滚（rollbackVersion）', () => {
+  it('参数非法与能力清单缺项：失败并给中文原因', async () => {
+    const invalid = await confirmAndRun('rollbackVersion', { novelId: '', versionId: 'v1' })
+    expect(invalid.status).toBe('failed')
+    expect(invalid.result?.message).toContain('版本回滚参数无效')
+
+    const missing = await confirmAndRun('rollbackVersion', { novelId: 'nv-1', versionId: 'v1' })
+    expect(missing.status).toBe('failed')
+    expect(missing.result?.message).toContain('能力清单缺少 rollback_version')
+  })
+
+  it('回滚未执行（目标内容已变）：失败并提示重新查看版本', async () => {
+    const run = vi.fn(async () => ({ success: false, reason: 'target changed' }))
+    h.capabilities.set('rollback_version', { run })
+    const card = await confirmAndRun('rollbackVersion', { novelId: 'nv-1', versionId: 'v1' })
+    expect(card.status).toBe('failed')
+    expect(card.result?.message).toContain('回滚未执行（target changed）')
+    expect(run).toHaveBeenCalledWith({ novelId: 'nv-1', versionId: 'v1' })
+  })
+
+  it('回滚成功：透传可选 content，回执附带落盘文件路径', async () => {
+    const run = vi.fn(async () => ({ success: true, filePath: '正文/第一章.md' }))
+    h.capabilities.set('rollback_version', { run })
+    const card = await confirmAndRun('rollbackVersion', { novelId: 'nv-1', versionId: 'v1', content: '回滚后的正文' })
+    expect(card.status).toBe('executed')
+    expect(card.result?.message).toBe('版本已回滚：正文/第一章.md')
+    expect(run).toHaveBeenCalledWith({ novelId: 'nv-1', versionId: 'v1', content: '回滚后的正文' })
+
+    const noPath = vi.fn(async () => ({ success: true }))
+    h.capabilities.set('rollback_version', { run: noPath })
+    const plain = await confirmAndRun('rollbackVersion', { novelId: 'nv-1', versionId: 'v2' })
+    expect(plain.status).toBe('executed')
+    expect(plain.result?.message).toBe('版本已回滚')
+    expect(noPath).toHaveBeenCalledWith({ novelId: 'nv-1', versionId: 'v2' })
+  })
+})

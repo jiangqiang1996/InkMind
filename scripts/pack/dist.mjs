@@ -324,8 +324,9 @@ try {
   }
 
   // 全部平台都被宿主降级跳过 = 零产物：按失败退出，防止 CI 把空结果当成功
-  if (!dirOnly && builtCount === 0) {
-    throw new Error(`所有请求平台（${platforms.join(',')}）均无可构建目标：口味 ${effectiveFlavor} 的目标全部依赖 ${osPlatform()} 之外的宿主，请换宿主构建或改口味`)
+  // 零产物一律失败（含 --dir：此前只校验非 dir 分支，空目录产物会被 CI 当成功）
+  if (builtCount === 0) {
+    throw new Error(`所有请求平台（${platforms.join(',')}）均无可构建目标或零产物：${dirOnly ? '--dir 免安装目录未产出任何平台' : `口味 ${effectiveFlavor} 的目标全部依赖 ${osPlatform()} 之外的宿主`}，请换宿主构建或改口味`)
   }
   log(`[dist] 构建成功（${dirOnly ? '--dir' : builtCount + ' 个平台'}），产物见 dist/`)
 } catch (error) {

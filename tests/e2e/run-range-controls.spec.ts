@@ -31,7 +31,7 @@ let novelId = ''
 const pipe = {
   list: () => ws.evaluate(async (payload) => window.inkmind.pipeline.list(payload), { novelId }),
   create: (name: string, blocks: Array<Record<string, unknown>>) =>
-    ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload), { novelId, name, blocks }),
+    ws.evaluate(async (payload) => window.inkmind.pipeline.create(payload as unknown as Parameters<typeof window.inkmind.pipeline.create>[0]), { novelId, name, blocks }),
   plan: (pipelineId: string, params?: Record<string, unknown>) =>
     ws.evaluate(async (payload) => window.inkmind.pipeline.plan(payload), { novelId, pipelineId, ...(params ? { params } : {}) }),
 }

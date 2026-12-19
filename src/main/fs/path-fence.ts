@@ -94,6 +94,11 @@ export function validatePath(cwd: string, relPath: string): FencedPath {
   if (normalizedRel.includes(':')) {
     throw new Error('路径无效：不允许 NTFS 备用数据流（相对路径中含冒号）')
   }
+  // Win32 路径段尾随空格/点会被 CreateFileW 静默剥离：'正文 /第1章.txt' 与 '正文/第1章.txt'
+  // 是同一物理文件，若放行会让文件锁、版本历史与正文分类按不同拼写得出相异裁决。
+  if (normalizedRel !== '.' && normalizedRel.split('/').some(segment => /[ .]$/.test(segment))) {
+    throw new Error('路径无效：路径段不能以空格或点结尾')
+  }
   // canonicalRel 是 boundary 内的 realPath 逐段投影的结果（suffix 由 dirname/basename 累积，
   // 不含 '..' 段），必然仍落在 boundary 之内——越界裁决已由 nearestExistingRealPath 对 realPath 完成
   const canonicalRel = toNativePosix(relative(boundary, nearest.canonicalPath))

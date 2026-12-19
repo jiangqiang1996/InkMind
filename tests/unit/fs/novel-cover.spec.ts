@@ -15,7 +15,7 @@ import type { AppConstants } from '../../../src/shared/app-constants'
 import { rmWithRetry } from '../../helpers/cleanup'
 
 /** stat 失败注入：模拟「readdir 列出后、stat 前文件消失/无权限」的真实窗口（其余调用原样透传） */
-const h = vi.hoisted(() => ({ statFailFragment: '' }))
+const h = vi.hoisted(() => ({ statFailFragment: '', readdirFail: false }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
@@ -24,6 +24,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       h.statFailFragment && String(args[0]).includes(h.statFailFragment)
         ? Promise.reject(new Error('ENOENT: 模拟读取失败'))
         : actual.stat(...args),
+    readdir: (...args: Parameters<typeof actual.readdir>) =>
+      h.readdirFail ? Promise.reject(new Error('EACCES: 模拟目录读取失败')) : actual.readdir(...args),
   }
 })
 
@@ -50,6 +52,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   h.statFailFragment = ''
+  h.readdirFail = false
   vi.restoreAllMocks()
   await rmWithRetry(root)
 })
@@ -120,6 +123,12 @@ describe('findNovelCover', () => {
 
   it('同名目录不算封面（只认普通文件）', async () => {
     await mkdir(join(root, COVER_DIR, '封面-9.png'), { recursive: true })
+    expect(await cover.findNovelCover(root)).toBeNull()
+  })
+
+  it('封面目录在围栏通过后读取失败：返回 null 不炸（调用方回落占位图）', async () => {
+    await putCover('封面-1.png', 1_600_000_100)
+    h.readdirFail = true
     expect(await cover.findNovelCover(root)).toBeNull()
   })
 })

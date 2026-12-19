@@ -27,7 +27,7 @@ const SESSION_PREFIX = C().storageKeys.chatSessionPrefix
 const GENERAL_ID = C().agents.generalId
 
 function makeAgent(agentId: AgentMeta['agentId']): AgentMeta {
-  return { agentId, label: C().agents.labels[agentId] ?? agentId, directory: null, trigger: 'manual' }
+  return { agentId, label: (C().agents.labels as Record<string, string>)[agentId] ?? agentId, directory: null, trigger: 'manual', kind: 'builtin' }
 }
 
 function makeMessage(role: 'user' | 'assistant', content: string): ChatMessage {
@@ -489,7 +489,7 @@ describe('chat store — IPC 失败与陈旧响应补充', () => {
 
     const accepted = await store.sendMessage('继续写第三章')
 
-    expect(accepted).toBe(true)
+    expect(accepted).toBe(false)
     expect(store.messages).toEqual([])
   })
 
@@ -543,7 +543,7 @@ describe('chat store — IPC 失败与陈旧响应补充', () => {
 
     const accepted = await store.sendMessage('hi')
 
-    expect(accepted).toBe(true)
+    expect(accepted).toBe(false)
     expect(inkmind.agent.abort).toHaveBeenCalledWith({ taskId: 'stale-task' })
     expect(store.messages).toEqual([])
     expect(store.chatState).toBe('idle')

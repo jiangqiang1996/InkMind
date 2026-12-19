@@ -160,7 +160,7 @@ function isHan(ch) {
 
 function round(value, digits = 2) {
   const factor = 10 ** digits
-  return Math.round(value * factor) / factor
+  return Math.round((value + Number.EPSILON) * factor) / factor
 }
 
 function per(count, base, scale) {
@@ -562,7 +562,8 @@ function buildDeviation(targetMetrics, referenceMetrics) {
     const t = pickMetric(targetMetrics, path) ?? 0
     const r = pickMetric(referenceMetrics, path) ?? 0
     const base = Math.max(Math.abs(r), 0.01)
-    const deviationPercent = round((Math.abs(t - r) / base) * 100, 1)
+    const rawDeviationPercent = (Math.abs(t - r) / base) * 100
+    const deviationPercent = round(rawDeviationPercent, 1)
     return {
       metric: path,
       label,
@@ -570,7 +571,8 @@ function buildDeviation(targetMetrics, referenceMetrics) {
       reference: r,
       deviationPercent,
       threshold: DEVIATION_THRESHOLD_PERCENT,
-      exceeded: deviationPercent > DEVIATION_THRESHOLD_PERCENT,
+      // 阈值按未舍入的原始偏差判定：先舍入再比较会把 30.04% 判成未超、或 29.96% 判成超阈值
+      exceeded: rawDeviationPercent > DEVIATION_THRESHOLD_PERCENT,
     }
   })
 }

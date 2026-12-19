@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { useAgentEvents } from '@/renderer/composables/useAgentEvents'
 import type { WorkspaceAgentEventHandlers } from '@/renderer/composables/useAgentEvents'
 
@@ -467,7 +467,7 @@ describe('useAgentEvents', () => {
     // onReasoning 是第 3 个注册通道：此前 onTreeChanged/onTextDelta 已注册成功
     const failure = new Error('ipc channel broken')
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    mocks.agentMock.onReasoning.mockImplementation(() => { throw failure })
+    ;(mocks.agentMock.onReasoning as unknown as Mock<(handler: (payload: unknown) => void) => Remover>).mockImplementation(() => { throw failure })
     const bridge = useAgentEvents(handlers)
 
     // start() 为即发即弃：同步 rethrow 会成为调用方 onMounted 的未捕获异常，降级为留痕
@@ -489,7 +489,7 @@ describe('useAgentEvents', () => {
     const bridge = useAgentEvents(handlers)
     bridge.start()
     // remover 由订阅过程注入，故须在 start 之后再改写其行为
-    mocks.removers.onTreeChanged.mockImplementation(() => { throw new Error('remover broken') })
+    ;(mocks.removers.onTreeChanged as unknown as Mock<() => void>).mockImplementation(() => { throw new Error('remover broken') })
 
     expect(() => bridge.stop()).not.toThrow()
     // 首个 remover 抛错后仍继续清理剩余通道

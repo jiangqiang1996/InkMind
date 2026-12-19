@@ -162,7 +162,7 @@ export async function updateAgentToolBindings(
     const scopes = await effectiveScopes(inkmindDir)
     assertToolsAllowedForScope(scopes[id] ?? defaultScopeFor(id), normalized)
     await withSettingsFileLock(async () => {
-      const current = await effectiveToolBindings(inkmindDir)
+      const current = await effectiveToolBindings(inkmindDir, { strict: true })
       current[id] = normalized
       await persistToolBindings(inkmindDir, current)
     })

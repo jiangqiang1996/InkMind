@@ -12,7 +12,9 @@
 // 文件读写权限不在本层：所有代理的文件可达范围由会话 cwd 决定（小说目录或工作空间根），
 // 加上用户本轮选择的外部只读票据，故本模块不持有也不读取任何路径矩阵。
 import { join } from 'node:path'
+import { copyFile, readFile } from 'node:fs/promises'
 import { readJson, writeJson } from './json-ops.js'
+import { describeError } from '../../shared/error-text.js'
 import { readBundledToolBindings, readBundledSkillBindings, readBundledDisabledSkills, readBundledDirectoryMapping, readBundledScopeMatrix } from './builtin-defaults.js'
 import { C } from '../../shared/app-config.js'
 import { agentIds, isAgentScope, type AgentId, type AgentScope } from '../../shared/types/agent.js'
@@ -73,9 +75,44 @@ async function readBindingsMatrix(
   return normalized
 }
 
+/** 读-改-写路径的严格读取：缺失返回 undefined；损坏保留 .bak 备份并抛错拒绝覆盖
+ *  （宽容易把损坏文件折成出厂默认再整档覆写，未提交的既有用户配置会被静默抹掉） */
+async function readJsonStrictForWrite(filePath: string, label: string): Promise<unknown> {
+  let raw: string
+  try {
+    raw = await readFile(filePath, 'utf-8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw new Error(`${label}读取失败，拒绝覆盖：${describeError(error)}`)
+  }
+  try {
+    return JSON.parse(raw) as unknown
+  } catch (error) {
+    await copyFile(filePath, `${filePath}.bak`).catch(() => undefined)
+    throw new Error(`${label}文件损坏，已保留备份并拒绝覆盖：${describeError(error)}`)
+  }
+}
+
+/** 严格读取工具绑定表（写路径专用）：仅在文件缺失时回退出厂默认；损坏/形态无效拒绝整档覆盖 */
+async function readToolBindingsStrict(inkmindDir: string): Promise<ToolBindingMatrix> {
+  const filePath = agentFilePath(inkmindDir, C().paths.toolBindingsFile)
+  const parsed = await readJsonStrictForWrite(filePath, '工作空间工具绑定')
+  if (parsed === undefined) return readBundledToolBindings()
+  if (!isPlainObject(parsed) || !isPlainObject((parsed as { bindings?: unknown }).bindings)) {
+    throw new Error('工作空间工具绑定文件形态无效（须含 bindings 对象），拒绝覆盖')
+  }
+  const bindings = (parsed as { bindings: Record<string, unknown> }).bindings
+  for (const [agentId, value] of Object.entries(bindings)) {
+    if (!Array.isArray(value)) throw new Error(`工作空间工具绑定文件含无效条目（${agentId}），拒绝覆盖`)
+  }
+  return normalizeStringArrayMap(bindings)
+}
+
 /** 生效工具绑定 = 工作空间 tool-bindings.json 的 bindings 键（缺失/损坏自动恢复出厂默认）。
- *  general 行是合法的出厂条目（通用代理与其余内置代理同表维护），读取时原样保留 */
-export function effectiveToolBindings(inkmindDir: string): Promise<ToolBindingMatrix> {
+ *  general 行是合法的出厂条目（通用代理与其余内置代理同表维护），读取时原样保留。
+ *  strict=true 供读-改-写路径使用：仅缺失回退出厂，损坏/形态无效抛错拒绝覆盖。 */
+export function effectiveToolBindings(inkmindDir: string, options: { strict?: boolean } = {}): Promise<ToolBindingMatrix> {
+  if (options.strict === true) return readToolBindingsStrict(inkmindDir)
   return readBindingsMatrix(inkmindDir, C().paths.toolBindingsFile, '工具绑定', readBundledToolBindings, false)
 }
 
@@ -137,7 +174,18 @@ export function defaultScopeFor(agentId: string): AgentScope {
 
 /** 生效作用域矩阵 = 工作空间 scope-matrix.json（缺失/损坏/顶层形状无效自动恢复出厂默认；
  *  条目级非法值回退该代理的出厂值，出厂也无条目回退 defaultScopeFor——手工改坏单条不整体失效） */
-export async function effectiveScopes(inkmindDir: string): Promise<ScopeMatrix> {
+export async function effectiveScopes(inkmindDir: string, options: { strict?: boolean } = {}): Promise<ScopeMatrix> {
+  if (options.strict === true) {
+    const parsed = await readJsonStrictForWrite(agentFilePath(inkmindDir, C().paths.scopeMatrixFile), '工作空间作用域矩阵')
+    if (parsed === undefined) return readBundledScopeMatrix()
+    if (!isPlainObject(parsed)) throw new Error('工作空间作用域矩阵形态无效（须为 JSON 对象），拒绝覆盖')
+    const matrix: ScopeMatrix = {}
+    for (const [agentId, scope] of Object.entries(parsed)) {
+      if (!isAgentScope(scope)) throw new Error(`工作空间作用域矩阵含无效条目（${agentId}），拒绝覆盖`)
+      matrix[agentId] = scope
+    }
+    return matrix
+  }
   const file = await readJson<unknown>(agentFilePath(inkmindDir, C().paths.scopeMatrixFile), null)
   let bundled: ScopeMatrix | null = null
   const bundledOf = async (): Promise<ScopeMatrix> => {

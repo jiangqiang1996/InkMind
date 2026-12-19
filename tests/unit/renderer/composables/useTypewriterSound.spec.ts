@@ -159,7 +159,7 @@ describe('useTypewriterSound', () => {
         altKey: false,
         isComposing: false,
         target: { closest: (sel: string) => (sel === '.cm-editor' ? { mark: true } : null) },
-      })
+      } as unknown as Event)
       expect(lastCtx.createBufferSource).toHaveBeenCalledTimes(1)
     })
   })
@@ -223,7 +223,7 @@ describe('useTypewriterSound', () => {
       return sound
     }
 
-    function makeKeydownEvent(overrides: Record<string, unknown> = {}) {
+    function makeKeydownEvent(overrides: Record<string, unknown> = {}): Event {
       return {
         type: 'keydown',
         key: 'a',
@@ -233,7 +233,7 @@ describe('useTypewriterSound', () => {
         isComposing: false,
         target: { closest: (sel: string) => (sel === '.canvas-codemirror' || sel === '.cm-editor' ? { mark: true } : null) },
         ...overrides,
-      }
+      } as unknown as Event
     }
 
     it('普通字符键播放声音', async () => {
@@ -328,7 +328,7 @@ describe('useTypewriterSound', () => {
       return sound
     }
 
-    function makeKeydownEvent() {
+    function makeKeydownEvent(): Event {
       return {
         type: 'keydown',
         key: 'a',
@@ -337,7 +337,7 @@ describe('useTypewriterSound', () => {
         altKey: false,
         isComposing: false,
         target: { closest: (sel: string) => (sel === '.canvas-codemirror' || sel === '.cm-editor' ? { mark: true } : null) },
-      }
+      } as unknown as Event
     }
 
     it('挂起状态的 AudioContext 被恢复', async () => {
@@ -422,7 +422,7 @@ describe('useTypewriterSound', () => {
   })
 
   describe('播放资源复用与释放', () => {
-    function makeKeydownEvent(key = 'a') {
+    function makeKeydownEvent(key = 'a'): Event {
       return {
         type: 'keydown',
         key,
@@ -431,7 +431,7 @@ describe('useTypewriterSound', () => {
         altKey: false,
         isComposing: false,
         target: { closest: (sel: string) => (sel === '.canvas-codemirror' || sel === '.cm-editor' ? { mark: true } : null) },
-      }
+      } as unknown as Event
     }
 
     /** 计数构造器：每次 new AudioContext 产生独立实例，观测「复用 vs 重建」 */

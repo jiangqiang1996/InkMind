@@ -8,6 +8,7 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { isLoaderProtectedConfigPath, overrideValueMismatch, reloadAppConstants } from '../app-config.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
+import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { writeJson } from '../fs/json-ops.js'
 import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 import { parseMcpConfigStrict, saveMcpConfigText } from '../mcp/mcp-config.js'
@@ -158,7 +159,11 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     const sourceDir = typeof args.sourceDir === 'string' ? args.sourceDir.trim() : ''
     if (!sourceDir) throw new Error('缺少 sourceDir 参数')
     if (!isAbsolute(sourceDir)) throw new Error(`sourceDir 仅接受绝对路径: ${sourceDir}`)
-    const installed = await installSkillsFromDirectory(agentDir, sourceDir)
+    // 能力清单可经对外/内部 MCP 直接调用（无挂载票据）：仅允许工作空间内的真实目录作为技能源，
+    // 拒绝模型指定任意宿主目录并把其中文件复制进工作区后读取（目录穿越/越权读取面）。
+    // 桌面设置页的目录安装走 IPC（用户亲手选择），不受此限。
+    const checked = assertCanonicalWorkspacePath(root, sourceDir, { kind: 'directory', blockConfig: true })
+    const installed = await installSkillsFromDirectory(agentDir, checked.absPath)
     invalidateFlavorLexiconCache()
     broadcastConfigChanged('skillBindings')
     return installed

@@ -125,6 +125,9 @@ function run(runId: string, overrides: Partial<PipelineRun> = {}): PipelineRun {
     startedAt: '2026-01-01T00:00:00.000Z',
     units: {},
     plannedUnitCount: 1,
+    attempt: 1,
+    resumeCount: 0,
+    activeMs: 0,
     stats: { tokens: { input: 0, output: 0, cacheRead: 0 }, modelCalls: 0, repairRounds: 0, failedUnits: 0 },
     ...overrides,
   }
@@ -653,8 +656,8 @@ describe('单元详情修订守卫', () => {
     emit('progress', { runId: 'r1', unitKey: 'a', agentId: 'writer', turn: { instruction: '按章纲写正文' } })
     emit('progress', { runId: 'r1', unitKey: 'a', agentId: 'writer', textDelta: '正文开头' })
     const detail = await store.loadUnitDetail('n1', 'r1', 'a')
-    expect(detail?.conversation.map(message => message.role)).toEqual(['user', 'assistant'])
-    expect(detail?.conversation[1].content).toContain('正文开头')
+    expect(detail?.conversation?.map(message => message.role)).toEqual(['user', 'assistant'])
+    expect(detail?.conversation?.[1].content).toContain('正文开头')
     expect(stub.runDetail).not.toHaveBeenCalled()
   })
 
@@ -817,7 +820,7 @@ describe('CRUD 与模板', () => {
   it('补齐出厂模板：走 IPC 后重读清单并回报新增条目', async () => {
     const store = usePipelineStore()
     const merge = vi.fn(async () => ({ success: true, templates: [], added: ['t2'] }))
-    ;(globalThis.window as unknown as Record<string, Record<string, unknown>>).inkmind.settings.templateFactoryMerge = merge
+    ;(globalThis.window as unknown as { inkmind: { settings: Record<string, unknown> } }).inkmind.settings.templateFactoryMerge = merge
     stub.templates.mockResolvedValueOnce({ templates: [{ id: 't2', name: '乙', description: '', blocks: [] }] })
     await expect(store.mergeFactoryTemplates()).resolves.toEqual(['t2'])
     expect(store.templates.map(item => item.id)).toEqual(['t2'])
@@ -867,7 +870,7 @@ describe('竞态留痕（日志桥不阻断状态机）', () => {
     release()
     await slow
     expect(logWrite).toHaveBeenCalledTimes(1)
-    const [level, text] = logWrite.mock.calls[0] as [string, string, string]
+    const [level, text] = logWrite.mock.calls[0] as unknown as [string, string, string]
     expect(level).toBe('warn')
     expect(text).toContain('丢弃过期运行历史响应')
   })
@@ -1108,7 +1111,7 @@ describe('事件归约补面', () => {
     store.subscribePipelineEvents('n1')
     emit('progress', { runId: 'r0', unitKey: 'a', agentId: 'writer', turn: { instruction: '按章纲写正文' } })
     emit('progress', { runId: 'r0', unitKey: 'a', agentId: 'writer', textDelta: '续写正文' })
-    expect(store.activeRun?.units.a.conversation.map(message => message.role)).toEqual(['user', 'assistant'])
+    expect(store.activeRun?.units.a?.conversation?.map(message => message.role)).toEqual(['user', 'assistant'])
     expect(store.activeRun?.units.a.output).toContain('续写正文')
   })
 

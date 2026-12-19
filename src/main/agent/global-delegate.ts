@@ -124,13 +124,13 @@ export function abortDelegatedRun(key: string): boolean {
  *  委派任务的技能由全局助手模型选定而非用户手输，故在此把 id 还原成手势 token 拼到任务正文前，
  *  正文注入仍归官方监听器（`<skill_content>` 形态、绑定门控都走 provider）。
  *  绑定校验沿用可见性单一真源 resolveSkillsForAgent：未绑定/已停用 id 跳过并留痕。 */
-async function buildSkillGesturePrefix(agentDir: string, agentId: string, skillIds: string[]): Promise<string> {
+async function buildSkillGesturePrefix(agentDir: string, agentId: string, skillIds: string[], projectKind: 'novel' | 'screenplay' | null): Promise<string> {
   const requested = skillIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim())
   if (requested.length === 0) return ''
   try {
     const { runtimeToolNames } = await loadDshRuntime()
     const allowedTools = await resolveAgentAllowedTools(agentDir, agentId, runtimeToolNames(), 'novel')
-    const bound = new Set((await resolveSkillsForAgent(agentDir, agentId, { allowedTools })).map(skill => skill.id))
+    const bound = new Set((await resolveSkillsForAgent(agentDir, agentId, { allowedTools, projectKind })).map(skill => skill.id))
     return requested
       .filter(id => {
         if (bound.has(id)) return true
@@ -252,7 +252,7 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
     // 文件这类故障因此长期无解）。工具面缺失 write 时日志必须能一眼看出。
     writeLog('info', 'agent', `[delegate-security] delegate_tool_face novel=${targetNovelId} target=${input.agentId} effectiveTools=${JSON.stringify(allowedTools)}`)
     const persona = await buildAgentPersona(agentDir, input.agentId)
-    const skillGestures = await buildSkillGesturePrefix(agentDir, input.agentId, input.skillIds ?? [])
+    const skillGestures = await buildSkillGesturePrefix(agentDir, input.agentId, input.skillIds ?? [], projectKind ?? null)
     const prompt = skillGestures ? `${skillGestures}\n${input.task}` : input.task
 
     const onWrite = async (params: AgentWriteRequest): Promise<{ filePath: string }> => {

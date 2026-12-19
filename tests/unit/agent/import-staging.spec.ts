@@ -60,6 +60,7 @@ import {
   settleStagedImportsForTask,
   stageImport,
 } from '../../../src/main/agent/import-staging.js'
+import { getWorkspaceRoot } from '../../../src/main/fs/workspace-init.js'
 import { C } from '../../../src/shared/app-config.js'
 import { rmWithRetry } from '../../helpers/cleanup'
 
@@ -259,6 +260,10 @@ describe('import-staging / 收口', () => {
     await makeNovelWithLedger(LEDGER_WITH_ONE_CHAPTER)
   })
 
+  afterEach(() => {
+    abandonStagedImport('nv-abc')
+  })
+
   it('done：清除导入态、摘在途登记、广播列表', async () => {
     await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
     holders.broadcastNovelsChanged.mockClear()
@@ -278,20 +283,42 @@ describe('import-staging / 收口', () => {
   })
 
   it('工作空间未就绪时 done 拒绝收口（fail-closed：无从核对就不放书进列表）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     holders.workspaceRoot = null
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/工作空间不可用/)
     expect(holders.updateNovelImportState).not.toHaveBeenCalled()
+    expect(isImportRunning('nv-abc')).toBe(true)
   })
 
   it('工作空间未就绪时 unfinished 照常收口（未完成不受台账约束）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
     holders.workspaceRoot = null
     await expect(finishImport('nv-abc', 'unfinished')).resolves.toBeUndefined()
+    expect(isImportRunning('nv-abc')).toBe(false)
   })
 
   it('窗口管理器尚未注入时收口不炸（模块不依赖装配顺序）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     attachImportStagingWindowManager(null as never)
     await expect(finishImport('nv-abc', 'done')).resolves.toBeUndefined()
-    expect(holders.updateNovelImportState).toHaveBeenCalled()
+    expect(holders.updateNovelImportState).toHaveBeenCalledWith('C:/ws', 'nv-abc', undefined, 'C:/fake/config.json')
+  })
+
+  it('未发起或已收口的导入拒绝再次收口（归属校验先于写盘）', async () => {
+    holders.updateNovelImportState.mockClear()
+    await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/没有进行中的导入/)
+    await expect(finishImport('nv-abc', 'unfinished')).rejects.toThrow(/没有进行中的导入/)
+    expect(holders.updateNovelImportState).not.toHaveBeenCalled()
+  })
+
+  it('他任务不能收口本任务发起的导入', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-owner' })
+    holders.updateNovelImportState.mockClear()
+    await expect(finishImport('nv-abc', 'unfinished', undefined, 'task-other')).rejects.toThrow(/无权操作其它任务/)
+    expect(holders.updateNovelImportState).not.toHaveBeenCalled()
+    expect(isImportRunning('nv-abc')).toBe(true)
   })
 
   it('收口写态失败：拒绝并向模型报错，在途登记保留以便重试（不谎报成功）', async () => {
@@ -324,13 +351,18 @@ describe('import-staging / 收口', () => {
   })
 
   it('done 且台账登记的文件被删：拒绝收口（台账不能替代磁盘事实）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     const dir = await makeNovelWithLedger(LEDGER_WITH_ONE_CHAPTER)
     await rm(join(dir, ...LEDGER_WITH_ONE_CHAPTER.chapters[0]!.bodyPath.split('/')))
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/文件不存在/)
     expect(holders.updateNovelImportState).not.toHaveBeenCalled()
+    expect(isImportRunning('nv-abc')).toBe(true)
   })
 
   it('done 且台账登记的摘要与磁盘不一致（被改写）：拒绝收口', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     const dir = await makeNovelWithLedger(LEDGER_WITH_ONE_CHAPTER)
     await writeFile(join(dir, ...LEDGER_WITH_ONE_CHAPTER.chapters[0]!.bodyPath.split('/')), '被篡改的内容', 'utf-8')
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/内容与搬运台账不一致/)
@@ -367,7 +399,11 @@ describe('import-staging / 收口', () => {
         await writeFile(join(dir, '设计', '角色.md'), '被篡改的设计稿', 'utf-8')
       }
       holders.novelRecordPath = dir
+      abandonStagedImport('nv-abc')
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+      holders.updateNovelImportState.mockClear()
       await expect(finishImport('nv-abc', 'done')).rejects.toThrow(item.pattern)
+      expect(holders.updateNovelImportState).not.toHaveBeenCalled()
     }
   })
 
@@ -380,24 +416,31 @@ describe('import-staging / 收口', () => {
   })
 
   it('done 且台账缺失：拒绝收口（先搬运，或改 unfinished）', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     await makeNovelWithLedger(undefined, 'nv-empty')
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/未找到搬运校验台账/)
     expect(holders.updateNovelImportState).not.toHaveBeenCalled()
   })
 
   it('done 且台账损坏：拒绝收口', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     await makeNovelWithLedger('{ 坏 JSON')
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/搬运校验台账损坏/)
     expect(holders.updateNovelImportState).not.toHaveBeenCalled()
   })
 
   it('小说记录查不到：拒绝收口并报小说不存在', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    holders.updateNovelImportState.mockClear()
     holders.novelRecordPath = null
     await expect(finishImport('nv-abc', 'done')).rejects.toThrow(/小说不存在/)
     expect(holders.updateNovelImportState).not.toHaveBeenCalled()
   })
 
   it('unfinished 不受台账约束：有失败条目也能收口', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
     await makeNovelWithLedger({ version: 1, failed: [{ index: 1, reason: '落盘失败: x' }], rejections: [] })
     await expect(finishImport('nv-abc', 'unfinished', '两条没搬进去')).resolves.toBeUndefined()
     expect(holders.updateNovelImportState).toHaveBeenCalledWith('C:/ws', 'nv-abc', 'unfinished', 'C:/fake/config.json')
@@ -458,6 +501,97 @@ describe('import-staging / 任务收尾归一', () => {
 
     expect(isImportRunning('nv-abc')).toBe(false)
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('归一失败'))
+  })
+
+  it('导入租约超时：摘登记、归一出厂未完成并广播留痕', async () => {
+    const callbacks: Array<() => void> = []
+    const realSetTimeout = globalThis.setTimeout
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...args: unknown[]) => void, _ms?: number, ...args: unknown[]) => {
+      callbacks.push(() => fn(...args))
+      const timer = realSetTimeout(() => undefined, 60_000)
+      timer.unref?.()
+      return timer
+    }) as typeof setTimeout)
+    try {
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-expire' })
+      expect(callbacks).toHaveLength(1)
+      holders.updateNovelImportState.mockClear()
+      holders.broadcastNovelsChanged.mockClear()
+      mockWriteLog.mockClear()
+      callbacks[0]!()
+      await vi.waitFor(() => expect(isImportRunning('nv-abc')).toBe(false))
+      await vi.waitFor(() => expect(mockWriteLog).toHaveBeenCalledWith(
+        'warn',
+        'main',
+        expect.stringContaining('导入租约超时未收口'),
+      ))
+      expect(holders.updateNovelImportState).toHaveBeenCalledWith('C:/ws', 'nv-abc', 'unfinished', 'C:/fake/config.json')
+      expect(holders.broadcastNovelsChanged).toHaveBeenCalled()
+    } finally {
+      timerSpy.mockRestore()
+    }
+  })
+
+  it('过期回调按 ownerTaskId 归属校验：旧任务的迟到租约不摘新任务登记', async () => {
+    const callbacks: Array<() => void> = []
+    const realSetTimeout = globalThis.setTimeout
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...args: unknown[]) => void, _ms?: number, ...args: unknown[]) => {
+      callbacks.push(() => fn(...args))
+      const timer = realSetTimeout(() => undefined, 60_000)
+      timer.unref?.()
+      return timer
+    }) as typeof setTimeout)
+    try {
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-old' })
+      abandonStagedImport('nv-abc')
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-new' })
+      expect(callbacks).toHaveLength(2)
+      holders.updateNovelImportState.mockClear()
+      callbacks[0]!()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(isImportRunning('nv-abc')).toBe(true)
+      expect(holders.updateNovelImportState).not.toHaveBeenCalled()
+    } finally {
+      timerSpy.mockRestore()
+    }
+  })
+
+  it('租约超时收口故障：空间读取抛错与写盘失败均只留痕，不阻断登记摘除与广播', async () => {
+    const callbacks: Array<() => void> = []
+    const realSetTimeout = globalThis.setTimeout
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...args: unknown[]) => void, _ms?: number, ...args: unknown[]) => {
+      callbacks.push(() => fn(...args))
+      const timer = realSetTimeout(() => undefined, 60_000)
+      timer.unref?.()
+      return timer
+    }) as typeof setTimeout)
+    try {
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-fail' })
+      holders.broadcastNovelsChanged.mockClear()
+      mockWriteLog.mockClear()
+      vi.mocked(getWorkspaceRoot).mockRejectedValueOnce(new Error('工作空间读取失败'))
+      callbacks[0]!()
+      await vi.waitFor(() => expect(isImportRunning('nv-abc')).toBe(false))
+      await vi.waitFor(() => expect(mockWriteLog).toHaveBeenCalledWith(
+        'warn',
+        'main',
+        expect.stringContaining('导入租约超时未收口'),
+      ))
+      expect(holders.broadcastNovelsChanged).toHaveBeenCalled()
+
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-fail2' })
+      holders.updateNovelImportState.mockRejectedValueOnce(new Error('写盘失败'))
+      callbacks[1]!()
+      await vi.waitFor(() => expect(mockWriteLog).toHaveBeenCalledWith(
+        'warn',
+        'main',
+        expect.stringContaining('导入租约超时归一失败'),
+      ))
+      expect(isImportRunning('nv-abc')).toBe(false)
+    } finally {
+      timerSpy.mockRestore()
+    }
   })
 })
 

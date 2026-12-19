@@ -35,29 +35,30 @@ test.afterAll(async () => {
 })
 
 async function openWorkspace(): Promise<Page> {
-  const fresh = !workspace || workspace.isClosed()
-  if (fresh) {
+  let active = workspace
+  if (!active || active.isClosed()) {
     const opened = session.app.waitForEvent('window', { timeout: 15_000 }).catch((error: unknown) => {
       throw new Error(`工作台窗口事件未触发: ${error instanceof Error ? error.message : String(error)}`)
     })
     await session.page.locator('.novel-card').filter({ hasText: NOVEL_NAME }).getByRole('button', { name: '打开' }).click()
-    workspace = await opened
-    await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+    active = await opened
+    await expect(active.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
   }
+  workspace = active
   // 每个用例都从「无历史」起点开始：清掉会话转录持久化并刷新，避免前一条用例留下的消息
   // 让「无历史时切换不弹确认框」的前提失效（SW-03 的观测点）
-  await workspace.evaluate(() => {
+  await active.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
       if (key.includes('session') || key.includes('transcript') || key.includes('chat')) localStorage.removeItem(key)
     }
   })
-  await workspace.reload()
-  await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
-  if (await workspace.locator('.workspace-panel.open').count() === 0) {
-    await workspace.getByRole('button', { name: 'AI 助手' }).click()
+  await active.reload()
+  await expect(active.locator('.workspace-shell')).toBeVisible({ timeout: 15_000 })
+  if (await active.locator('.workspace-panel.open').count() === 0) {
+    await active.getByRole('button', { name: 'AI 助手' }).click()
   }
-  await expect(workspace.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
-  return workspace
+  await expect(active.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
+  return active
 }
 
 /** 打开代理下拉并选择指定代理（real-chat-panel 同款：n-select 焦点残留 + 虚拟滚动步进）。

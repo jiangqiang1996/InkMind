@@ -5,6 +5,7 @@
 import { readdir, lstat, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { C } from '../../shared/app-config.js'
+import { assertCanonicalWorkspacePath } from './workspace-path-guard.js'
 
 interface NovelCover {
   /** 文件名（不含目录） */
@@ -28,14 +29,16 @@ function coverMediaTypes(): Map<string, string> {
   return map
 }
 
-/** 封面目录绝对路径：真源 constants.imageGeneration.outputDir（如「设计/封面设计」） */
-function coverDirOf(novelPath: string): string {
-  return join(novelPath, C().imageGeneration.outputDir)
-}
-
 /** 取该小说最新一张封面图；目录缺失、无图片、读取异常一律返回 null（调用方回落占位图） */
 export async function findNovelCover(novelPath: string): Promise<NovelCover | null> {
-  const dir = coverDirOf(novelPath)
+  // 封面目录必须经与工作区写入/读取同一把 canonical 围栏：目录被替换为指向工作空间外或
+  // .inkmind 的 junction/symlink 时 readdir 会跟随并泄漏外部图片文件名与内容。
+  let dir: string
+  try {
+    dir = assertCanonicalWorkspacePath(novelPath, C().imageGeneration.outputDir, { kind: 'directory', blockConfig: true }).absPath
+  } catch {
+    return null
+  }
   const mediaTypes = coverMediaTypes()
   let entries: string[]
   try {
@@ -49,15 +52,15 @@ export async function findNovelCover(novelPath: string): Promise<NovelCover | nu
     if (!mediaType) continue
     const absPath = join(dir, fileName)
     try {
-      // 先 lstat 拒符号链接（与 readTree/walkCollect 的链接拒绝口径一致：封面目录里一个指向
-      // 工作空间外的 junction 会被整读并 base64 推给渲染层，而同一文件走 read_image 会被拒），
+      // 先拒符号链接，再过 canonical 真实路径围栏（防目录/文件在枚举后被换成链接），
       // 再 stat 取普通文件信息
       const linkInfo = await lstat(absPath)
       if (linkInfo.isSymbolicLink()) continue
-      const info = await stat(absPath)
+      const checked = assertCanonicalWorkspacePath(novelPath, absPath, { kind: 'file', blockConfig: true })
+      const info = await stat(checked.absPath)
       // 只认普通文件：目录不进候选
       if (!info.isFile()) continue
-      candidates.push({ fileName, absPath, mediaType, sizeBytes: info.size, mtimeMs: info.mtimeMs })
+      candidates.push({ fileName, absPath: checked.absPath, mediaType, sizeBytes: info.size, mtimeMs: info.mtimeMs })
     } catch {
       continue
     }

@@ -24,7 +24,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, readJson, novelDir as resolveNovelDir, importViaHeader } from './helpers/workspace'
 

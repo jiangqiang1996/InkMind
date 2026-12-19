@@ -2,7 +2,6 @@
 // 契约：Ctrl+滚轮 = 缩放（灵敏度取出厂常量），单独滚轮 = 只滚动不缩放。
 import { describe, it, expect } from 'vitest'
 import {
-  CANVAS_ZOOM_SURFACE_ATTR,
   clampZoom,
   isCanvasZoomSurface,
   wheelDeltaPx,

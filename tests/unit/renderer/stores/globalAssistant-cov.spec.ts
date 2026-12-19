@@ -24,7 +24,6 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '@/renderer/stores/globalAssistant'
 import { discreteMessage, discreteWarnThrottled } from '@/renderer/composables/discrete'
 import { C, setAppConstants } from '@/shared/app-config'
-import type { AppConstants } from '@/shared/app-constants'
 import type { AgentId } from '@/shared/types/agent'
 import type { GlobalActionCard } from '@shared/types/global-assistant'
 import type { ChatMessage } from '@shared/types'
@@ -42,6 +41,7 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
     chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'g-1', accepted: true }),
     switchAgent: vi.fn().mockResolvedValue({ agentId: 'writer', switched: true }),
     newSession: vi.fn().mockResolvedValue({ rotated: true }),
+    forkSession: vi.fn().mockResolvedValue({ success: true, boundary: 0 }),
     abort: vi.fn().mockResolvedValue({ aborted: true, taskIds: [] }),
     updatePending: vi.fn().mockResolvedValue({ ok: true }),
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
@@ -161,12 +161,14 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         const storage = stubLocalStorage('set-throws')
         const store = useGlobalAssistantStore()
         store.messages = [{ id: 'm-1', role: 'user', content: '内容', timestamp: new Date().toISOString(), streamState: 'done' }]
-        // 先清掉消息长度 watch 排程的防抖定时器，再单独验证 flush 失败不重排
+        // 首次显式 flush 落盘失败：保留脏标记但不重排防抖定时器（不形成每 800ms 重试死循环）
         store.flushPersistTranscript()
         storage.setItem.mockClear()
-        store.flushPersistTranscript()
         vi.advanceTimersByTime(5_000)
         expect(storage.setItem).not.toHaveBeenCalled()
+        // 脏标记仍在：后续再次显式 flush（关窗/切换）会重试落盘
+        store.flushPersistTranscript()
+        expect(storage.setItem).toHaveBeenCalledTimes(1)
       } finally {
         vi.useRealTimers()
       }
@@ -402,7 +404,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
     })
 
     it('请求失败时错误气泡携带重试上下文（可再次重试）', async () => {
-      const mock = setupInkmindMock({ chat: vi.fn().mockRejectedValue(new Error('模型绑定缺失')) })
+      setupInkmindMock({ chat: vi.fn().mockRejectedValue(new Error('模型绑定缺失')) })
       const store = useGlobalAssistantStore()
       await store.loadAgents()
       await store.sendMessage('会失败')
@@ -428,7 +430,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       await store.newSession()
       const rotated = store.sessionId
       resolve({ kind: 'chat', taskId: 'late-1', accepted: true })
-      expect(await inFlight).toBe(true)
+      expect(await inFlight).toBe(false)
       // 失配守卫：定向中止已受理任务，不在已清空会话上推入 assistant
       expect(mock.globalAssistant.abort).toHaveBeenCalledWith({ taskId: 'late-1' })
       expect(store.messages).toEqual([])
@@ -444,7 +446,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       const inFlight = store.sendMessage('在途消息')
       await store.newSession()
       reject(new Error('网络断开'))
-      expect(await inFlight).toBe(true)
+      expect(await inFlight).toBe(false)
       // 轮换守卫优先于失败路径：user 气泡也已被 newSession 清空
       expect(store.messages).toEqual([])
       expect(store.chatState).toBe('idle')
@@ -720,6 +722,24 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       await store.newSession()
       expect(mock.globalAssistant.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: undefined, sessionId: expect.any(String) }))
     })
+
+    it('newSession 在途：发送与切换代理被轮换闸拒绝并提示', async () => {
+      const { promise, resolve } = Promise.withResolvers<{ rotated: boolean }>()
+      const mock = setupInkmindMock({ newSession: vi.fn().mockReturnValue(promise) })
+      const store = useGlobalAssistantStore()
+      await store.loadAgents()
+
+      const clearing = store.newSession()
+      expect(await store.sendMessage('在途输入')).toBe(false)
+      await store.switchAgent('writer')
+
+      expect(discreteWarnThrottled).toHaveBeenCalledWith('chat-rotating', C().uiMessages.aiMutexBusy)
+      expect(mock.globalAssistant.chat).not.toHaveBeenCalled()
+      expect(mock.globalAssistant.switchAgent).not.toHaveBeenCalled()
+
+      resolve({ rotated: true })
+      await clearing
+    })
   })
 
   // ── switchAgent ───────────────────────────────────────────────────────
@@ -767,7 +787,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
     })
 
     it('切换不轮换会话：消息现场与代理身份就地更新（跨代理上下文接力）', async () => {
-      const mock = setupInkmindMock({
+      setupInkmindMock({
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
@@ -928,7 +948,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
     })
 
     it('执行失败：非终态卡迁入 failed 时弹结果文案（含缺失时兜底），终态不回退不再弹', async () => {
-      const mock = setupInkmindMock({
+      setupInkmindMock({
         actionConfirm: vi.fn()
           .mockResolvedValueOnce({ success: false, action: novelCard('a1', 'failed', { ok: false, message: '目标路径已存在' }) })
           .mockResolvedValueOnce({ success: false, action: novelCard('a2', 'failed') })
@@ -981,7 +1001,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
 
     it('loadActions：非数组载荷兜底为空、失败留痕不抛出', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const mock = setupInkmindMock({
+      setupInkmindMock({
         actionList: vi.fn()
           .mockResolvedValueOnce({ actions: [novelCard('a1'), novelCard('a2')] })
           .mockResolvedValueOnce({ actions: 'corrupted' })
@@ -1374,8 +1394,8 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       const answer1 = message('assistant', '答一', { taskId: 't-1' })
       const second = message('user', '问二', { forkTargetId: 'p-2' })
       store.messages = [first, answer1, second]
-      // 分支是换会话键：旧会话的接线段/临时模型/档位/确认卡都不得带进新会话
-      store.pendingHandoff = { fromAgentId: 'writer', text: '旧身份交接' }
+      // 分支是换会话键：先经切代理产生一次性接线段，再确认分支后不把接线段/临时模型/档位/确认卡带进新会话
+      await store.switchAgent('writer')
       store.sessionModelId = 'p1:m1'
       store.sessionThinkingLevel = 'high'
       store.actions = [{ id: 'a-old', kind: 'create-novel', label: '旧卡', preview: [], status: 'pending' } as never]
@@ -1443,7 +1463,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
     })
 
     it('分支（首条）：空前缀 = 新空会话（不占历史索引条目）+ 回填原文', async () => {
-      const { globalAssistant } = setupInkmindMock({ forkSession: vi.fn().mockResolvedValue({ success: true, boundary: -1 }) })
+      setupInkmindMock({ forkSession: vi.fn().mockResolvedValue({ success: true, boundary: -1 }) })
       const store = useGlobalAssistantStore()
       const first = message('user', '首条', { forkTargetId: 'p-1' })
       store.messages = [first]
@@ -1484,7 +1504,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
     })
 
     it('fork IPC 拒绝：错误 toast 且本地视图不动', async () => {
-      const { globalAssistant } = setupInkmindMock({ forkSession: vi.fn().mockRejectedValue(new Error('目标消息无可回退锚点')) })
+      setupInkmindMock({ forkSession: vi.fn().mockRejectedValue(new Error('目标消息无可回退锚点')) })
       const store = useGlobalAssistantStore()
       const first = message('user', '问一', { forkTargetId: 'p-1' })
       const second = message('user', '问二', { forkTargetId: 'p-2' })

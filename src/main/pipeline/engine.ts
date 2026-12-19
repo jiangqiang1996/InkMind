@@ -1538,6 +1538,22 @@ export class Engine {
     return pending
   }
 
+  /** 可中止等待：中途中止不必等满退避/轮询窗口才响应（长退避窗口下停止运行会挂住整轮收口） */
+  private sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(new Error('运行已中止'))
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = (): void => {
+        clearTimeout(timer)
+        reject(new Error('运行已中止'))
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }, ms)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+  }
+
   private async acquireProviderSlot(agentId: string, signal: AbortSignal): Promise<string | undefined> {
     const providerId = await this.providerIdOf(agentId)
     if (providerId === undefined) return undefined
@@ -1548,7 +1564,7 @@ export class Engine {
       // 退避窗口已给出就按窗口等；并发满载（无退避）时按固定间隔轮询——
       // 1ms 忙等在数百个待执行单元排队时会变成每秒数十万次定时器唤醒，拖慢主进程。
       const blocked = this.gate.blockedForMs(providerId, now)
-      await new Promise<void>(resolve => setTimeout(resolve, blocked > 0 ? blocked : C().pipeline.providerGate.slotPollMs))
+      await this.sleepAbortable(blocked > 0 ? blocked : C().pipeline.providerGate.slotPollMs, signal)
     }
   }
 

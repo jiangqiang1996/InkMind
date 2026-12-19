@@ -1202,24 +1202,41 @@ function onSourceInput(value: string): void {
   }
 }
 async function saveSource(): Promise<boolean> {
-  const parsed = parseMindmap(sourceDraft.value)
-  if (!parsed.ok) {
-    sourceErrors.value = parsed.errors
-    discreteMessage.warning('源码不是合法格式，未保存')
-    return false
+  for (;;) {
+    const submitted = sourceDraft.value
+    const parsed = parseMindmap(submitted)
+    if (!parsed.ok) {
+      sourceErrors.value = parsed.errors
+      discreteMessage.warning('源码不是合法格式，未保存')
+      return false
+    }
+    const canonical = serializeMindmap(parsed.doc)
+    const ok = await persist(canonical)
+    if (!ok) return false
+    doc.value = parsed.doc
+    selectPath(null)
+    sourceBaseline.value = canonical
+    sourceErrors.value = []
+    // 源码保存即新基线（跨编辑面的撤销不延续）
+    history.reset(canonical)
+    renderMap(false, false)
+    if (sourceDraft.value === submitted) {
+      sourceDraft.value = canonical
+      return true
+    }
+    // 保存期间继续敲入的新草稿不得被旧保存回写覆盖：保留草稿并继续保存最新版本；
+    // 新草稿非法则停在 dirty 等用户修正，由防抖/下一次保存接手
+    validateSource(sourceDraft.value)
+    if (sourceErrors.value.length > 0) {
+      saveState.value = 'dirty'
+      return false
+    }
+    const latest = parseMindmap(sourceDraft.value)
+    if (latest.ok && serializeMindmap(latest.doc) === canonical) {
+      sourceDraft.value = canonical
+      return true
+    }
   }
-  const canonical = serializeMindmap(parsed.doc)
-  const ok = await persist(canonical)
-  if (!ok) return false
-  doc.value = parsed.doc
-  selectPath(null)
-  sourceBaseline.value = canonical
-  sourceDraft.value = canonical
-  sourceErrors.value = []
-  // 源码保存即新基线（跨编辑面的撤销不延续）
-  history.reset(canonical)
-  renderMap(false, false)
-  return true
 }
 async function applySourceAndReturn(): Promise<void> {
   if (sourceErrors.value.length > 0) {
@@ -1292,12 +1309,19 @@ async function load(preserveMode = false): Promise<void> {
 
 /** 落盘串行队列（与 TimelineEditor 共用 useOutlineCasPersist）：并发写入（防抖保存 + 手动保存 +
  *  卸载补落盘）排队执行；CAS 冲突走保留模式重载，画布取景不被整块卸载重建 */
-const { persist } = useOutlineCasPersist({
+const { persist, waitIdle } = useOutlineCasPersist({
   path: props.path,
   stamp,
   saving,
   saveState,
   cancelSaveTimer: () => window.clearTimeout(saveTimer),
+  getCurrentContent: () => {
+    if (mode.value === 'source') {
+      const parsed = parseMindmap(sourceDraft.value)
+      return parsed.ok ? serializeMindmap(parsed.doc) : sourceDraft.value
+    }
+    return serializeMindmap(doc.value)
+  },
   reloadKeepMode: () => load(true),
   error,
 })
@@ -1306,16 +1330,33 @@ async function saveActive(): Promise<void> {
   else await persist(serializeMindmap(doc.value))
 }
 
+const hasUnsavedOutline = (): boolean =>
+  sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving'
+
+/** 立即落盘并等待在途队列收口（关窗/切书探针）；返回是否已无待保存内容 */
+async function flushOutlineNow(): Promise<boolean> {
+  if (mode.value === 'source') {
+    if (sourceDirty.value && !(await saveSource())) return false
+  } else if (saveState.value === 'dirty') {
+    if (!(await persist(serializeMindmap(doc.value)))) return false
+  }
+  if (!(await waitIdle())) return false
+  // 在途窗口内可能又有新改动：再收口一次
+  if (hasUnsavedOutline()) {
+    if (mode.value === 'source') {
+      if (sourceDirty.value && !(await saveSource())) return false
+    } else if (saveState.value === 'dirty') {
+      if (!(await persist(serializeMindmap(doc.value)))) return false
+    }
+    if (!(await waitIdle())) return false
+  }
+  return !hasUnsavedOutline()
+}
+
 // 关窗/切书前的统一落盘探针（宿主 EditorLayout 在 beforeunload / 路由离开时调用）
 const unregisterPendingSave = registerPendingSave({
-  hasPending: () => sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving',
-  flush: async () => {
-    if (mode.value === 'source') {
-      if (sourceDirty.value) await saveSource()
-    } else if (saveState.value === 'dirty') {
-      await persist(serializeMindmap(doc.value))
-    }
-  },
+  hasPending: hasUnsavedOutline,
+  flush: flushOutlineNow,
 })
 
 // ── 生命周期 ──

@@ -30,8 +30,8 @@ function messageWithRunningSub(): ChatMessage {
     timestamp: new Date().toISOString(),
     streamState: 'streaming',
     subSessions: [
-      { subTaskId: 's1', agentId: 'general', status: 'running', text: '' },
-      { subTaskId: 's2', agentId: 'general', status: 'done', text: '完成' },
+      { subTaskId: 's1', taskId: 'subagent:s1', agentId: 'general', status: 'running', text: '' },
+      { subTaskId: 's2', taskId: 'subagent:s2', agentId: 'general', status: 'done', text: '完成' },
     ],
   }
 }
@@ -72,7 +72,7 @@ describe('消息流收尾时子会话加载态清理', () => {
       content: '',
       timestamp: new Date().toISOString(),
       streamState: 'streaming',
-      subSessions: [{ subTaskId: 's1', agentId: 'general', status: 'done', text: '子代理完成' }],
+      subSessions: [{ subTaskId: 's1', taskId: 'subagent:s1', agentId: 'general', status: 'done', text: '子代理完成' }],
     }
     finishMessageStream(msg, 'stop')
     expect(msg.streamState).toBe('done')

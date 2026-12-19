@@ -217,9 +217,11 @@ vi.mock('node:fs', async (importOriginal) => ({
 }))
 
 // node:fs/promises 部分拦截：GLOBAL_SAVE 的建目录/删文件不落真实磁盘；
-// readFile 缺省透传真实实现（CAS 基线用例按需覆写）
+// readFile 缺省透传真实实现（CAS 基线用例与 binding:save 磁盘现状桩按需覆写）
+const fsReadFileActual = vi.hoisted(() => ({ fn: null as unknown as typeof import('node:fs/promises').readFile }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
+  fsReadFileActual.fn = original.readFile
   mockReadFile.mockImplementation(((...args: unknown[]) =>
     (original.readFile as (...a: unknown[]) => Promise<unknown>)(...args)) as typeof original.readFile)
   return {
@@ -287,6 +289,8 @@ beforeEach(() => {
   mockWriteAppConfig.mockResolvedValue(undefined)
   mockReadJson.mockResolvedValue(null)
   mockWriteJson.mockResolvedValue(undefined)
+  mockReadFile.mockReset()
+  mockReadFile.mockImplementation(((...args: unknown[]) => (fsReadFileActual.fn as (...a: unknown[]) => Promise<unknown>)(...args)) as never)
   mockWriteTextAtomically.mockResolvedValue(undefined)
   mockExistsSync.mockReturnValue(false)
   mockStatSync.mockReturnValue({ isDirectory: () => true })
@@ -331,10 +335,17 @@ function stubMigrationTargetOk() {
 describe('settings:binding:save', () => {
   const modelsFile = { providers: [{ id: 'p1', models: [{ id: 'm1' }, { id: 'm2' }] }] }
 
-  /** readJson 按路径分流：models.json → 模型全集；model-bindings.json → 磁盘现状 */
+  /** readJson 按路径分流 models.json → 模型全集；mockReadFile 提供 model-bindings.json 磁盘现状（严格读） */
   function stubBindingReads(current: unknown) {
     mockReadJson.mockImplementation(async (path: string) =>
       path.endsWith(C().paths.modelsFile) ? modelsFile : current)
+    mockReadFile.mockImplementation(async (filePath: unknown) => {
+      if (String(filePath).replace(/\\/g, '/').endsWith(C().paths.modelBindingsFile)) {
+        if (current === null || current === undefined) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+        return JSON.stringify(current)
+      }
+      return (fsReadFileActual.fn as (p: unknown) => Promise<unknown>)(filePath)
+    })
   }
 
   it('白名单重建落盘：非字符串 modelId 归 null，变体仅在自选模型时保留（未自选即清悬空偏好）', async () => {

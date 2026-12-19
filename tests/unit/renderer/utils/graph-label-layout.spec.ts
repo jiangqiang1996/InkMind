@@ -40,7 +40,7 @@ function gridNodes(columns = 5, rows = 5): GraphLabelNode[] {
   return nodes
 }
 
-function gridEdges(nodes: GraphLabelNode[]): GraphLabelEdge[] {
+function gridEdges(_nodes: GraphLabelNode[]): GraphLabelEdge[] {
   const edges: GraphLabelEdge[] = []
   for (let row = 0; row < 5; row += 1) {
     for (let column = 0; column < 4; column += 1) {

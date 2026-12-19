@@ -5,10 +5,10 @@
 // onBeforeUnmount 在「真正关闭窗口」时并不保证执行，防抖窗口内的最后一次编辑会静默丢失。
 // 各编辑器挂载时登记一个「是否有待落盘内容 + 立即落盘」的探针，宿主在关窗/路由离开时统一收口。
 interface PendingSaveProbe {
-  /** 是否存在尚未落盘的编辑 */
+  /** 是否存在尚未落盘的编辑（含保存中） */
   hasPending: () => boolean
-  /** 立即落盘（best-effort；失败由编辑器自身的错误态呈现） */
-  flush: () => void | Promise<void>
+  /** 立即落盘并等待收口；返回 false 表示保存失败或仍有未落盘内容 */
+  flush: () => boolean | void | Promise<boolean | void>
 }
 
 const probes = new Set<PendingSaveProbe>()
@@ -31,10 +31,14 @@ export function hasPendingSaves(): boolean {
   return false
 }
 
-/** 收口全部待落盘内容（并行、逐项隔离；失败不阻断其余编辑器）。 */
-export async function flushPendingSaves(): Promise<void> {
-  await Promise.allSettled([...probes].map(async probe => {
-    if (!probe.hasPending()) return
-    await probe.flush()
+/** 收口全部待落盘内容（并行、逐项隔离；失败不阻断其余编辑器）。
+ *  返回是否全部成功且已无待落盘内容：false 时宿主必须中止关窗/路由离开，不能静默丢弃。 */
+export async function flushPendingSaves(): Promise<boolean> {
+  const results = await Promise.allSettled([...probes].map(async probe => {
+    if (!probe.hasPending()) return true
+    const flushed = await probe.flush()
+    if (flushed === false) return false
+    return !probe.hasPending()
   }))
+  return results.every(result => result.status === 'fulfilled' && result.value === true)
 }

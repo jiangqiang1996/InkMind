@@ -98,10 +98,10 @@ function pipeOf(page: Page) {
       page.evaluate(async (payload) => window.inkmind.pipeline.run(payload), { novelId: id, pipelineId, ...(extra ?? {}) }),
     detail: (id: string, runId: string) => page.evaluate(async (payload) => window.inkmind.pipeline.runDetail(payload), { novelId: id, runId }),
     abort: (id: string, runId: string) => page.evaluate(async (payload) => window.inkmind.pipeline.abort(payload), { novelId: id, runId }),
-    pause: (id: string, runId: string, mode?: string) =>
+    pause: (id: string, runId: string, mode?: 'force' | 'graceful') =>
       page.evaluate(async (payload) => window.inkmind.pipeline.pause(payload), { novelId: id, runId, ...(mode ? { mode } : {}) }),
     runs: (id: string) => page.evaluate(async (payload) => window.inkmind.pipeline.runs(payload), { novelId: id }),
-    create: (id: string, payload: Record<string, unknown>) => page.evaluate(async (p) => window.inkmind.pipeline.create(p), { novelId: id, ...payload }),
+    create: (id: string, payload: Record<string, unknown>) => page.evaluate(async (p) => window.inkmind.pipeline.create(p as Parameters<typeof window.inkmind.pipeline.create>[0]), { novelId: id, ...payload }),
   }
 }
 
@@ -335,7 +335,7 @@ test.beforeAll(async () => {
 
   // 经出厂模板区块建流水线（与建书路径同源）：只改运行数据，不改代码
   const createFromTemplate = async (templateId: string, name: string): Promise<string> => {
-    const templates = (await ws.evaluate(async () => window.inkmind.pipeline.templates())).templates as Array<{ id: string; description: string; blocks: unknown[] }>
+    const templates = (await ws.evaluate(async () => window.inkmind.pipeline.templates())).templates as unknown as Array<{ id: string; description: string; blocks: unknown[] }>
     const template = templates.find(item => item.id === templateId)
     expect(template, `出厂模板 ${templateId} 应在工作空间模板清单中`).toBeTruthy()
     const created = await pipeOf(ws).create(novelId, {
@@ -388,7 +388,7 @@ test('D0 出厂可交付级模板：四套新模板齐备且区块树语义正�
     description: string
     blocks: Array<Record<string, unknown>>
   }>> => {
-    const listed = (await ws.evaluate(async () => window.inkmind.pipeline.templates())).templates as Array<{
+    const listed = (await ws.evaluate(async () => window.inkmind.pipeline.templates())).templates as unknown as Array<{
       id: string
       name: string
       description: string
@@ -676,7 +676,7 @@ test('D5 持续创作：启动后进入代次循环，评估代完成并按磁�
 
   const { runId } = await pipeOf(ws).run(novelId, autoPipelineId, {})
   // 等首个代次规划出来（currentPlan.units 非空）或运行已进入代次循环
-  let planned: RunJson | undefined
+  let planned: RunJson | null | undefined
   for (let i = 0; i < 120; i += 1) {
     const detail = (await pipeOf(ws).detail(novelId, runId)).run as RunJson | null
     if (detail?.finishedAt) { planned = detail; break }
