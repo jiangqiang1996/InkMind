@@ -45,6 +45,7 @@ const holders = vi.hoisted(() => ({
   mockStageImport: vi.fn(),
   mockPlacePlan: vi.fn(),
   mockFinishImport: vi.fn(),
+  mockAbandonImport: vi.fn(),
   mockWriteLog: vi.fn(),
 }))
 
@@ -92,7 +93,7 @@ vi.mock('../../../src/main/agent/global-delegate.js', () => ({
 // 置备 / 搬运 / 收口桩化：工具侧只断言消费契约（真实现由 import-staging / import-place 的单测覆盖）
 vi.mock('../../../src/main/agent/import-staging.js', async importOriginal => {
   const mod = await importOriginal<typeof ImportStagingModule>()
-  return { ...mod, stageImport: holders.mockStageImport, finishImport: holders.mockFinishImport }
+  return { ...mod, stageImport: holders.mockStageImport, finishImport: holders.mockFinishImport, abandonStagedImport: holders.mockAbandonImport }
 })
 
 vi.mock('../../../src/main/agent/import-place.js', async importOriginal => {
@@ -167,6 +168,7 @@ beforeEach(async () => {
   })
   holders.mockDeleteNovel.mockReset()
   holders.mockDeleteNovel.mockResolvedValue(undefined)
+  holders.mockAbandonImport.mockReset()
   holders.mockWriteLog.mockClear()
   clearGlobalActions()
   clearMountedPaths(SESSION)
@@ -398,6 +400,8 @@ describe('import_novel 置备直调', () => {
       message: '原稿来源的导入授权已被其他调用消费或会话已清空，本次导入未启动（占位书已清理）',
     })
     expect(holders.mockDeleteNovel).toHaveBeenCalledWith(workspaceRoot, 'n9', true, expect.anything())
+    // 占位书清理后必须同步摘除在途导入登记，否则残留登记把已删除占位书当导入中
+    expect(holders.mockAbandonImport).toHaveBeenCalledWith('n9')
   })
 
   it('置备期间 intent 被并发消费且占位书清理失败：清理失败留痕、不吞掉 EAGENT_PERM 结论', async () => {

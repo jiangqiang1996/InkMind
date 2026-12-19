@@ -1,14 +1,13 @@
-// 覆盖率运行前置：清空采样目录（仅 INKMIND_ADMIN_COVERAGE=1）。
-// 放 globalSetup 而非 spec beforeAll：测试超时会导致 worker 重启，
-// beforeAll 重跑会清掉同一次运行已落盘的采样。
+// 覆盖率运行前置：运行前清空 INKMIND_COVERAGE_DIR 指定的采样目录，避免上次运行的陈旧 V8 采样混入合并报告。
 import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 import { projectRoot } from './helpers/electron-session'
 
 export default async function globalSetup(): Promise<void> {
-  if (process.env.INKMIND_ADMIN_COVERAGE !== '1') return
-  // 仓库根经 helpers/electron-session 的 projectRoot 推导（与 spec 侧同源），不再本文件自行上溯
-  const dir = join(projectRoot, 'coverage', 'admin-e2e')
+  const coverageDir = process.env.INKMIND_COVERAGE_DIR
+  if (!coverageDir) return
+  // 相对路径按仓库根解析（与 e2e-coverage.mjs / c8 report 的输出目录同一基准）
+  const dir = resolve(projectRoot, coverageDir)
   await rm(dir, { recursive: true, force: true })
   await mkdir(dir, { recursive: true })
 }

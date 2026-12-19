@@ -113,6 +113,8 @@ describe('外部驱动模式能力集', () => {
     expect(spLayout.volumes).toEqual([])
     expect(spLayout.directories.some(entry => entry.relPath === '剧本/正文')).toBe(true)
     expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(false)
+    // 剧本项目不得落回小说章节规划（否则会产出小说正文路径）
+    await expect(tool('plan_chapter').run({ novelId: screenplay.novelId, title: '误用' })).rejects.toThrow('只服务小说项目')
     // create_novel 也支持 kind=screenplay 与跨类型来源；基于剧本建小说复制到 来源剧本
     await expect(tool('create_screenplay').run({ sourceNovelId: screenplay.novelId })).rejects.toThrow()
     const novelized = await tool('create_novel').run({
@@ -700,6 +702,9 @@ describe('外部驱动模式能力集', () => {
 
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: '../outside' })).rejects.toThrow('dir 必须是')
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, '不存在') })).rejects.toThrow('目录不存在')
+    for (const dir of ['.inkmind', '.INKMIND', '剧本/.inkmind']) {
+      await expect(tool('list_novel_files').run({ novelId: created.novelId, dir })).rejects.toThrow('.inkmind')
+    }
   }, 60000)
 
   it('AGENTS.md 由工具读取：布局回执 / get_instructions 有内容；流程提示词保持静态', async () => {

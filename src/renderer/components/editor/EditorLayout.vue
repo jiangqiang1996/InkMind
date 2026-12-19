@@ -2769,7 +2769,11 @@ async function prepareCloseTabs(ids: string[]): Promise<boolean> {
       positiveText: '丢弃修改',
       negativeText: '取消',
     })
-    if (!ok) return false
+    if (!ok) {
+      // 草稿清理/取消关闭后防抖排程已取消：恢复仍 dirty 标签的自动保存，避免未再键入的修改滞留内存
+      rescheduleDirtySaves(tabs)
+      return false
+    }
   }
   const dirty = tabs.filter(tab => editor.editorContents[tab.id]?.saveState === 'dirty')
   closingBuffers = true
@@ -3090,7 +3094,7 @@ async function handleAgentDone(payload: DonePayload) {
   // 此处通用完成通知会让同一次运行弹两条系统通知（批量对话框通知 + 本通知）
   if (writing.isBatchTask(payload.taskId)) return
   // 终态守卫返回值：false = 孤儿/迟到 DONE 或消息已终态（如用户中止前任务恰完成），不弹通知
-  const settled = floating.isFloatingTask(payload.taskId)
+  const settled = (floating.isFloatingTask(payload.taskId) || floating.adoptPendingTask(payload.taskId))
     ? floating.markStreamingDone(payload.taskId, payload.finishReason, payload.truncated === true)
     : chat.markStreamingDone(payload.taskId, payload.finishReason, payload.truncated === true)
   // 用户主动中止的任务（主进程转发 finishReason='aborted'）不弹「已完成」通知，与中止终态一致
@@ -3767,7 +3771,7 @@ function toggleChapterLock() {
  * 返回是否已分流（false = 批量任务，调用方须跳过其后的全局副作用，如任务条进度计入） */
 function routeAgentEvent(taskId: string, floatingFn: () => void, chatFn: () => void): boolean {
   if (writing.isBatchTask(taskId)) return false
-  if (floating.isFloatingTask(taskId)) floatingFn()
+  if (floating.isFloatingTask(taskId) || floating.adoptPendingTask(taskId)) floatingFn()
   else chatFn()
   return true
 }
@@ -3828,7 +3832,10 @@ async function handleFileChange(payload: FileChangePayload) {
     chatMessage.fileChanges = existing
   }
   else if (payload.restoredFromVersionId) floating.appendRollbackChange(payload.restoredFromVersionId, payload)
-  else if (payload.taskId) floating.attachFileChange(payload.taskId, payload)
+  else if (payload.taskId) {
+    floating.adoptPendingTask(payload.taskId)
+    floating.attachFileChange(payload.taskId, payload)
+  }
   versionRevision.value += 1
   scheduleTreeRefresh()
   const tab = fileTabForPath(payload.filePath)
@@ -3999,7 +4006,7 @@ const agentEvents = useAgentEvents({
   onError: handleAgentError,
   onContextUsage: payload => {
     if (writing.isBatchTask(payload.taskId)) return
-    if (floating.isFloatingTask(payload.taskId)) { if (floating.ownsRunningTask) floating.setContextUsage(payload); return }
+    if (floating.isFloatingTask(payload.taskId) || floating.adoptPendingTask(payload.taskId)) { if (floating.ownsRunningTask) floating.setContextUsage(payload); return }
     chat.setContextUsage(payload)
   },
   onFileChange: payload => { void handleFileChange(payload) },

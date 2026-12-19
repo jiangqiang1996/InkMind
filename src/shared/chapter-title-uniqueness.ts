@@ -73,6 +73,12 @@ export function isChapterTitleFilePath(filePath: string): boolean {
   return entryOf(filePath) !== null
 }
 
+/** 路径是否位于章纲目录域下（含卷子目录自身；用于写入/移动/复制的串行锁判定）。 */
+export function isUnderChapterOutline(filePath: string): boolean {
+  const path = normalizedPath(filePath)
+  return path !== null && path.split('/')[0] === C().dirNames.chapterOutline
+}
+
 /** 目录域判定：写入闸门只拦截章纲，正文查重由工具按 scope 提供。 */
 export function chapterTitleDomainOf(filePath: string): ChapterTitleDomain | null {
   return entryOf(filePath)?.domain ?? null

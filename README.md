@@ -32,7 +32,7 @@ Electron + Vue 3 + Naive UI + CodeMirror，主进程基于 DeepSeek Harness（ds
 npm install        # 安装依赖
 npm run dev        # 启动开发模式
 npm run build      # 构建应用
-npm run dist:win   # 打包 Windows 安装包（另有 mac / linux 脚本）
+npm run dist:win:all   # 打包 Windows 安装版 + 便携版 + zip（x64 + arm64；另有 mac / linux 脚本）
 ```
 
 测试与检查：
@@ -44,7 +44,7 @@ npm run test:coverage    # 单元测试覆盖率（行/函数逐文件 100% 门�
 npm run test:e2e         # 端到端测试（Playwright）
 ```
 
-推送到 `develop` 或发起 PR 时由 `.github/workflows/ci.yml` 自动执行类型检查、测试与生产构建。
+推送到 `develop` 或发起 PR 时由 `.github/workflows/ci.yml` 自动执行类型检查、单元测试与覆盖率门禁（`npm run test:coverage`）、集成测试与生产构建。
 
 命令行入口（需先构建）：`npm run inkmind`。
 

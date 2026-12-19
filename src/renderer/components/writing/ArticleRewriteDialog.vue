@@ -255,8 +255,11 @@ async function handleConfirm() {
     const agentId = await resolveAgentForPath(activeTab.path)
     // 提交前同刻快照重写摘要：submitArticleRewrite 成功即关闭弹窗，after-leave 会重置选项，晚读只会得到默认文案
     promptText = rewritePromptText.value
+    // 先登记待收编预期：主进程受理后事件可能早于 IPC 响应到达，分流层按此自动收编避免早到终态丢失
+    floating.expectTaskAdoption(activeTab.path, promptText)
     response = await writing.submitArticleRewrite(activeTab.path, agentId)
   } catch (e) {
+    floating.cancelExpectedAdoption()
     void window.inkmind.log.write('error', `文章重写提交失败: ${e}`, 'article-rewrite')
     message.error(describeThrown(e, '文章重写提交失败'))
     submitting.value = false
@@ -284,7 +287,8 @@ async function handleConfirm() {
         // adoptTask 返回 boolean：hasActiveTask 守卫命中（预检后→adopt 前的数段 await 期间
         // 他任务抢先激活的窄窗口）时返回 false，弹可见提示闭环；任务本身已在主进程运行，
         // 结果仍可在版本历史中查看，仅浮窗跟踪落空，无数据损坏
-        if (!floating.adoptTask(response.taskId, promptText)) {
+        // 早到事件可能已按待收编预期完成收编（isFloatingTask 为真），此时不重复登记
+        if (!floating.isFloatingTask(response.taskId) && !floating.adoptTask(response.taskId, promptText)) {
           message.warning('文章重写任务已提交，但悬浮窗正被其他任务占用，结果可在聊天消息的文件变更卡或版本历史中查看。')
         }
       } else {
@@ -297,6 +301,8 @@ async function handleConfirm() {
     void window.inkmind.log.write('error', `文章重写悬浮窗绑定失败: ${e}`, 'article-rewrite')
     message.warning('文章重写任务已提交，但悬浮窗绑定失败，结果可能无法在悬浮窗中跟踪。')
   } finally {
+    // 提交收尾：无论成功/复核失败都撤销待收编预期，防后续无关任务被旧预期误收编
+    floating.cancelExpectedAdoption()
     submitting.value = false
   }
 }

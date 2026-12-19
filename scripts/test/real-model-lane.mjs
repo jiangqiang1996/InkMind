@@ -99,9 +99,9 @@ export function maskSecret(value) {
   return `${value.slice(0, 4)}***（长度 ${value.length}）`
 }
 
-/** 该键是否是凭据（含 KEY / SECRET / TOKEN）：是则掩码，否则明文（Base URL 与模型名不是密钥） */
+/** 该键是否是凭据/敏感头（含 KEY / SECRET / TOKEN / PASSWORD / HEADERS）：是则掩码，否则明文（Base URL 与模型名不是密钥） */
 function isCredentialKey(key) {
-  return /(KEY|SECRET|TOKEN|PASSWORD)/i.test(key)
+  return /(KEY|SECRET|TOKEN|PASSWORD|HEADERS)/i.test(key)
 }
 
 /** 值是否可当密钥用：非空且非纯空白 */

@@ -1059,6 +1059,15 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       expect(mockWriteJson).toHaveBeenCalledWith(realOverlay, { misc: { keep: 1, a: 2 } })
       expect(mockReloadAppConstants).toHaveBeenCalled()
     })
+
+    it('对象值深合并：保留覆盖层既有兄弟键，不整棵覆盖；对象内嵌保护锚点执行侧拒绝', async () => {
+      await writeFile(realOverlay, JSON.stringify({ theme: { darkBackground: '#111', lightBackground: '#222' } }), 'utf-8')
+      const result = await confirmCard(propose('updateSettings', { patch: { theme: { darkBackground: '#000' } } }).id)
+      expect(result.status).toBe('executed')
+      expect(mockWriteJson).toHaveBeenCalledWith(realOverlay, {
+        theme: { darkBackground: '#000', lightBackground: '#222' },
+      })
+    })
   })
 
   it('点路径中间段与非对象既有值冲突：拒绝 patch 破坏结构', async () => {

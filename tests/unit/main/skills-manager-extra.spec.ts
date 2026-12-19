@@ -636,6 +636,24 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
     expect(snapshot.truncated).toBe(false)
   })
 
+  it('清单 id 与目录名不同：目录树按实际目录展开，只读读取兼容实际目录与清单 id 前缀', async () => {
+    const actualDir = join(skillsDir, 'actual-dir')
+    await mkdir(join(actualDir, 'references'), { recursive: true })
+    await writeFile(join(actualDir, 'skill.json'), JSON.stringify({ id: 'manifest-id', name: '清单技能', description: '描述' }), 'utf-8')
+    await writeFile(join(actualDir, 'SKILL.md'), '正文', 'utf-8')
+    await writeFile(join(actualDir, 'references', 'note.md'), '备注', 'utf-8')
+
+    const snapshot = await listSkillTree(agentDir)
+    const root = snapshot.skills.find(node => node.key === 'manifest-id')
+    expect(root).toMatchObject({ kind: 'skill', path: 'actual-dir' })
+    expect(root?.children?.find(child => child.kind === 'dir')?.children?.[0]?.path).toBe('actual-dir/references/note.md')
+
+    await expect(readSkillFileText(agentDir, 'manifest-id', 'actual-dir/references/note.md')).resolves.toBe('备注')
+    await expect(readSkillFileText(agentDir, 'manifest-id', 'manifest-id/references/note.md')).resolves.toBe('备注')
+    await expect(readSkillFileText(agentDir, 'manifest-id', 'references/note.md')).resolves.toBe('备注')
+    await expect(readSkillFileText(agentDir, 'manifest-id', 'actual-dir')).rejects.toThrow()
+  })
+
   it('技能目录不存在时树回空（枚举失败不等于整页失败）', async () => {
     await rm(skillsDir, { recursive: true, force: true })
     await expect(listSkillTree(agentDir)).resolves.toEqual({ skills: [], truncated: false })

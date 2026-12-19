@@ -94,7 +94,6 @@ export function verifyAppDir(appDir, requiredFiles = REQUIRED_UNPACKED_FILES) {
     return { ok: false, problems: [`app.asar 头解析失败（${relative(ROOT, asarPath)}）`] }
   }
   const unpackedRoot = join(resourceRoot, 'app.asar.unpacked')
-  const unpackedTreeExists = existsSync(unpackedRoot)
   for (const item of requiredFiles) {
     const entry = findAsarEntry(header, item.entry)
     if (!entry) {
@@ -105,10 +104,8 @@ export function verifyAppDir(appDir, requiredFiles = REQUIRED_UNPACKED_FILES) {
       problems.push(`${item.label}未解包（${item.consequence}）：${item.entry}`)
       continue
     }
-    if (unpackedTreeExists) {
-      const realPath = join(unpackedRoot, ...item.entry.split(/[\\/]/))
-      if (!existsSync(realPath)) problems.push(`${item.label}在 app.asar.unpacked 下缺失：${item.entry}`)
-    }
+    const realPath = join(unpackedRoot, ...item.entry.split(/[\\/]/))
+    if (!existsSync(realPath)) problems.push(`${item.label}在 app.asar.unpacked 下缺失：${item.entry}`)
   }
   return { ok: problems.length === 0, problems }
 }

@@ -216,6 +216,9 @@ export interface AgentIdentity {
   temperature?: number
   /** 技能族可见性裁决（创建窗口预计算）：false = 本会话 restrict 隐藏 skill 工具，子会话经身份桥同步继承 */
   skillToolsVisible?: boolean
+  /** 会话工具域（与对话宿主面 hostSurface 解耦）：列表窗里的跨书委派 / 外部 MCP 小说会话
+   *  对话面是列表窗但文件域是目标小说，自动审批根与工具面必须按 toolDomain 而非 hostSurface 裁决 */
+  toolDomain?: 'list' | 'novel'
   /** 问答工具可见性裁决（非交互会话预计算）：false = 本会话 restrict 隐藏 ask_user_question，子会话经身份桥同步继承 */
   questionsVisible?: boolean
   /** 审批豁免（无人值守会话：CLI / 流水线 / 纯模型会话）：manual 模式下不产生审批请求、直接放行 */
@@ -1116,7 +1119,16 @@ function createScriptInspectAction() {
           files.push({ path: rawPath, error: '只接受 剧本/正文/ 目录下的 .script 路径' })
           continue
         }
-        const target = await resolveReadableTarget(identity, rawPath, 'script')
+        let target: Awaited<ReturnType<typeof resolveReadableTarget>>
+        try {
+          target = await resolveReadableTarget(identity, rawPath, 'script')
+        } catch (error) {
+          const message = error instanceof WorkspaceBoundaryError
+            ? `${error.message}。外部文件最多只读，请把待检查剧本放在当前工作空间内。`
+            : errorMessageOf(error)
+          files.push({ path: rawPath, error: message })
+          continue
+        }
         if ('error' in target) {
           files.push({ path: rawPath, error: target.error.message })
           continue
@@ -1665,7 +1677,7 @@ export function createCountWordsTool() {
           if (isScriptPath(rel) || /(^|\/)剧本\/正文\/[^/]+\.script$/i.test(rel)) {
             const ranges = await readScriptRanges()
             if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
-          } else if (/(^|\/)正文\/[^/]+\.txt$/i.test(rel)) {
+          } else if (/(^|\/)正文\/(?:.+\/)?[^/]+\.txt$/i.test(rel)) {
             autoRange = await readChapterWordsRange()
             autoRangeKind = 'chapter'
           }

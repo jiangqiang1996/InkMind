@@ -554,7 +554,7 @@ export async function countWordsOperation(args: Record<string, unknown>): Promis
     if (isScriptPath(rel) || /(^|\/)剧本\/正文\/[^/]+\.script$/i.test(rel)) {
       const ranges = await readScriptRanges()
       if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
-    } else if (/(^|\/)正文\/[^/]+\.txt$/i.test(rel)) {
+    } else if (/(^|\/)正文\/(?:.+\/)?[^/]+\.txt$/i.test(rel)) {
       autoRange = await readChapterWordsRange()
       autoRangeKind = 'chapter'
     }

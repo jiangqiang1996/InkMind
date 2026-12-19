@@ -318,6 +318,8 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
       // 对话面随调用方会话域：列表页全局助手委派 → 问答卡仍落列表窗（跨书委派的文件域是目标书、
       // 对话面是列表窗，按 novelId 取窗会把提问投到可能没打开的小说窗）；小说工作台内委派 → 落该书窗
       scope: { novelId: targetNovelId, sessionId, taskId, hostSurface: domain === 'novel' ? 'novel' : 'list' },
+      // 工具域与目录指南始终按目标小说域：hostSurface 只决定对话面（列表窗委派提问仍落列表窗）
+      domain: 'novel',
       allowedTools,
       persona,
       feature: 'global-assistant',

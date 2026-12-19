@@ -545,7 +545,7 @@ describe('01-workspace store', () => {
       expect(ws.openNovel).toHaveBeenCalledWith({ novelId: 'novel-1' })
       // listError 仅在 listStatus==='error' 时渲染，openNovel 不双写错误状态
       expect(store.listError).toBe('旧错误')
-      expect(store.openingNovelId).toBeNull()
+      expect(store.openingNovelIds.size).toBe(0)
     })
 
     it('openNovel IPC 失败时仅 toast 不写 listError', async () => {
@@ -559,7 +559,7 @@ describe('01-workspace store', () => {
 
       expect(store.listError).toBe('')
       expect(msg.error).toHaveBeenCalledWith('EIPC_TIMEOUT: 打开超时')
-      expect(store.openingNovelId).toBeNull()
+      expect(store.openingNovelIds.size).toBe(0)
     })
 
     it('openNovel 非 Error 异常时经 describeThrown 归一提示', async () => {

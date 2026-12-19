@@ -258,12 +258,12 @@ describe('模型网关生命周期', () => {
   })
 
   it('状态查询区分未应用、损坏配置和当前运行态', async () => {
-    expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'disabled', key: '' })
+    expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'inactive', key: '' })
     await start()
     expect(await modelGatewayState(userDataDir)).toMatchObject({ online: true, reason: 'granted', model: { id: 'model', name: 'Model' } })
 
     h.settings.port = await freePort()
-    expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'disabled' })
+    expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'inactive' })
     h.providers[0]!.models = []
     expect(await modelGatewayState(userDataDir)).toMatchObject({ online: false, reason: 'invalid' })
   })

@@ -256,6 +256,19 @@ describe('approval host', () => {
       expect(send).not.toHaveBeenCalled()
     })
 
+    it('列表窗对话面的小说域会话（跨书委派 / 外部 MCP）以目标小说 cwd 为自动审批根', async () => {
+      const delegated = registerAgent(identity({
+        cwd: NOVEL,
+        toolDomain: 'novel',
+        scope: { novelId: 'nv-1', sessionId: 'delegated-session', taskId: 'delegated-task', hostSurface: 'list' },
+      }))
+      const inside = await preExecute(delegated, 'write', { file_path: resolve(NOVEL, '资料库/设定.md') })
+      expect(inside.result).toEqual({ kind: 'allow' })
+      // 同工作空间里的其它小说目录不在本会话文件域内：不得因 hostSurface=list 被自动放行
+      const otherNovel = await preExecute(delegated, 'write', { file_path: resolve(NOVEL_TWO, '资料库/设定.md') })
+      expect(otherNovel.result.kind).toBe('ask')
+    })
+
     it('script 按 action 分权：工作区内 write/patch 直接放行，工作区外转 ask', async () => {
       const agent = registerAgent(identity({ allowedTools: [...identity().allowedTools, 'script'] }))
       for (const action of ['write', 'patch'] as const) {

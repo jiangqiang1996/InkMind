@@ -105,32 +105,46 @@ describe('workspace store — 覆盖率补充', () => {
       const store = useWorkspaceStore()
 
       const first = store.openNovel('n1')
-      await vi.waitFor(() => expect(store.openingNovelId).toBe('n1'))
+      await vi.waitFor(() => expect(store.openingNovelIds.has('n1')).toBe(true))
 
       await store.openNovel('n1')
       expect(api.openNovel).toHaveBeenCalledTimes(1)
-      expect(store.openingNovelId).toBe('n1')
+      expect(store.openingNovelIds.has('n1')).toBe(true)
 
       gate.resolve({})
       await first
-      expect(store.openingNovelId).toBeNull()
+      expect(store.openingNovelIds.has('n1')).toBe(false)
     })
 
-    it('不同书的开窗互不阻塞（点另一张卡不再静默空操作）', async () => {
-      const gate = Promise.withResolvers<unknown>()
-      const api = setupWorkspaceMock({ openNovel: vi.fn().mockReturnValue(gate.promise) })
+    it('不同书的开窗互不阻塞；先完成的一本只释放自己，不误清仍在途的标记', async () => {
+      const gates = {
+        n1: Promise.withResolvers<unknown>(),
+        n2: Promise.withResolvers<unknown>(),
+      }
+      const api = setupWorkspaceMock({
+        openNovel: vi.fn((args: { novelId: string }) => gates[args.novelId as 'n1' | 'n2'].promise),
+      })
       const store = useWorkspaceStore()
 
       const first = store.openNovel('n1')
-      await vi.waitFor(() => expect(store.openingNovelId).toBe('n1'))
+      await vi.waitFor(() => expect(store.openingNovelIds.has('n1')).toBe(true))
       const second = store.openNovel('n2')
 
       expect(api.openNovel).toHaveBeenCalledTimes(2)
-      expect(store.openingNovelId).toBe('n2')
+      expect(store.openingNovelIds.has('n1')).toBe(true)
+      expect(store.openingNovelIds.has('n2')).toBe(true)
+      // 两本都在途时重复点 n1 仍被集合守卫拦住（旧单标量会被 n2 覆盖而放行第二次）
+      await store.openNovel('n1')
+      expect(api.openNovel).toHaveBeenCalledTimes(2)
 
-      gate.resolve({})
-      await Promise.all([first, second])
-      expect(store.openingNovelId).toBeNull()
+      gates.n1.resolve({})
+      await first
+      expect(store.openingNovelIds.has('n1')).toBe(false)
+      expect(store.openingNovelIds.has('n2')).toBe(true)
+
+      gates.n2.resolve({})
+      await second
+      expect(store.openingNovelIds.size).toBe(0)
     })
   })
 
@@ -215,7 +229,7 @@ describe('workspace store — 覆盖率补充', () => {
       expect(api.exportNovel).toHaveBeenCalledWith({ novelId: 'n1' })
       expect(discreteMessage.success).toHaveBeenCalledWith('已导出到：/tmp/小说.zip')
       expect(discreteMessage.error).not.toHaveBeenCalled()
-      expect(store.exportingNovelId).toBeNull()
+      expect(store.exportingNovelIds.size).toBe(0)
     })
 
     it('用户取消保存对话框时静默返回（无任何 toast），在途标记复位', async () => {
@@ -226,7 +240,7 @@ describe('workspace store — 覆盖率补充', () => {
 
       expect(discreteMessage.success).not.toHaveBeenCalled()
       expect(discreteMessage.error).not.toHaveBeenCalled()
-      expect(store.exportingNovelId).toBeNull()
+      expect(store.exportingNovelIds.size).toBe(0)
     })
 
     it('IPC 抛错时经 describeThrown 归一为错误 toast', async () => {
@@ -236,7 +250,7 @@ describe('workspace store — 覆盖率补充', () => {
       await store.exportNovel('n1')
 
       expect(discreteMessage.error).toHaveBeenCalledWith('磁盘空间不足')
-      expect(store.exportingNovelId).toBeNull()
+      expect(store.exportingNovelIds.size).toBe(0)
     })
 
     it('IPC 抛出 undefined 时使用「导出小说失败」兜底文案', async () => {
@@ -246,7 +260,7 @@ describe('workspace store — 覆盖率补充', () => {
       await store.exportNovel('n1')
 
       expect(discreteMessage.error).toHaveBeenCalledWith('导出小说失败')
-      expect(store.exportingNovelId).toBeNull()
+      expect(store.exportingNovelIds.size).toBe(0)
     })
 
     it('同一本导出在途期间重复调用被忽略（按 novelId 锁定）', async () => {
@@ -255,29 +269,44 @@ describe('workspace store — 覆盖率补充', () => {
       const store = useWorkspaceStore()
 
       const first = store.exportNovel('n1')
-      await vi.waitFor(() => expect(store.exportingNovelId).toBe('n1'))
+      await vi.waitFor(() => expect(store.exportingNovelIds.has('n1')).toBe(true))
 
       await store.exportNovel('n1')
       expect(api.exportNovel).toHaveBeenCalledTimes(1)
 
       gate.resolve({ canceled: true })
       await first
-      expect(store.exportingNovelId).toBeNull()
+      expect(store.exportingNovelIds.size).toBe(0)
     })
 
-    it('不同书的导出互不阻塞（不再静默吞掉另一张卡的点击）', async () => {
-      const gate = Promise.withResolvers<unknown>()
-      const api = setupWorkspaceMock({ exportNovel: vi.fn().mockReturnValue(gate.promise) })
+    it('不同书的导出互不阻塞；先完成的一本只释放自己，不误清仍在途的标记', async () => {
+      const gates = {
+        n1: Promise.withResolvers<unknown>(),
+        n2: Promise.withResolvers<unknown>(),
+      }
+      const api = setupWorkspaceMock({
+        exportNovel: vi.fn((args: { novelId: string }) => gates[args.novelId as 'n1' | 'n2'].promise),
+      })
       const store = useWorkspaceStore()
 
       const first = store.exportNovel('n1')
-      await vi.waitFor(() => expect(store.exportingNovelId).toBe('n1'))
+      await vi.waitFor(() => expect(store.exportingNovelIds.has('n1')).toBe(true))
       const second = store.exportNovel('n2')
       expect(api.exportNovel).toHaveBeenCalledTimes(2)
+      expect(store.exportingNovelIds.has('n1')).toBe(true)
+      expect(store.exportingNovelIds.has('n2')).toBe(true)
+      // 两本都在途时重复点 n1 仍被集合守卫拦住
+      await store.exportNovel('n1')
+      expect(api.exportNovel).toHaveBeenCalledTimes(2)
 
-      gate.resolve({ canceled: true })
-      await Promise.all([first, second])
-      expect(store.exportingNovelId).toBeNull()
+      gates.n1.resolve({ canceled: true })
+      await first
+      expect(store.exportingNovelIds.has('n1')).toBe(false)
+      expect(store.exportingNovelIds.has('n2')).toBe(true)
+
+      gates.n2.resolve({ canceled: true })
+      await second
+      expect(store.exportingNovelIds.size).toBe(0)
     })
   })
 

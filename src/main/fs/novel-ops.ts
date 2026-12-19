@@ -652,9 +652,11 @@ async function removeNovelLocked(
     writeLog('warn', 'novel-ops', `小说记录路径无效，仅删除配置记录、不动磁盘文件: ${reasonOf(error)}`)
   }
   const commitRecord = async (): Promise<void> => {
-    config.novels = config.novels.filter((novel) => novel.id !== novelId)
+    const nextConfig = { ...config, novels: config.novels.filter((novel) => novel.id !== novelId) }
     await mkdir(dirname(recordsPath), { recursive: true })
-    await writeJson(recordsPath, config)
+    await writeJson(recordsPath, nextConfig)
+    // 落盘成功后才更新内存快照：批量删除单本写失败时，后续本的成功写盘不得顺带抹掉失败本的记录
+    config.novels = nextConfig.novels
   }
   if (!pathTrusted) {
     await commitRecord()

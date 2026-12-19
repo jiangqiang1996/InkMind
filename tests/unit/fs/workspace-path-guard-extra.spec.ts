@@ -411,6 +411,41 @@ describe('同路径写锁', () => {
     expect(reached).toBe(true)
   })
 
+  it('持锁任务派生的游离续体在释放后重入同键：必须重新排队，不得凭失效上下文绕过锁', async () => {
+    let releaseDetached!: () => void
+    const detachedGate = new Promise<void>(resolve => { releaseDetached = resolve })
+    let markQueued!: () => void
+    const queued = new Promise<void>(resolve => { markQueued = resolve })
+    let markDetachedEntered!: () => void
+    const detachedEntered = new Promise<void>(resolve => { markDetachedEntered = resolve })
+    let detachedDone: Promise<void> = Promise.resolve()
+    await withWorkspaceMutationLock(root, '正文/章1.txt', async () => {
+      detachedDone = (async () => {
+        await detachedGate
+        markQueued()
+        await withWorkspaceMutationLock(root, '正文/章1.txt', async () => { markDetachedEntered() })
+      })()
+    })
+    let markHolderEntered!: () => void
+    const holderEntered = new Promise<void>(resolve => { markHolderEntered = resolve })
+    let releaseHolder!: () => void
+    const holder = withWorkspaceMutationLock(root, '正文/章1.txt', async () => {
+      markHolderEntered()
+      await new Promise<void>(resolve => { releaseHolder = resolve })
+    })
+    await holderEntered
+    let enteredWhileHeld = false
+    void detachedEntered.then(() => { enteredWhileHeld = true })
+    releaseDetached()
+    await queued
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(enteredWhileHeld).toBe(false)
+    releaseHolder()
+    await Promise.all([holder, detachedDone])
+    await detachedEntered
+    expect(enteredWhileHeld).toBe(true)
+  })
+
   it('锁键按 win32 大小写归一：同一条目的不同大小写形态互斥', async () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })

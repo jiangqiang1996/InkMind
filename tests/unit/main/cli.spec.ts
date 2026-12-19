@@ -34,7 +34,16 @@ vi.mock('../../../src/main/fs/novel-ops.js', () => ({
     (await mockListNovels()).find((novel: { id: string }) => novel.id === novelId) ?? null,
   createNovel: mockCreateNovel,
   deleteNovel: mockDeleteNovel,
-  validateNovelDisplayName: (name: unknown) => String(name).trim(),
+  validateNovelDisplayName: (name: unknown) => {
+    const text = String(name ?? '').trim()
+    if (text.length > C().validation.novelNameMaxLength) throw new Error(`小说名称不能超过 ${C().validation.novelNameMaxLength} 字符`)
+    return text
+  },
+  validateAuthorName: (author: unknown) => {
+    const text = String(author ?? '').trim()
+    if (text.length > C().validation.authorNameMaxLength) throw new Error(`作者名不能超过 ${C().validation.authorNameMaxLength} 字符`)
+    return text
+  },
 }))
 
 const mockListSkillFiles = vi.hoisted(() => vi.fn())
@@ -330,6 +339,11 @@ describe('config / novel / skills 命令面', () => {
     const createIo = makeIo()
     expect(await runCli(['novel', 'create', '新书', '--author', '乙'], createIo.io)).toBe(0)
     expect(mockCreateNovel).toHaveBeenCalledWith('C:/ws', { name: '新书', author: '乙' }, 'C:/ud/config.json')
+    // 作者名走 authorNameMaxLength（255），不受书名 50 字上限约束
+    const longAuthor = '甲'.repeat(80)
+    const longAuthorIo = makeIo()
+    expect(await runCli(['novel', 'create', '新书', '--author', longAuthor], longAuthorIo.io)).toBe(0)
+    expect(mockCreateNovel).toHaveBeenLastCalledWith('C:/ws', { name: '新书', author: longAuthor }, 'C:/ud/config.json')
 
     const deleteIo = makeIo()
     expect(await runCli(['novel', 'delete', 'nv-1', '--keep-files'], deleteIo.io)).toBe(0)
@@ -487,6 +501,17 @@ describe('run 一次性任务', () => {
     const bad = makeIo()
     expect(await runCli(['run', '任务', '--novel', 'nv-404'], bad.io)).toBe(1)
     expect(bad.stderr[0]).toContain('未找到小说：nv-404')
+  })
+
+  it('--agent：已注册内置/自定义代理可用；未注册代理拒绝（不静默降级为零工具默认人设）', async () => {
+    mockListCustomAgents.mockResolvedValueOnce([{ id: 'my-run-agent' }])
+    const custom = makeIo()
+    expect(await runCli(['run', '任务', '--agent', 'my-run-agent'], custom.io)).toBe(0)
+    expect((mockSdk.lastOptions as { agentId: string }).agentId).toBe('my-run-agent')
+
+    const bad = makeIo()
+    expect(await runCli(['run', '任务', '--agent', 'nope'], bad.io)).toBe(1)
+    expect(bad.stderr[0]).toContain('代理无效：nope')
   })
 
   it('运行失败时退出码 1 并回显原因', async () => {

@@ -243,6 +243,7 @@ export async function runUnit(context: UnitRunContext): Promise<UnitOutcome> {
       cwd,
       ...(unit.item ? { item: unit.item } : {}),
       ...(unit.bodyAnchor ? { bodyAnchor: unit.bodyAnchor } : {}),
+      ...(unit.scriptAnchor ? { scriptAnchor: unit.scriptAnchor } : {}),
     }
     const declared = await resolveDeclaredInputs(unit.reads, inputContext)
     const goal = assembleGoal(unit.task, unit.item, context.params.input ?? '')
@@ -487,7 +488,12 @@ async function runTurn(
     if (runError && !text.trim()) {
       trace.reason = `模型调用失败：${runError.message}`
       if (isAuthLike(runError.message)) throw new PipelineInfraError('auth', runError.message)
-      if (retries >= maxRetries) throw new PipelineInfraError(classifyInfraError(runError) ?? 'provider', runError.message)
+      const kind = classifyInfraError(runError.message)
+      // 模型/供应商配置缺失是确定性配置问题：重试与网络暂停都不会自愈，按普通单元失败收口
+      if (kind === undefined && /未绑定模型|配置缺失/i.test(runError.message) && !/api key/i.test(runError.message)) {
+        throw new Error(runError.message)
+      }
+      if (retries >= maxRetries) throw new PipelineInfraError(kind ?? 'provider', runError.message)
       retries += 1
       continue
     }

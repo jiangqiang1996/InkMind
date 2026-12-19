@@ -97,8 +97,8 @@
               <NovelList
                 v-else
                 :novels="visibleNovels"
-                :opening-novel-id="store.openingNovelId"
-                :exporting-novel-id="store.exportingNovelId"
+                :opening-novel-ids="store.openingNovelIds"
+                :exporting-novel-ids="store.exportingNovelIds"
                 :export-progress="store.exportProgress"
                 :fallback-author="fallbackAuthor"
                 :selected-ids="selectedIds"

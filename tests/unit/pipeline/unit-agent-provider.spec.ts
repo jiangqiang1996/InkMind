@@ -241,7 +241,7 @@ describe('runPipelineUnit 供应商闸位归还', () => {
     expect(context.releaseProviderSlot).toHaveBeenCalledWith('prov-1', 'rateLimited')
   })
 
-  it('provider 不响应取消时 dispose 有界返回，迟到结果不再上报宿主', async () => {
+  it('provider 不响应取消时 dispose 有界返回，迟到结果仍上报宿主（引擎收口窗口据此回收在途成果）', async () => {
     const original = C()
     setAppConstants({ ...original, pipeline: { ...original.pipeline, runtime: { ...original.pipeline.runtime, abortDrainMs: 20 } } })
     ctl.hangUnit = true
@@ -249,12 +249,16 @@ describe('runPipelineUnit 供应商闸位归还', () => {
       const context = makeContext()
       const run = await startUnit(context)
       await expect(run.dispose()).resolves.toBeUndefined()
-      ctl.release?.({
+      // mock 的挂起单元在 release 后返回 ctl.result（completed 迟到成果）
+      ctl.result = {
         status: 'completed', modelCalls: 1, repairRounds: 0,
         result: { ...settledOutcome().result, status: 'completed', error: undefined },
-      })
+      }
+      ctl.release?.({})
       await new Promise<void>(resolve => setTimeout(resolve, 10))
-      expect(context.onUnitSettled).not.toHaveBeenCalled()
+      // 迟到结算不再被 provider 吞掉：引擎在 abort/deadline drain 窗口据此回收在途成果；
+      // 收口完成后的迟到结算由引擎自身 finished 门忽略
+      expect(context.onUnitSettled).toHaveBeenCalledWith(unit, expect.objectContaining({ status: 'completed', modelCalls: 1 }))
     } finally {
       ctl.release?.({ status: 'interrupted', modelCalls: 0, repairRounds: 0, result: settledOutcome().result })
       ctl.hangUnit = false

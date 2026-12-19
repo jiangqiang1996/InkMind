@@ -246,6 +246,12 @@ describe('script inspect action', () => {
     expect(out.files[0].error).toContain('剧本/正文')
     expect(out.files[1].error).toContain('不存在')
     expect(out.files[2].error).toContain('.inkmind')
+    // 越界路径按错误条目收回执而非抛穿整批（其余合法路径照常检查）
+    const escapePath = `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/../../../../outside.script`
+    const escaped = JSON.parse(await tool.execute({ action: 'inspect', paths: escapePath } as never, execWith(agent)) as string) as {
+      files: Array<Record<string, unknown>>
+    }
+    expect(String(escaped.files[0].error)).toContain('外部文件最多只读')
   })
 
   it('单次超过 20 个文件拒绝', async () => {

@@ -52,7 +52,7 @@ function makeSession(turns: Array<string | Error>, onPrompt?: (turn: number, tex
       subscribe: (listener: (event: Record<string, unknown>) => void) => { listeners.push(listener); return () => undefined },
       abort: () => undefined,
       dispose: async () => undefined,
-      lastRunError: () => lastRunError,
+      lastRunError: () => lastRunError === undefined ? undefined : { message: lastRunError },
       flush: async () => undefined,
     },
     emit: (event: Record<string, unknown>) => { for (const listener of listeners) listener(event) },
@@ -364,5 +364,14 @@ describe('UnitExecutor 2.0', () => {
     expect(outcome.status).toBe('interrupted')
     expect(outcome.infraKind).toBe('provider')
     expect(outcome.result.attempts?.map(item => item.kind)).toEqual(['initial', 'infra', 'infra'])
+  })
+
+  it('配置缺失类模型错误按普通单元失败收口：不重试、不触发网络暂停', async () => {
+    createSessionMock.mockImplementation(async () => makeSession([''], undefined, '供应商 deepseek 配置缺失').session)
+    const outcome = await run(makeUnit({ acceptance: acceptance([]) }))
+    expect(outcome.status).toBe('failed')
+    expect(outcome.infraKind).toBeUndefined()
+    expect(outcome.result.error).toContain('配置缺失')
+    expect(outcome.modelCalls).toBe(0)
   })
 })

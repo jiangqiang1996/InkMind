@@ -40,10 +40,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   // （把读取失败误报为未配置会诱导用户重选目录，触发一次非预期的全量工作空间迁移）
   const pathStatus = ref<'loading' | 'ready' | 'error'>('loading')
   const pathError = ref<string>('')
-  // 正在打开的小说 ID（打开按钮 loading/防重点击态；IPC 创建窗口可能数百 ms）
-  const openingNovelId = ref<string | null>(null)
+  // 正在打开的集合（按 novelId 独立计入：多本可并行打开互不覆盖；打开按钮 loading/防重点击态）
+  const openingNovelIds = ref<Set<string>>(new Set())
   // 导出/导入在途态：导出按 novelId 细粒度锁定单卡按钮，导入为全局单例（对话框互斥）
-  const exportingNovelId = ref<string | null>(null)
+  const exportingNovelIds = ref<Set<string>>(new Set())
   /** 导出进度投影（novelId → done/total）：主进程节流推送，卡片转圈升级为可感知进度 */
   const exportProgress = ref<Record<string, { done: number; total: number }>>({})
   const importing = ref(false)
@@ -186,8 +186,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function openNovel(novelId: string) {
     // 仅拦同一本的重复点击（双击/连点）：不同书可并行开窗；全局单飞会让点另一张卡变成静默空操作
-    if (openingNovelId.value === novelId) return
-    openingNovelId.value = novelId
+    if (openingNovelIds.value.has(novelId)) return
+    openingNovelIds.value.add(novelId)
     try {
       await window.inkmind.workspace.openNovel({ novelId })
     } catch (e) {
@@ -195,7 +195,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       // 且会被下一次 loadNovels 清空——错误状态与提示二选一，不双写
       discreteMessage.error(describeThrown(e))
     } finally {
-      if (openingNovelId.value === novelId) openingNovelId.value = null
+      openingNovelIds.value.delete(novelId)
     }
   }
 
@@ -203,8 +203,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    *  取消静默返回；成功/失败均经离散 toast 反馈（导出无列表态变更，不触碰 listError） */
   async function exportNovel(novelId: string) {
     // 同一本的重复点击拦在本地（按钮已 loading；主进程还有第二道在途去重）；不同书允许各自导出
-    if (exportingNovelId.value === novelId) return
-    exportingNovelId.value = novelId
+    if (exportingNovelIds.value.has(novelId)) return
+    exportingNovelIds.value.add(novelId)
     try {
       const result = await window.inkmind.workspace.exportNovel({ novelId })
       if (result.canceled) return
@@ -213,7 +213,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } catch (e) {
       discreteMessage.error(describeThrown(e, '导出小说失败'))
     } finally {
-      if (exportingNovelId.value === novelId) exportingNovelId.value = null
+      exportingNovelIds.value.delete(novelId)
       delete exportProgress.value[novelId]
     }
   }
@@ -317,7 +317,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     workspacePath,
     pathStatus,
     pathError,
-    openingNovelId,
+    openingNovelIds,
     createDialogVisible,
     createDialogStatus,
     createDialogError,
@@ -331,7 +331,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteNovels,
     scanNovels,
     openNovel,
-    exportingNovelId,
+    exportingNovelIds,
     exportProgress,
     importing,
     exportNovel,

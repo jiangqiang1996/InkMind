@@ -49,7 +49,7 @@ import { newRunId, readRun } from '../pipeline/records.js'
 import { isImportRunning } from '../agent/import-staging.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
 import { applyFactoryResetRuntimeRefresh } from './factory-reset-common.js'
-import { summarizePipelineRun } from '../agent/global-tools.js'
+import { inspectPatchValuePaths, summarizePipelineRun } from '../agent/global-tools.js'
 import { getActiveWindowManager } from '../active-window-manager.js'
 import { runDelegatedNovelTask, abortDelegatedRun, attachGlobalDelegateWindowManager, registerDelegatedRun, releaseDelegatedRun } from '../agent/global-delegate.js'
 import { draftsRootDir } from '../agent/global-mount-registry.js'
@@ -362,6 +362,19 @@ async function readSettingsOverlayStrict(filePath: string): Promise<Record<strin
 /** 设置覆盖层深写入：点路径逐段下钻（中间段非对象即抛，防止 patch 破坏既有结构）。
  *  原型污染防御：逐段拒绝危险键（与建卡侧 global-tools 同口径）——执行时刻的保护键复核
  *  仅覆盖 protectedConfigKeys，绕过保护清单的 Object.prototype 写入面必须在落盘入口拦截 */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 对象值按同层键深合并（保留覆盖层既有兄弟键），避免 patch 子对象时把先前保存的兄弟覆盖丢掉 */
+function mergeObjectPatch(target: Record<string, unknown>, patch: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(patch)) {
+    const existing = target[key]
+    if (isPlainObject(existing) && isPlainObject(value)) mergeObjectPatch(existing, value)
+    else target[key] = value
+  }
+}
+
 function deepSetPatch(target: Record<string, unknown>, patch: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(patch)) {
     const segments = key.split('.')
@@ -376,7 +389,10 @@ function deepSetPatch(target: Record<string, unknown>, patch: Record<string, unk
       else if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error(`设置键路径冲突（${segment} 不是对象）: ${key}`)
       node = node[segment] as Record<string, unknown>
     }
-    node[segments[segments.length - 1]] = value
+    const leaf = segments[segments.length - 1]
+    const existing = node[leaf]
+    if (isPlainObject(existing) && isPlainObject(value)) mergeObjectPatch(existing, value)
+    else node[leaf] = value
   }
 }
 function requireGlobalWindow(windowManager: WindowManager, event: Electron.IpcMainInvokeEvent | null | undefined): void {
@@ -683,10 +699,13 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     // 保护键执行时刻复核（卡片创建到确认之间存在时间窗，覆盖层可能被外部修改）：
     // 顶级段清单 + 装载期安全锚点清单两层都查（后者覆盖 agents.webToolNames 这类嵌套锚点）
     const protectedKeys = new Set(C().globalAssistant.protectedConfigKeys)
-    for (const key of Object.keys(params.patch)) {
+    for (const [key, value] of Object.entries(params.patch)) {
       if (!key || protectedKeys.has(key.split('.')[0]) || isLoaderProtectedConfigPath(key)) {
         throw new Error(`键 ${key} 属受保护配置，拒绝修改`)
       }
+      const nestedIssue = inspectPatchValuePaths(value, key)
+      if (nestedIssue?.kind === 'danger') throw new Error(`键 ${nestedIssue.key} 含危险段（__proto__/constructor/prototype），拒绝修改`)
+      if (nestedIssue) throw new Error(`键 ${nestedIssue.key} 属受保护配置，拒绝修改`)
     }
     return withSettingsFileLock(async () => {
       const root = await requireWorkspaceRoot()

@@ -6,8 +6,8 @@
         v-for="novel in novels"
         :key="novel.id"
         :novel="novel"
-        :opening="novel.id === openingNovelId"
-        :exporting="novel.id === exportingNovelId"
+        :opening="openingNovelIds.has(novel.id)"
+        :exporting="exportingNovelIds.has(novel.id)"
         :progress="exportProgress?.[novel.id]"
         :fallback-author="fallbackAuthor"
         :selected="props.selectedIds.includes(novel.id)"
@@ -28,17 +28,17 @@ import type { NovelItem } from '@shared/types'
 
 const props = withDefaults(defineProps<{
   novels: NovelItem[]
-  /** 正在打开窗口的小说 ID（对应卡片呈 loading 态） */
-  openingNovelId?: string | null
-  /** 正在导出的小说 ID（对应卡片导出按钮呈 loading 态） */
-  exportingNovelId?: string | null
+  /** 正在打开窗口的小说集合（对应卡片呈 loading 态；多本可并行） */
+  openingNovelIds?: ReadonlySet<string>
+  /** 正在导出的小说集合（对应卡片导出按钮呈 loading 态；多本可并行） */
+  exportingNovelIds?: ReadonlySet<string>
   /** 导出进度投影（novelId → done/total；主进程节流推送） */
   exportProgress?: Record<string, { done: number; total: number }>
   /** 全局默认作者名（卡片副标题的作者名回退源） */
   fallbackAuthor?: string
   /** 批量删除的勾选集（novelId 列表；缺省空集即全不勾选） */
   selectedIds?: string[]
-}>(), { selectedIds: () => [] })
+}>(), { openingNovelIds: () => new Set<string>(), exportingNovelIds: () => new Set<string>(), selectedIds: () => [] })
 const emit = defineEmits<{
   select: [novelId: string]
   delete: [novel: NovelItem]

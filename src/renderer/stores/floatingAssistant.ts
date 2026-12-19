@@ -641,6 +641,29 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     }
   }
 
+  /** 外部任务即将提交的预期（文章重写）：事件可能早于 IPC 响应到达，分流时按预期收编 */
+  let pendingAdoption: { path: string; promptText: string } | null = null
+
+  /**
+   * 登记待收编任务预期的路径与提示词（文章重写提交前调用）；提交收尾时必须 cancelExpectedAdoption。
+   */
+  function expectTaskAdoption(path: string, promptText: string): void {
+    pendingAdoption = { path, promptText }
+  }
+
+  /** 清除待收编预期（提交失败/收尾） */
+  function cancelExpectedAdoption(): void {
+    pendingAdoption = null
+  }
+
+  /** 事件早于 IPC 响应到达（taskId 尚未登记）时按预期收编为浮窗任务；返回是否命中 */
+  function adoptPendingTask(taskId: string): boolean {
+    const pending = pendingAdoption
+    if (!pending || boundPath.value !== pending.path) return false
+    pendingAdoption = null
+    return adoptTask(taskId, pending.promptText)
+  }
+
   /**
    * 登记外部发起的任务（如"文章重写"）为悬浮窗任务：
    * 事件路由、流式展示、文件变更卡交互全部复用悬浮窗助手。
@@ -832,17 +855,17 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     forgetTaskPaths(path)
     // 对话已删除：单槽查找缓存同步失效，防止已清空会话的迟到事件命中游离消息对象
     lastFoundTask = null
-    stateGeneration += 1
     const freshSessionId = `${C().paths.floatingSessionPrefix}${path}:${crypto.randomUUID()}`
     sessionIds.value[path] = freshSessionId
     // 会话轮换即新上下文：该文件的临时模型覆盖随旧会话失效
     delete sessionModelIds.value[path]
     delete sessionThinkingLevels.value[path]
-    contextUsage.value = null
-    // 他文件任务在跑：仅清本文件对话与会话键，全局任务态/互斥/缓冲事件一律不动。
+    // 他文件任务在跑：仅清本文件对话与会话键，全局任务态/互斥/缓冲/用量/世代一律不动。
     // 发送中止代际必须在这之后推进：sendAbortGeneration 是进程级计数器，若在返回前递增，
     // 他文件仍在 IPC 受理窗口的 dispatch 会被误判为「本地已中止」，把刚受理的任务撤掉。
     if (runningTaskPath.value !== null && runningTaskPath.value !== path) return
+    stateGeneration += 1
+    contextUsage.value = null
     sendAbortGeneration += 1
     chatState.value = 'idle'
     activeTaskId.value = null
@@ -856,7 +879,8 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
    *  旧路径条目残留会让内存随已消失的文件无限累积；删除即遗忘该文件的对话与派生会话键，
    *  下次绑定新路径时按 dispatch 口径重新派生 */
   function dropConversation(path: string): void {
-    stateGeneration += 1
+    // 他文件任务在跑时，删除别的对话不得推进全局世代（会作废在途绑定解析与运行态归属）
+    if (runningTaskPath.value === null || runningTaskPath.value === path) stateGeneration += 1
     void clearSessionForPath(path)
     delete conversations.value[path]
     forgetTaskPaths(path)
@@ -922,6 +946,9 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     runSelectionAction,
     retryMessage,
     adoptTask,
+    expectTaskAdoption,
+    cancelExpectedAdoption,
+    adoptPendingTask,
     appendDelta,
     appendReasoning,
     setContextUsage,

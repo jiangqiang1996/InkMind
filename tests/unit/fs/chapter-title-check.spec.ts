@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { assertUniqueChapterOutlineTitle, checkChapterTitles, scanChapterTitleFiles } from '../../../src/main/fs/chapter-title-check.js'
+import { assertUniqueChapterOutlineTitle, assertUniqueChapterOutlineTransfer, checkChapterTitles, scanChapterTitleFiles } from '../../../src/main/fs/chapter-title-check.js'
 import { C } from '../../../src/shared/app-config.js'
 import { rmWithRetry } from '../../helpers/cleanup.js'
 
@@ -102,5 +102,42 @@ describe('assertUniqueChapterOutlineTitle', () => {
     await expect(assertUniqueChapterOutlineTitle(cwd, `${outline}/第二卷/0002-.mind`)).resolves.toBeUndefined()
     await expect(assertUniqueChapterOutlineTitle(cwd, `${body}/0002-起风.txt`)).resolves.toBeUndefined()
     await expect(assertUniqueChapterOutlineTitle(cwd, `设计/0002-起风.md`)).resolves.toBeUndefined()
+  })
+})
+
+describe('assertUniqueChapterOutlineTransfer', () => {
+  it('目标不在章纲域时直接放行（不读来源）', async () => {
+    await expect(assertUniqueChapterOutlineTransfer(cwd, '设计/0001-起风.md', '资料库/0001-起风.md', 'move')).resolves.toBeUndefined()
+  })
+
+  it('文件移动进章纲：与既有章纲同名拒绝，无冲突放行', async () => {
+    await put(`${outline}/第一卷/0001-起风.md`)
+    await put('资料库/0002-起风.mind')
+    await expect(assertUniqueChapterOutlineTransfer(cwd, '资料库/0002-起风.mind', `${outline}/第二卷/0002-起风.mind`, 'move'))
+      .rejects.toThrow('章节标题「起风」已存在')
+    await put('资料库/0002-转折.md')
+    await expect(assertUniqueChapterOutlineTransfer(cwd, '资料库/0002-转折.md', `${outline}/第二卷/0002-转折.md`, 'move'))
+      .resolves.toBeUndefined()
+  })
+
+  it('复制保留源文件参与查重：章纲内复制同名到别卷拒绝，副本改名可放行', async () => {
+    await put(`${outline}/第一卷/0001-起风.md`)
+    await expect(assertUniqueChapterOutlineTransfer(cwd, `${outline}/第一卷/0001-起风.md`, `${outline}/第二卷/0001-起风.md`, 'copy'))
+      .rejects.toThrow('章节标题「起风」已存在')
+    await expect(assertUniqueChapterOutlineTransfer(cwd, `${outline}/第一卷/0001-起风.md`, `${outline}/第一卷/0001-起风 - 副本.md`, 'copy'))
+      .resolves.toBeUndefined()
+  })
+
+  it('目录移动/复制递归映射标题：无冲突放行，冲突拒绝，move 排除自身旧路径', async () => {
+    await put(`${outline}/0001-起风.md`)
+    await put('资料库/卷组/子卷/0002-转折.md')
+    await expect(assertUniqueChapterOutlineTransfer(cwd, '资料库/卷组', `${outline}/卷组`, 'move'))
+      .resolves.toBeUndefined()
+    await put('资料库/卷二/0003-起风.md')
+    await expect(assertUniqueChapterOutlineTransfer(cwd, '资料库/卷二', `${outline}/卷二`, 'move'))
+      .rejects.toThrow('章节标题「起风」已存在')
+    await put(`${outline}/卷三/0004-归乡.md`)
+    await expect(assertUniqueChapterOutlineTransfer(cwd, `${outline}/卷三`, `${outline}/卷四`, 'move'))
+      .resolves.toBeUndefined()
   })
 })

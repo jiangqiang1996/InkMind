@@ -38,13 +38,18 @@ function stripQuotes(value: string): string {
  * 保证旧格式技能与任意非围栏开头的 Markdown 原样可用。
  */
 export function parseSkillFrontmatter(text: string): SkillFrontmatter {
-  const lines = text.split(/\r?\n/)
-  if (!FENCE.test(lines[0] ?? '')) return { fields: {}, body: text }
+  const rawLines = text.split(/\r?\n/)
+  if (rawLines.length === 0) return { fields: {}, body: text }
+  // UTF-8 BOM（Windows 编辑器常见）不得让首行围栏失配，否则整份技能会因缺 description 消失
+  const hasBom = rawLines[0].startsWith('\uFEFF')
+  const lines = hasBom ? [rawLines[0].slice(1), ...rawLines.slice(1)] : rawLines
+  const bodyText = hasBom ? text.slice(1) : text
+  if (!FENCE.test(lines[0] ?? '')) return { fields: {}, body: bodyText }
   let close = -1
   for (let i = 1; i < lines.length; i++) {
     if (FENCE.test(lines[i])) { close = i; break }
   }
-  if (close === -1) return { fields: {}, body: text }
+  if (close === -1) return { fields: {}, body: bodyText }
   const fields: Record<string, string> = {}
   for (let i = 1; i < close; i++) {
     const m = FIELD_LINE.exec(lines[i])

@@ -43,7 +43,7 @@ import { agentLabels } from '../shared/types/agent.js'
 import type { UsageFeature } from '../shared/types/usage.js'
 import type { PipelineRunParams, PipelineProgressPayload, PipelineUnitResult, PipelineUnitStartPayload, PipelineUnitErrorPayload, PipelineUnitStatus } from '../shared/types/pipeline.js'
 import { getAppConfigPath, getWorkspaceRoot } from './fs/workspace-init.js'
-import { createNovel, deleteNovel, listNovels, listNovelRecords, getNovelRecord, validateNovelDisplayName } from './fs/novel-ops.js'
+import { createNovel, deleteNovel, listNovels, listNovelRecords, getNovelRecord, validateAuthorName, validateNovelDisplayName } from './fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from './fs/novel-busy-guard.js'
 import { collectBookChapters, writeBookTxt } from './fs/book-export.js'
 import { sanitizeFileName } from './fs/transfer.js'
@@ -257,7 +257,7 @@ async function commandNovel(positional: string[], flags: Map<string, string | tr
   if (sub === 'create') {
     const name = validateNovelDisplayName(requirePositional(positional, 1, '书名'))
     const author = requireStringFlag(flags, 'author', '--author')
-    const novel = await createNovel(root, { name, ...(author ? { author: validateNovelDisplayName(author) } : {}) }, recordsPath)
+    const novel = await createNovel(root, { name, ...(author ? { author: validateAuthorName(author) } : {}) }, recordsPath)
     io.stdout(JSON.stringify({ id: novel.id, name: novel.name, path: novel.path }, null, 2))
     return 0
   }
@@ -322,12 +322,16 @@ async function commandNovelImport(positional: string[], flags: Map<string, strin
   })
 }
 
+/** 代理 ID 是否已注册（内置 labels ∪ 工作空间自定义代理），与 IPC requireAgentId 同口径 */
+async function isKnownCliAgent(agentDir: string, agentId: string): Promise<boolean> {
+  return Object.hasOwn(agentLabels(), agentId)
+    || (await listCustomAgents(agentDir)).some(item => item.id === agentId)
+}
+
 /** 列表页代理解析（CLI 导入）：注册表口径校验 + 作用域裁决（novel 域代理在列表页一律拒绝） */
 async function resolveCliListAgent(agentDir: string, requested: string | undefined): Promise<string> {
   const agentId = requested ?? C().globalAssistant.agentId
-  const known = Object.hasOwn(agentLabels(), agentId)
-    || (await listCustomAgents(agentDir)).some(item => item.id === agentId)
-  if (!known) throw new Error('全局助手代理无效')
+  if (!(await isKnownCliAgent(agentDir, agentId))) throw new Error('全局助手代理无效')
   await assertAgentScopeForList(agentId)
   return agentId
 }
@@ -479,7 +483,10 @@ async function runCliTask(io: CliIo, options: CliTaskOptions): Promise<number> {
 async function commandRun(positional: string[], flags: Map<string, string | true>, io: CliIo): Promise<number> {
   const text = requirePositional(positional, 0, '任务文本')
   const root = await requireRoot()
-  const agentId = requireStringFlag(flags, 'agent', '--agent') ?? C().agents.generalId
+  const agentDir = join(root, INKMIND_DIR)
+  const requestedAgent = requireStringFlag(flags, 'agent', '--agent')
+  const agentId = requestedAgent?.trim() ?? C().agents.generalId
+  if (!(await isKnownCliAgent(agentDir, agentId))) throw new Error(`代理无效：${agentId}`)
   const novels = await listNovelRecords(root, getAppConfigPath())
   const novelRaw = requireStringFlag(flags, 'novel', '--novel')
   const novel = typeof novelRaw === 'string' ? novels.find(item => item.id === novelRaw) : novels[0]

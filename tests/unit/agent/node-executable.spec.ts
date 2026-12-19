@@ -85,10 +85,11 @@ describe('resolveNodeExecutable', () => {
     expect(resolveNodeExecutable()).toBeNull()
   })
 
-  it('Electron 运行期优先随包 Node（Windows 落 resources/node/win-<arch>/bin/node.exe）', () => {
+  it('Electron 运行期优先随包 Node（Windows 落 resourcesPath/node/win-<arch>/bin/node.exe）', () => {
     const restoreElectron = pretendElectron()
     const restorePlatform = pretendPlatform('win32', 'x64')
-    const bundled = join(execDir, 'resources', 'node', 'win-x64', 'bin', 'node.exe')
+    const resourcesRoot = join(execDir, 'resources')
+    const bundled = join(resourcesRoot, 'node', 'win-x64', 'bin', 'node.exe')
     fsState.existing.add(bundled)
     try {
       expect(resolveNodeExecutable()).toBe(bundled)
@@ -162,9 +163,12 @@ describe('resolveNodeExecutable', () => {
     expect(resolvePtcBootstrapPath(resources)).toBeNull()
   })
 
-  it('平台候选路径按平台命名（darwin → mac-<arch>/bin/node；linux → linux-<arch>/bin/node）', () => {
+  it('平台候选路径按平台命名（darwin 用 process.resourcesPath；linux → resources/node/linux-<arch>/bin/node）', () => {
     const restoreElectron = pretendElectron()
-    const macNode = join(execDir, 'resources', 'node', 'mac-arm64', 'bin', 'node')
+    const resourcesDescriptor = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    const fakeResources = join(execDir, 'InkMind.app', 'Contents', 'Resources')
+    Object.defineProperty(process, 'resourcesPath', { value: fakeResources, configurable: true })
+    const macNode = join(fakeResources, 'node', 'mac-arm64', 'bin', 'node')
     fsState.existing.add(macNode)
     const restoreMac = pretendPlatform('darwin', 'arm64')
     try {
@@ -172,6 +176,8 @@ describe('resolveNodeExecutable', () => {
     } finally {
       restoreMac()
     }
+    if (resourcesDescriptor) Object.defineProperty(process, 'resourcesPath', resourcesDescriptor)
+    else delete (process as { resourcesPath?: string }).resourcesPath
     const restoreLinux = pretendPlatform('linux', 'x64')
     const linuxNode = join(execDir, 'resources', 'node', 'linux-x64', 'bin', 'node')
     fsState.existing.add(linuxNode)

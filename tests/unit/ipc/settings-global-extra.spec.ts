@@ -888,6 +888,17 @@ describe('settings:global:save', () => {
     expect(mockWriteTextAtomically).not.toHaveBeenCalled()
   })
 
+  it('清空指令同样执行 CAS 基线：并发写入后拒绝删除，基线一致才删除', async () => {
+    mockReadFile.mockResolvedValueOnce('模型并发写入的新版本')
+    await expect(getHandler(CH.SETTINGS_GLOBAL_SAVE)({}, { instructions: '   ', expectedInstructions: '装载时的旧版本' }))
+      .rejects.toThrow(C().uiMessages.writeConflictDetected)
+    expect(mockRm).not.toHaveBeenCalled()
+    mockReadFile.mockResolvedValueOnce('装载时的旧版本')
+    await expect(getHandler(CH.SETTINGS_GLOBAL_SAVE)({}, { instructions: '', expectedInstructions: '装载时的旧版本' }))
+      .resolves.toEqual({ success: true })
+    expect(mockRm).toHaveBeenCalledWith(INSTRUCTIONS_PATH, { force: true })
+  })
+
   it('指令超过注入上限时拒绝保存（不制造「保存成功但整份指令被丢弃」）', async () => {
     const overLimit = '字'.repeat(Math.ceil(C().agentInstructions.maxBytes / 3) + 1)
     await expect(getHandler(CH.SETTINGS_GLOBAL_SAVE)({}, { instructions: overLimit }))

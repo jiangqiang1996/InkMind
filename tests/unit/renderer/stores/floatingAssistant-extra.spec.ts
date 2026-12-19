@@ -402,6 +402,10 @@ describe('floatingAssistant store — 补充', () => {
     expect(store.chatState).toBe('streaming')
     expect(store.isFloatingTask('fB')).toBe(true)
     expect(useAiModeStore().isRunning).toBe(true)
+    // 他文件任务用量不得被本文件清空顺手抹掉（旧实现无条件 contextUsage = null）
+    store.setContextUsage({ taskId: 'fB', inputTokens: 77 })
+    await store.newSession()
+    expect(store.contextUsage).toMatchObject({ taskId: 'fB', inputTokens: 77 })
     // B 任务收尾仍正常：DONE 转移状态并释放互斥（旧实现误清 activeTaskId 后此转移不会发生）
     store.markStreamingDone('fB')
     expect(store.chatState).toBe('done')
@@ -453,6 +457,45 @@ describe('floatingAssistant store — 补充', () => {
     expect(store.isFloatingTask('ext-task-3')).toBe(false)
     expect(store.messages[1].streamState).toBe('done')
     expect(store.messages[1].content).toBe('重写结果')
+  })
+
+  it('expectTaskAdoption / adoptPendingTask：早到事件按预期收编，早到终态可正常收口', async () => {
+    const { store } = await fresh()
+    // 无预期时未知任务不被收编
+    expect(store.adoptPendingTask('early-0')).toBe(false)
+    // 登记路径与当前绑定不一致：不误收编
+    store.expectTaskAdoption('正文/第二章.txt', '提示')
+    expect(store.adoptPendingTask('early-1')).toBe(false)
+    // 正确路径：首个早到事件即收编并消费预期
+    store.expectTaskAdoption('正文/第一章.txt', '请重写当前文章')
+    expect(store.adoptPendingTask('early-2')).toBe(true)
+    expect(store.isFloatingTask('early-2')).toBe(true)
+    expect(store.activeTaskId).toBe('early-2')
+    expect(store.messages[0]).toMatchObject({ role: 'user', content: '请重写当前文章' })
+    expect(store.messages[1]).toMatchObject({ role: 'assistant', taskId: 'early-2', streamState: 'streaming' })
+    // 预期一次性消费：后续未知任务不再被旧预期收编
+    expect(store.adoptPendingTask('early-3')).toBe(false)
+    store.appendDelta({ taskId: 'early-2', delta: '重写结果', cumulativeOffset: 4 })
+    store.markStreamingDone('early-2', 'stop')
+    expect(store.chatState).toBe('done')
+    expect(store.isFloatingTask('early-2')).toBe(false)
+  })
+
+  it('cancelExpectedAdoption：撤销预期后不再收编未知任务', async () => {
+    const { store } = await fresh()
+    store.expectTaskAdoption('正文/第一章.txt', '提示')
+    store.cancelExpectedAdoption()
+    expect(store.adoptPendingTask('early-cancel')).toBe(false)
+    expect(store.isFloatingTask('early-cancel')).toBe(false)
+  })
+
+  it('adoptPendingTask：收编守卫拒绝（异模式槽位占用）时返回 false 并消费预期', async () => {
+    const { store } = await fresh()
+    const aiMode = useAiModeStore()
+    aiMode.activate('pipeline', 'pipe-1')
+    store.expectTaskAdoption('正文/第一章.txt', '提示')
+    expect(store.adoptPendingTask('early-blocked')).toBe(false)
+    expect(store.isFloatingTask('early-blocked')).toBe(false)
   })
 
   // ── setContextUsage（token 占比）──────────────────────────────────────

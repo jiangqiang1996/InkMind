@@ -501,8 +501,9 @@ async function writeSettingsEntriesAtomically(
       const parentReal = await realpath(dirname(target))
       if (!pathContains(await realpath(root), parentReal)) throw new Error('设置导入目标父目录包含链接，已拒绝导入')
       const temp = `${target}${C().paths.atomicWriteTmpPrefix}${randomUUID()}`
-      await writeFile(temp, item.data, { flag: 'wx' })
+      // 先登记再写：writeFile 中途失败（如磁盘写满）留下半截临时文件时也能被下方回滚清理
       staged.push({ target, temp, previous, committed: false })
+      await writeFile(temp, item.data, { flag: 'wx' })
     }
     for (const entry of staged) {
       await rename(entry.temp, entry.target)

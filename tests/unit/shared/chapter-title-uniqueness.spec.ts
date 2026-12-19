@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { C } from '../../../src/shared/app-config.js'
-import { chapterTitleOf, summarizeChapterTitleUniqueness } from '../../../src/shared/chapter-title-uniqueness.js'
+import { chapterTitleOf, isUnderChapterOutline, summarizeChapterTitleUniqueness } from '../../../src/shared/chapter-title-uniqueness.js'
 
 const outline = C().dirNames.chapterOutline
 const body = C().dirNames.mainText
+
+describe('isUnderChapterOutline', () => {
+  it('识别章纲域目录与文件（含反斜杠与 ./ 归一），拒绝域外路径与越界形态', () => {
+    expect(isUnderChapterOutline(`${outline}`)).toBe(true)
+    expect(isUnderChapterOutline(`${outline}/第一卷/0001-起风.md`)).toBe(true)
+    expect(isUnderChapterOutline(`${outline}\\第一卷`)).toBe(true)
+    expect(isUnderChapterOutline(`./${outline}/卷/0001-起风.md`)).toBe(true)
+    expect(isUnderChapterOutline(`${body}/0001-起风.txt`)).toBe(false)
+    expect(isUnderChapterOutline(`${outline}/../${body}/0001-起风.txt`)).toBe(false)
+    expect(isUnderChapterOutline('')).toBe(false)
+  })
+})
 
 describe('chapterTitleOf', () => {
   it('按 splitChapterFileName 取标题并剥除标题前导章号', () => {

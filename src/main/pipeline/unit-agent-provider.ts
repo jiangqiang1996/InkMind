@@ -104,7 +104,9 @@ export function registerPipelineProvider(
         ...context,
         signal: controller.signal,
         onProgress: payload => { if (!disposed) context.onProgress(payload) },
-        onUnitSettled: (plan, outcome) => { if (!disposed) context.onUnitSettled(plan, outcome) },
+        // 结算上报不受 dispose 门拦截：中止/截止收口阶段引擎需要靠在途结算回收对话与产物，
+        // 由引擎自己的 finished/allowingDrainSettlement 判定是否接收（迟到结算在收口完成后自然被忽略）
+        onUnitSettled: (plan, outcome) => context.onUnitSettled(plan, outcome),
       }, unit, controller.signal)
       void result.then(() => request.signal.removeEventListener('abort', onAbort), () => request.signal.removeEventListener('abort', onAbort))
       return {

@@ -375,6 +375,7 @@ async function compileTask(
     }),
     writes,
     ...(bodyAnchor ? { bodyAnchor } : {}),
+    ...(scriptAnchor ? { scriptAnchor } : {}),
     // 只读执行随单元带下去：运行期据此给会话叠加 auditDenyToolNames
     ...(readonly ? { readonly: true } : {}),
   }

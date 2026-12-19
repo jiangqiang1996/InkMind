@@ -872,6 +872,16 @@ describe('moveEntry', () => {
     lstatCalls.failPath = '目标'
     await expect(moveEntry(cwd, '源/file.md', '目标')).rejects.toThrow('目标目录不存在')
   })
+
+  it('移入章纲：标题与既有章纲重名时拒绝且不移动文件', async () => {
+    await mkdir(join(cwd, '章纲'), { recursive: true })
+    await mkdir(join(cwd, '资料库'), { recursive: true })
+    await writeFile(join(cwd, '章纲', '0001-起风.md'), '甲', 'utf-8')
+    await writeFile(join(cwd, '资料库', '0002-起风.md'), '乙', 'utf-8')
+    await expect(moveEntry(cwd, '资料库/0002-起风.md', '章纲')).rejects.toThrow('章节标题「起风」已存在')
+    expect(existsSync(join(cwd, '资料库', '0002-起风.md'))).toBe(true)
+    expect(existsSync(join(cwd, '章纲', '0002-起风.md'))).toBe(false)
+  })
 })
 
 describe('copyEntry', () => {
@@ -961,6 +971,15 @@ describe('copyEntry', () => {
     await writeFile(join(cwd, '源', 'a.md'), '内容', 'utf-8')
     lstatCalls.failPath = 'a.md'
     await expect(copyEntry(cwd, '源', '目标')).rejects.toThrow('路径不存在或不可访问')
+  })
+
+  it('复制进章纲：标题与既有章纲重名时拒绝且不落盘副本', async () => {
+    await mkdir(join(cwd, '章纲'), { recursive: true })
+    await mkdir(join(cwd, '设计'), { recursive: true })
+    await writeFile(join(cwd, '章纲', '0001-起风.md'), '甲', 'utf-8')
+    await writeFile(join(cwd, '设计', '0002-起风.md'), '乙', 'utf-8')
+    await expect(copyEntry(cwd, '设计/0002-起风.md', '章纲')).rejects.toThrow('章节标题「起风」已存在')
+    expect(existsSync(join(cwd, '章纲', '0002-起风.md'))).toBe(false)
   })
 })
 

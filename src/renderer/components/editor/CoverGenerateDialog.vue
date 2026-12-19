@@ -336,10 +336,10 @@ async function loadThumbs(files: GeneratedImageFile[]): Promise<void> {
   }
 }
 
-/** 在编辑区打开结果图：图片只读预览标签（store 全局单例直调），随后收起对话框 */
-function openInEditor(file: GeneratedImageFile): void {
-  editor.openImageTab({ path: file.path, name: fileName(file.path) })
-  close()
+/** 在编辑区打开结果图：图片只读预览标签（store 全局单例直调）；成功打开后才收起对话框，取消/失败保留结果视图 */
+async function openInEditor(file: GeneratedImageFile): Promise<void> {
+  const opened = await editor.openImageTab({ path: file.path, name: fileName(file.path) })
+  if (opened) close()
 }
 
 function backToForm(): void {

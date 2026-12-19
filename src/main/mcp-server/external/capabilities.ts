@@ -14,6 +14,7 @@ import { realpathSync } from 'node:fs'
 import { C } from '../../../shared/app-config.js'
 import { INKMIND_DIR } from '../../../shared/protocol.js'
 import { pathIsWithin } from '../../fs/path-fence.js'
+import { isInkmindPathSegment } from '../../fs/workspace-path-guard.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
@@ -272,7 +273,7 @@ async function walkNovelTree(
     if (entry.isSymbolicLink()) continue
     const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`
     if (entry.isDirectory()) {
-      if (entry.name === INKMIND_DIR) continue
+      if (isInkmindPathSegment(entry.name)) continue
       truncated = (await walkNovelTree(join(absDir, entry.name), rel, out, budget)) || truncated
       continue
     }
@@ -295,6 +296,7 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
       ? novelRelativePath(context.novelPath, dirInput) ?? ''
       : isSafeRelativePath(dirInput) ? dirInput.replace(/\\/g, '/') : ''
     if (!baseRel) throw new Error('dir 必须是小说目录内的相对路径或绝对路径')
+    if (baseRel.split('/').some(isInkmindPathSegment)) throw new Error('不能列出配置目录 .inkmind')
   }
   const baseAbs = join(context.novelPath, ...baseRel.split('/'))
   const baseInfo = await stat(baseAbs).catch(() => null)
@@ -316,6 +318,9 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
 
 async function planChapterTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
+  if (context.novel.kind === 'screenplay') {
+    throw new Error('plan_chapter 只服务小说项目；剧本项目请用 get_novel_layout 取 剧本/正文 与下一集编号，再用 script 工具写入整集剧本（文件名 NNNN-标题.script）')
+  }
   const layout = await novelLayout(context)
   const dirs = C().dirNames
   const titleInput = typeof args.title === 'string' ? args.title.trim() : ''
