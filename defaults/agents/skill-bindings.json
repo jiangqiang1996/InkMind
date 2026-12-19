@@ -36,7 +36,8 @@
     ],
     "publish": [
       "build-cover",
-      "build-publish"
+      "build-publish",
+      "fanqie-chapter-upload"
     ],
     "global": [
       "import-novel",
@@ -59,6 +60,7 @@
       "brainstorm-ideas",
       "build-cover",
       "build-publish",
+      "fanqie-chapter-upload",
       "extract-visual-assets"
     ]
   },

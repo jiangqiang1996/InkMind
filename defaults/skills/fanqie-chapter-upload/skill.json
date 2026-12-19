@@ -1,0 +1,60 @@
+{
+  "scripts": [
+    {
+      "path": "scripts/short-story.mjs",
+      "pathArgs": {
+        "readPathOptions": ["--work", "--dir", "--meta", "--cover"],
+        "pathOptions": ["--state", "--profile"]
+      }
+    },
+    {
+      "path": "scripts/upload.mjs",
+      "pathArgs": {
+        "readPathOptions": ["--dir"],
+        "pathOptions": ["--profile"]
+      }
+    },
+    {
+      "path": "scripts/verify.mjs",
+      "pathArgs": {
+        "readPathOptions": ["--dir"],
+        "pathOptions": ["--profile"]
+      }
+    },
+    {
+      "path": "scripts/check-duplicates.mjs",
+      "pathArgs": {
+        "readPathOptions": ["--dir"],
+        "pathOptions": ["--profile"]
+      }
+    },
+    {
+      "path": "scripts/inspect-book.mjs",
+      "pathArgs": {
+        "pathOptions": ["--out"]
+      }
+    },
+    {
+      "path": "scripts/inspect-browser.mjs",
+      "pathArgs": {}
+    },
+    {
+      "path": "scripts/open-fanqie-browser.mjs",
+      "pathArgs": {
+        "pathOptions": ["--profile"]
+      }
+    },
+    {
+      "path": "scripts/check-env.mjs",
+      "pathArgs": {}
+    }
+  ],
+  "tools": [
+    "read",
+    "write",
+    "edit",
+    "run_skill_script",
+    "ask_user_question",
+    "generate_image"
+  ]
+}
