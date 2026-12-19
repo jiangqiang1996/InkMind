@@ -5,7 +5,7 @@
  *   MCP-1 手动开启对外 MCP 服务后端点真实监听，令牌可读；
  *   MCP-2 opencode 能连上本项目的 MCP 服务器（仓库根 opencode.json 的 inkmind 条目，
  *        令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不落进配置文件）；
- *   MCP-3 全部对外工具逐个真调用成功（含小说/文件/代理对话/流水线/版本历史/
+ *   MCP-3 全部对外工具逐个真调用成功（含小说/文件/代理对话/版本历史/
  *        自服务（设置·代理·技能·插件）与工具权限面）。
  *
  * 工具功能面的逐工具调用走独立 Node 进程（scripts/test/mcp-opencode-acceptance.mjs）：
@@ -44,7 +44,7 @@ test.beforeAll(async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), 'inkmind-mcp-acceptance-'))
   await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
   session = await launchElectronSession('mcp-outbound-all-tools-real', { workspaceRoot })
-  // 对话面与流水线单元各用一个代理（general 用于流水线：正文创作代理会把「写文件」理解成写整章）
+  // 对话面与通用能力/工作流节点各用一个代理（general 供工作流节点与全局能力复用）
   await seedRealModelConfig(session, target, { agentIds: ['writer', 'general'] })
 })
 
@@ -97,10 +97,10 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
   console.log('[mcp-acceptance] stdout:\n' + stdout)
   if (stderr) console.log('[mcp-acceptance] stderr:\n' + stderr)
   if (code !== 0) {
-    // 失败取证：验收报告（含诊断快照）+ 工作空间里的流水线运行记录与事件日志
+    // 失败取证：验收报告（含诊断快照）+ 工作空间里的工作流运行记录与事件日志
     const report = await readFile(reportPath, 'utf-8').catch(() => '')
     if (report) console.log('[mcp-acceptance] 验收报告：\n' + report.slice(0, 6000))
-    const runsDir = join(session.workspaceRoot, '.inkmind', 'pipeline-runs')
+    const runsDir = join(session.workspaceRoot, '.inkmind', 'workflow-runs')
     for (const entry of await readdir(runsDir, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isDirectory()) continue
       const runFile = join(runsDir, entry.name, 'run.json')
@@ -122,7 +122,6 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
   for (const expected of [
     'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
     'list_agents', 'chat', 'chat_status', 'chat_abort',
-    'list_pipelines', 'create_pipeline', 'run_pipeline', 'pipeline_status', 'pipeline_abort', 'list_pipeline_runs',
     'list_versions', 'read_version_diff', 'rollback_version',
     'get_settings', 'set_setting',
     'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',

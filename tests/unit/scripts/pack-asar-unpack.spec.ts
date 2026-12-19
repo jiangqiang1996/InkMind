@@ -53,7 +53,7 @@ describe('打包解包规则契约（asarUnpack 按源路径匹配）', () => {
     const filter = await unpackFilter()
     expect(
       filter('node_modules/@deepseek-ai/dsh-ptc-runtime-node/lib/process.js'),
-      'PTC bootstrap 未解包时打包产物启动 workflow/流水线会以 worker-exit MODULE_NOT_FOUND 整条失败',
+      'PTC bootstrap 未解包时打包产物启动 workflow/工作流会以 worker-exit MODULE_NOT_FOUND 整条失败',
     ).toBe(true)
   })
 })

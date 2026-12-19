@@ -257,7 +257,7 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
     }
     await expect(settingsPage.locator('.settings-layout')).toBeVisible()
     await settingsPage.bringToFront()
-    // 设置窗不属于「可拖拽缩放区域」（AGENTS.md 的铺满硬约束针对工作台左右栏/助手面板/流水线抽屉这类
+    // 设置窗不属于「可拖拽缩放区域」（AGENTS.md 的铺满硬约束针对工作台左右栏/助手面板/工作流画布这类
     // 用户拖动改宽的面板）：设置是「读一栏配置」的语义，超宽窗下拉满整屏会毁掉扫读。
     // 新契约两条：①面板根节点铺满内容带（不得二次收窄/右侧隐形留白）；②内容带居中且宽度上限 860px。
     await setViewport(session.app, settingsPage, { width: 2560, height: 1440 })

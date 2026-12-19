@@ -2,7 +2,7 @@
  * 对外 MCP 服务端集成测试（官方协议）：
  *   S1 官方 SDK 客户端经 Streamable HTTP 完成 initialize + tools/list（协议形状由官方 SDK 校验）
  *   S2 令牌门：缺 Bearer / 错令牌一律 401，且不进入协议层
- *   S3 工具清单覆盖小说与流水线能力面（每个工具都带中文 title 与说明）
+ *   S3 工具清单覆盖小说与工作流能力面（每个工具都带中文 title 与说明）
  *   S6 自服务面：外部客户端经**官方 SDK** 真实调用读设置 / 建代理 / 建技能 / 列插件，
  *      并回读校验——这是「外部 AI 软件配置本软件」的协议级验收（非仅清单存在性）。
  * 边界：electron / 工作空间根为外部边界（mock），协议层、传输层与自服务工具实现走真实实现。
@@ -133,11 +133,11 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
     }
   })
 
-  it('S3 工具清单覆盖小说与流水线能力面且每项带说明', async () => {
+  it('S3 工具清单覆盖小说与工作流能力面且每项带说明', async () => {
     const client = await connect(status.token)
     const { tools } = await client.listTools()
     const names = tools.map((tool: { name: string }) => tool.name)
-    for (const expected of ['list_novels', 'read_file', 'write_file', 'list_agents', 'chat', 'chat_status', 'run_pipeline', 'pipeline_status', 'list_versions']) {
+    for (const expected of ['list_novels', 'read_file', 'write_file', 'list_agents', 'chat', 'chat_status', 'list_versions']) {
       expect(names).toContain(expected)
     }
     for (const tool of tools) {

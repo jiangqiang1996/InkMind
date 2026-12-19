@@ -184,7 +184,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
   attachImageWindowManager(windowManager)
 
   // I-1 关窗中止钩子（模块级布尔防重复挂载：registerImageIpc 若被多次调用，钩子只挂一次，
-  // 与 pipeline-executor 构造期一次性挂载姿态对齐）
+  // 与工作流节点会话一次挂载姿态对齐
   if (!imageWindowClosedHookMounted) {
     imageWindowClosedHookMounted = true
     windowManager.onNovelWindowClosed(cancelImageTasksForNovel)

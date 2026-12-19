@@ -27,7 +27,7 @@
           <n-radio-button value="screenplay">剧本</n-radio-button>
         </n-radio-group>
         <template #feedback>
-          小说与剧本是两个独立列表与独立项目，类型只用于筛选下方流水线模板并确定新项目的目录结构，创建后不能互相转换；可基于已有反类型作品新建，源作品必要产物会复制到新项目 资料库/ 作为参考。
+          小说与剧本是两个独立列表与独立项目，类型用于确定新项目的目录结构，创建后不能互相转换；可基于已有反类型作品新建，源作品必要产物会复制到新项目 资料库/ 作为参考。
         </template>
       </n-form-item>
       <n-form-item label="作品名称" path="name">
@@ -40,26 +40,6 @@
           show-count
           @keydown.enter="handleNameEnter"
         />
-      </n-form-item>
-      <n-form-item label="流水线模板" path="templateId">
-        <!-- 模板档位卡：卡片比下拉更易扫读（每项带一行说明，选择即所见）。
-             键盘/读屏语义仍是一组互斥单选。17 套出厂模板两列排开会把弹窗撑得比屏幕还高，
-             故走共享的模板卡网格：列数随弹窗宽度铺开、超高内部滚动、附名称/说明过滤。 -->
-        <TemplateCardGrid
-          v-model:selected-id="form.templateId"
-          :templates="visibleTemplates"
-          aria-label="流水线模板"
-          testid="novel-create-template-group"
-          card-testid-prefix="novel-create-template"
-          :empty-text="templatesLoading ? '正在读取模板…' : templatesError ? '模板读取失败，将按空白骨架建书' : '未读到模板，将按空白骨架建书'"
-        />
-        <n-alert v-if="templatesError" type="warning" size="small" class="dialog-template-error" :closable="false">
-          {{ templatesError }}
-          <n-button size="tiny" quaternary type="primary" :loading="templatesLoading" @click="loadTemplates">重试</n-button>
-        </n-alert>
-        <template #feedback>
-          模板只用来快速初始化流水线的区块树，建书后可随时增删改；也可以自己在流水线面板从零搭。
-        </template>
       </n-form-item>
       <n-form-item v-if="sourceOptions.length > 0" :label="sourceLabel" path="sourceNovelId">
         <n-select
@@ -109,12 +89,9 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { C } from '@shared/app-config'
 import { isImeComposing } from '../../utils/ime'
-import { describeThrown } from '../../utils/errors'
 import type { FormInst, InputInst } from 'naive-ui'
-import type { PipelineTemplate } from '@shared/types/pipeline'
 import type { NovelItem } from '@shared/types'
-import { templateScopeOf, type WorkKind } from '@shared/work-kind'
-import TemplateCardGrid from '../pipeline/TemplateCardGrid.vue'
+import type { WorkKind } from '@shared/work-kind'
 /** 小说名称长度上限（模板 :maxlength 消费；真源 defaults/constants.json validation.novelNameMaxLength） */
 const NOVEL_NAME_MAX_LENGTH = C().validation.novelNameMaxLength
 /** 作者名长度上限：真源 defaults/constants.json validation.authorNameMaxLength（与主进程 SETTINGS_AUTHOR_SAVE / novel-ops 校验同源） */
@@ -122,8 +99,6 @@ const AUTHOR_NAME_MAX_LENGTH = C().validation.authorNameMaxLength
 
 export interface CreateNovelFormData {
   name: string
-  /** 建书时选用的流水线模板 id；空串 = 空白骨架（只建书，区块树由作者自建） */
-  templateId: string
   /** 本作品作者名；留空使用全局默认作者名（封面图文字渲染等消费） */
   author: string
   /** 作品类型（创建后固化，不可转换） */
@@ -167,50 +142,11 @@ const dialogVisible = computed({
 const formRef = ref<FormInst>()
 const inputRef = ref<InputInst>()
 
-/** 模板候选：出厂/工作空间模板全集（模板对所有小说通用，无任何按篇幅或类型的过滤）。
- *  读取失败落空列表并置空 templateId = 空白骨架，不阻断建书。
- *  形状保留整条模板（含区块数）：卡片要显示「N 个区块」，且 value 即模板 id
- *  （主进程 createPipelineFromTemplate 按 id 查模板，name 只作展示） */
-const templatesLoading = ref(false)
-const templatesError = ref('')
-const templateOptions = ref<PipelineTemplate[]>([])
-/** 模板读取请求世代：弹窗每次打开都重读，快速开关时先发后到的旧响应不得覆盖新一轮结果/复位加载态 */
-let templatesSeq = 0
-async function loadTemplates(): Promise<void> {
-  const seq = ++templatesSeq
-  templatesLoading.value = true
-  templatesError.value = ''
-  try {
-    const { templates } = await window.inkmind.pipeline.templates()
-    if (seq !== templatesSeq) return
-    templateOptions.value = templates
-  } catch (error) {
-    if (seq !== templatesSeq) return
-    // 「读取失败」与「确实没有模板」是两种事实：静默塌成空白骨架会让用户以为模板本来就不存在
-    templateOptions.value = []
-    templatesError.value = `模板读取失败：${describeThrown(error)}`
-  } finally {
-    if (seq === templatesSeq) templatesLoading.value = false
-  }
-}
-
 const form = reactive({
   name: '',
-  templateId: '',
   author: '',
   kind: 'novel' as WorkKind,
   sourceNovelId: null as string | null,
-})
-
-/** 模板按作品类型筛选（shard 共用模板 + 对应类型专用模板） */
-const visibleTemplates = computed(() => templateOptions.value.filter(template => {
-  const scope = templateScopeOf(template.kind)
-  return scope === 'shared' || scope === form.kind
-}))
-watch([() => form.kind, visibleTemplates], () => {
-  if (form.templateId && !visibleTemplates.value.some(template => template.id === form.templateId)) {
-    form.templateId = ''
-  }
 })
 
 /** 来源项目选项：新建剧本可选已有小说，新建小说可选已有剧本 */
@@ -250,7 +186,6 @@ function refreshAuthorPlaceholder(): void {
 const handleOpened = () => {
   inputRef.value?.focus()
   refreshAuthorPlaceholder()
-  void loadTemplates()
 }
 
 const handleConfirm = () => {
@@ -261,7 +196,6 @@ const handleConfirm = () => {
   const kind = form.kind
   emit('confirm', {
     name: form.name.trim(),
-    templateId: form.templateId.trim(),
     author: form.author.trim(),
     kind,
     ...(form.sourceNovelId ? { sourceNovelId: form.sourceNovelId } : {}),
@@ -283,7 +217,6 @@ const handleCancel = () => {
 function resetForm(): void {
   formRef.value?.restoreValidation()
   form.name = ''
-  form.templateId = ''
   form.author = ''
   form.kind = props.initialKind
   form.sourceNovelId = null
@@ -337,9 +270,6 @@ watch(() => props.visible, visible => {
   --ink-template-grid-max-h: 30vh;
 }
 
-.dialog-template-error {
-  margin-top: var(--ink-sp-1);
-}
 
 .create-novel-form :deep(.n-form-item-label) {
   padding-bottom: var(--ink-sp-1);

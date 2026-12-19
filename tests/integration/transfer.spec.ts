@@ -18,7 +18,7 @@ import { initWorkspace, writeAppConfig, getAppConfigPath } from '../../src/main/
 import { createNovel, listNovels, upsertNovelRecord, updateNovelMeta, getNovelRecord } from '../../src/main/fs/novel-ops.js'
 import { exportNovelArchive, importNovelArchive, exportSettingsArchive, importSettingsArchive, readArchive, sanitizeFileName } from '../../src/main/fs/transfer.js'
 import { VersionRepository } from '../../src/main/agent/version-repository.js'
-import { createPipeline, listPipelines } from '../../src/main/pipeline/definition-store.js'
+import { createWorkflow, listWorkflows } from '../../src/main/workflow/definition-store.js'
 import { INKMIND_DIR } from '../../src/shared/protocol.js'
 import { C } from '../../src/shared/app-config.js'
 import { rmWithRetry } from '../helpers/cleanup'
@@ -95,22 +95,18 @@ describe('小说导出导入全链路', () => {
     expect(await readFile(join(imported.novelDir, '正文', '原稿.txt'), 'utf-8')).toBe('原始内容')
   }, 30_000)
 
-  it('导出→导入往返后私有状态照常可用（导入换新书号不得让版本历史与流水线定义失配）', async () => {
-    // 回归：导入的书号是新随机 ID（书号解耦），而版本历史提交元数据与流水线定义曾以「记录里的书号」
+  it('导出→导入往返后私有状态照常可用（导入换新书号不得让版本历史与工作流定义失配）', async () => {
+    // 回归：导入的书号是新随机 ID（书号解耦），而版本历史提交元数据与工作流定义曾以「记录里的书号」
     // 裁决归属 → 导入后整条版本历史拒载（历史提交元数据无效），连带保存/AI 写入/正文落盘全部报错，
-    // 流水线定义与运行历史整组被忽略。归属判据改为「状态文件所在目录」。
+    // 工作流定义与运行历史整组被忽略。归属判据改为「状态文件所在目录」。
     const novel = await createNovel(workspaceRoot, { name: '历史书' }, getAppConfigPath())
     await writeFile(join(novel.path, '正文', '第一章.txt'), '第一章内容', 'utf-8')
     await mkdir(join(novel.path, '伏笔'), { recursive: true })
     await writeFile(join(novel.path, '伏笔', '伏笔台账.md'), '伏笔原文', 'utf-8')
-    // 真实版本历史（git 提交）与流水线定义
+    // 真实版本历史（git 提交）与工作流定义
     const repository = new VersionRepository(novel.path, novel.id)
     await repository.write({ filePath: '伏笔/伏笔台账.md', content: '伏笔原文', source: 'user' })
-    await createPipeline(novel.path, {
-      novelId: novel.id,
-      name: '写章',
-      blocks: [{ kind: 'task', id: 'a', goal: '写正文', agentId: 'writer' } as never],
-    })
+    await createWorkflow(novel.path, { novelId: novel.id, name: '写章' })
 
     const zipPath = join(workspaceTmpRoot, 'history.zip')
     await exportNovelArchive(novel.path, zipPath, { name: novel.name, createdAt: novel.createdAt }, '0.1.0')
@@ -129,10 +125,10 @@ describe('小说导出导入全链路', () => {
     expect((await importedRepository.listVersions()).items).toHaveLength(2)
     expect(await readFile(join(imported.novelDir, '伏笔', '伏笔台账.md'), 'utf-8')).toBe('伏笔改写')
 
-    // 流水线定义照常读出，书号归一为导入后的书号
-    const pipelines = await listPipelines(imported.novelDir, imported.id)
-    expect(pipelines.map(item => item.name)).toEqual(['写章'])
-    expect(pipelines[0].novelId).toBe(imported.id)
+    // 工作流定义照常读出，书号归一为导入后的书号
+    const workflows = await listWorkflows(imported.novelDir, imported.id)
+    expect(workflows.map(item => item.name)).toEqual(['写章'])
+    expect(workflows[0].novelId).toBe(imported.id)
   }, 30_000)
 
   it('导出包名=展示书名消毒；改名后同根导入：目录=新随机 ID、name/author 按 manifest 落记录、与改名书并存', async () => {

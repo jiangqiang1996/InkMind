@@ -697,7 +697,6 @@ function settingsNameSets(): { forbidden: Set<string>; safe: Set<string> } {
     config.paths.settingsFile,
     config.paths.modelsFile,
     config.paths.agentPresetsFile,
-    config.paths.pipelineTemplatesFile,
     config.paths.customAgentsFile,
     config.paths.toolBindingsFile,
     config.paths.skillBindingsFile,

@@ -866,10 +866,10 @@ describe('chat store — 补充', () => {
     expect(kept!.pending).toBeUndefined()
   })
 
-  it('onPendingCancelled：本地空闲占用的陈旧互斥槽随撤回收回（批量/流水线不再被拒）', async () => {
+  it('onPendingCancelled：本地空闲占用的陈旧互斥槽随撤回收回（批量/工作流不再被拒）', async () => {
     // 本地空闲发送（如窗口重载后宿主轮仍在跑）：占互斥槽且 taskId 未登记；
     // 主进程判 pending 入排队台账后，若该条被撤回，宿主轮终态在本地无消息锚点走孤儿
-    // 丢弃、不触发 onTaskSettled 的 aiMode.clear——槽位无人释放会挡住本窗口的批量/流水线
+    // 丢弃、不触发 onTaskSettled 的 aiMode.clear——槽位无人释放会挡住本窗口的批量/工作流
     const { store, inkmind } = await freshChat()
     const aiMode = useAiModeStore()
     inkmind.agent.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 'pending-slot', accepted: true, pending: 'queue' })

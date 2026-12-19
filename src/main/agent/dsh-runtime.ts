@@ -72,6 +72,7 @@ import { literalizePromptVariables } from './prompt-literal.js'
 import { isRecord } from '../../shared/record.js'
 import { buildReadPolicyText } from './read-policy.js'
 import { fileOutputInstructionFor } from './file-output-instruction.js'
+import type { WorkflowSessionBinding } from '../../shared/types/workflow.js'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { attachMcpSupervisor, disposeMcpSupervisor, mcpSupervisorGeneration } from '../mcp/mcp-supervisor.js'
 import { attachBuiltinTools, disposeBuiltinTools } from '../tools/builtin-tools.js'
@@ -1042,7 +1043,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   mount(dshCommandCompact)
 
   // ---------------------------------------------------------------------------
-  // 官方 workflow 编排栈（模型侧 workflow 工具 + 流水线执行引擎）：
+  // 官方 workflow 编排栈（模型侧 workflow 工具 + 工作流执行引擎）：
   //   sandbox-policy（策略真源）→ sandbox-local（平台隔离提供方：win ACL / mac seatbelt / linux bwrap）
   //   → ptc-runtime-node（Node 进程执行体）→ workflow-ptc（引擎，占 'workflowEngine'）
   //   → tool-workflow（模型侧工具）。dsh-workflow 是抽象 seam 不得挂载（基类占服务名）。
@@ -1054,7 +1055,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // （被委派的子代理本就持有这些权限，再包一层进程隔离收益边际），而平台隔离器（Windows ACL / Linux bwrap）
   // 在缺权限或探测失败时 fail-closed 会直接废掉 workflow 工具。需要强隔离就改该常量（策略服务已常驻，切换即生效）。
   // 整栈一个 try：任一环节失败（沙箱提供方探测不过 / 插件版本不匹配 / Node 缺失）
-  // 只下线 workflow 能力并留痕，绝不让它把整个运行时引导带崩——对话、文件、流水线之外的
+  // 只下线 workflow 能力并留痕，绝不让它把整个运行时引导带崩——对话、文件、工作流之外的
   // 全部能力与该栈无关。
   const workflowTunables = dshTunables.workflow
   const nodeExecutable = resolveNodeExecutable()
@@ -1082,10 +1083,10 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // 打包态（有 resourcesPath 且非 defaultApp）却找不到解包入口：产物会以 worker-exit 失败，
   // 这条 warn 是打包链路之外唯一能在运行日志里定位「asarUnpack 漏配」的线索。
   if (!process.defaultApp && (process as { resourcesPath?: string }).resourcesPath && !ptcBootstrapPath) {
-    writeLog('warn', 'agent', 'ptc_bootstrap_unpacked_missing: 打包产物未找到 app.asar.unpacked 下的 PTC process.js，流水线会在 worker-exit 阶段失败（检查 electron-builder.yml 的 asarUnpack）')
+    writeLog('warn', 'agent', 'ptc_bootstrap_unpacked_missing: 打包产物未找到 app.asar.unpacked 下的 PTC process.js，工作流会在 worker-exit 阶段失败（检查 electron-builder.yml 的 asarUnpack）')
   }
   if (!nodeExecutable) {
-    writeLog('warn', 'agent', 'workflow_stack_skipped: 未找到可用 Node 可执行文件，workflow 工具与流水线引擎不可用')
+    writeLog('warn', 'agent', 'workflow_stack_skipped: 未找到可用 Node 可执行文件，workflow 工具与工作流引擎不可用')
   } else {
     try {
       // 策略服务已在上方常驻挂载（沙箱轴共用），这里只补进程隔离提供方与编排栈
@@ -1120,7 +1121,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
       writeLog('info', 'agent', `workflow_tool_mounted name=${workflowTunables.toolName}`)
       writeLog('info', 'agent', `workflow_stack_mounted engine=on node=${nodeExecutable} bootstrap=${ptcBootstrapPath ?? 'default'}`)
     } catch (error) {
-      logRuntimeError('[dsh-runtime] workflow 编排栈挂载失败（已降级：workflow 工具与流水线引擎不可用）', error)
+      logRuntimeError('[dsh-runtime] workflow 编排栈挂载失败（已降级：workflow 工具与工作流引擎不可用）', error)
     }
   }
 
@@ -1735,6 +1736,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       approvalExempt: parentIdentity.approvalExempt,
       // 只读会话硬边界随父继承：子代理也不得借 MCP/shell/技能脚本绕过写入执法
       readonlySession: parentIdentity.readonlySession,
+      ...(parentIdentity.workflowScope ? { workflowScope: parentIdentity.workflowScope } : {}),
       // 会话级 deny/全量隐藏/图像门控随父继承；sessionDeniedTools 继续作为 guard 数据源。
       ...(parentIdentity.toolsHidden !== undefined ? { toolsHidden: parentIdentity.toolsHidden } : {}),
       ...(parentIdentity.denyTools ? { denyTools: [...parentIdentity.denyTools] } : {}),
@@ -1907,7 +1909,7 @@ export async function reloadWebTools(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 会话门面：dsh 会话 API（SessionManager / Pipeline 使用）
+// 会话门面：dsh 会话 API（SessionManager / 工作流引擎使用）
 // ---------------------------------------------------------------------------
 
 /** 模型引用解析（'provider:model'，首个冒号分割；绑定文件条目与会话临时覆盖共用单一入口）。
@@ -2153,12 +2155,14 @@ interface DshSessionOptions {
    *  写入面由 onWrite 抛错作第二道执法 */
   denyTools?: readonly string[]
   /** 用量记账 feature（UsageFeature 七值枚举）：缺省按会话归属推导（全局会话 global-assistant、有代理 chat）；
-   *  浮窗/重写/一致性/流水线/图谱识别等派生会话由调用方显式传入，feature 维度统计才不失真 */
+     *  浮窗/重写/一致性校验/工作流/图谱识别等派生会话由调用方显式传入，feature 维度统计才不失真 */
   feature?: UsageFeature
-  /** 无人值守会话（CLI / 流水线 / 纯模型核验）：manual 审批模式下不产生审批请求、直接放行 */
+  /** 无人值守会话（CLI / 工作流节点 / 纯模型核验）：manual 审批模式下不产生审批请求、直接放行 */
   approvalExempt?: boolean
-  /** 只读会话（流水线只读审阅）：除 denyTools 外硬拒 MCP / shell / 技能脚本（它们能绕过写入执法） */
+  /** 只读会话（工作流只读审阅）：除 denyTools 外硬拒 MCP / shell / 技能脚本（它们能绕过写入执法） */
   readonlySession?: boolean
+  /** 工作流节点会话身份：每次尝试唯一，启用非交互白名单与无人值守语义 */
+  workflow?: WorkflowSessionBinding
 }
 
 /** dsh-commands 服务的执行面（同上：命名形状一次声明） */
@@ -2167,7 +2171,7 @@ interface CommandsServiceShape {
 }
 /** 一次对话会话：创建代理、订阅事件、驱动单轮 prompt、收集最终输出 */
 export interface DshSession {
-  /** 官方 Agent 句柄（workflow 引擎 start() 的 parent 参数唯一来源：流水线编排路径消费，
+  /** 官方 Agent 句柄（workflow 引擎 start() 的 parent 参数唯一来源：工作流编排路径消费，
    *  其余路径不得直接触碰官方 agent——会话生命周期仍由本门面的 dispose 收口） */
   readonly nativeAgent: unknown
   /** 单轮驱动：发送 prompt 并等待代理回到空闲（运行中追加的追问轮一并在此期间跑完） */
@@ -2347,6 +2351,17 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         return [] as string[]
       })
       : []
+  if (options.workflow) {
+    const tools = C().workflow.tools
+    const allow = new Set(options.workflow.profile === 'review'
+      ? tools.review
+      : options.workflow.profile === 'prompt-readonly'
+        ? tools.promptReadonly
+        : tools.promptWrite)
+    for (let i = resolvedAllowedTools.length - 1; i >= 0; i -= 1) {
+      if (!allow.has(resolvedAllowedTools[i]!)) resolvedAllowedTools.splice(i, 1)
+    }
+  }
   // 提示词可见工具面：绑定结果再叠加会话级收窄（toolsHidden / denyTools / 只读硬拒绝）。
   // 系统提示中的工具性文案只认这份名单——否则「提示词里出现未授权工具」会诱导模型
   // 调用它根本看不见的工具（与「未绑定即不可见」硬契约相悖，纯模型/只读会话尤其明显）。
@@ -2354,9 +2369,10 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     .filter(name => !(options.denyTools ?? []).includes(name))
     .filter(name => !(options.readonlySession === true && readonlyDeniedTool(name)))
   // 读取范围（系统提示词硬边界）：按代理默认域 + 用户当轮点名规则生成。
-  // 无人值守会话（流水线/核验等无法向用户确认的场景）改用无人值守变体，避免把
+  // 无人值守会话（工作流/核验等无法向用户确认的场景）改用无人值守变体，避免把
   // 「先说明并等用户确认」注入到无人应答的回合里。工具权限不因此改变。
-  const unattended = options.feature === 'pipeline'
+  const unattended = options.feature === 'workflow'
+    || options.workflow !== undefined
     || options.toolsHidden === true
     || options.denyTools?.includes('ask_user_question') === true
     || options.approvalExempt === true
@@ -2406,6 +2422,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       toolsHidden: options.toolsHidden === true,
       denyTools: options.denyTools ? [...options.denyTools] : [],
       ...(options.readonlySession === true ? { readonlySession: true } : {}),
+      ...(options.workflow ? { workflowScope: options.workflow } : {}),
       directoryGuide: directoryGuide ?? undefined,
       toolDomain: sessionDomain,
       ...(readPolicyText ? { readPolicyText } : {}),
@@ -2432,7 +2449,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   // 技能族可见性门控数据（绑定单一真源）：绑定清单为空的代理看不到 skill 工具——
   // 官方 dsh-tool-skill 的目录消息与 skill 加载工具同源于注册表 provider（按绑定过滤），
   // restrict 隐藏工具后目录预步（tools.get('skill', agent) 判可见）亦不发布，模型无从发起必然被拒的调用。
-  // 会话级 deny 同口径参与裁决：只读流水线单元看不到依赖 write/chapter_*/run_skill_script 的技能，
+  // 会话级 deny 同口径参与裁决：只读工作流单元看不到依赖 write/chapter_*/run_skill_script 的技能，
   // 但技能加载器本身保留——只读一致性巡查仍要读取技能正文。只读会话的硬拒绝族按同一判据并入，
   // 否则「工具已隐藏、技能却仍可见」会让模型反复调用不可见工具。
   // 图像模型未配置不参与技能门控——依赖 generate_image 的技能正文自带「只交付提示词」降级路径
@@ -2485,9 +2502,9 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       && identity.toolsHidden !== true
   }
   // 问答工具可见性随身份登记：非交互会话（denyTools 含 ask_user_question 或 toolsHidden）对模型不可见，子会话经身份桥同步继承
-  if (identity) identity.questionsVisible = options.toolsHidden === true || options.denyTools?.includes('ask_user_question') === true ? false : undefined
-  // 审批豁免随身份登记：CLI/流水线/纯模型会话没有可应答的人，manual 模式不得把它们挂起
-  if (identity) identity.approvalExempt = options.approvalExempt === true || options.toolsHidden === true
+  if (identity) identity.questionsVisible = options.toolsHidden === true || options.workflow !== undefined || options.denyTools?.includes('ask_user_question') === true ? false : undefined
+  // 审批豁免随身份登记：CLI/工作流/纯模型会话没有可应答的人，manual 模式不得把它们挂起
+  if (identity) identity.approvalExempt = options.approvalExempt === true || options.toolsHidden === true || options.workflow !== undefined
 
   // 工具面裁决（单一真源）在身份构建前完成（见 resolvedAllowedTools）：调用方给了覆盖就用覆盖，
   // 否则按代理绑定表 × 本次运行注册表现算。注册表此刻由 bootstrap 装配完毕（MCP / web / 官方工具均已挂载），
@@ -2846,7 +2863,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         })
       }
       await handle.dispose()
-      // 瞬态会话（无 persistentId：一致性/流水线/委派等一次性会话）jsonl 产物自清理：
+      // 瞬态会话（无 persistentId：一致性/工作流/委派等一次性会话）jsonl 产物自清理：
       // 持久化后端对每个会话落盘，瞬态 ID 为随机 UUID 无 prune 入口，不清理则
       // .inkmind/sessions/ 随使用次数无界增长；prune 失败留痕不抛（清理语义非 dispose 前置条件）
       if (!options.persistentId) await prunePersistedSession(String(sessionId), options.cwd)
@@ -2924,7 +2941,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       }
     },
   }
-  // 权限模式切换广播：SessionManager 自管句柄之外的在跑会话（跨书委派 / 对外 MCP / 流水线单元）
+  // 权限模式切换广播：SessionManager 自管句柄之外的在跑会话（跨书委派 / 对外 MCP / 工作流单元）
   // 也必须跟随工作空间档位；dispose 同步注销，防长驻进程持有旧句柄。
   if (identity && scope && options.trackSandboxMode !== false) {
     unregisterSandbox = registerSandboxModeSession(scope.novelId, facade)

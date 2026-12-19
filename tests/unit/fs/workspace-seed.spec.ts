@@ -7,7 +7,7 @@
  * - 种子标记（.seed-marker.json）存在时二次调用 no-op：用户删除的内容重启不复活
  * - 已存在文件不被覆盖（用户定制保留，缺失才复制）
  * - reseedAgentConfig 恢复默认：代理配置四文件 + agent-presets.yml 回出厂内容；
- *   models.json（用户供应商凭据）、流水线模板（独立恢复入口）与 .inkmind/skills 保持用户现状不动
+ *   models.json（用户供应商凭据）、工作流模板（独立恢复入口）与 .inkmind/skills 保持用户现状不动
  * 捆绑目录用仓库真实 defaults/（不设 INKMIND_DEFAULTS_DIR，resolveBundledDefaultsDir 向上查找定位）
  *
  * 超时口径：技能包交付已改为「同盘临时目录 cp → rename 提交」（replaceSkillPackage），
@@ -55,7 +55,6 @@ const BUNDLED_SKILLS = await listBundledSkills()
 // 种子应落盘的 .inkmind/ 内全量出厂文件（workspace-seed COPY_FILES 契约）
 const SEEDED_FILES = [
   C().paths.agentPresetsFile,
-  C().paths.pipelineTemplatesFile,
   C().paths.modelsFile,
   join(C().paths.agentDir, C().paths.toolBindingsFile),
   join(C().paths.agentDir, C().paths.skillBindingsFile),
@@ -119,13 +118,11 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     // 模拟用户删除：一个出厂技能目录 + 一个出厂配置文件
     const deletedSkill = BUNDLED_SKILLS[0].id
     await rm(join(inkmindDir, 'skills', deletedSkill), { recursive: true, force: true })
-    await rm(join(inkmindDir, 'pipeline-templates.json'), { force: true })
 
     // 重启等价路径：再次种子被标记拦截，已删内容不复活
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
 
     expect(existsSync(join(inkmindDir, 'skills', deletedSkill))).toBe(false)
-    expect(existsSync(join(inkmindDir, 'pipeline-templates.json'))).toBe(false)
   }, 60_000)
 
   it('已存在文件不被覆盖：用户改过的 agent-presets.yml 与同名技能目录保留现状', async () => {
@@ -149,7 +146,6 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     expect(await readFile(join(inkmindDir, 'skills', ownSkillId, 'custom.txt'), 'utf-8')).toBe('用户内容')
     expect(existsSync(join(inkmindDir, 'skills', ownSkillId, 'skill.json'))).toBe(false)
     // 其余缺失的出厂文件与种子标记照常落盘
-    expect(existsSync(join(inkmindDir, 'pipeline-templates.json'))).toBe(true)
     expect(existsSync(seedMarkerPath(inkmindDir))).toBe(true)
   }, 60_000)
 
@@ -265,7 +261,7 @@ describe('出厂工具绑定增量交付（升级路径）', () => {
 })
 
 describe('reseedAgentConfig（恢复默认）', () => {
-  it('改坏/删除的代理配置恢复出厂；模型配置、流水线模板与技能保持用户现状', async () => {
+  it('改坏/删除的代理配置恢复出厂；模型配置、工作流模板与技能保持用户现状', async () => {
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
     const toolBindingsRel = join(C().paths.agentDir, C().paths.toolBindingsFile)
     const skillBindingsRel = join(C().paths.agentDir, C().paths.skillBindingsFile)
@@ -275,10 +271,6 @@ describe('reseedAgentConfig（恢复默认）', () => {
     await rm(join(inkmindDir, C().paths.agentDir, C().paths.scopeMatrixFile), { force: true })
     await rm(join(inkmindDir, skillBindingsRel), { force: true })
     await writeFile(join(inkmindDir, C().paths.agentPresetsFile), '# 用户改过', 'utf-8')
-    // 恢复默认范围外的用户资产：流水线模板（独立恢复入口）与 models.json（用户供应商凭据，
-    // 重置为出厂空 providers 会使全部对话能力瘫痪）都必须原样保留
-    const userTemplates = JSON.stringify({ templates: [] })
-    await writeFile(join(inkmindDir, C().paths.pipelineTemplatesFile), userTemplates, 'utf-8')
     const userModels = JSON.stringify({ providers: [{ id: 'user-provider', name: '用户供应商' }] })
     await writeFile(join(inkmindDir, C().paths.modelsFile), userModels, 'utf-8')
     const deletedSkill = BUNDLED_SKILLS[0].id
@@ -296,8 +288,7 @@ describe('reseedAgentConfig（恢复默认）', () => {
     expect(JSON.parse(await readFile(join(inkmindDir, C().paths.agentDir, C().paths.directoryMappingFile), 'utf-8'))).toEqual(await readBundledDirectoryMapping())
     // 代理配置文本原样复制（agent-presets.yml 的 YAML 注释保留）
     expect(await readFile(join(inkmindDir, C().paths.agentPresetsFile), 'utf-8')).toBe(BUNDLED_AGENT_PRESETS)
-    // 模型供应商配置与流水线模板不在恢复范围：用户内容原样保留（防「恢复默认」静默清空供应商资产）
-    expect(await readFile(join(inkmindDir, C().paths.pipelineTemplatesFile), 'utf-8')).toBe(userTemplates)
+    // 模型供应商配置不在恢复范围：用户内容原样保留（防「恢复默认」静默清空供应商资产）
     expect(await readFile(join(inkmindDir, C().paths.modelsFile), 'utf-8')).toBe(userModels)
     // 范围之外的用户数据不动：已删出厂技能不复活、自装技能保留
     expect(existsSync(join(inkmindDir, 'skills', deletedSkill))).toBe(false)

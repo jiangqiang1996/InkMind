@@ -208,13 +208,13 @@ test('MODE-09: 插入表格选择器支持方向键选择行列', async () => {
   await expect.poll(async () => (await page.locator('.cm-content').innerText()).includes('|')).toBe(true)
 })
 
-test('MODE-06: 列表页导入外部小说入口——弹窗只有选稿入口（档位单选已随归档流水线退役）、无源文件提交中文报错', async () => {
+test('MODE-06: 列表页导入外部小说入口——弹窗只有选稿入口（档位单选已随归档工作流退役）、无源文件提交中文报错', async () => {
   await session.page.bringToFront()
   await importViaHeader(session.page, 'external')
-  // 导入表单为列表页头部按钮唤起的弹窗（确定后主进程建书置备并在后台无人值守跑流水线）
+  // 导入表单为列表页头部按钮唤起的弹窗（确定后主进程建书置备并在后台无人值守跑工作流）
   const dialog = session.page.locator('[data-testid="import-dialog"]')
   await expect(dialog).toBeVisible()
-  // 选稿 = 文件 / 目录两个原生对话框入口；忠实度三档单选已随归档流水线退役，弹窗不再有档位控件
+  // 选稿 = 文件 / 目录两个原生对话框入口；忠实度三档单选已随归档工作流退役，弹窗不再有档位控件
   await expect(dialog.locator('[data-testid="import-dialog-pick-files-btn"]')).toBeVisible()
   await expect(dialog.locator('[data-testid="import-dialog-pick-dirs-btn"]')).toBeVisible()
   await expect(dialog.locator('input[type="radio"]')).toHaveCount(0)

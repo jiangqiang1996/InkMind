@@ -446,7 +446,7 @@ export async function healStalledImportStates(recordsPath: string): Promise<numb
 }
 
 /** 书籍信息更新（书名/作者名，书号解耦后的唯一改名入口）：只动 novels.json 记录的展示字段，
- *  目录、id 与一切 novelId 锚定数据（会话键/流水线/台账）零迁移。
+ *  目录、id 与一切 novelId 锚定数据（会话键/工作流/台账）零迁移。
  *  patch.name 提供则更新书名（允许重名）；patch.author 提供则更新作者名（空串=清除字段，回落全局默认）。
  *  记录不存在抛中文错误（调用方经 broadcastNovelsChanged 让渲染层刷新自愈） */
 export async function updateNovelMeta(workspaceRoot: string, novelId: string, patch: { name?: string; author?: string }, recordsPath: string): Promise<NovelItem> {

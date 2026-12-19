@@ -72,12 +72,6 @@ function validateSkillBindings(text: string): boolean {
   return parsed !== null && isPlainObject(parsed.bindings)
 }
 
-/** 流水线模板文件校验：{ templates: [] }；条目级合法性由 pipeline/template-store 的加载路径负责 */
-function validatePipelineTemplates(text: string): boolean {
-  const parsed = parseJsonObject(text)
-  return parsed !== null && Array.isArray(parsed.templates)
-}
-
 /** agent-presets.yml 校验：复用代理配置解析单源（YAML 解析 + 官方组合条目结构校验） */
 function validateAgentPresets(text: string): boolean {
   try {
@@ -104,7 +98,6 @@ function configSpecs(): ConfigSpec[] {
   return [
     { rel: CONSTANTS_FILE, validate: validateJsonObject },
     { rel: paths.agentPresetsFile, validate: validateAgentPresets },
-    { rel: paths.pipelineTemplatesFile, validate: validatePipelineTemplates },
     { rel: paths.modelsFile, validate: validateJsonObject },
     agentFile(paths.toolBindingsFile, validateJsonObject),
     agentFile(paths.skillBindingsFile, validateSkillBindings),

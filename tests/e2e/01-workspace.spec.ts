@@ -115,44 +115,6 @@ test.describe('TC-01-SC2: 新建小说与目录初始化', () => {
     expect(existsSync(join(dir, '总纲', '00-总纲.md'))).toBe(false)
   })
 
-  test('SC2-002: 建书对话框可选一套出厂流水线模板（模板不改变初始目录）', async () => {
-    // 模板的唯一作用是快速初始化阶段序列（§10.1/§10.3）：模板内不含任何小说内容，
-    // 也不据模板名决定目录结构。出厂模板在档位卡里齐备即契约兑现（档位卡：与样式样本一致的单选卡组）
-    await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
-    const dialog = ctx.page.getByRole('dialog', { name: '创建新作品' })
-    await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill('模板建书目录验证')
-    const group = dialog.getByTestId('novel-create-template-group')
-    await expect(group).toBeVisible()
-    // 模板候选在 @after-enter 后异步加载：等磁盘交付的模板齐备再断言。
-    // 小说列表只展示小说项目/共用模板：剧本专属模板（短剧与剧本流水线）按作品类型过滤。
-    const SCREENPLAY_TEMPLATE_IDS = [
-      'template-short-drama-adapt', 'template-short-drama-original',
-      'template-script-outline', 'template-script-writing', 'template-script-polish',
-      'template-script-review', 'template-script-assets', 'template-script-continuity',
-    ]
-    const delivered = await ctx.page.evaluate(async () => (await window.inkmind.pipeline.templates()).templates)
-    const novelTemplates = delivered.filter(template => !SCREENPLAY_TEMPLATE_IDS.includes(template.id))
-    await expect(group.locator('.template-card')).toHaveCount(novelTemplates.length, { timeout: 10_000 })
-    // 按档位名（strong）精确匹配：描述会互相引用档位名（如中短的说明含「单卷长篇」），
-    // 整卡 hasText 会同时命中两张卡
-    const named = (name: string) => group.locator('.template-card').filter({ has: ctx.page.locator('strong', { hasText: name }) })
-    for (const name of ['长篇', '中短', '超短', '空白骨架']) {
-      await expect(named(name)).toHaveCount(1)
-    }
-    const longForm = named('长篇')
-    await longForm.click()
-    await expect(longForm).toHaveAttribute('aria-checked', 'true')
-    await dialog.getByRole('button', { name: '创建' }).click()
-    await expect(dialog).toBeHidden({ timeout: 10_000 })
-    await expect(ctx.page.locator('.novel-card').filter({ hasText: '模板建书目录验证' })).toBeVisible()
-    // 选模板不改变初始目录清单：与不选模板时逐项同形
-    const dir = novelDir(ctx, '模板建书目录验证')
-    for (const d of NOVEL_DIRS) {
-      expect(existsSync(join(dir, d))).toBe(true)
-    }
-    expect(existsSync(join(dir, '.inkmind', 'meta.json'))).toBe(false)
-  })
-
   test('SC2-003: 空名称创建回落占位名（书名设计后移到工作台）', async () => {
     const before = await ctx.page.locator('.novel-card').count()
     await ctx.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()

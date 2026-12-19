@@ -834,8 +834,8 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     const answer = makeMessage('assistant', '旧回答', { taskId: 't-old' })
     const second = makeMessage('user', '旧文本二', { forkTargetId: 'p-2' })
     store.messages = [first, answer, second]
-    // 全局互斥被流水线占用：sendMessage 在建消息前被拒 → 恢复原对话，编辑文本不静默丢失
-    useAiModeStore().activate('pipeline')
+    // 全局互斥被工作流占用：sendMessage 在建消息前被拒 → 恢复原对话，编辑文本不静默丢失
+    useAiModeStore().activate('workflow')
 
     await store.requestUserAction('edit', second, '新文本二')
 
@@ -1201,17 +1201,17 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     expect(store.pendingImpact).toBeNull()
   })
 
-  it('newSession 只释放 chat 槽位：运行中的流水线互斥不被连带清除', async () => {
+  it('newSession 只释放 chat 槽位：运行中的工作流互斥不被连带清除', async () => {
     const { store } = await freshChat()
     store.setNovelId('novel-ai-mode-scope')
     const aiMode = useAiModeStore()
-    expect(aiMode.activate('pipeline', 'pipeline-task-1')).toBe(true)
+    expect(aiMode.activate('workflow', 'workflow-task-1')).toBe(true)
 
     await store.newSession()
 
-    expect(aiMode.activeMode).toBe('pipeline')
-    expect(aiMode.taskId).toBe('pipeline-task-1')
-    aiMode.clear('pipeline', 'pipeline-task-1')
+    expect(aiMode.activeMode).toBe('workflow')
+    expect(aiMode.taskId).toBe('workflow-task-1')
+    aiMode.clear('workflow', 'workflow-task-1')
   })
 
   it('switchHistorySession：命令在途时拒绝切换并给出可见提示', async () => {
@@ -1281,12 +1281,12 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     // 其他执行面占用 aiMode：sendMessage 的互斥守卫拒绝（未推入任何新消息）
     const aiMode = useAiModeStore()
     aiMode.clear()
-    expect(aiMode.activate('pipeline', 'pipeline-task-2')).toBe(true)
+    expect(aiMode.activate('workflow', 'workflow-task-2')).toBe(true)
 
     store.retryMessage(failed)
     await vi.waitFor(() => expect(store.messages.map(item => item.id)).toEqual([ask.id, failed.id]))
     expect(store.chatState).toBe('idle')
-    aiMode.clear('pipeline', 'pipeline-task-2')
+    aiMode.clear('workflow', 'workflow-task-2')
   })
 })
 

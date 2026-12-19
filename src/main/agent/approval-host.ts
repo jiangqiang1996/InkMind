@@ -6,7 +6,7 @@
 // - auto                每次需审批的原生工具调用前由同一模型审查（auto-review.ts），
 //                       审查拒绝的调用再交用户批准；需审批面 = MCP / 工作流 / approval.manualToolNames
 //                       与官方「每次原生调用」的差异见 needsApproval：只读/无副作用工具不审查。
-// 无人值守会话（CLI/流水线/纯模型）带 approvalExempt。
+// 无人值守会话（CLI/工作流/纯模型）带 approvalExempt。
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -150,8 +150,8 @@ const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'detect_ai_text', 'humanize_text', 'rename_scan',
   'skill', 'ask_user_question',
   'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'get_format_spec',
-  'validate_file', 'book_stats', 'check_body_text', 'plan_chapter', 'get_workflow',
-  'list_novel_files', 'list_files', 'list_agents', 'list_pipelines', 'pipeline_status', 'list_pipeline_runs',
+  'validate_file', 'book_stats', 'check_body_text', 'plan_chapter',
+  'list_novel_files', 'list_files', 'list_agents',
   'list_versions', 'read_version_diff', 'list_skills', 'read_skill_file', 'list_custom_agents',
   'list_plugins', 'get_settings', 'chat_status',
 ])
@@ -166,7 +166,7 @@ function shouldAsk(agent: Agent | undefined, toolName: string): boolean {
   if (!agent) return false
   const identity = getAgentIdentity(agent)
   if (!identity) return false
-  if (identity.approvalExempt === true) return false
+  if (identity.approvalExempt === true || identity.workflowScope !== undefined) return false
   // 未授权/被会话隐藏的工具交给单调 guard 拒绝，不为一次注定失败的调用打扰用户
   if (identity.toolsHidden === true) return false
   if (identity.denyTools?.includes(toolName) || identity.sessionDeniedTools?.includes(toolName)) return false
@@ -317,7 +317,7 @@ export function attachApprovalAnswerer(ctx: Context): void {
       writeLog('warn', 'agent', `[approval] 审批请求缺少代理身份，按不可用拒绝 tool=${request.toolName}`)
       return 'unavailable'
     }
-    if (identity.approvalExempt === true) return 'allowed-once'
+    if (identity.approvalExempt === true || identity.workflowScope !== undefined) return 'allowed-once'
     if (request.signal?.aborted) return 'cancelled'
 
     const mode = await currentMode()

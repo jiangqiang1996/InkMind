@@ -294,7 +294,7 @@ select {
 // 挤成两列 → 弹窗比屏幕还高。clamp 三段式让宽度跟着视口走：窄屏回落到下限（不溢出、
 // 内部网格滚动兜底），宽屏线性铺开（列数变多 → 行数变少 → 弹窗变矮），上限封顶
 // （超宽屏不过度摊开）。视口居中的模态随视口伸缩是对的：宽度自持的是抽屉/面板，
-// 那一类走容器查询（见 PipelinePanel 的 @container 档）。
+// 那一类走容器查询（面板/抽屉容器查询档）。
 .ink-modal-fluid { width: clamp(420px, 52vw, 880px); }
 .ink-modal-fluid-wide { width: clamp(520px, 66vw, 1180px); }
 

@@ -136,7 +136,6 @@ test.describe('已配置工作空间回归', () => {
     }
     for (const file of [
       'agent-presets.yml',
-      'pipeline-templates.json',
       'models.json',
       '.seed-marker.json',
       join('agents', 'tool-bindings.json'),

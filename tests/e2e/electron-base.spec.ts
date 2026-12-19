@@ -119,7 +119,7 @@ test.describe('TC-Bridge: contextBridge 白名单', () => {
         editor: Boolean(w.editor),
         agent: Boolean(w.agent),
         writing: Boolean(w.writing),
-        pipeline: Boolean(w.pipeline),
+        workflow: Boolean(w.workflow),
         status: Boolean(w.status),
         settings: Boolean(w.settings),
         skills: Boolean(w.skills),

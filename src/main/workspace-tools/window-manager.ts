@@ -1,5 +1,5 @@
 // 工作空间级窗口管理器登记（轻量模块）：
-// 后台对话/流水线需要按 novelId 登记 cwd，配置/列表写入需要广播渲染层；
+// 后台对话/工作流需要按 novelId 登记 cwd，配置/列表写入需要广播渲染层；
 // 这里只持有引用，不导入任何能力清单，避免外部驱动模式启动时加载内部工具集。
 import type { WindowManager } from '../window-manager.js'
 import { attachBroadcastWindowManager } from '../mcp-server/broadcast.js'

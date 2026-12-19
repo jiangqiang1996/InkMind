@@ -2,7 +2,6 @@
  * 作品类型隔离与资产提取技能出厂契约：
  * - 21 个出厂技能均声明 projectKind，且与类型清单一致；
  * - 剧本专属技能 extract-visual-assets 具备中英文提示词交付口径与按需出图工具声明；
- * - 流水线模板全部声明 kind，剧本专属模板集合稳定；
  * - 出厂绑定表：screenwriter 获得生图/编辑/读图工具，且小说代理不绑定剧本专属技能。
  */
 import { describe, it, expect } from 'vitest'
@@ -10,7 +9,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { skillScopeOf, templateScopeOf } from '../../../src/shared/work-kind'
+import { skillScopeOf } from '../../../src/shared/work-kind'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const skillsDir = join(repoRoot, 'defaults', 'skills')
@@ -38,6 +37,7 @@ const EXPECTED_SKILL_SCOPE: Record<string, 'novel' | 'screenplay' | 'shared'> = 
   'research-notes': 'shared',
   'web-research': 'shared',
   'reference-analysis': 'shared',
+  'fanqie-chapter-upload': 'novel',
 }
 
 async function factorySkillDirs(): Promise<string[]> {
@@ -109,30 +109,5 @@ describe('出厂技能 projectKind 隔离契约', () => {
     for (const entries of Object.values(toolBindings.bindings)) {
       expect(entries).not.toContain('writing_params')
     }
-  })
-})
-
-describe('出厂流水线模板 kind 隔离契约', () => {
-  it('31 套模板全部声明 kind；剧本专属 8 套、剧本小说化归小说项目', async () => {
-    const raw = JSON.parse(await readFile(join(repoRoot, 'defaults', 'pipeline-templates.json'), 'utf-8')) as {
-      templates: Array<{ id: string; kind?: string }>
-    }
-    expect(raw.templates).toHaveLength(31)
-    for (const template of raw.templates) {
-      expect(['novel', 'screenplay', 'shared'], template.id).toContain(template.kind)
-      expect(templateScopeOf(template.kind), template.id).toBe(template.kind)
-    }
-    const screenplay = raw.templates.filter(template => template.kind === 'screenplay').map(template => template.id).sort()
-    expect(screenplay).toEqual([
-      'template-script-assets',
-      'template-script-continuity',
-      'template-script-outline',
-      'template-script-polish',
-      'template-script-review',
-      'template-script-writing',
-      'template-short-drama-adapt',
-      'template-short-drama-original',
-    ])
-    expect(raw.templates.find(template => template.id === 'template-script-novelize')?.kind).toBe('novel')
   })
 })

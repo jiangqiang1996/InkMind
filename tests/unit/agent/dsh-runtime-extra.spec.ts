@@ -2258,11 +2258,58 @@ describe('createDshSession 装配', () => {
   })
 
   it('无人值守会话使用无人值守读取范围变体', async () => {
-    const pipeline = await openSession({ feature: 'pipeline' })
-    const identity = h.state.identities.get(pipeline.agent)!
+    const workflow = await openSession({ feature: 'workflow' })
+    const identity = h.state.identities.get(workflow.agent)!
     expect(identity.readPolicyText).toContain('【读取范围｜无人值守】')
     expect(identity.readPolicyText).toContain('不向用户提问')
-    await pipeline.session.dispose()
+    await workflow.session.dispose()
+  })
+
+  it('工作流节点会话：按 profile 白名单收窄绑定、隐藏问答、豁免审批并随子会话继承', async () => {
+    h.state.extraRegisteredNames = ['write', 'edit', 'ask_user_question', 'delegate_task', 'generate_image', 'run_skill_script', 'pwsh', 'mcp__demo__mutate', C().dsh.workflow.toolName]
+    mockResolveAgentAllowedTools.mockResolvedValue([
+      'read', 'write', 'edit', 'ask_user_question', 'delegate_task', C().dsh.workflow.toolName, 'mcp__demo__mutate',
+      'generate_image', 'skill', 'script', 'run_skill_script', 'pwsh', 'web_search', 'web_fetch', 'inspect_body',
+    ])
+    const binding = { runId: 'run-1', nodeId: 'p-1', visit: 2, attempt: 3, profile: 'prompt-readonly' as const }
+    const opened = await openSession({
+      workflow: binding, approvalExempt: true, readonlySession: true, denyTools: ['ask_user_question'],
+    })
+    const identity = h.state.identities.get(opened.agent)!
+    expect(identity.workflowScope).toEqual(binding)
+    expect(identity.allowedTools).toEqual(['read', 'skill', 'script', 'web_search', 'web_fetch', 'inspect_body'])
+    expect(identity.questionsVisible).toBe(false)
+    expect(identity.approvalExempt).toBe(true)
+    expect(identity.readonlySession).toBe(true)
+    expect(identity.readPolicyText).toContain('【读取范围｜无人值守】')
+    const denied = opened.agentCtx.restrictCalls.flatMap(call => call.deny)
+    for (const name of ['write', 'edit', 'ask_user_question', 'delegate_task', C().dsh.workflow.toolName, 'mcp__demo__mutate', 'generate_image', 'run_skill_script', 'pwsh']) {
+      expect(denied, name).toContain(name)
+    }
+    expect(denied).not.toContain('read')
+
+    // 子代理身份继承工作流绑定/非交互与审批豁免
+    const ctx = h.state.contexts[h.state.contexts.length - 1]!
+    ctx.agents.get.mockReturnValue(opened.agent)
+    const childCtx = h.makeAgentCtx()
+    const child = { id: 'child-wf', ctx: childCtx, session: { id: 'child-wf-session', header: { parentSession: opened.agent.session.id } } }
+    ctx.emit('agent/created', { agent: child })
+    const childIdentity = h.state.identities.get(child)!
+    expect(childIdentity.workflowScope).toEqual(binding)
+    expect(childIdentity.questionsVisible).toBe(false)
+    expect(childIdentity.approvalExempt).toBe(true)
+    expect(childIdentity.readonlySession).toBe(true)
+    await opened.session.dispose()
+
+    // review profile 用独立更窄白名单（不含 web_search/web_fetch/skill/run_skill_script）
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'web_search', 'skill', 'run_skill_script', 'inspect_body', 'write'])
+    const reviewBinding = { runId: 'run-1', nodeId: 'r-1', visit: 1, attempt: 1, profile: 'review' as const }
+    const reviewOpened = await openSession({
+      workflow: reviewBinding, approvalExempt: true, readonlySession: true, denyTools: ['ask_user_question'],
+    })
+    const reviewIdentity = h.state.identities.get(reviewOpened.agent)!
+    expect(reviewIdentity.allowedTools).toEqual(['read', 'inspect_body'])
+    await reviewOpened.session.dispose()
   })
 
   it('approvalExempt 无人值守会话同样不注入交互式提问/确认规则', async () => {

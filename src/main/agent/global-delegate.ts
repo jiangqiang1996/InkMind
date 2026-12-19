@@ -214,7 +214,7 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
 
   manager.registerBackgroundCwd(targetNovelId, cwd)
   // 跨进程删除守卫信号：本进程内存登记（backgroundCwd）对另一进程（CLI novel delete）不可见，
-  // 无租约时删盘会把已删目录逐段重建为孤儿目录。租约与流水线运行租约同一套存活判据
+  // 无租约时删盘会把已删目录逐段重建为孤儿目录。租约与工作流运行租约同一套存活判据
   // （PID + 心跳），finally 撤租约（与 unregisterBackgroundCwd 同收口）
   acquireBackgroundTaskLease(cwd, taskId)
   const relay = input.onSubSessionEvent
@@ -269,7 +269,7 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
       // 否则取观察台账（缺失 = 未观察，按「必须仍不存在」裁决）
       const currentContent = params.baseline !== undefined ? params.baseline : observations.get(observationKey(safeRel)) ?? null
       assertCanonicalWorkspacePath(cwd, safeRel, { allowMissing: true, blockConfig: true })
-      // 与对话/流水线/子会话/对外 MCP 共用唯一写入车道（writeAgentFile：空字符拒绝 + 归属重键 +
+      // 与对话/工作流/子会话/对外 MCP 共用唯一写入车道（writeAgentFile：空字符拒绝 + 归属重键 +
       // 基线 CAS + 版本仓库装配闸门）；本委派面额外保留的三重 assertCanonicalWorkspacePath
       // 在调用之前完成，链接替换防护不因统一车道而降级。
       try {

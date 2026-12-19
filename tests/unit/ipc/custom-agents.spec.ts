@@ -3,7 +3,7 @@
  *
  * 校验与落盘真源（fs/custom-agent-store.ts）接入真实实现 + 真实临时工作空间：
  * 断言面为 IPC 的中文失败回执、注册表可见性（LIST 观测）与跨窗口广播契约。
- * 删除引用防护以真实 .inkmind/pipeline-templates.json 与 <novel>/.inkmind/pipelines/*.json 为输入，
+ * 删除引用防护以真实 .inkmind/workflows/*.json
  * fail-closed 口径：扫描未覆盖全部来源（目录列举/文件读取/JSON 解析故障、templates 非数组、工作空间根缺失）
  * 一律留痕并阻止删除并回传中文原因；仅「目录不存在」与「模板文件缺失」属正常态不阻断。
  * store 侧路径围栏以 .inkmind 为根，故每个用例的工作空间需先建出该配置目录（生产由 ensureWorkspaceStructure 保证）。
@@ -41,7 +41,7 @@ vi.mock('../../../src/main/logger.js', () => ({ writeLog: mockWriteLog }))
 /** 目录列举失败（权限/占用/IO）在真实 FS 上无法稳定构造：仅对 readdir 注入故障，
  *  其余 fs 调用保持真实（store 的读改写与临时工作空间同源）。
  *  failNextReaddir 命中首次调用（小说根目录列举）；failReaddirPaths 按路径后缀精确命中
- *  （各小说下的 <novel>/.inkmind/pipelines 子目录列举，两者是不同分支） */
+ *  （各小说下的 <novel>/.inkmind/workflows 子目录列举，两者是不同分支） */
 const fsFault = vi.hoisted(() => ({ failNextReaddir: false, failReaddirPaths: [] as string[] }))
 vi.mock('node:fs/promises', async importOriginal => {
   const mod = await importOriginal<typeof import('node:fs/promises')>()
@@ -104,23 +104,22 @@ function draft(overrides: Record<string, unknown> = {}): Record<string, unknown>
 let workspaceRoot: string
 let inkmindDir: string
 
-/** 播种一本小说的流水线定义目录（<novel>/.inkmind/pipelines/） */
-async function seedPipelineDir(novel: string): Promise<string> {
-  const dir = join(workspaceRoot, novel, INKMIND_DIR, C().paths.pipelinesDir)
+/** 播种一本小说的工作流定义目录（<novel>/.inkmind/workflows/） */
+async function seedWorkflowDir(novel: string): Promise<string> {
+  const dir = join(workspaceRoot, novel, INKMIND_DIR, C().paths.workflowsDir)
   await mkdir(dir, { recursive: true })
   return dir
 }
 
-/** 播种工作空间模板文件（.inkmind/pipeline-templates.json）；字符串入参按原文落盘（损坏 JSON 用） */
-async function seedTemplates(value: unknown): Promise<void> {
-  await mkdir(inkmindDir, { recursive: true })
-  await writeFile(join(inkmindDir, C().paths.pipelineTemplatesFile), typeof value === 'string' ? value : JSON.stringify(value), 'utf-8')
-}
-
-function pipelineJson(name: string | undefined, agentId: string): string {
+function workflowDefinitionJson(name: string | undefined, agentId: string): string {
   return JSON.stringify({
     ...(name === undefined ? {} : { name }),
-    blocks: [{ kind: 'task', id: 't1', label: '任务', agentId, instruction: '做点事', reads: [], checks: [] }],
+    graph: {
+      nodes: [
+        { kind: 'prompt', id: 'p-1', title: '执行', agentId },
+        { kind: 'review', id: 'r-1', title: '审查', agentId: C().workflow.defaultReviewerAgentId },
+      ],
+    },
   })
 }
 
@@ -216,69 +215,48 @@ describe('settings:customagent:delete', () => {
     expect((await listAgents()).agents).toEqual([])
   })
 
-  it('小说流水线引用时拒绝删除并列出引用方名称', async () => {
+  it('小说工作流引用时拒绝删除并列出引用方名称', async () => {
     await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('小说甲')
-    await writeFile(join(dir, '开篇.json'), pipelineJson('开篇流水线', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说甲')
+    await writeFile(join(dir, '开篇.json'), workflowDefinitionJson('开篇工作流', 'my-agent'), 'utf-8')
     broadcast.mockClear()
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('小说 小说甲 流水线「开篇流水线」')
+    expect(result.reason).toContain('小说 小说甲 工作流「开篇工作流」')
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
-  it('流水线缺少名称字段时以目录标签列出引用方', async () => {
+  it('工作流缺少名称字段时以目录标签列出引用方', async () => {
     await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('小说乙')
-    await writeFile(join(dir, '无名.json'), pipelineJson(undefined, 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说乙')
+    await writeFile(join(dir, '无名.json'), workflowDefinitionJson(undefined, 'my-agent'), 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('小说 小说乙 流水线')
+    expect(result.reason).toContain('小说 小说乙 工作流')
     expect(result.reason).not.toContain('「')
   })
 
-  it('模板文件引用时拒绝删除（名称缺失以 ? 占位）', async () => {
+    it('审查节点引用同样命中（读取节点代理）', async () => {
     await saveAgent({ agent: draft() })
-    await seedTemplates({
-      templates: [
-        { name: '模板甲', blocks: [{ kind: 'task', agentId: 'my-agent' }] },
-        { blocks: [{ kind: 'task', agentId: 'my-agent' }] },
-      ],
-    })
-
-    const result = await deleteAgent({ id: 'my-agent' })
-    expect(result.success).toBe(false)
-    expect(result.reason).toContain('模板「模板甲」')
-    expect(result.reason).toContain('模板「?」')
-  })
-
-  it('嵌套分区（分组 / 循环）里的任务区块同样命中引用（递归扫描区块树）', async () => {
-    await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('小说壬')
+    const dir = await seedWorkflowDir('小说壬')
     await writeFile(join(dir, '嵌套.json'), JSON.stringify({
-      name: '嵌套流水线',
-      blocks: [{
-        kind: 'group', id: 'g1', label: '组', mode: 'sequence',
-        children: [{
-          kind: 'loop', id: 'l1', label: '循环', source: { kind: 'chapters', from: 'outline' },
-          children: [{ kind: 'task', id: 't1', label: '任务', agentId: 'my-agent', instruction: '做点事', reads: [], checks: [] }],
-        }],
-      }],
+      name: '嵌套工作流',
+      graph: { nodes: [{ kind: 'prompt', agentId: 'general' }, { kind: 'review', agentId: 'my-agent' }] },
     }), 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('小说 小说壬 流水线「嵌套流水线」')
+    expect(result.reason).toContain('小说 小说壬 工作流「嵌套工作流」')
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
   it('引用清单按小说记录里的展示名拼文案（目录名是随机 ID，用户看不懂）', async () => {
     await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('novel-a1b2c3d4')
-    await writeFile(join(dir, '开篇.json'), pipelineJson('开篇流水线', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('novel-a1b2c3d4')
+    await writeFile(join(dir, '开篇.json'), workflowDefinitionJson('开篇工作流', 'my-agent'), 'utf-8')
     await writeFile(configPathState.path, JSON.stringify({
       novels: [{
         id: 'novel-a1b2c3d4',
@@ -292,14 +270,14 @@ describe('settings:customagent:delete', () => {
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('小说 甲之书 流水线「开篇流水线」')
+    expect(result.reason).toContain('小说 甲之书 工作流「开篇工作流」')
     expect(result.reason).not.toContain('novel-a1b2c3d4')
   })
 
   it('入参 ID 带首尾空白仍受引用防护约束（与扫描/删除同一规范化 ID）', async () => {
     await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('小说丙')
-    await writeFile(join(dir, '引用.json'), pipelineJson('引用流水线', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说丙')
+    await writeFile(join(dir, '引用.json'), workflowDefinitionJson('引用工作流', 'my-agent'), 'utf-8')
 
     const result = await deleteAgent({ id: '  my-agent  ' })
     expect(result.success).toBe(false)
@@ -329,54 +307,28 @@ describe('settings:customagent:delete', () => {
     await expect(deleteAgent(null)).resolves.toEqual({ success: false, reason: MESSAGES().invalidInput })
   })
 
-  it('模板文件缺失（ENOENT）属正常态，不阻断删除', async () => {
+      it('工作流目录缺失与非 .json 条目属正常态，不影响删除', async () => {
     await saveAgent({ agent: draft() })
-    await expect(deleteAgent({ id: 'my-agent' })).resolves.toEqual({ success: true })
-  })
-
-  it('模板文件损坏或 templates 非数组时判扫描不完整并阻止删除（fail-closed）', async () => {
-    await saveAgent({ agent: draft() })
-    broadcast.mockClear()
-    await seedTemplates('{ 不是 JSON')
-    const broken = await deleteAgent({ id: 'my-agent' })
-    expect(broken).toEqual({
-      success: false,
-      reason: C().customAgent.messages.deleteScanIncomplete.replace('{count}', () => '1')
-    })
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('模板文件损坏'))
-    expect(broadcast).not.toHaveBeenCalled()
-    expect((await listAgents()).agents).toHaveLength(1)
-
-    await seedTemplates({ templates: { 手改坏: true } })
-    const nonArray = await deleteAgent({ id: 'my-agent' })
-    expect(nonArray.success).toBe(false)
-    expect(nonArray.reason).toContain('已阻止删除')
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('templates 非数组'))
-    expect((await listAgents()).agents).toHaveLength(1)
-  })
-
-  it('流水线目录缺失与非 .json 条目属正常态，不影响删除', async () => {
-    await saveAgent({ agent: draft() })
-    // 小说目录存在但无 pipelines 子目录（readdir ENOENT = 该小说没有流水线）
+    // 小说目录存在但无 workflows 子目录（readdir ENOENT = 该小说没有工作流）
     await mkdir(join(workspaceRoot, '小说丁', INKMIND_DIR), { recursive: true })
-    const dir = await seedPipelineDir('小说戊')
-    await writeFile(join(dir, '无关.txt'), pipelineJson('忽略我', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说戊')
+    await writeFile(join(dir, '无关.txt'), workflowDefinitionJson('忽略我', 'my-agent'), 'utf-8')
 
     await expect(deleteAgent({ id: 'my-agent' })).resolves.toEqual({ success: true })
   })
 
-  it('流水线文件损坏或读取失败时判扫描不完整并阻止删除（fail-closed）', async () => {
+  it('工作流文件损坏或读取失败时判扫描不完整并阻止删除（fail-closed）', async () => {
     await saveAgent({ agent: draft() })
     broadcast.mockClear()
-    const dir = await seedPipelineDir('小说己')
+    const dir = await seedWorkflowDir('小说己')
     await writeFile(join(dir, '损坏.json'), '{ 不是 JSON', 'utf-8')
     // 目录形态的 *.json：readFile 抛 EISDIR，走「读取失败」分支
     await mkdir(join(dir, '读不动.json'), { recursive: true })
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('无法完整核验流水线/模板引用（2 处读取或解析失败）')
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('流水线文件损坏'))
+    expect(result.reason).toContain('无法完整核验工作流引用（2 处读取或解析失败）')
+    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('工作流文件损坏'))
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('引用扫描读取失败'))
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
@@ -384,14 +336,14 @@ describe('settings:customagent:delete', () => {
 
   it('引用与扫描不完整同时出现时优先回引用方清单', async () => {
     await saveAgent({ agent: draft() })
-    const dir = await seedPipelineDir('小说庚')
-    await writeFile(join(dir, '引用.json'), pipelineJson('引用流水线', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说庚')
+    await writeFile(join(dir, '引用.json'), workflowDefinitionJson('引用工作流', 'my-agent'), 'utf-8')
     await writeFile(join(dir, '损坏.json'), '{ 不是 JSON', 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
     expect(result.reason).toContain('代理仍被引用')
-    expect(result.reason).toContain('小说 小说庚 流水线「引用流水线」')
+    expect(result.reason).toContain('小说 小说庚 工作流「引用工作流」')
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
@@ -402,24 +354,24 @@ describe('settings:customagent:delete', () => {
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('无法完整核验流水线/模板引用（1 处读取或解析失败）')
+    expect(result.reason).toContain('无法完整核验工作流引用（1 处读取或解析失败）')
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('小说目录列举失败'))
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('引用扫描未覆盖全部来源'))
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
-  it('某小说流水线目录列举失败（非 ENOENT）时留痕并阻止删除：扫不到不等于没引用', async () => {
+  it('某小说工作流目录列举失败（非 ENOENT）时留痕并阻止删除：扫不到不等于没引用', async () => {
     await saveAgent({ agent: draft() })
     broadcast.mockClear()
-    // 根目录列举正常（否则走另一分支），仅该小说的 pipelines 子目录被占用
-    const dir = await seedPipelineDir('小说辛')
-    fsFault.failReaddirPaths = [join('小说辛', INKMIND_DIR, C().paths.pipelinesDir)]
+    // 根目录列举正常（否则走另一分支），仅该小说的 workflows 子目录被占用
+    const dir = await seedWorkflowDir('小说辛')
+    fsFault.failReaddirPaths = [join('小说辛', INKMIND_DIR, C().paths.workflowsDir)]
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
     expect(result.reason).toBe(C().customAgent.messages.deleteScanIncomplete.replace('{count}', () => '1'))
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('流水线目录列举失败'))
+    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('工作流目录列举失败'))
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining(dir))
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
@@ -440,74 +392,41 @@ describe('settings:customagent:delete', () => {
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
-  it('模板文件读取失败（非 ENOENT）时留痕并阻止删除', async () => {
+    it('小说记录读取失败时引用清单回落目录名并留痕（展示名读不到不阻断引用裁决）', async () => {
     await saveAgent({ agent: draft() })
     broadcast.mockClear()
-    // 目录形态的 pipeline-templates.json：readFile 抛 EISDIR，属 IO 故障而非缺失
-    await mkdir(join(inkmindDir, C().paths.pipelineTemplatesFile), { recursive: true })
-
-    const result = await deleteAgent({ id: 'my-agent' })
-    expect(result.success).toBe(false)
-    expect(result.reason).toContain('无法完整核验流水线/模板引用（1 处读取或解析失败）')
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('模板文件读取失败'))
-    expect(broadcast).not.toHaveBeenCalled()
-    expect((await listAgents()).agents).toHaveLength(1)
-  })
-
-  it('小说记录读取失败时引用清单回落目录名并留痕（展示名读不到不阻断引用裁决）', async () => {
-    await saveAgent({ agent: draft() })
-    broadcast.mockClear()
-    const dir = await seedPipelineDir('小说癸')
-    await writeFile(join(dir, '开篇.json'), pipelineJson('开篇流水线', 'my-agent'), 'utf-8')
+    const dir = await seedWorkflowDir('小说癸')
+    await writeFile(join(dir, '开篇.json'), workflowDefinitionJson('开篇工作流', 'my-agent'), 'utf-8')
     // novels 记录损坏：展示名读不出（回落目录名），但引用本身仍须扫出来并拦下删除
     await writeFile(configPathState.path, '{ 记录损坏', 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
-    expect(result.reason).toContain('小说 小说癸 流水线「开篇流水线」')
+    expect(result.reason).toContain('小说 小说癸 工作流「开篇工作流」')
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('小说列表读取失败'))
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
-  it('流水线区块树形态损坏（容器块缺 children）时扫不出任务：判不完整并阻止删除', async () => {
+  it('工作流图形态损坏（容器块缺 children）时扫不出任务：判不完整并阻止删除', async () => {
     await saveAgent({ agent: draft() })
     broadcast.mockClear()
-    const dir = await seedPipelineDir('小说壬')
+    const dir = await seedWorkflowDir('小说壬')
     // group 块缺 children：遍历任务子树时抛错，无法证明「没有引用该代理」
     await writeFile(join(dir, '坏树.json'), JSON.stringify({
-      name: '坏树流水线',
-      blocks: [{ kind: 'group', id: 'g1', label: '组', mode: 'sequence' }],
+      name: '坏树工作流',
+      graph: { nodes: [{ kind: 'unknown' }] },
     }), 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
     expect(result.success).toBe(false)
     expect(result.reason).toBe(MESSAGES().deleteScanIncomplete.replace('{count}', () => '1'))
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('流水线区块树形态损坏'))
+    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('工作流图形态损坏'))
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toHaveLength(1)
   })
 
-  it('模板区块树形态损坏时判不完整并阻止删除（坏块不连坐其余模板）', async () => {
-    await saveAgent({ agent: draft() })
-    broadcast.mockClear()
-    await seedTemplates({
-      templates: [
-        { name: '坏树模板', blocks: [{ kind: 'group', id: 'g1' }] },
-        { name: '无关模板', blocks: [{ kind: 'task', id: 't1', agentId: 'other-agent' }] },
-      ],
-    })
-
-    const result = await deleteAgent({ id: 'my-agent' })
-    // 形态良好的模板扫出「无引用」，坏模板进不完整清单 → 整轮按 fail-closed 收口
-    expect(result.success).toBe(false)
-    expect(result.reason).toBe(MESSAGES().deleteScanIncomplete.replace('{count}', () => '1'))
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'ipc', expect.stringContaining('模板区块树形态损坏'))
-    expect(broadcast).not.toHaveBeenCalled()
-    expect((await listAgents()).agents).toHaveLength(1)
-  })
-
-  it('异常非 Error 形态时回执 reason 仍为字符串', async () => {
+    it('异常非 Error 形态时回执 reason 仍为字符串', async () => {
     mockGetWorkspaceRoot.mockRejectedValue('根目录读取失败')
     await expect(listAgents()).resolves.toEqual({ success: false, agents: [], reason: '根目录读取失败' })
     await expect(saveAgent({ agent: draft() })).resolves.toEqual({ success: false, reason: '根目录读取失败' })
@@ -517,8 +436,7 @@ describe('settings:customagent:delete', () => {
   it('根目录下的文件条目与 .inkmind 目录不参与引用扫描', async () => {
     await saveAgent({ agent: draft() })
     await writeFile(join(workspaceRoot, 'notes.txt'), 'my-agent', 'utf-8')
-    // .inkmind 目录自身被跳过；其内的模板文件另经模板分支扫描（此处无引用）
-    await seedTemplates({ templates: [{ name: '无关模板', blocks: [{ kind: 'task', agentId: 'other' }] }] })
+    // .inkmind 目录自身被跳过
 
     await expect(deleteAgent({ id: 'my-agent' })).resolves.toEqual({ success: true })
   })

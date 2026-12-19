@@ -66,16 +66,14 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
       globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(),
       globalTools.createImportPlaceTool(), globalTools.createImportFinishTool(),
       globalTools.createUpdateToolBindingsTool(), globalTools.createFactoryResetTool(),
-      globalTools.createListPipelinesTool(), globalTools.createCreatePipelineTool(),
-      globalTools.createRunPipelineTool(), globalTools.createPipelineStatusTool(),
       // 工作空间级能力工具（与对外 MCP 同一份能力清单）
       ...createGlobalCapabilityTools(),
     ]
     const all = [...dsh, ...globals, renameTools.createRenameScanTool()]
-    expect([dsh.length, globals.length]).toEqual([14, 40])
-    expect(all).toHaveLength(55)
+    expect([dsh.length, globals.length]).toEqual([14, 32])
+    expect(all).toHaveLength(47)
     const names = all.map(tool => tool.name)
-    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(55)
+    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(47)
   })
 
   it('approval.manualToolNames 只列真实工具名（禁止 action 限定或展示文案混入）', () => {
@@ -100,8 +98,6 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
       globalTools.createDelegateTaskTool(), globalTools.createImportNovelTool(),
       globalTools.createImportPlaceTool(), globalTools.createImportFinishTool(),
       globalTools.createUpdateToolBindingsTool(), globalTools.createFactoryResetTool(),
-      globalTools.createListPipelinesTool(), globalTools.createCreatePipelineTool(),
-      globalTools.createRunPipelineTool(), globalTools.createPipelineStatusTool(),
       // 工作空间级能力工具（与对外 MCP 同一份能力清单）
       ...createGlobalCapabilityTools(),
       renameTools.createRenameScanTool(),
@@ -170,8 +166,8 @@ describe('「一次写完」闸门不得回归（常量与类型面缺席断言�
   })
 
   it('inspect_body 的 AI 味阈值无调用侧覆盖入口（阈值唯一真源 = 词库）', () => {
-    const src = readFileSync(join(process.cwd(), 'src', 'shared', 'pipeline', 'body-inspect.ts'), 'utf-8')
-    // 死字段 maxHitsPer1000 已删（流水线判定项自带的阈值在 checks.ts 内自行比对，不经本模块）
+    const src = readFileSync(join(process.cwd(), 'src', 'shared', 'body-inspect.ts'), 'utf-8')
+    // 死字段 maxHitsPer1000 已删（工作流判定项自带的阈值在 checks.ts 内自行比对，不经本模块）
     expect(src).not.toContain('maxHitsPer1000')
     // 段落重组函数 bodyText 已删（注释提及历史允许，故查定义与调用形态）
     expect(src).not.toMatch(/function\s+bodyText\s*\(/)

@@ -1,9 +1,9 @@
 // 正文体检宿主侧上下文（main/skills/body-inspect-context.ts）单元契约
 //
-// 两条取数面各自 fail-soft，任何一条读不到都只降级并留痕、绝不掀翻流水线判定或对话自检：
+// 两条取数面各自 fail-soft，任何一条读不到都只降级并留痕、绝不掀翻工作流判定或对话自检：
 //   1. AI 味词库：路径形态不合法 / 技能被停用 / 单文件形态技能 / 文件缺失 → available:false
 //   2. 繁简字表：出厂数据文件读不到 → 空集合（只影响「繁体占比」候选项）
-// 判定侧的处置（不可用按通过放行）由 tests/unit/pipeline/v2-checks-host.spec.ts 覆盖，
+// 判定侧的处置（不可用按通过放行）由本模块与 dsh-tools 体检用例覆盖。
 // 本份只钉取数面的判定与留痕。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
@@ -25,7 +25,7 @@ import { writeLog } from '../../../../src/main/logger.js'
 import { C } from '../../../../src/shared/app-config.js'
 
 const SKILL_ID = 'de-ai-flavor'
-const LEXICON_PATH = C().pipeline.aiFlavorLexiconPath
+const LEXICON_PATH = C().bodyInspect.aiFlavorLexiconPath
 /** 词库路径形态恒为 skills/<技能id>/<包内相对路径>，包内相对路径取后两段 */
 const LEXICON_RELATIVE = LEXICON_PATH.split('/').slice(2).join('/')
 
@@ -143,7 +143,7 @@ describe('AI 味词库取数面', () => {
     ].join('\n'), 'utf-8')
     expect((await resolveFlavorLexicons(agentDir, [LEXICON_PATH])).get(LEXICON_PATH)?.available).toBe(true)
 
-    // 停用：未清缓存时仍命中旧结果（这正是「停用后流水线仍出结论」的成因）
+    // 停用：未清缓存时仍命中旧结果（这正是「停用后工作流仍出结论」的成因）
     await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ disabled: [SKILL_ID] }), 'utf-8')
     expect((await resolveFlavorLexicons(agentDir, [LEXICON_PATH])).get(LEXICON_PATH)?.available).toBe(true)
     invalidateFlavorLexiconCache()

@@ -543,7 +543,7 @@ test('弹窗导入即一句等价指令：选稿确定 → 对话轮 → 三工�
     await dialog.locator('[data-testid="import-dialog-submit-btn"]').click()
     await expect(dialog).toBeHidden({ timeout: 15_000 })
 
-    // 等价性：确定导入就是往对话里发一句带路径的导入指令（弹窗不再直连流水线）
+    // 等价性：确定导入就是往对话里发一句带路径的导入指令（弹窗不再直连工作流）
     const userBubble = panel.locator('.chat-message.user').last()
     await expect(userBubble).toContainText('导入', { timeout: 15_000 })
     await expect(userBubble).toContainText('原稿.txt')

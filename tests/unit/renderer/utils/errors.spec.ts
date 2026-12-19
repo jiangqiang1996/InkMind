@@ -62,8 +62,8 @@ describe('describeThrown', () => {
 
 describe('describeThrown：跨进程传输噪声（IPC 通道前缀 + 错误类名）整段剥掉', () => {
   it('剥掉 Electron invoke 包装与错误类名，只留主进程给的中文原因', () => {
-    // 用户报出的缺陷：干跑预览显示「Error invoking remote method 'pipeline:plan': PipelineHostReadError: 清单文件不存在或已被移动」
-    expect(describeThrown(new Error("Error invoking remote method 'pipeline:plan': PipelineHostReadError: 清单文件不存在或已被移动")))
+    // 用户报出的缺陷：干跑预览显示「Error invoking remote method 'workflow:run': WorkflowHostReadError: 清单文件不存在或已被移动」
+    expect(describeThrown(new Error("Error invoking remote method 'workflow:run': WorkflowHostReadError: 清单文件不存在或已被移动")))
       .toBe('清单文件不存在或已被移动')
     // 裸 Error（无 IPC 包装）同样剥掉类名前缀
     expect(describeThrown(new Error('Error: 清单文件不存在或已被移动'))).toBe('清单文件不存在或已被移动')

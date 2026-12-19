@@ -25,7 +25,7 @@ export async function factoryToolBindingsWith(
   return { bindings: { ...base.bindings, ...overrides } }
 }
 
-/** 读仓库 defaults/ 出厂捆绑 JSON 文件（工具绑定表、技能绑定、流水线模板等，均为纯 JSON） */
+/** 读仓库 defaults/ 出厂捆绑 JSON 文件（工具绑定表、技能绑定等，均为纯 JSON） */
 export async function readFactoryJson<T>(relativePath: string): Promise<T> {
   return JSON.parse(await readFile(join(repoRoot, 'defaults', relativePath), 'utf-8')) as T
 }

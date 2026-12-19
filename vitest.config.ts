@@ -28,7 +28,7 @@ export default defineConfig({
       exclude: [
         'src/main/index.ts',
         'src/shared/types/index.ts',
-        'src/shared/types/pipeline.ts',
+        'src/shared/types/workflow.ts',
         'src/shared/types/skills.ts',
         'src/shared/types/status.ts',
         'src/shared/types/plan-features.ts',

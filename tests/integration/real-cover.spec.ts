@@ -1,7 +1,7 @@
 /**
  * 真实模型集成测试：封面图生成（面板路径 + 封面代理 generate_image 工具路径）。
  *
- * 分工（与 tests/integration/real-model|real-file-write|real-pipeline.spec.ts 同族）：
+ * 分工（与 tests/integration/real-model|real-file-write|workflow-real.spec.ts 同族）：
  * - 文本与图像模型均走用户自备的真实服务：端点/凭据经环境变量注入（仓内不留明文，
  *   测试代码豁免硬编码禁令），文本模型驱动封面代理、图像模型出图：
  *   INKMIND_COVER_TEST_BASE_URL / INKMIND_COVER_TEST_API_KEY / INKMIND_COVER_TEST_MODEL，

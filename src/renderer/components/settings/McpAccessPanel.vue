@@ -55,7 +55,7 @@
     </section>
 
     <!-- 对外 MCP 服务：外部 AI 软件按官方 MCP 协议调本项目（小说清单、文件读写、
-         与任意代理对话、流水线、版本历史）；仅本机回环 + 授权，令牌认证默认开启 -->
+         与任意代理对话、工作流、版本历史）；仅本机回环 + 授权，令牌认证默认开启 -->
     <section class="ma-section">
       <div class="ma-section-head">
         <h3 class="ma-section-title">{{ mcpUi.title }}</h3>

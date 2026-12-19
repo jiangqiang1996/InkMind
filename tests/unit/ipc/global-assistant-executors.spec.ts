@@ -6,7 +6,7 @@
  *   · 参数非法 → 执行失败（failed + 中文原因），不落盘；
  *   · 作用域硬闸（列表页专用工具不得授予非列表作用域代理）；
  *   · 成功 → 落盘/创建 + 广播（技能绑定 / 模型清单）；
- *   · 忙判定（流水线在途 / 导入在途 → 恢复出厂被拒）。
+ *   · 忙判定（工作流在途 / 导入在途 → 恢复出厂被拒）。
  *
  * 真实 global-action-store 单例（建卡 → 确认 → 异步终态）走产品同一条链路。
  */
@@ -31,24 +31,10 @@ const h = vi.hoisted(() => ({
     target: 'builtin' as 'builtin' | 'custom',
   })),
   capabilities: new Map<string, { run: (args: Record<string, unknown>) => Promise<unknown> }>(),
-  pipeline: { id: 'pl-1', name: '章节流水线', blocks: [{ kind: 'task', id: 't1', goal: '写', agentId: 'writer' }] } as Record<string, unknown> | null,
-  run: { runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'completed', startedAt: 1, plannedUnitCount: 1, units: {} } as Record<string, unknown> | null,
-  liveRun: { runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'completed', startedAt: 1, plannedUnitCount: 1, units: {} } as Record<string, unknown> | null,
-  activeRun: false,
   resetCalls: [] as string[],
   closedWindows: 0,
   reloadConstants: 0,
   invalidateSkills: 0,
-  createPipeline: vi.fn(async (_cwd: string, args: { name: string; blocks: unknown[]; authoring?: unknown }) => ({
-    id: 'pl-new', name: args.name, blocks: args.blocks, ...(args.authoring ? { authoring: args.authoring } : {}),
-  })),
-  getPipeline: vi.fn(async () => h.pipeline),
-  compilePlan: vi.fn(async () => ({ plan: { units: [] } })),
-  createAuthoringPlan: vi.fn(() => ({
-    units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] },
-  })),
-  assertPipelineRunInput: vi.fn(),
-  engineBegin: vi.fn(() => ({ settled: async () => undefined })),
 }))
 
 vi.mock('electron', () => ({
@@ -71,47 +57,11 @@ vi.mock('../../../src/main/fs/novel-ops.js', () => ({
   listNovels: vi.fn(async () => []),
 }))
 
-vi.mock('../../../src/main/pipeline/definition-store.js', () => ({
-  validatePipelineBlocks: vi.fn((blocks: unknown) => blocks),
-  assertBlockAgentsRegistered: vi.fn(async () => undefined),
-  createPipeline: h.createPipeline,
-  getPipeline: h.getPipeline,
-  assertPipelineRunInput: h.assertPipelineRunInput,
-  createAuthoringPlan: h.createAuthoringPlan,
-}))
 
-vi.mock('../../../src/main/pipeline/compile.js', () => ({
-  compilePlan: h.compilePlan,
-}))
 
-vi.mock('../../../src/main/pipeline/run-registry.js', () => ({
-  hasActiveRun: vi.fn(() => h.activeRun),
-  hasActiveRunForPipeline: vi.fn(() => false),
-  activeRunHandle: vi.fn(() => undefined),
-  liveRun: vi.fn(() => h.liveRun),
-}))
 
-vi.mock('../../../src/main/pipeline/engine.js', () => ({
-  Engine: {
-    begin: h.engineBegin,
-  },
-  cancelPipelineAutoResume: vi.fn(),
-}))
 
-vi.mock('../../../src/main/pipeline/records.js', () => ({
-  newRunId: vi.fn(() => 'run-1'),
-  readRun: vi.fn(async () => h.run),
-  hasForeignLiveLease: vi.fn(async () => false),
-  hasPausedRun: vi.fn(async () => false),
-  // 恢复路径租约先行（command-bus 取得启动锁后立即起租约）：流水线执行器经总线起跑会触达
-  startRunLease: vi.fn(() => undefined),
-  endRunLease: vi.fn(() => undefined),
-}))
 // 本文件只验确认卡执行器；跨进程内核锁由 start-lock 自己的单测负责，不在执行器用例里真实竞争。
-vi.mock('../../../src/main/pipeline/start-lock.js', () => ({
-  acquirePipelineStartLock: vi.fn(() => true),
-  releasePipelineStartLock: vi.fn(),
-}))
 vi.mock('../../../src/main/fs/factory-reset.js', () => ({
   resetWorkspaceToFactory: vi.fn(async (root: string) => {
     h.resetCalls.push(root)
@@ -186,19 +136,6 @@ async function confirmAndRun(kind: GlobalActionKind, params: unknown): Promise<G
   throw new Error(`确认卡未收口：${kind}`)
 }
 
-const authoringConfig = () => ({
-  version: 1,
-  mode: 'continuous',
-  assessmentBlockId: 'assessment',
-  assessmentAgentId: 'general',
-  completionBlockId: 'completion',
-  completionAgentId: 'general',
-  stages: (['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
-    .map(phase => ({ phase, blockIds: [phase], batchSize: 1 })),
-  maxGenerations: 5,
-  noProgressLimit: 2,
-})
-
 beforeEach(async () => {
   vi.clearAllMocks()
   clearGlobalActions()
@@ -212,10 +149,6 @@ beforeEach(async () => {
     target: 'builtin' as 'builtin' | 'custom',
   }))
   h.capabilities = new Map()
-  h.pipeline = { id: 'pl-1', name: '章节流水线', blocks: [{ kind: 'task', id: 't1', goal: '写', agentId: 'writer' }] }
-  h.run = { runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'completed', startedAt: 1, plannedUnitCount: 1, units: {} }
-  h.liveRun = h.run
-  h.activeRun = false
   h.resetCalls = []
   h.closedWindows = 0
   h.reloadConstants = 0
@@ -327,154 +260,8 @@ describe('确认卡执行器 · 恢复出厂（factoryReset）', () => {
     expect(card.result?.message).toContain('全部小说产物')
   })
 
-  it('忙判定：流水线在途 → 拒绝清盘（不关窗、不清盘）', async () => {
-    h.activeRun = true
-    const card = await confirmAndRun('factoryReset', {})
-    expect(card.status).toBe('failed')
-    expect(card.result?.message).toBe(C().factoryReset.ui.busy)
-    expect(h.resetCalls).toEqual([])
-    expect(h.closedWindows).toBe(0)
-  })
 })
 
-describe('确认卡执行器 · 流水线（createPipeline / runPipeline）', () => {
-  it('create_pipeline 参数非法 → 失败（不建流水线）', async () => {
-    const card = await confirmAndRun('createPipeline', { novelId: 1 })
-    expect(card.status).toBe('failed')
-    expect(card.result?.message).toContain('流水线创建参数无效')
-  })
-
-  it('create_pipeline 小说不存在 → 失败', async () => {
-    h.novel = null
-    const card = await confirmAndRun('createPipeline', { novelId: 'ghost', name: 'p', blocks: [] })
-    expect(card.status).toBe('failed')
-    expect(card.result?.message).toContain('小说不存在')
-  })
-
-  it('create_pipeline 成功：建流水线并回报区块数', async () => {
-    const card = await confirmAndRun('createPipeline', { novelId: 'nv-1', name: '新流水线', blocks: [{ kind: 'task', id: 't1', goal: '写', agentId: 'writer' }] })
-    expect(card.status).toBe('executed')
-    expect(card.result?.message).toContain('新流水线')
-  })
-
-  it('create_pipeline 持续创作配置透传创建层，并按动态模式回报', async () => {
-    const authoring = authoringConfig()
-    const blocks = [{}]
-    const card = await confirmAndRun('createPipeline', { novelId: 'nv-1', name: '持续创作', blocks, authoring })
-    expect(card.status).toBe('executed')
-    expect(h.createPipeline).toHaveBeenCalledWith(join(h.root, 'nv-1'), expect.objectContaining({ blocks, authoring }))
-    expect(card.result?.message).toContain('实际执行单元将按代次动态规划')
-  })
-
-  it('create_pipeline 持续创作配置显式 null 由创建层拒绝，卡片失败', async () => {
-    h.createPipeline.mockRejectedValueOnce(new Error('自动创作配置无效'))
-    const card = await confirmAndRun('createPipeline', { novelId: 'nv-1', name: '持续创作', blocks: [], authoring: null })
-    expect(card.status).toBe('failed')
-    expect(card.result?.message).toContain('自动创作配置无效')
-    expect(h.createPipeline).toHaveBeenCalledWith(join(h.root, 'nv-1'), expect.objectContaining({ authoring: null }))
-  })
-
-  it('run_pipeline 参数非法 / 小说不存在 / 流水线不存在 → 失败', async () => {
-    expect((await confirmAndRun('runPipeline', { novelId: 1 })).status).toBe('failed')
-    h.novel = null
-    expect((await confirmAndRun('runPipeline', { novelId: 'ghost', pipelineId: 'pl-1' })).status).toBe('failed')
-    h.novel = { id: 'nv-1', name: '书甲', path: join(h.root, 'nv-1') }
-    h.pipeline = null
-    expect((await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-x' })).status).toBe('failed')
-  })
-
-  it('run_pipeline 成功：等运行收口后回报终态与单元数', async () => {
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-1' })
-    expect(card.status).toBe('executed')
-    expect(card.result?.message).toContain('运行 ID：run-1')
-  })
-
-  it('run_pipeline 持续创作不静态编译，传空计划与作者定义并等待收口', async () => {
-    h.pipeline = {
-      id: 'pl-continuous', name: '持续创作', blocks: [], authoring: authoringConfig(),
-    }
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-continuous', input: '继续创作' })
-    expect(card.status).toBe('executed')
-    expect(h.compilePlan).not.toHaveBeenCalled()
-    expect(h.createAuthoringPlan).toHaveBeenCalledTimes(1)
-    expect(h.assertPipelineRunInput).toHaveBeenCalledWith({ input: '继续创作' })
-    expect(h.engineBegin).toHaveBeenCalledWith(expect.objectContaining({
-      pipelineId: 'pl-continuous',
-      params: { input: '继续创作' },
-      compiled: { plan: { units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] } } },
-      authoringDefinition: h.pipeline,
-    }))
-    expect(card.result?.message).toContain('运行 ID：run-1')
-  })
-
-  it('run_pipeline 成功且有失败单元：回执逐状态计数、失败单元、产物与终止原因完整', async () => {
-    h.run = {
-      runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'failed', startedAt: 1, finishedAt: 2,
-      plannedUnitCount: 7, terminalReason: '失败即停',
-      units: {
-        u1: { key: 'u1', status: 'completed', agentId: 'writer', fileChanges: [{ filePath: '正文/0001.txt' }] },
-        u2: { key: 'u2', status: 'failed', agentId: 'writer', error: '写盘失败' },
-        u3: { key: 'u3', status: 'satisfied', agentId: 'writer' },
-        u4: { key: 'u4', status: 'skipped', agentId: 'writer' },
-        u5: { key: 'u5', status: 'interrupted', agentId: 'writer' },
-        u6: { key: 'u6', status: 'running', agentId: 'writer' },
-        u7: { key: 'u7', status: 'pending', agentId: 'writer' },
-      },
-    }
-    h.liveRun = h.run
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-1' })
-    expect(card.status).toBe('failed')
-    const message = card.result?.message ?? ''
-    expect(message).toContain('终止原因：失败即停')
-    expect(message).toContain('失败单元：u2（写盘失败）')
-    expect(message).toContain('产物：正文/0001.txt')
-    expect(message).toContain('单元：7 个（等待中 1，进行中 1，已完成 1，已满足 1，失败 1，已跳过 1，被中断 1）')
-  })
-
-  it('run_pipeline completed_with_warnings 算成功，只读 reportPath 计入产物', async () => {
-    h.run = {
-      runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'completed_with_warnings', startedAt: 1, finishedAt: 2,
-      plannedUnitCount: 2,
-      units: {
-        u1: { key: 'u1', status: 'completed', agentId: 'writer', reportPath: 'pipeline-runs/run-1/reports/u1.md' },
-        u2: {
-          key: 'u2', status: 'satisfied', agentId: 'writer',
-          acceptance: { reportPath: 'pipeline-runs/run-1/reports/u2.md' },
-        },
-      },
-    }
-    h.liveRun = h.run
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-1' })
-    expect(card.status).toBe('executed')
-    const message = card.result?.message ?? ''
-    expect(message).toContain('运行完成（有警告）')
-    expect(message).toContain('产物：pipeline-runs/run-1/reports/u1.md、pipeline-runs/run-1/reports/u2.md')
-  })
-
-  it('run_pipeline 暂停回执带原因与下次重试时间', async () => {
-    h.run = {
-      runId: 'run-1', pipelineId: 'pl-1', novelId: 'nv-1', status: 'paused', startedAt: 1,
-      pauseReason: 'network', retryAt: '2026-11-29T12:34:00.000Z', plannedUnitCount: 1,
-      units: { u1: { key: 'u1', status: 'interrupted', agentId: 'writer' } },
-    }
-    h.liveRun = h.run
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-1' })
-    expect(card.status).toBe('failed')
-    const message = card.result?.message ?? ''
-    expect(message).toContain('运行已暂停')
-    expect(message).toContain(`暂停原因：${C().pipeline.ui.pauseNetwork}`)
-    expect(message).toContain('下次重试：')
-    expect(message).toContain('2026')
-  })
-
-  it('run_pipeline 运行记录读不出来：如实回报（请到流水线抽屉查看）', async () => {
-    h.liveRun = null
-    h.run = null
-    const card = await confirmAndRun('runPipeline', { novelId: 'nv-1', pipelineId: 'pl-1' })
-    expect(card.status).toBe('executed')
-    expect(card.result?.message).toContain('运行记录读取失败')
-  })
-})
 
 describe('确认卡执行器 · 设置段与自定义代理、插件（能力清单同一执行体）', () => {
   it('set_setting 参数非法 → 失败', async () => {

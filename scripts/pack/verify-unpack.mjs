@@ -76,7 +76,7 @@ export const REQUIRED_UNPACKED_FILES = [
     id: 'ptc-bootstrap',
     label: 'PTC 工作进程入口',
     entry: 'node_modules/@deepseek-ai/dsh-ptc-runtime-node/lib/process.js',
-    consequence: 'workflow 工具与流水线在 worker-exit 阶段整条失败（Node 子进程读不到 asar 内的文件）',
+    consequence: 'workflow 工具与工作流在 worker-exit 阶段整条失败（Node 子进程读不到 asar 内的文件）',
   },
 ]
 

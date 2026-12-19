@@ -114,6 +114,22 @@ function request(overrides: Record<string, unknown> = {}) {
 }
 
 describe('提问路由', () => {
+  it('工作流/非交互会话请求问答在宿主 seam 直接拒绝，不向渲染端推送卡片', async () => {
+    const ctx = fakeCtx()
+    for (const identity of [
+      { workflowScope: { runId: 'r1', nodeId: 'p1', visit: 1, attempt: 1, profile: 'prompt-write' } },
+      { questionsVisible: false },
+      { approvalExempt: true },
+    ]) {
+      mockGetAgentIdentity.mockReturnValue({
+        agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' }, ...identity,
+      })
+      await expect(ctx.handler(request())).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+    }
+    expect(novelWc.sent).toHaveLength(0)
+    expect(listWc.sent).toHaveLength(0)
+  })
+
   it('小说窗代理身份：ASKED 推送归属窗口且载荷剥离 intent', async () => {
     mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' } })
     const ctx = fakeCtx()

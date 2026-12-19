@@ -9,7 +9,6 @@ import {
   scopeMatchesKind,
   agentMatchesKind,
   skillScopeOf,
-  templateScopeOf,
 } from '../../../src/shared/work-kind.js'
 
 describe('work-kind 适用面', () => {
@@ -32,9 +31,5 @@ describe('work-kind 适用面', () => {
     expect(skillScopeOf('bogus')).toBe('shared')
     expect(skillScopeOf('screenplay')).toBe('screenplay')
     expect(skillScopeOf('novel')).toBe('novel')
-    expect(templateScopeOf()).toBe('shared')
-    expect(templateScopeOf('bogus')).toBe('shared')
-    expect(templateScopeOf('screenplay')).toBe('screenplay')
-    expect(templateScopeOf('shared')).toBe('shared')
   })
 })

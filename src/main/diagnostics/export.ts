@@ -44,9 +44,9 @@ const MAX_TOTAL_ENTRY_BYTES = 128 * 1024 * 1024
 const MAX_SESSIONS = 100
 const MAX_SESSION_DECODED_BYTES = 16 * 1024 * 1024
 const MAX_TREE_ENTRIES = 5000
-const MAX_PIPELINE_RUNS = 30
+const MAX_WORKFLOW_RUNS = 30
 const MAX_SKILL_BYTES = 8 * 1024 * 1024
-const MAX_PIPELINE_RUN_BYTES = 16 * 1024 * 1024
+const MAX_WORKFLOW_RUN_BYTES = 16 * 1024 * 1024
 
 interface Collector {
   entries: Map<string, Uint8Array>
@@ -345,7 +345,7 @@ async function collectConfigSnapshots(
   if (!inkmindDir) return { configFiles, warnings }
   const configList = [
     'models.json', 'model-bindings.json', 'agent-presets.yml', 'custom-agents.json', 'settings.yaml',
-    'session-persist-keys.json', 'pipeline-templates.json', 'font-sizes.json', 'selection-actions.json',
+    'session-persist-keys.json', 'font-sizes.json', 'selection-actions.json',
     'agent-suggestions.json', '.seed-marker.json', 'constants.json',
     'agents/tool-bindings.json', 'agents/skill-bindings.json', 'agents/directory-mapping.json', 'agents/scope-matrix.json'
   ]
@@ -390,7 +390,7 @@ async function collectConfigSnapshots(
       warnings.push(`配置快照读取失败: ${rel} (${error instanceof Error ? error.message : String(error)})`)
     }
   }
-  // 完整诊断：附带命令/技能定义与工作空间/作品 AGENTS.md、技能文件、流水线定义与近期流水线运行现场
+  // 完整诊断：附带命令/技能定义与工作空间/作品 AGENTS.md、技能文件、工作流定义与近期工作流运行现场
   if (mode === 'full') {
     const skillsDir = join(inkmindDir, C().paths.skillsDir)
     if (existsSync(skillsDir)) {
@@ -424,9 +424,9 @@ async function collectConfigSnapshots(
         if (addEntry(collector, item.name, text)) configFiles.push(item.name)
       } catch { /* ignore */ }
     }
-    const pipelinesDir = join(inkmindDir, C().paths.pipelinesDir)
-    if (existsSync(pipelinesDir)) {
-      const files = await walkFiles(pipelinesDir, { maxFiles: 500 })
+    const workflowsDir = join(inkmindDir, C().paths.workflowsDir)
+    if (existsSync(workflowsDir)) {
+      const files = await walkFiles(workflowsDir, { maxFiles: 500 })
       let bytes = 0
       for (const file of files) {
         try {
@@ -435,12 +435,12 @@ async function collectConfigSnapshots(
           const data = await readFile(file)
           if (data.includes(0)) continue
           const text = redactFullText(data.toString('utf8'), knownSecrets)
-          const name = `config/pipelines/${posixRel(pipelinesDir, file)}`
+          const name = `config/workflows/${posixRel(workflowsDir, file)}`
           if (addEntry(collector, name, text)) { bytes += info.size; configFiles.push(name) }
         } catch { /* ignore */ }
       }
     }
-    const runsDir = join(inkmindDir, C().paths.pipelineRunsDir)
+    const runsDir = join(inkmindDir, C().paths.workflowRunsDir)
     if (existsSync(runsDir)) {
       let dirs: Array<{ name: string; mtimeMs: number }> = []
       try {
@@ -452,17 +452,17 @@ async function collectConfigSnapshots(
       } catch { /* ignore */ }
       dirs.sort((a, b) => b.mtimeMs - a.mtimeMs)
       let bytes = 0
-      for (const dir of dirs.slice(0, MAX_PIPELINE_RUNS)) {
+      for (const dir of dirs.slice(0, MAX_WORKFLOW_RUNS)) {
         const runDir = join(runsDir, dir.name)
         const files = await walkFiles(runDir, { maxFiles: 100 })
         for (const file of files) {
           try {
             const info = await stat(file)
-            if (info.size > 2 * 1024 * 1024 || bytes + info.size > MAX_PIPELINE_RUN_BYTES) continue
+            if (info.size > 2 * 1024 * 1024 || bytes + info.size > MAX_WORKFLOW_RUN_BYTES) continue
             const data = await readFile(file)
             if (data.includes(0)) continue
             const text = redactFullText(data.toString('utf8'), knownSecrets)
-            const name = `config/pipeline-runs/${dir.name}/${posixRel(runDir, file)}`
+            const name = `config/workflow-runs/${dir.name}/${posixRel(runDir, file)}`
             if (addEntry(collector, name, text)) { bytes += info.size; configFiles.push(name) }
           } catch { /* ignore */ }
         }
@@ -486,7 +486,7 @@ function buildReadme(mode: DiagnosticsExportMode): string {
     '- `environment.json`：应用/Electron/Chrome/Node 版本、系统与运行时信息、路径信息。',
     '- `logs/`：运行日志原文（完整诊断）或脱敏日志（精简诊断）。',
     '- `sessions/`：会话事件与可读转录（完整诊断）或结构化诊断事件（精简诊断）。',
-    '- `config/`：配置快照（models.json 等）、代理/技能/流水线定义与工作空间摘要。',
+    '- `config/`：配置快照（models.json 等）、代理/技能/工作流定义与工作空间摘要。',
     '- `usage/`：用量台账 JSONL。',
     '- `summary/`：程序化生成的错误摘要与诊断总览（不经过任何模型）。',
     '',

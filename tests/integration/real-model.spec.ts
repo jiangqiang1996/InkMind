@@ -36,7 +36,7 @@ beforeEach(async (ctx) => {
 const describeReal = configured ? describe : describe.skip
 
 // app.getPath 指向 mkdtemp 临时目录（beforeAll 赋值）：不 mock electron 时 usage-ledger
-// 取 app.getPath 恒抛 TypeError，用量台账静默不落盘（与 real-pipeline.spec.ts:36-43 对齐）
+// 取 app.getPath 恒抛 TypeError，用量台账静默不落盘（与 workflow-real.spec.ts:36-43 对齐）
 // safeStorage 走 identity 密文桩：产品 SafeStorageHelper 对明文前缀 fail-closed，provider 车道
 // 播种的凭据必须经真实加解密往返（encrypt→base64→decrypt），identity 桩保持同形。
 const { fakeUserData } = vi.hoisted(() => ({ fakeUserData: { path: '' } }))
@@ -51,7 +51,7 @@ vi.mock('electron', () => ({
 
 // 工作空间根指向本文件 mkdtemp 临时目录：settings.yaml 读取（联网搜索/MCP 用户开关）经
 // getWorkspaceRoot 定位，不 mock 时恒得 null → 「工作空间未初始化」。
-// workspace-init 其余实现保持真实（与 real-pipeline.spec.ts:45-49 对齐）
+// workspace-init 其余实现保持真实（与 workflow-real.spec.ts:45-49 对齐）
 const mockRoot = vi.hoisted(() => ({ current: '' }))
 vi.mock('../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/fs/workspace-init')>()

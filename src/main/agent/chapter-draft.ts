@@ -26,7 +26,7 @@ import { replacePlaceholder } from '../../shared/text-template.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import { inspectText, textIntegrityMessage, type TextIntegrityFinding } from '../../shared/text-integrity.js'
 import { prepareBodyText, isBodyPath } from '../../shared/body-format.js'
-import { splitBodyParagraphs } from '../../shared/pipeline/body-inspect.js'
+import { splitBodyParagraphs } from '../../shared/body-inspect.js'
 import { countWords } from '../../shared/word-count.js'
 import { loadVersionRepository } from './version-repository-loader.js'
 import { isWriteOkHistoryFailed } from './agent-write.js'
@@ -52,7 +52,7 @@ interface ChapterBlockReceipt {
 export interface ChapterDraftOwner {
   novelId: string
   cwd: string
-  /** 归属任务（对话任务 / 流水线单元 / 子会话）：终态收口只清自己的草稿，不误删并发他方的在途草稿 */
+  /** 归属任务（对话任务 / 工作流单元 / 子会话）：终态收口只清自己的草稿，不误删并发他方的在途草稿 */
   ownerTaskId: string
 }
 
@@ -628,7 +628,7 @@ interface ChapterPatchResult {
  * 这条车道上——否则模型只剩「重写整章」与「放弃修复」两个选择。
  *
  * 三道闸门：区间必须整体落在自然段行上（否则会把标题行或空行改掉）；区间之间不得重叠；
- * 替换文本过字符完整性闸门。行号口径与 inspect_body / 流水线判定给出的缺陷行号同源
+ * 替换文本过字符完整性闸门。行号口径与 inspect_body / 工作流判定给出的缺陷行号同源
  * （共用 splitBodyParagraphs 的切分），模型拿判定行号直接就能打补丁。
  *
  * 与草稿互斥：同路径有未提交草稿时拒绝——草稿车道与补丁车道落同一个文件，
@@ -717,7 +717,7 @@ export async function patchChapterBody(
 /**
  * 行区间补丁求值（纯函数）：区间必须落在自然段行上、互不相交、替换文本过完整性闸门。
  * 段落行判定复用正文体检的切分（splitBodyParagraphs 是正文分段的单一真源），
- * 故补丁行号与 inspect_body / 流水线判定给出的缺陷行号始终同一口径。
+ * 故补丁行号与 inspect_body / 工作流判定给出的缺陷行号始终同一口径。
  */
 function applyLinePatches(
   original: string,
@@ -791,7 +791,7 @@ function assembleDraft(draft: ChapterDraft): { ok: true; content: string } | { o
 }
 
 /** 任务终态收口：丢弃该任务名下的全部在途草稿（任务中止/失败后不留悬空暂存态）。
- *  按任务归属收口而不是按小说：对话任务与流水线单元可并发同行，按小说清会误删他方在途草稿。 */
+ *  按任务归属收口而不是按小说：对话任务与工作流单元可并发同行，按小说清会误删他方在途草稿。 */
 export function discardDraftsForTask(taskId: string): void {
   for (const [id, draft] of [...drafts]) {
     if (draft.owner.ownerTaskId !== taskId) continue

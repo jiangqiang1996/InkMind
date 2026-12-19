@@ -82,7 +82,7 @@ const LOADER_PROTECTED_PATHS: ReadonlySet<string> = new Set([
   'limits',
   'mcp',
   'mcpServer',
-  'pipeline',
+  'workflow',
   'security',
   'shell',
   'websearch',
@@ -110,7 +110,7 @@ const DANGEROUS_KEYS: Record<string, boolean> = { ['__proto__']: true, construct
 /** 按完整键路径的覆盖值约束（形状真源层统一裁决，调用点不各自写兜底字面量）：
  *  - NON_EMPTY_ARRAY_PATHS：消费方按下标取值的退避表，空数组会让取值恒 undefined。
  *  覆盖值命中约束即整键回退内置并留痕（与其余形态不符同口径）。 */
-const NON_EMPTY_ARRAY_PATHS: ReadonlySet<string> = new Set(['pipeline.networkRetryBackoffMs'])
+const NON_EMPTY_ARRAY_PATHS: ReadonlySet<string> = new Set(['workflow.retryBackoffMs'])
 
 /**
  * 覆盖值形态校验（mergeOverride 的落盘判定与全局助手 update_app_settings 的建卡预检共用同一实现）：

@@ -64,12 +64,12 @@ export async function listTextFiles(cwd: string, dir: string): Promise<string[]>
     return []
   }
   // 自然序使「第10章」排在「第2章」后（纯字典序会排到「第1章」与「第2章」之间，
-  // 导致前后两章推导错乱；与 pipeline-executor 的同类排序一致）
+  // 导致前后两章推导错乱；与同类章节排序口径一致）
   return result.sort(compareNaturalName)
 }
 
 /** 列出 dir 子树下的剧本正文（.script，相对小说根的 POSIX 路径，自然序）：
- *  剧本上下文的前后集推导与流水线 scripts 工作集共用；目录不存在/围栏拒绝返回空数组。 */
+ *  剧本上下文的前后集推导与工作流 scripts 工作集共用；目录不存在/围栏拒绝返回空数组。 */
 export async function listScriptFiles(cwd: string, dir: string): Promise<string[]> {
   const ext = C().dirNames.screenplayBodyFileExt.toLowerCase()
   const result: string[] = []

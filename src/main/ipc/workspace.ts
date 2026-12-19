@@ -7,12 +7,10 @@ import type { WindowManager } from '../window-manager.js'
 import type { NovelItem } from '../../shared/types/index.js'
 import { normalizeWorkKind } from '../../shared/work-kind.js'
 import { getWorkspaceRoot, getAppConfigPath, adoptUnregisteredNovels } from '../fs/workspace-init.js'
-import { INKMIND_DIR } from '../../shared/protocol.js'
 import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, type NovelDeletionReport } from '../fs/novel-ops.js'
 import { findNovelDeletionBlockReason } from '../fs/novel-busy-guard.js'
 import { findNovelCover } from '../fs/novel-cover.js'
 import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
-import { createPipelineFromTemplate } from '../pipeline/template-store.js'
 import { isImportRunning } from '../agent/import-staging.js'
 import { requireRecord, requireStringArray } from './validation.js'
 import { exportNovelArchive, importNovelArchive, sanitizeFileName } from '../fs/transfer.js'
@@ -183,9 +181,6 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     // 使非法入参在入口拒绝（createNovel 内部同函数复核幂等）
     if (input.author !== undefined && input.author !== null && typeof input.author !== 'string') throw new Error('作者名无效')
     const author = typeof input.author === 'string' ? validateAuthorName(input.author) : ''
-    // 模板 id 可选：缺省 = 空白骨架（只建空书，区块树由作者自建）
-    if (input.templateId !== undefined && input.templateId !== null && typeof input.templateId !== 'string') throw new Error('流水线模板无效')
-    const templateId = typeof input.templateId === 'string' ? input.templateId : ''
     if (input.kind !== undefined && input.kind !== null && input.kind !== 'novel' && input.kind !== 'screenplay') throw new Error('作品类型无效（只能是小说或剧本）')
     if (input.sourceNovelId !== undefined && input.sourceNovelId !== null && typeof input.sourceNovelId !== 'string') throw new Error('来源作品参数无效')
     const sourceNovelId = typeof input.sourceNovelId === 'string' ? input.sourceNovelId.trim() : undefined
@@ -196,16 +191,6 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
       ...(kind ? { kind } : {}),
       ...(sourceNovelId ? { sourceNovelId } : {}),
     }, getAppConfigPath())
-    // 模板的唯一作用是快速初始化流水线的区块树：建书即落一条同名流水线，作者可随时改删。
-    // 建书与模板落地不是同一提交单元：模板引用失效（如自定义代理已删除）时降级为告警留痕，
-    // 书照常建成返回、列表照常刷新（与全局助手建书路径同口径），模板可后补
-    if (templateId) {
-      try {
-        await createPipelineFromTemplate(novel.path, join(root, INKMIND_DIR), novel.id, novel.name, templateId)
-      } catch (error) {
-        writeLog('warn', 'workspace', `建书模板初始化失败（书已建成，模板可后补）: id=${novel.id} template=${templateId} detail=${describeError(error)}`)
-      }
-    }
     windowManager.broadcastNovelsChanged()
     return { novel }
   })
@@ -251,7 +236,7 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
     const recordsPath = getAppConfigPath()
-    // 在途任务守卫先于关窗：流水线运行/在途导入/无窗后台会话不受关窗影响，删盘后会把已删
+    // 在途任务守卫先于关窗：工作流运行/在途导入/无窗后台会话不受关窗影响，删盘后会把已删
     // 目录逐段重建为孤儿目录并继续空烧 token；命中的书不关窗（不动它的在途任务）、按 failed
     // 逐本回报中文原因（与迁移/恢复出厂的忙判定同族，裁决只在主进程）。关窗能中止的窗口内
     // 会话任务不在此列——对可删的书照常先关窗再删盘。

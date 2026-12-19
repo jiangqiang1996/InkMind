@@ -492,7 +492,7 @@ describe('floatingAssistant store — 补充', () => {
   it('adoptPendingTask：收编守卫拒绝（异模式槽位占用）时返回 false 并消费预期', async () => {
     const { store } = await fresh()
     const aiMode = useAiModeStore()
-    aiMode.activate('pipeline', 'pipe-1')
+    aiMode.activate('workflow', 'pipe-1')
     store.expectTaskAdoption('正文/第一章.txt', '提示')
     expect(store.adoptPendingTask('early-blocked')).toBe(false)
     expect(store.isFloatingTask('early-blocked')).toBe(false)

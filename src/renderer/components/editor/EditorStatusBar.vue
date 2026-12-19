@@ -163,7 +163,7 @@ let flashTimer: ReturnType<typeof setTimeout> | null = null
 const pomodoro = usePomodoro({
   onComplete() {
     triggerFlash()
-    // 系统通知：窗口失焦时闪烁反馈不可见，对齐流水线完成通知先例（stores/pipeline.ts）
+    // 系统通知：窗口失焦时闪烁反馈不可见，对齐工作流完成通知先例（stores/workflow.ts）
     void notify('番茄钟', '工作期结束，休息一下')
   },
   onBreakEnd() {

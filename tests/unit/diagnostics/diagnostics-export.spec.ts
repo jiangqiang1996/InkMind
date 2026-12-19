@@ -51,8 +51,8 @@ beforeEach(async () => {
   await mkdir(join(workspaceRoot, '.inkmind', 'local'), { recursive: true })
   await mkdir(join(workspaceRoot, '.inkmind', 'agents'), { recursive: true })
   await mkdir(join(workspaceRoot, '.inkmind', 'skills', 'build-cover'), { recursive: true })
-  await mkdir(join(workspaceRoot, '.inkmind', 'pipelines'), { recursive: true })
-  await mkdir(join(workspaceRoot, '.inkmind', 'pipeline-runs', 'run-1'), { recursive: true })
+  await mkdir(join(workspaceRoot, '.inkmind', 'workflows'), { recursive: true })
+  await mkdir(join(workspaceRoot, '.inkmind', 'workflow-runs', 'run-1'), { recursive: true })
   await mkdir(join(workspaceRoot, '.inkmind', 'sessions', '--nv--', 'sess-1'), { recursive: true })
   await mkdir(join(workspaceRoot, 'logs'), { recursive: true })
   await mkdir(join(workspaceRoot, '正文'), { recursive: true })
@@ -93,8 +93,8 @@ beforeEach(async () => {
   await writeFile(join(workspaceRoot, '.inkmind', 'settings.yaml'), 'inkmind-mcp:\n  apiKey: yaml-secret-value\n  enabled: true\n', 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { publish: ['read', 'generate_image'] } }), 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'skills', 'build-cover', 'SKILL.md'), '# build-cover\n封面技能正文', 'utf-8')
-  await writeFile(join(workspaceRoot, '.inkmind', 'pipelines', 'p1.json'), JSON.stringify({ id: 'p1', name: '流水线' }), 'utf-8')
-  await writeFile(join(workspaceRoot, '.inkmind', 'pipeline-runs', 'run-1', 'events.jsonl'), JSON.stringify({ type: 'run_started', runId: 'run-1' }) + '\n', 'utf-8')
+  await writeFile(join(workspaceRoot, '.inkmind', 'workflows', 'p1.json'), JSON.stringify({ id: 'p1', name: '工作流' }), 'utf-8')
+  await writeFile(join(workspaceRoot, '.inkmind', 'workflow-runs', 'run-1', 'events.jsonl'), JSON.stringify({ type: 'run_started', runId: 'run-1' }) + '\n', 'utf-8')
   await writeFile(join(workspaceRoot, 'AGENTS.md'), '# 工作空间指令\nAGENTS_MARKER', 'utf-8')
   await writeFile(join(workspaceRoot, '正文', '第一章.txt'), `第一章 ${WORKSPACE_CREATIVE}`, 'utf-8')
 
@@ -147,8 +147,8 @@ describe('buildDiagnosticsArchive', () => {
       'config/agent-presets.yml',
       'config/app-config.json',
       'config/skills/build-cover/SKILL.md',
-      'config/pipelines/p1.json',
-      'config/pipeline-runs/run-1/events.jsonl',
+      'config/workflows/p1.json',
+      'config/workflow-runs/run-1/events.jsonl',
       'config/AGENTS.md',
       'environment.json',
       'summary/recent-errors.txt',
@@ -210,8 +210,8 @@ describe('buildDiagnosticsArchive', () => {
     expect(entries['sessions/diagnostics/session-001.jsonl']).toContain('Invalid JSON response')
     expect(entries).not.toHaveProperty('config/app-config.json')
     expect(entries).not.toHaveProperty('config/skills/build-cover/SKILL.md')
-    expect(entries).not.toHaveProperty('config/pipelines/p1.json')
-    expect(entries).not.toHaveProperty('config/pipeline-runs/run-1/events.jsonl')
+    expect(entries).not.toHaveProperty('config/workflows/p1.json')
+    expect(entries).not.toHaveProperty('config/workflow-runs/run-1/events.jsonl')
     expect(entries).not.toHaveProperty('config/AGENTS.md')
     const summary = JSON.parse(entries['config/workspace-summary.json']) as any
     expect(summary.novels).toBeUndefined()

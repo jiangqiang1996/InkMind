@@ -182,7 +182,7 @@ async function resetToDefaults() {
 async function handleSave() {
   // 「空列表 ⇒ 回退默认」是 normalizeSelectionActions 的系统级不变式（shared/selection-actions.ts，
   // 主进程保存端同口径）：放行空列表会在「保存成功」提示后把草稿静默重建为默认项，
-  // 无声推翻用户清空意图；前置拦截并明示下限（与 PipelinePanel「至少保留一个阶段」同模式）
+  // 无声推翻用户清空意图；前置拦截并明示下限（与工作流画布「至少保留一个执行节点」同模式）
   if (draft.value.length === 0) {
     message.error(SA_UI.minOneItem)
     return

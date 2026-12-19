@@ -2,7 +2,7 @@
 // - 建书 / 列书 / 选书 / 路径布局 / 章节规划 / 格式规范 / 校验 / 字数与整书统计 / 文件发现 / 导入编排；
 // - 技能包只读使用（list_skills / read_skill_file / run_skill_script）：停用技能不出列，
 //   脚本只允许执行 skill.json 清单内声明的条目（复用技能脚本运行器的全部门闸）；
-// - 不暴露 chat、流水线、版本历史、内置代理/插件与内容文件读写（本文件不提供 write_file/read_file）；
+// - 不暴露 chat、工作流、版本历史、内置代理/插件与内容文件读写（本文件不提供 write_file/read_file）；
 // - 全部工具 mutation: 'direct'：外部模式不需要软件内审批，也不建确认卡。
 //
 // 所有小说级工具都要求显式 novelId；缺省/不存在时返回结构化错误（external/context.ts）。
@@ -21,7 +21,7 @@ import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '
 import { countWords } from '../../../shared/word-count.js'
 import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
 import { inspectText, textIntegrityMessage } from '../../../shared/text-integrity.js'
-import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/pipeline/body-inspect.js'
+import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/body-inspect.js'
 import { bodyChapterEntry, planWritingContext } from '../../../shared/writing-context.js'
 import { parseMindmap } from '../../../shared/mindmap-format.js'
 import { parseTimeline } from '../../../shared/timeline-format.js'
@@ -133,7 +133,7 @@ async function writingContext(novelPath: string, anchorRelPath: string): Promise
   nextBody: { relPath: string; absPath: string; exists: boolean } | null
 }> {
   const dirs = C().dirNames
-  // 大纲三目录走 listOutlineFiles（.md/.mind/.tl 同表）：与 GUI 会话与流水线单元的
+  // 大纲三目录走 listOutlineFiles（.md/.mind/.tl 同表）：与 GUI 会话与工作流单元的
   // 同一推导口径一致，.mind/.tl 章纲不得在外部车道被当成「缺章纲」
   const [bodyFiles, mainOutlineFiles, volumeOutlineFiles, volumeOutlineEntryNames, chapterOutlineFiles] = await Promise.all([
     listTextFiles(novelPath, dirs.mainText),
@@ -567,8 +567,8 @@ async function inspectBodyTool(args: Record<string, unknown>): Promise<unknown> 
   let lexicon: FlavorLexicon | undefined
   if (mode === 'flavor') {
     const root = await workspaceRoot()
-    const lexicons = await resolveFlavorLexicons(join(root, INKMIND_DIR), [C().pipeline.aiFlavorLexiconPath])
-    lexicon = lexicons.get(C().pipeline.aiFlavorLexiconPath)?.lexicon
+    const lexicons = await resolveFlavorLexicons(join(root, INKMIND_DIR), [C().bodyInspect.aiFlavorLexiconPath])
+    lexicon = lexicons.get(C().bodyInspect.aiFlavorLexiconPath)?.lexicon
     if (!lexicon) {
       return {
         path,

@@ -1,4 +1,4 @@
-// 正文体检纯函数（shared/pipeline/body-inspect.ts）
+// 正文体检纯函数（shared/body-inspect.ts）
 //
 // 三个模式各自的承重用例都在这里：格式判定、字数（平台口径）、AI 味扫描。
 // AI 味一组是从已退役的技能自带扫描脚本迁过来的——口径（词面精确子串 / 频控词每章上限 /
@@ -13,11 +13,11 @@ import {
   parseFlavorLexicon,
   splitBodyParagraphs,
   type FlavorLexicon,
-} from '../../../src/shared/pipeline/body-inspect.js'
+} from '../../../src/shared/body-inspect.js'
 import { C } from '../../../src/shared/app-config.js'
 import { countWords } from '../../../src/shared/word-count.js'
 
-const LEXICON_FILE = resolve('defaults', ...C().pipeline.aiFlavorLexiconPath.split('/'))
+const LEXICON_FILE = resolve('defaults', ...C().bodyInspect.aiFlavorLexiconPath.split('/'))
 
 /** 装配后的正文形态：第 1 行标题、第 2 行唯一空行、其后每段以两个全角空格起首。
  *  纯函数按这个形态取段落（首行是标题、不计入正文），故夹具必须是装配后的样子。 */
@@ -154,7 +154,7 @@ describe('AI 味扫描：词库驱动', () => {
   it('阈值单一真源是词库的 hitsPer1000Max，无调用侧覆盖入口', async () => {
     // 阈值只从词库读（scan-config）。此前 BodyInspectOptions 带一个 maxHitsPer1000
     // 字段，宿主与工具都在传，实际零消费——模型传 max_hits_per_1000 求「零容忍」时
-    // 返回的 threshold 纹丝不动，是典型的假能力。该字段已删除，流水线判定项自带
+    // 返回的 threshold 纹丝不动，是典型的假能力。该字段已删除，工作流判定项自带
     // 的 maxHitsPer1000 在 checks.ts 内自行比阈值，不经本模块。
     const text = body('空气仿佛凝固了，他缓缓抬头。')
     const out = await flavor(text)
@@ -345,7 +345,7 @@ describe('字数判定', () => {
     expect(out.words!.range).toEqual({ min: 0, max: Number.POSITIVE_INFINITY })
   })
 
-  it('区间外判不过（宿主工具与流水线判定共用同一把尺）', () => {
+  it('区间外判不过（宿主工具与工作流判定共用同一把尺）', () => {
     expect(inspectBody(body('正文内容。'), 'words', { range: { min: 2000, max: 4000 } }).words!.within).toBe(false)
     expect(inspectBody(body('正文内容。'), 'words', { range: { min: 1, max: 100 } }).words!.within).toBe(true)
   })

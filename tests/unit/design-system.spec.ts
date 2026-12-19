@@ -844,7 +844,7 @@ describe('responsive layout', () => {
     // 断点按容器宽度收敛，比视口断点更准，故此处一并计入
     const keyFiles = [
       'editor/EditorLayout.vue',
-      'pipeline/PipelinePanel.vue',
+      'workflow/WorkflowStudio.vue',
       'settings/SettingsLayout.vue',
       'canvas/EditorCanvas.vue',
       'workspace/NovelListToolbar.vue',
@@ -862,15 +862,10 @@ describe('responsive layout', () => {
     expect(allStyles).toContain('860px')
   })
 
-  // 流水线抽屉宽度独立于视口（左缘手柄可拖到 560px），内部两栏的收敛断点必须按抽屉
-  // 自身宽度判定：视口断点在窗口 minWidth 1280 下永不触发，拖窄抽屉时布局不变
-  it('PipelinePanel 断点走容器查询（抽屉宽度）而非视口媒体查询', () => {
-    const allStyles = readStyleBlocks('pipeline/PipelinePanel.vue')
-    expect(allStyles).toContain('container-type: inline-size')
-    expect(allStyles).toContain('@container pipeline-drawer (max-width: 900px)')
-    expect(allStyles).toContain('@container pipeline-drawer (max-width: 620px)')
-    // 抽屉内部不再留视口宽度媒体查询（620px 档原有的 width:100vw 覆盖也已并入容器档）
-    expect(allStyles).not.toMatch(/@media \(max-width: \d+px\)/)
+  // 工作流工作台全屏铺满，窄视口下侧栏与标题栏收敛，避免侧栏挤占画布
+  it('WorkflowStudio 窄视口断点收敛侧栏与标题栏', () => {
+    const allStyles = readStyleBlocks('workflow/WorkflowStudio.vue')
+    expect(allStyles).toContain('@media (max-width: 1100px)')
   })
 
   // 列表被右侧助手抽屉挤压（拖到保底 700px）时，工具条右侧控制组 flex:0 0 auto 不可收缩，

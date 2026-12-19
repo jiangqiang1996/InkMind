@@ -89,7 +89,7 @@ function buildHandoffBlock(fromAgentId: string, toAgentId: string, text: string)
 
 // 文件产出规则 chatFileOutputInstruction() 单一来源 ./file-output-instruction.ts，
 // 由 dsh-runtime 按会话实际工具面生成并注入（未授权 write 时不注入）。
-// （与 pipeline 的 pipelineFileOutputInstruction() 同源配置段，消除孪生文案双写）
+// （与工作流 workflowFileOutputInstruction() 同源配置段，消除孪生文案双写）
 
 /** 目录清单读取（listTextFiles / listEntryNames）单一来源 ../fs/dir-listing.ts：
  *  写作上下文四件推导、一致性检查范围枚举与任务结束建议共用同一套围栏与文本文件口径。 */
@@ -470,7 +470,7 @@ export class SessionManager {
     const controller = new AbortController()
     state.taskControllers.set(taskId, controller)
     state.taskHistoryKeys.set(taskId, historyKey)
-    // 导入已改为宿主侧无人值守流水线（import-staging 的 in-flight 登记），对话轮不再承载导入门禁
+    // 导入已改为宿主侧无人值守工作流（import-staging 的 in-flight 登记），对话轮不再承载导入门禁
     console.log(`[agent:chat] taskId=${taskId} agentId=${data.agentId} actionType=${data.actionType ?? 'none'} floating=${data.floating ?? false} text="${data.text.slice(0, 60)}"`)
     // 建任务失败（票据物化等）必须把身份回滚到发起前：否则会话被「静默切代理」，
     // 后续无参 newSession/命令面会按一个从未成功启动过的身份解析持久键与工具面。
@@ -623,7 +623,7 @@ export class SessionManager {
     payload: { sessionId?: string; targetId?: string; targetSessionId?: string },
   ): Promise<{ success: true; boundary: number }> {
     await this.ensurePersistLedger(state)
-    // 忙判定按会话键收窄：同一小说的流水线/批量/浮窗任务与右栏对话共用 state，
+    // 忙判定按会话键收窄：同一小说的工作流/批量/浮窗任务与右栏对话共用 state，
     // 旧口径「本小说有任何在途任务即拒绝」会让右栏明明空闲也报「会话仍在生成」，
     // 且与渲染层 hasActiveChat 口径不一致（同一次点击两侧给出不同理由）。
     if (this.sessionHasActiveTask(state, historyKey)) throw new Error(C().uiMessages.forkBusy)
@@ -1335,7 +1335,7 @@ export class SessionManager {
     // 思考吃满 max-tokens 时 hasOutput 若只看正文会误判「无产出」触发续写，续写重复已送达的推理流
     let reasoningChars = 0
     // 本轮 turn 结束原因（dsh turn_end 事件）：blocked（权限拦截）/interrupted 等非 completed 原因
-    // 在空产出报错时拼入消息，替代泛化的「未收到 AI 回复内容」（pipeline-executor 已消费同一事件）
+    // 在空产出报错时拼入消息，替代泛化的「未收到 AI 回复内容」（工作流引擎已消费同一事件）
     let lastTurnEndReason: string | undefined
     // 当前轮的归属任务 id：turn 1 是宿主任务本身；运行中追加的追问轮在 turn_start 换成本轮任务 id，
     // 使每轮的流式事件与终态帧归属各自的气泡（渲染层据此并列显示多轮对话）
@@ -1459,7 +1459,7 @@ export class SessionManager {
       // 续接（插话续跑/排队停放），提前删键会让它定位不到宿主而被互斥拒绝
       // 章节事务暂存态随任务终态收口：未 commit 的草稿从未落盘（磁盘本就是上一版内容），
       // 丢弃它只是清掉内存里的悬空暂存，避免下次任务误用同 draftId 或无限累积。
-      // 按任务归属清（discardDraftsForTask）：流水线单元可能在同小说并发，不清他方在途草稿
+      // 按任务归属清（discardDraftsForTask）：工作流单元可能在同小说并发，不清他方在途草稿
       discardDraftsForTask(taskId)
       // live session 直到 dispose 完成才摘除；命令面与同 historyKey 互斥不得观察到半销毁句柄。
       // fork 回退资格：对话/全局助手槽位空闲保留最近会话句柄（回退要读内存日志）；
@@ -1517,7 +1517,7 @@ export class SessionManager {
 
   /** 内容改写请求的工具指令：改写一律走 write 工具单车道（浮窗与右侧对话同口径），选中片段由
    *  宿主按选区拼接规则回填，模型只输出替换片段。其它显式写入指令由 chatFileOutputInstruction()
-   *  与流水线阶段指令承担 */
+   *  与工作流阶段指令承担 */
   private buildRewriteInstruction(contentMutation: boolean, data: ChatRequestData): string {
     if (!contentMutation) return ''
     if (data.selectedText) {
@@ -2092,7 +2092,7 @@ export class SessionManager {
     // 目录清单只读这三棵子树（不扫描 世界观/角色设计/卷纲整树/章纲整树），无预算截断、无摘要卡类注入窗口。
     // 大纲三目录必须走 listOutlineFiles（.md/.mind/.tl 同一扩展名表）：planWritingContext 的
     // 卷纲/章纲匹配本就认全部大纲扩展名，用文本口径枚举会让 .mind/.tl 章纲在 GUI 车道
-    // 「缺章纲」而流水线车道正常注入（与 pipeline/inputs.ts 的同一推导口径分叉）。
+    // 「缺章纲」而工作流节点正常注入（同一推导口径）。
     if (currentFilePath && bodyAnchor) {
       // 卷名先于推导算出：无卷形态下 卷纲/ 既不推导也不读盘（缺省与不适用是两回事）
       const hasVolume = bodyChapterEntry(currentFilePath).volume !== ''

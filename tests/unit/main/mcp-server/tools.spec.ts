@@ -7,8 +7,8 @@
 // 边界策略：
 // - 真实实现：工作空间路径围栏（fs/workspace-path-guard）、相对路径守卫（shared/rel-path）、
 //   出厂常量。越界 / 配置目录 / 不存在 / 不是文件四类拒绝因此是真行为，配真实临时工作空间。
-// - mock 边界：dsh 会话、直写车道、版本仓、流水线引擎与记录、代理清单、目录清单、小说台账。
-//   严禁真实外网与真实模型调用；流水线引擎 begin 只登记不真跑。
+// - mock 边界：dsh 会话、直写车道、版本仓、工作流引擎与记录、代理清单、目录清单、小说台账。
+//   严禁真实外网与真实模型调用；工作流引擎 begin 只登记不真跑。
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,13 +30,6 @@ interface AgentStub {
   agentId: string
   label: string
   scope: 'list' | 'novel' | 'both'
-}
-
-interface PipelineStub {
-  id: string
-  name: string
-  description?: string
-  blocks: unknown[]
 }
 
 interface WriteResultStub {
@@ -112,9 +105,7 @@ const state = {
   promptGate: null as Promise<void> | null,
   promptError: null as unknown,
   disposeError: null as unknown,
-  // 流水线
-  pipelines: [] as PipelineStub[],
-  pipelineById: new Map<string, PipelineStub>(),
+  // 工作流
   compileCalls: [] as Array<Record<string, unknown>>,
   compileError: null as unknown,
   compiledUnits: [{ key: 'u1' }, { key: 'u2' }] as Array<{ key: string }>,
@@ -277,44 +268,9 @@ vi.mock('../../../../src/main/ipc/agent-scope.js', () => ({
   },
 }))
 
-vi.mock('../../../../src/main/pipeline/definition-store.js', () => ({
-  listPipelines: async () => state.pipelines,
-  getPipeline: async (_cwd: string, _novelId: string, pipelineId: string) => state.pipelineById.get(pipelineId) ?? null,
-}))
 
-vi.mock('../../../../src/main/pipeline/compile.js', () => ({
-  compilePlan: async (definition: unknown, cwd: string, params: unknown) => {
-    state.compileCalls.push({ definition, cwd, params })
-    if (state.compileError) throw state.compileError
-    return { plan: { units: state.compiledUnits }, warnings: [] }
-  },
-}))
 
-vi.mock('../../../../src/main/pipeline/engine.js', () => ({
-  cancelPipelineAutoResume: () => undefined,
-  Engine: {
-    hasActiveRun: (novelId: string) => state.activeNovels.has(novelId),
-    begin: (input: Record<string, unknown>) => {
-      state.begins.push(input)
-      return { runId: input.runId, abort: () => undefined, pause: async () => true, status: () => 'running', settled: async () => undefined }
-    },
-    liveRun: (novelId: string, runId: string) => state.liveRuns.get(`${novelId}::${runId}`),
-    handleOf: (novelId: string, runId: string) => state.handles.get(`${novelId}::${runId}`),
-    resume: (input: Record<string, unknown>) => {
-      state.begins.push(input)
-      return { runId: input.runId, abort: () => undefined, pause: async () => true, status: () => 'running', settled: async () => undefined }
-    },
-  },
-}))
 
-vi.mock('../../../../src/main/pipeline/run-registry.js', () => ({
-  hasActiveRun: (novelId: string) => state.activeNovels.has(novelId),
-  activeRunHandle: (novelId: string, runId: string) => state.handles.get(`${novelId}::${runId}`),
-  liveRun: (novelId: string, runId: string) => state.liveRuns.get(`${novelId}::${runId}`) ?? null,
-  liveRunsForNovel: (novelId: string) => [...state.liveRuns.entries()]
-    .filter(([key]) => key.startsWith(`${novelId}::`))
-    .map(([, run]) => run),
-}))
 
 vi.mock('../../../../src/main/agent/import-staging.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../../src/main/agent/import-staging.js')>()),
@@ -322,25 +278,6 @@ vi.mock('../../../../src/main/agent/import-staging.js', async importOriginal => 
   isImportBusy: async () => false,
 }))
 
-vi.mock('../../../../src/main/pipeline/records.js', () => ({
-  listRuns: async () => state.runs,
-  readRun: async (_cwd: string, _novelId: string, runId: string) => state.runById.get(runId) ?? null,
-  readAuthoringState: async () => undefined,
-  readPlanSnapshot: async () => ({ units: [], edges: [], warnings: [], estimate: { unitCount: 0, modelCallEstimate: 0, chapters: [] } }),
-  abortPausedRun: async () => false,
-  hasPausedRun: async () => false,
-  hasForeignLiveLease: async () => false,
-  isRunLeaseLive: () => false,
-  // 恢复路径租约先行（command-bus 取得启动锁后立即起租约）：桩为无操作
-  startRunLease: () => undefined,
-  endRunLease: () => undefined,
-  stripRunConversations: (run: unknown) => run,
-  newRunId: () => state.runId,
-}))
-vi.mock('../../../../src/main/pipeline/start-lock.js', () => ({
-  acquirePipelineStartLock: () => true,
-  releasePipelineStartLock: () => undefined,
-}))
 
 vi.mock('../../../../src/main/mcp-server/task-id.js', () => ({
   newMcpTaskId: () => `mcp-task-${(state.taskSeq += 1)}`,
@@ -349,7 +286,7 @@ vi.mock('../../../../src/main/mcp-server/task-id.js', () => ({
 vi.mock('../../../../src/main/window-manager.js', () => ({ WindowManager: class {} }))
 
 const { registerMcpTools } = await import('../../../../src/main/mcp-server/tools.js')
-const { attachMcpServerWindowManager, detachMcpServerWindowManager } =
+const { attachMcpServerWindowManager } =
   await import('../../../../src/main/mcp-server/window-manager.js')
 const { getWorkspaceChatTask: getMcpChatTask, abortWorkspaceChatTask: abortMcpChatTask } =
   await import('../../../../src/main/workspace-tools/capabilities.js')
@@ -450,8 +387,6 @@ beforeEach(() => {
   state.promptGate = null
   state.promptError = null
   state.disposeError = null
-  state.pipelines = []
-  state.pipelineById = new Map()
   state.compileCalls = []
   state.compileError = null
   state.compiledUnits = [{ key: 'u1' }, { key: 'u2' }]
@@ -620,25 +555,6 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
 
 // ── 二、窗口管理器尚未登记时的启动前置门 ───────────────────────────────────
 
-describe('对外 MCP 工具：窗口管理器未就绪', () => {
-  it('run_pipeline 在窗口管理器未登记时拒绝启动（不静默半启动）', async () => {
-    state.pipelineById.set('p1', { id: 'p1', name: '流水线', blocks: [{ id: 'a' }] })
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('窗口管理器未就绪')
-    expect(state.compileCalls).toHaveLength(1)
-    expect(state.begins).toEqual([])
-  })
-
-  it('登记后可启动，解除登记后同一守卫再次生效（单向赋值必须有复位口）', async () => {
-    state.pipelineById.set('p1', { id: 'p1', name: '流水线', blocks: [{ id: 'a' }] })
-    attachMcpServerWindowManager({ registerBackgroundCwd: () => undefined, unregisterBackgroundCwd: () => undefined } as never)
-    expect(payload(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' })).runId).toBeTruthy()
-    expect(state.begins).toHaveLength(1)
-    // 退出流程解除登记后，同进程内该拒绝分支必须还能再次被构造出来
-    detachMcpServerWindowManager()
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('窗口管理器未就绪')
-    expect(state.begins).toHaveLength(1)
-  })
-})
 
 // ── 三、对话任务（窗口管理器登记前后两种形态）──────────────────────────────
 
@@ -889,7 +805,7 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 })
 
-// ── 四、窗口管理器登记后的对话写入车道与流水线启动 ─────────────────────────
+// ── 四、窗口管理器登记后的对话写入车道与工作流启动 ─────────────────────────
 
 describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
   const registeredCwds: Array<[string, string]> = []
@@ -971,181 +887,13 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
     })
   })
 
-  it('run_pipeline 编译通过后启动运行并回执 runId 与单元键', async () => {
-    state.pipelineById.set('p1', { id: 'p1', name: '长篇流水线', description: '逐章推进', blocks: [{ id: 'a' }] })
-    const result = await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1', input: '续写第一章', limit: 3 })
-    expect(payload(result)).toEqual({ runId: 'run-1', unitKeys: ['u1', 'u2'] })
-    expect(state.compileCalls[0]).toMatchObject({
-      definition: { id: 'p1' },
-      cwd: novelDir,
-      params: { input: '续写第一章', limit: 3 },
-    })
-    expect(state.begins[0]).toMatchObject({
-      runId: 'run-1',
-      pipelineId: 'p1',
-      pipelineName: '长篇流水线',
-      cwd: novelDir,
-      novelId: 'n1',
-      agentDir: join(root, '.inkmind'),
-      params: { input: '续写第一章', limit: 3 },
-    })
-    // 后台 cwd 登记由引擎统一持有/释放（本文件桩化 Engine，登记成对性由 engine.spec 钉住）
-    expect(state.logLines.some(line => line.message.includes('pipeline_run_started novel=n1 pipeline=p1 run=run-1'))).toBe(true)
-  })
 
-  it('run_pipeline 省略输入与 limit 时不向编排层塞空参数', async () => {
-    state.pipelineById.set('p1', { id: 'p1', name: '流水线', blocks: [] })
-    await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' })
-    expect((state.compileCalls[0] as { params: unknown }).params).toEqual({})
-  })
 
-  it('run_pipeline 的任务输入原样透传编排层（上限硬拒收敛在 compilePlan 入口，本层不再截断）', async () => {
-    state.pipelineById.set('p1', { id: 'p1', name: '流水线', blocks: [] })
-    const input = '甲'.repeat(C().pipeline.inputMaxLength + 300)
-    await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1', input })
-    const params = (state.compileCalls[0] as { params: { input: string } }).params
-    expect(params.input).toBe(input)
-  })
 
-  it('run_pipeline 的并发互斥、定义缺失、编排失败与小说缺失逐条拒绝', async () => {
-    state.activeNovels.add('n1')
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('同一部作品同时只允许一条流水线运行')
-    state.activeNovels.delete('n1')
-
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'missing' }))).toBe('流水线不存在')
-
-    state.pipelineById.set('p1', { id: 'p1', name: '流水线', blocks: [] })
-    state.compileError = new Error('流水线没有可执行单元')
-    expect(rejection(await call('run_pipeline', { novelId: 'n1', pipelineId: 'p1' }))).toBe('流水线没有可执行单元')
-    state.compileError = null
-
-    expect(rejection(await call('run_pipeline', { novelId: 'nope', pipelineId: 'p1' }))).toBe('小说不存在：nope')
-  })
 })
 
-// ── 五、流水线运行面与运行记录 ─────────────────────────────────────────────
+// ── 五、工作流运行面与运行记录 ─────────────────────────────────────────────
 
-describe('对外 MCP 工具：流水线运行面', () => {
-  beforeEach(() => {
-    attachMcpServerWindowManager({ registerBackgroundCwd: () => undefined, unregisterBackgroundCwd: () => undefined } as never)
-  })
-
-  it('pipeline_status 运行中读内存态，终态读运行记录，两者皆无则回执未找到', async () => {
-    state.liveRuns.set('n1::run-1', { runId: 'run-1', status: 'running', unitCount: 2 })
-    expect(payload(await call('pipeline_status', { novelId: 'n1', runId: 'run-1' })))
-      .toEqual({ runId: 'run-1', status: 'running', units: [] })
-
-    state.liveRuns.delete('n1::run-1')
-    state.runById.set('run-2', { runId: 'run-2', status: 'completed' })
-    expect(payload(await call('pipeline_status', { novelId: 'n1', runId: 'run-2' })))
-      .toEqual({ runId: 'run-2', status: 'completed', units: [] })
-
-    expect(payload(await call('pipeline_status', { novelId: 'n1', runId: 'run-9' })))
-      .toEqual({ found: false, runId: 'run-9' })
-
-    expect(rejection(await call('pipeline_status', { novelId: 'nope', runId: 'run-1' }))).toBe('小说不存在：nope')
-    expect(rejection(await call('pipeline_status', { novelId: 'n1', runId: '../outside' }))).toContain('运行 ID 无效')
-  })
-
-  it('pipeline_abort 对在途运行真中止，对已终态或无运行回执 false', async () => {
-    const aborts: string[] = []
-    state.handles.set('n1::run-1', { status: () => 'running', abort: () => { aborts.push('run-1') }, settled: async () => undefined })
-    expect(payload(await call('pipeline_abort', { novelId: 'n1', runId: 'run-1' }))).toEqual({ aborted: true })
-    expect(aborts).toEqual(['run-1'])
-
-    state.handles.set('n1::run-2', { status: () => 'pending', abort: () => { aborts.push('run-2') }, settled: async () => undefined })
-    expect(payload(await call('pipeline_abort', { novelId: 'n1', runId: 'run-2' }))).toEqual({ aborted: true })
-
-    state.handles.set('n1::run-3', { status: () => 'completed', abort: () => { aborts.push('run-3') }, settled: async () => undefined })
-    expect(payload(await call('pipeline_abort', { novelId: 'n1', runId: 'run-3' }))).toEqual({ aborted: false })
-
-    expect(payload(await call('pipeline_abort', { novelId: 'n1', runId: 'run-4' }))).toEqual({ aborted: false })
-    expect(aborts).toEqual(['run-1', 'run-2'])
-
-    expect(rejection(await call('pipeline_abort', { novelId: 'nope', runId: 'run-1' }))).toBe('小说不存在：nope')
-  })
-
-  it('pause_pipeline 把模式交给句柄；无句柄回执 false', async () => {
-    const pause = vi.fn(async () => true)
-    state.handles.set('n1::run-p', { status: () => 'running', abort: () => undefined, pause, settled: async () => undefined })
-    expect(payload(await call('pause_pipeline', { novelId: 'n1', runId: 'run-p', mode: 'force' }))).toEqual({ paused: true })
-    expect(pause).toHaveBeenCalledWith('force')
-    expect(payload(await call('pause_pipeline', { novelId: 'n1', runId: 'missing' }))).toEqual({ paused: false })
-  })
-
-  it('resume_pipeline 继续暂停记录；非暂停或缺失回执 false', async () => {
-    state.runById.set('run-r', {
-      runId: 'run-r', pipelineId: 'p1', novelId: 'n1', status: 'paused', schemaVersion: 2,
-      startedAt: '2026-01-01T00:00:00.000Z', units: {}, plannedUnitCount: 0,
-      attempt: 1, resumeCount: 0, activeMs: 0,
-      stats: { tokens: { input: 0, output: 0, cacheRead: 0 }, modelCalls: 0, repairRounds: 0, failedUnits: 0 },
-    } as never)
-    expect(payload(await call('resume_pipeline', { novelId: 'n1', runId: 'run-r' }))).toEqual({ resumed: true })
-    expect(payload(await call('resume_pipeline', { novelId: 'n1', runId: 'missing' }))).toEqual({ resumed: false })
-  })
-
-  it('list_pipeline_runs 透出运行摘要，缺省字段归 null', async () => {
-    state.runs = [
-      { runId: 'run-1', pipelineId: 'p1', status: 'completed', startedAt: '2026-01-01T00:00:00.000Z' },
-      {
-        runId: 'run-2',
-        pipelineId: 'p2',
-        status: 'failed',
-        startedAt: '2026-01-02T00:00:00.000Z',
-        finishedAt: '2026-01-02T00:05:00.000Z',
-        terminalReason: 'budget-exhausted',
-        pauseReason: null,
-        retryAt: null,
-        lastError: null,
-      },
-    ]
-    state.liveRuns.set('n1::run-live', {
-      runId: 'run-live', pipelineId: 'p3', status: 'paused', startedAt: '2026-01-03T00:00:00.000Z',
-      pauseReason: 'network', retryAt: '2026-01-03T00:01:00.000Z',
-    })
-    expect(payload(await call('list_pipeline_runs', { novelId: 'n1' }))).toEqual([
-      {
-        runId: 'run-live', pipelineId: 'p3', status: 'paused', startedAt: '2026-01-03T00:00:00.000Z',
-        finishedAt: null, terminalReason: null, pauseReason: 'network', retryAt: '2026-01-03T00:01:00.000Z', lastError: null,
-      },
-      {
-        runId: 'run-1',
-        pipelineId: 'p1',
-        status: 'completed',
-        startedAt: '2026-01-01T00:00:00.000Z',
-        finishedAt: null,
-        terminalReason: null,
-        pauseReason: null,
-        retryAt: null,
-        lastError: null,
-      },
-      {
-        runId: 'run-2',
-        pipelineId: 'p2',
-        status: 'failed',
-        startedAt: '2026-01-02T00:00:00.000Z',
-        finishedAt: '2026-01-02T00:05:00.000Z',
-        terminalReason: 'budget-exhausted',
-        pauseReason: null,
-        retryAt: null,
-        lastError: null,
-      },
-    ])
-    expect(rejection(await call('list_pipeline_runs', { novelId: 'nope' }))).toBe('小说不存在：nope')
-  })
-
-  it('list_pipelines 透出区块数，说明缺省归空串', async () => {
-    state.pipelines = [
-      { id: 'p1', name: '长篇', description: '逐章', blocks: [{ id: 'a' }, { id: 'b' }] },
-      { id: 'p2', name: '空白骨架', blocks: [] },
-    ]
-    expect(payload(await call('list_pipelines', { novelId: 'n1' }))).toEqual([
-      { id: 'p1', name: '长篇', description: '逐章', blockCount: 2 },
-      { id: 'p2', name: '空白骨架', description: '', blockCount: 0 },
-    ])
-    expect(rejection(await call('list_pipelines', { novelId: 'nope' }))).toBe('小说不存在：nope')
-  })
-})
 
 // ── 六、版本历史与故事事实 ─────────────────────────────────────────────────
 
