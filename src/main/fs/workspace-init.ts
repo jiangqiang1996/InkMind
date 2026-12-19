@@ -184,7 +184,7 @@ export async function adoptUnregisteredNovels(workspaceRoot: string): Promise<No
   })
 }
 
-/** getWorkspaceRoot 的 mtime 缓存：settings 25+ 处理器、每轮对话、每流水线阶段都调用，
+/** getWorkspaceRoot 的 mtime 缓存：settings 25+ 处理器、每轮对话、每工作流阶段都调用，
  *  此前每次全量 readFile+JSON.parse config.json。mtime 未变直接复用——用户手工改配置
  *  （mtime 变化）自动失效，语义与每次重读一致 */
 let workspaceRootCache: { mtimeMs: number; root: string | null } | null = null

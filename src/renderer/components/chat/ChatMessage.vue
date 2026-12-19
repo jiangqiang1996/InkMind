@@ -176,7 +176,7 @@ const imageResultTool = C().agents.imageResultTool
 interface Props {
   message: ChatMessage
   isStreaming?: boolean
-  /** 只读查看（流水线节点对话记录）：隐藏重试入口；截断提示不显示「回复继续」引导（对话框不允许输入） */
+  /** 只读查看（工作流节点对话记录）：隐藏重试入口；截断提示不显示「回复继续」引导（对话框不允许输入） */
   readonly?: boolean
   /** 消息操作总开关（与消息列表的 forkEnabled 同源）：悬浮窗助手为 false（不提供任何消息动作） */
   forkEnabled?: boolean
@@ -227,7 +227,7 @@ const emit = defineEmits<{
   /** 插话待送达管理：改为排队 / 撤回（宿主接 store 的 updatePending） */
   'pending-action': [action: 'demote' | 'cancel', pendingId: string]
 }>()
-/** 时间线：优先真实执行序；历史/流水线等无时间线消息回退旧布局（单一来源 utils/chat-timeline） */
+/** 时间线：优先真实执行序；历史/工作流等无时间线消息回退旧布局（单一来源 utils/chat-timeline） */
 const timelineItems = computed<ChatTimelineItem[]>(() => timelineItemsOf(props.message))
 
 /** 时间线条目 key：有稳定身份用身份（工具 id / 子会话 subTaskId），无身份段退回索引。

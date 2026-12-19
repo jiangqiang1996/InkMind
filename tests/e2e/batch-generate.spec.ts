@@ -10,7 +10,7 @@
  *   B4 「取消」关闭对话框无副作用：指令随关闭清空、不发起任何批量请求。
  *
  * mock 依据消息形态决定回复：工具结果轮 → 纯文本收尾；指令含【慢速】→ 长文本慢速流式（供 B3 中止）；
- * 否则按「批量生成 N 个文件」清单与已完成工具轮次发出下一个 write 工具调用（SSE 分片同 pipeline-run-loop）。
+ * 否则按「批量生成 N 个文件」清单与已完成工具轮次发出下一个 write 工具调用（SSE 分片同 write-loop）。
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import http from 'node:http'

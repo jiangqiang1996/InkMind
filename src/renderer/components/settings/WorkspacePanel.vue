@@ -59,7 +59,7 @@
           <div class="diagnostics-option">
             <n-radio value="full">完整诊断（推荐）</n-radio>
             <div class="diagnostics-option-desc">
-              完整日志、完整对话原文（含创作内容）、模型/代理/技能/流水线配置现场、环境与工作空间现场。仅建议发送给可信人员。
+              完整日志、完整对话原文（含创作内容）、模型/代理/技能/工作流配置现场、环境与工作空间现场。仅建议发送给可信人员。
             </div>
           </div>
           <div class="diagnostics-option">

@@ -56,8 +56,6 @@ export interface CreateNovelRequest {
   name?: string
   /** 本作品作者名；留空使用全局默认作者名 */
   author?: string
-  /** 建书时选用的出厂模板 id（唯一作用=快速初始化流水线的区块树；模板可删可增可全删，与作者自建等价） */
-  templateId?: string
   /** 作品类型（novel / screenplay；创建后不可更改） */
   kind?: WorkTrack
   /** 跨类型转换来源作品 ID（新建剧本可选已有小说；新建小说可选已有剧本）；源作品必要产物复制到 资料库/来源小说|来源剧本 */
@@ -231,7 +229,7 @@ export interface FileChangeSummary {
   removedLines: number
   /** 回滚生成的新节点所撤销的原始版本。 */
   restoredFromVersionId?: string
-  /** 产生该变更的任务（对话/流水线）；渲染层按此把写入徽章挂到对应消息 */
+  /** 产生该变更的任务（对话/工作流）；渲染层按此把写入徽章挂到对应消息 */
   taskId?: string
 }
 
@@ -288,7 +286,7 @@ export interface ChatRetryContext {
 }
 
 export type ChatState = 'idle' | 'sending' | 'streaming' | 'done' | 'error' | 'aborted'
-export type AiInteractionMode = 'chat' | 'assistant' | 'batch' | 'pipeline'
+export type AiInteractionMode = 'chat' | 'assistant' | 'batch' | 'workflow'
 
 /** 外部挂载跳过原因（workspace.pickExternalFiles 响应与 FileScopeItem.skipReason 同源） */
 export type ExternalSkipReason = 'depth_exceed' | 'count_exceed' | 'size_exceed' | 'unsupported_type' | 'unreadable'

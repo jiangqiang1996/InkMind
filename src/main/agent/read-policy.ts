@@ -12,7 +12,7 @@
 import { C } from '../../shared/app-config.js'
 
 interface ReadPolicyOptions {
-  /** 交互会话 = true（缺省）；流水线/核验等无法向用户确认的会话 = false */
+  /** 交互会话 = true（缺省）；工作流/核验等无法向用户确认的会话 = false */
   interactive?: boolean
 }
 

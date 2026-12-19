@@ -76,7 +76,7 @@ afterAll(() => {
 describe('外部驱动模式能力集', () => {
   it('工具面不含内置模型/文件 IO/版本工具', () => {
     const names = externalCapabilities.map(item => item.name)
-    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'run_pipeline', 'pause_pipeline', 'resume_pipeline', 'pipeline_status', 'pipeline_abort', 'write_file', 'read_file', 'list_files', 'list_versions', 'read_version_diff', 'rollback_version']) {
+    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'write_file', 'read_file', 'list_files', 'list_versions', 'read_version_diff', 'rollback_version']) {
       expect(names, forbidden).not.toContain(forbidden)
     }
   })
@@ -429,7 +429,7 @@ describe('外部驱动模式能力集', () => {
   })
 
   it('全部流程文件可渲染，且不出现内部模型/文件 IO/版本工具名', async () => {
-    const forbidden = ['chat_status', 'chat_abort', 'run_pipeline', 'pause_pipeline', 'resume_pipeline', 'chapter_write', 'chapter_commit', 'snapshot_files', 'list_versions', 'rollback_version', 'write_file', 'read_file', 'list_files', 'update_tool_bindings', 'create_skill', 'install_plugin']
+    const forbidden = ['chat_status', 'chat_abort', 'chapter_write', 'chapter_commit', 'snapshot_files', 'list_versions', 'rollback_version', 'write_file', 'read_file', 'list_files', 'update_tool_bindings', 'create_skill', 'install_plugin']
     for (const spec of externalPromptSpecs) {
       const text = await renderWorkflow(spec.name)
       expect(text.length, spec.name).toBeGreaterThan(0)
@@ -473,7 +473,7 @@ describe('外部驱动模式能力集', () => {
     // 四件上下文路径：总纲/卷纲/章纲各造一份，覆盖 planChapter 的映射回调
     await mkdir(join(novel.path, C().dirNames.mainOutline), { recursive: true })
     await writeFile(join(novel.path, C().dirNames.mainOutline, '总纲.md'), '# 总纲\n', 'utf-8')
-    // .tl/.mind 形态与 .md 同权（大纲三目录走 listOutlineFiles 同一扩展名表，与 GUI/流水线车道同口径）
+    // .tl/.mind 形态与 .md 同权（大纲三目录走 listOutlineFiles 同一扩展名表，与 GUI/工作流车道同口径）
     await writeFile(join(novel.path, C().dirNames.mainOutline, '编年.tl'), '{"version":1,"marks":[],"events":[]}\n', 'utf-8')
     await mkdir(join(novel.path, C().dirNames.volumeOutline), { recursive: true })
     await writeFile(join(novel.path, C().dirNames.volumeOutline, '第一卷.md'), '# 第一卷\n', 'utf-8')

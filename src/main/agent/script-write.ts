@@ -4,7 +4,7 @@
 // - 解析 + 归一化（场号重排、头/场/块规范形态）后才落盘；
 // - 字符完整性闸门（与正文共用 shared/text-integrity）；
 // - 一次原子写 + 一个版本快照（version repository，与章节/文件工具同一历史）；
-// - 返回场数/字数/预计时长与短剧区间核对，供模型自检与流水线判定。
+// - 返回场数/字数/预计时长与短剧区间核对，供模型自检与工作流判定。
 // 作者手编不经过本模块（编辑器只体检，不改原文）。
 import { readFile } from 'node:fs/promises'
 import type { FileChangeSummary } from '../../shared/types/index.js'
@@ -18,7 +18,7 @@ import {
   type ScriptRangeCheck,
   type ScriptRanges,
 } from '../../shared/script-format.js'
-import { hashString } from '../../shared/pipeline/fingerprint.js'
+import { hashString } from '../../shared/hash.js'
 import { inspectText, textIntegrityMessage } from '../../shared/text-integrity.js'
 import { loadVersionRepository } from './version-repository-loader.js'
 import { isWriteOkHistoryFailed } from './agent-write.js'

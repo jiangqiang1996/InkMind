@@ -242,10 +242,10 @@ describe('abort 跳过修剪占位', () => {
 })
 
 describe('全局会话任务终态收口', () => {
-  // 导入已改为宿主侧无人值守流水线（import-staging 的 in-flight 登记），对话轮不再承载导入门禁：
+  // 导入已改为宿主侧无人值守工作流（import-staging 的 in-flight 登记），对话轮不再承载导入门禁：
   // 本组只钉「全局会话终态不再触碰导入登记面」与「提案自动提交不受影响」。
 
-  it('成功路径：全局会话终态不再调导入登记面（流水线自管收口）', async () => {
+  it('成功路径：全局会话终态不再调导入登记面（工作流自管收口）', async () => {
     const result = acceptedChat(await manager.chat(GLOBAL, { agentId: C().globalAssistant.agentId, text: '全局收尾' } as never))
     expect(result.taskId).toBeTruthy()
     // 同会话互斥在终态释放：后续对话可正常启动

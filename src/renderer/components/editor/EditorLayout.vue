@@ -59,7 +59,7 @@
 
       <div class="topbar-right">
         <!-- 两个 AI 会话入口相邻聚合：写作助手（浮窗，绑定当前文件）与 AI 助手（右栏全局会话），
-             以分隔线与窗口级操作（流水线/主题/设置）分组 -->
+             以分隔线与窗口级操作（工作流/主题/设置）分组 -->
         <button
           class="topbar-btn"
           :class="{ active: floating.open, running: !floating.open && floating.hasActiveTask }"
@@ -84,9 +84,9 @@
           <span v-if="!panelOpen && hiddenAttentionCount > 0" class="badge">{{ hiddenAttentionCount }}</span>
         </button>
         <div class="topbar-separator" aria-hidden="true" />
-        <button class="topbar-btn" :class="{ active: pipeline.panelOpen, running: pipeline.hasActiveRun && !pipeline.panelOpen }" :aria-pressed="pipeline.panelOpen" :title="pipelineTopbarTitle" aria-label="流水线" @click="pipeline.togglePanel">
+        <button class="topbar-btn" :class="{ active: workflow.panelOpen, running: workflow.hasActiveRun && !workflow.panelOpen }" :aria-pressed="workflow.panelOpen" :title="workflowTopbarTitle" aria-label="工作流" @click="workflow.togglePanel">
           <n-icon size="18"><Playlist /></n-icon>
-          <span v-if="pipeline.hasActiveRun && !pipeline.panelOpen" class="badge">{{ pipeline.unitProgress.current }}/{{ pipeline.unitProgress.total }}</span>
+          <span v-if="workflow.hasActiveRun && !workflow.panelOpen" class="badge">{{ workflow.runProgress.done }}/{{ workflow.runProgress.total }}</span>
         </button>
         <!-- 截图贴图（全局快捷键之外的鼠标入口；与列表/设置窗共用同一组件） -->
         <SnipCaptureButton />
@@ -101,7 +101,7 @@
 
     <!-- Main Area -->
     <!-- 抽屉态惰性化整个工作区，但审批卡/问答卡是阻塞型交互（模型正等用户裁决），在途时保持工作区可交互 -->
-    <div class="workspace-body" :inert="(pipeline.panelOpen && !hasBlockingCards) || undefined">
+    <div class="workspace-body" :inert="(workflow.panelOpen && !hasBlockingCards) || undefined">
       <!-- Left Sidebar -->
       <!-- 左栏收起后的图标轨：贴左缘常驻 48px，点击展开（可点、可聚焦、带 title 提示） -->
       <button v-if="!sidebarOpen" type="button" class="collapsed-rail collapsed-rail--left" title="展开侧栏" aria-label="展开侧栏" @click="sidebarOpen = true">
@@ -587,7 +587,7 @@
     <!-- Bottom Timeline：底部工具面板——常态只有 44px 摘要条（版本数与最近保存时刻），
          点开后展开到记忆高度与正文并列对照。默认折叠的取舍：版本历史是低频面板，
          常驻 340px 会吃掉窗口约 38% 的垂直空间，而垂直空间对写作应用最贵。 -->
-    <div class="workspace-timeline" :class="{ 'is-open': timelineOpen }" :inert="pipeline.panelOpen || undefined" :style="[timelineFontVars, timelineOpen ? { height: `${timelineHeight}px` } : null]">
+    <div class="workspace-timeline" :class="{ 'is-open': timelineOpen }" :inert="workflow.panelOpen || undefined" :style="[timelineFontVars, timelineOpen ? { height: `${timelineHeight}px` } : null]">
       <div
         v-show="timelineOpen"
         class="resize-handle resize-handle--top"
@@ -758,10 +758,10 @@
 
     <ArticleRewriteDialog v-if="stickyMounted.articleRewrite" />
     <BatchGenerateDialog v-if="stickyMounted.batchGenerate" />
-    <PipelinePanel v-if="stickyMounted.pipeline" :novel-id="novelId" @rollback="restoreVersion" />
+    <WorkflowStudio v-if="stickyMounted.workflow" :novel-id="novelId" />
     <!-- Floating Writing Assistant：悬浮于编辑区中央的迷你对话框，与当前文件绑定。
          diff 审阅标签激活期隐藏：diff 标签占据编辑面且浮窗覆盖层会遮挡其头部操作按钮；
-         流水线抽屉打开期同理隐藏（双 z-modal 恒序覆盖，浮窗拖拽手柄全部失效于抽屉之下）；
+         工作流抽屉打开期同理隐藏（双 z-modal 恒序覆盖，浮窗拖拽手柄全部失效于抽屉之下）；
          floating.open 状态保留，切回文件标签/关抽屉即恢复显示 -->
     <FloatingAssistant
       v-if="stickyMounted.floating"
@@ -909,7 +909,7 @@ import SnipCaptureButton from '../snip/SnipCaptureButton.vue'
 const CreateEntryDialog = defineAsyncComponent(() => import('./CreateEntryDialog.vue'))
 const ArticleRewriteDialog = defineAsyncComponent(() => import('../writing/ArticleRewriteDialog.vue'))
 const BatchGenerateDialog = defineAsyncComponent(() => import('../writing/BatchGenerateDialog.vue'))
-const PipelinePanel = defineAsyncComponent(() => import('../pipeline/PipelinePanel.vue'))
+const WorkflowStudio = defineAsyncComponent(() => import('../workflow/WorkflowStudio.vue'))
 const CoverGenerateDialog = defineAsyncComponent(() => import('./CoverGenerateDialog.vue'))
 const ScriptBlockEditor = defineAsyncComponent(() => import('./ScriptBlockEditor.vue'))
 const RenameDialog = defineAsyncComponent(() => import('./RenameDialog.vue'))
@@ -952,7 +952,7 @@ import { baseName } from '../../utils/editor-paths'
 import { useFloatingAssistantStore } from '../../stores/floatingAssistant'
 import { useAiModeStore } from '../../stores/aiMode'
 import { useStatusStore } from '../../stores/status'
-import { usePipelineStore } from '../../stores/pipeline'
+import { useWorkflowStore } from '../../stores/workflow'
 import { useAgentEvents, type FileChangePayload } from '../../composables/useAgentEvents'
 import { useContextMenu } from '../../composables/useContextMenu'
 import { useNovelNameEdit } from '../../composables/useNovelNameEdit'
@@ -974,7 +974,6 @@ import { isCharacterGraphFileName } from '@shared/character-graph-format'
 import { isImeComposing } from '../../utils/ime'
 import { describeThrown, isMissingFileError } from '../../utils/errors'
 import { copyTextToClipboard } from '../../utils/clipboard'
-import { formatElapsed } from '../../utils/chat-cards'
 import { truncatePath } from '../../utils/text-truncate'
 import { findTreeNode } from '../../utils/tree'
 import { buildChapterIndex } from '../../utils/outline-chapters'
@@ -999,21 +998,12 @@ const questions = useQuestionsStore()
 const approvals = useApprovalStore()
 const floating = useFloatingAssistantStore()
 const aiMode = useAiModeStore()
-const pipeline = usePipelineStore()
-/** 顶栏流水线运行存在感（§三-2）：面板收起后运行徽标 + 悬浮摘要（阶段 x/y · 已运行时长），点击开面板 */
-const pipelineTopbarTitle = computed(() => {
-  if (!pipeline.hasActiveRun) return '流水线'
-  const progress = pipeline.unitProgress
-  return `流水线运行中：单元 ${progress.current}/${progress.total} · 已运行 ${formatElapsed(pipeline.unitElapsed * 1000)}（点击查看）`
+const workflow = useWorkflowStore()
+const workflowTopbarTitle = computed(() => {
+  if (!workflow.hasActiveRun) return '工作流'
+  const progress = workflow.runProgress
+  return `工作流运行中：已完成 ${progress.done}/${progress.total}（点击查看）`
 })
-// 面板 tick 只在开面板时驱动（PipelinePanel 自持）；顶栏摘要需独立秒级刷新，运行时起定时器推 elapsedRevision
-let pipelineTopbarTick: number | undefined
-watch(() => pipeline.hasActiveRun, running => {
-  window.clearInterval(pipelineTopbarTick)
-  pipelineTopbarTick = undefined
-  if (running) pipelineTopbarTick = window.setInterval(() => pipeline.refreshElapsed(), C().pipeline.elapsedTickIntervalMs)
-}, { immediate: true })
-onUnmounted(() => window.clearInterval(pipelineTopbarTick))
 const writing = useWritingStore()
 const status = useStatusStore()
 // 封面生成入口编排（模块级单例：EditorToolbar 右上角按钮与对话框共享同一开关；
@@ -1050,7 +1040,7 @@ const markdownViewMode = ref<EditorViewMode>(parseEditorViewMode((() => {
  *  仅记录「进入分屏」那一刻的状态，退出分屏时仅在右栏仍被自动收拢（未被用户手动展开）的情况下恢复。 */
 const panelOpenBeforeSplit = ref<boolean | null>(null)
 /** 阻塞型交互卡在途（审批卡/问答卡）：模型正等用户裁决，任何收拢/惰性化都不得把它们藏起来——
- *  流水线抽屉的 inert 与分屏的右栏自动收拢都要让位（抽屉打开期间工作区保持可交互） */
+ *  工作流抽屉的 inert 与分屏的右栏自动收拢都要让位（抽屉打开期间工作区保持可交互） */
 const hasBlockingCards = computed(() => approvals.pending.length > 0 || questions.pending.length > 0)
 watch(markdownViewMode, (mode, previous) => {
   try { localStorage.setItem(STORAGE_KEYS.markdownViewMode, mode) } catch { /* 存储不可用：模式记忆降级为会话内 */ }
@@ -1527,7 +1517,7 @@ function handleCtrlWheel(event: WheelEvent) {
 // ── 字号缩放中央 HUD（IDEA 式）：组合式内聚状态/防抖/卸载收口 ──
 const { fontSizeHud, flashFontSizeHud, clearFontSizeHudTimer } = useFontSizeHud()
 
-let unsubscribePipeline: (() => void) | undefined
+let unsubscribeWorkflow: (() => void) | undefined
 let unsubscribeRendererConfig: (() => void) | undefined
 /** 目录监听事件（fs.watch 递归）：外部编辑器/脚本直接改盘时，打开中的标签按磁盘内容同步 */
 let unsubscribeTreeChanged: (() => void) | undefined
@@ -1718,8 +1708,8 @@ const activeState = computed(() => activeTab.value ? editor.editorContents[activ
 // 浮窗覆盖层会常态遮挡造成点击死锁；open 状态保留在 store，切回文件标签即恢复
 const diffReviewActive = computed(() => activeTab.value?.kind === 'diff')
 // 浮窗实际可见性单一来源：顶栏按钮 active 态与 FloatingAssistant 的 :open 共用本 computed，
-// 消除「按钮高亮但浮窗被 diff 审阅/流水线抽屉遮挡」的状态脱节（点击看似无反馈）
-const floatingVisible = computed(() => floating.open && !diffReviewActive.value && !pipeline.panelOpen)
+// 消除「按钮高亮但浮窗被 diff 审阅/工作流抽屉遮挡」的状态脱节（点击看似无反馈）
+const floatingVisible = computed(() => floating.open && !diffReviewActive.value && !workflow.panelOpen)
 // 浮窗的「开始一次新的使用」（清空上一轮对话与状态展示）由 store 收敛到 openDock/toggleDock/
 // runSelectionAction 三个入口，本层不再持有 open 沿的 watch——开窗与清空必须同拍完成，
 // 拆成两处会让「开窗后再发送」的顺序依赖 Vue 的 watch 调度（延后到微任务），
@@ -1728,7 +1718,7 @@ const floatingVisible = computed(() => floating.open && !diffReviewActive.value 
 const floatingSuppressedReason = computed(() => {
   if (!floating.open) return ''
   if (diffReviewActive.value) return '差异审阅标签激活期间暂隐，切回文件标签即恢复'
-  if (pipeline.panelOpen) return '流水线抽屉打开期间暂隐，关闭抽屉即恢复'
+  if (workflow.panelOpen) return '工作流画布打开期间暂隐，关闭画布即恢复'
   return ''
 })
 
@@ -3314,15 +3304,13 @@ async function abortAi() {
   if (aiMode.activeMode === 'chat') await chat.abortChat()
   else if (aiMode.activeMode === 'assistant') await floating.abort()
   else if (aiMode.activeMode === 'batch') await writing.cancelBatch()
-  else if (aiMode.activeMode === 'pipeline') {
-    // 流水线中止：runId 即 aiMode.taskId（runPipeline 受理时登记）；已结束的运行主进程拒绝（aborted:false），提示由面板口径承担
+  else if (aiMode.activeMode === 'workflow') {
     const runId = aiMode.taskId
-    const run = pipeline.activeRun
-    if (runId && run) await pipeline.abortRun(run.novelId, runId).catch(e => message.error(describeThrown(e, '中止失败')))
+    const run = workflow.activeRun
+    if (runId && run) await workflow.abortRun(run.novelId, runId).catch(e => message.error(describeThrown(e, '中止失败')))
     else {
-      // 槽位登记与 activeRun 失配（窗口重载/切书竞态）：中止不得静默 no-op，提示并重拉运行列表收敛状态
-      message.warning(C().uiMessages.pipelineNoActiveRunAbort)
-      void pipeline.loadRuns(novelId.value).catch(e => message.error(describeThrown(e, '同步失败')))
+      message.warning(C().workflow.ui.abortFinished)
+      void workflow.loadRuns(novelId.value).catch(e => message.error(describeThrown(e, '同步失败')))
     }
   }
   else {
@@ -3334,13 +3322,13 @@ async function abortAi() {
 
 // 非阻塞任务条：遮罩降级后运行态的唯一全局可见入口（归属标签 + 进度 + 中止）；
 // 批量任务经 aiMode.activate('batch') 占槽（互斥真源），展示标签仍以 writing.isBatchRunning 优先判定；
-// 流水线经 aiMode.activate('pipeline') 占槽，面板收起时运行态同样全局可见
+// 工作流经 aiMode.activate('workflow') 占槽，面板收起时运行态同样全局可见
 const taskBarLabel = computed(() => {
   if (approvals.pending.length > 0) return `等待授权（${approvals.pending.length}）——打开 AI 助手处理`
   if (writing.isBatchRunning) return '批量生成中'
   if (aiMode.activeMode === 'chat') return '右侧对话生成中'
   if (aiMode.activeMode === 'assistant') return '写作助手生成中'
-  if (aiMode.activeMode === 'pipeline') return '流水线运行中'
+  if (aiMode.activeMode === 'workflow') return '工作流运行中'
   return ''
 })
 
@@ -3565,8 +3553,8 @@ useEscapeClose(() => replaceReportVisible.value, () => { replaceReportVisible.va
 useEscapeClose(() => scriptPreviewOpen.value, () => { scriptPreviewOpen.value = false })
 
 /** 是否有模态对话框打开：宿主快捷键在模态期间一律不分发（否则 Ctrl+W 会在弹窗背后关标签、
- *  Ctrl+Shift+N 会叠出第二个新建框）。流水线抽屉虽然非模态，但它遮住半屏工作区，宿主快捷键
- *  同样不得落到不可见的目标上（与 handleGlobalKeydown 的 .pipeline-drawer 早退同口径）。 */
+ *  Ctrl+Shift+N 会叠出第二个新建框）。工作流抽屉虽然非模态，但它遮住半屏工作区，宿主快捷键
+ *  同样不得落到不可见的目标上（与 handleGlobalKeydown 的 .workflow-studio 早退同口径）。 */
 const modalDialogOpen = computed(() => Boolean(
   createDialogVisible.value
   || renameDialogVisible.value
@@ -3578,7 +3566,7 @@ const modalDialogOpen = computed(() => Boolean(
   || writing.batchDialogOpen
   || coverGeneration.visible.value
   || chat.pendingImpact
-  || pipeline.panelOpen
+  || workflow.panelOpen
 ))
 
 /** 新建条目确认：条目落盘后默认选中并打开新建文件（新建即打开；目录不打开，仅刷新树） */
@@ -3746,18 +3734,18 @@ const stickyMounted = reactive({
   createEntry: false,
   articleRewrite: false,
   batchGenerate: false,
-  pipeline: false,
+  workflow: false,
   floating: false,
   coverGenerate: false,
   renameBook: false,
 })
 watch(
-  [createDialogVisible, () => writing.rewriteDialogOpen, () => writing.batchDialogOpen, () => pipeline.panelOpen, () => floating.open, () => coverGeneration.visible.value, renameBookVisible],
-  ([createEntry, articleRewrite, batchGenerate, pipelineOpen, floatingOpen, coverGenerate, renameBook]) => {
+  [createDialogVisible, () => writing.rewriteDialogOpen, () => writing.batchDialogOpen, () => workflow.panelOpen, () => floating.open, () => coverGeneration.visible.value, renameBookVisible],
+  ([createEntry, articleRewrite, batchGenerate, workflowOpen, floatingOpen, coverGenerate, renameBook]) => {
     if (createEntry) stickyMounted.createEntry = true
     if (articleRewrite) stickyMounted.articleRewrite = true
     if (batchGenerate) stickyMounted.batchGenerate = true
-    if (pipelineOpen) stickyMounted.pipeline = true
+    if (workflowOpen) stickyMounted.workflow = true
     if (floatingOpen) stickyMounted.floating = true
     if (coverGenerate) stickyMounted.coverGenerate = true
     if (renameBook) stickyMounted.renameBook = true
@@ -4146,7 +4134,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   // Ctrl+W / Ctrl+Tab / Ctrl+Shift+N 会改动模态背后的标签与新建目标，等于越过模态改状态。
   // 判据用「事件目标位于模态子树」而不是逐个对话框开关：新增对话框无需再补一处早退
   const eventTarget = event.target instanceof Element ? event.target : null
-  if (eventTarget?.closest('.n-modal-container, .n-dialog, .n-drawer, .pipeline-drawer')) return
+  if (eventTarget?.closest('.n-modal-container, .n-dialog, .n-drawer, .workflow-studio')) return
   // 替换飞行期间遮罩互斥扩展到键盘：Ctrl+S/B/P 等宿主快捷键照常分发会与 flush/回写编排竞争
   // （手动保存置 saving 后 flush 循环剔除该文件静默降级替换；setTabContent 回写可能与在途保存互相覆盖）
   if (replaceOverlay.value) return
@@ -4458,19 +4446,16 @@ async function initializeWorkspace() {
     refreshTreeExplicit(),
     chat.loadAgents(),
   ])
-  const [pipelinesResult, templatesResult, runsResult] = await Promise.allSettled([
-    pipeline.loadPipelines(novelId.value),
-    pipeline.loadTemplates(),
-    // 运行历史首屏加载：窗口重载/导入流水线自动运行早于本窗挂载时，活动运行经此恢复
-    //（store 补占 aiMode 'pipeline' 槽位，任务条随之显示「流水线运行中」并接管中止入口）
-    pipeline.loadRuns(novelId.value),
+  const [workflowsResult, workflowRunsResult] = await Promise.allSettled([
+    workflow.loadWorkflows(novelId.value),
+    workflow.loadRuns(novelId.value),
   ])
   catalogDescriptions.value = catalogResult.status === 'fulfilled' ? catalogResult.value : {}
   // 失败留痕（渲染层 console.error 经 main.ts 转发落盘 logs/）：allSettled 不抛出，
   // 静默丢弃 rejected 结果会让「面板空/代理列表缺失」类故障无从定位
   const initFailures: Array<[string, PromiseSettledResult<unknown>]> = [
     ['目录描述', catalogResult], ['文件树', treeResult], ['代理列表', agentsResult],
-    ['流水线列表', pipelinesResult], ['模板列表', templatesResult], ['运行历史', runsResult],
+    ['工作流列表', workflowsResult], ['工作流运行历史', workflowRunsResult],
   ]
   const failedLabels: string[] = []
   for (const [label, result] of initFailures) {
@@ -4510,7 +4495,7 @@ onMounted(() => {
   questions.init()
   // 审批卡订阅（幂等 init）：与面板是否展开无关，收起面板时顶栏徽标与任务条也要能看见待审批
   approvals.init()
-  unsubscribePipeline = pipeline.subscribePipelineEvents(novelId.value)
+  unsubscribeWorkflow = workflow.subscribeWorkflowEvents(novelId.value)
   unsubscribeImageGenerated = window.inkmind.image.onGenerated(() => { scheduleTreeRefresh() })
   // 外部直接改盘（编辑器/脚本/其他进程）也要把打开中的标签收敛到磁盘内容：
   // 此前该事件只有关系图画布订阅，普通文本标签只能靠关闭重开或手动刷新才看得到外部新内容
@@ -4569,7 +4554,7 @@ onUnmounted(() => {
   questions.dispose()
   approvals.dispose()
   aiMode.clear()
-  unsubscribePipeline?.()
+  unsubscribeWorkflow?.()
   unsubscribeRendererConfig?.()
   unsubscribeImageGenerated?.()
 })
@@ -4593,7 +4578,7 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
     tab.id.startsWith(DIFF_VERSION_PREFIX)
     && isDiffDraftDirty(versionDraftKey(tab.id.slice(DIFF_VERSION_PREFIX.length)))
   )
-  // 可视化编辑器（导图/时间轴/角色关系图）与流水线编排的脏态在组件本地：宿主只看
+  // 可视化编辑器（导图/时间轴/角色关系图）与工作流编排的脏态在组件本地：宿主只看
   // editorContents 会漏掉它们，关窗时防抖窗口内的改动无处落盘
   const hasPendingVisual = hasPendingSaves()
   if (!hasDirtyText && !hasDirtyDiff && !hasPendingVisual) return
@@ -4621,7 +4606,7 @@ onBeforeRouteLeave(() => {
   // 只覆盖关窗路径会让离开前的最后一段对话从历史中消失
   chat.flushPersistTranscript()
   fontSizeStore.flush()
-  // 可视化编辑器与流水线编排同样先落盘再离开：切书会卸载组件，防抖尾部不冲就丢
+  // 可视化编辑器与工作流编排同样先落盘再离开：切书会卸载组件，防抖尾部不冲就丢
   return flushPendingSaves().then(saved => {
     if (!saved) {
       message.warning(C().uiMessages.saveCancelledNotSaved)

@@ -109,8 +109,8 @@ export async function startWorkspaceConfigWatch(nextHooks: WorkspaceConfigWatchH
       writeLog('warn', 'main', `配置目录监听启动失败（该域热更新不可用） kind=${kind} dir=${dir}: ${describeError(error)}`)
     }
   }
-  // 只监听两个真正需要热更新的子树：.inkmind 下的 sessions/、pipeline-runs/、history/、local/
-  // 是会话/流水线/git 对象的高频写入面，递归监听整棵 .inkmind 会让每次流式输出与每次版本提交都进回调。
+  // 只监听两个真正需要热更新的子树：.inkmind 下的 sessions/、workflow-runs/、history/、local/
+  // 是会话/工作流/git 对象的高频写入面，递归监听整棵 .inkmind 会让每次流式输出与每次版本提交都进回调。
   // 目录不存在时先补建：首次保存前 skills/agents 也可能尚未落盘，缺失即放弃监听会让该域永久哑火。
   const inkDir = join(root, INKMIND_DIR)
   for (const [kind, dir] of [

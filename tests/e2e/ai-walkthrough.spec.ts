@@ -322,56 +322,6 @@ test('W2: 全状态遍历采集', async () => {
       return w
     })
 
-    // ── 流水线面板：IPC 直建一条演示流水线（面板挂载即拉列表，须先建后开） ──
-    try {
-      const w = W()
-      const novelId = await w.evaluate(() => {
-        const match = location.hash.match(/\/novel\/(.+)/)
-        return match ? decodeURIComponent(match[1]) : ''
-      })
-      if (novelId) {
-        await w.evaluate(async (nid) => {
-          await window.inkmind.pipeline.create({
-            novelId: nid,
-            name: '走查演示流水线',
-            description: 'AI 视觉走查探针创建',
-            blocks: [{ kind: 'task', id: 'walkthrough-task', agentId: 'writer', goal: '写一句话开篇。', writes: ['正文/走查.md'] }],
-          })
-        }, novelId)
-      }
-    } catch { /* 建线失败 → 运行弹窗采集点自记不可达 */ }
-
-    await walk('pipeline-panel', async () => {
-      const w = W()
-      const panel = w.locator('section[aria-label="流水线工坊"]')
-      if (!(await panel.isVisible().catch(() => false))) {
-        await w.locator('.topbar-btn[title="流水线"]').click()
-        await expect(panel).toBeVisible({ timeout: 5_000 })
-      }
-      return w
-    })
-
-    await walk('pipeline-run-dialog', async () => {
-      const w = W()
-      const panel = w.locator('section[aria-label="流水线工坊"]')
-      const card = panel.locator('.pipeline-card').filter({ hasText: '走查演示流水线' })
-      await expect(card).toBeVisible({ timeout: 5_000 })
-      await card.getByRole('button', { name: '运行' }).click()
-      const dialog = w.locator('.run-pipeline-modal')
-      await expect(dialog).toBeVisible({ timeout: 5_000 })
-      return w
-    })
-    try {
-      const w = W()
-      const dialog = w.locator('.run-pipeline-modal')
-      if (await dialog.isVisible().catch(() => false)) {
-        await dialog.getByRole('button', { name: '取消' }).click()
-        await expect(dialog).toBeHidden({ timeout: 5_000 })
-      }
-      const closeBtn = w.locator('button[aria-label="关闭流水线工坊"]')
-      if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click()
-    } catch { /* 残留弹窗由后续 Escape 收敛 */ }
-
     // ── 版本历史面板（底栏页签） ──
     await walk('version-history', async () => {
       const w = W()

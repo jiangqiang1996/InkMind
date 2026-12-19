@@ -1,7 +1,7 @@
 /**
  * 工作空间配置修复单元测试（src/main/fs/workspace-repair.ts）
  *
- * 契约：带出厂默认值的配置（.inkmind/constants.json、代理配置（agent-presets.yml）、流水线模板、
+ * 契约：带出厂默认值的配置（.inkmind/constants.json、代理配置（agent-presets.yml）、工作流模板、
  * models.json、代理配置四文件）缺失/语法损坏/顶层结构损坏时，损坏原件先备份再从捆绑 defaults/ 恢复落盘；
  * 技能包按「种子标记交付清单」裁决：未交付或内容损坏 → 整包恢复，已交付且被用户删除 → 尊重删除。
  * 捆绑目录用仓库真实 defaults/（electron 桩让 resolveBundledDefaultsDir 走向上查找）。
@@ -36,7 +36,6 @@ const BUNDLED_SKILLS = await listBundledSkills()
 const CONFIG_RELS = [
   CONSTANTS_FILE,
   C().paths.agentPresetsFile,
-  C().paths.pipelineTemplatesFile,
   C().paths.modelsFile,
   join(C().paths.agentDir, C().paths.toolBindingsFile),
   join(C().paths.agentDir, C().paths.skillBindingsFile),
@@ -128,17 +127,16 @@ describe('repairWorkspaceConfig · 出厂配置文件', () => {
     expect(await readFile(target(toolBindingsRel), 'utf-8')).toBe(await readBundleText(toolBindingsRel))
   }, 60_000)
 
-  it('顶层结构损坏同样恢复：数组形态矩阵、缺 bindings 的技能绑定与工具绑定、模板根为数组', async () => {
+  it('顶层结构损坏同样恢复：数组形态矩阵、缺 bindings 的技能绑定与工具绑定', async () => {
     await seedWorkspace()
     await writeFile(target(join(C().paths.agentDir, C().paths.scopeMatrixFile)), '[]', 'utf-8')
     await writeFile(target(join(C().paths.agentDir, C().paths.skillBindingsFile)), '{}', 'utf-8')
     await writeFile(target(join(C().paths.agentDir, C().paths.toolBindingsFile)), '[1,2]', 'utf-8')
-    await writeFile(target(C().paths.pipelineTemplatesFile), '[1,2,3]', 'utf-8')
     await writeFile(target(C().paths.modelsFile), '"字符串"', 'utf-8')
 
     const report = await repairWorkspaceConfig(inkmindDir)
 
-    expect(report.restoredFiles).toHaveLength(5)
+    expect(report.restoredFiles).toHaveLength(4)
     expect(report.failures).toEqual([])
     expect(JSON.parse(await readFile(target(C().paths.modelsFile), 'utf-8'))).toEqual(
       JSON.parse(await readBundleText(C().paths.modelsFile)),

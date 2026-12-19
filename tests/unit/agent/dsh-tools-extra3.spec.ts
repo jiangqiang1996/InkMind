@@ -193,7 +193,7 @@ describe('generate_image 参考图配置目录黑名单', () => {
 
 describe('只读会话硬拒绝工具族', () => {
   it('保留技能加载器（只读审阅仍要读技能正文），收回脚本执行与写盘工具', () => {
-    // 一致性巡查/伏笔对账在只读流水线单元里必须能加载技能正文；脚本执行会写盘，仍拒绝
+    // 一致性巡查/伏笔对账在只读工作流单元里必须能加载技能正文；脚本执行会写盘，仍拒绝
     expect(readonlyDeniedTool('skill')).toBe(false)
     expect(readonlyDeniedTool('run_skill_script')).toBe(true)
     expect(readonlyDeniedTool('write')).toBe(true)

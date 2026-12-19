@@ -330,7 +330,7 @@ export const useChatStore = defineStore('chat', () => {
    *  resume 续上原模型上下文；代理身份随条目一并恢复（旧代理被删时拒绝切换并提示）。
    *  有在途任务时先中止：切换会清空 activeTaskId/chatState，在途任务的终态事件随即被
    *  isActiveTask 守卫判为孤儿——不中止就切会让 aiMode 的 chat 互斥永久占着旧 taskId，
-   *  此后浮窗/批量/流水线全部被「已有任务运行中」拒绝，直到再跑一轮对话正常收口。 */
+   *  此后浮窗/批量/工作流全部被「已有任务运行中」拒绝，直到再跑一轮对话正常收口。 */
   async function switchHistorySession(id: string): Promise<boolean> {
     // 命令面在途：/compact 的回执在 await 后无条件写入当前消息流，
     // 此时切会话会把旧会话的回执落进新会话槽（transcript 持久化按 messages 快照写）
@@ -536,7 +536,7 @@ export const useChatStore = defineStore('chat', () => {
       discreteWarnThrottled('chat-busy', C().uiMessages.aiMutexBusy)
       return false
     }
-    // 无当前任务时仍走 aiMode 互斥（与流水线/批量共享）；有当前任务时由主进程判定能否排队
+    // 无当前任务时仍走 aiMode 互斥（与工作流/批量共享）；有当前任务时由主进程判定能否排队
     // （chat-busy 提示已由入队成功路径取代，运行中发送不再是无反馈的空操作）
     const freshChatSlot = !aiMode.isBusy
     if (!hasActiveChat.value && !aiMode.activate('chat')) {
@@ -910,8 +910,8 @@ export const useChatStore = defineStore('chat', () => {
       sessionThinkingLevel.value = null
       refreshModelPreview()
       streamBuffers.clear()
-      // 只清本宿主自己的 chat 槽位：pipeline/batch/assistant 的互斥属于别人正在跑的任务，
-      // 按无参 clear() 会把运行中的流水线互斥一起释放，随后对话/批量可重复占用同一执行面
+      // 只清本宿主自己的 chat 槽位：workflow/batch/assistant 的互斥属于别人正在跑的任务，
+      // 按无参 clear() 会把运行中的工作流互斥一起释放，随后对话/批量可重复占用同一执行面
       aiMode.clear('chat')
     } finally {
       newSessionInFlight = false

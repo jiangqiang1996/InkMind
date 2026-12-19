@@ -1,6 +1,6 @@
 /**
  * 工作空间路径围栏（镜像 src/main/fs/path-fence.ts）：
- * 工具层 read/write/propose_file_change、流水线循环上下文、目录清单扫描共用的唯一路径入口。
+ * 工具层 read/write/propose_file_change、工作流循环上下文、目录清单扫描共用的唯一路径入口。
  * 覆盖词法归一、realpath 包含性、符号链接/junction 逃逸、ADS 拒绝与上溯早停各分支。
  * node:fs 以委托包装替换：仅 realpathSync 可注入一次性故障（Windows 下 ENOTDIR
  * 无法经真实 FS 稳定构造，非 ENOENT 上抛分支用 EACCES 桩触达）。

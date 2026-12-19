@@ -2,7 +2,7 @@
 //
 // 为什么必须随包分发：官方 dsh-ptc-runtime-node 拉起工作进程时**显式剥离**子进程环境里的
 // ELECTRON_RUN_AS_NODE，因此 Electron 二进制不能被当作 Node 使用（它会当作 GUI 应用启动）。
-// 宿主必须给出一个真实 node 可执行文件，否则 workflow 工具与流水线引擎整条栈不可用
+// 宿主必须给出一个真实 node 可执行文件，否则 workflow 工具与工作流引擎整条栈不可用
 // （见 src/main/agent/node-executable.ts 的解析顺序：环境变量 → 随包 Node → PATH）。
 //
 // 用法：node scripts/pack/fetch-node.mjs [win|mac|linux ...] [--arch=x64]

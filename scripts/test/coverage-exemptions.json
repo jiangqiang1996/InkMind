@@ -57,18 +57,6 @@
       "reason": "对外 MCP 写入车道的部分成功记账：文件已落盘、仅版本历史提交失败时由 WriteOkHistoryFailedError 触发；单测走真实版本仓库时无法稳定注入「写盘后提交失败」的中途故障。保留为「磁盘已变必须记账」的契约防线（对话车道同逻辑已由 session-manager 用例覆盖）。"
     },
     {
-      "file": "src/main/pipeline/engine.ts",
-      "maxUncoveredLines": 118,
-      "maxUncoveredFunctions": 33,
-      "reason": "编排引擎的故障/收尾分支：官方 workflow 栈未就绪、driver 会话与 workflow 句柄 dispose 失败、供应商闸满载退避、deadline 三态、网络/凭据暂停后的自动恢复竞态、运行租约与登记表内部闭包，以及跨进程控制文件轮询的 pause 拒绝/重复起停守卫。单测脚手架只驱动 Forward-Only 与手动暂停/恢复/控制文件主链，上述分支需要真实插件树、真实进程中断或精确调度交错才能命中；删除任何一条都会让引擎故障从「记录并收口」退化为「挂死或掀翻主进程」，保留为编排纵深。"
-    },
-    {
-      "file": "src/main/pipeline/unit-runner.ts",
-      "maxUncoveredLines": 24,
-      "maxUncoveredFunctions": 10,
-      "reason": "单元执行器的故障/收尾分支：模型会话创建与 dispose 失败、修复轮与只读报告落盘的 IO 故障、基础设施错误分类、输入读取容错与进度上报节流。单测以真实临时目录与脚本化会话驱动主链，剩余分支需要注入磁盘/句柄故障或精确的中止交错；它们保证「单元失败只记账、不拖垮整轮」，保留为执行纵深。"
-    },
-    {
       "file": "src/main/fs/status-store.ts",
       "maxUncoveredLines": 2,
       "maxUncoveredFunctions": 0,
@@ -81,70 +69,10 @@
       "reason": "外部模式的 IO/异常边界（5 行 + 3 个错误路径回调）：目录枚举失败回空（目录在枚举与递归之间被删除或权限变化）、正文文件在 stat 后不是普通文件、单文件读取在 stat 之后失败时按 skipped 逐文件回报、技能脚本执行器抛出的非边界异常原样上抛。这些都是外部文件系统竞态/第三方脚本故障的收口，单测临时目录无法稳定构造「stat 后消失/变成目录」与「脚本运行器内部非边界异常」，保留为逐文件容错与错误透传的纵深。"
     },
     {
-      "file": "src/main/pipeline/compile.ts",
-      "maxUncoveredLines": 4,
-      "maxUncoveredFunctions": 0,
-      "reason": "章节正文锚点模板替换的兜底分支（循环项路径不含章号/扩展名时回退空锚点）、单轮编排 agent 上限的拒绝行，以及并行写冲突检测在「同一区块路径无循环祖先」和「互不可达但共同父级非并发」两种结构上的防御回退。正常编译不会构造出这些形状，保留为畸形定义不崩溃、并发冲突不误放的防线。"
-    },
-    {
-      "file": "src/main/pipeline/control.ts",
-      "maxUncoveredLines": 2,
-      "maxUncoveredFunctions": 0,
-      "reason": "控制文件已读到、但随后 unlink 失败的留痕分支：只在文件被外部进程/杀软在读写之间替换或目录权限变化时可达；读后即删的消费语义已由主路径与损坏文件用例覆盖，保留该行避免一次删除失败变成未捕获异常。"
-    },
-    {
-      "file": "src/main/pipeline/start-lock.ts",
-      "maxUncoveredLines": 40,
-      "maxUncoveredFunctions": 5,
-      "reason": "启动锁的 FS 故障纵深：mkdir 失败、open/write 的非 EEXIST 错误、死 PID 锁清理失败与 release 删除失败，以及残缺锁内容清理的 unlink catch 与非 ENOENT 清理/释放留痕。它们只在目录被文件占位、权限/句柄故障、杀软锁定或「读锁与清锁之间文件被外部替换」的窗口内可达，运行间调度差异会让个别纵深行在覆盖统计上浮动；主路径（抢占/同 PID 拒绝/死 PID 接管/按 runId 释放）已由真实临时目录用例覆盖。保留这些分支保证锁故障按拒绝起跑而非静默放行或抛穿。"
-    },
-    {
       "file": "src/main/fs/chapter-title-check.ts",
       "maxUncoveredLines": 4,
       "maxUncoveredFunctions": 1,
       "reason": "章节标题扫描的文件系统竞态与跨进程串行化边界：根目录 lstat 非 ENOENT 故障、递归条目在 readdir 与 lstat 之间消失、readdir 权限故障包装，以及同书写锁在进程内交错时的收尾分支。主路径已由真实临时目录用例覆盖，上述窗口需要 ACL/精确调度；保留为不覆盖并发同名章纲的防线。"
-    },
-    {
-      "file": "src/main/pipeline/authoring.ts",
-      "maxUncoveredLines": 18,
-      "maxUncoveredFunctions": 6,
-      "reason": "持续创作 OCR 修复后的磁盘竞态与配置边界：停用任务过滤、角色索引排除、{{input}} 动态产物展开、非 items 工作源轮转与伏笔目录常量覆盖的少数异常/分支路径。主链与六项修复均有定向用例，剩余为畸形工作空间与并发改写窗口；保留这些分支避免结构门禁误判或漂移。"
-    },
-    {
-      "file": "src/main/pipeline/checks-host.ts",
-      "maxUncoveredLines": 1,
-      "maxUncoveredFunctions": 0,
-      "reason": "产物读取在真实路径复核与打开句柄之间的极窄窗口分支；主链、符号链接、越界与超大文件均有定向用例，剩余单行需在 open 前后精确替换目录实体，单测无法稳定构造；保留为读取安全纵深。"
-    },
-    {
-      "file": "src/main/pipeline/records.ts",
-      "maxUncoveredLines": 20,
-      "maxUncoveredFunctions": 6,
-      "reason": "OCR 加固后的事件重放/计划快照校验与租约清理边界：缺 at、串 runId、残缺 plan、恢复期新鲜启动锁让位、终态事件写盘失败等窗口分支。主链、损坏事件、旧结算重跑与跨进程锁均有定向用例，剩余需要真实进程中断或精确写盘故障；保留为崩溃恢复 fail-closed 纵深。"
-    },
-    {
-      "file": "src/main/pipeline/security.ts",
-      "maxUncoveredLines": 3,
-      "maxUncoveredFunctions": 0,
-      "reason": "宿主读围栏的符号链接/真实路径竞态收口：条目 lstat 非 ENOENT 故障、递归目录在校验后变为链接、父目录链替换。主链与符号链接/体积上限已覆盖，剩余需 ACL 与精确替换；保留为读盘安全纵深。"
-    },
-    {
-      "file": "src/main/pipeline/startup-auto-resume.ts",
-      "maxUncoveredLines": 3,
-      "maxUncoveredFunctions": 0,
-      "reason": "网络自动恢复 generation 失效后的两处收口：定时器已触发但 readRun/resumePipeline 尚未完成时停止或迁移工作空间。主链与重排用例已覆盖，精确窗口需跨进程调度；保留为不在迁移后按旧 cwd 恢复的防线。"
-    },
-    {
-      "file": "src/main/pipeline/unit-agent-provider.ts",
-      "maxUncoveredLines": 1,
-      "maxUncoveredFunctions": 1,
-      "reason": "路径锁等待取消后 provider 归还的一个错误路径回调：需要持有者长期不释放且等待者被精确中止；早退与槽位归还主链已覆盖，保留为排队期取消不泄漏闸位的纵深。"
-    },
-    {
-      "file": "src/main/pipeline/work-set-resolver.ts",
-      "maxUncoveredLines": 12,
-      "maxUncoveredFunctions": 0,
-      "reason": "工作集枚举上限与来源形态的防御分支：条目上限诊断、非 chapters 的空集诊断、files 来源超限的中文拒绝，以及 volume 作用域边界的少数早退。主链与上限拒绝已有用例，剩余为畸形目录/精确规模窗口；保留为编译期不撑爆内存与给出可执行诊断。"
     },
     {
       "file": "src/renderer/utils/editor-view-session.ts",

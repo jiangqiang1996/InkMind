@@ -231,14 +231,14 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     }
   }
 
-  it('注册自研工具 55 个（14 个 dsh-tools + 40 个全局助手 + 1 个改名扫描）；另注册 guard 1 个，dispose 逐一调用', () => {
+  it('注册自研工具 47 个（14 个 dsh-tools + 32 个全局助手 + 1 个改名扫描）；另注册 guard 1 个，dispose 逐一调用', () => {
     const ctx = setupRegistration()
     // 改名车道只向模型注册扫描工具（实际替换由宿主确认 IPC 独占）；系统命令工具由官方
     // shell 插件直注（不占 InkMind 注册位，见 dsh-runtime 的 shell 工具族挂载）；
     // writing_params 仅为配置项（不注册模型工具），不在本注册位
-    expect(ctx.register).toHaveBeenCalledTimes(55)
+    expect(ctx.register).toHaveBeenCalledTimes(47)
     expect(ctx.guard).toHaveBeenCalledTimes(1)
-    expect(ctx.registerDisposers).toHaveLength(55)
+    expect(ctx.registerDisposers).toHaveLength(47)
     for (const disposer of ctx.registerDisposers) expect(disposer).not.toHaveBeenCalled()
     expect(ctx.getGuardDisposer()).not.toHaveBeenCalled()
     ctx.dispose()
@@ -255,12 +255,12 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     })
 
     /** identity 省略 = 注册默认小说会话身份；传 null = 不注册（匿名代理） */
-    function deny(name: string, identity?: (Partial<AgentIdentity> & { cwd?: string }) | null): string | undefined {
+    function deny(name: string, identity?: (Partial<AgentIdentity> & { cwd?: string }) | null, args: Record<string, unknown> = {}): string | undefined {
       const agent = {} as Agent
       if (identity !== null) {
         setAgentIdentity(agent, makeIdentity(identity?.cwd ?? '/ws', identity ?? {}))
       }
-      return guardFn({ name, agent } as unknown as Readonly<ToolExecution>)
+      return guardFn({ name, agent, arguments: args } as unknown as Readonly<ToolExecution>)
     }
 
     it('未注册身份的代理一律拒绝并留痕日志', () => {
@@ -368,6 +368,38 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       expect(deny('ask_user_question', { allowedTools: granted, questionsVisible: false }))
         .toBe('EAGENT_PERM: 当前会话为非交互运行，无权使用工具 ask_user_question')
       expect(deny('ask_user_question', { allowedTools: granted, questionsVisible: true })).toBeUndefined()
+    })
+
+    it('工作流会话白名单硬执法：profile 之外一律 EWORKFLOW_TOOL_DENIED，绑定再宽也不能绕过', () => {
+      const scope = { runId: 'r1', nodeId: 'p1', visit: 1, attempt: 1, profile: 'review' as const }
+      const granted = [...DEFAULT_TOOLS, 'chapter_write', 'script', 'ask_user_question', 'delegate_task', 'web_search', 'run_skill_script', 'mcp__demo__x', C().dsh.workflow.toolName]
+      for (const name of ['write', 'ask_user_question', 'delegate_task', 'web_search', 'skill', 'run_skill_script', 'mcp__demo__x', C().dsh.workflow.toolName]) {
+        expect(deny(name, { allowedTools: granted, workflowScope: scope }), name)
+          .toBe(`EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 ${name}`)
+      }
+      // 白名单内工具仍需通过绑定授权
+      expect(deny('read', { allowedTools: granted, workflowScope: scope })).toBeUndefined()
+      expect(deny('read', { allowedTools: [], workflowScope: scope }))
+        .toBe('EAGENT_PERM: 代理 writer 未绑定工具 read')
+      // prompt-write 白名单放行 write，但 shell/委派/嵌套 workflow 与未声明产物路径一律拒绝
+      const writeScope = {
+        ...scope, profile: 'prompt-write' as const, allowedWrites: ['资料/片段.md'],
+      }
+      expect(deny('write', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { file_path: '资料/片段.md' })).toBeUndefined()
+      expect(deny('write', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { file_path: '资料/其他.md' }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止写入未声明产物 资料/其他.md')
+      expect(deny('chapter_write', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { file_path: '正文/001.txt' }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止写入未声明产物 正文/001.txt')
+      expect(deny('chapter_write', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { file_path: '资料/片段.md' })).toBeUndefined()
+      expect(deny('script', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { action: 'write', file_path: '剧本/正文/0001.script' }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止写入未声明产物 剧本/正文/0001.script')
+      expect(deny('script', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { action: 'inspect', paths: ['剧本/正文/0001.script'] })).toBeUndefined()
+      // 读取未声明路径不受产物白名单影响（read 不是写入工具）
+      expect(deny('read', { allowedTools: granted, workflowScope: writeScope, cwd: '/ws' }, { file_path: '资料/任意.md' })).toBeUndefined()
+      expect(deny('pwsh', { allowedTools: granted, workflowScope: writeScope }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 pwsh')
+      expect(deny('delegate_task', { allowedTools: granted, workflowScope: writeScope }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 delegate_task')
     })
   })
 })

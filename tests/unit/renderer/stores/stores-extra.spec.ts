@@ -1,5 +1,5 @@
 /**
- * settings / floatingAssistant / chat / writing / pipeline / editor store 补充分支测试
+ * settings / floatingAssistant / chat / writing / workflow / editor store 补充分支测试
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
@@ -311,7 +311,7 @@ describe('chat store：辅助路径', () => {
   })
 })
 
-describe('writing / pipeline / editor store 剩余分支', () => {
+describe('writing / editor store 剩余分支', () => {
   it('writing store：rewrite 选项与每日字数', async () => {
     globalThis.window = { inkmind: { writing: {}, notifications: { show: vi.fn() } }, inkmindConstants: C() } as unknown as Window & typeof globalThis
     const { useWritingStore } = await import('../../../../src/renderer/stores/writing')
@@ -321,19 +321,6 @@ describe('writing / pipeline / editor store 剩余分支', () => {
     expect(store.rewriteOptions.style).toBe('preserve')
     store.incrementDailyWords(5)
     expect(store.dailyWords).toBe(5)
-  })
-
-  it('pipeline store：togglePanel 与 loadRuns 空列表', async () => {
-    globalThis.window = {
-      inkmind: { pipeline: { runs: vi.fn().mockResolvedValue({ runs: [] }), list: vi.fn().mockResolvedValue({ pipelines: [] }), templates: vi.fn().mockResolvedValue({ templates: [] }) } },
-      inkmindConstants: C(),
-    } as unknown as Window & typeof globalThis
-    const { usePipelineStore } = await import('../../../../src/renderer/stores/pipeline')
-    const store = usePipelineStore()
-    store.togglePanel()
-    expect(store.panelOpen).toBe(true)
-    await store.loadRuns('n1')
-    expect(store.runs).toEqual([])
   })
 
 })

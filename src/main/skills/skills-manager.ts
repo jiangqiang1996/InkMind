@@ -667,7 +667,7 @@ export async function resolveSkillsForAgent(
   // 按技能自身的工具声明判定，不按技能 id 硬编码——新增联网类技能无需再改这里。
   const webToolsUnbound = !(await agentHasWebTools(agentDir, agentId))
   const webToolNames = new Set(C().agents.webToolNames)
-  // 会话级 deny（只读流水线单元、核验会话、全局确认工具面）同样裁决技能可见性：
+  // 会话级 deny（只读工作流单元、核验会话、全局确认工具面）同样裁决技能可见性：
   // 技能正文只有在其声明的工具都可执行时才有意义。否则只读单元会看到「用 chapter_write 落盘」
   // 这类它根本调不动的指令，白烧回合并产生 EAGENT_PERM 噪音。
   const denied = new Set(options.deniedTools ?? [])

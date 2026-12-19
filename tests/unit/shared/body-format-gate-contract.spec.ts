@@ -1,8 +1,8 @@
 /**
  * 装配器 × 格式硬门禁 的跨模块不变量（真实缺陷回归）
  *
- * 承诺：「落盘闸门与流水线硬门禁同一口径」——`shared/body-format.ts` 装配出的正文，
- * 必须能通过 `shared/pipeline/body-inspect.ts` 的 `format` 硬门禁。两者各写一份正则，
+ * 承诺：「落盘闸门与工作流硬门禁同一口径」——`shared/body-format.ts` 装配出的正文，
+ * 必须能通过 `shared/body-inspect.ts` 的 `format` 硬门禁。两者各写一份正则，
  * 口径一旦漂移就会出现「装配器产出的合法正文被自己的门禁拒收」。
  *
  * 实际抓到过的漂移：装配器明确规定 `1988. 冬。` 这类年份开头段落**保留为正文**
@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest'
 import { C } from '../../../src/shared/app-config.js'
 import { assembleBody, prepareBodyText } from '../../../src/shared/body-format.js'
-import { inspectBody } from '../../../src/shared/pipeline/body-inspect.js'
+import { inspectBody } from '../../../src/shared/body-inspect.js'
 import { countWords } from '../../../src/shared/word-count.js'
 
 const bodyDir = C().dirNames.mainText

@@ -3,7 +3,7 @@
  *
  * 覆盖 resolveBundledDefaultsDir 三级回退（env 注入 → app.getAppPath 候选 → 向上查找 → 全失败抛中文错）
  * 与模块级 cachedBundledDir 缓存语义、readBundleText 的词法/真实身份双重路径围栏与 readBundleJson
- * 失败中文错误、parsePipelineTemplatesFile 各形状、四份出厂矩阵畸形条目中文错误、
+ * 失败中文错误、四份出厂矩阵畸形条目中文错误、
  * listBundledSkills 目录缺失中文错误与链接条目 fail-closed。
  *
  * 模块级缓存要求每个场景 vi.resetModules() + 动态 import 取全新模块实例；
@@ -209,34 +209,6 @@ describe('readBundledAgentPresets', () => {
     const mod = await freshModule()
 
     expect(await mod.readBundledAgentPresets()).toBe(presets)
-  })
-})
-
-describe('readBundledPipelineTemplates 形状校验', () => {
-  const rel = C().paths.pipelineTemplatesFile
-
-  it('合法 JSON 但为 null/数组时抛「必须是对象」中文错误', async () => {
-    const dir = await makeBundle({ [rel]: 'null' })
-    process.env[ENV_KEY] = dir
-    const mod = await freshModule()
-    await expect(mod.readBundledPipelineTemplates()).rejects.toThrow(`内置默认值文件无效（${rel}）：必须是对象`)
-
-    const dir2 = await makeBundle({ [rel]: '[1,2]' })
-    process.env[ENV_KEY] = dir2
-    const mod2 = await freshModule()
-    await expect(mod2.readBundledPipelineTemplates()).rejects.toThrow('必须是对象')
-  })
-
-  it('缺少 templates 数组时抛中文错误；合法形状原样返回条目', async () => {
-    const dir = await makeBundle({ [rel]: '{"other":1}' })
-    process.env[ENV_KEY] = dir
-    const mod = await freshModule()
-    await expect(mod.readBundledPipelineTemplates()).rejects.toThrow(`内置默认值文件无效（${rel}）：缺少 templates 数组`)
-
-    const dir2 = await makeBundle({ [rel]: '{"templates":[{"id":"t1"}]}' })
-    process.env[ENV_KEY] = dir2
-    const mod2 = await freshModule()
-    expect(await mod2.readBundledPipelineTemplates()).toEqual([{ id: 't1' }])
   })
 })
 

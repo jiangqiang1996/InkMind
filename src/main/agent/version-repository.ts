@@ -203,7 +203,7 @@ export class VersionRepository {
     }
   }
 
-  /** 锁定守卫：版本仓库是所有版本文本落盘（编辑器保存 / AI 直写 / 流水线 / 恢复版本 / 批量替换）的
+  /** 锁定守卫：版本仓库是所有版本文本落盘（编辑器保存 / AI 直写 / 工作流 / 恢复版本 / 批量替换）的
    *  唯一收口。文件写入层（file-ops）也有同一把锁，但那里在漂移确认与保护提交之后才拒绝——
    *  恢复版本的 force 分支会先落一条「用户保存」保护提交再失败，锁定状态必须在任何历史副作用之前裁决。 */
   private async assertWriteUnlocked(filePath: string): Promise<void> {
@@ -529,7 +529,7 @@ export class VersionRepository {
     const filePath = requireVersionPath(input.filePath)
     if (typeof input.content !== 'string' || input.content.includes('\0')) throw new Error('版本内容必须是文本')
     // AI 写入的正文闸门（write-body 技能契约的程序化执法）：模型自律（提示词+自检脚本）之外的
-    // 确定性收口，source='ai' 的对话直写与流水线直写在此统一经过
+    // 确定性收口，source='ai' 的对话直写与工作流直写在此统一经过
     // prepareBodyText——字符完整性先行 fail-closed（损坏内容不得落盘），再规范归一与装配。
     // 装配幂等（同一输入两次结果一致），operation='append' 传的是完整新文而非片段，故不受影响；
     // 用户手编（source='user'）、回滚与外部导入不触碰本闸门。

@@ -1731,7 +1731,7 @@ describe('registerSettingsIpc', () => {
   })
 
   describe('agent:reset-defaults', () => {
-    it('恢复默认 = 从出厂捆绑重种子代理配置域文件，模型供应商与流水线模板保留用户配置', async () => {
+    it('恢复默认 = 从出厂捆绑重种子代理配置域文件，模型供应商与工作流模板保留用户配置', async () => {
       // 真实临时工作空间：reseedAgentConfig 走 node:fs（rm/readFile/writeFile，不经 mockWriteJson），落盘断言直接查文件系统
       const wsRoot = await mkdtemp(join(tmpdir(), 'inkmind-settings-reset-'))
       const inkmindDir = join(wsRoot, '.inkmind')
@@ -1747,9 +1747,9 @@ describe('registerSettingsIpc', () => {
           join('agents', C().paths.scopeMatrixFile),
           C().paths.agentPresetsFile,
         ]
-        // 用户凭据资产与有独立恢复入口的文件：供应商配置清空会让全部对话/流水线/浮窗不可用，
-        // 流水线模板有面板内独立「恢复内置模板」，两者均不得被代理配置页的恢复按钮连带重置
-        const preservedFiles = [C().paths.pipelineTemplatesFile, C().paths.modelsFile]
+        // 用户凭据资产与有独立恢复入口的文件：供应商配置清空会让全部对话/工作流/浮窗不可用，
+        // 工作流模板有面板内独立「恢复内置模板」，两者均不得被代理配置页的恢复按钮连带重置
+        const preservedFiles = [C().paths.modelsFile]
         // 用户修改过的工作空间副本（运行时真源，可自由改动）
         for (const rel of [...reseedFiles, ...preservedFiles]) {
           await writeFile(join(inkmindDir, rel), '{"用户定制":true}', 'utf-8')

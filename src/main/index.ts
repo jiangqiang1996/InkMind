@@ -164,7 +164,7 @@ if (!gotTheLock) {
 
       // 注册所有 IPC 处理器（03/06 api.md 契约）
       windowManager = new WindowManager()
-      // 活动窗口管理器登记（主进程级能力：对话驱动的流水线运行与对外 MCP 服务端经它做
+      // 活动窗口管理器登记（主进程级能力：对话驱动的工作流运行与对外 MCP 服务端经它做
       // 后台 cwd 登记与进度投递；退出链摘除）
       setActiveWindowManager(windowManager)
 
@@ -210,7 +210,7 @@ if (!gotTheLock) {
 
       // 后台链执行时刻现取工作空间根并与引导期快照比对：启动后数秒内完成工作空间迁移时，
       // 迁移已把 .inkmind 搬走并钉住新 DSH_HOME，晚到的后台链不得在旧根里 mkdir 重建半截
-      // 孤儿目录（修复链）或把运行时预热/流水线恢复绑回旧 DSH_HOME。根已变化即跳过本轮。
+      // 孤儿目录（修复链）或把运行时预热/工作流恢复绑回旧 DSH_HOME。根已变化即跳过本轮。
       const currentRootIfUnchanged = async (): Promise<string | null> => {
         if (!workspaceRoot) return null
         const current = await getWorkspaceRoot()
@@ -265,18 +265,17 @@ if (!gotTheLock) {
               })
             : Promise.resolve()
           await warmRuntime
-          // 进程重启后恢复「网络暂停」的自动继续：内存定时器已随上一进程消失，
-          // 运行记录里的 retryAt 是唯一依据。放在运行时预热之后，避免恢复会话拿不到模型栈。
+          // 进程重启后扫描未终态工作流并从检查点续跑（在运行时预热之后，确保模型栈可用）。
           const manager = windowManager
           const resumeRoot = manager ? await currentRootIfUnchanged() : null
           if (resumeRoot && manager) {
-            const { scheduleNetworkRunResumes } = await import('./pipeline/startup-auto-resume.js')
-            await scheduleNetworkRunResumes({
+            const { resumeIncompleteWorkflows } = await import('./workflow/startup-recovery.js')
+            await resumeIncompleteWorkflows({
               windowManager: manager,
               workspaceRoot: resumeRoot,
               agentDir: join(resumeRoot, INKMIND_DIR),
             }).catch(err => {
-              writeLog('warn', 'main', `流水线网络自动恢复排程失败（不影响手动继续）: ${describeError(err)}`)
+              writeLog('warn', 'main', `工作流启动恢复扫描失败: ${describeError(err)}`)
             })
           }
         })
@@ -383,10 +382,10 @@ if (!gotTheLock) {
         writeLog('warn', 'main', `清空读取授权台账失败: ${describeError(err)}`)
       }
       try {
-        const { stopNetworkRunResumes } = await import('./pipeline/startup-auto-resume.js')
-        stopNetworkRunResumes()
+        const { stopWorkflowRecovery } = await import('./workflow/startup-recovery.js')
+        stopWorkflowRecovery()
       } catch (err) {
-        writeLog('warn', 'main', `停止流水线网络自动恢复定时器失败: ${describeError(err)}`)
+        writeLog('warn', 'main', `停止工作流启动恢复扫描失败: ${describeError(err)}`)
       }
       // 动态导入例外（ts-no-dynamic-import）：MCP supervisor/settings 依赖图（dsh-mcp-client +
       // yaml）仅在退出路径需要，静态导入会把它拉进 Electron 启动热路径（与本文件 ipc/window-manager

@@ -72,7 +72,7 @@ describe('ChatState', () => {
 
 describe('AiInteractionMode', () => {
   it('包含全部 4 个模式', () => {
-    const modes: AiInteractionMode[] = ['chat', 'assistant', 'batch', 'pipeline']
+    const modes: AiInteractionMode[] = ['chat', 'assistant', 'batch', 'workflow']
     expect(modes).toHaveLength(4)
   })
 })
@@ -105,18 +105,16 @@ describe('NovelItem', () => {
 })
 
 describe('CreateNovelRequest', () => {
-  it('对象结构与接口一致（不存篇幅类型，只有名字/作者/模板）', () => {
-    const req: CreateNovelRequest = { name: '新小说', author: '作者', templateId: 'blank-skeleton' }
+  it('对象结构与接口一致（不存篇幅类型，只有名称/作者）', () => {
+    const req: CreateNovelRequest = { name: '新小说', author: '作者' }
     expect(req.name).toBe('新小说')
     expect(req.author).toBe('作者')
-    expect(req.templateId).toBe('blank-skeleton')
   })
 
-  it('name / author / templateId 均可缺省', () => {
+  it('name / author 均可缺省', () => {
     const req: CreateNovelRequest = {}
     expect(req.name).toBeUndefined()
     expect(req.author).toBeUndefined()
-    expect(req.templateId).toBeUndefined()
   })
 })
 

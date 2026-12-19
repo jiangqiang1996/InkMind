@@ -2,7 +2,7 @@
  * 07-settings IPC：全局恢复出厂设置两段式处理器单元测试
  *
  * 覆盖（执行段 SETTINGS_FACTORY_RESET / 重启段 SETTINGS_FACTORY_RESET_RESTART）：
- * - 前置拒绝：无工作空间 / 在途 AI 任务 / 流水线运行 / 导入进行中 / 执行中重入；
+ * - 前置拒绝：无工作空间 / 在途 AI 任务 / 工作流运行 / 导入进行中 / 执行中重入；
  * - 关窗中止：小说窗口未保存确认被取消（仍存活）→ 中文拒绝且不进入清盘；
  * - 成功路径：清盘 + 常量快照重载 + 主题内存态对账，返回 success；
  * - 重启段：未执行重置即重启 → 拒绝；测试会话不重启（restarted:false）；
@@ -81,11 +81,10 @@ vi.mock('../../../src/main/ipc/agent.js', () => ({
 }))
 
 const { mockHasActiveRun } = vi.hoisted(() => ({ mockHasActiveRun: vi.fn() }))
-vi.mock('../../../src/main/pipeline/run-registry.js', () => ({
-  hasActiveRun: mockHasActiveRun,
-  hasActiveRunForPipeline: vi.fn(() => false),
-  activeRunHandle: vi.fn(() => undefined),
-  liveRun: vi.fn(() => undefined),
+vi.mock('../../../src/main/workflow/run-registry.js', () => ({
+  hasActiveWorkflowRun: mockHasActiveRun,
+  hasActiveWorkflowRunForWorkflow: vi.fn(() => false),
+  activeWorkflowEntry: vi.fn(() => undefined),
 }))
 
 const { mockIsImportRunning } = vi.hoisted(() => ({ mockIsImportRunning: vi.fn() }))
@@ -93,10 +92,6 @@ vi.mock('../../../src/main/agent/import-staging.js', () => ({
   isImportRunning: mockIsImportRunning,
 }))
 
-const { mockHasForeignLiveLease } = vi.hoisted(() => ({ mockHasForeignLiveLease: vi.fn(async () => false) }))
-vi.mock('../../../src/main/pipeline/records.js', () => ({
-  hasForeignLiveLease: mockHasForeignLiveLease,
-}))
 const { mockHasForeignLiveTaskLease } = vi.hoisted(() => ({ mockHasForeignLiveTaskLease: vi.fn(() => false) }))
 vi.mock('../../../src/main/fs/background-lease.js', () => ({
   hasForeignLiveTaskLease: mockHasForeignLiveTaskLease,
@@ -168,7 +163,6 @@ function resetCommonMocks() {
   mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/ws', novels: [{ id: 'n1', path: '/ws/n1' }], uiPreferences: {} })
   mockHasActiveRun.mockReturnValue(false)
   mockIsImportRunning.mockReturnValue(false)
-  mockHasForeignLiveLease.mockResolvedValue(false)
   mockHasForeignLiveTaskLease.mockReturnValue(false)
   mockResetWorkspaceToFactory.mockResolvedValue(REPORT)
 }
@@ -202,7 +196,7 @@ describe('settings:factory-reset（执行段）', () => {
     expect(mockResetWorkspaceToFactory).not.toHaveBeenCalled()
   })
 
-  it('有流水线运行：忙拒', async () => {
+  it('有工作流运行：忙拒', async () => {
     mockHasActiveRun.mockImplementation((novelId: string) => novelId === 'n1')
     await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
     expect(mockResetWorkspaceToFactory).not.toHaveBeenCalled()
@@ -214,12 +208,8 @@ describe('settings:factory-reset（执行段）', () => {
     expect(mockResetWorkspaceToFactory).not.toHaveBeenCalled()
   })
 
-  it('跨进程/后台车道忙拒：磁盘导入态 importing、流水线租约、后台任务租约与无窗后台会话', async () => {
+  it('跨进程/后台车道忙拒：磁盘导入态 importing、工作流租约、后台任务租约与无窗后台会话', async () => {
     mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/ws', novels: [{ id: 'n1', path: '/ws/n1', importState: 'importing' }], uiPreferences: {} })
-    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
-
-    resetCommonMocks(); registerSettingsIpc(makeWindowManager())
-    mockHasForeignLiveLease.mockResolvedValueOnce(true)
     await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
 
     resetCommonMocks(); registerSettingsIpc(makeWindowManager())

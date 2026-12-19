@@ -1,25 +1,27 @@
-// 正文体检的宿主侧上下文（流水线判定与宿主 inspect_body 工具共用同一份）
+// 正文体检的宿主侧上下文（工作流判定与宿主 inspect_body 工具共用同一份）
 //
-// 纯函数求值面在 `shared/pipeline/body-inspect.ts`（格式 / 字数 / AI 味三个模式），
+// 纯函数求值面在 `shared/body-inspect.ts`（格式 / 字数 / AI 味三个模式），
 // 本模块只负责把纯函数需要的两项外部数据装配好：
 //   1. AI 味词库 —— 技能包内的冻结内容（`de-ai-flavor/references/AI特征词库.md`，
-//      路径真源 `constants.pipeline.aiFlavorLexiconPath`），含启用门控与缓存；
+//      路径真源 `constants.bodyInspect.aiFlavorLexiconPath`），含启用门控与缓存；
 //   2. 繁简字表 —— 捆绑数据文件读一次，供繁体占比候选项使用。
 //
 // 词库解析单源在 `parseFlavorLexicon`。启用门控的语义：
 //
 //   1. 启用门控：技能被用户停用即按不可用处理（「技能可见性与跨技能命名」边界）。停用只停「系统注入该技能的
 //      指令与资源」，宿主自带的只读体检不该被连带停掉，但也不能偷偷拿停用技能的词库出结论——
-//      故两条消费路（流水线 ai-flavor 判定 / 宿主 inspect_body 工具）统一按不可用放行并留痕。
+//      故两条消费路（工作流 ai-flavor 判定 / 宿主 inspect_body 工具）统一按不可用放行并留痕。
 //   2. 路径解析：词库路径形态恒为 `skills/<技能id>/<包内相对路径>`，经技能目录解析取真实盘面。
 //   3. 缓存：按词库路径缓存一次解析结果（并发读者单飞）；技能装卸或停用切换后必须清缓存。
 //
-// 独立成模块而不是挂在流水线判定里：宿主工具（`main/agent/dsh-tools.ts`）也要用同一份，
-// 让 agent 反向依赖 pipeline 是错的依赖方向。
+// 独立成模块而不是挂在工具里：宿主工具（main/agent/dsh-tools.ts）与技能脚本共用同一份实现。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseFlavorLexicon } from '../../shared/pipeline/body-inspect.js'
-import type { CheckBodyLexiconResolution } from '../../shared/pipeline/checks.js'
+import { parseFlavorLexicon } from '../../shared/body-inspect.js'
+interface CheckBodyLexiconResolution {
+  available: boolean
+  lexicon?: import('../../shared/body-inspect.js').FlavorLexicon
+}
 import { C } from '../../shared/app-config.js'
 import { readBundledChineseVariantPairs } from '../fs/builtin-defaults.js'
 import { resolveSkillDir, resolveSkillEnableState } from './skills-manager.js'

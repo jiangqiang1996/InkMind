@@ -1,6 +1,6 @@
 // 大纲三格式（Markdown .md / 思维导图 .mind / 时间轴 .tl）、角色域两格式（角色卡 .md / 角色关系图 .rel）
 // 与正文 .txt 的注册表：扩展名即格式唯一真源。本模块纯内存、零 IO、零 DOM；打开路由、目录树图标、
-// 新建向导、流水线 glob 四处共用同一张映射表，防止四处漂移。取值真源 constants.outlineFormats
+// 新建向导、工作流 glob 四处共用同一张映射表，防止四处漂移。取值真源 constants.outlineFormats
 // （工作空间可覆盖），C() 一律在函数内惰性读取（禁止模块顶层消费）。
 //
 // 格式模型：.mind/.tl 是独立存储格式（JSON），由各自的画布编辑器（markmap / 自研离散槽位画布）
@@ -35,7 +35,7 @@ export function isOutlineGraphFormat(fileName: string): boolean {
   return kind === 'mind' || kind === 'timeline'
 }
 
-/** 三种大纲格式的扩展名列表（含点，小写）：目录树/流水线 glob/图标四处共用同一映射表 */
+/** 三种大纲格式的扩展名列表（含点，小写）：目录树/工作流 glob/图标四处共用同一映射表 */
 export function outlineExtensions(): readonly string[] {
   const f = C().outlineFormats
   return [f.markdown.ext, f.mind.ext, f.timeline.ext]

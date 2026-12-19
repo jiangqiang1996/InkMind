@@ -184,14 +184,13 @@ export const TEST_REPORT_RUNNERS = {
   'test:e2e': 'playwright',
   'test:e2e:import': 'playwright',
   'test:e2e:skill:real': 'playwright',
-  'test:e2e:pipeline': 'playwright',
+  'test:e2e:workflow': 'playwright',
   'test:e2e:real:outline': 'playwright',
   'test:e2e:visual': 'playwright',
   'test:e2e:visual:update': 'playwright',
   'test:e2e:layout': 'playwright',
   'test:e2e:coverage': 'playwright',
   'test:e2e:acceptance': 'playwright',
-  'test:e2e:delivery': 'playwright',
 }
 
 /** 构造测试子进程环境：先清空父进程残留的所有目标键（含 INKMIND_TEST_MODEL_TARGET），再注入本次凭据映射，

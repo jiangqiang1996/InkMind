@@ -143,26 +143,22 @@ const api = {
     save: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_COMPACTION_SAVE, data)
   },
 
-  // 08-pipeline 流水线
-  pipeline: {
-    list: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_LIST, data),
-    create: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_CREATE, data),
-    update: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_UPDATE, data),
-    delete: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_DELETE, data),
-    plan: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_PLAN, data),
-    run: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RUN, data),
-    abort: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_ABORT, data),
-    pause: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_PAUSE, data),
-    resume: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RESUME, data),
-    templates: (data?: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_TEMPLATES, data),
-    runs: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RUNS_LIST, data),
-    runDetail: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.PIPELINE_RUN_DETAIL, data),
-    onUnitStart: subscribe(IPC_CHANNELS.PIPELINE_UNIT_START),
-    onUnitDone: subscribe(IPC_CHANNELS.PIPELINE_UNIT_DONE),
-    onUnitError: subscribe(IPC_CHANNELS.PIPELINE_UNIT_ERROR),
-    onAuthoringState: subscribe(IPC_CHANNELS.PIPELINE_AUTHORING_STATE),
-    onComplete: subscribe(IPC_CHANNELS.PIPELINE_COMPLETE),
-    onProgress: subscribe(IPC_CHANNELS.PIPELINE_PROGRESS)
+  // 工作流画布
+  workflow: {
+    list: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_LIST, data),
+    create: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_CREATE, data),
+    update: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_UPDATE, data),
+    delete: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_DELETE, data),
+    run: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_RUN, data),
+    abort: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_ABORT, data),
+    runs: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_RUNS_LIST, data),
+    runDetail: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_RUN_DETAIL, data),
+    attempt: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.WORKFLOW_ATTEMPT, data),
+    onNodeStart: subscribe(IPC_CHANNELS.WORKFLOW_NODE_START),
+    onNodeProgress: subscribe(IPC_CHANNELS.WORKFLOW_NODE_PROGRESS),
+    onNodeSettled: subscribe(IPC_CHANNELS.WORKFLOW_NODE_SETTLED),
+    onTransition: subscribe(IPC_CHANNELS.WORKFLOW_TRANSITION),
+    onComplete: subscribe(IPC_CHANNELS.WORKFLOW_COMPLETE)
   },
 
   // 06-status-tracking（锁定/未锁定；文件与目录共用台账）
@@ -202,11 +198,7 @@ const api = {
     scopesSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SCOPES_SAVE, data),
     agentPresetsGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AGENT_PRESETS_GET),
     agentPresetsSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AGENT_PRESETS_SAVE, data),
-    templateSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEMPLATE_SAVE, data),
-    templateDelete: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEMPLATE_DELETE, data),
     agentDefaultsReset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AGENT_DEFAULTS_RESET),
-    templateDefaultsReset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEMPLATE_DEFAULTS_RESET),
-    templateFactoryMerge: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TEMPLATE_FACTORY_MERGE),
     selectionActionsGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SELECTION_ACTIONS_GET),
     selectionActionsSave: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SELECTION_ACTIONS_SAVE, data),
     agentSuggestionsGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_AGENT_SUGGESTIONS_GET),

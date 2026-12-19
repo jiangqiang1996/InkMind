@@ -1,11 +1,11 @@
 /**
  * 跨技能命名禁令（AGENTS.md「技能可见性与跨技能命名」硬约束的门禁测试）
  *
- * 技能靠自身 description 触发；技能正文、代理提示词、工作空间指令与流水线阶段指令一律不得出现
+ * 技能靠自身 description 触发；技能正文、代理提示词、工作空间指令与工作流阶段指令一律不得出现
  * 另一个技能的名字或展示名——指名既不会让那个技能执行，又会把指称片段带进当前上下文。
  *
  * 取词面覆盖出厂技能包的四个承载文件（SKILL.md 正文、skill.json、scripts/*.mjs、references/*.md）
- * 加上流水线模板、代理提示词与工作空间指令，取词含 kebab id、displayName 与脚本文件名三类：
+ * 加上代理提示词与工作空间指令，取词库 kebab id、displayName 与脚本文件名三类。
  * - kebab id 是无歧义的技术标识，任何承载面出现即指名；
  * - displayName 是能力标签，出厂刻意挑了不会作为普通散文出现的词，重叠即靠改名消除而非豁免；
  * - 脚本文件名只查「别的包的脚本」，同包内互引是正当的。
@@ -57,15 +57,12 @@ const INJECTED_PROMPT_FILES: Array<[string, string]> = [
   ['工作空间指令', 'AGENTS.md'],
 ]
 
-/** 出厂流水线模板：结构化编排表，指名禁令只落在它的文案面（见 proseSurfacesOf） */
-const STRUCTURED_PROMPT_FILES: Array<[string, string]> = [
-  ['流水线模板', 'pipeline-templates.json'],
-]
+const STRUCTURED_PROMPT_FILES: Array<[string, string]> = []
 
 /**
  * 文案字段白名单：禁令针对的是面向模型/作者的可读文案（任务指令、区块名、模板说明、豁免条目）。
  * 机器字段不是指名面——区块 id 是编排标识（与技能 id 同形也只是恰好同名，模型读不到），
- * 判定词库路径等取值真源是常量（`C().pipeline.aiFlavorLexiconPath`，出厂模板与常量逐字一致）。
+ * 判定词库路径等取值真源是常量（`C().bodyInspect.aiFlavorLexiconPath`）。
  * 用白名单而非黑名单：日后新增的机器字段会被当文案扫到并逼出显式裁决，不会静默漏检。
  */
 const PROSE_KEYS = new Set([
@@ -171,7 +168,7 @@ describe('跨技能命名禁令', () => {
     expect(drifted, `同名脚本副本必须逐字节一致，否则对同一台账会给出两套结论：${drifted.join('；')}`).toEqual([])
   })
 
-  it('流水线模板与代理提示词、工作空间指令不含任何技能的 kebab id 或展示名', async () => {
+  it('代理提示词与工作空间指令不含任何技能的 kebab id 或展示名', async () => {
     const skills = await loadFactorySkills()
     const violations: string[] = []
     const surfaces: Array<[string, string]> = []
@@ -258,7 +255,7 @@ const RETIRED_SKILL_IDS = [
 ] as const
 
 describe('已退役技能名不再出现', () => {
-  it('出厂 defaults 全目录无已退役技能 id（SKILL.md / skill.json / 流水线 / 绑定 / 矩阵 / 脚本）', async () => {
+  it('出厂 defaults 全目录无已退役技能 id（SKILL.md / skill.json / 工作流 / 绑定 / 矩阵 / 脚本）', async () => {
     const files: string[] = []
     const walk = async (dir: string): Promise<void> => {
       for (const entry of await readdir(dir, { withFileTypes: true })) {

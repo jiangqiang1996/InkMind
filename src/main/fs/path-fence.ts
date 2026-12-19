@@ -1,5 +1,5 @@
 // 工作空间路径围栏（单一真源）：相对路径 → 绝对路径的规范化、realpath 包含性与
-// 符号链接逃逸防护。工具层（read/write）、流水线安全、
+// 符号链接逃逸防护。工具层（read/write）、工作流安全、
 // 目录清单扫描共用同一套裁决，改判定口径时只改本文件。
 import { existsSync, realpathSync } from 'node:fs'
 import { dirname, basename, isAbsolute, normalize, relative, resolve, sep } from 'node:path'

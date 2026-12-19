@@ -8,7 +8,7 @@
 //      inkmind 服务器状态为 connected（配置口径见仓库根 opencode.json；
 //      令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不写进配置文件）。
 //   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部工具，
-//      覆盖读、写、代理对话、流水线、版本历史、自服务（设置/代理/技能/插件）全族。
+//      覆盖读、写、代理对话、工作流、版本历史、自服务（设置/代理/技能/插件）全族。
 //
 // 用法（两个入参都可用环境变量给）：
 //   INKMIND_MCP_URL=http://127.0.0.1:31415/mcp INKMIND_MCP_TOKEN=<令牌> \
@@ -142,7 +142,7 @@ console.log(`[mcp-acceptance] 已连接 ${URL_}，工具清单（${toolNames.len
 /** 验收结果（逐工具一条） */
 const results = []
 /** 诊断快照（失败时随报告落盘：定位卡在哪一步用） */
-const diagnostics = { lastRunStatus: null, lastChatStatus: null }
+const diagnostics = { lastChatStatus: null }
 /** 本次运行唯一后缀：夹具 ID 不覆盖用户既有自定义代理/技能/插件同名条目 */
 const RUN_TAG = Date.now().toString(36)
 const CUSTOM_AGENT_ID = `mcp-acceptance-agent-${RUN_TAG}`
@@ -161,8 +161,6 @@ const sideEffects = {
   previousWriting: null,
   chatTaskId: '',
   chatAborted: false,
-  pipelineRun: null,
-  pipelineAborted: false,
 }
 const cleanupFailures = []
 
@@ -199,13 +197,6 @@ async function cleanupSideEffects() {
     await attempt('恢复 chat 任务', async () => {
       await rawToolCall('chat_abort', { taskId: sideEffects.chatTaskId })
       sideEffects.chatAborted = true
-    })
-  }
-  if (sideEffects.pipelineRun && !sideEffects.pipelineAborted) {
-    const { novelId, runId } = sideEffects.pipelineRun
-    await attempt('恢复流水线运行', async () => {
-      await rawToolCall('pipeline_abort', { novelId, runId })
-      sideEffects.pipelineAborted = true
     })
   }
   if (sideEffects.customAgentCreated && !sideEffects.customAgentDeleted) {
@@ -364,70 +355,6 @@ try {
       sideEffects.chatAborted = true
       sideEffects.chatTaskId = ''
     }
-  }
-
-  // ── 三、流水线面 ──────────────────────────────────────────────────────────
-  const pipelineList = await call('list_pipelines', { novelId }, (payload) => {
-    if (!Array.isArray(payload)) throw new Error('list_pipelines 未回执数组')
-  })
-  let pipelineId = pipelineList?.[0]?.id ?? ''
-  if (!pipelineId) {
-    const created = await call('create_pipeline', {
-      novelId,
-      name: 'MCP 验收流水线',
-      description: '对外 MCP 验收用：写一份验收说明',
-      blocks: [{
-        kind: 'task',
-        id: 'mcp-acceptance-task',
-        // 目标必须点名唯一产物：正文创作代理一类会把「写文件」理解成写整章，
-        // 产物对不上声明的路径 → 判定不过 → 反复修复回合（单轮数分钟），验收跑不完。
-        goal: '把「墨灵对外 MCP 验收通过」这一行字写入 资料库/mcp-acceptance/流水线产物.txt。只写这一个文件、一行字即可，不要写正文、不要写章纲、不要写其它文件。',
-        agentId: 'general',
-        writes: ['资料库/mcp-acceptance/流水线产物.txt'],
-      }],
-    }, (payload) => {
-      if (!payload?.id) throw new Error(`create_pipeline 未回执流水线 id：${JSON.stringify(payload)}`)
-    })
-    pipelineId = created?.id ?? ''
-  }
-  if (pipelineId) {
-    const run = await call('run_pipeline', { novelId, pipelineId }, (payload) => {
-      if (!payload?.runId) throw new Error(`run_pipeline 未回执 runId：${JSON.stringify(payload)}`)
-    })
-    if (run?.runId) {
-      sideEffects.pipelineRun = { novelId, runId: run.runId }
-      const terminalStatuses = new Set(['completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'])
-      const successStatuses = new Set(['completed', 'completed_with_warnings'])
-      let runStatus = null
-      for (let attempt = 0; attempt < 300; attempt += 1) {
-        runStatus = await call('pipeline_status', { novelId, runId: run.runId }, () => undefined)
-        diagnostics.lastRunStatus = runStatus
-        if (runStatus?.status === 'paused') break
-        if (runStatus && terminalStatuses.has(runStatus.status)) break
-        await new Promise(done => setTimeout(done, 3000))
-      }
-      const units = Object.values(runStatus?.units ?? {}).map(unit => ({
-        key: unit.key,
-        status: unit.status,
-        error: unit.error,
-      }))
-      // 未收口或被网络/凭据暂停：把运行记录（单元状态与在途痕迹）带进错误信息，便于定位卡点
-      if (!runStatus || !runStatus.status || runStatus.status === 'running' || runStatus.status === 'pending' || runStatus.status === 'paused') {
-        throw new Error(`pipeline_status 轮询未完成：流水线状态 ${String(runStatus?.status ?? 'unknown')}（单元：${JSON.stringify(units)}）`)
-      }
-      if (!successStatuses.has(runStatus.status)) {
-        const reason = runStatus.terminalReason ? `：${runStatus.terminalReason}` : ''
-        throw new Error(`流水线运行失败：status=${runStatus.status}${reason}（单元：${JSON.stringify(units)}）`)
-      }
-      const aborted = await call('pipeline_abort', { novelId, runId: run.runId }, () => undefined)
-      if (aborted) {
-        sideEffects.pipelineAborted = true
-        sideEffects.pipelineRun = null
-      }
-    }
-    await call('list_pipeline_runs', { novelId }, (payload) => {
-      if (!Array.isArray(payload)) throw new Error('list_pipeline_runs 未回执数组')
-    })
   }
 
   // ── 四、版本历史面 ────────────────────────────────────────────────────────

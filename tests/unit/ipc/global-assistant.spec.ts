@@ -72,13 +72,6 @@ vi.mock('../../../src/main/fs/novel-ops.js', async importOriginal => {
   return { ...mod, createNovel: mockCreateNovel, validateNovelDisplayName: mod.validateNovelDisplayName }
 })
 
-// 模板初始化：仅钉住建书执行器的转发与容错口径，模板查找自身由 pipeline/template-store.spec.ts 覆盖
-const { mockCreatePipelineFromTemplate } = vi.hoisted(() => ({
-  mockCreatePipelineFromTemplate: vi.fn(async () => undefined),
-}))
-vi.mock('../../../src/main/pipeline/template-store.js', () => ({
-  createPipelineFromTemplate: mockCreatePipelineFromTemplate,
-}))
 
 const { mockDraftsRootDir } = vi.hoisted(() => ({
   mockDraftsRootDir: vi.fn(() => ''),
@@ -725,27 +718,6 @@ describe('执行器：createNovel（对话建书）', () => {
     expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalled()
     expect(mockRunDelegatedNovelTask).not.toHaveBeenCalled()
     expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('草稿复制=0'))
-  })
-
-  it('templateId 非空时按该模板初始化一条流水线（缺省不初始化）', async () => {
-    mockCreateNovel.mockResolvedValue({ id: 'n1', name: '新书', path: join('/root', '新书') })
-    await confirmCard(propose('createNovel', { name: '新书', drafts: [] }).id)
-    expect(mockCreatePipelineFromTemplate).not.toHaveBeenCalled()
-
-    const result = await confirmCard(propose('createNovel', { name: '新书', drafts: [], templateId: 'template-long-form' }).id)
-    expect(result.status).toBe('executed')
-    expect(mockCreatePipelineFromTemplate).toHaveBeenCalledWith(
-      join('/root', '新书'), join('/root', '.inkmind'), 'n1', '新书', 'template-long-form',
-    )
-  })
-
-  it('模板缺失导致初始化失败时书照常建成，只记 warn 留痕（不把建书判失败）', async () => {
-    mockCreateNovel.mockResolvedValue({ id: 'n1', name: '新书', path: join('/root', '新书') })
-    mockCreatePipelineFromTemplate.mockRejectedValueOnce(new Error('模板不存在'))
-    const result = await confirmCard(propose('createNovel', { name: '新书', drafts: [], templateId: 'template-x' }).id)
-    expect(result.status).toBe('executed')
-    expect(result.result).toEqual({ ok: true, message: '小说「新书」已创建；请在小说列表中点击进入', novelId: 'n1' })
-    expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('建书模板初始化失败'))
   })
 
   it('草稿复制进新书：目录逐层创建，成功计数入结果消息', async () => {

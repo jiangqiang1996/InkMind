@@ -136,10 +136,6 @@ interface CliConfig {
   replBanner: string
   /** 交互式 shell 退出语 */
   replExit: string
-  /** 流水线暂停提示（第一次 Ctrl+C） */
-  pipelinePausing: string
-  /** 流水线中止提示（第二次 Ctrl+C） */
-  pipelineAborting: string
 }
 
 interface AgentInstructionsConfig {
@@ -195,7 +191,7 @@ interface DshConfig {
     prunerTailChars: number
   }
   /** 官方 workflow 工具栈（dsh-sandbox-policy + dsh-sandbox-local + dsh-ptc-runtime-node
-   *  + dsh-workflow-ptc + dsh-tool-workflow）：模型侧编排入口，也是流水线的执行引擎。
+   *  + dsh-workflow-ptc + dsh-tool-workflow）：模型侧编排入口，也是工作流的执行引擎。
    *  工具恒挂载，可见性由代理工具绑定表裁决（绑定即用，未绑定即隐藏 + 遮蔽官方提示段）。 */
   workflow: {
     /** 模型侧工具名（官方 Config.toolName；绑定表勾选名与提示段遮蔽名同源） */
@@ -208,7 +204,7 @@ interface DshConfig {
     maxConcurrentAgents: number
     /** 单次 run 的子代理总数上限（ runaway 背刺） */
     maxTotalAgents: number
-    /** parallel/pipeline 单次条目上限 */
+    /** parallel/batch 单次条目上限 */
     maxItemsPerCall: number
     /** 脚本同步执行超时（ms） */
     syncTimeoutMs: number
@@ -538,20 +534,7 @@ interface AgentContextConfig {
   selectionRewriteMinBoundaryChars: number
 }
 
-interface PipelineRuntimeConfig {
-  /** 运行历史列表条数上限 */
-  runListLimit: number
-  /** 运行记录目录保留的运行条数（超出按 mtime 淘汰） */
-  runRetentionLimit: number
-  /** 中止时等待在途单元收口的宽限（毫秒）：让单元把已生成的对话与文件变更写进结果再收口 */
-  abortDrainMs: number
-  /** 启动锁取得后多久内仍视为可能的活持有者（毫秒）：崩溃恢复器回收「租约已死」运行的
-   *  启动锁前，先看锁龄——宽限窗内的锁可能是刚取得锁、租约尚未被观察到的活续跑（跨进程
-   *  检查与落盘之间的窗口），一律不回收；陈旧锁 + 死租约才是崩溃残留（含 PID 复用假活） */
-  startLockResumeGraceMs: number
-}
-
-/** 正文检查（shared/pipeline/body-inspect.ts）的可调阈值与语料数据文件路径 */
+/** 正文检查（shared/body-inspect.ts）的可调阈值与语料数据文件路径 */
 interface BodyInspectConfig {
   /** 繁体字占全部汉字比例上限：超过即报候选项（有意穿插的引文 / 专名由模型判真伪） */
   traditionalRatioMax: number
@@ -563,6 +546,7 @@ interface BodyInspectConfig {
   inspectMaxFileBytes: number
   /** 出厂繁简字对照数据文件（相对 defaults/ 根） */
   variantPairsFile: string
+  aiFlavorLexiconPath: string
 }
 
 /** 代理运行时杂项段（跨进程协议常量：main 构造 / renderer 匹配共用同一前缀） */
@@ -580,6 +564,8 @@ export interface AgentSuggestionEntry {
 /** 未归类的杂项上限（提示词长度/供应商发现/迁移窗口/历史冲刷） */
 interface MiscConfig {
   promptMaxLength: number
+  backgroundLeaseHeartbeatMs: number
+  backgroundLeaseTtlMs: number
   modelDiscoveryTimeoutMs: number
   /** 模型发现响应体字节上限：网关异常/恶意返回超大 body 时拒绝解析，防主进程内存被撑爆 */
   modelDiscoveryMaxResponseBytes: number
@@ -681,7 +667,7 @@ interface FactoryResetConfig {
     restarting: string
     /** 测试态成功提示（不重启） */
     done: string
-    /** 在途任务忙拒（AI 任务/流水线/导入） */
+    /** 在途任务忙拒（AI 任务/工作流/导入） */
     busy: string
     /** 重置重入拒绝 */
     busyRunning: string
@@ -839,11 +825,7 @@ export interface IpcChannelNames {
   SETTINGS_AGENT_SUGGESTIONS_SAVE: string
   SETTINGS_AGENT_PRESETS_GET: string
   SETTINGS_AGENT_PRESETS_SAVE: string
-  SETTINGS_TEMPLATE_SAVE: string
-  SETTINGS_TEMPLATE_DELETE: string
-  SETTINGS_TEMPLATE_FACTORY_MERGE: string
   SETTINGS_AGENT_DEFAULTS_RESET: string
-  SETTINGS_TEMPLATE_DEFAULTS_RESET: string
   SETTINGS_APIKEY_STATUS: string
   SETTINGS_WORKSPACE_GET: string
   SETTINGS_WORKSPACE_MIGRATE: string
@@ -891,24 +873,20 @@ export interface IpcChannelNames {
   SKILL_BINDINGS_SAVE: string
   SKILL_DISABLED_SET: string
   SKILL_FOR_AGENT: string
-  PIPELINE_LIST: string
-  PIPELINE_CREATE: string
-  PIPELINE_UPDATE: string
-  PIPELINE_DELETE: string
-  PIPELINE_RUN: string
-  PIPELINE_ABORT: string
-  PIPELINE_PAUSE: string
-  PIPELINE_RESUME: string
-  PIPELINE_PLAN: string
-  PIPELINE_TEMPLATES: string
-  PIPELINE_RUNS_LIST: string
-  PIPELINE_UNIT_START: string
-  PIPELINE_UNIT_DONE: string
-  PIPELINE_UNIT_ERROR: string
-  PIPELINE_AUTHORING_STATE: string
-  PIPELINE_COMPLETE: string
-  PIPELINE_PROGRESS: string
-  PIPELINE_RUN_DETAIL: string
+  WORKFLOW_LIST: string
+  WORKFLOW_CREATE: string
+  WORKFLOW_UPDATE: string
+  WORKFLOW_DELETE: string
+  WORKFLOW_RUN: string
+  WORKFLOW_ABORT: string
+  WORKFLOW_RUNS_LIST: string
+  WORKFLOW_RUN_DETAIL: string
+  WORKFLOW_ATTEMPT: string
+  WORKFLOW_NODE_START: string
+  WORKFLOW_NODE_PROGRESS: string
+  WORKFLOW_NODE_SETTLED: string
+  WORKFLOW_TRANSITION: string
+  WORKFLOW_COMPLETE: string
   GLOBAL_CHAT: string
   GLOBAL_SWITCH_AGENT: string
   GLOBAL_LIST_AGENTS: string
@@ -942,7 +920,7 @@ export interface IpcChannelNames {
   AGENT_COMMAND_RUN: string
   /** 上下文压缩检查点推送（官方 dsh-compaction 的 compaction/summary 投影） */
   AGENT_COMPACTION: string
-  /** 非聊天会话（流水线/一致性检查/全局助手）持久化后剪枝留痕 */
+  /** 非聊天会话（工作流/一致性检查/全局助手）持久化后剪枝留痕 */
   AGENT_SESSION_PRUNED: string
   /** 应用版本号读取（设置窗展示当前版本；只读公开信息） */
   APP_VERSION_GET: string
@@ -1029,12 +1007,12 @@ export interface AppConfig {
   /** 文本对话线协议 → 中文标签（含 wire 路径，便于对照上游文档的端点表选协议；未知协议调用方按原串展示） */
   apiTypeLabels: Record<string, string>
 }
-/** 文件产出指令（系统提示词注入）：chat/pipeline 为场景全文，
+/** 文件产出指令（系统提示词注入）：chat/workflow 为场景全文，
  *  bodyWhole 为正文整篇写入规则（仅在 chapter_write 已授权时注入），
  *  readBeforeWrite 为「覆写既有文件前先读」规则（仅在 read 与 write 同时授权时注入） */
 interface FileOutputInstructionsConfig {
   chat: string
-  pipeline: string
+  workflow: string
   bodyWhole: string
   scriptWhole: string
   readBeforeWrite: string
@@ -1045,7 +1023,7 @@ interface FileOutputInstructionsConfig {
 interface AgentReadPolicyConfig {
   /** 交互会话的读取范围硬边界文本 */
   rules: string
-  /** 无人值守会话（流水线等无法向用户确认的场景）的读取范围文本 */
+  /** 无人值守会话（工作流等无法向用户确认的场景）的读取范围文本 */
   unattendedRules: string
   /** 内置代理 id → 默认读取域说明（相对会话文件域根） */
   defaultScopes: Record<string, string>
@@ -1166,14 +1144,12 @@ interface PathConfig {
   authFile: string
   /** 版本历史对象库目录名（小说 .inkmind/ 下） */
   historyDir: string
-  /** 流水线运行记录目录名（小说 .inkmind/ 下） */
-  pipelineRunsDir: string
+  /** 工作流运行记录目录名（小说 .inkmind/ 下） */
+  workflowRunsDir: string
   /** 无窗后台任务租约目录名（小说 .inkmind/ 下；跨书委派/chat 的跨进程删除守卫信号） */
   backgroundTasksDir: string
-  /** 流水线定义目录名（小说 .inkmind/ 下） */
-  pipelinesDir: string
-  /** 流水线模板文件名（.inkmind/ 下） */
-  pipelineTemplatesFile: string
+  /** 工作流定义目录名（小说 .inkmind/ 下） */
+  workflowsDir: string
   /** 全局工作空间日志目录名（工作空间根下） */
   logsDir: string
   /** 三区域字号文件名（.inkmind/ 下） */
@@ -1303,10 +1279,8 @@ interface ValidationConfig {
   versionRepositoryExtensions: RegexSpec
   /** Windows 保留设备名（导入/建档文件名守卫同源） */
   windowsReservedNames: string[]
-  /** 安全 ID 形态（流水线/运行/模板 ID 同口径） */
+  /** 安全 ID 形态（工作流/运行/节点/边 ID 同口径） */
   safeIdPattern: RegexSpec
-  /** 流水线区块 ID 形态 */
-  blockIdPattern: RegexSpec
   /** 版本 ID 形态（40 位十六进制 git oid） */
   versionIdPattern: RegexSpec
   /** 内容摘要形态（sha256 十六进制；搜索/替换快照 revision 校验共用） */
@@ -1354,8 +1328,6 @@ interface ValidationConfig {
   agentIdMaxLength: number
   /** 会话命令名长度上限 */
   commandNameMaxLength: number
-  /** 流水线模板 ID 长度上限（与 safeIdPattern 同源） */
-  templateIdMaxLength: number
   /** IPC 对话类字符串长度上限 */
   chatTextMaxLength: number
   /** 单条日志消息长度上限（main 侧 IPC 校验） */
@@ -1403,10 +1375,6 @@ interface LimitsConfig {
   toolSummaryMaxChars: number
   /** 子会话结束摘要上限（字符） */
   subSessionSummaryMaxChars: number
-  /** 全局助手流水线确认卡结构树摘要的最大行数（超出截断） */
-  pipelineTreeSummaryLines: number
-  /** 流水线运行摘要里单个单元 output 的回执截断（字符） */
-  pipelineUnitOutputEchoChars: number
   /** 工具绑定确认卡预览里工具权限清单的展示条数（超出以「…」收尾） */
   toolPermissionPreviewCount: number
   /** 自定义目录扫描上限 */
@@ -1477,124 +1445,33 @@ interface SearchConfig {
   maxQueryLength: number
 }
 
-/** 占位符目录条目（真源 defaults/constants.json pipeline.instructionVariables.items） */
-interface InstructionVariableItem {
-  /** 占位符名（不含花括号） */
-  name: string
-  /** 书写形态（含花括号，供编辑器插入按钮展示） */
-  syntax: string
-  /** 含义 */
-  meaning: string
-  /** 可用范围说明 */
-  available: string
-}
-
-interface PipelineConfig {
-  /** 区块树深度上限（编译期硬校验；任务区块深度为 1） */
-  blockMaxDepth: number
-  /** 单元总数上限（编译期硬校验；整书 300 章 x 4 步 = 1200） */
-  unitCountMax: number
-  /** 单元键长度上限（IPC 入口专门的形态校验；单元键含中文与 `::`，不走安全 ID 口径） */
-  unitKeyMaxLength: number
-  /** 单元级并发缺省值（1 = 全串行即滚动续写） */
-  unitConcurrency: number
-  /** 运行历史默认可见条数（展开后全部可见） */
-  runsVisibleMax: number
+interface WorkflowConfig {
   nameMaxLength: number
   descriptionMaxLength: number
   inputMaxLength: number
-  /** 流水线抽屉最小/缺省宽度（px），两者与视口间距取 CSS min() 同源 */
-  drawerMinWidth: number
-  drawerDefaultWidth: number
-  drawerViewportGap: number
-  /** 抽屉宽度 localStorage 键 */
-  drawerWidthStorageKey: string
-  /** 区块树条目数上限 */
-  blocksMaxLength: number
-  blockIdMaxLength: number
-  /** 区块 id 自动派生的候选序号池（1..N）；池耗尽才走时间戳回落 */
-  blockIdFallbackPool: number
+  titleMaxLength: number
   instructionMaxLength: number
-  /** 编排视图自动落盘的合并窗口：区块树每敲一键就发一次 IPC 会让「指令清空」这类中间态
-   *  撞上主进程的非空校验并刷错误提示；合并到停手后再落盘，中间态根本不出口 */
-  authoringPersistDebounceMs: number
-  /** 运行参数弹窗里改「任务输入」后重算干跑预览的去抖（输入参与编译与指纹） */
-  runtimePlanDebounceMs: number
+  criteriaMaxLength: number
   agentIdMaxLength: number
-  /** 声明式输出路径长度上限 */
   pathMaxLength: number
-  /** 单个声明输入文件的字节上限（防病态文件撑爆 prompt） */
-  inputMaxBytes: number
-  /** 单个产物读取的字节上限（非正文产物只读前缀；正文不设上限——格式与字数判定需要全文） */
-  artifactReadMaxBytes: number
-  /** 单个 task 的 writes 条数上限 */
+  nodeIdMaxLength: number
+  nodesMaxLength: number
+  edgesMaxLength: number
   writesMaxLength: number
-  /** 手动枚举项与清单文件行数上限 */
-  itemsMaxLength: number
-  /** elapsed 走时 tick 间隔（毫秒） */
-  elapsedTickIntervalMs: number
-  /** 运行级任务输入的标注块标题（执行器 prompt 注入与对话记录 turn 端同源） */
-  taskInputBlockHeader: string
-  /** 修复指令/判定上下文注入单文件内容的截断上限 */
-  filePreviewMaxChars: number
-  /** 单元产出注入下游前的截断上限与后缀 */
-  unitOutputMaxChars: number
-  unitOutputTruncationSuffix: string
-  /** AI 味词库路径（相对工作空间 .inkmind/；技能停用时判定按不可用放行） */
-  aiFlavorLexiconPath: string
-  /** 编译期自动判定派生的参数（作者不配置）：占位内容筛查词表 */
-  autoChecks: {
-    /** no-placeholder 判定使用的占位词表（对每份声明产物自动派生） */
-    placeholderPatterns: string[]
-  }
-  /** 单元会话工具禁面（需用户应答的问答工具；闸在宿主层，模型工具面仍无人值守） */
-  taskDenyToolNames: string[]
-  /** 基础设施失败重试次数（网络/供应商瞬时错误；不含质量修复） */
-  infraRetries: number
-  /** 网络暂停后的自动重试退避（毫秒，逐次取到末项后保持） */
-  networkRetryBackoffMs: number[]
-  /** 网络暂停自动恢复的最大次数 */
-  maxNetworkAutoResumes: number
-  /** 跨进程控制文件（pause/abort）轮询间隔（毫秒） */
-  controlPollMs: number
-  /** 运行租约心跳间隔（毫秒） */
-  leaseHeartbeatMs: number
-  /** 租约失效阈值（毫秒）：心跳超过该时长未更新即按崩溃残留处理，防 PID 复用把死运行当活运行 */
-  leaseTtlMs: number
-  /** 供应商静默停流的进度看门狗：无流式/工具事件超过 idleMs 即中止在途会话并按 infra 重试 */
-  promptStall: {
-    idleMs: number
-    checkIntervalMs: number
-    /** 中止原因（{minutes} 替换为 idleMs 的分钟数） */
-    reason: string
-  }
-  /** 运行级 token 预算（maxTokens <= 0 表示禁用；不设执行时长上限） */
-  budget: {
-    maxTokens: number
-  }
-  /** 同提示词重复执行的可读原因 */
-  repeatExecution: {
-    unitReuseReason: string
-  }
-  /** 一次修复的展示参数 */
-  repair: {
-    /** 失败原因里逐条列出的缺陷条数上限 */
-    failureReasonMaxItems: number
-  }
-  /** 供应商限流自适应并发闸 */
-  providerGate: {
-    minConcurrency: number
-    maxConcurrency: number
-    rateLimitBackoffMs: number
-    recoverAfterSuccesses: number
-    rateLimitMarkers: string[]
-    /** 并发满载（无退避窗口）时的槽位轮询间隔（毫秒）；过小会在大量待执行单元排队时忙等 */
-    slotPollMs: number
-  }
-  runtime: PipelineRuntimeConfig
-  /** 指令内可用占位符目录（渲染层编辑器与替换规则同源，改目录即改替换范围） */
-  instructionVariables: { items: InstructionVariableItem[] }
-  /** 区块树编辑器 / 运行时时间线 / 单元详情的中文文案 */
+  defaultMaxVisits: number
+  maxVisitsLimit: number
+  attemptLimit: number
+  retryBackoffMs: number[]
+  runRetentionLimit: number
+  saveDebounceMs: number
+  outputSummaryMaxChars: number
+  handoffContextMaxChars: number
+  artifactExcerptMaxChars: number
+  artifactReadMaxBytes: number
+  defaultAgentId: string
+  defaultReviewerAgentId: string
+  promptStall: { idleMs: number; checkIntervalMs: number; reason: string }
+  tools: { promptWrite: string[]; promptReadonly: string[]; review: string[] }
   ui: Record<string, string>
 }
 
@@ -1799,17 +1676,6 @@ interface UiMessagesConfig {
   imagePreviewMissing: string
   imagePreviewNotFile: string
   imagePreviewFailed: string
-  /** 流水线运行态通知/拒绝文案（与 main 拒绝 reason 同源） */
-  pipelineRunNotAccepted: string
-  pipelineAbortFinished: string
-  pipelineSubscribeFailed: string
-  pipelineRunCompleted: string
-  pipelineRunPartial: string
-  pipelineRunFailed: string
-  pipelineRunAborted: string
-  pipelineRunPaused: string
-  pipelinePauseUnavailable: string
-  pipelineResumeUnavailable: string
   /** 批量生成缺任务 ID 诊断文案 */
   batchMissingTaskId: string
   /** 失败消息分类前缀（超时/配置/通用） */
@@ -1887,8 +1753,6 @@ interface UiMessagesConfig {
   versionReadonlyArchive: string
   /** 文件正在被其他程序持续修改，本次恢复未生效，请稍后重试 */
   restoreBlockedByExternalLock: string
-  /** 未找到活动运行，无法中止；正在重新同步流水线状态 */
-  pipelineNoActiveRunAbort: string
   /** 当前没有正在生成的 AI 任务 */
   noActiveAiTask: string
   /** 所选文件过大，已跳过。 */
@@ -2121,7 +1985,7 @@ interface ScreenplaySeedConfig {
   continuityTemplate: string
 }
 
-/** 短剧/剧本写作参数（单集时长、字数、场数区间；剧本工具、体检与流水线判定共用） */
+/** 短剧/剧本写作参数（单集时长、字数、场数区间；剧本工具、体检与工作流判定共用） */
 interface ScreenplayWritingConfig {
   /** 集序显示模板（{n} 为集号） */
   unitLabel: string
@@ -3276,7 +3140,7 @@ interface NovelListUiConfig {
     cancelLabel: string
     confirmLabel: string
     submittingLabel: string
-    /** 删除守卫的拒绝原因：流水线运行 / 在途导入 / 无窗后台会话任一在途时逐本回报（主进程裁决） */
+    /** 删除守卫的拒绝原因：工作流运行 / 在途导入 / 无窗后台会话任一在途时逐本回报（主进程裁决） */
     busyHint: string
     /** 待删书名清单的滚动区上限（px）：批量删除时不撑破对话框 */
     namesMaxHeightPx: number
@@ -3430,8 +3294,8 @@ export interface AppConstants {
   }
   limits: LimitsConfig
   search: SearchConfig
-  pipeline: PipelineConfig
-  /** 正文检查阈值与语料数据路径（shared/pipeline/body-inspect.ts 消费） */
+  workflow: WorkflowConfig
+  /** 正文检查阈值与语料数据路径（shared/body-inspect.ts 消费） */
   bodyInspect: BodyInspectConfig
   selectionActions: SelectionActionsConfig
   /** 对外 MCP 服务段（外部 AI 软件按官方 MCP 协议调用本项目） */
@@ -3503,7 +3367,7 @@ export interface AppConstants {
   timeline: TimelineConfig
   /** 代理空态快捷建议出厂默认（工作空间 agent-suggestions.json 缺失/损坏回退） */
   defaultAgentSuggestions: Record<AgentId, AgentSuggestionEntry[]>
-  /** 文件产出指令（base/chat/pipeline 三段） */
+  /** 文件产出指令（base/chat/workflow 三段） */
   fileOutputInstructions: FileOutputInstructionsConfig
   /** 杂项上限段 */
   misc: MiscConfig

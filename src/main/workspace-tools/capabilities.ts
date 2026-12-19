@@ -17,7 +17,6 @@ import { C } from '../../shared/app-config.js'
 import { currentSessionSandboxMode } from '../agent/sandbox-enforcement.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { agentLabels } from '../../shared/types/agent.js'
-import type { PipelineRunParams } from '../../shared/types/pipeline.js'
 import { assertCanonicalWorkspacePath, filesystemPathKey, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { listEntryNames, listTextFiles } from '../fs/dir-listing.js'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
@@ -35,21 +34,7 @@ import { buildAgentPersona } from '../agent/agent-presets.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { agentMatchesKind } from '../../shared/work-kind.js'
-import { requireSafeId } from '../ipc/validation.js'
 import { sendRendererEvent } from '../renderer-events.js'
-import {
-  listPipelines,
-  getPipeline,
-  createPipeline,
-  assertBlockAgentsRegistered,
-  assertPipelineRunInput,
-  createAuthoringPlan,
-  validatePipelineBlocks,
-} from '../pipeline/definition-store.js'
-import { validateAuthoringConfig } from '../pipeline/authoring-config.js'
-import { newRunId, readRun, stripRunConversations } from '../pipeline/records.js'
-import { listRunsWithLive } from '../pipeline/run-query.js'
-import { abortPipeline, ensurePipelineStartAllowed, pausePipeline, resumePipeline, startPipeline } from '../pipeline/command-bus.js'
 import { PUBLIC_SETTINGS_SECTION_NAMES, getPublicSettingsSection, savePublicSettingsSection } from '../settings/runtime-settings.js'
 import { listCustomAgents, saveCustomAgent, deleteCustomAgent } from '../fs/custom-agent-store.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
@@ -66,7 +51,6 @@ import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { broadcastConfigChanged } from '../mcp-server/broadcast.js'
 import { getWorkspaceWindowManager } from './window-manager.js'
 import { newMcpTaskId } from '../mcp-server/task-id.js'
-import { compilePlan } from '../pipeline/compile.js'
 import { writeLog } from '../logger.js'
 import type { ToolCapability } from './capability-types.js'
 import { createNovelRecord, listNovelSummaries, novelContext, requireWorkspace } from './basic-ops.js'
@@ -75,7 +59,6 @@ import { governanceCapabilities } from './governance-capabilities.js'
 import { externalImportCapabilities } from '../mcp-server/external/capabilities.js'
 
 import { describeError } from '../../shared/error-text.js'
-import { summarizePipelineRun } from './pipeline-summary.js'
 // 回执文本的单一实现已移到 workspace-tools/result-text.ts（内部/外部共用）。
 // 这里保留再导出，既有消费方（global-capability-tools）的引用口径不变。
 export { capabilityResultText } from './result-text.js'
@@ -85,10 +68,6 @@ export { capabilityResultText } from './result-text.js'
  * dsh-runtime → dsh-tools → 全局工具 → 本清单；静态引入会绕成环，
  * 且模块求值期一旦触碰绑定就是 TDZ 崩溃。调用都在函数体内，动态 import 把环限制在调用时刻。
  */
-async function engineModule(): Promise<typeof import('../pipeline/engine.js')> {
-  return import('../pipeline/engine.js')
-}
-
 async function dshRuntimeModule(): Promise<typeof import('../agent/dsh-runtime.js')> {
   return import('../agent/dsh-runtime.js')
 }
@@ -501,202 +480,6 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     parameters: { ...req('taskId', '对话任务 ID') },
     mutation: 'direct',
     run: async (args) => ({ aborted: abortWorkspaceChatTask(String(args.taskId)) }),
-  },
-  {
-    name: 'list_pipelines',
-    title: '列出流水线',
-    description: '列出某部作品的流水线定义（id、名称、说明）。',
-    parameters: { ...req('novelId', '作品 ID') },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd } = await novelContext(String(args.novelId))
-      const pipelines = await listPipelines(cwd, String(args.novelId))
-      return pipelines.map(pipeline => ({
-        id: pipeline.id,
-        name: pipeline.name,
-        description: pipeline.description ?? '',
-        blockCount: pipeline.blocks.length,
-        ...(pipeline.authoring ? { authoring: pipeline.authoring } : {}),
-      }))
-    },
-  },
-  {
-    name: 'create_pipeline',
-    title: '创建流水线',
-    description: '在某部作品里新建流水线（区块树编排：task 任务 / loop 循环 / group 分组）。'
-      + 'blocks 为区块树数组；空数组是合法的「还没编排」中间态。'
-      + 'authoring 可选，用于持续创作；实际执行单元由规划器按代次生成。'
-      + '区块 id 只允许字母数字与下划线连字符；agentId 必须是可用于当前作品域的代理。',
-    parameters: {
-      ...req('novelId', '作品 ID'),
-      ...req('name', '流水线名称'),
-      ...opt('description', '流水线说明'),
-      blocks: { type: 'array', items: { type: 'json' }, description: '区块树数组（task / loop / group）' },
-      authoring: { type: 'json', description: '持续创作配置（可选）：阶段、评估/完成核验区块与代次上限' },
-    },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd } = await novelContext(String(args.novelId))
-      const { agentDir } = await requireWorkspace()
-      const parsed = validatePipelineBlocks(args.blocks, { allowEmpty: true })
-      const authoring = validateAuthoringConfig(args.authoring, parsed)
-      await assertBlockAgentsRegistered(agentDir, parsed)
-      const pipeline = await createPipeline(cwd, {
-        novelId: String(args.novelId),
-        name: String(args.name),
-        ...(typeof args.description === 'string' ? { description: args.description } : {}),
-        blocks: parsed,
-        ...(authoring ? { authoring } : {}),
-      })
-      broadcastConfigChanged()
-      return { id: pipeline.id, name: pipeline.name, blockCount: pipeline.blocks.length, ...(pipeline.authoring ? { authoring: pipeline.authoring } : {}) }
-    },
-  },
-  {
-    name: 'run_pipeline',
-    title: '运行流水线',
-    description: '启动某部作品的流水线运行（无人值守：产物直写 + 版本快照）。'
-      + '返回 runId，用 pipeline_status 查询进度、pipeline_abort 中止。',
-    parameters: {
-      ...req('novelId', '作品 ID'),
-      ...req('pipelineId', '流水线 ID'),
-      ...opt('input', '本次运行的补充构想/要求'),
-      limit: { type: 'number', description: '范围数量：前 N 项 / 后 N 项 / 第 M–N 项的项数' },
-      from: { type: 'number', description: '范围起点：第 M 项起（1 基）；只给 from 不给 limit 时 = 后 N 项' },
-      only: { type: 'string', description: '范围覆盖：all（全部）/ missing（仅缺失项，续写）/ unsatisfied（仅验收不过项，返工）' },
-    },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      const { agentDir } = await requireWorkspace()
-      await ensurePipelineStartAllowed(cwd, novelId)
-      const pipeline = await getPipeline(cwd, novelId, requireSafeId(String(args.pipelineId), '流水线 ID 无效'))
-      if (!pipeline) throw new Error('流水线不存在')
-      // 参数先裁决再组装（与 IPC 入口同序）：收窄与校验分离，演化中不易漏拦
-      if (typeof args.limit === 'number' && (!Number.isInteger(args.limit) || args.limit < 0)) {
-        throw new Error('limit 必须为非负整数')
-      }
-      if (typeof args.from === 'number' && (!Number.isInteger(args.from) || args.from < 1)) {
-        throw new Error('from 必须为正整数')
-      }
-      if (args.only !== undefined && args.only !== 'all' && args.only !== 'missing' && args.only !== 'unsatisfied') {
-        throw new Error('only 必须为 all / missing / unsatisfied')
-      }
-      const params = {
-        ...(typeof args.input === 'string' && args.input
-          // 超长/非法输入由 compilePlan 统一硬拒（三端同口径，不再静默截断）
-          ? { input: args.input }
-          : {}),
-        ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
-        ...(typeof args.from === 'number' ? { from: args.from } : {}),
-        ...(typeof args.only === 'string' ? { only: args.only as PipelineRunParams['only'] } : {}),
-      }
-      if (pipeline.authoring) {
-        await assertBlockAgentsRegistered(agentDir, pipeline.blocks)
-        assertPipelineRunInput(params)
-      }
-      const compiled = pipeline.authoring
-        ? { plan: createAuthoringPlan() }
-        : await compilePlan(pipeline, cwd, params, { agentDir })
-      const runId = newRunId()
-      const manager = getWorkspaceWindowManager()
-      if (!manager) throw new Error('窗口管理器未就绪')
-      const started = await startPipeline({ windowManager: manager, cwd, novelId, agentDir }, {
-        runId,
-        pipelineId: pipeline.id,
-        pipelineName: pipeline.name,
-        compiled,
-        params,
-        ...(pipeline.authoring ? { authoringDefinition: pipeline } : {}),
-      })
-      writeLog('info', 'mcp-server', `pipeline_run_started novel=${novelId} pipeline=${pipeline.id} run=${runId}`)
-      return { runId, unitKeys: started.unitKeys }
-    },
-  },
-  {
-    name: 'pause_pipeline',
-    title: '暂停流水线',
-    description: '暂停某部作品的在途流水线运行。mode=graceful 等待当前单元收尾，mode=force 立即中止在途单元。',
-    parameters: {
-      ...req('novelId', '作品 ID'),
-      ...req('runId', '运行 ID'),
-      mode: { type: 'string', description: 'graceful（默认）/ force' },
-    },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      if (args.mode !== undefined && args.mode !== 'force' && args.mode !== 'graceful') throw new Error('暂停模式无效')
-      const mode = args.mode === 'force' ? 'force' as const : 'graceful' as const
-      return { paused: await pausePipeline(cwd, novelId, requireSafeId(String(args.runId), '运行 ID 无效'), mode) }
-    },
-  },
-  {
-    name: 'resume_pipeline',
-    title: '继续流水线',
-    description: '继续一条已暂停的运行（同一 runId）。已完成单元不重跑，中断/待执行单元继续。',
-    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      const { agentDir } = await requireWorkspace()
-      const manager = getWorkspaceWindowManager()
-      if (!manager) throw new Error('窗口管理器未就绪')
-      const handle = await resumePipeline({ windowManager: manager, cwd, novelId, agentDir }, requireSafeId(String(args.runId), '运行 ID 无效'))
-      return { resumed: handle !== null }
-    },
-  },
-  {
-    name: 'pipeline_status',
-    title: '查询流水线运行',
-    description: '按 runId 查询运行状态与单元终态（运行中读内存态，终态读运行记录）。',
-    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      const { Engine } = await engineModule()
-      const runId = requireSafeId(String(args.runId), '运行 ID 无效')
-      const live = Engine.liveRun(novelId, runId)
-      // 工具结果直接进模型上下文：返回紧凑摘要，整轮对话与验收台账绝不随状态查询透出。
-      if (live) return summarizePipelineRun(stripRunConversations(live))
-      const run = await readRun(cwd, novelId, runId)
-      return run ? summarizePipelineRun(run) : { found: false, runId }
-    },
-  },
-  {
-    name: 'pipeline_abort',
-    title: '中止流水线',
-    description: '中止某部作品的在途流水线运行。',
-    parameters: { ...req('novelId', '作品 ID'), ...req('runId', '运行 ID') },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      const runId = requireSafeId(String(args.runId), '运行 ID 无效')
-      const aborted = await abortPipeline(cwd, novelId, runId)
-      if (aborted) writeLog('info', 'mcp-server', `pipeline_aborted novel=${novelId} run=${runId}`)
-      return { aborted }
-    },
-  },
-  {
-    name: 'list_pipeline_runs',
-    title: '列出运行历史',
-    description: '列出某部作品最近的流水线运行记录。',
-    parameters: { ...req('novelId', '作品 ID') },
-    mutation: 'direct',
-    run: async (args) => {
-      const { cwd, novelId } = await novelContext(String(args.novelId))
-      const runs = await listRunsWithLive(cwd, novelId)
-      return runs.map(run => ({
-        runId: run.runId,
-        pipelineId: run.pipelineId,
-        status: run.status,
-        startedAt: run.startedAt,
-        finishedAt: run.finishedAt ?? null,
-        terminalReason: run.terminalReason ?? null,
-        pauseReason: run.pauseReason ?? null,
-        retryAt: run.retryAt ?? null,
-        lastError: run.lastError ?? null,
-      }))
-    },
   },
   {
     name: 'list_versions',

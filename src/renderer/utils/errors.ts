@@ -4,7 +4,7 @@ import { C } from '@shared/app-config'
  *  （"Error invoking remote method '<channel>': "）。它对作者零信息量，整段剥掉。 */
 const IPC_INVOKE_PREFIX = /^Error invoking remote method '[^']*':\s*/
 
-/** 错误类名前缀：Electron 序列化抛出物用 toString()，形如 "PipelineHostReadError: 清单文件不存在"。
+/** 错误类名前缀：Electron 序列化抛出物用 toString()，形如 "WorkflowHostReadError: 清单文件不存在"。
  *  只剥「像错误类名」的形态（以 Error/Exception 收尾）；普通英文前缀（ENOENT: 等）保留。 */
 const ERROR_CLASS_PREFIX = /^(?:[A-Za-z_$][A-Za-z0-9_$]*)?(?:Error|Exception):(?:\s|$)/
 

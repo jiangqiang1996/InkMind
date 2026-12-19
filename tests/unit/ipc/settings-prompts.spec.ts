@@ -42,7 +42,6 @@ vi.mock('../../../src/main/fs/workspace-init.js', () => ({
 }))
 
 import { registerSettingsIpc } from '../../../src/main/ipc/settings.js'
-import { readBundledPipelineTemplates } from '../../../src/main/fs/builtin-defaults.js'
 import { readAgentPresetsFile } from '../../../src/main/agent/agent-presets.js'
 import {
   AGENT_PRESET_ROW,
@@ -54,25 +53,6 @@ import { C } from '../../../src/shared/app-config.js'
 import type { WindowManager } from '../../../src/main/window-manager.js'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-// 模板与流水线定义同构（区块树）：applicableModes / stages 阶段序列模型已退役，
-// 生产唯一契约是 blocks（task/loop/group 三形态嵌套）。
-const VALID_TEMPLATE = {
-  id: 'tpl-ipc-test',
-  name: 'IPC 测试模板',
-  description: '描述',
-  blocks: [
-    {
-      kind: 'task',
-      id: 'task-1',
-      goal: '写正文',
-      agentId: 'writer',
-      writes: ['正文/0001-开端.txt'],
-      enabled: true,
-    },
-  ],
-}
-
-// 代理 ID 真源（agents.labels 键派生）：测试数据不硬编码字面量
 const WRITER = C().agents.writerId
 const GENERAL = C().agents.generalId
 
@@ -236,78 +216,4 @@ describe('settings agent-presets / template IPC', () => {
     })
   })
 
-  describe('settings:template:save / delete', () => {
-    it('保存模板后全量落盘 pipeline-templates.json 并可查询', async () => {
-      const result = await getHandler('settings:template:save')({}, VALID_TEMPLATE) as { template: { id: string } }
-      expect(result.template.id).toBe('tpl-ipc-test')
-      // 全量文件模型：工作空间文件缺失时以出厂列表为基线，保存 = 出厂全量 + 新模板（追加末尾）整体重写 { templates: [...] }
-      const raw = JSON.parse(await readFile(join(wsRoot, '.inkmind', 'pipeline-templates.json'), 'utf-8')) as { templates: Array<{ id: string }> }
-      expect(Array.isArray(raw.templates)).toBe(true)
-      expect(raw.templates[raw.templates.length - 1].id).toBe('tpl-ipc-test')
-      const factoryIds = (await readBundledPipelineTemplates()).map(t => t.id)
-      for (const id of factoryIds) expect(raw.templates.some(t => t.id === id)).toBe(true)
-    })
-
-    it('非法模板被拒绝', async () => {
-      await expect(getHandler('settings:template:save')({}, { ...VALID_TEMPLATE, id: '非法 id' }))
-        .rejects.toThrow('模板 ID 无效')
-    })
-
-    it('旧阶段序列模型（stages）不再被接受：模板必须走区块树', async () => {
-      // stages 不再是兜底入口：只有 stages 的模板按「区块参数无效」拒绝，不回退阶段序列
-      const { blocks: _blocks, ...withoutBlocks } = VALID_TEMPLATE
-      await expect(getHandler('settings:template:save')({}, { ...withoutBlocks, stages: [{ id: 's1', agentId: 'writer', label: '阶段一', instruction: '写正文' }] }))
-        .rejects.toThrow('区块参数无效')
-      // 携带 stages 的模板照常按 blocks 保存，stages 被静默丢弃（不得落进磁盘形成第二个真源）
-      const result = await getHandler('settings:template:save')({}, {
-        ...VALID_TEMPLATE, stages: [{ id: 's1', agentId: 'writer', label: '阶段一', instruction: '写正文' }],
-      }) as { template: Record<string, unknown> }
-      expect(result.template).not.toHaveProperty('stages')
-      const raw = JSON.parse(await readFile(join(wsRoot, '.inkmind', 'pipeline-templates.json'), 'utf-8')) as { templates: Array<Record<string, unknown>> }
-      expect(raw.templates.at(-1)).not.toHaveProperty('stages')
-      expect(raw.templates.at(-1)?.blocks).toHaveLength(1)
-    })
-
-    it('空白骨架模板合法：零区块树可保存（作者自建全部区块）', async () => {
-      const result = await getHandler('settings:template:save')({}, { ...VALID_TEMPLATE, id: 'tpl-blank', blocks: [] }) as { template: { blocks: unknown[] } }
-      expect(result.template.blocks).toEqual([])
-      const raw = JSON.parse(await readFile(join(wsRoot, '.inkmind', 'pipeline-templates.json'), 'utf-8')) as { templates: Array<{ id: string; blocks: unknown[] }> }
-      expect(raw.templates.find(t => t.id === 'tpl-blank')?.blocks).toEqual([])
-    })
-
-    it('区块形态非法 / 代理不在注册表时拒绝落盘', async () => {
-      await expect(getHandler('settings:template:save')({}, {
-        ...VALID_TEMPLATE, blocks: [{ kind: 'stage', id: 'task-1', label: 'x' }],
-      })).rejects.toThrow('区块形态无效')
-      // 代理 id 形态非法：同步校验即拒（任务区块代理无效）
-      await expect(getHandler('settings:template:save')({}, {
-        ...VALID_TEMPLATE,
-        blocks: [{ ...VALID_TEMPLATE.blocks[0], agentId: '非法 代理' }],
-      })).rejects.toThrow('任务区块代理无效')
-      // 形态合法但未注册：成员资格在异步入口裁决（内置 labels 键集 ∪ 自定义注册表）
-      await expect(getHandler('settings:template:save')({}, {
-        ...VALID_TEMPLATE,
-        blocks: [{ ...VALID_TEMPLATE.blocks[0], agentId: 'hacker' }],
-      })).rejects.toThrow('区块代理无效: hacker')
-      expect(existsSync(join(wsRoot, '.inkmind', 'pipeline-templates.json'))).toBe(false)
-    })
-
-    it('删除唯一用户模板后文件保留且列表回到出厂全量', async () => {
-      await getHandler('settings:template:save')({}, VALID_TEMPLATE)
-      const result = await getHandler('settings:template:delete')({}, { id: 'tpl-ipc-test' }) as { deleted: boolean }
-      expect(result.deleted).toBe(true)
-      // 全量文件模型：删除 = 移除条目后全量重写；文件保留（回退出厂仅发生在文件缺失/损坏时）
-      const templatesPath = join(wsRoot, '.inkmind', 'pipeline-templates.json')
-      expect(existsSync(templatesPath)).toBe(true)
-      const raw = JSON.parse(await readFile(templatesPath, 'utf-8')) as { templates: Array<{ id: string }> }
-      expect(raw.templates.some(t => t.id === 'tpl-ipc-test')).toBe(false)
-      // 保存时物化的出厂模板全部保留：文件内剩余列表恰为出厂全量集合
-      const factoryIds = (await readBundledPipelineTemplates()).map(t => t.id).sort()
-      expect(raw.templates.map(t => t.id).sort()).toEqual(factoryIds)
-    })
-
-    it('删除参数无效时抛错', async () => {
-      await expect(getHandler('settings:template:delete')({}, {})).rejects.toThrow('模板删除参数无效')
-    })
-  })
 })

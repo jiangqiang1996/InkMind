@@ -213,7 +213,7 @@ describe('两模式求值', () => {
   })
 
   it('flavor：按词库统计 AI 味命中，阈值恒取词库自带值（无模型侧覆盖参数）', async () => {
-    const lexiconPath = C().pipeline.aiFlavorLexiconPath
+    const lexiconPath = C().bodyInspect.aiFlavorLexiconPath
     mockResolveFlavorLexicons.mockResolvedValue(new Map([[lexiconPath, {
       available: true,
       lexicon: { hitsPer1000Max: 1, maxIssuesPerFile: 10, phrases: [{ word: '绝美', suggestion: '改成具体描写' }], frequent: [] },
@@ -229,7 +229,7 @@ describe('两模式求值', () => {
   })
 
   it('flavor：AI 味命中行号取原文行号（行 3 是正文首段）', async () => {
-    const lexiconPath = C().pipeline.aiFlavorLexiconPath
+    const lexiconPath = C().bodyInspect.aiFlavorLexiconPath
     mockResolveFlavorLexicons.mockResolvedValue(new Map([[lexiconPath, {
       available: true,
       lexicon: { hitsPer1000Max: 10, maxIssuesPerFile: 10, phrases: [{ word: '绝美', suggestion: '改成具体描写' }], frequent: [] },

@@ -314,7 +314,7 @@ export function installConsoleHook(): void {
 export function logRenderer(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
   const { level, message, source } = payload as Record<string, unknown>
-  // 白名单按自有键校验：`in` 会命中原型链属性（如 'toString'），与 pipeline-store 的
+  // 白名单按自有键校验：in 会命中原型链属性（如 toString），旧存储读取键请用 Object.hasOwn。
   // REPEAT_MODES + Object.hasOwn 白名单校验同款
   if (typeof level !== 'string' || LOG_LEVELS[level] !== true) return false
   const scope = `${RENDERER_SCOPE_PREFIX}${typeof source === 'string' && source.trim() ? source.trim() : 'unknown'}`

@@ -19,8 +19,6 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { C } from '../../shared/app-config.js'
 import { isLoaderProtectedConfigPath, overrideValueMismatch } from '../app-config.js'
 import type { AgentId } from '../../shared/types/agent.js'
-import type { PipelineBlock } from '../../shared/types/pipeline.js'
-export { summarizePipelineRun } from '../workspace-tools/pipeline-summary.js'
 import type {
   CreateNovelActionParams,
   ManageSkillsActionParams,
@@ -28,8 +26,6 @@ import type {
   UpdateMcpActionParams,
   UpdateSettingsActionParams,
   UpdateToolBindingsActionParams,
-  CreatePipelineActionParams,
-  RunPipelineActionParams,
 } from '../../shared/types/global-assistant.js'
 import { getAgentIdentity, type AgentIdentity } from './dsh-tools.js'
 import { saveGlobalAction } from './global-action-store.js'
@@ -43,13 +39,11 @@ import { deleteNovel, getNovelRecord } from '../fs/novel-ops.js'
 import { loadAgentToolBindings } from './tool-binding.js'
 import { normalizeAgentToolBindings } from '../fs/tool-binding-edit.js'
 import { resolveAgentLabel } from '../fs/agent-labels.js'
-import { assertBlockAgentsRegistered, getPipeline, validatePipelineBlocks } from '../pipeline/definition-store.js'
-import { validateAuthoringConfig } from '../pipeline/authoring-config.js'
 import { writeLog } from '../logger.js'
 import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-manager.js'
 import { abandonStagedImport, assertActiveImport, stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
-import { capabilityOf, capabilityResultText, createGlobalCapabilityTools } from './global-capability-tools.js'
+import { capabilityOf, createGlobalCapabilityTools } from './global-capability-tools.js'
 import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
 import type { NovelItem } from '../../shared/types/index.js'
 
@@ -222,7 +216,6 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
       ? '创建新剧本项目（短剧/剧集/电影/舞台剧；生成确认卡，用户确认后在全局助手内直做到完成：建剧本项目+后置任务，不开窗，完成后告知项目名、用户在剧本列表手动进入）。'
         + 'name 为剧本名（可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；author 为作者名（可留空，使用全局默认作者名）；'
         + 'sourceNovelId 可选，为已有【小说项目】ID（把该小说转换为剧本 / 基于已有小说创作剧本时填）：系统会新建剧本项目并把来源小说的设计、大纲、正文等必要产物复制到新项目的 资料库/来源小说/ 作为只读参考，绝不修改原小说；'
-        + 'templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树，作者随时可改删）；'
         + 'drafts 为此前 save_draft 保存的草稿 → 新剧本项目内相对路径映射（如 设计/剧本设定/00-剧本设定.md、集纲/0001-第1集.md），无草稿传空数组；'
         + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为剧本域代理 ID 如 screenwriter、general，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。'
       : '创建新作品项目（默认小说项目；也可传 kind=screenplay 创建剧本项目，或直接用 create_screenplay 创建剧本）。'
@@ -230,7 +223,6 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
         + 'name 为书名（默认网文风格：短而有冲击力、直给类型关键词与核心卖点；用户明确要求文艺/实体出版风格时用简短实体书名；可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；'
         + 'author 为作者名（可留空，使用全局默认作者名）；kind 可选取 novel / screenplay（缺省 novel； screenplay 等同新建剧本项目）；'
         + 'sourceNovelId 可选，为已有【另一类型项目】ID（如基于已有剧本创建小说时填剧本项目 ID）：系统会新建作品并把来源的设定、大纲、剧本正文等必要产物复制到新项目的 资料库/来源剧本/ 或 资料库/来源小说/ 作为只读参考，绝不修改源作品；'
-        + 'templateId 可选，为出厂流水线模板 ID（唯一作用是快速初始化流水线的区块树）；'
         + 'drafts 为此前 save_draft 保存的草稿 → 新项目内相对路径映射（targetPath 如 设计/世界观/核心设定.md、总纲/00-总纲.md），无草稿传空数组；'
         + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为对应作品域的代理 ID，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。',
     parameters: {
@@ -245,7 +237,6 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
           ? '来源小说项目 ID（可选；把已有小说转为剧本/基于小说改编时填：新建剧本并把来源复制到 资料库/来源小说/，不修改原小说）'
           : '来源作品 ID（可选；跨类型参考时填：新建小说可基于已有剧本，或新建剧本可基于已有小说；来源只读并复制到 资料库/来源剧本/ 或 资料库/来源小说/）',
       },
-      templateId: { type: 'string', description: '出厂流水线模板 ID（可选；唯一作用是快速初始化流水线的区块树，可留空表示空白骨架）' },
       drafts: {
         type: 'array',
         items: {
@@ -286,15 +277,13 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
       try {
         const raw = args as {
           name?: unknown; author?: unknown; kind?: unknown; sourceNovelId?: unknown
-          templateId?: unknown; drafts?: unknown; initialTask?: unknown
+          drafts?: unknown; initialTask?: unknown
         }
         // name 可选（书号解耦）：缺省/空白落占位名，进入工作台后可改
         const name = optionalStringParam(raw.name)
         if (name === null) return errorText('EAGENT_MODEL', 'name 参数必须是字符串')
         const author = optionalStringParam(raw.author)
         if (author === null) return errorText('EAGENT_MODEL', 'author 参数必须是字符串')
-        const templateId = optionalStringParam(raw.templateId)
-        if (templateId === null) return errorText('EAGENT_MODEL', 'templateId 参数必须是字符串')
         // 项目类型：固定类型工具不可改写；create_novel 允许 kind=screenplay 走剧本建卡
         let kind: WorkKind = lockedKind ?? defaultKind
         if (!lockedKind && raw.kind !== undefined && raw.kind !== null) {
@@ -370,7 +359,6 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
           ...(author ? { author } : {}),
           ...(kind === 'screenplay' ? { kind: 'screenplay' as const } : {}),
           ...(sourceNovelId ? { sourceNovelId } : {}),
-          ...(templateId ? { templateId } : {}),
           drafts,
           ...(initialTask ? { initialTask } : {}),
         }
@@ -790,307 +778,6 @@ export function createFactoryResetTool() {
 }
 
 // ---------------------------------------------------------------------------
-// 流水线编排族：list_pipelines（只读）/ create_pipeline（建卡）/ run_pipeline（建卡并等结果）
-// / pipeline_status（只读，取执行结果）
-// ---------------------------------------------------------------------------
-
-/** 目标小说 → 目录（小说不存在时抛中文原因） */
-async function requireNovelCwd(novelId: string): Promise<{ novelId: string; cwd: string; name: string }> {
-  const root = await getWorkspaceRoot()
-  if (!root) throw new Error(C().uiMessages.workspaceNotReady)
-  const record = await getNovelRecord(root, novelId, getAppConfigPath())
-  if (!record) throw new Error(`小说不存在：${novelId}`)
-  return { novelId: record.id, cwd: record.path, name: record.name }
-}
-
-/**
- * 区块树解析（对话建流水线的入参）：
- *   - blocks：JSON 文本（全功能形态：task / loop / group 任意嵌套）；
- *   - tasks：任务快捷形态（数组，每项 { goal, agentId, writes? }，宿主转成扁平任务区块树）。
- * 两者都缺省 = 空区块树（合法的「还没编排」中间态，运行期由编译器硬拒绝）。
- */
-function parsePipelineBlocks(raw: unknown): unknown {
-  const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  const blocks = record.blocks
-  const tasks = record.tasks
-  if (typeof blocks === 'string' && blocks.trim()) {
-    try {
-      return JSON.parse(blocks)
-    } catch (err) {
-      throw new Error(`blocks 不是合法 JSON：${describeError(err)}`)
-    }
-  }
-  if (blocks !== undefined && blocks !== null) return blocks
-  if (tasks === undefined || tasks === null) return []
-  if (!Array.isArray(tasks)) throw new Error('tasks 必须是数组')
-  return tasks.map((item, index) => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`tasks[${index}] 必须是对象`)
-    const entry = item as Record<string, unknown>
-    const goal = requireStringParam(entry.goal)
-    const agentId = requireStringParam(entry.agentId)
-    if (!goal) throw new Error(`tasks[${index}] 缺少 goal`)
-    if (!agentId) throw new Error(`tasks[${index}] 缺少 agentId`)
-    const writes = entry.writes
-    if (writes !== undefined && writes !== null && !Array.isArray(writes)) throw new Error(`tasks[${index}] 的 writes 必须是数组`)
-    return {
-      kind: 'task',
-      id: `task-${index + 1}`,
-      goal,
-      agentId,
-      ...(Array.isArray(writes) && writes.length > 0 ? { writes: writes.map(String) } : {}),
-    }
-  })
-}
-
-export function createListPipelinesTool() {
-  return defineTool({
-    name: 'list_pipelines',
-    description: '列出某本小说的流水线定义（id、名称、说明、区块数）。只读直调，无确认卡。先用 list_novels 拿小说 id。',
-    parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: String(value) }],
-    },
-    async execute(args, exec) {
-      const identity = requireIdentity(exec)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      try {
-        const raw = args as { novelId?: unknown }
-        const novelId = requireStringParam(raw.novelId)
-        if (!novelId) return errorText('EAGENT_MODEL', '缺少 novelId 参数')
-        // 与对外 MCP 的 list_pipelines 同一执行体（能力清单的单一真源）
-        const capability = capabilityOf('list_pipelines')
-        if (!capability) return errorText('EAGENT_MODEL', '能力清单缺少 list_pipelines')
-        return result(capabilityResultText(await capability.run({ novelId })))
-      } catch (err) {
-        return errorText('EAGENT_MODEL', `流水线清单读取失败: ${describeError(err)}`)
-      }
-    },
-  })
-}
-
-export function createCreatePipelineTool() {
-  return defineTool({
-    name: 'create_pipeline',
-    description: `在指定小说里新建流水线（生成确认卡，用户确认后落盘到该书的 ${INKMIND_DIR}/pipelines/）。`
-      + `novelId 为目标小说 ID；name 为流水线名称；description 为可选说明。`
-      + `编排内容两种写法：tasks（任务快捷形态，数组，每项 { goal, agentId, writes? }，writes 为工作空间相对路径数组）或 blocks（JSON 文本，区块树全功能形态）。`
-      + `区块树结构：[{"kind":"task","id":"t1","goal":"任务目标","agentId":"writer","writes":["正文/0001-开端.txt"]},`
-      + `{"kind":"loop","id":"l1","source":{"kind":"chapters","from":"body"},"select":{"only":"missing"},"children":[...]}，`
-      + `{"kind":"group","id":"g1","mode":"sequence","children":[...]}]；区块 id 只允许字母数字与下划线连字符。`
-      + `先向用户复述将创建的流水线结构。持续创作可额外传 authoring 配置（mode=continuous），实际执行单元由规划器按代次生成。`,
-    parameters: {
-      novelId: { type: 'string', required: true, description: '目标小说 ID' },
-      name: { type: 'string', required: true, description: '流水线名称' },
-      description: { type: 'string', description: '流水线说明（可选）' },
-      tasks: {
-        type: 'array',
-        description: '任务快捷形态：[{ goal, agentId, writes? }]（与 blocks 二选一，blocks 优先）',
-        items: {
-          type: 'object',
-          properties: {
-            goal: { type: 'string', required: true, description: '任务目标' },
-            agentId: { type: 'string', required: true, description: '执行代理 ID' },
-            writes: { type: 'array', description: '产物路径（工作空间相对）', items: { type: 'string' } },
-          },
-          additionalProperties: false,
-        },
-      },
-      blocks: { type: 'string', description: '区块树 JSON 文本（全功能形态，与 tasks 二选一）' },
-      authoring: { type: 'json', description: '持续创作配置（可选）：阶段、评估/完成核验区块与代次上限；实际计划按代次动态生成' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: String(value) }],
-    },
-    async execute(args, exec) {
-      const identity = requireIdentity(exec)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      try {
-        const raw = args as { novelId?: unknown; name?: unknown; description?: unknown; tasks?: unknown; blocks?: unknown; authoring?: unknown }
-        const novelId = requireStringParam(raw.novelId)
-        if (!novelId) return errorText('EAGENT_MODEL', '缺少 novelId 参数')
-        const name = requireStringParam(raw.name)
-        if (!name) return errorText('EAGENT_MODEL', '缺少 name 参数（流水线名称）')
-        const description = requireStringParam(raw.description)
-        const { name: novelName } = await requireNovelCwd(novelId)
-        const parsed = parsePipelineBlocks(raw)
-        // 建卡前先过一遍定义校验：非法区块不浪费用户一次确认
-        const blocks = validatePipelineBlocks(parsed, { allowEmpty: true })
-        const authoring = validateAuthoringConfig(raw.authoring, blocks)
-        const root = await getWorkspaceRoot()
-        if (!root) return errorText('EAGENT_SESSION', C().uiMessages.workspaceNotReady)
-        const agentDir = join(root, INKMIND_DIR)
-        await assertBlockAgentsRegistered(agentDir, blocks)
-        const params: CreatePipelineActionParams = {
-          novelId,
-          name,
-          ...(description ? { description } : {}),
-          blocks,
-          ...(authoring ? { authoring } : {}),
-        }
-        const preview = [
-          `小说：${novelName}`,
-          `流水线名称：${name}`,
-          description ? `说明：${description}` : '说明：（无）',
-          ...(authoring
-            ? [`模式：持续创作（${authoring.stages.length} 个阶段，最多 ${authoring.maxGenerations} 代；执行单元按代次动态规划）`]
-            : [`区块数：${blocks.length}`]),
-          ...describeBlocks(blocks),
-        ]
-        const card = saveGlobalAction({ kind: 'createPipeline', params, preview })
-        return result(JSON.stringify({
-          ok: true,
-          actionId: card.id,
-          label: card.label,
-          novelId,
-          blockCount: blocks.length,
-          message: '确认卡已创建，等待用户确认后落盘',
-        }))
-      } catch (err) {
-        return errorText('EAGENT_MODEL', `创建流水线失败: ${describeError(err)}`)
-      }
-    },
-  })
-}
-
-/** 区块树摘要行（确认卡预览用：任务行给目标与产物，其余行给形态） */
-function describeBlocks(blocks: readonly PipelineBlock[]): string[] {
-  const lines: string[] = []
-  const walk = (nodes: readonly PipelineBlock[], depth: number): void => {
-    for (const node of nodes) {
-      const indent = '  '.repeat(depth)
-      if (node.kind === 'task') {
-        const writes = node.writes?.length ? ` → ${node.writes.join('、')}` : ''
-        lines.push(`${indent}任务：${node.goal}（${node.agentId}${writes}）`)
-        continue
-      }
-      if (node.kind === 'loop') {
-        lines.push(`${indent}循环：来源 ${node.source.kind}${node.select?.only ? `（仅 ${node.select.only}）` : ''}`)
-        walk(node.children, depth + 1)
-        continue
-      }
-      lines.push(`${indent}分组：${node.mode === 'parallel' ? '并发' : '顺序'}`)
-      walk(node.children, depth + 1)
-    }
-  }
-  walk(blocks, 0)
-  return lines.slice(0, C().limits.pipelineTreeSummaryLines)
-}
-
-export function createRunPipelineTool() {
-  return defineTool({
-    name: 'run_pipeline',
-    description: `运行某本小说的流水线（生成确认卡，用户确认后启动无人值守运行，产物直写并留版本历史）。`
-      + `novelId 为目标小说 ID；pipelineId 为流水线 ID（先用 list_pipelines 查）；input 为本次运行的补充构想/要求（可选）；`
-      + `limit 为范围数量（前 N 项 / 后 N 项 / 第 M–N 项的项数）、from 为范围起点（第 M 项起，1 基；只给 from 不给 limit 时 = 后 N 项）（可选）；`
-      + `only 为范围覆盖「all / missing / unsatisfied（全部 / 仅缺失 / 仅判定不过）」（可选）。`
-      + `运行是无人工闸的：单元失败只记账、不阻断后续，运行终态最多 partial；执行完成后确认卡会给出运行结果（终态、各单元状态与产物清单）。`,
-    parameters: {
-      novelId: { type: 'string', required: true, description: '目标小说 ID' },
-      pipelineId: { type: 'string', required: true, description: '流水线 ID' },
-      input: { type: 'string', description: '运行输入（补充构想/要求）' },
-      limit: { type: 'number', description: '范围数量：前 N 项 / 后 N 项 / 第 M–N 项的项数' },
-      from: { type: 'number', description: '范围起点：第 M 项起（1 基）；只给 from 不给 limit 时 = 后 N 项' },
-      only: { type: 'string', description: '范围覆盖：all / missing / unsatisfied' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: String(value) }],
-    },
-    async execute(args, exec) {
-      const identity = requireIdentity(exec)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      try {
-        const raw = args as { novelId?: unknown; pipelineId?: unknown; input?: unknown; limit?: unknown; from?: unknown; only?: unknown }
-        const novelId = requireStringParam(raw.novelId)
-        if (!novelId) return errorText('EAGENT_MODEL', '缺少 novelId 参数')
-        const pipelineId = requireStringParam(raw.pipelineId)
-        if (!pipelineId) return errorText('EAGENT_MODEL', '缺少 pipelineId 参数')
-        const input = requireStringParam(raw.input)
-        if (raw.limit !== undefined && raw.limit !== null && (!Number.isInteger(raw.limit) || (raw.limit as number) < 0)) {
-          return errorText('EAGENT_MODEL', 'limit 必须是非负整数（0 = 本轮不产出章节）')
-        }
-        if (raw.from !== undefined && raw.from !== null && (!Number.isInteger(raw.from) || (raw.from as number) < 1)) {
-          return errorText('EAGENT_MODEL', 'from 必须是 ≥1 的整数')
-        }
-        const only = requireStringParam(raw.only)
-        if (only && only !== 'all' && only !== 'missing' && only !== 'unsatisfied') {
-          return errorText('EAGENT_MODEL', 'only 只能是 all / missing / unsatisfied')
-        }
-        const { cwd, name: novelName } = await requireNovelCwd(novelId)
-        const pipeline = await getPipeline(cwd, novelId, pipelineId)
-        if (!pipeline) return errorText('EAGENT_MODEL', `流水线不存在：${pipelineId}`)
-        const params: RunPipelineActionParams = {
-          novelId,
-          pipelineId,
-          ...(input ? { input } : {}),
-          ...(raw.limit === undefined || raw.limit === null ? {} : { limit: raw.limit as number }),
-          ...(raw.from === undefined || raw.from === null ? {} : { from: raw.from as number }),
-          ...(only ? { only: only as RunPipelineActionParams['only'] } : {}),
-        }
-        const preview = [
-          `小说：${novelName}`,
-          `流水线：${pipeline.name}（${pipelineId}）`,
-          pipeline.authoring
-            ? '执行方式：持续创作（实际单元由规划器按代次生成，首次启动的 unitKeys 为空）'
-            : `区块数：${pipeline.blocks.length}`,
-          input ? `运行输入：${input}` : '运行输入：（无）',
-          only ? `范围：仅 ${only}` : '范围：默认',
-          raw.from === undefined || raw.from === null
-            ? raw.limit === undefined || raw.limit === null ? '位置区间：（默认）' : `位置区间：前 ${raw.limit} 项`
-            : raw.limit === undefined || raw.limit === null ? `位置区间：后 ${raw.from} 项` : `位置区间：第 ${raw.from} 题起共 ${raw.limit} 项`,
-        ]
-        const card = saveGlobalAction({ kind: 'runPipeline', params, preview })
-        return result(JSON.stringify({
-          ok: true,
-          actionId: card.id,
-          label: card.label,
-          novelId,
-          pipelineId,
-          message: '确认卡已创建，等待用户确认后启动运行',
-        }))
-      } catch (err) {
-        return errorText('EAGENT_MODEL', `运行流水线失败: ${describeError(err)}`)
-      }
-    },
-  })
-}
-
-export function createPipelineStatusTool() {
-  return defineTool({
-    name: 'pipeline_status',
-    description: '按 runId 查询流水线运行结果（终态、各单元状态、产物清单、终止原因、token 用量）。只读直调，无确认卡。运行中的运行读内存态，终态读运行记录。',
-    parameters: {
-      novelId: { type: 'string', required: true, description: '小说 ID' },
-      runId: { type: 'string', required: true, description: '运行 ID' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: String(value) }],
-    },
-    async execute(args, exec) {
-      const identity = requireIdentity(exec)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      try {
-        const raw = args as { novelId?: unknown; runId?: unknown }
-        const novelId = requireStringParam(raw.novelId)
-        if (!novelId) return errorText('EAGENT_MODEL', '缺少 novelId 参数')
-        const runId = requireStringParam(raw.runId)
-        if (!runId) return errorText('EAGENT_MODEL', '缺少 runId 参数')
-        // 与对外 MCP 的 pipeline_status 同一执行体（能力清单的单一真源）
-        const capability = capabilityOf('pipeline_status')
-        if (!capability) return errorText('EAGENT_MODEL', '能力清单缺少 pipeline_status')
-        return result(capabilityResultText(await capability.run({ novelId, runId })))
-      } catch (err) {
-        return errorText('EAGENT_MODEL', `运行状态查询失败: ${describeError(err)}`)
-      }
-    },
-  })
-}
-
 // ---------------------------------------------------------------------------
 // list_novels：小说清单只读直调（delegate_task 的目标定位用，无确认卡）
 // ---------------------------------------------------------------------------
@@ -1379,10 +1066,6 @@ export function registerGlobalAssistantTools(ctx: {
     ctx.tools.register(createManageSkillsTool() as never),
     ctx.tools.register(createUpdateToolBindingsTool() as never),
     ctx.tools.register(createFactoryResetTool() as never),
-    ctx.tools.register(createListPipelinesTool() as never),
-    ctx.tools.register(createCreatePipelineTool() as never),
-    ctx.tools.register(createRunPipelineTool() as never),
-    ctx.tools.register(createPipelineStatusTool() as never),
     ctx.tools.register(createListNovelsTool() as never),
     ctx.tools.register(createDelegateTaskTool() as never),
     ctx.tools.register(createImportNovelTool() as never),

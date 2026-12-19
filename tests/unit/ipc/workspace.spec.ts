@@ -43,11 +43,6 @@ const { mockGetWorkspaceRoot, mockGetAppConfigPath, mockListNovels, mockGetNovel
   mockDeleteNovels: vi.fn(),
   mockAdoptUnregisteredNovels: vi.fn()
 }))
-
-const { mockCreatePipelineFromTemplate } = vi.hoisted(() => ({
-  mockCreatePipelineFromTemplate: vi.fn()
-}))
-
 const { mockIssueContextSelectionTicket, mockIssueNativeSelectionTicket, mockClearTaskReadAuthorizationForNovel } = vi.hoisted(() => ({
   mockIssueContextSelectionTicket: vi.fn(),
   mockIssueNativeSelectionTicket: vi.fn(),
@@ -78,16 +73,12 @@ vi.mock('../../../src/main/fs/novel-ops.js', async (importOriginal) => ({
   deleteNovels: mockDeleteNovels
 }))
 
-// 仅拦截 readdir/stat，其余委托真实实现（参照 pipeline-store.spec 的 importOriginal 兜底模式）
+// 仅拦截 readdir/stat，其余委托真实实现（参照其余 IPC 用例的 importOriginal 兜底模式
 vi.mock('node:fs/promises', async (importOriginal) => {
   const mod = await importOriginal<typeof fsPromises>()
   return { ...mod, readdir: vi.fn(), stat: vi.fn() }
 })
 
-// 模板初始化：仅钉住建书 handler 的转发口径，模板自身的查找与留痕由 pipeline/template-store.spec.ts 覆盖
-vi.mock('../../../src/main/pipeline/template-store.js', () => ({
-  createPipelineFromTemplate: mockCreatePipelineFromTemplate,
-}))
 
 const { mockWriteLog } = vi.hoisted(() => ({ mockWriteLog: vi.fn() }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mockWriteLog }))
@@ -259,42 +250,6 @@ describe('registerWorkspaceIpc', () => {
       expect(mockCreateNovel).toHaveBeenCalledWith('/mock/workspace', {}, '/mock/app/config')
     })
 
-    it('templateId 非字符串时拒绝', async () => {
-      const handler = getHandler(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL)
-      await expect(handler(fakeEvent, { name: 'test', templateId: 42 })).rejects.toThrow('流水线模板无效')
-    })
-
-    it('templateId 非空时建书后按该模板初始化一条流水线', async () => {
-      const novel = { id: 'nv-2', name: 'test', path: '/mock/workspace/nv-2' }
-      mockCreateNovel.mockResolvedValue(novel)
-      const handler = getHandler(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL)
-      const result = await handler(fakeEvent, { name: 'test', templateId: 'blank-skeleton' })
-      expect(result).toEqual({ novel })
-      expect(mockCreatePipelineFromTemplate).toHaveBeenCalledWith(
-        '/mock/workspace/nv-2', join('/mock/workspace', '.inkmind'), 'nv-2', 'test', 'blank-skeleton',
-      )
-    })
-
-    it('templateId 缺省或空白串时不初始化流水线（只建空书）', async () => {
-      const novel = { id: 'nv-3', name: 'test', path: '/mock/workspace/nv-3' }
-      mockCreateNovel.mockResolvedValue(novel)
-      const handler = getHandler(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL)
-      await handler(fakeEvent, { name: 'test' })
-      await handler(fakeEvent, { name: 'test', templateId: '' })
-      expect(mockCreatePipelineFromTemplate).not.toHaveBeenCalled()
-    })
-
-    it('模板落地失败降级为告警：书照常建成、列表照常刷新（不留幽灵书）', async () => {
-      const novel = { id: 'nv-4', name: 'test', path: '/mock/workspace/nv-4' }
-      mockCreateNovel.mockResolvedValue(novel)
-      mockCreatePipelineFromTemplate.mockRejectedValueOnce(new Error('模板引用的代理已删除'))
-      const handler = getHandler(IPC_CHANNELS.WORKSPACE_CREATE_NOVEL)
-      const result = await handler(fakeEvent, { name: 'test', templateId: 'tpl-x' })
-      // 建书本身已成功：模板失败不得把它变成失败请求，也不得跳过列表刷新
-      expect(result).toEqual({ novel })
-      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'workspace', expect.stringContaining('建书模板初始化失败'))
-      expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalled()
-    })
   })
 
   describe('delete novels', () => {

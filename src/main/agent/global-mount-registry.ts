@@ -19,7 +19,7 @@ interface ImportIntentRecord {
    * 已置备标记：同一 intent 只允许成功置备一次。
    *
    * 导入无确认卡（`import_novel` 直调），若可重复消费，模型在同一轮连调 N 次即建 N 本同名占位书
-   * 并跑 N 条完整流水线——全程无上限、无提示。置备成功即置位，之后的调用一律拒绝；
+   * 并跑 N 条完整工作流——全程无上限、无提示。置备成功即置位，之后的调用一律拒绝；
    * 置备失败不置位（抛错路径早退），模型可以重试修复后的同一批来源。
    */
   consumed: boolean
@@ -217,7 +217,7 @@ export function clearAllMountedPaths(): void {
 }
 
 /** 草稿区根目录（工作空间 .inkmind/<draftsDir>）：save_draft 工具与 createNovel 草稿复制共用。
- *  历史栖身 fs/import-novel.ts（流水线导入执行体，已随技能驱动导入退役删除） */
+ *  历史栖身 fs/import-novel.ts（工作流导入执行体，已随技能驱动导入退役删除） */
 export function draftsRootDir(agentDir: string): string {
   return join(agentDir, C().globalAssistant.draftsDir)
 }

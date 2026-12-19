@@ -12,7 +12,7 @@
 //
 // 本模块是纯函数（无 fs / 无 Electron / 无 node 内建依赖），可直接单测：落盘 chokepoint
 // （shared/body-format assembleBody）、导入命名（import-naming）、整书导出（book-export）、
-// 流水线逐章枚举（work-set-resolver）与写作上下文四件（writing-context）共用同一份文法与章号解析。
+// 工作流逐章枚举（work-set-resolver）与写作上下文四件（writing-context）共用同一份文法与章号解析。
 import { C } from './app-config.js'
 import { chineseNumeralChars, parseChineseNumeral } from './chinese-numeral.js'
 import { stripFileExtension } from './file-name.js'

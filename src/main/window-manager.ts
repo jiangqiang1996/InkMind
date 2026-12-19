@@ -117,7 +117,7 @@ export function attachNavigationGuards(win: BrowserWindow, label: string, devUrl
 /**
  * 活动窗口管理器（主进程单例登记点）。
  *
- * 主进程级能力（对话驱动的流水线运行、对外 MCP 服务端）需要在没有渲染层事件上下文的
+ * 主进程级能力（对话驱动的工作流运行、对外 MCP 服务端）需要在没有渲染层事件上下文的
  * 地方访问窗口管理器：后台 cwd 登记与进度事件投递都经它。
  * 登记在引导期创建实例后写入，退出时摘除；读侧返回 null 即「宿主尚未就绪」。
  */
@@ -148,9 +148,9 @@ export class WindowManager {
   // 主窗口（列表/设置/小说）全部关闭的通知：截图贴图据此在 Windows/Linux 退出路径先收起辅助窗口，
   // 否则贴图窗口会把应用挂在「只剩辅助窗口」的状态，window-all-closed 永不触发。
   private primaryWindowsClosedHandlers = new Set<() => void>()
-  // 后台工作空间登记（无窗口会话）：导入流水线等窗口无关任务在列表页发起，执行期间无小说窗，
-  // 经本登记让 getNovelCwd 可用（流水线执行器/会话管理器按 novelId 取 cwd 的契约不变）。
-  // 同一小说可并发多个后台任务（列表页多次委派 + 导入流水线），登记按引用计数：
+  // 后台工作空间登记（无窗口会话）：导入工作流等窗口无关任务在列表页发起，执行期间无小说窗，
+  // 经本登记让 getNovelCwd 可用（工作流执行器/会话管理器按 novelId 取 cwd 的契约不变）。
+  // 同一小说可并发多个后台任务（列表页多次委派 + 导入工作流），登记按引用计数：
   // 先结束者不得摘掉仍在运行者的登记（否则 getWebContents 的「无窗后台会话回列表窗」路由失效，
   // 且先结束者的 unregister 会误逐出在途任务仍在使用中的 cwd 键控缓存）。
   // 终态释放由任务侧调用 unregisterBackgroundCwd（执行器 COMPLETE 转发后 / 失败清理路径）。
@@ -682,7 +682,7 @@ export class WindowManager {
 
     // 编解码口径：hash 内 novelId 经 encodeURIComponent（'#'/'?' 等保留字不截断路由），渲染端
     // params.id 为解码值；窗口注册键（下方 novelWindows.set）保持原始 novelId——常规名两侧一致，
-    // 特殊字符名的失配由 IPC 层 sender 反查兜底（ipc/pipeline.ts requireNovelContext）
+    // 特殊字符名的失配由 IPC 层 sender 反查兜底（ipc/workflow.ts requireNovelContext）
     this.loadRendererPage(win, `小说窗口(${novelId})`, `#${C().routes.novelPrefix}${encodeURIComponent(novelId)}`)
 
     this.novelWindows.set(novelId, win)
@@ -764,7 +764,7 @@ export class WindowManager {
 
   /** 登记无窗口会话的工作空间 cwd（按引用计数，重复登记覆盖 cwd 并累加计数）。
    *  同小说并发多个后台任务时各自持有一份登记，先结束者不得摘掉仍在运行者的登记。
-   *  不注册 watcher/版本仓库——后台任务只做流水线读写，窗口能力（树推送/标题锁）不参与 */
+   *  不注册 watcher/版本仓库——后台任务只做工作流读写，窗口能力（树推送/标题锁）不参与 */
   registerBackgroundCwd(novelId: string, cwd: string): void {
     const entry = this.backgroundCwds.get(novelId)
     if (entry) {
@@ -792,7 +792,7 @@ export class WindowManager {
     this.releaseCwdScopedCaches(novelId, entry.cwd)
   }
 
-  /** 该小说是否有无窗后台会话在途（跨书委派 / 流水线引擎的 backgroundCwd 登记）：
+  /** 该小说是否有无窗后台会话在途（跨书委派 / 工作流引擎的 backgroundCwd 登记）：
    *  删除守卫的判据之一——后台会话不受关窗影响，删盘后会继续写已删目录 */
   hasBackgroundCwd(novelId: string): boolean {
     return this.backgroundCwds.has(novelId)
@@ -909,7 +909,7 @@ export class WindowManager {
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
       return win.webContents
     }
-    // 无窗后台会话（列表页发起的导入流水线）：事件回列表窗，导入任务卡实时呈现进度；
+    // 无窗后台会话（列表页发起的导入工作流）：事件回列表窗，导入任务卡实时呈现进度；
     // 窗口已登记的同小说优先走窗口（用户中途开窗后进度迁移到小说窗）
     if (this.backgroundCwds.has(novelId)) return this.getListWebContents()
     return null
@@ -972,7 +972,7 @@ export class WindowManager {
 
   /** 释放按 cwd 键控的主进程缓存（关窗与后台登记释放两条路径共用）。
    *  这些缓存的键都是小说工作目录，而生命周期终点有两处：小说窗口关闭、后台无窗会话结束
-   *  （列表页导入 / 后台流水线的 COMPLETE 转发）。此前只有关窗路径释放，后台路径创建的条目
+   *  （列表页导入 / 后台工作流的 COMPLETE 转发）。此前只有关窗路径释放，后台路径创建的条目
    *  没有可挂的事件，永驻内存——其中版本仓库（isomorphic-git 对象库元数据）是每本小说最重的项。 */
   private releaseCwdScopedCaches(novelId: string, cwd: string): void {
     const releases: Array<[string, () => void]> = [

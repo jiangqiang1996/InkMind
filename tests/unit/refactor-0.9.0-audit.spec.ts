@@ -161,7 +161,7 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
   // 独立开关通道（settings:workflow-tool:*）与 inkmind-workflow 段整体退役、不得复辟。
   it('workflow 编排栈：引擎与工具恒挂载、按绑定表开放；独立开关通道不得复辟', () => {
     const runtime = readApp('src/main/agent/dsh-runtime.ts')
-    // 引擎栈四件套 + 模型侧工具插件常驻挂载（流水线只依赖 ctx.workflowEngine，与工具插件无关）
+    // 引擎栈四件套 + 模型侧工具插件常驻挂载（工作流只依赖 ctx.workflowEngine，与工具插件无关）
     for (const plugin of ['dshSandboxPolicy', 'dshPtcRuntimeNode', 'dshWorkflowPtc', 'dshToolWorkflow']) {
       expect(runtime, plugin).toContain(`mount(${plugin}`)
     }
@@ -227,12 +227,12 @@ describe('0.9.0 重构审计 · 第三波（磁盘配置热更新 / CLI 基础�
     expect(cli).toContain('function parseCliArgs(')
     expect(cli).toContain('function tokenizeCliLine(')
     // 人工闸退役后命令面不再有 --gate/continue/retry/abort 三态（无人值守）
-    for (const literal of ["'export'", "'import'", "'pipeline'", "'runs'", "'status'"]) {
+    for (const literal of ["'export'", "'import'", "'config'", "'skills'"]) {
       expect(cli, literal).toContain(literal)
     }
     expect(readApp('scripts/cli/inkmind.mjs')).toContain('INKMIND_CLI_INTERACTIVE')
     expect(packageJson.scripts.inkmind).toBe('node scripts/cli/inkmind.mjs')
-    for (const key of ['prompt', 'replBanner', 'replExit', 'pipelineAborting']) {
+    for (const key of ['prompt', 'replBanner', 'replExit']) {
       expect(Object.keys(constants.cli), key).toContain(key)
     }
   })

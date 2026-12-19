@@ -1,5 +1,5 @@
 /**
- * 专项 E2E：工作区操作类 IPC 闭环（外部文件上下文 / 批量放弃提案 / 章节状态迁移 / 流水线删除）。
+ * 专项 E2E：工作区操作类 IPC 闭环（外部文件上下文 / 批量放弃提案 / 章节状态迁移）。
  *
  * 覆盖：
  *   W1 workspace:pick-external-files —— 上下文栏「外部文件」入口（主进程对话框桩）：
@@ -10,9 +10,8 @@
  *      队列清空、提案持久化文件移除、目标文件原内容保持不变。
  *   W3 editor:move-entry + status:set/sync-rename/sync-move —— 章节锁定 → 重命名 →
  *      锁定拖拽被拦截 → 解锁后跨目录移动 → 新路径重新锁定，status.json 键随每次操作同步迁移。
- *   W4 pipeline:delete —— 模板创建的流水线经气泡确认删除：卡片消失、持久化定义文件移除。
  *   W5 外部小说导入快捷入口（直接导入：零确认零对话轮）—— 文件/目录双入口选稿累积、
- *      「确定导入」秒级置备（占位建书 + 收编三层目录）后后台无人值守跑完归档流水线、
+ *      「确定导入」秒级置备（占位建书 + 收编三层目录）后进入无人值守导入流程、
  *      末尾产出对比审查报告、书名启发式回写建书；本环境无模型 → architect 降级空决策；
  *      挂载/直启通道伪造路径 fail-closed。
  *   W5b 导入快捷区失败车道 —— 选择期 skipped（超限/不可读）中文警示；不可解码原稿提交拒绝不建书。
@@ -22,7 +21,7 @@
  * 渲染进程 console.error / pageerror 全程审计（closeElectronSession 统一断言）。
  */
 import { test, expect, type Page } from '@playwright/test'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
@@ -52,7 +51,6 @@ const novelDir = () => resolveNovelDir(session, novelName)
 const statusFile = () => join(novelDir(), '.inkmind', 'status.json')
 /** 提案目录已随审阅面整体退役：W2 反向断言它不再被创建 */
 const proposalsDir = () => join(novelDir(), '.inkmind', 'proposals')
-const pipelinesDir = () => join(novelDir(), '.inkmind', 'pipelines')
 
 /** 打开工作台前种子：W3 的待锁定章节文件（W2 只读断言目标原稿，不预置任何提案） */
 async function seedFixtures() {
@@ -83,11 +81,6 @@ async function openWorkspace() {
 async function statusMigration(nextKey: string, oldKey: string): Promise<string> {
   const { files } = await readJson<StatusFileShape>(statusFile())
   return JSON.stringify({ next: files[nextKey]?.status ?? null, oldGone: !(oldKey in files) })
-}
-
-async function listJsonFiles(dir: string): Promise<string[]> {
-  if (!existsSync(dir)) return []
-  return (await readdir(dir)).filter(file => file.endsWith('.json'))
 }
 
 test.beforeAll(async () => {
@@ -299,39 +292,6 @@ test('W3 章节状态迁移：锁定 → 重命名 → 锁定拖拽拦截 → �
     async () => (await readJson<StatusFileShape>(statusFile())).files['正文/状态章乙']?.status,
     { timeout: 10_000 },
   ).toBe('locked')
-})
-
-test('W4 流水线删除：模板创建后经气泡确认移除，卡片与持久化文件同步消失', async () => {
-  await workspace.locator('.topbar-btn[title="流水线"]').click()
-  const panel = workspace.locator('section[aria-label="流水线工坊"]')
-  await expect(panel).toBeVisible({ timeout: 5_000 })
-
-  // 从模板创建（pipeline.spec.ts P-009 口径）
-  await panel.getByRole('button', { name: '从模板创建' }).click()
-  const picker = workspace.locator('[role="dialog"]').filter({ hasText: '从模板创建流水线' })
-  await expect(picker).toBeVisible()
-  await picker.locator('.template-card').first().click()
-  await picker.getByRole('button', { name: '创建流水线' }).click()
-  await expect(workspace.locator('.n-message').filter({ hasText: '已从模板创建' })).toBeVisible({ timeout: 10_000 })
-  await expect(panel.locator('.pipeline-card').first()).toBeVisible({ timeout: 10_000 })
-  // 持久化：.inkmind/pipelines/ 出现唯一定义文件（definition-store createPipeline 落盘）
-  await expect.poll(async () => (await listJsonFiles(pipelinesDir())).length, { timeout: 10_000 }).toBe(1)
-
-  // 删除：卡片红色垃圾桶按钮（纯图标）→ 气泡确认（naive zhCN 默认 positive-text「确认」）
-  const card = panel.locator('.pipeline-card').first()
-  await card.locator('.n-button--error-type').click()
-  // 文案带目标名（同名多条流水线并存时可确认删的是哪条）；新创建的流水线名取自模板展示名
-  const popconfirm = workspace.locator('.n-popconfirm').filter({ hasText: /删除流水线「.+」？/ })
-  await expect(popconfirm).toBeVisible({ timeout: 5_000 })
-  await popconfirm.getByRole('button', { name: '确认' }).click()
-
-  await expect(workspace.locator('.n-message').filter({ hasText: '已删除流水线' })).toBeVisible({ timeout: 10_000 })
-  await expect(panel.locator('.pipeline-card')).toHaveCount(0, { timeout: 10_000 })
-  // 持久化定义文件被删除（definition-store deletePipeline → rm）
-  await expect.poll(() => listJsonFiles(pipelinesDir()), { timeout: 10_000 }).toEqual([])
-
-  await panel.getByRole('button', { name: '关闭流水线工坊' }).click()
-  await expect(panel).toBeHidden({ timeout: 5_000 })
 })
 
 test('W5 外部小说导入：弹窗选稿「确定导入」= 往全局助手发一句等价指令（零确认卡；无模型时如实失败）', async () => {

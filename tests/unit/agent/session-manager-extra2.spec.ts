@@ -1689,7 +1689,7 @@ describe('写作上下文四件', () => {
     expect(prompt).not.toContain('ghost')
   })
 
-  it('章纲/总纲的 .mind/.tl 形态照常注入（与流水线同一大纲扩展名表）', async () => {
+  it('章纲/总纲的 .mind/.tl 形态照常注入（与工作流同一大纲扩展名表）', async () => {
     const anchor = '正文/0002-转折.txt'
     stubReaddir({
       '总纲': [fileEnt('主线.tl')],
@@ -1700,7 +1700,7 @@ describe('写作上下文四件', () => {
     const prompt = await promptOf({ agentId: WRITER, text: 'go', sourcePath: anchor })
     // 大纲三目录走大纲扩展名表（dir-listing.listOutlineFiles）：.mind 章纲、.tl 总纲与 .md 同权；
     // 旧实现用文本口径（contextTextFilePattern）枚举，.mind/.tl 章纲会在 GUI 车道被当成「缺章纲」
-    // 而流水线车道（pipeline/inputs.ts）照常注入——同一产物两条车道两个答案
+    // 而工作流车道（工作流节点输入）照常注入——同一产物两条车道两个答案
     expect(prompt).toContain('【mainOutline｜总纲/主线.tl】')
     expect(prompt).toContain('【chapterOutline｜章纲/0002-转折.mind】')
     // 章纲目录下的非大纲文件不注入（章纲口径只认 .md/.mind/.tl）

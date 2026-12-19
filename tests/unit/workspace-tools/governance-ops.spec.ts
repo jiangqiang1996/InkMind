@@ -80,7 +80,7 @@ describe('update_app_settings', () => {
     await expect(updateAppSettingsOperation({ patch: { 'agents.readPolicy.rules': '改' } })).rejects.toThrow('受保护配置')
     for (const key of [
       'approval.autoReviewMaxTokens', 'security.maxPathLength', 'limits.readMaxBytes',
-      'files.maxOpenTabs', 'pipeline.maxParallelTasks', 'mcpServer.external.maxResults',
+      'files.maxOpenTabs', 'workflow.maxVisitsLimit', 'mcpServer.external.maxResults',
       'dsh.compaction.modelPolicies', 'agents.delegationToolNames',
       'builtinTools.defaultEnabled', 'imageGeneration.timeoutMs', 'shell.timeoutMs',
     ]) {

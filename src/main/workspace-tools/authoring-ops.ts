@@ -14,7 +14,7 @@ import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { effectiveScriptRanges, isScriptPath } from '../../shared/script-format.js'
 import { loadScreenplayProjectSettings } from '../agent/screenplay-settings.js'
 import { mergeScreenplayRanges } from '../../shared/screenplay-settings.js'
-import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../shared/pipeline/body-inspect.js'
+import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../shared/body-inspect.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 import { isTextFileName } from '../../shared/text-files.js'
 import { describeError } from '../../shared/error-text.js'
@@ -615,8 +615,8 @@ export async function inspectBodyOperation(args: Record<string, unknown>): Promi
   if (paths.length > limit) throw new Error(`一次最多体检 ${limit} 个文件，当前 ${paths.length} 个，请分批调用`)
   let lexicon: FlavorLexicon | undefined
   if (mode === 'flavor') {
-    const lexicons = await resolveFlavorLexicons(join(root, '.inkmind'), [C().pipeline.aiFlavorLexiconPath])
-    lexicon = lexicons.get(C().pipeline.aiFlavorLexiconPath)?.lexicon
+    const lexicons = await resolveFlavorLexicons(join(root, '.inkmind'), [C().bodyInspect.aiFlavorLexiconPath])
+    lexicon = lexicons.get(C().bodyInspect.aiFlavorLexiconPath)?.lexicon
     if (!lexicon) {
       return {
         mode,

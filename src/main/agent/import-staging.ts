@@ -2,7 +2,7 @@
 // 规则全文见仓库根 AGENTS.md §3 的「外部小说导入」段。
 // 本模块只做三件事：建匿名书、把外部源全量镜像进资料目录并出候选表、维护导入态（打开守卫的数据源）。
 // 识别与归纳由模型在导入会话内完成（见 defaults/skills/import-novel）；搬运由搬运层按模型计划逐字执行。
-// 不再有后台流水线：导入全程就是全局助手的一轮对话，模型每一步都在对话里可见。
+// 不再有后台工作流：导入全程就是全局助手的一轮对话，模型每一步都在对话里可见。
 
 import { basename, isAbsolute, join } from 'node:path'
 import { writeFile, mkdir, readFile } from 'node:fs/promises'

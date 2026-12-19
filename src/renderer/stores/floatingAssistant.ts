@@ -729,7 +729,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       console.warn('[floatingAssistant] adoptTask 被拒绝：窗口已有活动任务', taskId)
       return false
     }
-    // 互斥槽位守卫：提交到采纳之间有多段 await，右栏对话/流水线可在此窗口内合法占槽
+    // 互斥槽位守卫：提交到采纳之间有多段 await，右栏对话/工作流可在此窗口内合法占槽
     // （ArticleRewriteDialog 的预检只覆盖提交前一刻）。异模式槽位按占用拒绝——无参
     // aiMode.clear() 会把在跑任务的互斥一并抹掉（chat store 同纪律：定向 clear('chat')），
     // 主进程任务照常运行而渲染层防线失守，其它入口可再次启动同类任务且终态 clear 永失配

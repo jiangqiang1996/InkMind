@@ -8,38 +8,38 @@ import { describe, expect, it } from 'vitest'
 import {
   chatFileOutputInstruction,
   fileOutputInstructionFor,
-  pipelineFileOutputInstruction,
+  workflowFileOutputInstruction,
 } from '../../../src/main/agent/file-output-instruction.js'
 import { C } from '../../../src/shared/app-config.js'
 
 describe('fileOutputInstructionFor 工具面门控', () => {
   it('write 未授权即整段不注入（连工具名都不得出现）', () => {
     expect(fileOutputInstructionFor(undefined, [])).toBe('')
-    expect(fileOutputInstructionFor('pipeline', ['read', 'chapter_write'])).toBe('')
+    expect(fileOutputInstructionFor('workflow', ['read', 'chapter_write'])).toBe('')
   })
 
-  it('write 已授权：聊天场景注入 chat 文案，流水线场景注入 pipeline 文案', () => {
+  it('write 已授权：聊天场景注入 chat 文案，工作流场景注入 workflow 文案', () => {
     expect(fileOutputInstructionFor(undefined, ['write'])).toBe(chatFileOutputInstruction())
     expect(fileOutputInstructionFor('chat', ['write'])).toBe(chatFileOutputInstruction())
-    expect(fileOutputInstructionFor('pipeline', ['write'])).toBe(pipelineFileOutputInstruction())
+    expect(fileOutputInstructionFor('workflow', ['write'])).toBe(workflowFileOutputInstruction())
   })
 
   it('chapter_write 一并授权才追加整篇正文规则（且接在场景文案之后）', () => {
-    const without = fileOutputInstructionFor('pipeline', ['write'])
+    const without = fileOutputInstructionFor('workflow', ['write'])
     expect(without).not.toContain(C().fileOutputInstructions.bodyWhole)
-    const withBody = fileOutputInstructionFor('pipeline', ['write', 'chapter_write'])
+    const withBody = fileOutputInstructionFor('workflow', ['write', 'chapter_write'])
     expect(withBody).toContain(C().fileOutputInstructions.bodyWhole)
-    expect(withBody.startsWith(C().fileOutputInstructions.pipeline)).toBe(true)
+    expect(withBody.startsWith(C().fileOutputInstructions.workflow)).toBe(true)
   })
 
-  it('工厂函数与常量真源逐字一致（chat/pipeline 两段）', () => {
+  it('工厂函数与常量真源逐字一致（chat/workflow 两段）', () => {
     expect(chatFileOutputInstruction()).toBe(C().fileOutputInstructions.chat)
-    expect(pipelineFileOutputInstruction()).toBe(C().fileOutputInstructions.pipeline)
+    expect(workflowFileOutputInstruction()).toBe(C().fileOutputInstructions.workflow)
   })
 
   it('readBeforeWrite 开关与 read 授权同时成立才追加「覆写既有文件前先读」规则', () => {
     // 写入基线取模型最近一次观察到的内容：提示词必须与这道闸门同口径
-    // ① 开关未开（无观察台账的车道：流水线/委派）→ 不注入
+    // ① 开关未开（无观察台账的车道：工作流/委派）→ 不注入
     expect(fileOutputInstructionFor('chat', ['write', 'read'])).not.toContain(C().fileOutputInstructions.readBeforeWrite)
     // ② 开关开但 read 未授权 → 其工具名不得出现
     expect(fileOutputInstructionFor('chat', ['write'], { readBeforeWrite: true })).not.toContain(C().fileOutputInstructions.readBeforeWrite)
@@ -58,7 +58,7 @@ describe('fileOutputInstructionFor 工具面门控', () => {
   })
 
   it('场景文案承载核心语义：write 优先、外部文件只读、写后简述', () => {
-    for (const text of [chatFileOutputInstruction(), pipelineFileOutputInstruction()]) {
+    for (const text of [chatFileOutputInstruction(), workflowFileOutputInstruction()]) {
       expect(text).toContain('必须调用 write 工具把完整最终内容写入目标文件')
       expect(text).toContain('不得只把内容发送到对话消息中')
       expect(text).toContain('外部文件（包括上下文中的外部参考资料）只读、不得写入')
@@ -66,11 +66,11 @@ describe('fileOutputInstructionFor 工具面门控', () => {
     }
   })
 
-  it('场景差异句各自在场不串台：对话侧先确认路径，流水线侧无人值守按唯一可推断路径', () => {
+  it('场景差异句各自在场不串台：对话侧先确认路径，工作流侧无人值守按唯一可推断路径', () => {
     expect(chatFileOutputInstruction()).toContain('先向用户确认路径')
     expect(chatFileOutputInstruction()).toContain('不要猜测或覆盖文件')
-    expect(pipelineFileOutputInstruction()).not.toContain('先向用户确认路径')
-    expect(pipelineFileOutputInstruction()).toContain('若指令未给出路径但可从上下文唯一确定')
-    expect(pipelineFileOutputInstruction()).toContain('选择最合理的路径并在回复中简要说明')
+    expect(workflowFileOutputInstruction()).not.toContain('先向用户确认路径')
+    expect(workflowFileOutputInstruction()).toContain('若指令未给出路径但可从上下文唯一确定')
+    expect(workflowFileOutputInstruction()).toContain('选择最合理的路径并在回复中简要说明')
   })
 })

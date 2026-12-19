@@ -140,7 +140,7 @@ describe('工作空间覆盖层深合并', () => {
     const snapshot = main.loadAppConstants()
     expect(snapshot.theme.darkBackground).toBe('#000000')
     expect(snapshot.theme.lightBackground).toBe(FACTORY.theme.lightBackground)
-    expect(snapshot.pipeline).toEqual(FACTORY.pipeline)
+    expect(snapshot.workflow).toEqual(FACTORY.workflow)
     expect(warnMessages()).toHaveLength(0)
   })
 

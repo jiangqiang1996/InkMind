@@ -8,7 +8,7 @@ import { writeWholeScript, patchScript, inspectScriptFile } from '../../../src/m
 import { getVersionRepository, releaseVersionRepository } from '../../../src/main/agent/version-repository.js'
 import { C } from '../../../src/shared/app-config.js'
 import { parseScript } from '../../../src/shared/script-format.js'
-import { hashString } from '../../../src/shared/pipeline/fingerprint.js'
+import { hashString } from '../../../src/shared/hash.js'
 import { rmWithRetry } from '../../helpers/cleanup'
 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd() } }))

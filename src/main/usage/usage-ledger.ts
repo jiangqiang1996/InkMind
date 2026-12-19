@@ -164,25 +164,3 @@ export function queryUsage(query: UsageQuery): Promise<UsageSummary[]> {
   queue = task.then(() => undefined, () => undefined)
   return task
 }
-
-/**
- * sessionId 前缀求和（流水线熔断的 token 口径）。
- * 会话 id 恒为 `pipeline:<runId>:<unitKey>`，前缀 `pipeline:<runId>:` 精确圈定本轮全部会话
- * （语义核验会话同前缀故一并计入）；分组维度里没有 sessionId，故此处直接逐行归约。
- */
-export function reduceUsageBySessionPrefix(prefix: string): Promise<{ input: number; output: number; cacheRead: number }> {
-  ensureQueueRecovery()
-  const task = queue.then(async () => {
-    const totals = { input: 0, output: 0, cacheRead: 0 }
-    for (const row of await readAll()) {
-      if (!row.sessionId.startsWith(prefix)) continue
-      totals.input += row.usage.input
-      totals.output += row.usage.output
-      totals.cacheRead += row.usage.cacheRead
-    }
-    return totals
-  })
-  queue = task.then(() => undefined, () => undefined)
-  return task
-}
-

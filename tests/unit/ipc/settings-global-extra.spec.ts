@@ -24,7 +24,6 @@ const {
   mockReadJson, mockWriteJson, mockWriteTextAtomically,
   mockApplyThemeVariant, mockApplyThemePalette, mockGetCurrentThemeVariant, mockGetCurrentThemePalette,
   mockReadAgentPresetsFile, mockWriteAgentPresetsFile,
-  mockSaveTemplate, mockDeleteTemplate, mockResetTemplatesToDefaults, mockMergeFactoryTemplates, mockListAllTemplates,
   mockReadGlobalInstructions,
   mockMcpConfigPath, mockReadMcpConfigText, mockParseMcpConfig, mockSaveMcpConfigText,
   mockExportSettingsArchive, mockImportSettingsArchive,
@@ -52,11 +51,6 @@ const {
   mockGetCurrentThemePalette: vi.fn(),
   mockReadAgentPresetsFile: vi.fn(),
   mockWriteAgentPresetsFile: vi.fn(),
-  mockSaveTemplate: vi.fn(),
-  mockDeleteTemplate: vi.fn(),
-  mockResetTemplatesToDefaults: vi.fn(),
-  mockMergeFactoryTemplates: vi.fn(),
-  mockListAllTemplates: vi.fn(),
   mockReadGlobalInstructions: vi.fn(),
   mockMcpConfigPath: vi.fn(),
   mockReadMcpConfigText: vi.fn(),
@@ -132,13 +126,6 @@ vi.mock('../../../src/main/agent/agent-presets.js', () => ({
   writeAgentPresetsFile: mockWriteAgentPresetsFile
 }))
 
-vi.mock('../../../src/main/pipeline/template-store.js', () => ({
-  saveTemplate: mockSaveTemplate,
-  deleteTemplate: mockDeleteTemplate,
-  resetTemplatesToDefaults: mockResetTemplatesToDefaults,
-  mergeFactoryTemplates: mockMergeFactoryTemplates,
-  listAllTemplates: mockListAllTemplates
-}))
 
 vi.mock('../../../src/main/agent/workspace-context.js', () => ({
   readGlobalInstructions: mockReadGlobalInstructions
@@ -177,11 +164,11 @@ vi.mock('../../../src/main/agent/plugin-loader.js', () => ({
 }))
 
 // 网络自动恢复排程（迁移前后动态 import）：不在单测里真扫运行记录，只钉调用根
-const mockScheduleNetworkRunResumes = vi.hoisted(() => vi.fn(async () => {}))
-const mockStopNetworkRunResumes = vi.hoisted(() => vi.fn())
-vi.mock('../../../src/main/pipeline/startup-auto-resume.js', () => ({
-  scheduleNetworkRunResumes: mockScheduleNetworkRunResumes,
-  stopNetworkRunResumes: mockStopNetworkRunResumes,
+const mockResumeIncompleteWorkflows = vi.hoisted(() => vi.fn(async () => {}))
+const mockStopWorkflowRecovery = vi.hoisted(() => vi.fn())
+vi.mock('../../../src/main/workflow/startup-recovery.js', () => ({
+  resumeIncompleteWorkflows: mockResumeIncompleteWorkflows,
+  stopWorkflowRecovery: mockStopWorkflowRecovery,
 }))
 
 vi.mock('../../../src/main/logger.js', () => ({
@@ -294,7 +281,6 @@ beforeEach(() => {
   mockGetCurrentThemePalette.mockReturnValue('ink')
   mockReadAgentPresetsFile.mockResolvedValue({ base: 'cb', agents: {} })
   mockWriteAgentPresetsFile.mockResolvedValue(undefined)
-  mockResetTemplatesToDefaults.mockResolvedValue([])
   mockReadGlobalInstructions.mockResolvedValue(null)
   mockMcpConfigPath.mockResolvedValue(MCP_PATH)
   mockReadMcpConfigText.mockResolvedValue('{}')
@@ -420,7 +406,7 @@ describe('settings:binding:save', () => {
 describe('settings:workspace:migrate', () => {
   const TARGET = '/target-dir'
 
-  it('导入/流水线在途时拒绝迁移（与恢复出厂同源忙判定，不动任何常驻服务）', async () => {
+  it('导入/工作流在途时拒绝迁移（与恢复出厂同源忙判定，不动任何常驻服务）', async () => {
     stubMigrationTargetOk()
     mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/old-root', novels: [{ id: 'n1' }], uiPreferences: {} })
     importGate.running.add('n1')
@@ -474,13 +460,10 @@ describe('settings:workspace:migrate', () => {
     mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/old-root', novels: [], uiPreferences: {} })
     mockMigrateWorkspace.mockRejectedValueOnce(new Error('搬迁失败'))
     mockRestartWorkspaceConfigWatch.mockRejectedValueOnce(new Error('重挂失败'))
-    mockScheduleNetworkRunResumes.mockRejectedValueOnce(new Error('重排失败'))
     await expect(getHandler(CH.SETTINGS_WORKSPACE_MIGRATE)({}, { toPath: TARGET })).rejects.toThrow('搬迁失败')
     await vi.waitFor(() => {
       expect(mockRestartWorkspaceConfigWatch).toHaveBeenCalled()
       expect(mockStartPluginWatch).toHaveBeenCalled()
-      expect(mockScheduleNetworkRunResumes).toHaveBeenCalledWith(expect.objectContaining({ workspaceRoot: '/old-root' }))
-      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'settings', expect.stringContaining('迁移失败后网络自动恢复重排失败'))
     })
   })
 
@@ -497,14 +480,11 @@ describe('settings:workspace:migrate', () => {
     }
     mockFromWebContents.mockReturnValue(win)
     const sender = { isDestroyed: vi.fn(() => false), send: vi.fn() }
-    mockScheduleNetworkRunResumes.mockRejectedValueOnce(new Error('重排失败'))
 
     const result = await getHandler(CH.SETTINGS_WORKSPACE_MIGRATE)({ sender }, { toPath: TARGET })
 
     expect(result).toEqual({ success: true })
     await vi.waitFor(() => {
-      expect(mockScheduleNetworkRunResumes).toHaveBeenCalledWith(expect.objectContaining({ workspaceRoot: TARGET }))
-      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'settings', expect.stringContaining('网络自动恢复迁移重排失败'))
     })
     expect(wm.waitForWindowClosed).toHaveBeenCalledWith(win, C().misc.migrationWindowCloseTimeoutMs)
     expect(win.close).toHaveBeenCalledTimes(1)
@@ -790,30 +770,7 @@ describe('settings:agent-presets:save', () => {
   })
 })
 
-describe('settings:template:reset-defaults', () => {
-  it('以内置模板全量重建并返回出厂列表', async () => {
-    const tpl = { id: 'tpl-1', name: '出厂模板' }
-    mockResetTemplatesToDefaults.mockResolvedValue([tpl])
-    const result = await getHandler(CH.SETTINGS_TEMPLATE_DEFAULTS_RESET)()
-    expect(result).toEqual({ success: true, templates: [tpl] })
-    expect(mockResetTemplatesToDefaults).toHaveBeenCalledWith(INKMIND)
-  })
-})
 
-describe('settings:template:merge-factory', () => {
-  it('增量补齐出厂模板：回报新增条目与补齐后的完整清单', async () => {
-    const added = { id: 'tpl-new', name: '新增出厂模板' }
-    mockMergeFactoryTemplates.mockResolvedValue([added])
-    mockListAllTemplates.mockResolvedValue([{ id: 'tpl-1', name: '原有模板' }, added])
-    const result = await getHandler(CH.SETTINGS_TEMPLATE_FACTORY_MERGE)()
-    expect(result).toEqual({
-      success: true,
-      templates: [{ id: 'tpl-1', name: '原有模板' }, added],
-      added: ['tpl-new']
-    })
-    expect(mockMergeFactoryTemplates).toHaveBeenCalledWith(INKMIND)
-  })
-})
 
 describe('settings:global:get', () => {
   it('指令文件缺失时归一空串，并返回双路径', async () => {
