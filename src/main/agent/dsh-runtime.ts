@@ -1726,6 +1726,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       ...(parentIdentity.readPolicyText ? { readPolicyText: parentIdentity.readPolicyText } : {}),
       // 技能族可见性随父继承：子代理不获得父所无的技能工具面
       skillToolsVisible: parentIdentity.skillToolsVisible,
+      toolDomain: parentIdentity.toolDomain,
       // 采样温度随父继承：子会话的 agentId 就是父代理 id（同一代理的子任务），
       // 温度是代理级配置，与工具面一样整棵树一致
       ...(parentIdentity.temperature === undefined ? {} : { temperature: parentIdentity.temperature }),
@@ -2101,6 +2102,9 @@ interface DshSessionOptions {
    *  模型级与绑定级偏好，不落盘（一次临时调整不改持久默认） */
   thinkingLevel?: string
   scope?: AgentToolScope
+  /** 工具面/目录指南域：与对话宿主面 hostSurface 解耦（跨书委派 / 外部 MCP 小说会话对话面在列表窗，文件域仍是目标小说）。
+   *  缺省按 scope.hostSurface 推导：list → list，否则 novel */
+  domain?: ToolDomain
   allowedTargetPath?: string
   /** 改写会话的目标文件（rewrite/generate 的 sourcePath）：正文路径据此对 write 放行，
    *  语义与裁决见 dsh-tools 的 refuseBodyPathWrite */
@@ -2383,7 +2387,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   // 「未授权工具对代理完全不可见」是硬契约——提示词里提及其名字同样算感知，故一律按名单过滤。
   // 作用域硬闸随会话域生效：小说域会话剔除列表页专用工具组（建书/导入/全局设置），
   // 绑定表怎么写都拿不到——「小说内的代理不能创建新书」在这一层收口。
-  const sessionDomain: ToolDomain = options.scope?.hostSurface === 'list' ? 'list' : 'novel'
+  const sessionDomain: ToolDomain = options.domain ?? (options.scope?.hostSurface === 'list' ? 'list' : 'novel')
   const resolvedAllowedTools: string[] = options.allowedTools
     ? filterToolsForDomain([...options.allowedTools], sessionDomain)
     : agentId
@@ -2423,7 +2427,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   // 不向只读会话或已收回 shell 的代理讲授它调不动的工具。构建失败为有意降级（warn 留痕）。
   const directoryGuide = await buildDirectoryGuide(cwd, {
     allowedTools: promptTools,
-    surface: scope?.hostSurface === 'list' ? 'list' : 'novel',
+    surface: sessionDomain === 'list' ? 'list' : 'novel',
   })
     .catch((error: unknown) => {
       console.warn('[dsh-runtime] 目录指南构建失败，会话将以无目录指南继续:', error)
@@ -2451,6 +2455,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       denyTools: options.denyTools ? [...options.denyTools] : [],
       ...(options.readonlySession === true ? { readonlySession: true } : {}),
       directoryGuide: directoryGuide ?? undefined,
+      toolDomain: sessionDomain,
       ...(readPolicyText ? { readPolicyText } : {}),
       // 代理采样温度：随身份下发，子代理身份桥同步继承（同一 agentId 的委派会话同温度）
       ...(modelCall.temperature === undefined ? {} : { temperature: modelCall.temperature }),

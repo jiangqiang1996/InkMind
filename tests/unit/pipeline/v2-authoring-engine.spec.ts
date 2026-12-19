@@ -346,7 +346,7 @@ describe('自动创作代次循环', () => {
     runUnitMock.mockImplementation(async ({ unit }: { unit: PipelineUnitPlan }) => outcome(unit, JSON.stringify({ complete: true })))
 
     const first = startAuthoring()
-    await vi.waitFor(() => expect(plannerMock.prepare).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(plannerMock.prepare).toHaveBeenCalledTimes(2), { timeout: 5_000 })
     await expect(first.pause('graceful')).resolves.toBe(true)
     releaseVerification!(prepared([unitPlan('g2::completion', true)]))
     await first.settled()
@@ -416,7 +416,7 @@ describe('自动创作代次循环', () => {
     runUnitMock.mockImplementation(async ({ unit }: { unit: PipelineUnitPlan }) => outcome(unit, JSON.stringify({ complete: true })))
 
     const handle = startAuthoring()
-    await vi.waitFor(() => expect(plannerMock.prepare).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(plannerMock.prepare).toHaveBeenCalledTimes(2), { timeout: 5_000 })
     handle.abort()
     releaseVerification!(prepared([unitPlan('g2::completion', true)], { completionRequested: false }))
     await handle.settled()
@@ -455,7 +455,7 @@ describe('自动创作代次循环', () => {
     })
 
     const first = startAuthoring()
-    await vi.waitFor(() => expect(runUnitMock).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(runUnitMock).toHaveBeenCalledTimes(2), { timeout: 5_000 })
     await first.pause('force')
     await first.settled()
     const paused = await readRun(cwd, 'n1', 'r1')

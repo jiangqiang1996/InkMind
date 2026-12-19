@@ -983,39 +983,39 @@ async function buildSkillTreeNodes(
 /** 读取全部技能的目录树（与 listSkillFiles 同一枚举口径：只认工作空间 .inkmind/skills） */
 export async function listSkillTree(agentDir: string): Promise<SkillTreeResponse> {
   const skillsDir = join(agentDir, C().paths.skillsDir)
-  const [files, states, dirEntries] = await Promise.all([
+  const [files, states] = await Promise.all([
     listSkillFiles(agentDir),
     resolveSkillEnableStates(agentDir).catch(() => new Map<string, { state: 'on' | 'off' }>()),
-    readdir(skillsDir, { withFileTypes: true }).catch(() => [] as Array<{ name: string; isDirectory(): boolean }>),
   ])
   const byId = new Map(files.map(skill => [skill.id, skill]))
-  const dirNames = new Set(dirEntries.filter(entry => entry.isDirectory()).map(entry => entry.name))
   const budget = { left: C().skills.browser.maxTreeEntries }
   const roots: SkillTreeNode[] = []
   for (const id of [...byId.keys()].sort((a, b) => compareNaturalName(a, b))) {
-    // 单文件形态（<id>.md）没有目录可展开：根节点自身即文件
-    if (!dirNames.has(id)) {
-      const abs = join(skillsDir, `${id}.md`)
-      let size = 0
-      try {
-        size = (await lstat(abs)).size
-      } catch {
-        continue
-      }
-      roots.push({ key: id, label: `${id}.md`, kind: 'file', path: `${id}.md`, size, text: true, skill: byId.get(id) })
+    // 目录形态按实际目录定位（skill.json 清单 id 与目录名可不同）；单文件形态（<id>.md）根节点自身即文件
+    const dir = await resolveSkillDir(agentDir, id)
+    if (dir) {
+      const dirName = basename(dir)
+      budget.left -= 1
+      const children = await buildSkillTreeNodes(skillsDir, dirName, id, 1, budget)
+      const skill = byId.get(id)
+      roots.push({
+        key: id,
+        label: dirName,
+        kind: 'skill',
+        path: dirName,
+        children,
+        ...(skill ? { skill: { ...skill, disabledState: states.get(id)?.state ?? 'on' } } : {}),
+      })
       continue
     }
-    budget.left -= 1
-    const children = await buildSkillTreeNodes(skillsDir, id, id, 1, budget)
-    const skill = byId.get(id)
-    roots.push({
-      key: id,
-      label: id,
-      kind: 'skill',
-      path: id,
-      children,
-      ...(skill ? { skill: { ...skill, disabledState: states.get(id)?.state ?? 'on' } } : {}),
-    })
+    const abs = join(skillsDir, `${id}.md`)
+    let size = 0
+    try {
+      size = (await lstat(abs)).size
+    } catch {
+      continue
+    }
+    roots.push({ key: id, label: `${id}.md`, kind: 'file', path: `${id}.md`, size, text: true, skill: byId.get(id) })
   }
   return { skills: roots, truncated: budget.left <= 0 }
 }
@@ -1025,19 +1025,24 @@ export async function readSkillFileText(agentDir: string, skillId: string, relPa
   if (!isKebabSkillId(skillId)) throw new Error('技能 ID 无效')
   const skillsDir = join(agentDir, C().paths.skillsDir)
   const root = skillsDir
-  // 技能包根：目录形态 <id>/ 优先，单文件形态 <id>.md 只允许读它自己
-  const dirCandidate = join(skillsDir, skillId)
-  const dirInfo = await lstat(dirCandidate).catch(() => null)
-  const isDirForm = Boolean(dirInfo?.isDirectory())
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '')
   if (!normalized || normalized === '.') throw new Error('文件路径无效')
   // 上溯段一律拒绝：join 会把 `../reader/SKILL.md` 归一成包内合法路径，
   // 「越界输入被静默纠偏」既误导调用方也模糊了越界判定的边界
   if (normalized.split('/').includes('..')) throw new Error('文件路径无效')
-  const insideDirForm = normalized === skillId || normalized.startsWith(`${skillId}/`)
-  const target = isDirForm
-    ? join(skillsDir, insideDirForm ? normalized : `${skillId}/${normalized}`)
-    : join(skillsDir, `${skillId}.md`)
+  // 目录形态按清单/实际目录定位（skill.json 的 id 可与目录名不同）；其余按单文件 <id>.md
+  const dir = await resolveSkillDir(agentDir, skillId)
+  let target: string
+  if (dir) {
+    const dirName = basename(dir)
+    let rel = normalized
+    if (rel === dirName || rel === skillId) rel = ''
+    else if (rel.startsWith(`${dirName}/`)) rel = rel.slice(dirName.length + 1)
+    else if (rel.startsWith(`${skillId}/`)) rel = rel.slice(skillId.length + 1)
+    target = rel === '' ? dir : join(dir, rel)
+  } else {
+    target = join(skillsDir, `${skillId}.md`)
+  }
   assertCanonicalPathWithinRoot(root, target, { kind: 'file', blockConfig: true })
   const info = await lstat(target)
   if (info.isSymbolicLink()) throw new Error('技能路径包含链接，已拒绝')

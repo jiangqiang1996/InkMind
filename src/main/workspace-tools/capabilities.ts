@@ -26,6 +26,7 @@ import { persistentSessionId } from '../agent/session-keys.js'
 import type { AgentFileCommit } from '../agent/dsh-tools.js'
 import { resolveNovelTarget } from '../agent/novel-path.js'
 import { isBodyPath } from '../../shared/body-format.js'
+import { isScriptPath } from '../../shared/script-format.js'
 import { discardDraftsForTask } from '../agent/chapter-draft.js'
 import { acquireBackgroundTaskLease, releaseBackgroundTaskLease } from '../fs/background-lease.js'
 import { loadVersionRepository } from '../agent/version-repository-loader.js'
@@ -211,7 +212,7 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
     let session: Awaited<ReturnType<typeof import('../agent/dsh-runtime.js').createDshSession>> | undefined
     try {
       const dsh = await dshRuntimeModule()
-      const allowedTools = await resolveAgentAllowedTools(agentDir, input.agentId, dsh.runtimeToolNames())
+      const allowedTools = await resolveAgentAllowedTools(agentDir, input.agentId, dsh.runtimeToolNames(), 'novel')
       // 中止判定必须落在首个 await 之后：调用方拿到 taskId 才能调 chat_abort，
       // 放在 await 之前时信号必然为 false，那行判定是永不触发的死代码。
       if (controller.signal.aborted) throw new Error('任务已中止')
@@ -235,6 +236,8 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
         // 外部 MCP 对话没有小说窗转录面：审批/问答统一路由到列表窗，避免无窗后台会话
         // 回退列表窗后仍携带 novel 宿主面，被渲染层丢弃而永久等待。
         scope: { novelId, sessionId: historyKey, taskId, hostSurface: 'list' },
+        // 对话面在列表窗（无小说窗转录面），工具域与目录指南仍属目标小说
+        domain: 'novel',
         feature: 'global-assistant',
         persona,
         // 持久会话：同值 sessionId 的后续调用经 dsh 持久化层 resume 同一份模型上下文；
@@ -421,6 +424,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       // 正文同理：`<小说目录>/正文/…` 重键后即正文路径，必须改道章节事务（write_file 不提供改写例外）。
       const resolved = await resolveNovelTarget(root, path, null)
       if (isBodyPath(resolved?.relPath ?? path)) throw new Error(C().uiMessages.writeRefusesBodyPath)
+      if (isScriptPath(resolved?.relPath ?? path)) throw new Error(C().uiMessages.writeRefusesScriptPath)
       const result = await writeAgentFile({
         cwd: root,
         novelId: C().globalAssistant.sessionId,

@@ -205,7 +205,13 @@ interface QueuedLock {
 }
 
 const mutationQueues = new Map<string, QueuedLock>()
-const heldLocks = new AsyncLocalStorage<ReadonlySet<string>>()
+/** 持锁上下文带 active 位：持锁任务结束后，从它派生但未等待的游离续体即使继承了旧 Set，
+ *  也不得把已释放的键当成仍持有而绕过锁；keys 随持有状态复用，避免每次重入复制。 */
+interface MutationLockHolder {
+  keys: ReadonlySet<string>
+  active: boolean
+}
+const heldLocks = new AsyncLocalStorage<MutationLockHolder>()
 
 function lockKey(rootPath: string, targetPath: string): string {
   return `${filesystemPathKey(resolve(rootPath))}\u0000${filesystemPathKey(isAbsolute(targetPath) ? resolve(targetPath) : resolve(rootPath, targetPath))}`
@@ -250,10 +256,11 @@ export function bumpWorkspaceMutationGeneration(): void {
 /** 多路径操作按规范化锁键排序后获取，避免 rename/move 的双路径锁形成环。 */
 export function withWorkspaceMutationLocks<T>(rootPath: string, targetPaths: readonly string[], task: () => Promise<T>): Promise<T> {
   const keys = [...new Set(targetPaths.map(path => lockKey(rootPath, path)))].sort()
-  const held = heldLocks.getStore() ?? new Set<string>()
+  const inherited = heldLocks.getStore()
   return (async () => {
     const releases: Array<() => void> = []
-    const acquired = new Set(held)
+    const acquired = new Set(inherited?.active === true ? inherited.keys : [])
+    const holder: MutationLockHolder = { keys: new Set(acquired), active: false }
     try {
       for (const key of keys) {
         // 锁内重入（档案外层锁内调用版本仓库等）：已持有的键跳过获取，自死锁不可能
@@ -261,8 +268,11 @@ export function withWorkspaceMutationLocks<T>(rootPath: string, targetPaths: rea
         releases.push(await acquireMutationLock(key))
         acquired.add(key)
       }
-      return await heldLocks.run(new Set(acquired), task)
+      holder.keys = acquired
+      holder.active = true
+      return await heldLocks.run(holder, task)
     } finally {
+      holder.active = false
       // 代际在任务结算后推进（先于锁释放）：并发读者若在推进前缓存了中途状态，
       // 推进后的下一次刷新仍会重算，不会把中途状态当作最新
       workspaceMutationGeneration += 1

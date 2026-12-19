@@ -1473,6 +1473,7 @@ async function flushPanel(): Promise<void> {
   panelPending.value = false
   panelSaveLabel.value = '保存中…'
   const ok = await writeCard(owner)
+  if (!ok) panelPending.value = true
   panelSaveLabel.value = ok ? '已保存' : '写入失败'
 }
 function closePanel(): void {
@@ -1542,12 +1543,20 @@ async function saveSource(): Promise<boolean> {
     discreteMessage.warning('源码不是合法 JSON，未保存')
     return false
   }
-  graphDoc.value = parsed.doc
+  const previousBaseline = sourceBaseline.value
   const canonical = serializeCharacterGraph(parsed.doc)
+  graphDoc.value = parsed.doc
   sourceBaseline.value = canonical
   sourceDraft.value = canonical
   sourceErrors.value = []
-  return persistGraphContent(canonical)
+  const ok = await persistGraphContent(canonical)
+  if (!ok) {
+    // 非 STALE 写盘失败（未触发重载，草稿仍是本次 canonical）：恢复旧基线使 sourceDirty 重新为真，
+    // 让关闭探针/重试保存不把未落盘源码当成已保存；STALE 已被重载替换为磁盘内容时保持净态。
+    if (sourceDraft.value === canonical) sourceBaseline.value = previousBaseline
+    return false
+  }
+  return true
 }
 /** 手动保存（源码面「保存」与顶部「保存」共用）：落盘结论必须回执，自动防抖保存不打扰 */
 async function saveSourceManually(): Promise<void> {

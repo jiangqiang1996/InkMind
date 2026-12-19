@@ -208,6 +208,7 @@ describe('出厂模板全量编译（defaults 真身逐套过 compilePlan）', (
     }, caseDir, undefined)
     const unit = compiled.plan.units.find(entry => entry.blockPath.includes('draft-novel-chapter'))
     expect(unit?.reads).toEqual([{ of: 'script-context' }, { of: 'writing-context' }])
+    expect(unit?.scriptAnchor).toBe(`剧本/正文/0001-开端.script`)
     expect(unit?.bodyAnchor).toBe('正文/0001-开端.txt')
   })
 

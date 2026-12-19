@@ -20,8 +20,8 @@ import { getCatalogChildren } from '../../shared/design-catalog.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { writeLog } from '../logger.js'
 import { toPosixPath as toPosix } from './posix-path.js'
-import { chapterTitleDomainOf } from '../../shared/chapter-title-uniqueness.js'
-import { assertUniqueChapterOutlineTitle, withChapterTitleMutationLock } from './chapter-title-check.js'
+import { isUnderChapterOutline } from '../../shared/chapter-title-uniqueness.js'
+import { assertUniqueChapterOutlineTitle, assertUniqueChapterOutlineTransfer, withChapterTitleMutationLock } from './chapter-title-check.js'
 
 import { describeError } from '../../shared/error-text.js'
 // 字数统计缓存：key=absPath, value={ mtimeMs, count, gender }
@@ -30,7 +30,7 @@ const wordCountCache = new Map<string, { mtimeMs: number; count: number; gender:
 
 /** 章纲写入额外串行化「查重 + 落盘」；其它文件保持原有写锁链。 */
 function withOptionalChapterTitleLock<T>(cwd: string, relPath: string, task: () => Promise<T>): Promise<T> {
-  return chapterTitleDomainOf(relPath) === 'outline'
+  return isUnderChapterOutline(relPath)
     ? withChapterTitleMutationLock(cwd, task)
     : task()
 }
@@ -532,7 +532,8 @@ export async function moveEntry(cwd: string, srcPath: string, destDirPath: strin
   }
   assertNotConfigPath(toPosix(relative(cwd, destDirAbs)))
   assertNotConfigPath(toPosix(relative(cwd, destAbs)))
-  return withWorkspaceMutationLocks(cwd, [srcAbs, destAbs], async () => {
+  const newEntryCanonical = toPosix(relative(cwd, destAbs))
+  return withOptionalChapterTitleLock(cwd, newEntryCanonical, () => withWorkspaceMutationLocks(cwd, [srcAbs, destAbs], async () => {
     const sourceViolation = await lockViolation(cwd, entryPath, 'move')
     if (sourceViolation) throw new Error(sourceViolation)
     const destinationViolation = await lockViolation(cwd, destCanonical, 'paste')
@@ -558,6 +559,7 @@ export async function moveEntry(cwd: string, srcPath: string, destDirPath: strin
     if (!destinationDir.exists) throw new Error(DEST_DIR_MISSING)
     const target = assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
     if (target.exists) throw new Error(C().uiMessages.entryOpErrors.EEXIST)
+    await assertUniqueChapterOutlineTransfer(cwd, entryPath, newEntryCanonical, 'move')
     // 提交前再次复核源/目标，缩短外部替换父目录或抢占目标造成的竞态窗口。
     assertCanonicalWorkspacePath(cwd, srcAbs, { kind: sourceInfo.isDirectory() ? 'directory' : 'file' })
     assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, kind: 'directory' })
@@ -567,7 +569,7 @@ export async function moveEntry(cwd: string, srcPath: string, destDirPath: strin
     wordCountCache.delete(destAbs)
     invalidateWordCountCacheTree(srcAbs)
     invalidateWordCountCacheTree(destAbs)
-  })
+  }))
 }
 
 /** 复制源树逐段检查链接：cp 保留链接时，根外目标会成为下一次读取/执行的越权载体。 */
@@ -630,7 +632,7 @@ export async function copyEntry(cwd: string, srcPath: string, destDirPath: strin
   const destinationDir = assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, allowMissing: true, kind: 'directory' })
   if (!destinationDir.exists) throw new Error(DEST_DIR_MISSING)
 
-  return withWorkspaceMutationLocks(cwd, [srcAbs, destDirAbs], async () => {
+  return withOptionalChapterTitleLock(cwd, destCanonical, () => withWorkspaceMutationLocks(cwd, [srcAbs, destDirAbs], async () => {
     const destinationViolation = await lockViolation(cwd, destCanonical, 'paste')
     if (destinationViolation) throw new Error(destinationViolation)
     assertCanonicalWorkspacePath(cwd, srcAbs, { kind: sourceInfo.isDirectory() ? 'directory' : 'file' })
@@ -640,15 +642,16 @@ export async function copyEntry(cwd: string, srcPath: string, destDirPath: strin
     await assertCopyTreeHasNoLinks(srcAbs)
     const finalName = resolveCopyName(destDirAbs, basename(srcAbs))
     const destAbs = join(destDirAbs, finalName)
+    const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
     assertInsideCwd(cwd, destAbs)
     assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
+    await assertUniqueChapterOutlineTransfer(cwd, entryPath, finalPath, 'copy')
     await cp(srcAbs, destAbs, { recursive: sourceInfo.isDirectory(), errorOnExist: true, dereference: false }).catch((e: NodeJS.ErrnoException) => {
       throw normalizeEntryOpError(e)
     })
     assertCanonicalWorkspacePath(cwd, destAbs, { kind: sourceInfo.isDirectory() ? 'directory' : 'file' })
-    const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
     return { finalPath }
-  })
+  }))
 }
 
 /** 解析条目的工作空间绝对路径（「复制路径」菜单的唯一数据源）：

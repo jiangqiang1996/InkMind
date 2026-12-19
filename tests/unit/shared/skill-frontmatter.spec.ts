@@ -62,6 +62,15 @@ describe('parseSkillFrontmatter', () => {
     expect(body).toBe('')
   })
 
+  it('UTF-8 BOM 开头仍可解析 frontmatter，正文不含 BOM', () => {
+    const { fields, body } = parseSkillFrontmatter('\uFEFF---\nname: bom-skill\ndescription: 带 BOM 的技能\n---\n\n# 正文\n')
+    expect(fields).toEqual({ name: 'bom-skill', description: '带 BOM 的技能' })
+    expect(body).toBe('# 正文\n')
+    const plain = parseSkillFrontmatter('\uFEFF# 无围栏正文')
+    expect(plain.fields).toEqual({})
+    expect(plain.body).toBe('# 无围栏正文')
+  })
+
   it('切分结果无任何行时按无 frontmatter 兜底（防御分支）', () => {
     // 真实字符串 split 恒返回至少一行；构造无行输入走 lines[0] ?? '' 的缺省侧
     const text = { split: () => [] } as unknown as string

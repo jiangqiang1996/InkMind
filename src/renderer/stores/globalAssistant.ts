@@ -647,16 +647,24 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       // 跨代理上下文接力块：切代理后仅下一轮携带（一次性，取用即清）
       const handoff = pendingHandoff.value
       pendingHandoff.value = null
-      const response = await window.inkmind.globalAssistant.chat({
-        agentId,
-        text: effectiveText,
-        sessionId: requestSessionId,
-        userContextFiles,
-        delivery,
-        ...(handoff ? { handoff } : {}),
-         ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
-         ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
-       }) as AgentTurnResponse
+      let response: AgentTurnResponse
+      try {
+        response = await window.inkmind.globalAssistant.chat({
+          agentId,
+          text: effectiveText,
+          sessionId: requestSessionId,
+          userContextFiles,
+          delivery,
+          ...(handoff ? { handoff } : {}),
+           ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
+           ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
+         }) as AgentTurnResponse
+      } catch (error) {
+        // IPC 未成功受理：接力块放回待用位，失败后重试/下一次发送仍能带上；
+        // 期间若 switchAgent 已生成新接力块则不覆盖
+        if (handoff && pendingHandoff.value === null) pendingHandoff.value = handoff
+        throw error
+      }
       // 全局助手会话恒为非一致性代理，回执必为普通对话形态——出现其它形态即主进程误路由，而非用户态
       if (response.kind !== 'chat') throw new Error('全局对话回执形态意外')
       // 会话已轮换或 sending 窗口期已被本地中止：响应一律不进入对话，各自定向中止已受理任务。

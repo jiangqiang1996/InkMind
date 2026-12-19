@@ -42,14 +42,17 @@ export function resolvePtcBootstrapPath(resourcesPath: string | undefined = (pro
 /** 打包态随应用分发的 Node 根目录（electron-builder extraResources → resources/node） */
 function bundledNodeCandidates(): string[] {
   if (!process.versions.electron) return []
-  const appDir = dirname(process.execPath)
+  // 打包态资源根：Electron 的 process.resourcesPath 在 macOS 是 Contents/Resources（而非可执行文件旁的 resources），
+  // 直接由 execPath 拼目录会让 macOS 包内 Node 永远找不到；非 Electron 模拟/测试回退到可执行文件旁 resources
+  const resourcesRoot = (process as { resourcesPath?: string }).resourcesPath
+    ?? join(dirname(process.execPath), 'resources')
   // 统一布局 = 各平台变体包的解压形态（fetch-node 按包根 strip 一层）：Windows 与
   // macOS/Linux 一样落在 bin/ 下——npm 的 node-* 变体包都把可执行文件放在包内 bin/，
   // 不是官方 Windows zip 的根目录形态（node-dist/win-<arch>/bin/node.exe）
   const arch = process.arch
-  if (process.platform === 'win32') return [join(appDir, 'resources', 'node', `win-${arch}`, 'bin', 'node.exe')]
-  if (process.platform === 'darwin') return [join(appDir, 'resources', 'node', `mac-${arch}`, 'bin', 'node')]
-  return [join(appDir, 'resources', 'node', `linux-${arch}`, 'bin', 'node')]
+  if (process.platform === 'win32') return [join(resourcesRoot, 'node', `win-${arch}`, 'bin', 'node.exe')]
+  if (process.platform === 'darwin') return [join(resourcesRoot, 'node', `mac-${arch}`, 'bin', 'node')]
+  return [join(resourcesRoot, 'node', `linux-${arch}`, 'bin', 'node')]
 }
 
 /** PATH 查找（返回首个可执行命中；win32 附带 PATHEXT 兼容由 access 判定承担） */

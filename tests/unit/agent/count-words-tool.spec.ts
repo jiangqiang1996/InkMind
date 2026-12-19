@@ -207,6 +207,13 @@ describe('count_words 字数口径', () => {
     expect(noRange.autoRange).toBe('chapter')
     expect(noRange.range).toEqual(parseWordRange(C().writing.defaultChapterWords))
     expect(noRange.within).toBe(false)
+
+    // 分卷子目录下的正文同样自动核对（不再只匹配正文直属文件）
+    await mkdir(join(cwd, '正文', '第一卷'), { recursive: true })
+    await writeFile(join(cwd, '正文', '第一卷', '0002-转折.txt'), content, 'utf-8')
+    const nested = JSON.parse(await run('正文/第一卷/0002-转折.txt'))
+    expect(nested.autoRange).toBe('chapter')
+    expect(nested.range).toEqual(parseWordRange(C().writing.defaultChapterWords))
   })
 
   it('区间反了（min 大于 max）按 EAGENT_MODEL 拒绝，不给出恒假的 within', async () => {

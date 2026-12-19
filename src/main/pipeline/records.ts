@@ -397,7 +397,7 @@ function isPipelineUnitPlan(value: unknown): value is PipelineUnitPlanSet['units
   if (value.item !== undefined && (!isRecord(value.item) || typeof value.item.label !== 'string'
     || !isOptionalString(value.item.path) || !isRecord(value.item.placeholders)
     || !Object.values(value.item.placeholders).every(item => typeof item === 'string'))) return false
-  if (!isOptionalString(value.bodyAnchor) || (value.readonly !== undefined && typeof value.readonly !== 'boolean')
+  if (!isOptionalString(value.bodyAnchor) || !isOptionalString(value.scriptAnchor) || (value.readonly !== undefined && typeof value.readonly !== 'boolean')
     || (value.maxParallel !== undefined && !isNonNegativeInteger(value.maxParallel))
     || !isOptionalString(value.maxParallelLoopKey)
     || (value.authoringReceipt !== undefined && value.authoringReceipt !== 'assessment' && value.authoringReceipt !== 'completion')) return false

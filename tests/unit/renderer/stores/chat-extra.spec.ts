@@ -681,6 +681,25 @@ describe('chat store — 补充', () => {
     expect(JSON.parse(JSON.stringify(sent.handoff))).toEqual({ fromAgentId: 'general', text: sent.handoff.text })
   })
 
+  it('switchAgent：发送 IPC 失败时 handoff 放回原位，重试仍携带且成功后不再重复上送', async () => {
+    const { store, inkmind } = await freshChat()
+    await store.sendMessage('第一问')
+    await store.switchAgent('writer')
+    inkmind.agent.chat.mockRejectedValueOnce(new Error('网络抖动'))
+    await store.sendMessage('接着改')
+    const failed = inkmind.agent.chat.mock.calls.at(-1)?.[0] as { handoff?: { fromAgentId: string; text: string } }
+    expect(failed.handoff).toEqual({ fromAgentId: 'general', text: expect.stringContaining('用户：第一问') })
+    // 失败后接力块仍在：下一次发送继续携带同一份（不丢上下文）
+    await store.sendMessage('重试一次')
+    const retried = inkmind.agent.chat.mock.calls.at(-1)?.[0] as { handoff?: unknown }
+    expect(retried.handoff).toEqual(failed.handoff)
+    // 成功受理后一次性消费：再下一轮不再携带
+    store.markStreamingDone(store.activeTaskId as string, 'stop')
+    await store.sendMessage('第三轮')
+    const third = inkmind.agent.chat.mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(third).not.toHaveProperty('handoff')
+  })
+
   // ── failureMessage ────────────────────────────────────────────────────
   it('failureMessage：通过 markStreamingError 验证超时格式化', async () => {
     const { store } = await freshChat()

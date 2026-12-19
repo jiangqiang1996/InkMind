@@ -175,6 +175,8 @@ export class Engine {
   private authoringState: AuthoringState | undefined
   private generationPrepared = false
   private finished = false
+  /** 终态收口的中止/截止 drain 窗口：允许在途单元结算落账，避免已生成的对话/文件被空结果覆盖 */
+  private allowingDrainSettlement = false
   private startedAtMs = 0
   private activeBaseMs = 0
   private workflowRun: WorkflowRunShape | undefined
@@ -1136,7 +1138,8 @@ export class Engine {
     // 供应商迟到的结算回调仍会走到这里——早退若跳过出栈，drainInFlight 会白等满超时
     this.inFlight.delete(unit.plan.key)
     for (const wake of [...this.inFlightWaiters]) wake()
-    if (this.finished || this.orchestrationStopped || this.settled.has(unit.plan.key)) return
+    if ((this.finished || this.orchestrationStopped) && !this.allowingDrainSettlement) return
+    if (this.settled.has(unit.plan.key)) return
     // 累计先于结算快照：settle 内部按当前值落 run.stats，后累计会让 unit-settled 载荷
     // 与暂停快照恒比真实值落后一个单元（终态 finish 才纠正）
     this.stats.modelCalls += outcome.modelCalls
@@ -1337,7 +1340,14 @@ export class Engine {
       // aborted 与 deadline 都经 workflowRun.cancel 取消在途（运行级信号传导到单元会话，在途按
       // interrupted 结算，见 v2-engine.spec 的 deadline 用例）；drain 窗口等迟到的 interrupted 上报，
       // 仍未上报的残留才按 skipped 兜底（收口竞态口径，靠 retry-failed 找回）。
-      if (status === 'aborted' || status === 'deadline') await this.drainInFlight(C().pipeline.runtime.abortDrainMs)
+      if (status === 'aborted' || status === 'deadline') {
+        this.allowingDrainSettlement = true
+        try {
+          await this.drainInFlight(C().pipeline.runtime.abortDrainMs)
+        } finally {
+          this.allowingDrainSettlement = false
+        }
+      }
       // 引擎故障（failed + engineFault）收口时仍未上报的单元按 interrupted 结算（可恢复重跑，
       // retry-failed 可找回）；deadline 与其它终态残留按 skipped 兜底（设计 §3.2 收口竞态口径）。
       if (status !== 'paused') this.markUnsettled(status === 'aborted' || this.engineFault ? 'interrupted' : 'skipped', true)

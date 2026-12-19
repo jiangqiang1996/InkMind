@@ -166,6 +166,28 @@ describe('registerAgentIpc 补充覆盖', () => {
       expect(mockSessionManager.chat.mock.calls[0][1]).not.toHaveProperty('selectionId')
     })
 
+    it('selectedText 按字面透传：保留缩进/换行与纯空白选区；非法形态拒绝', async () => {
+      mockSessionManager.chat.mockResolvedValue({ accepted: true })
+      const literal = '  第一段\n    缩进行  '
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
+        agentId: 'general', text: 'hi', selectedText: literal,
+      })
+      expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ selectedText: literal }))
+
+      mockSessionManager.chat.mockClear()
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
+        agentId: 'general', text: 'hi', selectedText: '   ',
+      })
+      expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ selectedText: '   ' }))
+
+      await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
+        agentId: 'general', text: 'hi', selectedText: 42,
+      })).rejects.toThrow('选中文本无效')
+      await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
+        agentId: 'general', text: 'hi', selectedText: 'x'.repeat(C().validation.chatTextMaxLength + 1),
+      })).rejects.toThrow('选中文本无效')
+    })
+
     it('userContextFiles 裸路径拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: { id: 9 } }, {
         agentId: 'general', text: 'hi', userContextFiles: ['a.md', 'b.md'],

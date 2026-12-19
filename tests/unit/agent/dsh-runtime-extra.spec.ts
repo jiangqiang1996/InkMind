@@ -2174,6 +2174,18 @@ describe('createDshSession 装配', () => {
     expect(mockResolveAgentAllowedTools).not.toHaveBeenCalled()
     await listSurface.session.dispose()
 
+    // 列表窗对话面但显式小说工具域（跨书委派 / 外部 MCP 小说会话）：
+    // 仍按小说域滤列表专用工具，目录指南也必须是小说域指南（不再被 hostSurface 误带成 list）
+    const listHostNovelDomain = await openSession({
+      agentId: 'writer',
+      domain: 'novel',
+      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'list' },
+      allowedTools: ['read', 'create_novel', 'list_novels'],
+    })
+    expect(h.state.identities.get(listHostNovelDomain.agent)!.allowedTools).toEqual(['read'])
+    expect(mockBuildDirectoryGuide).toHaveBeenLastCalledWith('/ws/novel', { allowedTools: ['read'], surface: 'novel' })
+    await listHostNovelDomain.session.dispose()
+
     // ② agentId 现算：绑定表 × 本次运行注册表，并按会话域传作用域（小说域剔除列表页专用组）
     const resolved = await openSession()
     expect(mockResolveAgentAllowedTools).toHaveBeenCalledTimes(1)

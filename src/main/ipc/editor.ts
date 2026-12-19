@@ -1,6 +1,6 @@
 // 02-editor 文件系统 IPC 处理器
 import { ipcMain, BrowserWindow } from 'electron'
-import { join, basename, extname, dirname } from 'node:path'
+import { join, basename, extname, posix } from 'node:path'
 import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
@@ -40,6 +40,12 @@ import { describeError } from '../../shared/error-text.js'
 const EDITOR_PATH_RULES = { allowDot: true, rejectColon: true, stripTrailingSlash: true } as const
 function requireRelativePath(value: unknown, message: string): string {
   return validateRelativePath(value, message, EDITOR_PATH_RULES)
+}
+
+/** 与 file-ops 写盘口径一致的规范相对路径（折叠 ./ 段与冗余分隔符，根归一为空串） */
+function canonicalRelativePath(raw: string): string {
+  const normalized = posix.normalize(raw.replace(/\\/g, '/')).replace(/^\.\//, '').replace(/\/+$/, '')
+  return normalized === '.' ? '' : normalized
 }
 
 /** 读入口的路径结构守卫（与 READ_IMAGE/写/删/移入口同口径）：经 file-ops.resolveEntryAbsPath
@@ -502,8 +508,10 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const newName = requireString(input.newName, '新名称无效')
     const { finalName } = await renameEntry(cwd, oldPath, newName)
     // 透出最终磁盘文件名：validateEntryName trim 后的权威名称，渲染端以 finalName 拼接新路径
-    const dir = dirname(oldPath)
-    void recordEntryPathChange(windowManager, event, cwd, oldPath, dir === '.' ? finalName : `${dir}/${finalName}`)
+    const canonicalOld = canonicalRelativePath(oldPath)
+    const oldDir = canonicalOld.includes('/') ? canonicalOld.slice(0, canonicalOld.lastIndexOf('/')) : ''
+    const canonicalNew = oldDir ? `${oldDir}/${finalName}` : finalName
+    void recordEntryPathChange(windowManager, event, cwd, canonicalOld, canonicalNew)
     return { success: true, finalName }
   })
 
@@ -523,16 +531,11 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const input = requireRecord(data, '移动条目参数无效')
     const srcPath = requireRelativePath(input.srcPath, '源路径无效')
     const destDirPath = requireRelativePath(input.destDirPath, '目标目录路径无效')
+    const canonicalSrc = canonicalRelativePath(srcPath)
+    const canonicalDestDir = canonicalRelativePath(destDirPath)
     await moveEntry(cwd, srcPath, destDirPath)
-    // 结尾斜杠归一（requireRelativePath 保留原样兼容下游）：'dest/' 直拼会产生 'dest//name'
-    // 非规范路径进版本台账，与文件树/渲染端规范相对路径失配；先剥斜杠再判根——
-    // './' 与 '.' 同为工作空间根，先判 '.' 会把 './' 归成 '.'（'a/./' 同理得 'a/./<name>'）
-    const stripped = destDirPath.replace(/\/+$/, '')
-    const destRaw = stripped === '.' ? '' : stripped
-    // finalPath 与 copyEntry 同口径：移动不改名，最终路径 = 目标目录 + 条目名（根目录为裸条目名），
-    // 作为渲染层标签重映射的权威值（避免渲染层自行推导出与磁盘不符的路径）
-    const finalPath = destRaw ? `${destRaw}/${basename(srcPath)}` : basename(srcPath)
-    void recordEntryPathChange(windowManager, event, cwd, srcPath, finalPath)
+    const finalPath = canonicalDestDir ? `${canonicalDestDir}/${basename(canonicalSrc)}` : basename(canonicalSrc)
+    void recordEntryPathChange(windowManager, event, cwd, canonicalSrc, finalPath)
     return { success: true, finalPath }
   })
 

@@ -53,6 +53,11 @@ function markImportActive(novelId: string, ownerTaskId: string): void {
   activeImports.set(novelId, ownerTaskId)
 }
 
+/** 置备后调用方主动回滚（如授权意图已被并发消费、占位书已删除）时摘除在途登记 */
+export function abandonStagedImport(novelId: string): void {
+  activeImports.delete(novelId)
+}
+
 /**
  * 源路径校验（形态 / 绝对路径 / 数量）。
  * 存在性与格式判定不在此层：存在性由 import_novel 工具逐条 stat 回报（区分授权缺失与路径不存在），

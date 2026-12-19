@@ -19,6 +19,7 @@ import {
   scriptDisplayTitle,
   type ScriptDocument,
 } from '../../../src/shared/script-format'
+import { countWords } from '../../../src/shared/word-count'
 
 const SAMPLE = `〔集〕第1集 夜雨
 〔改编自〕正文/0001-开端.txt 9f2c8a1d
@@ -85,7 +86,9 @@ describe('script-format / 解析', () => {
   it('统计场数、字数、角色、地点、内外景与估算时长', () => {
     const doc = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
     expect(doc.stats.scenes).toBe(2)
-    expect(doc.stats.words).toBeGreaterThan(0)
+    // 字数与平台口径同源：全文含元数据头/标题行/人物表，与 count_words 对同一内容的结果一致
+    expect(doc.stats.words).toBe(countWords(SAMPLE))
+    expect(doc.stats.words).toBe(countWords(serializeScript(doc)))
     expect(doc.stats.dialogueWords).toBeGreaterThan(0)
     expect(doc.stats.actionWords).toBeGreaterThan(0)
     expect(doc.stats.characters).toEqual(['管家', '沈砚'])

@@ -523,7 +523,15 @@ export const useChatStore = defineStore('chat', () => {
         ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
         ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {})
       }
-      const raw = await window.inkmind.agent.chat(request)
+      let raw: unknown
+      try {
+        raw = await window.inkmind.agent.chat(request)
+      } catch (error) {
+        // IPC 未成功受理：接力块放回待用位，失败后重试/下一次发送仍能带上；
+        // 期间若 switchAgent 已生成新接力块则不覆盖
+        if (handoff && pendingHandoff.value === null) pendingHandoff.value = handoff
+        throw error
+      }
       const response = raw as AgentTurnResponse
       // 会话已轮换或 sending 窗口期已被本地中止：响应一律不进入对话，且各自定向中止已受理任务
       if (requestSessionId !== sessionId.value) {

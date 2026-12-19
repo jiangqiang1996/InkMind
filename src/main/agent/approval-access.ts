@@ -7,7 +7,10 @@ import type { AgentIdentity } from './dsh-tools.js'
 const PATH_KEYS = ['file_path', 'output_dir'] as const
 
 export function approvalWorkspaceRoot(identity: AgentIdentity): string {
-  return identity.scope.hostSurface === 'list' ? dirname(identity.agentDir) : identity.cwd
+  // 自动审批根按会话工具域：列表页全局会话覆盖整个工作空间（dirname(agentDir)），
+  // 小说域会话（含对话面在列表窗的跨书委派 / 外部 MCP 会话）只覆盖其文件域 cwd
+  const domain = identity.toolDomain ?? (identity.scope.hostSurface === 'list' ? 'list' : 'novel')
+  return domain === 'list' ? dirname(identity.agentDir) : identity.cwd
 }
 
 function targetInsideWorkspace(identity: AgentIdentity, rawPath: unknown): boolean {

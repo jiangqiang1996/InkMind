@@ -92,15 +92,18 @@ export function chunkHumanizeText(
     let rest = paragraph
     let firstPiece = true
     while (rest.length > config.chunkMaxChars) {
-      let cut = rest.lastIndexOf(config.sentenceEnd, config.chunkMaxChars)
-      if (cut < 0) cut = config.chunkMaxChars
+      // 在不超过上限的窗口内找句末标点（匹配起点与标点长度都必须落在上限内），
+      // 找不到则整窗硬切；块长恒不超过 chunkMaxChars，避免上游按上限拒收
+      const searchFrom = config.chunkMaxChars - config.sentenceEnd.length
+      const cut = searchFrom >= 0 ? rest.lastIndexOf(config.sentenceEnd, searchFrom) : -1
+      const end = cut >= 0 ? cut + config.sentenceEnd.length : config.chunkMaxChars
       chunks.push({
-        text: rest.slice(0, cut + 1),
+        text: rest.slice(0, end),
         // 首段硬切与上一块的接缝仍是段落边界；段内后续硬切用空串，不能凭空插空行
         joiner: firstPiece && chunks.length > 0 ? config.paragraphJoiner : '',
       })
       firstPiece = false
-      rest = rest.slice(cut + 1)
+      rest = rest.slice(end)
     }
     if (rest.trim()) {
       pending = [rest]

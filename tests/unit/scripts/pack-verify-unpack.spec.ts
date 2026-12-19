@@ -117,6 +117,18 @@ describe('打包产物解包校验（verify-unpack）', () => {
     }
   })
 
+  it('asar 头标记已解包但 app.asar.unpacked 目录整棵缺失 → 同样失败（不得判通过）', () => {
+    const dir = makeAppDir(true, true)
+    try {
+      rmSync(join(dir, 'resources', 'app.asar.unpacked'), { recursive: true, force: true })
+      const result = verifyAppDir(dir)
+      expect(result.ok).toBe(false)
+      expect(result.problems.join('；')).toContain('缺失')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('产物目录扫描：能认出含 app.asar 的应用目录', () => {
     const dir = makeAppDir(true, true)
     try {

@@ -364,7 +364,7 @@ export async function modelGatewayState(userDataDir: string): Promise<ModelGatew
   if (!current) {
     try {
       await resolveBackend(settings)
-      return stateOf(settings, null, key, lastError ? 'listen-failed' : 'disabled')
+      return stateOf(settings, null, key, lastError ? 'listen-failed' : 'inactive')
     } catch (error) {
       lastError = describeError(error)
       return stateOf(settings, null, key, 'invalid')

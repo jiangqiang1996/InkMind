@@ -10,6 +10,7 @@ import {
   chapterTitleDomainOf,
   chapterTitleOf,
   isChapterTitleFilePath,
+  isUnderChapterOutline,
   summarizeChapterTitleUniqueness,
   type ChapterTitleScope,
   type ChapterTitleUniquenessReport,
@@ -117,6 +118,55 @@ export async function assertUniqueChapterOutlineTitle(
   if (conflicts.length === 0) return
   const message = replacePlaceholder(C().chapterTitleUniqueness.duplicateMessage, '{title}', title)
   writeLog('warn', 'chapter-title', `duplicate_rejected title=${title} target=${targetPath} conflicts=${conflicts.join(',')}`)
+  throw new Error(`${message}：${conflicts.join('、')}`)
+}
+
+// 移动/复制进入章纲域的写前闸门：把来源子树（文件或目录）映射到最终目标路径后，
+// 与现有章纲文件合并核对标题唯一性；move 模式排除将被移走的旧路径，copy 模式保留源文件参与冲突判定。
+async function walkTransferFiles(absDir: string, relPrefix: string, output: string[]): Promise<void> {
+  const entries = await readdir(absDir, { withFileTypes: true })
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() || isInkmindPathSegment(entry.name)) continue
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) await walkTransferFiles(join(absDir, entry.name), rel, output)
+    else if (entry.isFile()) output.push(rel)
+  }
+}
+
+export async function assertUniqueChapterOutlineTransfer(
+  cwd: string,
+  sourceRelPath: string,
+  targetRelPath: string,
+  mode: 'move' | 'copy',
+): Promise<void> {
+  if (!isUnderChapterOutline(targetRelPath)) return
+  const sourceAbs = join(cwd, sourceRelPath)
+  const info = await lstat(sourceAbs)
+  const suffixes: string[] = []
+  if (info.isDirectory()) await walkTransferFiles(sourceAbs, '', suffixes)
+  else suffixes.push('')
+  const sourcePaths = new Set(info.isDirectory()
+    ? suffixes.map(suffix => `${sourceRelPath}/${suffix}`)
+    : [sourceRelPath])
+  const targets = info.isDirectory()
+    ? suffixes.map(suffix => `${targetRelPath}/${suffix}`)
+    : [targetRelPath]
+  const groups = new Map<string, string[]>()
+  const add = (path: string): void => {
+    if (mode === 'move' && sourcePaths.has(path)) return
+    const title = chapterTitleOf(path)
+    if (!title) return
+    const existing = groups.get(title)
+    if (existing) existing.push(path)
+    else groups.set(title, [path])
+  }
+  for (const path of await scanChapterTitleFiles(cwd, 'outline')) add(path)
+  for (const path of targets) add(path)
+  const duplicate = [...groups.entries()].find(([, paths]) => paths.length > 1)
+  if (!duplicate) return
+  const [title, conflicts] = duplicate
+  const message = replacePlaceholder(C().chapterTitleUniqueness.duplicateMessage, '{title}', title)
+  writeLog('warn', 'chapter-title', `duplicate_rejected title=${title} target=${targetRelPath} conflicts=${conflicts.join(',')}`)
   throw new Error(`${message}：${conflicts.join('、')}`)
 }
 

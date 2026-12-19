@@ -557,6 +557,12 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
     expect(state.writeCalls).toHaveLength(0)
   })
 
+  it('剧本正文路径同样改道 script 事务（write_file 不做整集覆盖）', async () => {
+    const result = await call('write_file', { path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0001-夜雨.script`, content: 'x' })
+    expect(rejection(result)).toBe(C().uiMessages.writeRefusesScriptPath)
+    expect(state.writeCalls).toHaveLength(0)
+  })
+
   it('写文件未命中小说目录名与空路径都按工作空间根会话归属（非法形态由直写车道自己拒）', async () => {
     await call('write_file', { path: '临时/草稿.md', content: '草稿\n' })
     expect(state.writeCalls[0]).toMatchObject({ cwd: root, novelId: C().globalAssistant.sessionId })
@@ -662,6 +668,7 @@ describe('对外 MCP 工具：对话任务', () => {
       // 「同一 sessionId 续聊同一上下文」：persistentId 经 chat 能力专属前缀派生（不与渲染层会话键撞键）
       persistentId: `inkmind:n1::${C().paths.chatCapabilitySessionPrefix}${C().paths.agentSessionPrefix}writer`,
       scope: { novelId: 'n1', sessionId: `${C().paths.agentSessionPrefix}writer`, taskId, hostSurface: 'list' },
+      domain: 'novel',
       persona: { prefix: '你是writer', suffix: '代理收尾段', complete: false, includeRuntimeContext: true },
     })
     expect(state.promptCalls[0]?.text).toBe('写第一章')

@@ -55,6 +55,7 @@ import {
   attachImportStagingWindowManager,
   finishImport,
   isImportRunning,
+  abandonStagedImport,
   resolveImportSources,
   settleStagedImportsForTask,
   stageImport,
@@ -149,6 +150,13 @@ describe('import-staging / 置备', () => {
     expect(holders.updateNovelImportState).toHaveBeenCalledWith('C:/ws', 'nv-abc', 'importing', 'C:/fake/config.json')
     expect(isImportRunning('nv-abc')).toBe(true)
     expect(holders.broadcastNovelsChanged).toHaveBeenCalled()
+  })
+
+  it('调用方主动回滚（占位书已删除）时摘除在途登记，不残留阻塞打开', async () => {
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    expect(isImportRunning('nv-abc')).toBe(true)
+    abandonStagedImport('nv-abc')
+    expect(isImportRunning('nv-abc')).toBe(false)
   })
 
   it('置备失败：占位书连同已镜像的原件整体清理，不留空壳书', async () => {

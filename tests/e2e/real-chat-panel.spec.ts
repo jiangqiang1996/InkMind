@@ -73,8 +73,9 @@ interface QuestionAwareSettle {
   sawQuestion: boolean
 }
 
-/** 收敛等待（问答卡形态）：模型可随时经问答卡暂停等待人工作答（回合不结束、发送按钮不恢复，
- *  真实模型对开放式建议更常走该路径）——轮询期间采答案并提交，作答回填后继续等待回合收口。
+/** 收敛等待（问答卡/审批卡形态）：模型可随时经问答卡暂停等待人工作答（回合不结束、发送按钮不恢复，
+ *  真实模型对开放式建议更常走该路径），也可能调用 shell 等需批准的副作用工具（默认 workspace-write 档）——
+ *  轮询期间采答案并提交、对审批卡点允许一次，回答/放行后继续等待回合收口。
  *  返回 settled=true 表示回合自然收口（发送按钮恢复）或出现错误提示；false=超时（调用方决定停流或判失败）。 */
 async function waitForTurnSettledAnsweringQuestions(target: Page, panel: Locator, timeoutMs = 120_000): Promise<QuestionAwareSettle> {
   const deadline = Date.now() + timeoutMs
@@ -99,6 +100,14 @@ async function waitForTurnSettledAnsweringQuestions(target: Page, panel: Locator
       await card.locator('[data-testid="question-submit"]').click({ timeout: 10_000 })
       // 作答回填后卡经 SETTLED 推送出队：出队即证明作答已被受理（未出队则点击落空/校验未过）
       await expect(card).toHaveCount(0, { timeout: 30_000 })
+      continue
+    }
+    const approvalCard = target.locator('.chat-action-dock [data-testid="approval-card"]').first()
+    if (await approvalCard.count() > 0) {
+      // 真实模型可能把开放式提示理解成需要查看工作区/执行命令：默认 workspace-write 档对
+      // shell 等副作用工具要求逐次批准。测试目标是回合收敛，统一允许本次调用继续工具循环。
+      await approvalCard.getByTestId('approval-allow').click({ timeout: 10_000 }).catch(() => undefined)
+      await expect(approvalCard).toHaveCount(0, { timeout: 30_000 }).catch(() => undefined)
       continue
     }
     const hint = target.locator('.chat-message').last().locator('.error-hint')

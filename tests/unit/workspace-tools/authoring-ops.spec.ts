@@ -287,10 +287,11 @@ describe('authoring-ops 错误分支与补充路径', () => {
     // 区间读取失败按出厂默认回退；默认区间不达标时 notes 写出未达标项
     state.scriptRangesFail = true
     try {
+      const shortScript = '〔集〕第1集 短\n\n场1 内景 房间 日\n> 短。\n'
       const fallback = await scriptOperation({
         action: 'write', novelId: screenplay.id,
         file_path: `${C().dirNames.screenplay}/${C().dirNames.screenplayBody}/0004-回退.script`,
-        content: SCRIPT_SAMPLE,
+        content: shortScript,
       }) as { range: { ok: boolean }; notes?: string[] }
       expect(fallback.range.ok).toBe(false)
       expect(fallback.notes?.length).toBeGreaterThan(0)

@@ -22,8 +22,10 @@ describe('sanitizeReasoningEfforts', () => {
     expect(sanitizeReasoningEfforts({ off: null, minimal: null, high: 'h' })).toEqual({ off: null, high: 'h' })
   })
 
-  it('非字符串与空串 wire 剔除', () => {
+  it('非字符串、空串与纯空白 wire 剔除，合法 wire 去首尾空白', () => {
     expect(sanitizeReasoningEfforts({ high: 42, medium: '', low: 'low-wire' })).toEqual({ low: 'low-wire' })
+    expect(sanitizeReasoningEfforts({ high: '   ', minimal: null, medium: ' medium ', low: 'low' }))
+      .toEqual({ medium: 'medium', low: 'low' })
   })
 
   it('off 档字符串 wire 保留，但自身不构成思考档位', () => {

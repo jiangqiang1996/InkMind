@@ -98,6 +98,8 @@ interface ModelTestResult {
 }
 
 const modelTestResults = new Map<string, ModelTestResult>()
+/** 供应商测试结果代际：作废结果时递增；在途测试晚到只回执不写回，避免过期结果复活/泄漏条目 */
+const modelTestEpochs = new Map<string, number>()
 
 /** 测试结果键：模型段归一为不带 provider 前缀的裸 ID（MODEL_LIST 按同一形态查找） */
 function modelTestKey(providerId: string, modelId: string): string {
@@ -115,6 +117,7 @@ function setModelTestResult(providerId: string, modelId: string, status: ModelTe
 
 /** 作废某供应商下全部测试结果（供应商端点/Key/模型集变更后调用） */
 function clearModelTestResults(providerId: string): void {
+  modelTestEpochs.set(providerId, (modelTestEpochs.get(providerId) ?? 0) + 1)
   const prefix = `${providerId}:`
   for (const key of modelTestResults.keys()) {
     if (key.startsWith(prefix)) modelTestResults.delete(key)
@@ -1280,15 +1283,20 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     const providerId = requireString(record, 'providerId', '模型测试参数无效')
     const modelId = requireString(record, 'modelId', '模型测试参数无效')
     const root = await requireWorkspaceRoot()
+    const epoch = modelTestEpochs.get(providerId) ?? 0
+    const commitResult = (status: ModelTestResult['status'], reason?: string): void => {
+      if ((modelTestEpochs.get(providerId) ?? 0) !== epoch) return
+      setModelTestResult(providerId, modelId, status, reason)
+    }
     try {
       const runtime = await loadDshRuntime()
       // 运行时约定 agentDir = 工作空间的 .inkmind 目录（models.json / auth.json 都在其下）
       const text = await runtime.testModelConnection(join(root, INKMIND_DIR), providerId, modelId)
-      setModelTestResult(providerId, modelId, 'passed')
+      commitResult('passed')
       return { success: true, text }
     } catch (error) {
       const reason = describeError(error)
-      setModelTestResult(providerId, modelId, 'failed', reason)
+      commitResult('failed', reason)
       writeLog('warn', 'settings', `模型测试失败 provider=${providerId} model=${modelId}: ${reason.slice(0, 300)}`)
       return { success: false, reason }
     }
@@ -1940,19 +1948,17 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         // CAS 基线 = 设置页装载时刻的磁盘原文（渲染层随保存回传）；装载时文件缺失/为空
         // （基线 ''）不做比较——用户显式保存的初始指令不应被「文件随后才出现」的并发写误伤。
         await withWorkspaceMutationLock(root, instructionsRelPath, async () => {
-          // 空内容删除文件：agent-instructions 插件把缺失/空文件归一为不注入，删除保持目录整洁
-          if (content) {
-            if (typeof input.expectedInstructions === 'string' && input.expectedInstructions.length > 0) {
-              const current = await readFile(instructionsAbsPath, 'utf-8').catch((e: NodeJS.ErrnoException) => {
-                if (e.code === 'ENOENT') return null
-                throw e
-              })
-              if (current !== input.expectedInstructions) throw new Error(C().uiMessages.writeConflictDetected)
-            }
-            await writeTextAtomically(instructionsAbsPath, `${content}\n`)
-          } else {
-            await rm(instructionsAbsPath, { force: true })
+          // CAS 比较覆盖写入与清空两条路径：清空不得绕过基线删除保存期间被并发写入的指令。
+          if (typeof input.expectedInstructions === 'string' && input.expectedInstructions.length > 0) {
+            const current = await readFile(instructionsAbsPath, 'utf-8').catch((e: NodeJS.ErrnoException) => {
+              if (e.code === 'ENOENT') return null
+              throw e
+            })
+            if (current !== input.expectedInstructions) throw new Error(C().uiMessages.writeConflictDetected)
           }
+          // 空内容删除文件：agent-instructions 插件把缺失/空文件归一为不注入，删除保持目录整洁
+          if (content) await writeTextAtomically(instructionsAbsPath, `${content}\n`)
+          else await rm(instructionsAbsPath, { force: true })
         })
       }
       if (hasMcp) {

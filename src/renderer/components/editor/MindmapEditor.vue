@@ -1201,29 +1201,32 @@ function onSourceInput(value: string): void {
     saveTimer = window.setTimeout(() => { void saveSource() }, C().editor.saveDebounceMs)
   }
 }
-async function saveSource(): Promise<void> {
+async function saveSource(): Promise<boolean> {
   const parsed = parseMindmap(sourceDraft.value)
   if (!parsed.ok) {
     sourceErrors.value = parsed.errors
     discreteMessage.warning('源码不是合法格式，未保存')
-    return
+    return false
   }
+  const canonical = serializeMindmap(parsed.doc)
+  const ok = await persist(canonical)
+  if (!ok) return false
   doc.value = parsed.doc
   selectPath(null)
-  const canonical = serializeMindmap(doc.value)
   sourceBaseline.value = canonical
   sourceDraft.value = canonical
   sourceErrors.value = []
   // 源码保存即新基线（跨编辑面的撤销不延续）
   history.reset(canonical)
-  if (await persist(canonical)) renderMap(false, false)
+  renderMap(false, false)
+  return true
 }
 async function applySourceAndReturn(): Promise<void> {
   if (sourceErrors.value.length > 0) {
     discreteMessage.warning('源码不是合法格式，无法返回导图')
     return
   }
-  if (sourceDirty.value) await saveSource()
+  if (sourceDirty.value && !(await saveSource())) return
   mode.value = 'map'
   pendingFit = true
   void nextTick(() => renderMap(true, false))
@@ -1264,10 +1267,11 @@ async function load(preserveMode = false): Promise<void> {
     doc.value = parsed.doc
     if (selectedPath.value && !mindNodeAt(doc.value, selectedPath.value)) selectPath(null)
     history.reset(serializeMindmap(doc.value))
+    const keepSourceDraft = preserveMode && mode.value === 'source' && sourceDirty.value
     sourceBaseline.value = serializeMindmap(doc.value)
-    sourceDraft.value = sourceBaseline.value
-    sourceErrors.value = []
-    saveState.value = 'clean'
+    if (!keepSourceDraft) sourceDraft.value = sourceBaseline.value
+    sourceErrors.value = keepSourceDraft ? sourceErrors.value : []
+    saveState.value = keepSourceDraft ? 'dirty' : 'clean'
     // 首次打开入导图面并取景；热刷新保留当前编辑面（源码面草稿已净时同步刷新），
     // 沿用当前取景（pendingFit 只在非静默路径置位——置位会让 afterRender 强制 fitView，
     // 用户当前的缩放/平移被重置成「适应画布」；静默刷新与 TimelineEditor 同口径不动视口，

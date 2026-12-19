@@ -240,6 +240,8 @@ describe('凭据掩码', () => {
       ['REAL_MODEL_TEXT_API_KEY', secret],
       ['REAL_MODEL_TEXT_MODEL_ID', lane.REAL_MODEL_TEXT_MODEL_ID],
     ])
+    const headersSecret = 'Bearer super-secret-header-token'
+    vars.set('REAL_MODEL_TEXT_HEADERS', JSON.stringify({ Authorization: headersSecret }))
     const { env } = lane.realModelLaneVariables(vars)
     const summary = lane.renderSummary(vars, env)
     expect(summary).toContain('REAL_MODEL_TEXT_API_KEY → INKMIND_TEST_LLM_API_KEY')
@@ -248,6 +250,8 @@ describe('凭据掩码', () => {
     expect(summary).toContain('[必填]')
     // 凭据绝不完整出现；端点与模型名不是密钥，明文便于核对
     expect(summary).not.toContain(secret)
+    expect(summary).not.toContain(headersSecret)
+    expect(summary).toContain('REAL_MODEL_TEXT_HEADERS → INKMIND_TEST_LLM_HEADERS  {"Au***')
     expect(summary).toContain('http://127.0.0.1:3425/v1')
     expect(summary).toContain(lane.REAL_MODEL_TEXT_MODEL_ID)
   })

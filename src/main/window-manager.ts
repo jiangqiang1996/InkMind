@@ -11,14 +11,13 @@ import { loadBounds, saveBounds, applyBounds, captureBounds, type WindowCategory
 import type { RendererConfigChangedPayload } from '../shared/types/index.js'
 import { getThemeBackgroundColor } from './theme.js'
 import { writeLog, perfMark } from './logger.js'
-import { describeErrorDetail } from '../shared/error-text.js'
+import { describeError, describeErrorDetail } from '../shared/error-text.js'
 import { releaseVersionRepository } from './agent/version-repository-registry.js'
 import { sendRendererEvent } from './renderer-events.js'
 import { APP_ICON_PATH } from './app-icon.js'
 import { isAppQuitting, isTrayCloseToTray } from './lifecycle-state.js'
 import { attachTrayCloseInterception } from './tray/close-interception.js'
 
-import { describeError } from '../shared/error-text.js'
 /** 本模块所在目录（ESM 模块的 import.meta.url 推导）。
  *  刻意不叫 __dirname：electron-vite 的 ESM 产物会给每个 chunk 注入 CJS 垫片
  *  （`const __dirname = import.meta.dirname`），模块内再声明同名绑定会与垫片撞名，

@@ -30,8 +30,9 @@ function collectEfforts(value: unknown, allowed: ReadonlySet<string>): Record<st
       if (level === 'off') cleaned.off = null
       continue
     }
-    if (typeof wire !== 'string' || wire.length === 0) continue
-    cleaned[level] = wire
+    const wireText = typeof wire === 'string' ? wire.trim() : ''
+    if (!wireText) continue
+    cleaned[level] = wireText
     if (level !== 'off') hasThinkingLevel = true
   }
   return hasThinkingLevel ? cleaned : undefined

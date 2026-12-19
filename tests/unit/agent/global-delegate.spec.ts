@@ -438,7 +438,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
       callerNovelId: 'nv-1',
     })
     expect(result.novelId).toBe('nv-1')
-    expect(holders.capturedOptions).toMatchObject({ cwd: novelDir, scope: { novelId: 'nv-1' } })
+    expect(holders.capturedOptions).toMatchObject({ cwd: novelDir, scope: { novelId: 'nv-1' }, domain: 'novel' })
     expect(mockWindowManager.registerBackgroundCwd).toHaveBeenCalledWith('nv-1', novelDir)
     expect(mockWindowManager.unregisterBackgroundCwd).toHaveBeenCalledWith('nv-1')
   })

@@ -817,13 +817,16 @@ function onSourceInput(value: string): void {
     saveTimer = window.setTimeout(() => { void saveSource() }, C().editor.saveDebounceMs)
   }
 }
-async function saveSource(): Promise<void> {
+async function saveSource(): Promise<boolean> {
   const parsed = parseTimeline(sourceDraft.value)
   if (!parsed.ok) {
     sourceErrors.value = parsed.errors
     discreteMessage.warning('源码不是合法格式，未保存')
-    return
+    return false
   }
+  const canonical = serializeTimeline(parsed.doc)
+  const ok = await persist(canonical)
+  if (!ok) return false
   const previousAxis = doc.value.axis
   doc.value = parsed.doc
   selectedId.value = null
@@ -832,19 +835,18 @@ async function saveSource(): Promise<void> {
     view.value = parsed.doc.axis
     saveViewPreference(parsed.doc.axis)
   }
-  const canonical = serializeTimeline(doc.value)
   sourceBaseline.value = canonical
   sourceDraft.value = canonical
   sourceErrors.value = []
   history.reset(canonical)
-  await persist(canonical)
+  return true
 }
 async function applySourceAndReturn(): Promise<void> {
   if (sourceErrors.value.length > 0) {
     discreteMessage.warning('源码不是合法格式，无法返回画布')
     return
   }
-  if (sourceDirty.value) await saveSource()
+  if (sourceDirty.value && !(await saveSource())) return
   mode.value = 'canvas'
   void nextTick(revealContent)
 }
@@ -895,10 +897,11 @@ async function load(preserveMode = false): Promise<void> {
     doc.value = parsed.doc
     selectedId.value = null
     history.reset(serializeTimeline(doc.value))
+    const keepSourceDraft = preserveMode && mode.value === 'source' && sourceDirty.value
     sourceBaseline.value = serializeTimeline(doc.value)
-    sourceDraft.value = sourceBaseline.value
-    sourceErrors.value = []
-    saveState.value = 'clean'
+    if (!keepSourceDraft) sourceDraft.value = sourceBaseline.value
+    sourceErrors.value = keepSourceDraft ? sourceErrors.value : []
+    saveState.value = keepSourceDraft ? 'dirty' : 'clean'
     // 视图解析：只在「换了文件」时定一次（用户上次的视图记忆优先，其次文件声明的默认视图提示）；
     // 热刷新保留用户当前视图，不被外部写入拽回
     if (viewResolvedPath !== props.path) {

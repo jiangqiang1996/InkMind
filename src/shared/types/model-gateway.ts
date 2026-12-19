@@ -7,7 +7,7 @@ export interface ModelGatewaySettings {
   port: number
 }
 
-export type ModelGatewayReason = 'granted' | 'disabled' | 'invalid' | 'listen-failed'
+export type ModelGatewayReason = 'granted' | 'disabled' | 'inactive' | 'invalid' | 'listen-failed'
 
 export interface ModelGatewayState {
   settings: ModelGatewaySettings

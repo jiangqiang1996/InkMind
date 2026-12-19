@@ -591,7 +591,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
     }
   }
 
-  const stats = computeStats(scenes)
+  const stats = computeStats(scenes, countWords(content))
   return { header, scenes, issues, stats }
 }
 
@@ -603,16 +603,14 @@ export function isScriptDialogueCue(value: string): boolean {
   return true
 }
 
-function computeStats(scenes: ScriptScene[]): ScriptStats {
+function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
   const characters = new Set<string>()
   const locations = new Set<string>()
-  let words = 0
   let dialogueWords = 0
   let actionWords = 0
   let interiorScenes = 0
   let exteriorScenes = 0
   for (const scene of scenes) {
-    words += scene.words
     for (const name of scene.cast) characters.add(name)
     if (scene.heading.location) locations.add(scene.heading.location)
     if (scene.heading.interior.includes('内')) interiorScenes++
@@ -630,10 +628,10 @@ function computeStats(scenes: ScriptScene[]): ScriptStats {
     }
   }
   const wpm = Math.max(1, scriptCfg().wordsPerMinute)
-  const estimatedSeconds = words > 0 ? Math.max(1, Math.round((words / wpm) * 60)) : 0
+  const estimatedSeconds = totalWords > 0 ? Math.max(1, Math.round((totalWords / wpm) * 60)) : 0
   return {
     scenes: scenes.length,
-    words,
+    words: totalWords,
     dialogueWords,
     actionWords,
     characters: [...characters].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),

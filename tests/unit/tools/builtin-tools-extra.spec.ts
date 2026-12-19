@@ -367,9 +367,17 @@ describe('humanize_text 边界分支', () => {
     const chunks = chunkHumanize('第一句。第二句。第三句。', config)
     expect(chunks.length).toBeGreaterThan(1)
     expect(chunks[0]?.text.endsWith('。')).toBe(true)
+    // chunkMaxChars 是硬上限：无标点段与标点恰在窗口边界时都不得多切 1 个字符
     const hardCut = chunkHumanize('没有标点的超长段落内容', config)
-    expect(hardCut[0]?.text.length).toBe(7)
-    expect(hardCut[0]?.joiner).toBe('')
+    expect(hardCut.every(chunk => chunk.text.length <= config.chunkMaxChars)).toBe(true)
+    expect(hardCut[0]?.text.length).toBe(6)
+    expect(hardCut.map(chunk => chunk.joiner + chunk.text).join('')).toBe('没有标点的超长段落内容')
+    const boundary = chunkHumanize('甲乙丙丁戊己。庚辛壬癸子丑。', config)
+    expect(boundary.every(chunk => chunk.text.length <= config.chunkMaxChars)).toBe(true)
+    expect(boundary.map(chunk => chunk.joiner + chunk.text).join('')).toBe('甲乙丙丁戊己。庚辛壬癸子丑。')
+    // 标点位于窗口最后一个字符时应尽量按句切：前块 6 字（含句号）
+    const atEdge = chunkHumanize('甲乙丙丁戊。庚辛', config)
+    expect(atEdge[0]?.text).toBe('甲乙丙丁戊。')
     const paragraphs = chunkHumanize('段落一。\n\n段落二。', { ...config, chunkMaxChars: 100 })
     expect(paragraphs).toHaveLength(1)
     // 空段落与连续空行被跳过，不产生空块

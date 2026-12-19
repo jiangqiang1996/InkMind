@@ -568,6 +568,15 @@ describe('update_app_settings 设置覆盖层确认卡', () => {
     ])
   })
 
+  it('对象值内嵌的装载期安全锚点与危险原型键在建卡侧同样拒绝', async () => {
+    const agent = globalAgent()
+    expect(parsed(await run(settingsTool, { patch: { agents: { webToolNames: ['x'] } } }, agent)))
+      .toEqual({ code: 'EAGENT_PERM', message: '键 agents.webToolNames 属装载期安全锚点，拒绝修改' })
+    const dangerous = JSON.parse('{"theme":{"__proto__":{"polluted":true}}}') as Record<string, unknown>
+    expect(parsed(await run(settingsTool, { patch: dangerous }, agent)))
+      .toEqual({ code: 'EAGENT_PERM', message: '键 theme.__proto__ 含危险段（__proto__/constructor/prototype），拒绝修改' })
+  })
+
   it('新值形态预检：null/缺失值、数组与对象形态、未知键、标量类型不符一律拒绝出卡', async () => {
     const agent = globalAgent()
     const cases: Array<[Record<string, unknown>, string]> = [

@@ -189,6 +189,8 @@ export interface PipelineUnitPlan {
   writes: string[]
   /** 写作上下文锚点（正文路径）：章纲循环写正文 / 手写正文任务共用；缺省 = 无正文锚点，只注入创作宪章 */
   bodyAnchor?: string
+  /** 剧本上下文锚点（剧本大纲/正文路径）：剧本单元与剧本小说化单元共用 */
+  scriptAnchor?: string
   readonly?: boolean
   /** 本单元允许的最大并行宽度（取所有祖先并行循环 concurrency 的最小值；缺省 = 不额外限制）。
    *  编译器据此把同一并行层切成多个批次，避免「声明 concurrency=2 实际起 10 个」。 */

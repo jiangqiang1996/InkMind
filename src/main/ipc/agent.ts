@@ -94,6 +94,15 @@ function optionalString(value: unknown, message: string, maxLength = C().validat
   return requireString(value, message, maxLength)
 }
 
+/** 选区原文按字面透传：不 trim、允许纯空白（选区缩进/换行须与磁盘切片逐字一致，供替换定位） */
+function optionalSelectedText(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length === 0 || value.length > C().validation.chatTextMaxLength || value.includes('\0')) {
+    throw new Error('选中文本无效')
+  }
+  return value
+}
+
 function optionalWorkspacePath(value: unknown, message: string): string | undefined {
   if (value === undefined) return undefined
   return requireWorkspacePath(value, message)
@@ -180,7 +189,7 @@ async function parseChatRequest(windowManager: WindowManager, event: Electron.Ip
     text: requireString(input.text, '对话内容无效', C().validation.chatTextMaxLength),
     sessionId: optionalString(input.sessionId, '会话 ID 无效', C().validation.sessionIdMaxLength),
     selectionId: optionalSelectionId(input.selectionId),
-    selectedText: optionalString(input.selectedText, '选中文本无效', C().validation.chatTextMaxLength),
+    selectedText: optionalSelectedText(input.selectedText),
     selectionRange: optionalSelectionRange(input.selectionRange),
     actionType: optionalActionType(input.actionType),
     sourcePath,

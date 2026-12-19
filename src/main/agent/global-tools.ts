@@ -47,7 +47,7 @@ import { assertBlockAgentsRegistered, getPipeline, validatePipelineBlocks } from
 import { validateAuthoringConfig } from '../pipeline/authoring-config.js'
 import { writeLog } from '../logger.js'
 import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-manager.js'
-import { stageImport, finishImport } from './import-staging.js'
+import { abandonStagedImport, stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
 import { capabilityOf, capabilityResultText, createGlobalCapabilityTools } from './global-capability-tools.js'
 import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
@@ -427,6 +427,19 @@ function readCurrentConfigValue(dottedKey: string): { ok: true; value: unknown }
   return { ok: true, value: current }
 }
 
+/** 递归巡检 patch 对象值内的所有嵌套键：危险原型键与装载期安全锚点在建卡/执行两侧同口径拒绝 */
+export function inspectPatchValuePaths(value: unknown, basePath: string): { kind: 'danger' | 'protected'; key: string } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) {
+    const path = `${basePath}.${childKey}`
+    if (childKey === '__proto__' || childKey === 'constructor' || childKey === 'prototype') return { kind: 'danger', key: path }
+    if (isLoaderProtectedConfigPath(path)) return { kind: 'protected', key: path }
+    const nested = inspectPatchValuePaths(child, path)
+    if (nested) return nested
+  }
+  return null
+}
+
 /** 设置新值的形态预检（与 app-config.overrideValueMismatch 共用同一实现；strictUnknownKeys
  *  把落盘侧「未知键静默忽略」提前为拒绝）。类型/形状不符的 patch 能通过确认卡，却会在落盘时
  *  被 fail-closed 拒绝（仅 writeLog warn、保留内置值），而执行器仍无条件回执「设置已更新」——
@@ -475,6 +488,9 @@ export function createUpdateAppSettingsTool() {
           // 只列顶级段，覆盖不到 agents.webToolNames 这类嵌套锚点——漏查会让卡片建得出、
           // 落盘被静默回退、而执行器仍回执「设置已更新」，模型与用户双双误信已生效。
           if (isLoaderProtectedConfigPath(key)) return errorText('EAGENT_PERM', `键 ${key} 属装载期安全锚点，拒绝修改`)
+          const nestedIssue = inspectPatchValuePaths(value, key)
+          if (nestedIssue?.kind === 'danger') return errorText('EAGENT_PERM', `键 ${nestedIssue.key} 含危险段（__proto__/constructor/prototype），拒绝修改`)
+          if (nestedIssue) return errorText('EAGENT_PERM', `键 ${nestedIssue.key} 属装载期安全锚点，拒绝修改`)
           const current = readCurrentConfigValue(key)
           // 键不存在/穿过数组元素即拒（拼错键静默成死键会让模型误信「已生效」）
           if (!current.ok) return errorText('EAGENT_MODEL', current.reason)
@@ -1233,6 +1249,7 @@ export function createImportNovelTool() {
               writeLog('warn', 'main', `[import_novel] 授权失效清理占位书未竟 novel=${staging.novelId}: ${describeError(cleanError)}`)
             })
           }
+          abandonStagedImport(staging.novelId)
           writeLog('warn', 'agent', `[global-security] import_denied reason=intent_unavailable session=${identity.scope.sessionId} novel=${staging.novelId}`)
           return errorText('EAGENT_PERM', '原稿来源的导入授权已被其他调用消费或会话已清空，本次导入未启动（占位书已清理）')
         }

@@ -1406,6 +1406,42 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       expect(nextPayload.handoff).toBeUndefined()
     })
 
+    it('发送 IPC 失败时 handoff 放回原位，重试仍携带且成功后一次性消费', async () => {
+      const { globalAssistant } = setupInkmindMock({
+        listAgents: vi.fn().mockResolvedValue({
+          agents: [
+            { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
+            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+          ],
+        }),
+        chat: vi.fn()
+          .mockResolvedValueOnce({ kind: 'chat', taskId: 'g-1', accepted: true })
+          .mockRejectedValueOnce(new Error('网络抖动'))
+          .mockResolvedValue({ kind: 'chat', taskId: 'g-2', accepted: true }),
+      })
+      const store = useGlobalAssistantStore()
+      await store.loadAgents()
+      await store.sendMessage('第一问')
+      store.handleDone({ taskId: 'g-1', finishReason: 'stop' })
+      await store.switchAgent('writer')
+
+      await store.sendMessage('接着改')
+      const failed = globalAssistant.chat.mock.calls[1]?.[0] as { handoff?: { fromAgentId: string; text: string } }
+      expect(failed.handoff).toEqual({
+        fromAgentId: C().globalAssistant.agentId,
+        text: expect.stringContaining('第一问'),
+      })
+
+      await store.sendMessage('重试')
+      const retried = globalAssistant.chat.mock.calls[2]?.[0] as { handoff?: unknown }
+      expect(retried.handoff).toEqual(failed.handoff)
+      // 成功受理后一次性消费：再下一轮不再携带
+      store.handleDone({ taskId: 'g-2', finishReason: 'stop' })
+      await store.sendMessage('第三轮')
+      const third = globalAssistant.chat.mock.calls[3]?.[0] as Record<string, unknown>
+      expect(third).not.toHaveProperty('handoff')
+    })
+
     it('分支（首条）：空前缀 = 新空会话（不占历史索引条目）+ 回填原文', async () => {
       const { globalAssistant } = setupInkmindMock({ forkSession: vi.fn().mockResolvedValue({ success: true, boundary: -1 }) })
       const store = useGlobalAssistantStore()
