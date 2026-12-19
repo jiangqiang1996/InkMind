@@ -156,6 +156,24 @@ describe('modelListEndpointPlan（模型清单端点候选）', () => {
     })
   })
 
+  it('google 族：baseUrl 已带 /v1beta 版本段时不双拼 /v1beta/v1beta', () => {
+    expect(modelListEndpointPlan('https://generativelanguage.googleapis.com/v1beta', 'google-generative-ai')).toEqual({
+      urls: ['https://generativelanguage.googleapis.com/v1beta/models'],
+      listKey: 'models',
+    })
+    expect(modelListEndpointPlan('https://generativelanguage.googleapis.com/v1beta/', 'google-generative-ai').urls).toEqual([
+      'https://generativelanguage.googleapis.com/v1beta/models',
+    ])
+    // 网关按协议族分目录 + 带版本段的 Google 族：主端点与族根候选都不双拼
+    expect(modelListEndpointPlan('https://gateway.example.com/inference/go/google/v1beta', 'google-generative-ai')).toEqual({
+      urls: [
+        'https://gateway.example.com/inference/go/google/v1beta/models',
+        'https://gateway.example.com/inference/go/v1beta/models',
+      ],
+      listKey: 'models',
+    })
+  })
+
   it('非族目录形态的路径不产生族根候选（避免对任意网关试探无关路径）', () => {
     expect(modelListEndpointPlan('https://api.example.com/proxy/v1', 'openai-completions').urls).toEqual([
       'https://api.example.com/proxy/v1/models',

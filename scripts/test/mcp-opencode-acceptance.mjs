@@ -19,7 +19,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -143,6 +143,101 @@ console.log(`[mcp-acceptance] 已连接 ${URL_}，工具清单（${toolNames.len
 const results = []
 /** 诊断快照（失败时随报告落盘：定位卡在哪一步用） */
 const diagnostics = { lastRunStatus: null, lastChatStatus: null }
+/** 本次运行唯一后缀：夹具 ID 不覆盖用户既有自定义代理/技能/插件同名条目 */
+const RUN_TAG = Date.now().toString(36)
+const CUSTOM_AGENT_ID = `mcp-acceptance-agent-${RUN_TAG}`
+const SKILL_ID = `mcp-acceptance-skill-${RUN_TAG}`
+const PLUGIN_NAME = `mcp-acceptance-demo-${RUN_TAG}`
+/** 持久副作用台账：成功创建/修改即登记，无论主流程成败都在 finally 中清理/恢复 */
+const sideEffects = {
+  customAgentId: '',
+  customAgentCreated: false,
+  customAgentDeleted: false,
+  skillId: '',
+  skillCreated: false,
+  pluginInstalled: false,
+  pluginRemoved: false,
+  writingChanged: false,
+  previousWriting: null,
+  chatTaskId: '',
+  chatAborted: false,
+  pipelineRun: null,
+  pipelineAborted: false,
+}
+const cleanupFailures = []
+
+/** 原始工具调用（清理阶段用：不经 call 记账，错误交调用方记录为清理失败） */
+async function rawToolCall(name, args) {
+  if (!toolNames.includes(name)) throw new Error(`工具清单中不存在 ${name}`)
+  const result = await client.callTool({ name, arguments: args })
+  if (result?.isError) throw new Error(errorText(result))
+  return toolJson(result)
+}
+
+/** 读取出厂缺省章节字数区间（清理时若此前没有该键，用它恢复无副作用语义） */
+async function defaultChapterWordsValue() {
+  try {
+    const raw = await readFile(join(APP_ROOT, 'defaults', 'constants.json'), 'utf8')
+    const value = JSON.parse(raw)?.writing?.defaultChapterWords
+    return typeof value === 'string' && value ? value : null
+  } catch (error) {
+    console.warn(`[mcp-acceptance] 读取出厂缺省写作参数失败：${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
+/** 清理/恢复本次验收的全部持久副作用；失败原因记入 cleanupFailures（汇总进报告并影响 ok） */
+async function cleanupSideEffects() {
+  const attempt = async (label, run) => {
+    try {
+      await run()
+    } catch (error) {
+      cleanupFailures.push(`${label}：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (sideEffects.chatTaskId && !sideEffects.chatAborted) {
+    await attempt('恢复 chat 任务', async () => {
+      await rawToolCall('chat_abort', { taskId: sideEffects.chatTaskId })
+      sideEffects.chatAborted = true
+    })
+  }
+  if (sideEffects.pipelineRun && !sideEffects.pipelineAborted) {
+    const { novelId, runId } = sideEffects.pipelineRun
+    await attempt('恢复流水线运行', async () => {
+      await rawToolCall('pipeline_abort', { novelId, runId })
+      sideEffects.pipelineAborted = true
+    })
+  }
+  if (sideEffects.customAgentCreated && !sideEffects.customAgentDeleted) {
+    await attempt('删除自定义代理', async () => {
+      await rawToolCall('delete_custom_agent', { id: sideEffects.customAgentId })
+      sideEffects.customAgentDeleted = true
+    })
+  }
+  if (sideEffects.skillCreated) {
+    await attempt('卸载验收技能', async () => {
+      await rawToolCall('manage_skills', { operation: 'uninstall', skillId: sideEffects.skillId })
+      sideEffects.skillCreated = false
+    })
+  }
+  if (sideEffects.pluginInstalled && !sideEffects.pluginRemoved) {
+    await attempt('移除验收插件', async () => {
+      await rawToolCall('remove_plugin', { name: PLUGIN_NAME })
+      sideEffects.pluginRemoved = true
+    })
+  }
+  if (sideEffects.writingChanged) {
+    await attempt('恢复 writing 设置', async () => {
+      const previous = sideEffects.previousWriting && typeof sideEffects.previousWriting.chapterWords === 'string'
+        ? sideEffects.previousWriting.chapterWords
+        : await defaultChapterWordsValue()
+      if (!previous) throw new Error('无法确定原 chapterWords 缺省值，无法恢复 writing 设置')
+      const payload = await rawToolCall('set_setting', { namespace: 'writing', section: { chapterWords: previous } })
+      if (payload?.success !== true) throw new Error('set_setting 恢复未回执 success')
+      sideEffects.writingChanged = false
+    })
+  }
+}
 /**
  * 调一个工具并记账。
  * @param name 工具名
@@ -253,6 +348,7 @@ try {
     if (!payload?.taskId) throw new Error(`chat 未回执 taskId：${JSON.stringify(payload)}`)
   })
   if (chatTask?.taskId) {
+    sideEffects.chatTaskId = chatTask.taskId
     // 对话是后台任务：轮询到终态再取文本（真实模型回合并发）
     let status = null
     for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -263,7 +359,11 @@ try {
     }
     if (!status || status.status === 'running') throw new Error('chat_status 轮询超时：对话未收口')
     if (status.status === 'error') throw new Error(`对话任务失败：${status.error ?? '(无原因)'}`)
-    await call('chat_abort', { taskId: chatTask.taskId }, () => undefined)
+    const aborted = await call('chat_abort', { taskId: chatTask.taskId }, () => undefined)
+    if (aborted) {
+      sideEffects.chatAborted = true
+      sideEffects.chatTaskId = ''
+    }
   }
 
   // ── 三、流水线面 ──────────────────────────────────────────────────────────
@@ -295,23 +395,35 @@ try {
       if (!payload?.runId) throw new Error(`run_pipeline 未回执 runId：${JSON.stringify(payload)}`)
     })
     if (run?.runId) {
+      sideEffects.pipelineRun = { novelId, runId: run.runId }
+      const terminalStatuses = new Set(['completed', 'completed_with_warnings', 'partial', 'failed', 'aborted', 'deadline'])
+      const successStatuses = new Set(['completed', 'completed_with_warnings'])
       let runStatus = null
       for (let attempt = 0; attempt < 300; attempt += 1) {
         runStatus = await call('pipeline_status', { novelId, runId: run.runId }, () => undefined)
         diagnostics.lastRunStatus = runStatus
-        if (runStatus && runStatus.status && runStatus.status !== 'running' && runStatus.status !== 'pending') break
+        if (runStatus?.status === 'paused') break
+        if (runStatus && terminalStatuses.has(runStatus.status)) break
         await new Promise(done => setTimeout(done, 3000))
       }
-      if (!runStatus || runStatus.status === 'running' || runStatus.status === 'pending') {
-        // 未收口：把运行记录（单元状态与在途痕迹）带进错误信息，便于定位卡点
-        const units = Object.values(runStatus?.units ?? {}).map(unit => ({
-          key: unit.key,
-          status: unit.status,
-          error: unit.error,
-        }))
-        throw new Error(`pipeline_status 轮询超时：流水线未收口（单元：${JSON.stringify(units)}）`)
+      const units = Object.values(runStatus?.units ?? {}).map(unit => ({
+        key: unit.key,
+        status: unit.status,
+        error: unit.error,
+      }))
+      // 未收口或被网络/凭据暂停：把运行记录（单元状态与在途痕迹）带进错误信息，便于定位卡点
+      if (!runStatus || !runStatus.status || runStatus.status === 'running' || runStatus.status === 'pending' || runStatus.status === 'paused') {
+        throw new Error(`pipeline_status 轮询未完成：流水线状态 ${String(runStatus?.status ?? 'unknown')}（单元：${JSON.stringify(units)}）`)
       }
-      await call('pipeline_abort', { novelId, runId: run.runId }, () => undefined)
+      if (!successStatuses.has(runStatus.status)) {
+        const reason = runStatus.terminalReason ? `：${runStatus.terminalReason}` : ''
+        throw new Error(`流水线运行失败：status=${runStatus.status}${reason}（单元：${JSON.stringify(units)}）`)
+      }
+      const aborted = await call('pipeline_abort', { novelId, runId: run.runId }, () => undefined)
+      if (aborted) {
+        sideEffects.pipelineAborted = true
+        sideEffects.pipelineRun = null
+      }
     }
     await call('list_pipeline_runs', { novelId }, (payload) => {
       if (!Array.isArray(payload)) throw new Error('list_pipeline_runs 未回执数组')
@@ -328,18 +440,20 @@ try {
     await call('rollback_version', { novelId, versionId, content: fixtureContent }, () => undefined)
   }
 
-  // ── 五、自服务面（设置 / 代理 / 技能 / 插件）────────────────────────────────
-  await call('get_settings', { namespace: 'writing' }, (payload) => {
+  // ── 五、自服务面（设置 / 代理 / 技能 / 插件 / 工具权限）────────────────────
+  const writingSnapshot = await call('get_settings', { namespace: 'writing' }, (payload) => {
     if (typeof payload !== 'object' || payload === null) throw new Error('get_settings 未回执对象')
   })
-  await call('set_setting', { namespace: 'writing', section: { chapterWords: '2600-3000' } }, (payload) => {
+  sideEffects.previousWriting = writingSnapshot && typeof writingSnapshot === 'object' ? writingSnapshot : null
+  const settingSaved = await call('set_setting', { namespace: 'writing', section: { chapterWords: '2600-3000' } }, (payload) => {
     if (payload?.success !== true) throw new Error('set_setting 未回执 success')
   })
+  if (settingSaved) sideEffects.writingChanged = true
   await call('list_custom_agents', {}, (payload) => {
     if (!Array.isArray(payload)) throw new Error('list_custom_agents 未回执数组')
   })
   const customAgent = await call('save_custom_agent', {
-    id: 'mcp-acceptance-agent',
+    id: CUSTOM_AGENT_ID,
     name: 'MCP 验收代理',
     instructions: '对外 MCP 验收用代理',
     tools: ['read'],
@@ -347,51 +461,61 @@ try {
   }, (payload) => {
     if (!payload?.id) throw new Error(`save_custom_agent 未回执 id：${JSON.stringify(payload)}`)
   })
-  await call('delete_custom_agent', { id: customAgent?.id ?? 'mcp-acceptance-agent' }, (payload) => {
-    if (payload?.success !== true) throw new Error('delete_custom_agent 未回执 success')
-  })
+  if (customAgent?.id) {
+    sideEffects.customAgentId = customAgent.id
+    sideEffects.customAgentCreated = true
+    // 工具权限面改在临时自定义代理上验证：随 deletes 一并清理，不污染内置 research 绑定
+    await call('update_tool_bindings', { agentId: customAgent.id, toolNames: ['read', 'write'] }, (payload) => {
+      if (!Array.isArray(payload?.toolNames)) throw new Error('update_tool_bindings 未回执工具清单')
+    })
+    const deleted = await call('delete_custom_agent', { id: customAgent.id }, (payload) => {
+      if (payload?.success !== true) throw new Error('delete_custom_agent 未回执 success')
+    })
+    if (deleted) sideEffects.customAgentDeleted = true
+  }
   await call('list_skills', { withTree: true }, (payload) => {
     if (!payload) throw new Error('list_skills 未回执内容')
   })
-  await call('create_skill', {
-    id: 'mcp-acceptance-skill',
+  const skillCreated = await call('create_skill', {
+    id: SKILL_ID,
     name: 'MCP 验收技能',
     description: '对外 MCP 验收用技能',
     content: '# MCP 验收技能\n\n验收用技能正文。\n',
     bindAgentIds: ['writer'],
   }, (payload) => {
-    if (payload?.id !== 'mcp-acceptance-skill') throw new Error(`create_skill 未回执 id：${JSON.stringify(payload)}`)
+    if (payload?.id !== SKILL_ID) throw new Error(`create_skill 未回执 id：${JSON.stringify(payload)}`)
   })
-  await call('read_skill_file', { skillId: 'mcp-acceptance-skill', path: 'mcp-acceptance-skill/SKILL.md' }, (payload) => {
+  if (skillCreated) {
+    sideEffects.skillId = SKILL_ID
+    sideEffects.skillCreated = true
+  }
+  await call('read_skill_file', { skillId: SKILL_ID, path: `${SKILL_ID}/SKILL.md` }, (payload) => {
     if (!String(payload?.content ?? '').includes('验收用技能正文')) throw new Error('read_skill_file 内容与写入不一致')
   })
   await call('list_plugins', {}, (payload) => {
     if (typeof payload?.pluginDir !== 'string') throw new Error('list_plugins 未回执插件目录')
   })
-  await call('install_plugin', {
-    name: 'mcp-acceptance-demo',
+  const pluginInstalled = await call('install_plugin', {
+    name: PLUGIN_NAME,
     files: [
-      { path: 'package.json', content: JSON.stringify({ name: 'mcp-acceptance-demo', version: '1.0.0', main: 'index.js' }) },
+      { path: 'package.json', content: JSON.stringify({ name: PLUGIN_NAME, version: '1.0.0', main: 'index.js' }) },
       { path: 'index.js', content: 'export const apply = () => {}\n' },
     ],
   }, (payload) => {
     if (!payload?.name) throw new Error(`install_plugin 未回执插件名：${JSON.stringify(payload)}`)
   })
-  await call('remove_plugin', { name: 'mcp-acceptance-demo' }, (payload) => {
+  if (pluginInstalled) sideEffects.pluginInstalled = true
+  const pluginRemoved = await call('remove_plugin', { name: PLUGIN_NAME }, (payload) => {
     if (payload?.success !== true) throw new Error('remove_plugin 未回执 success')
   })
-
-  // ── 六、工具权限面 ────────────────────────────────────────────────────────
-  await call('update_tool_bindings', { agentId: 'research', toolNames: ['read', 'write'] }, (payload) => {
-    if (!Array.isArray(payload?.toolNames)) throw new Error('update_tool_bindings 未回执工具清单')
-  })
-
-
+  if (pluginRemoved) sideEffects.pluginRemoved = true
 } catch (error) {
   failure = error
   console.error(`[mcp-acceptance] 主流程失败：${error instanceof Error ? error.message : String(error)}`)
+} finally {
+  await cleanupSideEffects()
+  await client.close()
 }
-await client.close()
 
 // ── 七、opencode 连接面 ───────────────────────────────────────────────────
 // 共享宿主（本验收由同一个 OpenCode 后台服务托管）无法重启该服务：服务会缓存
@@ -411,6 +535,7 @@ const report = {
   failedCount: failed.length,
   diagnostics,
   failure: failure ? (failure instanceof Error ? failure.message : String(failure)) : null,
+  cleanupFailures,
   opencode: {
     connected: opencode.connected,
     skipped: opencodeSkipped,
@@ -418,7 +543,7 @@ const report = {
     stdout: opencode.stdout,
     stderr: opencode.stderr,
   },
-  ok: failed.length === 0 && (opencode.connected || opencodeSkipped) && failure === null,
+  ok: failed.length === 0 && (opencode.connected || opencodeSkipped) && failure === null && cleanupFailures.length === 0,
 }
 if (REPORT_PATH) {
   await mkdir(dirname(resolve(REPORT_PATH)), { recursive: true })
@@ -426,6 +551,7 @@ if (REPORT_PATH) {
 }
 console.log(`[mcp-acceptance] 逐工具验收：${results.length - failed.length}/${results.length} 通过`)
 for (const item of failed) console.log(`  ✗ ${item.name}：${item.reason}`)
+for (const item of cleanupFailures) console.log(`  ✗ 清理失败：${item}`)
 console.log(`[mcp-acceptance] opencode 连接面：${opencode.connected ? 'connected' : '未连接'}`)
 if (!opencode.connected) console.log(opencode.stdout || opencode.stderr)
 

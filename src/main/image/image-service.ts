@@ -112,21 +112,21 @@ export function collectImageModelRefs(models: ModelsFile): string[] {
 
 /**
  * 图像工具是否已完整配置（未配置时不注入 generate_image 到代理循环）：
- * 需要至少一个图像供应商同时具备 Base URL（Google 可用官方端点）、模型 ID、默认图像模型引用与已保存的 API Key；
- * 任一缺失都按未配置处理，工具对模型不可见。
+ * 需要至少一个图像供应商同时具备 Base URL（Google 可用官方端点）、模型 ID、目标图像模型引用与已保存的 API Key；
+ * 未显式指定模型时按 defaultImageModelId 解析，显式传入 modelId 时以请求模型为准（可绕过默认模型未设置/悬空，
+ * 但同样必须有该供应商的密钥与可用端点）。任一缺失都按未配置处理，工具对模型不可见。
  */
-export async function hasImageModelConfigured(agentDir: string): Promise<boolean> {
+export async function hasImageModelConfigured(agentDir: string, modelId?: string | null): Promise<boolean> {
   const models = await readModelsFile(join(agentDir, C().paths.modelsFile))
   if (collectImageModels(models).length === 0) return false
   let resolved: ResolvedImageModel
   try {
-    resolved = resolveImageModelRef(models)
+    resolved = resolveImageModelRef(models, modelId)
   } catch {
     return false
   }
   const provider = resolved.provider
   if (provider.api !== 'google-generative-ai' && !provider.baseUrl?.trim()) return false
-  if (!provider.models?.some(model => model && model.id === resolved.modelId)) return false
   try {
     const auth = await loadAuthMap(agentDir)
     const encrypted = auth[imageAuthKey(provider.id)]

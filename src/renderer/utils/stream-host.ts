@@ -18,6 +18,9 @@ import {
 export interface StreamHostHooks {
   /** 按任务定位归属的助手消息；未创建（早到事件）返回 undefined */
   findMessage(taskId: string): ChatMessage | undefined
+  /** 按 subTaskId 跨消息定位既有子会话卡片（父轮结束后后台子代理在续行轮才结算：
+   *  终态旧消息里的卡片同样要能收到 done/error 回写，不能按新 taskId 另起一张或丢弃） */
+  findSubSessionMessage?(subTaskId: string): ChatMessage | undefined
   /** 早到事件无归属消息时按需建合成宿主（确认卡委派直执行等无父对话任务的合成流；
    *  子会话 start 相携带 label，主通道事件（文本/思考/工具）不带；缺省保持早到缓冲行为） */
   ensureStreamingMessage?: (taskId: string, label?: string) => void
@@ -52,6 +55,13 @@ interface StreamHost {
 }
 
 const isTerminal = (msg: ChatMessage): boolean => msg.streamState === 'done' || msg.streamState === 'error'
+
+/** 按 subTaskId 跨消息查找既有子会话卡片的承载消息（legacy 镜像仍在时优先命中；时间线为唯一真源） */
+export function findMessageWithSubSession(messages: readonly ChatMessage[], subTaskId: string): ChatMessage | undefined {
+  return messages.find(message =>
+    message.subSessions?.some(sub => sub.subTaskId === subTaskId) === true
+    || message.timeline?.some(item => item.kind === 'sub' && item.sub.subTaskId === subTaskId) === true)
+}
 
 export function createStreamHost(buffers: StreamEventBuffers, hooks: StreamHostHooks): StreamHost {
   const label = hooks.logLabel ? `[${hooks.logLabel}]` : '[stream-host]'
@@ -121,6 +131,13 @@ export function createStreamHost(buffers: StreamEventBuffers, hooks: StreamHostH
   }
 
   function appendSubSessionEvent(payload: SubSessionEventPayload) {
+    // 既有卡片优先：后台子代理可能跨父轮结算（事件 taskId 已切到续行观察者任务，承载消息在上一轮且已终态）
+    const existing = payload.subTaskId ? hooks.findSubSessionMessage?.(payload.subTaskId) : undefined
+    if (existing) {
+      applySubSessionEventToMessage(existing, payload)
+      hooks.onMutated?.()
+      return
+    }
     let msg = hooks.findMessage(payload.taskId)
     if (!msg && payload.phase === 'start') {
       // 合成子会话流（确认卡委派执行）：无父对话任务，宿主按需建流式消息承载卡片；

@@ -35,7 +35,7 @@ describe('novelRelativePathRejectReason：相对 posix 路径形态闸门', () =
     expect(novelRelativePathRejectReason('a/b/c.txt')).toBeNull()
   })
 
-  it('九类拒绝码逐类命中（空串 / NUL / 反斜杠 / 绝对 / 冒号 / 空段 / 点段 / 穿越段 / 段尾空格点）', () => {
+  it('十类拒绝码逐类命中（空串 / NUL / 反斜杠 / 绝对 / 冒号 / 空段 / 点段 / 穿越段 / 段尾空格点 / 非法段）', () => {
     expect(novelRelativePathRejectReason('')).toBe('empty')
     expect(novelRelativePathRejectReason('正文/第1章.md\0')).toBe('nul')
     expect(novelRelativePathRejectReason('正文\\第1章.md')).toBe('backslash')
@@ -49,6 +49,11 @@ describe('novelRelativePathRejectReason：相对 posix 路径形态闸门', () =
     // win32 归一化别名：段尾空格与段尾点与无尾者指同一文件
     expect(novelRelativePathRejectReason('正文/第1章.md ')).toBe('trailing-space-or-dot')
     expect(novelRelativePathRejectReason('正文/第1章.')).toBe('trailing-space-or-dot')
+    // 与 isSafePathSegment 同口径：控制字符、Windows 非法字符与保留设备名拒绝
+    for (const path of ['正文/第1章\u0007.md', '正文/第1章?.md', '正文/第1章*.md', '正文/CON.md', 'NUL/说明.md']) {
+      expect(novelRelativePathRejectReason(path), JSON.stringify(path)).toBe('illegal-segment')
+    }
+    expect(novelRelativePathRejectReason('正文/CONSOLE.md')).toBeNull()
   })
 })
 

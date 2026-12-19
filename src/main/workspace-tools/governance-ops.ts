@@ -2,23 +2,17 @@
 // update_app_settings / update_mcp_config / manage_skills 在 MCP 侧直接执行（与内置全局助手
 // 确认卡执行器共用同一底层模块：app-config / mcp-config / skills-manager），不另写落盘口径。
 import { join, isAbsolute } from 'node:path'
-import { readFile } from 'node:fs/promises'
-import { C } from '../../shared/app-config.js'
+import { C, compiledRegex } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { CONSTANTS_FILE } from '../../shared/protocol.js'
-import { isLoaderProtectedConfigPath, overrideValueMismatch, reloadAppConstants } from '../app-config.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
-import { writeJson } from '../fs/json-ops.js'
-import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 import { parseMcpConfigStrict, saveMcpConfigText } from '../mcp/mcp-config.js'
-import { createSkill, installSkillsFromDirectory, loadSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
+import { createSkill, installSkillsFromDirectory, saveSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
-import { persistSkillBindings } from '../fs/agent-config.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { broadcastConfigChanged } from '../mcp-server/broadcast.js'
-import { describeError } from '../../shared/error-text.js'
+import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { writeLog } from '../logger.js'
 
 async function workspaceRoot(): Promise<string> {
@@ -27,86 +21,11 @@ async function workspaceRoot(): Promise<string> {
   return root
 }
 
-function readCurrentConfigValue(dottedKey: string): unknown {
-  let current: unknown = C()
-  for (const segment of dottedKey.split('.')) {
-    if (Array.isArray(current)) throw new Error(`键路径穿过数组元素，不支持按下标修改: ${dottedKey}`)
-    if (!current || typeof current !== 'object' || !Object.hasOwn(current, segment)) {
-      throw new Error(`键不存在: ${dottedKey}（请核对配置键拼写；不支持新增键）`)
-    }
-    current = (current as Record<string, unknown>)[segment]
-  }
-  return current
-}
-
-function deepSetPatch(target: Record<string, unknown>, patch: Record<string, unknown>): void {
-  for (const [key, value] of Object.entries(patch)) {
-    const segments = key.split('.')
-    let node = target
-    for (const segment of segments.slice(0, -1)) {
-      const next = node[segment]
-      if (next === undefined) node[segment] = {}
-      else if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error(`设置键路径冲突（${segment} 不是对象）: ${key}`)
-      node = node[segment] as Record<string, unknown>
-    }
-    node[segments[segments.length - 1]] = value
-  }
-}
-
-async function readOverlayStrict(filePath: string): Promise<Record<string, unknown>> {
-  let raw: string
-  try {
-    raw = await readFile(filePath, 'utf-8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    throw error
-  }
-  if (!raw.trim()) return {}
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`设置覆盖层 JSON 损坏，拒绝覆盖：${describeError(error)}`)
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('设置覆盖层文件形态无效，拒绝覆盖')
-  }
-  return parsed as Record<string, unknown>
-}
-
 export async function updateAppSettingsOperation(args: Record<string, unknown>): Promise<unknown> {
-  const patch = args.patch
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('patch 必须是 JSON 对象')
-  const entries = Object.entries(patch as Record<string, unknown>)
-  if (entries.length === 0) throw new Error('patch 不能为空')
-  const protectedKeys = new Set(C().globalAssistant.protectedConfigKeys)
-  const normalizedEntries: Array<[string, unknown]> = []
-  for (const [rawKey, value] of entries) {
-    const key = rawKey.trim()
-    const segments = key.split('.')
-    if (!key || segments.some(segment => !segment)) throw new Error(`键路径无效: ${rawKey}`)
-    if (segments.some(segment => segment === '__proto__' || segment === 'constructor' || segment === 'prototype')) {
-      throw new Error(`键 ${key} 含危险段（__proto__/constructor/prototype），拒绝修改`)
-    }
-    const top = segments[0]
-    if (protectedKeys.has(top)) throw new Error(`键 ${key} 属受保护配置（${top}），拒绝修改`)
-    if (isLoaderProtectedConfigPath(key)) throw new Error(`键 ${key} 属装载期安全锚点，拒绝修改`)
-    const current = readCurrentConfigValue(key)
-    const mismatch = overrideValueMismatch(current, value, key, { strictUnknownKeys: true })
-    if (mismatch) throw new Error(`新值形态与当前配置不符（${mismatch}），请修正后重试`)
-    normalizedEntries.push([key, value])
-  }
-  const root = await workspaceRoot()
-  return withSettingsFileLock(async () => {
-    const overlayPath = join(root, INKMIND_DIR, CONSTANTS_FILE)
-    const overlay = await readOverlayStrict(overlayPath)
-    deepSetPatch(overlay, Object.fromEntries(normalizedEntries))
-    await writeJson(overlayPath, overlay)
-    reloadAppConstants()
-    broadcastConfigChanged()
-    writeLog('info', 'mcp-server', `update_app_settings keys=${normalizedEntries.map(([key]) => key).join(',')}`)
-    return { success: true, keys: normalizedEntries.map(([key]) => key) }
-  })
+  const result = await applyAppSettingsOverlay(args.patch)
+  for (const kind of APP_SETTINGS_BROADCAST_KINDS) broadcastConfigChanged(kind)
+  writeLog('info', 'mcp-server', `update_app_settings keys=${result.keys.join(',')}`)
+  return { success: true, keys: result.keys }
 }
 
 export async function updateMcpConfigOperation(args: Record<string, unknown>): Promise<unknown> {
@@ -180,17 +99,19 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
   if (!agentId) throw new Error('缺少 agentId 参数')
   if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
   const skillIds = stringArrayArg(args.skillIds, 'skillIds')
+  if (skillIds.length > C().validation.maxSkillIds
+    || skillIds.some(id => !compiledRegex(C().validation.skillIdPattern).test(id))) {
+    throw new Error('技能绑定格式无效')
+  }
   const builtin = agentLabels()
   if (!Object.hasOwn(builtin, agentId)) {
     const custom = (await listCustomAgents(agentDir)).find(agent => agent.id === agentId)
     if (custom) throw new Error(`自定义代理「${custom.name}」的技能集在「设置 → 自定义代理」中维护`)
     throw new Error(`代理 ID 无效: ${agentId}`)
   }
-  return withSettingsFileLock(async () => {
-    const bindings = await loadSkillBindings(agentDir)
-    const next = { ...bindings, [agentId]: skillIds }
-    await persistSkillBindings(agentDir, next)
-    broadcastConfigChanged('skillBindings')
-    return { success: true, agentId, skillIds }
-  })
+  // 绑定写入收敛到 skills-manager.saveSkillBindings：skill→settings 锁内读改写（与安装/卸载/重种子串行）
+  // 并触发 onSkillsChanged，失效官方技能目录缓存；不能绕过该入口直写持久层。
+  await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: skillIds }))
+  broadcastConfigChanged('skillBindings')
+  return { success: true, agentId, skillIds }
 }

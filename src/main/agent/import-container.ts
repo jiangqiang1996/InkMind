@@ -5,9 +5,47 @@
 // PDF / mobi / azw3 等排版或专有格式明确拒绝（提取有损，与保真承诺冲突），见 import-collect。
 
 import { unzipSync, strFromU8 } from 'fflate'
+import { C } from '../../shared/app-config.js'
 import type { ImportContainerFormatsConfig } from '../../shared/app-constants.js'
 
 export type ContainerKind = 'docx' | 'epub'
+
+/** 单次容器转换/探测的解压预算：按选定部件原尺寸累计占用，超限即拒绝（zip 炸弹防线） */
+interface ExtractionBudget {
+  remaining: number
+}
+
+function createExtractionBudget(): ExtractionBudget {
+  return { remaining: C().novelImport.limits.maxFileBytes }
+}
+
+/** 只在预算内解压命中部件的条目：fflate filter 在 inflate 之前按中央目录尺寸拦截，
+ *  解压后再按实际字节复核，避免谎报尺寸/流式包绕过。 */
+function extractSelected(
+  bytes: Uint8Array,
+  select: (name: string) => boolean,
+  budget: ExtractionBudget,
+): Record<string, Uint8Array> {
+  let reserved = 0
+  const files = unzipSync(bytes, {
+    filter: file => {
+      if (!select(file.name)) return false
+      const size = file.originalSize
+      if (!Number.isFinite(size) || size < 0 || size > budget.remaining - reserved) {
+        throw new Error(`压缩包解压后内容超过大小上限（${C().novelImport.limits.maxFileBytes} 字节）`)
+      }
+      reserved += size
+      return true
+    },
+  })
+  let actual = 0
+  for (const data of Object.values(files)) actual += data.byteLength
+  if (actual > budget.remaining) {
+    throw new Error(`压缩包解压后内容超过大小上限（${C().novelImport.limits.maxFileBytes} 字节）`)
+  }
+  budget.remaining -= actual
+  return files
+}
 
 interface ContainerConvertResult {
   kind: ContainerKind
@@ -45,14 +83,17 @@ export function detectContainerKind(
  */
 function peekZipKind(bytes: Uint8Array): ContainerKind | null {
   try {
-    const core = unzipSync(bytes, {
-      filter: file => file.name === 'word/document.xml' || file.name === 'META-INF/container.xml',
-    })
+    const budget = createExtractionBudget()
+    const core = extractSelected(
+      bytes,
+      name => name === 'word/document.xml' || name === 'META-INF/container.xml',
+      budget,
+    )
     const names = Object.keys(core)
     if (names.includes('word/document.xml')) return 'docx'
     if (names.includes('META-INF/container.xml')) return 'epub'
     // 两级探测：mimetype 只在两个关键部件都缺席时才需要读内容，常规 zip 不必为它多解一次
-    const meta = unzipSync(bytes, { filter: file => file.name === 'mimetype' })
+    const meta = extractSelected(bytes, name => name === 'mimetype', budget)
     const mimetype = meta['mimetype']
     if (mimetype && strFromU8(mimetype).trim() === 'application/epub+zip') return 'epub'
     return null
@@ -154,7 +195,7 @@ export function decodeXmlEntities(value: string): string {
 }
 
 export function convertDocx(bytes: Uint8Array): ContainerConvertResult {
-  const files = unzipSync(bytes)
+  const files = extractSelected(bytes, name => name === 'word/document.xml', createExtractionBudget())
   const doc = files['word/document.xml']
   if (!doc) throw new Error('docx 缺少 word/document.xml')
   const xml = strFromU8(doc)
@@ -224,21 +265,25 @@ export function xhtmlToText(xhtml: string): string {
 }
 
 export function convertEpub(bytes: Uint8Array): ContainerConvertResult {
-  const files = unzipSync(bytes)
-  const container = files['META-INF/container.xml']
+  const budget = createExtractionBudget()
+  const containerFiles = extractSelected(bytes, name => name === 'META-INF/container.xml', budget)
+  const container = containerFiles['META-INF/container.xml']
   if (!container) throw new Error('epub 缺少 META-INF/container.xml')
   const opfPath = epubOpfPath(strFromU8(container))
   if (!opfPath) throw new Error('epub container.xml 未给出 OPF 路径')
-  const opf = files[opfPath]
+  const opfFiles = extractSelected(bytes, name => name === opfPath, budget)
+  const opf = opfFiles[opfPath]
   if (!opf) throw new Error(`epub 缺少 ${opfPath}`)
   const opfXml = strFromU8(opf)
   const baseDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : ''
   const hrefs = epubSpineHrefs(opfXml, baseDir)
   if (hrefs.length === 0) throw new Error('epub spine 为空')
+  const wantedHrefs = new Set(hrefs)
+  const spineFiles = extractSelected(bytes, name => wantedHrefs.has(name), budget)
   const parts: string[] = []
   const chunks: string[] = []
   for (const href of hrefs) {
-    const part = files[href]
+    const part = spineFiles[href]
     if (!part) continue
     parts.push(href)
     chunks.push(xhtmlToText(strFromU8(part)))

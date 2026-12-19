@@ -395,7 +395,7 @@ describe('SessionManager 直写车道接线', () => {
     const directWrite = await captureDirectWrite(manager, { sourcePath: '伏笔/base.md', actionType: 'rewrite' })
     wm.send.mockClear()
 
-    // onWrite 的宿主任务归属以任务开始登记的本轮 id 为准（goal 续行轮由观察者改指）
+    // onWrite 的宿主任务归属以任务开始登记的本轮 id 为准
     const taskId = (mockCreateDshSession.mock.calls.at(-1)![0] as { scope?: { taskId?: string } }).scope?.taskId ?? ''
     expect(taskId).toMatch(/^task-/)
     await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'writer', taskId: 't1' }))
@@ -1313,7 +1313,7 @@ describe('dsh 持久会话接管模型上下文', () => {
     expect(mockCreateDshSession.mock.calls.at(-1)?.[0]).toMatchObject({
       persistentId: 'inkmind:novel1::handoff-1::general',
     })
-    // 命令面（/compact、/goal）读同一份当前生效键：切代理后不得再 resume 稳定键
+    // 命令面（/compact）读同一份当前生效键：切代理后不得再 resume 稳定键
     expect(await manager.currentPersistKey('novel1', 'handoff-1')).toBe('inkmind:novel1::handoff-1::general')
     // 同一身份继续对话不触发剪枝（被剪的只应是切换前的旧键）
     expect(mockPrunePersistedSession).not.toHaveBeenCalledWith('inkmind:novel1::handoff-1::general', expect.anything())

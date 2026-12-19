@@ -93,6 +93,15 @@ vi.mock('../../../src/main/agent/import-staging.js', () => ({
   isImportRunning: mockIsImportRunning,
 }))
 
+const { mockHasForeignLiveLease } = vi.hoisted(() => ({ mockHasForeignLiveLease: vi.fn(async () => false) }))
+vi.mock('../../../src/main/pipeline/records.js', () => ({
+  hasForeignLiveLease: mockHasForeignLiveLease,
+}))
+const { mockHasForeignLiveTaskLease } = vi.hoisted(() => ({ mockHasForeignLiveTaskLease: vi.fn(() => false) }))
+vi.mock('../../../src/main/fs/background-lease.js', () => ({
+  hasForeignLiveTaskLease: mockHasForeignLiveTaskLease,
+}))
+
 // 运行时/目录类依赖桩化（与 settings.spec.ts 同口径：本文件不 boot 真实运行时与官方目录）
 vi.mock('../../../src/main/agent/dsh-runtime.js', () => ({
   reloadWebTools: vi.fn(),
@@ -138,6 +147,7 @@ function makeWindowManager(options: { cancelClose?: boolean } = {}) {
     getWebContents: vi.fn(() => null),
     getListWebContents: vi.fn(() => null),
     broadcastRendererConfigChanged: vi.fn(),
+    hasBackgroundCwd: vi.fn(() => false),
   } as unknown as WindowManager
 }
 
@@ -155,9 +165,11 @@ function resetCommonMocks() {
   vi.clearAllMocks()
   sessionRef.manager = { hasActiveTasks: () => false }
   mockGetWorkspaceRoot.mockResolvedValue('/ws')
-  mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/ws', novels: [{ id: 'n1' }], uiPreferences: {} })
+  mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/ws', novels: [{ id: 'n1', path: '/ws/n1' }], uiPreferences: {} })
   mockHasActiveRun.mockReturnValue(false)
   mockIsImportRunning.mockReturnValue(false)
+  mockHasForeignLiveLease.mockResolvedValue(false)
+  mockHasForeignLiveTaskLease.mockReturnValue(false)
   mockResetWorkspaceToFactory.mockResolvedValue(REPORT)
 }
 
@@ -198,6 +210,26 @@ describe('settings:factory-reset（执行段）', () => {
 
   it('有导入进行中：忙拒', async () => {
     mockIsImportRunning.mockImplementation((novelId: string) => novelId === 'n1')
+    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
+    expect(mockResetWorkspaceToFactory).not.toHaveBeenCalled()
+  })
+
+  it('跨进程/后台车道忙拒：磁盘导入态 importing、流水线租约、后台任务租约与无窗后台会话', async () => {
+    mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/ws', novels: [{ id: 'n1', path: '/ws/n1', importState: 'importing' }], uiPreferences: {} })
+    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
+
+    resetCommonMocks(); registerSettingsIpc(makeWindowManager())
+    mockHasForeignLiveLease.mockResolvedValueOnce(true)
+    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
+
+    resetCommonMocks(); registerSettingsIpc(makeWindowManager())
+    mockHasForeignLiveTaskLease.mockReturnValueOnce(true)
+    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
+
+    resetCommonMocks()
+    const wm = makeWindowManager()
+    ;(wm.hasBackgroundCwd as ReturnType<typeof vi.fn>).mockReturnValue(true)
+    registerSettingsIpc(wm)
     await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow(FR_UI.busy)
     expect(mockResetWorkspaceToFactory).not.toHaveBeenCalled()
   })

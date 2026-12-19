@@ -19,10 +19,8 @@ import { join } from 'node:path'
 // handler 返回类型不统一（各 IPC 结构不同），测试中按需断言，故保留 any
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => any>())
 
-const { mockShellOpenPath, mockApplyModelGateway, mockStopModelGateway, mockWriteLog } = vi.hoisted(() => ({
+const { mockShellOpenPath, mockWriteLog } = vi.hoisted(() => ({
   mockShellOpenPath: vi.fn(),
-  mockApplyModelGateway: vi.fn(),
-  mockStopModelGateway: vi.fn(),
   mockWriteLog: vi.fn(),
 }))
 
@@ -34,14 +32,6 @@ vi.mock('electron', () => ({
   },
   app: { getPath: vi.fn(() => join(tmpdir(), 'inkmind-settings-user-data')) },
   shell: { openPath: mockShellOpenPath }
-}))
-
-vi.mock('../../../src/main/agent/model-gateway.js', () => ({
-  applyModelGateway: mockApplyModelGateway,
-  modelGatewayOptions: vi.fn(async () => []),
-  modelGatewayState: vi.fn(async () => ({})),
-  rotateModelGatewayKey: vi.fn(async () => ({})),
-  stopModelGateway: mockStopModelGateway,
 }))
 
 vi.mock('../../../src/main/logger.js', async importOriginal => ({
@@ -219,8 +209,6 @@ function resetAndRegister() {
   mockWriteTextAtomically.mockClear()
   mockReloadWebTools.mockReset()
   mockReloadWebTools.mockResolvedValue(undefined)
-  mockApplyModelGateway.mockReset().mockResolvedValue({})
-  mockStopModelGateway.mockReset().mockResolvedValue(undefined)
   mockReadFile.mockImplementation(((...args: unknown[]) => (fsState.readFile as (...a: unknown[]) => Promise<unknown>)(...args)) as never)
   mockGetWorkspaceRoot.mockResolvedValue('/mock/root')
   mockGetAppConfigDir.mockReturnValue(join(tmpdir(), 'inkmind-unit-cfg'))
@@ -730,16 +718,6 @@ describe('registerSettingsIpc', () => {
       expect(written2.providers[0].enabled).toBe(false)
     })
 
-    it('配置变更后网关重算失败仍完成开关并留痕', async () => {
-      mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', name: 'P1' }] })
-      mockApplyModelGateway.mockRejectedValueOnce(new Error('网关重算失败'))
-      const handler = getHandler('settings:provider-enabled:set')
-
-      await expect(handler({}, { id: 'p1', enabled: false })).resolves.toEqual({ success: true, enabled: false })
-      expect(mockWriteJson).toHaveBeenCalledTimes(1)
-      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'settings', expect.stringContaining('模型配置变更后网关重算失败'))
-    })
-
     it('同值重复开关：幂等不写盘', async () => {
       mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', name: 'P1' }] })
       const handler = getHandler('settings:provider-enabled:set')
@@ -1198,21 +1176,6 @@ describe('registerSettingsIpc', () => {
       const handler = getHandler('settings:workspace:migrate')
       const destination = join(tmpdir(), `inkmind-settings-missing-${Date.now()}`)
       await expect(handler({}, { toPath: destination })).rejects.toThrow('目标目录不存在')
-    })
-
-    it('迁移前网关停止失败仍继续迁移并留痕', async () => {
-      const destination = await mkdtemp(join(tmpdir(), 'inkmind-settings-migrate-'))
-      try {
-        mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/old', novels: [] })
-        mockStopModelGateway.mockRejectedValueOnce(new Error('网关停服失败'))
-        const handler = getHandler('settings:workspace:migrate')
-
-        await expect(handler({}, { toPath: destination })).resolves.toEqual({ success: true })
-        expect(mockMigrateWorkspace).toHaveBeenCalledWith('/old', destination)
-        expect(mockWriteLog).toHaveBeenCalledWith('warn', 'settings', expect.stringContaining('工作空间迁移前模型网关停止失败'))
-      } finally {
-        await rm(destination, { recursive: true, force: true })
-      }
     })
 
     it('成功迁移到已存在目录并推送列表窗口刷新', async () => {

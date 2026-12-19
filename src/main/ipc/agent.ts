@@ -28,10 +28,9 @@ import {
   buildArticleRewriteInstruction,
   type ArticleRewriteOptions,
 } from '../../shared/article-rewrite.js'
-import { attachUserQuestionsWindowManager, cancelQuestionsForNovel, pendingHostSurfaceOf, pendingNovelOf, resolveQuestion } from '../agent/user-questions-host.js'
+import { attachUserQuestionsWindowManager, cancelQuestion, cancelQuestionsForNovel, pendingHostSurfaceOf, pendingNovelOf, resolveQuestion } from '../agent/user-questions-host.js'
 import { attachApprovalWindowManager, cancelApprovalsForNovel, pendingApprovalHostSurfaceOf, pendingApprovalNovelOf, resolveApproval } from '../agent/approval-host.js'
 import { consumeSelectionTicket, peekSelectionTicket, type TaskReadSelection } from '../agent/task-read-grant.js'
-import { sendRendererEvent } from '../renderer-events.js'
 import type { QuestionAnswerItem } from '../../shared/types/agent.js'
 
 import { describeError } from '../../shared/error-text.js'
@@ -40,7 +39,7 @@ const ACTION_TYPES: Record<SupportedActionType, true> = { rewrite: true, analyze
 // 版本来源白名单：IPC 入参校验与 shared 联合类型同源（编译期防漂移）
 const VERSION_SOURCES: readonly VersionListItem['source'][] = ['ai', 'user', 'rollback']
 
-// 会话命令白名单（官方 dsh-commands 命令面注册的斜杠命令）：compact=压缩上下文、goal=长期目标控制；
+// 会话命令白名单（官方 dsh-commands 命令面注册的斜杠命令）：compact=压缩上下文；
 // id 集合真源 = shared/types/agent 的 SESSION_COMMANDS（渲染层 ChatInput 内置命令表同源消费），
 // 白名单外命令在 IPC 入口即拒
 const SESSION_COMMAND_SET: ReadonlySet<string> = new Set(SESSION_COMMANDS)
@@ -258,6 +257,21 @@ export function registerAgentIpc(windowManager: WindowManager): void {
     return { success: resolved }
   })
 
+  // 问答卡放弃整组问题：归属校验与作答同口径，按 cancelled 结算
+  ipcMain.handle(C().ipcChannels.AGENT_QUESTION_CANCEL, async (event, data: unknown) => {
+    const input = requireRecord(data, '问答取消失败')
+    const requestId = requireString(input.requestId, '问答请求 ID 无效', C().validation.taskIdMaxLength)
+    const ownerNovelId = pendingNovelOf(requestId)
+    const hostSurface = pendingHostSurfaceOf(requestId)
+    const ownerWebContents = ownerNovelId && hostSurface
+      ? windowManager.getConversationHostWebContents(ownerNovelId, hostSurface)
+      : null
+    if (!ownerNovelId || !hostSurface || ownerWebContents !== event.sender) {
+      throw new Error('问答请求不属于当前窗口')
+    }
+    return { success: cancelQuestion(requestId) }
+  })
+
   // 审批作答回填：requestId 归属必须是发送方窗口对应小说（防跨窗代答他会话审批）
   ipcMain.handle(C().ipcChannels.AGENT_APPROVAL_RESPOND, async (event, data: unknown) => {
     const input = requireRecord(data, '审批作答参数无效')
@@ -359,40 +373,28 @@ export function registerAgentIpc(windowManager: WindowManager): void {
     return sessionManager.forkSession(requireNovelId(windowManager, event), { ...(sessionId === undefined ? {} : { sessionId }), targetId, ...(targetSessionId === undefined ? {} : { targetSessionId }) })
   })
 
-  // 会话命令面（/compact、/goal）：存活会话直接执行；无存活会话时以同一持久会话 ID
-  // 建临时会话 resume 上下文执行后即弃（渲染层 GoalStatusBar/ChatInput 共用入口）
+  // 会话命令面（/compact）：存活会话直接执行；无存活会话时以同一持久会话 ID
+  // 建临时会话 resume 上下文执行后即弃（渲染层 ChatInput 内置命令入口）
   ipcMain.handle(C().ipcChannels.AGENT_COMMAND_RUN, async (event, data: unknown) => {
     const input = requireRecord(data, '会话命令参数无效')
     const novelId = requireNovelId(windowManager, event)
     const sessionId = requireString(input.sessionId, '会话 ID 无效', C().validation.sessionIdMaxLength)
     const command = requireString(input.command, '命令名无效', C().validation.commandNameMaxLength)
-    // 白名单外命令的提示文案由 SESSION_COMMANDS 键集派生：此前手写「/compact、/goal」与白名单双写，增删命令即漂移
+    // 白名单外命令的提示文案由 SESSION_COMMANDS 键集派生，新增/移除命令只改白名单单一真源
     if (!SESSION_COMMAND_SET.has(command)) throw new Error(`不支持的会话命令：/${command}（仅支持 ${SESSION_COMMANDS.map(name => `/${name}`).join('、')}）`)
     const commandInput = optionalString(input.input, '命令输入无效')
     const cwd = windowManager.getNovelCwd(novelId)
     // 执行窗占用先行（先于任何 await，与 chat 的占位纪律同款）：同键在途任务（chat 任务或
     // 另一条命令）期间按忙拒绝——命令临时会话不登记 liveSessions，放行并发会让同键 chat
     // 对同一持久键 resume 失败后被运行时静默回退成空会话（消息失忆）且两个句柄写同一份会话日志。
-    const releaseCommandSlot = sessionManager.acquireCommandSlot(novelId, sessionId, cwd, command === 'goal')
+    const releaseCommandSlot = sessionManager.acquireCommandSlot(novelId, sessionId, cwd)
     if (releaseCommandSlot === null) {
       return { success: false, error: C().uiMessages.aiMutexBusy }
     }
     try {
-      // pause / clear 必须真正叫停正在跑的那一轮：官方驱动器只在 turn_end(aborted) 时才把目标
-      // 置 paused，不主动中止的话「暂停」只是不再排下一轮，当前轮仍会跑完并继续写盘/推审批卡。
-      if (command === 'goal') {
-        const control = commandInput?.trim().toLowerCase()
-        if (control === 'pause' || control === 'clear') sessionManager.abortGoalRounds(novelId, sessionId)
-      }
       // 存活会话优先：runChat 运行期间复用已登记的 dsh 会话，免二次建会话的 resume 开销
       const live = sessionManager.getLiveSession(novelId, sessionId)
       if (live) return await live.runCommand(command, commandInput)
-      // goal 的 activation/Goal Round 是官方 Session 对象上的进程内状态：释放保留句柄会取消
-      // 在途轮次并触发 pause，故 goal 命令必须直接复用空闲保留会话；compact 仍走临时会话释放路径。
-      if (command === 'goal') {
-        const retained = sessionManager.getRetainedSession(novelId, sessionId)
-        if (retained) return await retained.runCommand(command, commandInput)
-      }
       // 空闲保留句柄仍持有该持久会话 ID：先释放再建临时会话（否则 resume/create 同名冲突）
       await sessionManager.releaseRetainedSession(novelId, sessionId)
       if (!cwd) throw new Error('小说窗口未打开')
@@ -403,39 +405,21 @@ export function registerAgentIpc(windowManager: WindowManager): void {
       // 当前生效持久键（切代理/回退/分支后并非稳定键）：命令必须作用在当前对话上
       const persistentId = await sessionManager.currentPersistKey(novelId, sessionId)
       writeLog('info', 'agent', `command_run_resume novel=${novelId} session=${sessionId} agent=${agentId} persistentId=${persistentId} command=${command}`)
-      // 完整会话装配（scope/身份/直写车道）由 SessionManager 统一提供：缺身份会让 /goal
-      // 自动续行轮的所有工具调用被 guard 以 EAGENT_SESSION 拒绝，整轮只剩对话。
+      // 完整会话装配（scope/身份/直写车道）由 SessionManager 统一提供
       const session = await sessionManager.createCommandSession({
         novelId,
         sessionId,
         cwd,
         agentId,
         persistentId,
-        // 命令面临时会话同样按当前模式写入沙箱档位（否则 /goal 等命令建的会话会落回部署默认）
+        // 命令面临时会话同样按当前模式写入沙箱档位（否则命令建的会话会落回部署默认）
         sandboxMode: await currentSessionSandboxMode(),
-        onGoalChanged: goal => {
-          // 与全部 main→renderer 事件同口径统一出口（sendRendererEvent）
-          sendRendererEvent(windowManager.getWebContents(novelId), C().ipcChannels.AGENT_GOAL_CHANGED, { novelId, sessionId, goal })
-        },
       })
-      let retained = false
       try {
-        const result = await session.runCommand(command, commandInput)
-        // goal 命令可能刚把目标置为 armed：此处**不得** dispose。官方续行轮的 activation 与
-        // Goal Round 是 Session 对象的进程内状态，句柄一销毁第 1 轮就永远不会跑（此前缺陷：
-        // 目标建了、状态条显示了，却一行字都不产出）。改为按 runChat 同口径保留会话并挂上
-        // 续行轮观察者，让后续轮次成为可见任务；非 goal / 命令失败仍按原语义即时销毁。
-        if (command === 'goal' && result.success) {
-          sessionManager.retainGoalSession(novelId, sessionId, session)
-          retained = true
-          return result
-        }
-        return result
+        return await session.runCommand(command, commandInput)
       } finally {
-        if (!retained) {
-          await session.dispose().catch(() => {})
-          sessionManager.releaseCommandSessionState(novelId, sessionId)
-        }
+        await session.dispose().catch(() => {})
+        sessionManager.releaseCommandSessionState(novelId, sessionId)
       }
     } catch (error) {
       const message = describeError(error)

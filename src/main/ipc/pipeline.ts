@@ -107,11 +107,17 @@ async function requireNovelContext(
   event: Electron.IpcMainInvokeEvent | null | undefined,
   requestedNovelId: unknown,
 ): Promise<{ novelId: string; cwd: string }> {
-  // 编解码口径：openNovelWindow 的 hash 用 encodeURIComponent(novelId)，窗口注册键为原始 novelId，
-  // 渲染端路由 params.id 为解码值——特殊字符名回传值可能与注册键失配，故先精确匹配再按 sender 反查
-  const requested = typeof requestedNovelId === 'string' ? requestedNovelId : null
-  let novelId = requested && windowManager.getNovelCwd(requested) ? requested : null
-  if (!novelId && event?.sender) novelId = windowManager.getNovelIdByWebContents(event.sender)
+  // 显式传入 novelId 时只接受该 id 已登记的小说窗口（失败即关闭，绝不静默回落到 sender 的小说：
+  // 否则请求 nX 却被路由到 sender 的 n1，请求归属与执行对象分叉）；缺省才按 sender 反查
+  let novelId: string | null = null
+  if (requestedNovelId !== undefined && requestedNovelId !== null) {
+    if (typeof requestedNovelId !== 'string' || !requestedNovelId || !windowManager.getNovelCwd(requestedNovelId)) {
+      throw new Error('小说窗口未打开')
+    }
+    novelId = requestedNovelId
+  } else if (event?.sender) {
+    novelId = windowManager.getNovelIdByWebContents(event.sender)
+  }
   if (!novelId) throw new Error('小说窗口未打开')
   const senderNovelId = event?.sender ? windowManager.getNovelIdByWebContents(event.sender) : null
   if (senderNovelId && senderNovelId !== novelId) throw new Error('无权操作其它小说')

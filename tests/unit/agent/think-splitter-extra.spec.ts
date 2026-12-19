@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { ThinkTagSplitter, splitThinkTags } from '../../../src/main/agent/think-splitter.js'
 import { C } from '../../../src/shared/app-config.js'
 
-const OPEN = C().limits.thinkOpenTag
-const CLOSE = C().limits.thinkCloseTag
+const OPEN = C().limits.thinkOpenTags[0]
+const CLOSE = C().limits.thinkCloseTags[0]
 
 describe('think 切分器空输入边界', () => {
   it('feed 空 delta 返回空数组且不干扰后续切分', () => {

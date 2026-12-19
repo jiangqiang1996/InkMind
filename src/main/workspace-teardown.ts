@@ -18,10 +18,6 @@ export async function releaseWorkspaceBoundServices(reason: string): Promise<voi
   } catch (error) {
     writeLog('warn', 'main', `[${reason}] 常驻运行时释放失败（继续清盘）: ${describeError(error)}`)
   }
-  const { stopModelGateway } = await import('./agent/model-gateway.js')
-  await stopModelGateway().catch(error => {
-    writeLog('warn', 'main', `[${reason}] 模型网关停止失败（继续清盘）: ${describeError(error)}`)
-  })
   const { stopMcpServer } = await import('./mcp-server/index.js')
   await stopMcpServer().catch(error => {
     writeLog('warn', 'main', `[${reason}] 对外 MCP 服务停止失败（继续清盘）: ${describeError(error)}`)

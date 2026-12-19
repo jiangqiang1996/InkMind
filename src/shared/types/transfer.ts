@@ -1,6 +1,7 @@
 // 导出/导入传输契约（小说包与设置包共用 zip 容器 + 包内清单）。
 // 清单文件名/取值真源 defaults/constants.json transfer 段；本文件只定义形状。
 import type { NovelItem } from './index.js'
+import type { WorkKind } from '../work-kind.js'
 
 /** 导出包类型：novel=单本小说整目录；settings=工作空间全量设置 */
 export type TransferKind = 'novel' | 'settings'
@@ -16,8 +17,8 @@ export interface TransferManifest {
   exportedAt: string
   /** 导出方应用版本（排查用） */
   appVersion: string
-  /** 小说包携带：导入时的展示书名、原始创建时间与作者名（author 缺省=走全局默认回退） */
-  novel?: { name: string; createdAt: string | null; author?: string }
+  /** 小说包携带：导入时的展示书名、原始创建时间、作者名（author 缺省=走全局默认回退）与作品类型 */
+  novel?: { name: string; createdAt: string | null; author?: string; kind?: WorkKind }
   /** 设置包携带：应用级界面偏好（外观 + 配色两轴）；导入后由主进程应用并广播 */
   uiPreferences?: { themeVariant?: string; themePalette?: string }
 }

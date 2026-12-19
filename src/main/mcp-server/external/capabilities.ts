@@ -863,15 +863,16 @@ async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> 
   const skills: Array<Record<string, unknown>> = []
   for (const skill of files) {
     if (states.get(skill.id)?.enabled === false) continue
-    const dirForm = await lstat(join(skillsDir, skill.id)).then(info => info.isDirectory()).catch(() => false)
+    // 目录形态按清单 id 经权威定位器解析（目录名可与清单 id 不同），单文件形态为 <id>.md
+    const dir = await resolveSkillDir(agentDir, skill.id)
     skills.push({
       id: skill.id,
       name: skill.name,
       description: skill.description,
       version: skill.version ?? null,
       author: skill.author ?? null,
-      form: dirForm ? 'dir' : 'single-file',
-      packagePath: join(skillsDir, dirForm ? skill.id : `${skill.id}.md`),
+      form: dir ? 'dir' : 'single-file',
+      packagePath: dir ?? join(skillsDir, `${skill.id}.md`),
       scripts: (skill.scripts ?? []).map(item => ({
         path: item.path,
         ...(item.pathArgs !== undefined ? { pathArgs: item.pathArgs } : {}),

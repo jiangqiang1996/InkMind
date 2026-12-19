@@ -319,17 +319,19 @@ function findNode(nodes: SkillTreeNode[], key: string): SkillTreeNode | undefine
   return undefined
 }
 
+/** 读取世代：慢盘/大文件读取在途时用户可继续点其它文件或切换技能，后发请求/重置胜出；
+ *  旧响应不得覆盖新选中项（旧实现直接拒绝在途期点击，且选中态要等读回才更新，
+ *  用户看到的是「点了没反应」） */
+let readSeq = 0
 function resetEditor(): void {
+  // 作废在途读文件响应：切换技能/清空选中后，旧技能的迟到内容不得写进新技能的编辑器
+  readSeq += 1
   selectedKeys.value = []
   activeFileContent.value = null
   activeFilePath.value = ''
   activeFileSize.value = ''
 }
 
-/** 读取世代：慢盘/大文件读取在途时用户可继续点其它文件，后发请求胜出；
- *  旧响应不得覆盖新选中项（旧实现直接拒绝在途期点击，且选中态要等读回才更新，
- *  用户看到的是「点了没反应」） */
-let readSeq = 0
 async function handleSelect(keys: string[]): Promise<void> {
   const key = keys[0]
   if (!key) return

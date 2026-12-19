@@ -5,6 +5,7 @@ import { readdir, stat, rm, readFile } from 'node:fs/promises'
 import { C } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import type { NovelItem } from '../../shared/types/index.js'
+import { normalizeWorkKind } from '../../shared/work-kind.js'
 import { getWorkspaceRoot, getAppConfigPath, adoptUnregisteredNovels } from '../fs/workspace-init.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { listNovels, createNovel, deleteNovels, touchNovelOpened, pathTraversalRegex, upsertNovelRecord, updateNovelMeta, getNovelRecord, validateAuthorName, listNovelRecords, type NovelDeletionReport } from '../fs/novel-ops.js'
@@ -554,7 +555,12 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
       }
       const result = await exportNovelArchive(
         novel.path, save.filePath,
-        { name: novel.name, createdAt: novel.createdAt, ...(novel.author ? { author: novel.author } : {}) },
+        {
+          name: novel.name,
+          createdAt: novel.createdAt,
+          ...(novel.author ? { author: novel.author } : {}),
+          ...(novel.kind ? { kind: novel.kind } : {}),
+        },
         resolveAppVersion(),
         (done, total) => sendProgress(done, total),
       )
@@ -592,6 +598,7 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     } catch (err) {
       console.warn('[workspace] 导入清单作者名非法，回退全局默认作者名:', { novelDir: imported.novelDir, err })
     }
+    const kind = normalizeWorkKind(imported.manifest.novel?.kind)
     const novel: NovelItem = {
       id: imported.id,
       name: imported.name,
@@ -600,6 +607,7 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
       lastOpenedAt: null,
       // chapterCount 为记录占位：listNovels 每次按正文目录真实统计，此处值不进展示口径
       chapterCount: 0,
+      ...(kind ? { kind } : {}),
       ...(author ? { author } : {})
     }
     try {

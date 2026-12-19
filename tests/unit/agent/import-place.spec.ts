@@ -5,7 +5,7 @@
  * 落盘后回读归一化比对——不一致即拒收该条。这是「禁止镀金」的机械保证。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,7 +28,13 @@ vi.mock('../../../src/main/logger.js', () => ({ writeLog: mockWriteLog }))
 const holders = vi.hoisted(() => ({
   updateNovelMeta: vi.fn(async () => undefined),
   validateNovelDisplayName: vi.fn((value: string) => value.trim()),
-  writeAgentFile: vi.fn(async (params: { cwd: string; relPath: string; content: string }) => {
+  rollbackVersion: vi.fn(),
+  writeAgentFile: vi.fn(async (params: { cwd: string; relPath: string; content: string }): Promise<{
+    filePath: string
+    novelId: string
+    cwd: string
+    fileChange?: { versionId: string }
+  }> => {
     // 落盘车道用真 fs；正文装配在版本仓库内完成，夹具必须同口径落「装配后」的内容——
     // 搬运层会回读并与同一装配器（prepareBodyText）的产物逐字比对
     const target = join(params.cwd, ...params.relPath.split('/'))
@@ -43,6 +49,11 @@ const holders = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/main/agent/agent-write.js', () => ({ writeAgentFile: holders.writeAgentFile }))
+vi.mock('../../../src/main/agent/version-repository-loader.js', () => ({
+  loadVersionRepository: async () => ({
+    getVersionRepository: () => ({ rollbackVersion: holders.rollbackVersion }),
+  }),
+}))
 vi.mock('../../../src/main/fs/novel-ops.js', () => ({
   updateNovelMeta: holders.updateNovelMeta,
   validateNovelDisplayName: holders.validateNovelDisplayName,
@@ -111,6 +122,7 @@ beforeEach(async () => {
   holders.writeAgentFile.mockClear()
   holders.updateNovelMeta.mockClear()
   holders.validateNovelDisplayName.mockClear()
+  holders.rollbackVersion.mockReset()
   mockWriteLog.mockClear()
 })
 
@@ -509,6 +521,94 @@ describe('import-place / 正文搬运', () => {
     const outcome = await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
     expect(outcome.failed).toHaveLength(1)
     await expect(readFile(absBody, 'utf8')).rejects.toThrow()
+  })
+
+  describe('回读失败撤回走版本回滚（保持版本历史与磁盘一致）', () => {
+    const existed = '第1章 起风\n\n　　上次导入落盘的正文。'
+
+    async function prepareExistingVersionedBody(): Promise<{ bodyPath: string; absBody: string }> {
+      const bodyPath = chapterBodyPath(null, '0001-起风')
+      const absBody = join(novelPath, ...bodyPath.split('/'))
+      await mkdir(join(absBody, '..'), { recursive: true })
+      await writeFile(absBody, existed, 'utf8')
+      const checksumDir = join(novelPath, C().dirNames.material, CONFIG.sourceDir)
+      await mkdir(checksumDir, { recursive: true })
+      await writeFile(join(checksumDir, CONFIG.checksumFile), JSON.stringify({
+        version: 1,
+        chapters: [{ index: 1, bodyPath, sha256: createHash('sha256').update(existed).digest('hex') }],
+        design: [],
+        failed: [],
+        holes: [],
+        rejections: [],
+      }), 'utf8')
+      await writePlan({ chapters: [{ index: 1, title: '起风', source: TEXT, startLine: 1, endLine: 4 }], design: [] })
+      return { bodyPath, absBody }
+    }
+
+    function writeBadWithVersion(versionId: string) {
+      return async (params: { cwd: string; relPath: string; content: string }) => {
+        const target = join(params.cwd, ...params.relPath.split('/'))
+        await mkdir(join(target, '..'), { recursive: true })
+        await writeFile(target, '完全不相干的内容', 'utf8')
+        return { filePath: params.relPath, novelId: 'nv-1', cwd: params.cwd, fileChange: { versionId } }
+      }
+    }
+
+    it('版本回滚成功：按版本号精确恢复且不再直接写盘', async () => {
+      const { absBody } = await prepareExistingVersionedBody()
+      const versionId = 'a'.repeat(40)
+      holders.writeAgentFile.mockImplementationOnce(writeBadWithVersion(versionId))
+      holders.rollbackVersion.mockImplementationOnce(async (_versionId: string) => {
+        await writeFile(absBody, existed, 'utf8')
+        return { success: true, filePath: chapterBodyPath(null, '0001-起风'), content: existed, fileChange: { versionId: 'b'.repeat(40) } }
+      })
+      const plan = await readImportPlan(novelPath)
+      const outcome = await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+      expect(outcome.failed[0]!.reason).toContain('回读内容与装配结果不一致')
+      expect(holders.rollbackVersion).toHaveBeenCalledWith(versionId, true)
+      expect(await readFile(absBody, 'utf8')).toBe(existed)
+    })
+
+    it('版本回滚未生效时留痕并退回直接恢复', async () => {
+      const { absBody } = await prepareExistingVersionedBody()
+      holders.writeAgentFile.mockImplementationOnce(writeBadWithVersion('c'.repeat(40)))
+      holders.rollbackVersion.mockResolvedValueOnce({
+        success: false,
+        reason: 'working-tree-changed',
+        currentContent: '完全不相干的内容',
+        targetContent: existed,
+        baseContent: '',
+      })
+      const plan = await readImportPlan(novelPath)
+      await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+      expect(await readFile(absBody, 'utf8')).toBe(existed)
+      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('版本回滚未生效'))
+    })
+
+    it('版本回滚抛错时留痕并退回直接恢复', async () => {
+      const { absBody } = await prepareExistingVersionedBody()
+      holders.writeAgentFile.mockImplementationOnce(writeBadWithVersion('d'.repeat(40)))
+      holders.rollbackVersion.mockRejectedValueOnce(new Error('回滚历史失败'))
+      const plan = await readImportPlan(novelPath)
+      await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+      expect(await readFile(absBody, 'utf8')).toBe(existed)
+      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('版本回滚失败'))
+    })
+
+    it('直接撤回写入失败只留痕，不掩盖回读失败原因', async () => {
+      const { absBody } = await prepareExistingVersionedBody()
+      holders.writeAgentFile.mockImplementationOnce(async (params: { cwd: string; relPath: string; content: string }) => {
+        const target = join(params.cwd, ...params.relPath.split('/'))
+        await rm(target, { force: true })
+        await mkdir(target, { recursive: true })
+        return { filePath: params.relPath, novelId: 'nv-1', cwd: params.cwd }
+      })
+      const plan = await readImportPlan(novelPath)
+      const outcome = await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+      expect(outcome.failed[0]!.reason).toContain('落盘后回读失败')
+      expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('拒收章节撤回失败'))
+      expect(absBody).toContain('0001-起风')
+    })
   })
 
   it('startCandidate 按候选 id 取源与行号（模型不必复述行号）', async () => {

@@ -58,7 +58,7 @@ import { readTextIfExists } from './fs/read-text.js'
 import { filesystemPathKey } from './fs/workspace-path-guard.js'
 import { resolveImportSources } from './agent/import-staging.js'
 import { registerImportIntent } from './agent/global-mount-registry.js'
-import { assertAgentScopeForList } from './ipc/agent-scope.js'
+import { assertAgentScopeForList, assertAgentScopeForNovel } from './ipc/agent-scope.js'
 import { requireSafeId } from './ipc/validation.js'
 import { assertBlockAgentsRegistered, assertPipelineRunInput, createAuthoringPlan, listPipelines, getPipeline } from './pipeline/definition-store.js'
 import { compilePlan } from './pipeline/compile.js'
@@ -517,6 +517,9 @@ async function commandRun(positional: string[], flags: Map<string, string | true
   const novelRaw = requireStringFlag(flags, 'novel', '--novel')
   const novel = typeof novelRaw === 'string' ? novels.find(item => item.id === novelRaw) : novels[0]
   if (typeof novelRaw === 'string' && !novel) throw new Error(`未找到小说：${novelRaw}`)
+  // 与 IPC 对话入口同口径的作用域/作品类型裁决：按实际落点（小说域或列表页）裁决代理可见性
+  if (novel) await assertAgentScopeForNovel(agentId, novel.kind)
+  else await assertAgentScopeForList(agentId)
   return await runCliTask(io, {
     text,
     agentId,

@@ -440,15 +440,15 @@ export interface QuestionSettledPayload {
   reason: 'answered' | 'cancelled'
 }
 
-// ── 会话命令面与 goal 投影（AGENT_COMMAND_RUN / AGENT_GOAL_CHANGED / AGENT_SESSION_PRUNED）──
+// ── 会话命令面与持久会话修剪（AGENT_COMMAND_RUN / AGENT_SESSION_PRUNED）──
 
 /** 会话命令面命令 id 集合（官方 dsh-commands 注册的斜杠命令）：main 入口白名单与渲染层
  *  内置命令补全同源消费，新增命令只改这一处。 */
-export const SESSION_COMMANDS = ['compact', 'goal'] as const
+export const SESSION_COMMANDS = ['compact'] as const
 export type SessionCommand = (typeof SESSION_COMMANDS)[number]
 
-/** 会话命令请求（渲染层 ChatInput 斜杠命令 / GoalStatusBar 解除按钮共用入口）：
- *  command 限官方命令面白名单（compact=压缩上下文、goal=长期目标控制）；
+/** 会话命令请求（渲染层 ChatInput 斜杠命令入口）：
+ *  command 限官方命令面白名单（compact=压缩上下文）；
  *  novelId 不入契约——主进程按 sender 窗口归属裁决（requireNovelId），防跨窗越权操作他会话 */
 export interface AgentRunCommandRequest {
   sessionId: string
@@ -461,28 +461,6 @@ export interface AgentRunCommandResponse {
   success: boolean
   output?: string
   error?: string
-}
-
-/** 长期目标投影（dsh-goal wire view 子集，主进程归一后推送；渲染层状态条消费）。
- *  与 dsh-runtime GoalProjectionView 同构（shared 不得反向导入 main，形状在此独立声明） */
-export interface AgentGoalStatePayload {
-  id: string
-  objective: string
-  /** 持久生命周期相位（active/paused/blocked/complete，主进程透传字符串） */
-  phase: string
-  /** 进程内续行许可（armed=自动续行开启 / disarmed=已解除）：paused 与 resumed/fork 后
-   *  官方恒置 disarmed，状态条据此把「继续」按钮显为可用 */
-  activation?: string
-  roundsStarted: number
-  maxGoalRounds: number
-  blocker?: string
-}
-
-/** goal 投影变更推送：goal=null 表示目标结束/不可见（渲染层删除该会话的状态条目） */
-export interface AgentGoalChangedPayload {
-  novelId: string
-  sessionId: string
-  goal: AgentGoalStatePayload | null
 }
 
 /** 持久会话修剪推送（clearSession 销毁历史条目时清理留痕）：

@@ -191,7 +191,18 @@ describe('指针拖拽', () => {
     h.app.unmount()
   })
 
-  it('卸载时兜底拆除在途拖拽（拖拽中卸载 mouseup 不会触发）', () => {
+  it('右键按下不进入拖拽态：不装配移动监听、不改变宽度也不落盘', () => {
+    const h = track(mount({ width: 480, defaultWidth: 480, minWidth: 360, maxWidth: () => 1200 }))
+    h.startDrag({ clientX: 1000, button: 2 } as MouseEvent)
+    expect(h.dragging()).toBe(false)
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 400 }))
+    expect(h.width.value).toBe(480)
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    document.dispatchEvent(new MouseEvent('mouseup', { clientX: 400 }))
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+  })
+
+  it('卸载时兜底拆除在途拖拽（拖拽中 mouseup 不会触发）', () => {
     const h = mount({ width: 480, defaultWidth: 480, minWidth: 360, maxWidth: () => 1200 })
     h.startDrag({ clientX: 1000 } as MouseEvent)
     document.dispatchEvent(new MouseEvent('mousemove', { clientX: 950 }))

@@ -696,4 +696,11 @@ describe('stripMarkdownFrontMatter / 预览剥离元数据块', () => {
     expect(stripMarkdownFrontMatter('正文\n---\n更多')).toBe('正文\n---\n更多')
     expect(stripMarkdownFrontMatter('')).toBe('')
   })
+
+  it('collectHeadingLines 与渲染同口径剥离 front matter：元数据 # 行不成标题，正文行号保持绝对行号', () => {
+    const src = ['---', '# yaml comment', 'title: x', '---', '', '# 正文标题', '正文'].join('\n')
+    expect(collectHeadingLines(src)).toEqual([{ level: 1, text: '正文标题', line: 5 }])
+    // 传入预拆 sourceLines 时同口径过滤（EditorLayout 的大纲扫描路径）
+    expect(collectHeadingLines(src, src.split('\n'))).toEqual([{ level: 1, text: '正文标题', line: 5 }])
+  })
 })

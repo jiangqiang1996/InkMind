@@ -220,23 +220,25 @@ export function registerImageIpc(windowManager: WindowManager): void {
         throw invalidImageInput(`生成张数无效（1-${cfg.maxCandidates}）`)
       }
       if (input.seed !== undefined && (typeof input.seed !== 'number' || !Number.isInteger(input.seed))) throw invalidImageInput('随机种子必须是整数')
-      if (input.title !== undefined) requireString(input.title, '书名无效', undefined, invalidImageInput)
-      if (input.author !== undefined) requireString(input.author, '作者名无效', undefined, invalidImageInput)
-      if (input.modelId !== undefined) requireString(input.modelId, '模型 ID 无效', undefined, invalidImageInput)
-      if (input.outputDir !== undefined) requireRelativePath(input.outputDir, '图片输出目录无效')
+      const title = input.title === undefined ? undefined : requireString(input.title, '书名无效', undefined, invalidImageInput)
+      const author = input.author === undefined ? undefined : requireString(input.author, '作者名无效', undefined, invalidImageInput)
+      const modelId = input.modelId === undefined ? undefined : requireString(input.modelId, '模型 ID 无效', undefined, invalidImageInput)
+      // 工作空间相对路径统一口径：拒绝冒号（NTFS ADS）与纯空白段，并保留裁剪/归一后的返回值消费
+      const imagePathRules = { rejectColon: true, rejectBlankSegments: true } as const
+      const outputDir = input.outputDir === undefined ? undefined : requireRelativePath(input.outputDir, '图片输出目录无效', imagePathRules)
       let referencePaths: string[] | undefined
       if (input.referencePaths !== undefined) {
         if (!Array.isArray(input.referencePaths) || input.referencePaths.length > C().limits.externalPickMaxFileCount) {
           throw invalidImageInput('参考图路径参数无效')
         }
-        referencePaths = input.referencePaths.map(path => requireRelativePath(path, '参考图路径参数无效'))
+        referencePaths = input.referencePaths.map(path => requireRelativePath(path, '参考图路径参数无效', imagePathRules))
       }
       // 图像工作模式与 OpenAI 官方可选参数（新增字段逐项校验，坏类型不回显到服务层）
       const modes = ['auto', 'text-to-image', 'image-to-image', 'image-edit']
       if (input.mode !== undefined && (typeof input.mode !== 'string' || !modes.includes(input.mode))) {
         throw invalidImageInput(`图片模式无效（可选：${modes.join('、')}）`)
       }
-      if (input.maskPath !== undefined) requireRelativePath(input.maskPath, '蒙版图路径参数无效')
+      const maskPath = input.maskPath === undefined ? undefined : requireRelativePath(input.maskPath, '蒙版图路径参数无效', imagePathRules)
       try {
         validateImageRequestOptions({
           quality: input.quality,
@@ -255,7 +257,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
       // 模型引用先行解析（任务注册前快速失败）：未配置/引用损坏直接返回中文原因，不进入生成流程
       const inkmindDir = await requireInkmindDir()
       const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
-      resolveImageModelRef(models, typeof input.modelId === 'string' ? input.modelId : undefined)
+      resolveImageModelRef(models, modelId)
 
       taskId = randomUUID()
       const controller = new AbortController()
@@ -268,15 +270,15 @@ export function registerImageIpc(windowManager: WindowManager): void {
         novelId,
         prompt,
         ...(typeof input.mode === 'string' ? { mode: input.mode as ImageGenerateRequest['mode'] } : {}),
-        ...(typeof input.title === 'string' ? { title: input.title } : {}),
-        ...(typeof input.author === 'string' ? { author: input.author } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(author !== undefined ? { author } : {}),
         ...(typeof input.coverText === 'boolean' ? { coverText: input.coverText } : {}),
-        ...(typeof input.modelId === 'string' && input.modelId.trim() ? { modelId: input.modelId } : {}),
+        ...(modelId !== undefined ? { modelId } : {}),
         ...(typeof input.size === 'string' ? { size: input.size } : {}),
         ...(typeof input.n === 'number' ? { n: input.n } : {}),
         ...(typeof input.seed === 'number' ? { seed: input.seed } : {}),
         ...(referencePaths ? { referencePaths } : {}),
-        ...(typeof input.maskPath === 'string' && input.maskPath.trim() ? { maskPath: input.maskPath } : {}),
+        ...(maskPath !== undefined ? { maskPath } : {}),
         ...(typeof input.quality === 'string' ? { quality: input.quality as ImageGenerateRequest['quality'] } : {}),
         ...(typeof input.style === 'string' ? { style: input.style as ImageGenerateRequest['style'] } : {}),
         ...(typeof input.background === 'string' ? { background: input.background as ImageGenerateRequest['background'] } : {}),
@@ -285,7 +287,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
         ...(typeof input.moderation === 'string' ? { moderation: input.moderation as ImageGenerateRequest['moderation'] } : {}),
         ...(typeof input.inputFidelity === 'string' ? { inputFidelity: input.inputFidelity as ImageGenerateRequest['inputFidelity'] } : {}),
         ...(typeof input.user === 'string' && input.user.trim() ? { user: input.user } : {}),
-        ...(typeof input.outputDir === 'string' && input.outputDir.trim() ? { outputDir: input.outputDir } : {}),
+        ...(outputDir !== undefined ? { outputDir } : {}),
         signal: controller.signal
       })
       // 落盘成功即推送（聊天图片结果卡与文件树刷新消费；面板路径 source='panel'）
@@ -357,7 +359,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
         const inkmindDir = await requireInkmindDir()
         const modelsPath = join(inkmindDir, C().paths.modelsFile)
         return withProviderConfigTransaction(inkmindDir, async transaction => {
-          const models = await readModelsFile(modelsPath)
+          const models = await readModelsFile(modelsPath, { strict: true })
           const auth = await loadAuthMap(inkmindDir)
           const entry: ImageProviderEntry = {
             id: '',
@@ -418,7 +420,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
         const inkmindDir = await requireInkmindDir()
         const modelsPath = join(inkmindDir, C().paths.modelsFile)
         return withProviderConfigTransaction(inkmindDir, async transaction => {
-          const models = await readModelsFile(modelsPath)
+          const models = await readModelsFile(modelsPath, { strict: true })
           const auth = await loadAuthMap(inkmindDir)
           const exists = (models.imageProviders ?? []).some(provider => provider.id === providerId)
           if (!exists) throw invalidImageInput('供应商不存在')
@@ -542,7 +544,7 @@ export function registerImageIpc(windowManager: WindowManager): void {
         // readModelsFile 的宽容默认值回写覆盖全部供应商；只改 defaultImageModelId 单个字段，
         // 原文件其余字段（含手工扩展未知键）原样保留。
         return await withProviderConfigTransaction(inkmindDir, async transaction => {
-          const models: ModelsFile = await readModelsFile(modelsPath)
+          const models: ModelsFile = await readModelsFile(modelsPath, { strict: true })
           let target: Record<string, unknown>
           try {
             const parsed: unknown = JSON.parse(await readFile(modelsPath, 'utf-8'))

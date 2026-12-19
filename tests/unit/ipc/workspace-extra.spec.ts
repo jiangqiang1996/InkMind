@@ -791,6 +791,19 @@ describe('export-novel', () => {
       novel.path, '/save/导出书.zip', { name: '导出书', createdAt: novel.createdAt }, '0.0.0', expect.any(Function)
     )
   })
+
+  it('导出清单携带作品类型 kind（存在时透传，剧本项目不丢类型）', async () => {
+    mockGetNovelRecord.mockResolvedValue({ ...novel, kind: 'screenplay' })
+    mockShowSaveDialog.mockResolvedValue({ canceled: false, filePath: '/save/剧本.zip' })
+    mockExportNovelArchive.mockResolvedValue({ fileCount: 1, totalBytes: 10, skippedFiles: 0 })
+    const handler = getHandler(IPC_CHANNELS.WORKSPACE_EXPORT_NOVEL)
+    await handler(fakeEvent, { novelId: 'novel-1' })
+    expect(mockExportNovelArchive).toHaveBeenLastCalledWith(
+      novel.path, '/save/剧本.zip',
+      { name: '导出书', createdAt: novel.createdAt, kind: 'screenplay' },
+      '1.2.3', expect.any(Function),
+    )
+  })
 })
 
 describe('import-novel', () => {
@@ -917,6 +930,27 @@ describe('import-novel', () => {
       expect.objectContaining({ author: '墨客' }),
       '/mock/app/config'
     )
+  })
+
+  it('导入 manifest 携带作品类型 kind：写入作品记录（非法值忽略不落盘）', async () => {
+    mockShowOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/downloads/剧本.zip'] })
+    mockImportNovelArchive.mockResolvedValue({
+      id: 'nv-imported-kind', name: '导入剧本', novelDir: '/mock/workspace/nv-imported-kind',
+      manifest: { novel: { name: '导入剧本', createdAt: '2020-01-01T00:00:00.000Z', kind: 'screenplay' } },
+      renamedFrom: null
+    })
+    const handler = getHandler(IPC_CHANNELS.WORKSPACE_IMPORT_NOVEL)
+    const result = await handler(fakeEvent) as { novel: NovelItem }
+    expect(result.novel.kind).toBe('screenplay')
+    expect(mockUpsertNovelRecord).toHaveBeenCalledWith(expect.objectContaining({ kind: 'screenplay' }), '/mock/app/config')
+
+    mockImportNovelArchive.mockResolvedValue({
+      id: 'nv-imported-badkind', name: '坏类型', novelDir: '/mock/workspace/nv-imported-badkind',
+      manifest: { novel: { name: '坏类型', createdAt: null, kind: 'bogus' } },
+      renamedFrom: null
+    })
+    const bad = await handler(fakeEvent) as { novel: NovelItem }
+    expect(bad.novel).not.toHaveProperty('kind')
   })
 
   it.each([

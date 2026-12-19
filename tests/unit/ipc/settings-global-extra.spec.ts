@@ -88,14 +88,6 @@ vi.mock('electron', () => ({
   app: { getVersion: vi.fn(() => '1.0.0'), getAppPath: vi.fn(() => '/app'), getPath: vi.fn(() => '/user-data'), isPackaged: false }
 }))
 
-vi.mock('../../../src/main/agent/model-gateway.js', () => ({
-  applyModelGateway: vi.fn(async () => ({})),
-  modelGatewayOptions: vi.fn(async () => []),
-  modelGatewayState: vi.fn(async () => ({})),
-  rotateModelGatewayKey: vi.fn(async () => ({})),
-  stopModelGateway: vi.fn(async () => {}),
-}))
-
 // 应用版本单一真源（src/main/app-version.ts）：解析口径与上溯规则另有专测，
 // 本文件只钉「导出清单的 appVersion 取自该解析结果」
 vi.mock('../../../src/main/app-version.js', () => ({ resolveAppVersion: mockResolveAppVersion }))
@@ -1324,6 +1316,8 @@ describe('settings:author:get / save', () => {
     const handler = getHandler(CH.SETTINGS_AUTHOR_SAVE)
     await expect(handler({}, { authorName: ' 李四 ' })).resolves.toEqual({ success: true })
     expect(mockWriteAppConfig).toHaveBeenCalledWith({ novels: [{ id: 'n1' }], defaultAuthorName: '李四' })
+    // 跨窗口广播：列表窗常驻，收到 author 后重取默认作者并刷新卡片副标题回退
+    expect(wm.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'author' })
     await expect(handler({}, { authorName: '' })).resolves.toEqual({ success: true })
     expect(mockWriteAppConfig).toHaveBeenLastCalledWith({ novels: [{ id: 'n1' }], defaultAuthorName: '' })
   })

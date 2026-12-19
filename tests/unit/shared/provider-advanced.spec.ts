@@ -72,6 +72,14 @@ describe('容量覆盖行编辑', () => {
     expect(overridesFromRows([{ modelId: 'm', contextWindow: '', maxTokens: '4096' }])).toEqual({ m: { maxTokens: 4096 } })
     expect(overridesFromRows([{ modelId: '', contextWindow: '', maxTokens: '' }])).toBeUndefined()
   })
+
+  it('仅有模型 ID 而无任何容量数字的行丢弃，不写空对象覆盖已有配置', () => {
+    expect(overridesFromRows([{ modelId: 'm', contextWindow: ' ', maxTokens: '' }])).toBeUndefined()
+    expect(overridesFromRows([
+      { modelId: 'empty', contextWindow: '', maxTokens: '' },
+      { modelId: 'm', contextWindow: '200000', maxTokens: '' },
+    ])).toEqual({ m: { contextWindow: 200000 } })
+  })
 })
 
 describe('模型对话框字段解析', () => {
@@ -88,9 +96,15 @@ describe('模型对话框字段解析', () => {
     expect(parseJsonObjectInput('[]')).toEqual({ invalid: true })
     expect(parseJsonObjectInput('{"thinkingFormat":"qwen"}')).toEqual({ value: { thinkingFormat: 'qwen' } })
   })
-  it('档位表仅接受 string|null 值', () => {
+  it('档位表与主进程 MODEL_SAVE 校验同口径：值 string|null、合法档位与至少一个思考档', () => {
     expect(isReasoningEffortsShape({ low: 'low', off: null })).toBe(true)
     expect(isReasoningEffortsShape({ low: 42 })).toBe(false)
     expect(isReasoningEffortsShape({})).toBe(true)
+    expect(isReasoningEffortsShape(null)).toBe(false)
+    expect(isReasoningEffortsShape([])).toBe(false)
+    expect(isReasoningEffortsShape({ bogus: 'x' })).toBe(false)
+    expect(isReasoningEffortsShape({ low: null })).toBe(false)
+    expect(isReasoningEffortsShape({ low: '   ' })).toBe(false)
+    expect(isReasoningEffortsShape({ off: null })).toBe(false)
   })
 })

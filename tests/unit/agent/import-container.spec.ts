@@ -16,7 +16,20 @@ import {
   xhtmlToText,
 } from '../../../src/main/agent/import-container.js'
 import type { ImportContainerFormatsConfig } from '../../../src/shared/app-constants.js'
-import { C } from '../../../src/shared/app-config.js'
+import { C, setAppConstants } from '../../../src/shared/app-config.js'
+
+/** 短路调整容器解压预算（测试结束必还原出厂常量） */
+function withMaxFileBytes(limit: number, run: () => void): void {
+  const original = structuredClone(C())
+  const next = structuredClone(original)
+  next.novelImport.limits.maxFileBytes = limit
+  setAppConstants(next)
+  try {
+    run()
+  } finally {
+    setAppConstants(original)
+  }
+}
 
 /** 出厂容器格式配置（真源 constants，禁在测试里另立一份口径）。 */
 const CONFIG: ImportContainerFormatsConfig = C().novelImport.containerFormats
@@ -285,5 +298,45 @@ describe('import-container / docx 病态 XML 的容错', () => {
 
   it('<w:t> 无对应 </w:t> 闭合：该段不产出半截文本', () => {
     expect(docxBodyToText('<w:p><w:t>甲')).toBe('')
+  })
+})
+
+describe('import-container / 解压体积预算（zip 炸弹防线）', () => {
+  it('docx 正文部件超过剩余解压预算即拒绝', () => {
+    const bytes = zipOf({ 'word/document.xml': DOCX_XML })
+    withMaxFileBytes(32, () => {
+      expect(() => convertDocx(bytes)).toThrow('大小上限')
+      expect(detectContainerKind('无扩展名Bomb', bytes, CONFIG)).toBeNull()
+    })
+  })
+
+  it('epub 累计解压（container + opf + spine）超过预算即拒绝', () => {
+    const container = '<container><rootfiles><rootfile full-path="O/content.opf"/></rootfiles></container>'
+    const opf = '<package><manifest><item id="c1" href="a.xhtml"/><item id="c2" href="b.xhtml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>'
+    const a = '<p>AAAAAAAAAA</p>'
+    const b = '<p>BBBBBBBBBB</p>'
+    const bytes = zipOf({
+      'META-INF/container.xml': container,
+      'O/content.opf': opf,
+      'O/a.xhtml': a,
+      'O/b.xhtml': b,
+    })
+    const overhead = Buffer.byteLength(container) + Buffer.byteLength(opf)
+    const cap = overhead + Math.max(Buffer.byteLength(a), Buffer.byteLength(b)) + 1
+    withMaxFileBytes(cap, () => {
+      expect(() => convertEpub(bytes)).toThrow('大小上限')
+    })
+  })
+
+  it('中央目录谎报未压缩尺寸（申报 0 实际超限）仍按实际字节拒绝', () => {
+    const stored = zipSync({ 'word/document.xml': [strToU8('A'.repeat(64)), { level: 0 }] })
+    const forged = new Uint8Array(stored)
+    const view = new DataView(forged.buffer)
+    const central = Buffer.from(forged).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+    expect(central).toBeGreaterThan(0)
+    view.setUint32(central + 24, 0, true)
+    withMaxFileBytes(16, () => {
+      expect(() => convertDocx(forged)).toThrow('大小上限')
+    })
   })
 })

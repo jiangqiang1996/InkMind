@@ -90,6 +90,7 @@ describe('globalAssistant store — 导入入口', () => {
       await vi.advanceTimersByTimeAsync(0)
       await vi.advanceTimersByTimeAsync(C().globalAssistant.panelReadyTimeoutMs + 1)
       expect(await pending).toBe(false)
+      expect(mock.globalAssistant.startImport).not.toHaveBeenCalled()
       expect(mock.globalAssistant.chat).not.toHaveBeenCalled()
       expect(discreteMessage.error).toHaveBeenCalledWith(C().globalAssistant.panelReadyTimeoutMessage)
     } finally {
@@ -136,17 +137,18 @@ describe('globalAssistant store — 导入入口', () => {
     expect(mock.globalAssistant.chat).toHaveBeenCalled()
   })
 
-  it('startImport：对话轮未受理时给可见警告并返回 false（授权已登记不静默）', async () => {
+  it('startImport：对话轮前置条件不满足时先给可见警告并返回 false，不提前登记来源授权', async () => {
     const mock = setupInkmindMock()
     const store = readyStore()
     await store.loadAgents()
-    // 无当前代理 = sendMessage 首行守卫拒绝；来源授权登记已发生
     store.currentAgent = null
     mock.globalAssistant.listAgents.mockResolvedValueOnce({ agents: [] })
 
     expect(await store.startImport(['C:\\稿\\散章.txt'])).toBe(false)
 
-    expect(mock.globalAssistant.startImport).toHaveBeenCalledTimes(1)
+    // 代理清单补齐后仍无可用代理：授权登记必须发生在所有前置准备通过之后，失败不得留下悬挂授权
+    expect(mock.globalAssistant.startImport).not.toHaveBeenCalled()
+    expect(mock.globalAssistant.chat).not.toHaveBeenCalled()
     expect(discreteMessage.warning).toHaveBeenCalledWith(C().novelImport.importDialog.notStarted)
     expect(discreteMessage.success).not.toHaveBeenCalledWith(C().novelImport.importDialog.sentToast)
   })

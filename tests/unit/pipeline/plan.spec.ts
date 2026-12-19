@@ -10,10 +10,13 @@ import {
   hasUnresolvedPlaceholder,
   isRelativeWorkspacePath,
   normalizeDeclaredPath,
+  normalizeDeclaredPathTemplate,
+  primaryArtifactOf,
   renderInstructionPlaceholders,
   safeSegment,
   taskLabelOf,
   unitKeyOf,
+  unitLabelOf,
 } from '../../../src/shared/pipeline/plan.js'
 import type { PipelineBlock, PipelineTaskBlock } from '../../../src/shared/types/pipeline.js'
 
@@ -61,9 +64,10 @@ describe('unitKeyOf', () => {
     expect(key).toBe('写章::第一卷-0003-开端::正文')
   })
 
-  it('空片段回退下划线（safeSegment 契约）', () => {
+  it('空片段与控制字符回退/折成下划线（safeSegment 契约）', () => {
     expect(safeSegment('///')).toBe('_')
     expect(safeSegment('  ')).toBe('_')
+    expect(safeSegment('甲\u0007乙\u007f丙\t丁')).toBe('甲-乙-丙-丁')
   })
 })
 
@@ -126,6 +130,15 @@ describe('任务展示名（程序派生）', () => {
   it('未知代理回退为代理 id', () => {
     expect(taskLabelOf({ kind: 'task', id: 'a', agentId: 'my-agent', goal: '做点事' })).toBe('my-agent · 做点事')
   })
+
+  it('单元展示名附加循环项标签；主产物正文优先否则首条', () => {
+    const t = { kind: 'task' as const, id: 'a', agentId: 'writer', goal: '写正文' }
+    expect(unitLabelOf(t)).toBe('正文创作代理 · 写正文')
+    expect(unitLabelOf(t, { label: '第一卷', path: '正文/第一卷', placeholders: {} })).toBe('正文创作代理 · 写正文｜第一卷')
+    expect(primaryArtifactOf(['资料库/a.md', '正文/0001.txt'])).toBe('正文/0001.txt')
+    expect(primaryArtifactOf(['资料库/a.md'])).toBe('资料库/a.md')
+    expect(primaryArtifactOf([])).toBeUndefined()
+  })
 })
 
 describe('声明式路径守卫', () => {
@@ -146,6 +159,24 @@ describe('声明式路径守卫', () => {
     // 目录产物的单个尾斜杠合法
     expect(isRelativeWorkspacePath('资料/')).toBe(true)
     expect(isRelativeWorkspacePath('正文/卷一/')).toBe(true)
+    expect(isRelativeWorkspacePath('正文\\卷一\\')).toBe(true)
+  })
+
+  it('空段、`.` 段、控制字符、Windows 非法字符与保留设备名一律拒（与 isSafeRelativePath 同口径）', () => {
+    for (const path of [
+      '资料//x.md',
+      '资料/./x.md',
+      './资料/x.md',
+      '资料//',
+      '资料/x\u0007.md',
+      '资料/x?.md',
+      '资料/CON',
+      '资料/con.txt',
+      'NUL/x.md',
+    ]) {
+      expect(isRelativeWorkspacePath(path), JSON.stringify(path)).toBe(false)
+    }
+    expect(isRelativeWorkspacePath('资料/CONSOLE.md')).toBe(true)
   })
 
   it('归一去掉 ./ 前缀', () => {
@@ -161,6 +192,16 @@ describe('声明式路径守卫', () => {
   it('未替换的占位符与越界路径都抛中文错误', () => {
     expect(() => normalizeDeclaredPath('正文/{{item.name}}.txt', '输出声明路径')).toThrow(/含未替换的占位符/)
     expect(() => normalizeDeclaredPath('../越界.txt', '输出声明路径')).toThrow(/必须是工作空间相对路径/)
+  })
+
+  it('声明式路径模板：合法占位符按白名单探测并归一，未知占位符与非规范段拒绝', () => {
+    expect(normalizeDeclaredPathTemplate('./正文\\{{item.name}}.txt', '输出声明路径')).toBe('正文/{{item.name}}.txt')
+    expect(normalizeDeclaredPathTemplate('{{item.file}}/{{item.index}}-{{item.total}}-{{input}}.md', '输出声明路径'))
+      .toBe('{{item.file}}/{{item.index}}-{{item.total}}-{{input}}.md')
+    expect(() => normalizeDeclaredPathTemplate('正文/{{unknown}}.md', '输出声明路径')).toThrow(/无法解析的占位符/)
+    expect(() => normalizeDeclaredPathTemplate('正文//x.md', '输出声明路径')).toThrow(/规范的工作空间相对路径/)
+    expect(() => normalizeDeclaredPathTemplate('正文/./x.md', '输出声明路径')).toThrow(/规范的工作空间相对路径/)
+    expect(() => normalizeDeclaredPathTemplate(' 正文/x.md', '输出声明路径')).toThrow(/首尾空白/)
   })
 })
 

@@ -64,7 +64,7 @@ interface RelativePathRules {
   allowDot?: boolean
   /** 是否拒绝段内冒号（NTFS 备用数据流 'a.txt:stream'）；缺省放行（status 现行为），editor/agent 传 true */
   rejectColon?: boolean
-  /** 按段校验前是否去除结尾斜杠（editor 'dest/' 目录惯例，返回值保留原样）；
+  /** 按段校验前是否去除结尾斜杠（editor 'dest/' 目录惯例）；
    *  缺省不去除——结尾斜杠按空段拒绝（status/agent 口径） */
   stripTrailingSlash?: boolean
   /** 是否拒绝纯空白段（如 'a/ /b'）；缺省放行（editor/agent 现行为），status 传 true */
@@ -75,13 +75,15 @@ interface RelativePathRules {
  * 工作空间相对路径统一校验（status/editor/agent 三处 IPC 共享实现，规则差异经 RelativePathRules 参数化）。
  * 共同口径：requireString（非空、上限 validation.relativePathMaxLength、拒 \0）→ 反斜杠归一为 '/' →
  * 拒绝盘符路径（'C:…'）与绝对路径（'/' 开头）→ 按段拒绝空段与 '..' 遍历段。
+ * 返回值恒为规范形（折叠 '.' 段与结尾斜杠：'./a.md'→'a.md'、'dest/'→'dest'，根归一为 '.'）。
  */
 export function requireRelativePath(value: unknown, message: string, rules: RelativePathRules = {}): string {
   const path = requireString(value, message, C().validation.relativePathMaxLength).replace(/\\/g, '/')
   const stripped = rules.stripTrailingSlash ? path.replace(/\/+$/, '') : path
   if (!stripped) throw new Error(message)
   if (/^[A-Za-z]:/.test(path) || path.startsWith('/')) throw new Error(message)
-  const invalid = stripped.split('/').some(segment => {
+  const segments = stripped.split('/')
+  const invalid = segments.some(segment => {
     if (!segment || segment === '..') return true
     if (segment === '.' && !rules.allowDot) return true
     if (rules.rejectColon === true && segment.includes(':')) return true
@@ -94,7 +96,9 @@ export function requireRelativePath(value: unknown, message: string, rules: Rela
     return false
   })
   if (invalid) throw new Error(message)
-  return path
+  // 返回规范形（折叠 '.' 段与结尾斜杠）：下游版本仓库/锁键直接消费返回值即可命中同一路径口径
+  const canonical = segments.filter(segment => segment !== '.').join('/')
+  return canonical || '.'
 }
 
 /** 可选会话临时思考档位（档位偏好词表 id / 'auto'，见 @shared/reasoning-efforts PREFERENCE_LEVELS）：

@@ -44,7 +44,6 @@ const { mockSessionManager } = vi.hoisted(() => ({
     getVersionDiff: vi.fn(),
     rollbackVersion: vi.fn(),
     getLiveSession: vi.fn(),
-    getRetainedSession: vi.fn(),
     resolveSessionAgent: vi.fn(),
     registerCommandSession: vi.fn(),
     createCommandSession: vi.fn(),
@@ -418,7 +417,7 @@ describe('registerAgentIpc 补充覆盖', () => {
   })
 
   describe('agent:command-run 临时会话装配', () => {
-    // 命令 id 集合真源 shared/types/agent 的 SESSION_COMMANDS（main 入口与渲染层内置命令表同源）：compact/goal
+    // 命令 id 集合真源 shared/types/agent 的 SESSION_COMMANDS（main 入口与渲染层内置命令表同源）：compact
     const run = (data: unknown) => getHandler(C().ipcChannels.AGENT_COMMAND_RUN)({ sender: {} }, data)
     const base = { sessionId: 's1', command: 'compact' }
 

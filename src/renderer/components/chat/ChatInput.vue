@@ -2,7 +2,7 @@
   <div class="chat-input">
     <div class="input-row">
       <div ref="inputWrapRef" class="input-wrap">
-        <!-- 斜杠智能提示：内置命令（/compact、/goal）+ /技能名（只列出当前代理可用的技能） -->
+        <!-- 斜杠智能提示：内置命令（/compact）+ /技能名（只列出当前代理可用的技能） -->
         <div v-if="slashItems && !isDisabled" id="chat-slash-menu" class="slash-menu" role="listbox" aria-label="命令与技能提示">
           <div class="slash-menu-header">命令与技能 · {{ currentAgent?.label ?? '' }}（↑↓ 选择，Enter/Tab 补全，Esc 关闭）</div>
           <button
@@ -302,9 +302,9 @@ async function handleSend(delivery: PendingDelivery = 'steer') {
   // canSend 已含 trim().length > 0，且与下方 trim 之间无异步间隙，空文本不可能到达，无需再判 !text
   if (!canSend.value) return
   const text = messageText.value.trim()
-  // 内置斜杠命令（/compact、/goal）不能排队：它们走命令面而非对话轮，等当前轮结束再执行没有语义。
-  // 只在宿主提供内置命令面时成立：列表窗（showBuiltinCommands=false）里 /compact、/goal 是普通文本，
-  // 按内置命令拦截会让用户永远无法排队以这两个词开头的提示词。
+  // 内置斜杠命令（/compact）不能排队：它们走命令面而非对话轮，等当前轮结束再执行没有语义。
+  // 只在宿主提供内置命令面时成立：列表窗（showBuiltinCommands=false）里 /compact 是普通文本，
+  // 按内置命令拦截会让用户永远无法排队以这个词开头的提示词。
   const commandMatch = compiledRegex(C().validation.slashCommandPattern).exec(text)
   const builtinId = commandMatch?.[1].toLowerCase()
   const builtinCommand = props.showBuiltinCommands && builtinId !== undefined
@@ -322,7 +322,7 @@ async function handleSend(delivery: PendingDelivery = 'steer') {
       void nextTick(() => inputRef.value?.focus())
       return
     }
-    // 内置斜杠命令（/compact、/goal）不走对话链路：命令面由主进程直接处理，输出以转录消息插入消息流
+    // 内置斜杠命令（/compact）不走对话链路：命令面由主进程直接处理，输出以转录消息插入消息流
     if (builtinCommand && commandMatch) {
       // 与下方 sendMessage 清空守卫同款：await 期间输入框未禁用，用户续敲的内容不得被整体清空——
       // 仅当输入仍是已发送文本时才清空（命令受理但草稿已被改动时保留草稿）

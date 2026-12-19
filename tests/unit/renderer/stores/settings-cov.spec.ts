@@ -1262,6 +1262,45 @@ describe('saveGlobal', () => {
     expect(api.settings.globalSave).toHaveBeenLastCalledWith({ instructions: '后续', expectedInstructions: '内容\n' })
   })
 
+  it('清空指令后基线落为空串：下一次保存不因伪造的换行基线误报冲突', async () => {
+    const api = setupWindowMock()
+    const store = useSettingsStore()
+
+    await store.saveGlobal({ instructions: '  内容  ' })
+    expect(api.settings.globalSave).toHaveBeenLastCalledWith({ instructions: '  内容  ', expectedInstructions: '' })
+    await store.saveGlobal({ instructions: '   ' })
+    expect(api.settings.globalSave).toHaveBeenLastCalledWith({ instructions: '   ', expectedInstructions: '内容\n' })
+    expect(store.globalInstructions).toBe('')
+    // 主进程清空指令会删除 AGENTS.md（磁盘原文为空串）：基线不得残留换行，否则下次保存必冲突
+    await store.saveGlobal({ instructions: '后续' })
+    expect(api.settings.globalSave).toHaveBeenLastCalledWith({ instructions: '后续', expectedInstructions: '' })
+  })
+
+  it('连续排队保存：前一笔落定即推进 CAS 基线，且保存态不提前清空', async () => {
+    const api = setupWindowMock()
+    const firstGate = deferred()
+    const secondGate = deferred()
+    api.settings.globalSave
+      .mockReturnValueOnce(firstGate.promise)
+      .mockReturnValueOnce(secondGate.promise)
+    const store = useSettingsStore()
+
+    const first = store.saveGlobal({ instructions: '甲' })
+    const second = store.saveGlobal({ instructions: '乙' })
+    expect(store.globalSavingField).toBe('instructions')
+
+    firstGate.resolve(undefined)
+    await first
+    // 第一笔虽因世代过期不回写界面，仍须推进磁盘基线；第二笔仍在途，保存态保持
+    expect(store.globalSavingField).toBe('instructions')
+    expect(api.settings.globalSave).toHaveBeenNthCalledWith(2, { instructions: '乙', expectedInstructions: '甲\n' })
+
+    secondGate.resolve(undefined)
+    expect(await second).toBe(true)
+    expect(store.globalSavingField).toBeNull()
+    expect(store.globalInstructions).toBe('乙')
+  })
+
   it('空 payload：不误标任何字段的保存态', async () => {
     const api = setupWindowMock()
     const d = deferred()

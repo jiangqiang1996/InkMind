@@ -24,7 +24,7 @@ import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { agentLabels } from '../../shared/types/agent.js'
-import { assertUniqueBlockIds, blockTreeDepth, isRelativeWorkspacePath } from '../../shared/pipeline/plan.js'
+import { assertUniqueBlockIds, blockTreeDepth, normalizeDeclaredPathTemplate } from '../../shared/pipeline/plan.js'
 import { writeJson } from '../fs/json-ops.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { defaultScopeFor, effectiveScopes } from '../fs/agent-config.js'
@@ -91,14 +91,25 @@ function requireAgentId(value: unknown, message: string): string {
 }
 
 function requirePathValue(value: unknown, message: string, maxLength: number): string {
+  // 与编译期同一把尺：不做静默 trim（首尾空白按非法路径拒绝），占位符白名单与规范化路径也一致
+  if (typeof value === 'string' && value !== value.trim()) throw new Error(`${message}：不得包含首尾空白`)
   const path = requireString(value, message, maxLength)
-  if (path.includes('\0')) throw new Error(message)
-  // 与编译期 assertReadablePath 同一把尺：保存/读盘阶段就拒绝绝对路径、盘符、上溯与段尾点/空格，
-  // 不能等 run 编译时才失败（那时模板已保存、预览也显示合法）。
-  if (!isRelativeWorkspacePath(path)) throw new Error(`${message}：必须是工作空间相对路径`)
+  const normalized = normalizeDeclaredPathTemplate(path, message)
   // 配置目录黑名单：产物/输入/清单都不允许指向 .inkmind（编译期后的读盘与修复摘录会绕过词法校验）
-  if (path.split(/[\\/]+/).some(isInkmindPathSegment)) throw new Error(`${message}：不得指向工作空间配置目录`)
-  return path
+  if (normalized.split('/').some(isInkmindPathSegment)) throw new Error(`${message}：不得指向工作空间配置目录`)
+  return normalized
+}
+
+/** 工作项文件匹配式（glob）：允许 * / ? 通配符，但仍拒绝绝对路径、上溯、空段、点段、冒号与段尾点/空格。 */
+function requireGlobPattern(value: unknown, message: string, maxLength: number): string {
+  if (typeof value === 'string' && value !== value.trim()) throw new Error(`${message}：不得包含首尾空白`)
+  const pattern = requireString(value, message, maxLength)
+  const posix = pattern.replace(/\\/g, '/')
+  const segments = posix.split('/')
+  if (posix.startsWith('/') || posix.includes(':') || segments.some(segment => segment === '' || segment === '.' || segment === '..' || /[ .]$/.test(segment))) {
+    throw new Error(message)
+  }
+  return pattern
 }
 
 function requireNonNegativeInt(value: unknown, message: string): number {
@@ -140,8 +151,8 @@ function validateSource(raw: unknown): PipelineWorkSetSource {
   if (kind === 'scripts') return { kind, from: enumOf(record.from, CHAPTER_SOURCES, '工作项来源无效') }
   if (kind === 'volumes') return { kind }
   if (kind === 'files') {
-    const match = requirePathValue(record.match, '工作项来源匹配式无效', C().pipeline.pathMaxLength)
-    if (match === '') throw new Error('工作项来源匹配式无效')
+    // match 是 glob 模式（允许 * / ? 等通配符），只做相对模式词法围栏，不套路径模板归一
+    const match = requireGlobPattern(record.match, '工作项来源匹配式无效', C().pipeline.pathMaxLength)
     return { kind, baseDir: requirePathValue(record.baseDir, '工作项来源目录无效', C().pipeline.pathMaxLength), match }
   }
   if (kind === 'manifest') return { kind, file: requirePathValue(record.file, '工作项来源清单无效', C().pipeline.pathMaxLength) }

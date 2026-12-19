@@ -40,7 +40,7 @@ npm run dist:win:all   # 打包 Windows 安装版 + 便携版 + zip（x64 + arm6
 ```bash
 npm run lint             # 类型检查（渲染层 + 主进程）
 npm test                 # 单元测试 + 集成测试
-npm run test:coverage    # 单元测试覆盖率（行/函数逐文件 100% 门禁）
+npm run test:coverage    # 单元测试覆盖率（行/函数逐文件 100% 门禁，构造不可达豁免见 docs/coverage.md）
 npm run test:e2e         # 端到端测试（Playwright）
 ```
 

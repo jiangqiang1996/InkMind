@@ -99,9 +99,6 @@
             <BindingPanel :bindings="store.agentBindings" :models="availableModels" :saving="store.saving" @save="handleSaveBindings" @reload="store.loadBindings()" />
           </template>
         </SettingsSection>
-        <SettingsSection v-else-if="store.activePanel === 'model-gateway'" :title="UI.sections.modelGateway">
-          <ModelGatewayPanel />
-        </SettingsSection>
         <SettingsSection v-else-if="store.activePanel === 'compaction'" :title="UI.sections.compaction">
           <CompactionPanel />
         </SettingsSection>
@@ -181,7 +178,6 @@ import SnipCaptureButton from '../snip/SnipCaptureButton.vue'
 import WorkspacePanel from './WorkspacePanel.vue'
 const ProviderList = defineAsyncComponent(() => import('./ProviderList.vue'))
 const BindingPanel = defineAsyncComponent(() => import('./BindingPanel.vue'))
-const ModelGatewayPanel = defineAsyncComponent(() => import('./ModelGatewayPanel.vue'))
 const AgentsPromptPanel = defineAsyncComponent(() => import('./AgentsPromptPanel.vue'))
 const CustomAgentsPanel = defineAsyncComponent(() => import('./CustomAgentsPanel.vue'))
 const SkillPanel = defineAsyncComponent(() => import('./SkillPanel.vue'))

@@ -75,5 +75,24 @@ export const useQuestionsStore = defineStore('questions', () => {
     }
   }
 
-  return { pending, busyId, init, dispose, answer }
+  /** 放弃整组问题：主进程按 cancelled 结算并拒绝等待中的提问；busy 互斥与作答同源。 */
+  async function cancel(requestId: string): Promise<boolean> {
+    if (busyId.value || inFlight.size > 0) return false
+    busyId.value = requestId
+    inFlight.add(requestId)
+    try {
+      const result = await window.inkmind.agent.cancelQuestion({ requestId })
+      if (result.success) settle(requestId)
+      else discreteMessage.error(C().questionCard.cancelFailed)
+      return result.success
+    } catch (cause) {
+      discreteMessage.error(describeThrown(cause, C().questionCard.cancelFailed))
+      return false
+    } finally {
+      inFlight.delete(requestId)
+      if (busyId.value === requestId) busyId.value = null
+    }
+  }
+
+  return { pending, busyId, init, dispose, answer, cancel }
 })

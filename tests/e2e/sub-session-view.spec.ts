@@ -139,7 +139,7 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       // count 已确认大于 before，last() 必为本轮新增卡片
       const deadline = Date.now() + 400_000
       while (Date.now() < deadline) {
-        const stateText = await page.locator('.sub-agent-card').last().locator('.agent-card-header span').textContent().catch(() => '')
+        const stateText = await page.locator('.sub-agent-card').last().locator('.agent-card-header [role="status"]').textContent().catch(() => '')
         if (stateText?.includes('已完成')) return 'ok'
         if (stateText?.includes('失败')) return 'retry'
         await page.waitForTimeout(3000)
@@ -162,6 +162,8 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     const mainChatText = await page.locator('.chat-message-list').textContent()
     expect(mainChatText).not.toContain('<think>')
     expect(mainChatText).not.toContain('</think>')
+    expect(mainChatText).not.toContain('<thinking>')
+    expect(mainChatText).not.toContain('</thinking>')
 
     // ── 进入子代理内部会话；子会话偶发跳过工具调用时最多补两轮纠偏（与用例开头 setTimeout 预算声明一致），
     // 每轮纠偏的结果都由下一次进入卡片检查兑现；最后一次检查失败后不再纠偏（结果无人检查，纯烧模型预算） ──
@@ -201,6 +203,8 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     const subText = await inspector.textContent()
     expect(subText).not.toContain('<think>')
     expect(subText).not.toContain('</think>')
+    expect(subText).not.toContain('<thinking>')
+    expect(subText).not.toContain('</thinking>')
 
     // ── R3：深度思考卡片（卡片折叠 + 状态徽标）与工具披露行渲染 ──
     // 深度思考行取决于模型是否产出推理内容：保留条件但显式记录 0 行情况，避免与渲染失败混淆

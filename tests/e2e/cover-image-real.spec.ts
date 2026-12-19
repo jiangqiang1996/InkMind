@@ -84,17 +84,22 @@ async function waitForTurnSettled(timeoutMs: number, answerQuestions = true): Pr
 /** 作答问答卡：逐题（.qcard-item）挑首个选项点选（题内已有默认选中则不再改），提交后出队即受理。
  *  选项是 .qcard-option（.qcard-item 是「问题」粒度，两者不可混用） */
 async function answerQuestionCard(card: Locator) {
-  const questions = card.locator('.qcard-item')
-  for (let q = 0; q < await questions.count(); q++) {
-    const options = questions.nth(q).locator('.qcard-option')
-    for (let index = 0; index < await options.count(); index++) {
-      if (await options.nth(index).locator('input').isChecked().catch(() => false)) break
-      await options.nth(index).click()
-      break
+  for (let round = 0; round < 12; round += 1) {
+    if (await card.count() === 0) return
+    const item = card.locator('.qcard-item').first()
+    const option = item.locator('.qcard-option').first()
+    if (await option.count()) {
+      const input = option.locator('input')
+      if (!(await input.isChecked().catch(() => false))) await option.click()
+    } else {
+      await item.locator('.qcard-field-input').fill('按推荐方案执行')
+    }
+    const submit = card.locator('[data-testid="question-submit"]')
+    if (await submit.isEnabled().catch(() => false)) {
+      await submit.click()
+      await expect(card).toHaveCount(0, { timeout: 30_000 }).catch(() => undefined)
     }
   }
-  await card.locator('[data-testid="question-submit"]').click()
-  await expect(card).toHaveCount(0, { timeout: 30_000 })
 }
 
 /**

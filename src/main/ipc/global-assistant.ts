@@ -7,11 +7,11 @@
 // （置备 → 识别书名 → 搬运正文 → 归纳设计层 → 收口）。
 import { ipcMain } from 'electron'
 import { dirname, join, isAbsolute, relative, resolve } from 'node:path'
-import { copyFile, lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, realpath } from 'node:fs/promises'
 import type { WindowManager } from '../window-manager.js'
 import { C } from '../../shared/app-config.js'
 import { pathContains } from '../fs/path-fence.js'
-import { CONSTANTS_FILE, INKMIND_DIR } from '../../shared/protocol.js'
+import { INKMIND_DIR } from '../../shared/protocol.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import type { SubSessionEventPayload, DonePayload } from '../../shared/types/agent.js'
@@ -44,13 +44,14 @@ import { createNovel, getNovelRecord } from '../fs/novel-ops.js'
 import { createPipelineFromTemplate } from '../pipeline/template-store.js'
 import { assertBlockAgentsRegistered, assertPipelineRunInput, createAuthoringPlan, createPipeline, getPipeline, validatePipelineBlocks } from '../pipeline/definition-store.js'
 import { compilePlan } from '../pipeline/compile.js'
-import { hasActiveRun, liveRun } from '../pipeline/run-registry.js'
+import { liveRun } from '../pipeline/run-registry.js'
 import { startPipeline } from '../pipeline/command-bus.js'
 import { newRunId, readRun } from '../pipeline/records.js'
-import { isImportRunning } from '../agent/import-staging.js'
+import { isAnyNovelBusy } from '../fs/novel-busy-guard.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
 import { applyFactoryResetRuntimeRefresh } from './factory-reset-common.js'
-import { inspectPatchValuePaths, summarizePipelineRun } from '../agent/global-tools.js'
+import { summarizePipelineRun } from '../agent/global-tools.js'
+import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { getActiveWindowManager } from '../active-window-manager.js'
 import { runDelegatedNovelTask, abortDelegatedRun, attachGlobalDelegateWindowManager, registerDelegatedRun, releaseDelegatedRun } from '../agent/global-delegate.js'
 import { draftsRootDir } from '../agent/global-mount-registry.js'
@@ -74,8 +75,6 @@ import { assertAgentScopeForList, listScopedAgents } from './agent-scope.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { persistSkillBindings } from '../fs/agent-config.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
-import { isLoaderProtectedConfigPath, reloadAppConstants } from '../app-config.js'
-import { writeJson } from '../fs/json-ops.js'
 import { parseMcpConfig, saveMcpConfigText } from '../mcp/mcp-config.js'
 import { installSkillsFromDirectory, uninstallSkill, loadSkillBindings, createSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
@@ -323,79 +322,6 @@ async function copyDraftsIntoNovel(agentDir: string, novelPath: string, drafts: 
   return copied
 }
 
-/** 严格读取 constants 覆盖层：仅 ENOENT 视为空配置，JSON/形状损坏先备份再拒绝写入。 */
-async function readSettingsOverlayStrict(filePath: string): Promise<Record<string, unknown>> {
-  let raw: string
-  try {
-    raw = await readFile(filePath, 'utf8')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    throw new Error(`${C().globalAssistant.settingsOverlayCorrupt}：${String(err)}`)
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw) as unknown
-  } catch (err) {
-    try {
-      await mkdir(dirname(filePath), { recursive: true })
-      await writeFile(`${filePath}.bak`, raw, 'utf8')
-      writeLog('warn', 'main', `设置覆盖层 JSON 损坏，已备份至 ${filePath}.bak，拒绝覆盖`)
-    } catch (backupError) {
-      writeLog('error', 'main', `设置覆盖层 JSON 损坏且备份失败，拒绝覆盖：${String(backupError)}`)
-      throw new Error(C().globalAssistant.settingsOverlayBackupFailed)
-    }
-    throw new Error(`${C().globalAssistant.settingsOverlayCorrupt}：${describeError(err)}`)
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    try {
-      await mkdir(dirname(filePath), { recursive: true })
-      await writeFile(`${filePath}.bak`, raw, 'utf8')
-      writeLog('warn', 'main', `设置覆盖层形状非法，已备份至 ${filePath}.bak，拒绝覆盖`)
-    } catch (backupError) {
-      writeLog('error', 'main', `设置覆盖层形状非法且备份失败，拒绝覆盖：${String(backupError)}`)
-      throw new Error(C().globalAssistant.settingsOverlayBackupFailed)
-    }
-    throw new Error(C().globalAssistant.settingsOverlayShapeInvalid)
-  }
-  return parsed as Record<string, unknown>
-}
-
-/** 设置覆盖层深写入：点路径逐段下钻（中间段非对象即抛，防止 patch 破坏既有结构）。
- *  原型污染防御：逐段拒绝危险键（与建卡侧 global-tools 同口径）——执行时刻的保护键复核
- *  仅覆盖 protectedConfigKeys，绕过保护清单的 Object.prototype 写入面必须在落盘入口拦截 */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-/** 对象值按同层键深合并（保留覆盖层既有兄弟键），避免 patch 子对象时把先前保存的兄弟覆盖丢掉 */
-function mergeObjectPatch(target: Record<string, unknown>, patch: Record<string, unknown>): void {
-  for (const [key, value] of Object.entries(patch)) {
-    const existing = target[key]
-    if (isPlainObject(existing) && isPlainObject(value)) mergeObjectPatch(existing, value)
-    else target[key] = value
-  }
-}
-
-function deepSetPatch(target: Record<string, unknown>, patch: Record<string, unknown>): void {
-  for (const [key, value] of Object.entries(patch)) {
-    const segments = key.split('.')
-    // 危险段防线：__proto__/constructor/prototype 任一命中即整键拒绝（错误文案与建卡侧一致）
-    if (segments.some(segment => segment === '__proto__' || segment === 'constructor' || segment === 'prototype')) {
-      throw new Error(`键 ${key} 含危险段（__proto__/constructor/prototype），拒绝修改`)
-    }
-    let node = target
-    for (const segment of segments.slice(0, -1)) {
-      const next = node[segment]
-      if (next === undefined) node[segment] = {}
-      else if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error(`设置键路径冲突（${segment} 不是对象）: ${key}`)
-      node = node[segment] as Record<string, unknown>
-    }
-    const leaf = segments[segments.length - 1]
-    const existing = node[leaf]
-    if (isPlainObject(existing) && isPlainObject(value)) mergeObjectPatch(existing, value)
-    else node[leaf] = value
-  }
-}
 function requireGlobalWindow(windowManager: WindowManager, event: Electron.IpcMainInvokeEvent | null | undefined): void {
   // 全局通道（对话/会话控制/确认卡）只服务小说列表窗：正向校验 sender 必须是列表窗 webContents。
   // 此前为反向拒绝（仅挡小说窗口），设置窗等其他受信窗口可通过守卫执行建书/导入/改设置等
@@ -694,35 +620,17 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
 
   registerGlobalActionExecutor('updateSettings', async card => {
     const params = card.params as UpdateSettingsActionParams
-    if (!params || !params.patch || typeof params.patch !== 'object' || Array.isArray(params.patch)) {
+    if (!params || typeof params !== 'object' || !params.patch || typeof params.patch !== 'object' || Array.isArray(params.patch)) {
       throw new Error('设置覆盖层参数无效')
     }
-    // 保护键执行时刻复核（卡片创建到确认之间存在时间窗，覆盖层可能被外部修改）：
-    // 顶级段清单 + 装载期安全锚点清单两层都查（后者覆盖 agents.webToolNames 这类嵌套锚点）
-    const protectedKeys = new Set(C().globalAssistant.protectedConfigKeys)
-    for (const [key, value] of Object.entries(params.patch)) {
-      if (!key || protectedKeys.has(key.split('.')[0]) || isLoaderProtectedConfigPath(key)) {
-        throw new Error(`键 ${key} 属受保护配置，拒绝修改`)
-      }
-      const nestedIssue = inspectPatchValuePaths(value, key)
-      if (nestedIssue?.kind === 'danger') throw new Error(`键 ${nestedIssue.key} 含危险段（__proto__/constructor/prototype），拒绝修改`)
-      if (nestedIssue) throw new Error(`键 ${nestedIssue.key} 属受保护配置，拒绝修改`)
+    // 与对外 MCP 直执行体共用单一实现：执行时刻重跑全部校验（卡片创建到确认之间配置/覆盖层可变）、
+    // 写锁内严格读覆盖层（损坏先备份拒绝覆盖）、对象值深合并、常量热重载
+    const result = await applyAppSettingsOverlay(params.patch)
+    for (const kind of APP_SETTINGS_BROADCAST_KINDS) {
+      windowManager.broadcastRendererConfigChanged({ kind })
     }
-    return withSettingsFileLock(async () => {
-      const root = await requireWorkspaceRoot()
-      const overlayPath = join(root, INKMIND_DIR, CONSTANTS_FILE)
-      // 严格区分 ENOENT 与 JSON 损坏：损坏文件先留备份，任何解析/形状错误都拒绝覆盖。
-      const overlay = await readSettingsOverlayStrict(overlayPath)
-      deepSetPatch(overlay, params.patch)
-      await writeJson(overlayPath, overlay)
-      // 本进程快照重载 + 渲染层逐域广播（全量覆盖无法细分实际变更域，从宽刷新）
-      reloadAppConstants()
-      for (const kind of ['selectionActions', 'agentSuggestions', 'skillBindings', 'modelBindings', 'fontSizes'] as const) {
-        windowManager.broadcastRendererConfigChanged({ kind })
-      }
-      writeLog('info', 'main', `[global-assistant] 设置覆盖层已更新 keys=${Object.keys(params.patch).join(',')}`)
-      return { ok: true, message: `设置已更新（${Object.keys(params.patch).length} 个键），常量已热重载；界面文案类改动在窗口重建后全量生效` }
-    })
+    writeLog('info', 'main', `[global-assistant] 设置覆盖层已更新 keys=${result.keys.join(',')}`)
+    return { ok: true, message: `设置已更新（${result.keys.length} 个键），常量已热重载；界面文案类改动在窗口重建后全量生效` }
   })
 
   registerGlobalActionExecutor('updateMcp', async card => {
@@ -773,13 +681,10 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
 
   registerGlobalActionExecutor('factoryReset', async card => {
     const root = await requireWorkspaceRoot()
-    // 忙判定：流水线运行与导入在途一律拒绝（两者都在清盘中被抽掉配置）
+    // 忙判定：会话任务/流水线运行/导入/无窗后台会话在途一律拒绝（跨进程租约同源裁决）
     const config = await readAppConfigStrict()
-    for (const novel of config.novels) {
-      if (typeof novel.id !== 'string' || !novel.id) continue
-      if (hasActiveRun(novel.id) || isImportRunning(novel.id)) {
-        throw new Error(C().factoryReset.ui.busy)
-      }
+    if (getSessionManager()?.hasActiveTasks() || await isAnyNovelBusy(config.novels, windowManager)) {
+      throw new Error(C().factoryReset.ui.busy)
     }
     // 双文件锁内清盘（与设置页恢复出厂同锁序：settings → config 单向嵌套）
     const report = await withSettingsFileLock(() => withConfigWriteLock(async () => {

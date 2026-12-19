@@ -93,15 +93,25 @@ async function assertPublicImageUrl(raw: string): Promise<ResolvedPublicUrl> {
 
 /** 生产下载：连接阶段钉死已校验的公网地址，杜绝「校验解析一次、fetch 再解析一次」的 DNS
  *  重绑定；HTTP 3xx 不自动跟随，按失败收口。 */
+/** 钉死解析地址的 LookupFunction：兼容 Node 20+ autoSelectFamily（options.all=true 时回调地址数组），
+ *  否则 http/https 在真实网络路径会因把数组参数当标量地址而 ERR_INVALID_IP_ADDRESS。 */
+export function createPinnedLookup(address: string, family: number): LookupFunction {
+  return ((_hostname: string, options: unknown, callback: (err: NodeJS.ErrnoException | null, value: unknown, family?: number) => void) => {
+    if (options && typeof options === 'object' && (options as { all?: unknown }).all === true) {
+      callback(null, [{ address, family }])
+      return
+    }
+    callback(null, address, family)
+  }) as unknown as LookupFunction
+}
+
 function downloadPinned(resolved: ResolvedPublicUrl, signal: AbortSignal | null | undefined): Promise<string> {
   const { url, address, family } = resolved
   const maxBytes = C().limits.externalPickMaxFileSize
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('图像产物下载已中止')); return }
-    const pinnedLookup = ((_hostname: string, _options: unknown, callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void) => {
-      callback(null, address, family)
-    }) as unknown as LookupFunction
+    const pinnedLookup = createPinnedLookup(address, family)
     const requestFn = url.protocol === 'https:' ? httpsRequest : httpRequest
     const request = requestFn({
       hostname,

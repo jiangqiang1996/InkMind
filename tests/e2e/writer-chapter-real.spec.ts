@@ -64,18 +64,26 @@ async function sendChat(prompt: string): Promise<void> {
 
 /** 问答卡择首选作答（与 real-chat-panel 同款；模型可随时经卡片征询，作答后本轮继续） */
 async function answerQuestionCard(card: Locator): Promise<void> {
-  const items = card.locator('.qcard-item')
-  for (let index = 0; index < await items.count(); index++) {
-    const option = items.nth(index).locator('.qcard-option').first()
-    const input = option.locator('input')
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (await input.isChecked().catch(() => false)) break
-      const clicked = await option.click({ timeout: 3_000 }).then(() => true).catch(() => false)
-      if (clicked && await input.isChecked().catch(() => false)) break
+  for (let round = 0; round < 12; round += 1) {
+    if (await card.count() === 0) return
+    const item = card.locator('.qcard-item').first()
+    const option = item.locator('.qcard-option').first()
+    if (await option.count()) {
+      const input = option.locator('input')
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (await input.isChecked().catch(() => false)) break
+        const clicked = await option.click({ timeout: 3_000 }).then(() => true).catch(() => false)
+        if (clicked && await input.isChecked().catch(() => false)) break
+      }
+    } else {
+      await item.locator('.qcard-field-input').fill('按推荐方案执行')
+    }
+    const submit = card.locator('[data-testid="question-submit"]')
+    if (await submit.isEnabled().catch(() => false)) {
+      await submit.click({ timeout: 10_000 }).catch(() => undefined)
+      await expect(card).toHaveCount(0, { timeout: 30_000 }).catch(() => undefined)
     }
   }
-  await card.locator('[data-testid="question-submit"]').click({ timeout: 10_000 }).catch(() => undefined)
-  await expect(card).toHaveCount(0, { timeout: 30_000 }).catch(() => undefined)
 }
 
 /**

@@ -161,8 +161,6 @@ describe('只读执行单元的工具面（auditOnly）', () => {
       'chapter_commit',
       'chapter_patch',
       'chapter_abort',
-      'create_goal',
-      'update_goal',
     ]
     for (const name of mutationTools) {
       expect(deny, `auditDenyToolNames 缺变更工具 ${name}`).toContain(name)

@@ -45,11 +45,15 @@ const novelName = '对话建书'
 /** 内置全局助手代理的出厂快捷建议文案（beforeAll 从出厂 constants 读取） */
 let globalAgentSuggestions: string[] = []
 
-/** 思考标签字面量（出厂真源 limits.thinkOpenTag/thinkCloseTag）：
- *  探针夹具必须用与宿主同一份标签——手抄一个字符之差（如 ` thinking`）切分器就永不命中，
+/** 思考标签字面量（出厂真源 limits.thinkOpenTags/thinkCloseTags，取末位尖括号 thinking 变体）：
+ *  探针夹具必须用与宿主同一份标签——手抄一个字符之差（如短标签）切分器就永不命中，
  *  用例会以「渲染顺序不对」的面目失败，而真因是夹具与配置不一致。 */
-const thinkTags = await readFactoryJson<{ limits: { thinkOpenTag: string; thinkCloseTag: string } }>('constants.json')
+const thinkTagConfig = await readFactoryJson<{ limits: { thinkOpenTags: string[]; thinkCloseTags: string[] } }>('constants.json')
   .then(constants => constants.limits)
+const thinkTags = {
+  open: thinkTagConfig.thinkOpenTags[thinkTagConfig.thinkOpenTags.length - 1],
+  close: thinkTagConfig.thinkCloseTags[thinkTagConfig.thinkCloseTags.length - 1],
+}
 
 /** 抽屉标题/入口钮文案（constants globalAssistant.entryButtonLabel） */
 let panelLabel = ''
@@ -68,7 +72,7 @@ function decideReply(lastUserText: string, hasToolResult: boolean, probeTurn = f
   // 构造「思考→正文→工具→思考→正文」执行序供渲染顺序断言
   if (probeTurn) {
     // 二轮：正文先于 think 标签到岸（迟到推理形态）→ 渲染须归一为思考前置
-    if (hasToolResult) return { text: `正文一${thinkTags.thinkOpenTag}思甲：迟到思考${thinkTags.thinkCloseTag}正文二` }
+    if (hasToolResult) return { text: `正文一${thinkTags.open}思甲：迟到思考${thinkTags.close}正文二` }
     return { toolCall: { name: 'list_novels', args: {} } }
   }
   if (hasToolResult) {
@@ -427,7 +431,7 @@ function askAnswersFor(marker: string): Array<{ id: string; selected: string[]; 
   return null
 }
 
-test('问答卡交互：自由输入与选项互斥，不选不填可按官方 skipped 语义直接提交', async () => {
+test('问答卡交互（官方 composer 接管）：单题 pager、单选自动前进、互斥、最小化与跳过语义', async () => {
   const { page } = session
   const panel = page.locator('.ga-panel')
   if (!(await panel.isVisible().catch(() => false))) {
@@ -435,29 +439,49 @@ test('问答卡交互：自由输入与选项互斥，不选不填可按官方 s
     await expect(panel).toBeVisible()
   }
 
-  // ① 互斥 + 单题跳过：q1 作答（先选项后输入、再输入后选项各验一次），q2 不选不填
+  // ① 互斥 + 单题跳过：q1 单选点选自动前进到 q2，pager 可返回；q2 跳过并随整组提交
   await panel.locator('textarea').fill('【问答】验证选项与自由输入互斥')
   await panel.getByRole('button', { name: '发送' }).click()
   const card = page.locator('[data-testid="question-card"]')
   await expect(card).toBeVisible({ timeout: 30_000 })
-  const q1 = card.locator('.qcard-item').nth(0)
-  const q1Custom = q1.locator('[data-testid="question-custom-0"]')
-  const optionA = q1.locator('.qcard-option').filter({ hasText: '方案甲' })
-  const optionB = q1.locator('.qcard-option').filter({ hasText: '方案乙' })
+  // 输入区被交互卡接管（普通输入区隐藏，不再堆叠坞体）
+  await expect(panel.locator('.chat-textarea')).toHaveCount(0)
+  const item = card.locator('.qcard-item')
+  const q1Custom = item.locator('[data-testid="question-custom-0"]')
+  const optionA = item.locator('.qcard-option').filter({ hasText: '方案甲' })
+  const optionB = item.locator('.qcard-option').filter({ hasText: '方案乙' })
 
-  // 方向一：先点选选项 → 写入自由输入即清掉选项（不允许并存）
+  // 最小化/展开：卡体收起为表头条，消息区继续可读
+  await card.locator('[data-testid="question-minimize"]').click()
+  await expect(card.locator('.qcard-body')).toHaveCount(0)
+  await card.locator('[data-testid="question-minimize"]').click()
+  await expect(card.locator('.qcard-body')).toBeVisible()
+
+  // 方向一：点选单选选项后自动前进到 q2
   await optionA.click()
+  await expect(item.locator('.qcard-question')).toContainText('还有补充吗？')
+  await expect(card.locator('.qcard-progress')).toHaveText('2 / 2')
+  // 返回 q1：选项保持已选
+  await card.locator('[data-testid="question-prev"]').click()
   await expect(optionA.locator('input')).toBeChecked()
+
+  // 方向二：写入自由输入即清掉已选选项（不允许并存）
   await q1Custom.fill('自定义答案')
   await expect(optionA.locator('input'), '写入自由输入后已选选项应被清掉').not.toBeChecked()
 
-  // 方向二：点选选项即清掉自由输入
+  // 方向三：点选选项即清掉自由输入并自动前进；返回 q1 确认输入已清空且选项选中
   await optionB.click()
+  await expect(card.locator('.qcard-progress')).toHaveText('2 / 2')
+  await card.locator('[data-testid="question-prev"]').click()
   await expect(q1Custom, '点选选项后自由输入应被清空').toHaveValue('')
+  await expect(optionB.locator('input')).toBeChecked()
 
-  // q2 不选不填 = 跳过该题，与 q1 一起提交
-  await card.locator('[data-testid="question-submit"]').click()
+  // q2 不选不填 = 跳过该题，最后一题跳过即提交整组
+  await card.locator('[data-testid="question-next"]').click()
+  await expect(card.locator('.qcard-progress')).toHaveText('2 / 2')
+  await card.locator('[data-testid="question-skip"]').click()
   await expect(card).toHaveCount(0, { timeout: 30_000 })
+  await expect(panel.locator('.chat-textarea')).toBeVisible({ timeout: 10_000 })
   await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 30_000 })
 
   // 模型侧回执：q1 = 方案乙；q2 = 空 selected 且无 custom（官方 skipped 语义）
@@ -471,11 +495,13 @@ test('问答卡交互：自由输入与选项互斥，不选不填可按官方 s
   expect(skipped?.selected).toEqual([])
   expect(skipped?.custom, '跳过的题不应携带自由输入').toBeUndefined()
 
-  // ② 全部不选不填直接提交：卡同样出队，两题都是空答案
+  // ② 全部不选不填，逐题点击「跳过」直接提交：卡同样出队，两题都是空答案
   await panel.locator('textarea').fill('【问答】验证全空提交')
   await panel.getByRole('button', { name: '发送' }).click()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.locator('[data-testid="question-submit"]').click()
+  await card.locator('[data-testid="question-skip"]').click()
+  await expect(card.locator('.qcard-progress')).toHaveText('2 / 2')
+  await card.locator('[data-testid="question-skip"]').click()
   await expect(card).toHaveCount(0, { timeout: 30_000 })
   await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 30_000 })
   let secondAnswers: Array<{ id: string; selected: string[]; custom?: string }> | null = null

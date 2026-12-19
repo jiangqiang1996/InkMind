@@ -194,11 +194,6 @@ interface DshConfig {
     prunerHeadChars: number
     prunerTailChars: number
   }
-  /** 长期目标（dsh-goal + dsh-tool-goal） */
-  goal: {
-    defaultMaxGoalRounds: number
-    blockedAfterConsecutiveRounds: number
-  }
   /** 官方 workflow 工具栈（dsh-sandbox-policy + dsh-sandbox-local + dsh-ptc-runtime-node
    *  + dsh-workflow-ptc + dsh-tool-workflow）：模型侧编排入口，也是流水线的执行引擎。
    *  工具恒挂载，可见性由代理工具绑定表裁决（绑定即用，未绑定即隐藏 + 遮蔽官方提示段）。 */
@@ -496,6 +491,8 @@ interface UiConfig {
   subOutputPreviewMaxChars: number
   /** 子代理输出预览的行数上限（超出以行夹断，完整内容进子会话视图） */
   subPreviewClampLines: number
+  /** 变更文件卡悬停显示改动预览的延迟（毫秒） */
+  fileChangesHoverDelayMs: number
   /** 距底部视为已滚到底的容差（px） */
   chatBottomThresholdPx: number
   /** 全局替换目标文件数超此值时弹摘要确认（防一次误点改写全书） */
@@ -797,6 +794,7 @@ export interface IpcChannelNames {
   /** 官方问答工具（dsh-tool-ask-user）宿主桥三频道：提问推送 / 作答回填 / 终态收口 */
   AGENT_QUESTION_ASKED: string
   AGENT_QUESTION_ANSWER: string
+  AGENT_QUESTION_CANCEL: string
   AGENT_QUESTION_SETTLED: string
   AGENT_VERSION_LIST: string
   AGENT_VERSION_DIFF: string
@@ -823,9 +821,6 @@ export interface IpcChannelNames {
   SETTINGS_MODEL_LIST: string
   SETTINGS_MODEL_DISCOVER: string
   SETTINGS_MODEL_TEST: string
-  SETTINGS_MODEL_GATEWAY_GET: string
-  SETTINGS_MODEL_GATEWAY_SET: string
-  SETTINGS_MODEL_GATEWAY_ROTATE: string
   SETTINGS_MODEL_SAVE: string
   SETTINGS_BINDING_GET: string
   SETTINGS_BINDING_SAVE: string
@@ -942,12 +937,10 @@ export interface IpcChannelNames {
   AGENT_APPROVAL_RESPOND: string
   SETTINGS_COMPACTION_GET: string
   SETTINGS_COMPACTION_SAVE: string
-  /** 官方命令面调用（/compact、/goal 等 dsh-commands 注册的斜杠命令） */
+  /** 官方命令面调用（/compact 等 dsh-commands 注册的斜杠命令） */
   AGENT_COMMAND_RUN: string
   /** 上下文压缩检查点推送（官方 dsh-compaction 的 compaction/summary 投影） */
   AGENT_COMPACTION: string
-  /** goal 投影变更推送（phase/blocker/rounds → 渲染层状态条） */
-  AGENT_GOAL_CHANGED: string
   /** 非聊天会话（流水线/一致性检查/全局助手）持久化后剪枝留痕 */
   AGENT_SESSION_PRUNED: string
   /** 应用版本号读取（设置窗展示当前版本；只读公开信息） */
@@ -1202,9 +1195,6 @@ interface PathConfig {
   floatingSessionPrefix: string
   /** 文章重写会话键前缀 */
   rewriteSessionPrefix: string
-  /** goal 自动续行轮的任务键前缀：宿主为每一轮合成的任务 id 形态
-   *  （`goal:<会话键>:<轮次>`），渲染层据此把该轮归入对话面板而非孤儿任务 */
-  goalTaskPrefix: string
   /** 工作空间级 chat 能力（对外 MCP 与内置全局助手共用）的持久会话键前缀：独立于渲染层会话键家族，防跨车道互相 resume */
   chatCapabilitySessionPrefix: string
   /** 会话前模型预览的伪任务 ID（用量条合并键哨兵） */
@@ -1316,7 +1306,7 @@ interface ValidationConfig {
   skillIdPattern: RegexSpec
   /** 斜杠技能命令形态 */
   slashSkillPattern: RegexSpec
-  /** 内置斜杠命令形态（/compact、/goal 的命令词与参数提取；与 slashSkillPattern 同构） */
+  /** 内置斜杠命令形态（/compact 等命令词与参数提取；与 slashSkillPattern 同构） */
   slashCommandPattern: RegexSpec
   /** 上下文注入的文本文件扩展名匹配 */
   contextTextFilePattern: RegexSpec
@@ -1434,9 +1424,9 @@ interface LimitsConfig {
   skillScriptExtensions: string[]
   /** 技能脚本 env 透传白名单 */
   skillScriptEnvAllowlist: string[]
-  /** 深度思考标签（流式切分协议） */
-  thinkOpenTag: string
-  thinkCloseTag: string
+  /** 深度思考标签集合（流式切分协议；开/闭标签按序匹配，兼容多套标签） */
+  thinkOpenTags: string[]
+  thinkCloseTags: string[]
   /** 系统提示词注入排序（目录指南注入位置契约） */
   directoryGuideOrder: number
   /** 读取范围系统提示段排序（persona 之后、官方 plan/tool 段之前） */
@@ -1821,34 +1811,10 @@ interface UiMessagesConfig {
   aiMutexGlobalReplace: string
   /** 命令面与会话互斥共用 beginCommand 守卫的占用提示 */
   aiMutexCommand: string
-  /** 目标状态条：相位标签（dsh-goal GoalPhase 四值；未知相位回退原文） */
-  goalPhaseActive: string
-  goalPhasePaused: string
-  goalPhaseBlocked: string
-  goalPhaseComplete: string
-  /** active 但 activation=disarmed 时追加在相位标签后的提示（resume/fork 后官方恒置 disarmed） */
-  goalDisarmedSuffix: string
-  /** 轮次计数胶囊：{rounds} 已开始轮数 / {max} 上限 */
-  goalRounds: string
-  /** 状态条动作：编辑目标（就地编辑）/ 保存 / 取消 */
-  goalEdit: string
-  goalSave: string
-  goalCancel: string
-  /** 状态条动作：暂停自动续行 / 继续自动续行 / 清除目标 */
-  goalPause: string
-  goalResume: string
-  goalClear: string
-  /** 动作成功回执 */
-  goalCleared: string
-  goalPaused: string
-  goalResumed: string
-  goalEdited: string
-  /** 动作失败兜底与并发守卫 */
-  goalActionFailed: string
-  goalActionBusy: string
-  /** 清除目标的二次确认（标题 / 正文） */
-  goalClearConfirmTitle: string
-  goalClearConfirmBody: string
+  /** 命令转录文案（官方 command-input / GenericCommandCard） */
+  commandInputAria: string
+  commandDone: string
+  commandFailed: string
   /** 文件被锁定时拒绝修改的提示（AI 写执法与渲染层各保存入口共用同一文案） */
   fileLockedEditRefused: string
   /** 保存进行中的动作让位提示（重新加载/保留版本/保存/重试共用模板，{action} 为动作名） */
@@ -1983,6 +1949,7 @@ interface UiMessagesConfig {
   questionSubmit: string
   questionCustomPlaceholder: string
   questionCancelled: string
+  questionCancelledByUser: string
   /** 问答卡体高度上限（像素）：题数多/选项描述长时卡内滚动，提交行 sticky 常驻可点 */
   questionCardMaxHeightPx: number
   /** 通用提示 toast 时长（毫秒） */
@@ -2344,6 +2311,30 @@ interface ChapterDraftConfig {
   maxConsecutiveRejections: number
 }
 
+/** 变更文件列表段（官方 ChangedFiles 卡片文案；真源 defaults/constants.json fileChanges 段） */
+interface FileChangesConfig {
+  editedCount: string
+  editedSingle: string
+  added: string
+  deleted: string
+  allFiles: string
+  collapse: string
+  openReview: string
+  viewDiff: string
+  previewHint: string
+  diffLoading: string
+  diffError: string
+  diffMissing: string
+  diffCreated: string
+  diffDeleted: string
+  diffUnchanged: string
+  diffTruncated: string
+  restore: string
+  restoreBatch: string
+  close: string
+  retry: string
+}
+
 /** 问答卡段（提问者标注与提交失败文案；真源 defaults/constants.json questionCard 段） */
 interface QuestionCardConfig {
   askerPrefix: string
@@ -2352,6 +2343,20 @@ interface QuestionCardConfig {
   hostNovel: string
   /** 作答未送达时的卡内回执（表单保留可重试，不再假报「已提交」） */
   submitFailed: string
+  customPlaceholder: string
+  navPrev: string
+  navNext: string
+  minimize: string
+  maximize: string
+  cancel: string
+  skip: string
+  next: string
+  submitting: string
+  unanswered: string
+  incomplete: string
+  unavailable: string
+  cancelFailed: string
+  skippedNote: string
 }
 
 /** 子会话视图段（占满式子代理内部会话的面包屑与「回复子会话」入口文案） */
@@ -2767,7 +2772,7 @@ interface AboutUiText {
 export type SettingsNavGroupId = 'general' | 'models' | 'agents-tools' | 'writing' | 'data'
 
 /** 设置窗口面板 id（settings.ui.nav.items 与 subtitles 键集合；与 stores/settings SettingsPanel 同清单） */
-type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' |  'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
+type SettingsPanelId = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'compaction' |  'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 
 /** 设置窗口导航文案（分组标题与面板标签；SettingsLayout 区块标题复用 items） */
 interface SettingsNavText {
@@ -2840,7 +2845,6 @@ interface SettingsUiText {
     theme: string
     providers: string
     modelBinding: string
-    modelGateway: string
     imageGeneration: string
     compaction: string
     skills: string
@@ -3411,22 +3415,6 @@ export interface AppConstants {
   /** 正文检查阈值与语料数据路径（shared/pipeline/body-inspect.ts 消费） */
   bodyInspect: BodyInspectConfig
   selectionActions: SelectionActionsConfig
-  /** 模型网关段（单个 OpenAI-completions 模型对外提供 HTTP 接口） */
-  modelGateway: {
-    settingsNamespace: string
-    defaultEnabled: boolean
-    defaultRequireAuth: boolean
-    defaultLan: boolean
-    defaultPort: number
-    host: string
-    lanHost: string
-    keyBytes: number
-    keyFileName: string
-    maxRequestBodyBytes: number
-    upstreamTimeoutMs: number
-    shutdownTimeoutMs: number
-    ui: Record<string, string>
-  }
   /** 对外 MCP 服务段（外部 AI 软件按官方 MCP 协议调用本项目） */
   mcpServer: OutboundMcpServerConfig
   /** 代理快捷建议段（设置面板 UI 文案；出厂默认表见 defaultAgentSuggestions） */
@@ -3441,6 +3429,8 @@ export interface AppConstants {
   shell: ShellConfig
   /** 章节事务段（真源 defaults/constants.json chapterDraft 段） */
   chapterDraft: ChapterDraftConfig
+  /** 变更文件列表段（真源 defaults/constants.json fileChanges 段） */
+  fileChanges: FileChangesConfig
   /** 问答卡段（提问者标注与提交回执文案；真源 defaults/constants.json questionCard 段） */
   questionCard: QuestionCardConfig
   /** 子会话视图段（真源 defaults/constants.json subSessionView 段） */

@@ -27,7 +27,6 @@ import type {
   ExternalSkipReason
 } from './shared/types/index.js'
 import type { McpServerMode } from './shared/types/mcp.js'
-import type { ModelGatewaySettings, ModelGatewayState } from './shared/types/model-gateway.js'
 import type { CharacterGraphReadResult } from './shared/types/character-graph.js'
 import type { UsageQuery, UsageSummary } from './shared/types/usage.js'
 import type {
@@ -92,7 +91,6 @@ import type {
   EffectiveModelResponse,
   AgentRunCommandRequest,
   AgentRunCommandResponse,
-  AgentGoalChangedPayload,
   AgentSessionPrunedPayload,
   AgentPendingUpdateRequest,
   AgentForkRequest,
@@ -311,7 +309,7 @@ declare global {
        *  modelId 传入临时覆盖时返回该模型的展示元数据（预览口径与请求装配同源） */
       effectiveModel: (data: { agentId: string; modelId?: string }) => Promise<EffectiveModelResponse>
       list: () => Promise<AgentListResponse>
-      /** 会话命令面（/compact、/goal）：存活会话直接执行，否则主进程建临时会话 resume 持久上下文后执行即弃 */
+      /** 会话命令面（/compact）：存活会话直接执行，否则主进程建临时会话 resume 持久上下文后执行即弃 */
       runCommand: (data: AgentRunCommandRequest) => Promise<AgentRunCommandResponse>
       onTextDelta: (callback: (data: TextDeltaPayload) => void) => (() => void)
       onReasoning: (callback: (data: ReasoningPayload) => void) => (() => void)
@@ -326,9 +324,7 @@ declare global {
       onSubSessionEvent: (callback: (data: SubSessionEventPayload) => void) => (() => void)
       /** 主进程推送：上下文压缩检查点（官方 dsh-compaction 的 compaction/summary 投影） */
       onCompaction: (callback: (data: CompactionPayload) => void) => (() => void)
-      /** 主进程推送：goal 投影变更（状态条按 novelId+sessionId 隔离显示；goal=null 时删除条目） */
-      onGoalChanged: (callback: (data: AgentGoalChangedPayload) => void) => (() => void)
-      /** 主进程推送：持久会话修剪留痕（渲染层删除对应 goal 条目并 toast 告知历史已清理） */
+      /** 主进程推送：持久会话修剪留痕（渲染层 toast 告知历史已清理） */
       onSessionPruned: (callback: (data: AgentSessionPrunedPayload) => void) => (() => void)
       /** 主进程推送：待送达消息送达（清待插入徽标 / 物化为消息气泡）与主进程侧移除（清退待送达状态） */
       onPendingDelivered: (callback: (data: PendingDeliveredPayload) => void) => (() => void)
@@ -336,6 +332,7 @@ declare global {
       /** 官方问答工具（dsh-tool-ask-user）宿主桥：提问推送 / 作答回填 / 终态收口 */
       onQuestionAsked: (callback: (data: QuestionAskedPayload) => void) => (() => void)
       answerQuestion: (data: QuestionAnswerRequest) => Promise<{ success: boolean }>
+      cancelQuestion: (data: { requestId: string }) => Promise<{ success: boolean }>
       onQuestionSettled: (callback: (data: QuestionSettledPayload) => void) => (() => void)
     }
     status: {
@@ -414,13 +411,6 @@ declare global {
       /** 托盘（最小化到托盘）：意图读取与切换（settings.yaml 托盘段） */
       trayGet: () => Promise<{ enabled: boolean }>
       traySet: (data: { enabled: boolean }) => Promise<{ success: boolean; enabled: boolean }>
-      /** 单个 OpenAI-completions 模型的对外 HTTP 网关 */
-      modelGatewayGet: () => Promise<{
-        state: ModelGatewayState
-        options: Array<{ providerId: string; providerName: string; modelId: string; modelName: string }>
-      }>
-      modelGatewaySet: (data: Partial<ModelGatewaySettings>) => Promise<ModelGatewayState>
-      modelGatewayRotate: () => Promise<ModelGatewayState>
       selectionActionsGet: () => Promise<{ actions: SelectionActionConfig[] }>
       selectionActionsSave: (data: { actions: SelectionActionConfig[] }) => Promise<{ actions: SelectionActionConfig[] }>
       agentSuggestionsGet: () => Promise<{ suggestions: AgentSuggestionsMap }>

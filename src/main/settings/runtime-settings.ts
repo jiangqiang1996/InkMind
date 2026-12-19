@@ -20,7 +20,6 @@ import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { writeTextAtomically } from '../fs/json-ops.js'
 import { writeLog } from '../logger.js'
 import type { McpServerMode } from '../../shared/types/mcp.js'
-import type { ModelGatewaySettings } from '../../shared/types/model-gateway.js'
 import { isApprovalMode, type ApprovalMode } from '../../shared/types/approval.js'
 import { effectiveChapterWords, formatWordRange, parseWordRange } from '../../shared/writing-range.js'
 import { effectiveScriptRanges } from '../../shared/script-format.js'
@@ -375,28 +374,38 @@ export async function savePublicSettingsSection(label: string, section: Record<s
   // mcp：servers 由 parseMcpConfig 做与设置页同源的条目级校验；被剔除的条目点名拒绝落盘。
   // 公开读取不回传 headers/env（凭据），写入侧对同名服务器省略这两个字段时保留既有值，
   // 避免「读出再写回」把用户已配置的认证头/环境变量静默清空；显式传 {} 才是清空。
+  // 既有凭据读取必须与最终写盘处于同一次 updateSection 读-改-写内（settings.yaml 写队列），
+  // 否则「先读旧 headers/env、后整段覆盖 servers」的窗口内并发写入会被旧快照覆盖丢失。
   const servers = section.servers
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error('MCP 设置段必须包含 servers 对象')
-  const existing = await getMcpServers()
-  const mergedServers: Record<string, unknown> = {}
-  for (const [name, entry] of Object.entries(servers as Record<string, unknown>)) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      mergedServers[name] = entry
-      continue
-    }
-    const copy = { ...(entry as Record<string, unknown>) }
-    const previous = Object.hasOwn(existing, name) ? existing[name] : undefined
-    if (previous && !Object.hasOwn(copy, 'headers') && previous.headers !== undefined) copy.headers = previous.headers
-    if (previous && !Object.hasOwn(copy, 'env') && previous.env !== undefined) copy.env = previous.env
-    mergedServers[name] = copy
-  }
   const { parseMcpConfig } = await import('../mcp/mcp-config.js')
-  const accepted = parseMcpConfig(JSON.stringify({ servers: mergedServers }))
-  const dropped = Object.keys(servers as Record<string, unknown>).filter(name => !Object.hasOwn(accepted, name))
-  if (dropped.length > 0) {
-    throw new Error(`MCP 服务器 ${dropped.join('、')} 配置无效：stdio 型须含非空 command，streamable-http 型须含 http(s) url，disabled 须为布尔`)
-  }
-  await saveMcpServers(accepted)
+  await updateSection(mcpNamespace(), target => {
+    const rawExisting = target.servers
+    const existing = rawExisting && typeof rawExisting === 'object' && !Array.isArray(rawExisting)
+      ? rawExisting as Record<string, unknown>
+      : {}
+    const mergedServers: Record<string, unknown> = {}
+    for (const [name, entry] of Object.entries(servers as Record<string, unknown>)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        mergedServers[name] = entry
+        continue
+      }
+      const copy = { ...(entry as Record<string, unknown>) }
+      const rawPrevious = Object.hasOwn(existing, name) ? existing[name] : undefined
+      const previous = rawPrevious && typeof rawPrevious === 'object' && !Array.isArray(rawPrevious)
+        ? rawPrevious as Record<string, unknown>
+        : undefined
+      if (previous && !Object.hasOwn(copy, 'headers') && previous.headers !== undefined) copy.headers = previous.headers
+      if (previous && !Object.hasOwn(copy, 'env') && previous.env !== undefined) copy.env = previous.env
+      mergedServers[name] = copy
+    }
+    const accepted = parseMcpConfig(JSON.stringify({ servers: mergedServers }))
+    const dropped = Object.keys(servers as Record<string, unknown>).filter(name => !Object.hasOwn(accepted, name))
+    if (dropped.length > 0) {
+      throw new Error(`MCP 服务器 ${dropped.join('、')} 配置无效：stdio 型须含非空 command，streamable-http 型须含 http(s) url，disabled 须为布尔`)
+    }
+    target.servers = accepted
+  })
 }
 
 /** 当前 MCP 服务器配置（原样段；形状校验在 mcp-config.ts） */
@@ -601,41 +610,6 @@ export async function getTraySettings(): Promise<TraySettings> {
 export async function saveTraySettings(patch: Partial<TraySettings>): Promise<void> {
   await updateSection(trayNamespace(), section => {
     if (patch.enabled !== undefined) section.enabled = patch.enabled
-  })
-}
-
-/** 模型网关设置：每个工作空间独立选择外放模型与访问边界。 */
-export async function getModelGatewaySettings(): Promise<ModelGatewaySettings> {
-  const config = C().modelGateway
-  const section = await getSection(config.settingsNamespace)
-  const readBoolean = (value: unknown, fallback: boolean): boolean => {
-    if (value === undefined) return fallback
-    if (typeof value === 'boolean') return value
-    writeLog('error', 'main', `模型网关设置形状非法，已按出厂缺省处理：namespace=${config.settingsNamespace}`)
-    return fallback
-  }
-  const rawPort = section.port
-  const port = typeof rawPort === 'number' && Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535
-    ? rawPort
-    : config.defaultPort
-  return {
-    enabled: readBoolean(section.enabled, config.defaultEnabled),
-    providerId: typeof section.providerId === 'string' ? section.providerId : '',
-    modelId: typeof section.modelId === 'string' ? section.modelId : '',
-    requireAuth: readBoolean(section.requireAuth, config.defaultRequireAuth),
-    lan: readBoolean(section.lan, config.defaultLan),
-    port,
-  }
-}
-
-export async function saveModelGatewaySettings(patch: Partial<ModelGatewaySettings>): Promise<void> {
-  await updateSection(C().modelGateway.settingsNamespace, section => {
-    if (patch.enabled !== undefined) section.enabled = patch.enabled
-    if (patch.providerId !== undefined) section.providerId = patch.providerId
-    if (patch.modelId !== undefined) section.modelId = patch.modelId
-    if (patch.requireAuth !== undefined) section.requireAuth = patch.requireAuth
-    if (patch.lan !== undefined) section.lan = patch.lan
-    if (patch.port !== undefined) section.port = patch.port
   })
 }
 

@@ -83,6 +83,17 @@ export function resolveQuestion(requestId: string, answers: QuestionAnswerItem[]
   return true
 }
 
+/** 用户放弃整组问题：按 cancelled 结算并让等待中的提问 Promise 以取消错误收束。 */
+export function cancelQuestion(requestId: string): boolean {
+  const entry = settleEntry(requestId, 'cancelled')
+  if (!entry) return false
+  entry.reject(Object.assign(new Error(C().uiMessages.questionCancelledByUser), {
+    name: 'UserQuestionError',
+    code: 'ASK_ABORTED',
+  }))
+  return true
+}
+
 function abortError(): Error {
   return Object.assign(new Error(C().uiMessages.questionCancelled), {
     name: 'UserQuestionError',

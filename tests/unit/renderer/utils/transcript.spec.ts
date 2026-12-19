@@ -88,6 +88,22 @@ describe('transcript', () => {
     expect(loadTranscript('k')?.map(m => m.id)).toEqual(['1'])
   })
 
+  it('压缩检查点卡片（空正文 + compaction）往返后保留，不被空壳过滤误删', async () => {
+    const { saveTranscript, loadTranscript } = await loadUtil()
+    const compacted: ChatMessage = {
+      id: 'cmp-1',
+      role: 'assistant',
+      content: '',
+      timestamp: '2026-09-23T00:00:00.000Z',
+      streamState: 'done',
+      compaction: { compactionId: 'c1', shadowedCount: 4, shadowedTokens: 1200, provider: 'p1', model: 'm1' },
+    }
+    saveTranscript('k', [userMessage('u1', '问'), compacted, userMessage('u2', '续')])
+    const restored = loadTranscript('k')
+    expect(restored?.map(m => m.id)).toEqual(['u1', 'cmp-1', 'u2'])
+    expect(restored?.[1].compaction).toEqual(compacted.compaction)
+  })
+
   it('超出保留上限截尾', async () => {
     const { saveTranscript, loadTranscript } = await loadUtil()
     const max = C().ui.chatTranscriptRetainMax

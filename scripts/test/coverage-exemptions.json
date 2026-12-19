@@ -1,5 +1,5 @@
 {
-  "$schema": "本文件为 coverage-gate.mjs 的构造不可达豁免清单，无 schema 校验器；结构契约见 scripts/test/coverage-gate.mjs 头注释",
+  "$schema": "本文件为 coverage-gate.mjs 的构造不可达豁免清单，无 schema 校验器；规则说明见 docs/coverage.md，结构契约见 scripts/test/coverage-gate.mjs 头注释",
   "reasonMinLength": 40,
   "exemptions": [
     {
@@ -10,9 +10,9 @@
     },
     {
       "file": "src/main/ipc/agent.ts",
-      "maxUncoveredLines": 4,
+      "maxUncoveredLines": 2,
       "maxUncoveredFunctions": 2,
-      "reason": "命令面与建会话的故障/兜底分支（4 行 + 2 个箭头）：(1) goal 命令的 pause/clear 主动叫停在途轮（需要先有一条真实的续行轮在跑，命令面临时会话路径的 e2e 覆盖面）；(2) 建会话时读权限模式失败回退出厂缺省（设置读盘故障才可达，属 fail-open 到安全默认的纵深——档位是安全增强，不该让一次读盘故障把「开不了会话」变成新故障面）；(3) 命令临时会话 dispose 失败与 error 重抛（清理语义不得吞掉原始业务错误）。均为命令面收口纵深，删除会让清理失败掀翻原始错误或让读盘故障阻断建会话。"
+      "reason": "命令面与建会话的故障/兜底分支（2 行 + 2 个箭头）：建会话时读权限模式失败回退出厂缺省（设置读盘故障才可达，属 fail-open 到安全默认的纵深——档位是安全增强，不该让一次读盘故障把「开不了会话」变成新故障面）；命令临时会话 dispose 失败与 error 重抛（清理语义不得吞掉原始业务错误）。均为命令面收口纵深，删除会让清理失败掀翻原始错误或让读盘故障阻断建会话。"
     },
     {
       "file": "src/main/agent/dsh-runtime.ts",
@@ -30,7 +30,7 @@
       "file": "src/main/agent/session-manager.ts",
       "maxUncoveredLines": 1,
       "maxUncoveredFunctions": 0,
-      "reason": "会话状态机剩余单行覆盖残差：forkSessionLocked 生成 fork 持久键的表达式行在 V8 行级映射中未计入；fork 边界/种子消费/连续续聊/分支重试均已由 session-manager-fork 用例实测覆盖，其余命令面临时会话、goal 续行轮、待送达归属、事件转发与 dispose 失败收口分支均已补齐确定性用例；保留该 1 行残差豁免，不作为删除行为或放宽断言的理由。"
+      "reason": "会话状态机剩余单行覆盖残差：forkSessionLocked 生成 fork 持久键的表达式行在 V8 行级映射中未计入；fork 边界/种子消费/连续续聊/分支重试均已由 session-manager-fork 用例实测覆盖，其余命令面临时会话、待送达归属、事件转发与 dispose 失败收口分支均已补齐确定性用例；保留该 1 行残差豁免，不作为删除行为或放宽断言的理由。"
     },
     {
       "file": "src/main/fs/workspace-init.ts",
@@ -117,12 +117,6 @@
       "reason": "产物读取在真实路径复核与打开句柄之间的极窄窗口分支；主链、符号链接、越界与超大文件均有定向用例，剩余单行需在 open 前后精确替换目录实体，单测无法稳定构造；保留为读取安全纵深。"
     },
     {
-      "file": "src/main/pipeline/definition-store.ts",
-      "maxUncoveredLines": 1,
-      "maxUncoveredFunctions": 0,
-      "reason": "定义读盘时记录 id 与文件名不一致的拒绝分支已由新增用例覆盖，剩余一行为损坏记录跳过后的列表过滤残差；保留畸形定义不拖垮整表读取的收口。"
-    },
-    {
       "file": "src/main/pipeline/records.ts",
       "maxUncoveredLines": 20,
       "maxUncoveredFunctions": 6,
@@ -151,12 +145,6 @@
       "maxUncoveredLines": 12,
       "maxUncoveredFunctions": 0,
       "reason": "工作集枚举上限与来源形态的防御分支：条目上限诊断、非 chapters 的空集诊断、files 来源超限的中文拒绝，以及 volume 作用域边界的少数早退。主链与上限拒绝已有用例，剩余为畸形目录/精确规模窗口；保留为编译期不撑爆内存与给出可执行诊断。"
-    },
-    {
-      "file": "src/main/agent/script-write.ts",
-      "maxUncoveredLines": 4,
-      "maxUncoveredFunctions": 0,
-      "reason": "剧本落盘成功、仅版本历史提交失败时的部分成功收口（整集写入与按行修补各 2 行）：与正文章节事务/文件直写车道的同款分支同源，必须在「文件已写盘、版本仓库随后失败」的中途故障下才可达；单测走真实版本仓库时无法稳定注入该交错。保留为「磁盘已变必须如实告知、不得当作整体失败」的契约防线。"
     },
     {
       "file": "src/renderer/utils/editor-view-session.ts",

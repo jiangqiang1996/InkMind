@@ -35,7 +35,7 @@ vi.mock('../../../src/main/fs/agent-config.js', () => ({
 const { mockListCustomAgents } = vi.hoisted(() => ({ mockListCustomAgents: vi.fn() }))
 vi.mock('../../../src/main/fs/custom-agent-store.js', () => ({ listCustomAgents: mockListCustomAgents }))
 
-import { assertAgentScopeForList, assertAgentScopeForSender, domainOfSender, listScopedAgents } from '../../../src/main/ipc/agent-scope.js'
+import { assertAgentScopeForList, assertAgentScopeForNovel, assertAgentScopeForSender, domainOfSender, listScopedAgents } from '../../../src/main/ipc/agent-scope.js'
 
 const WORKSPACE_ROOT = '/ws'
 /** 出厂默认域：全局助手 list，其余 novel（与 agent-config.defaultScopeFor 同语义的桩） */
@@ -69,6 +69,29 @@ describe('domainOfSender 域推断', () => {
   it('sender 命中小说窗口注册表为 novel 域，未命中为 list 域', () => {
     expect(domainOfSender(windowManager, { sender: novelWc as never })).toBe('novel')
     expect(domainOfSender(windowManager, { sender: listWc as never })).toBe('list')
+  })
+})
+
+describe('assertAgentScopeForNovel（CLI run 小说域裁决）', () => {
+  it('novel 域代理放行；列表专用代理拒绝', async () => {
+    expect(BUILTIN_IDS).toContain('writer')
+    expect(BUILTIN_IDS).toContain('screenwriter')
+    await expect(assertAgentScopeForNovel('writer', 'novel')).resolves.toBeUndefined()
+    await expect(assertAgentScopeForNovel(GLOBAL_ID, 'novel')).rejects.toThrow(/不可在小说工作台使用/)
+  })
+
+  it('按作品类型隔离：小说专属代理不可用于剧本项目，剧本专属代理不可用于小说项目', async () => {
+    await expect(assertAgentScopeForNovel('writer', 'screenplay')).rejects.toThrow(/不适用于当前剧本项目/)
+    await expect(assertAgentScopeForNovel('screenwriter', 'novel')).rejects.toThrow(/不适用于当前小说项目/)
+    await expect(assertAgentScopeForNovel('screenwriter', 'screenplay')).resolves.toBeUndefined()
+    // 类型缺省（旧记录未解析）只做作用域裁决
+    await expect(assertAgentScopeForNovel('writer', undefined)).resolves.toBeUndefined()
+  })
+
+  it('自定义代理 scope=both 可用于小说域', async () => {
+    mockListCustomAgents.mockResolvedValue([{ id: 'custom-both', name: '双域代理', scope: 'both' }])
+    await expect(assertAgentScopeForNovel('custom-both', 'novel')).resolves.toBeUndefined()
+    await expect(assertAgentScopeForNovel('custom-both', 'screenplay')).resolves.toBeUndefined()
   })
 })
 

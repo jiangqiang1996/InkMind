@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  assertPipelineRunInput,
   createPipeline,
   deletePipeline,
   getPipeline,
@@ -117,6 +118,31 @@ describe('声明路径：含 NUL 即拒绝', () => {
   it('工作项清单与匹配式', () => {
     expect(rejectOf(loop({ source: { kind: 'manifest', file: '总纲/\0清单.md' } }))).toContain('工作项来源清单无效')
     expect(rejectOf(loop({ source: { kind: 'files', baseDir: '章纲', match: '\0' } }))).toContain('工作项来源匹配式无效')
+  })
+})
+
+describe('声明路径与编译期同一把尺（占位符白名单与规范段校验）', () => {
+  it('拒绝首尾空白、未知占位符、空段与点段，合法模板归一为 POSIX 并保留占位符', () => {
+    expect(rejectOf(task('a', { writes: [' 正文/x.md'] }))).toContain('首尾空白')
+    expect(rejectOf(task('a', { writes: ['正文/{{unknown}}.md'] }))).toContain('无法解析的占位符')
+    expect(rejectOf(task('a', { writes: ['正文//x.md'] }))).toContain('规范的工作空间相对路径')
+    expect(rejectOf(task('a', { writes: ['正文/./x.md'] }))).toContain('规范的工作空间相对路径')
+    expect(rejectOf(loop({ source: { kind: 'files', baseDir: ' 章纲', match: '*.md' } }))).toContain('首尾空白')
+    expect(rejectOf(loop({ source: { kind: 'files', baseDir: '章纲', match: ' *.md' } }))).toContain('首尾空白')
+    expect(rejectOf(loop({ source: { kind: 'files', baseDir: '章纲', match: '../*.md' } }))).toContain('匹配式无效')
+    expect(rejectOf(loop({ source: { kind: 'files', baseDir: '章纲', match: 'a//*.md' } }))).toContain('匹配式无效')
+    expect(rejectOf(loop({ source: { kind: 'files', baseDir: '章纲', match: 'C:/*.md' } }))).toContain('匹配式无效')
+    expect(rejectOf(loop({ source: { kind: 'manifest', file: '总纲\\..\\x.md' } }))).toContain('工作空间相对路径')
+    const parsed = validatePipelineBlocks([task('a', { writes: ['./正文\\{{item.name}}.md'] })] as unknown[])[0] as unknown as { writes: string[] }
+    expect(parsed.writes).toEqual(['正文/{{item.name}}.md'])
+  })
+
+  it('动态创作运行输入边界拒绝非字符串、超长与 NUL', () => {
+    expect(() => assertPipelineRunInput({})).not.toThrow()
+    expect(() => assertPipelineRunInput({ input: '继续' })).not.toThrow()
+    for (const input of [5, 'x'.repeat(C().pipeline.inputMaxLength + 1), '含\0空']) {
+      expect(() => assertPipelineRunInput({ input: input as string })).toThrow('任务输入无效')
+    }
   })
 })
 

@@ -18,7 +18,7 @@ export interface Config {
   id?: string
   /** 首选引擎：bing / ddg / searxng / auto */
   provider?: string
-  /** Bing 本地化市场（如 zh-CN、en-US），并派生 Accept-Language */
+  /** Bing 本地化市场（如 zh-CN、en-US），并派生 Accept-Language；留空时按 lang 推导 */
   bingMarket?: string
   /** 语言短码（zh/en/ja/...）；未设 bingMarket 时用于选择 Bing 市场 */
   lang?: string
@@ -29,7 +29,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   id: z.string().default('ddg'),
   provider: z.string().default('bing'),
-  bingMarket: z.string().default('zh-CN'),
+  bingMarket: z.string().default(''),
   lang: z.string().default('zh'),
   searxngInstances: z.array(z.string()).default([]),
 })
@@ -179,9 +179,16 @@ export function parseSearxngJson(payload: unknown): WebSearchSource[] {
   return sources
 }
 
-function acceptLanguageOf(config: Required<Pick<Config, 'bingMarket' | 'lang'>>): string {
-  const market = config.bingMarket || LANG_MARKET[config.lang] || 'zh-CN'
-  return `${market},${market.split('-')[0]};q=0.9,en;q=0.8`
+/** 解析实际使用的 Bing 市场：显式市场优先，否则按语言短码映射，缺省 zh-CN */
+function resolveBingMarket(bingMarket: string | undefined, lang: string | undefined): string {
+  const explicit = bingMarket?.trim()
+  if (explicit) return explicit
+  const code = lang?.trim().toLowerCase() ?? ''
+  return LANG_MARKET[code] || 'zh-CN'
+}
+
+function acceptLanguageOf(market: string): string {
+  return `${market},${market.split('-')[0] ?? 'zh'};q=0.9,en;q=0.8`
 }
 
 async function fetchText(url: string, init: RequestInit, signal: AbortSignal | undefined): Promise<string> {
@@ -193,12 +200,12 @@ async function fetchText(url: string, init: RequestInit, signal: AbortSignal | u
 }
 
 async function searchBing(query: string, config: Config, signal?: AbortSignal): Promise<WebSearchSource[]> {
-  const market = config.bingMarket || LANG_MARKET[config.lang ?? 'zh'] || 'zh-CN'
+  const market = resolveBingMarket(config.bingMarket, config.lang)
   const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&mkt=${encodeURIComponent(market)}&setlang=${encodeURIComponent(market.split('-')[0] ?? 'zh')}`
   const html = await fetchText(url, {
     headers: {
       'user-agent': USER_AGENT,
-      'accept-language': acceptLanguageOf({ bingMarket: market, lang: config.lang ?? 'zh' }),
+      'accept-language': acceptLanguageOf(market),
       accept: 'text/html,application/xhtml+xml',
     },
   }, signal)
@@ -206,11 +213,12 @@ async function searchBing(query: string, config: Config, signal?: AbortSignal): 
 }
 
 async function searchDuckDuckGo(query: string, config: Config, signal?: AbortSignal): Promise<WebSearchSource[]> {
+  const market = resolveBingMarket(config.bingMarket, config.lang)
   const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`
   const html = await fetchText(url, {
     headers: {
       'user-agent': USER_AGENT,
-      'accept-language': acceptLanguageOf({ bingMarket: config.bingMarket ?? '', lang: config.lang ?? 'zh' }),
+      'accept-language': acceptLanguageOf(market),
       accept: 'text/html',
     },
   }, signal)
@@ -239,7 +247,7 @@ export function createFreeWebSearchProvider(rawConfig: Config): WebSearchProvide
   const config: Config = {
     id: rawConfig.id ?? 'ddg',
     provider: rawConfig.provider ?? 'bing',
-    bingMarket: rawConfig.bingMarket ?? 'zh-CN',
+    bingMarket: rawConfig.bingMarket ?? '',
     lang: rawConfig.lang ?? 'zh',
     searxngInstances: rawConfig.searxngInstances ?? [],
   }

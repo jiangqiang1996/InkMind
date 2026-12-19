@@ -505,25 +505,42 @@ function onChipPointerUp(event: PointerEvent): void {
  *  台账三条更新点：聚焦时以当前模型值覆盖（撤销/重做/热刷新后自动对齐）、提交成功时写终值、
  *  新增刻度时写初始值；条目数受 maxMarks 约束，不构成泄漏。 */
 const markLabelBackups = new Map<string, string>()
+/** 正在输入的刻度名：失焦/回车正常提交；组件卸载时补提交，避免未失焦的最后输入随卸载丢失 */
+let editingMark: TimelineMark | null = null
 function beginMarkEdit(id: string): void {
   const mark = doc.value.marks.find(candidate => candidate.id === id)
+  editingMark = mark ?? null
   if (mark) markLabelBackups.set(id, mark.label)
 }
 function onMarkLabelInput(mark: TimelineMark, event: Event): void {
   mark.label = (event.target as HTMLInputElement).value
+  editingMark = mark
+  // 输入即标脏并按防抖落盘（与检查器输入同口径）：切标签/卸载时补落盘不会丢最后改名
+  saveState.value = 'dirty'
+  if (mark.label.trim() === '') {
+    // 空名在提交时回退备份，不得经防抖写入空标签
+    window.clearTimeout(saveTimer)
+    saveTimer = undefined
+    return
+  }
+  schedulePersist()
 }
 function commitMarkLabel(mark: TimelineMark): void {
+  if (editingMark === mark) editingMark = null
   const trimmed = mark.label.trim()
   if (trimmed === '') {
     const fallback = markLabelBackups.get(mark.id)
     if (fallback !== undefined) {
       mark.label = fallback
       discreteMessage.warning('刻度名称不能为空')
+      // 输入期间已置 dirty：恢复原名后统一收口（记录当前快照并落盘，避免脏态悬挂）
+      afterModelMutation()
       return
     }
     // 台账缺席只可能来自异常路径（无聚焦即编辑）：保守回退占位文案，不落空串
     mark.label = '新刻度'
     discreteMessage.warning('刻度名称不能为空')
+    afterModelMutation()
     return
   }
   const previous = markLabelBackups.get(mark.id)
@@ -778,6 +795,7 @@ function undo(): void {
   if (snapshot === null) return
   const parsed = parseTimeline(snapshot)
   if (!parsed.ok) return
+  editingMark = null
   doc.value = parsed.doc
   selectedId.value = null
   saveState.value = 'dirty'
@@ -788,6 +806,7 @@ function redo(): void {
   if (snapshot === null) return
   const parsed = parseTimeline(snapshot)
   if (!parsed.ok) return
+  editingMark = null
   doc.value = parsed.doc
   selectedId.value = null
   saveState.value = 'dirty'
@@ -900,6 +919,7 @@ async function load(preserveMode = false): Promise<void> {
   try {
     const result = await window.inkmind.editor.readOutline({ filePath: props.path })
     stamp.value = { mtimeMs: result.mtimeMs, hash: result.hash }
+    editingMark = null
     const parsed = parseTimeline(result.content)
     if (!parsed.ok) {
       doc.value = createTimelineDocument()
@@ -1065,6 +1085,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   unregisterPendingSave()
+  // 未失焦的刻度改名先规范化提交（修剪/空名回退），再走下面的补落盘
+  if (editingMark) commitMarkLabel(editingMark)
   // 卸载前补一次在途防抖落盘（best-effort）：切标签/切文件让组件卸载时，防抖窗口内的改动
   // 别无触发点——只清定时器等于把「编辑即保存」降级为「编辑或丢」（与 cgraph 面板同口径）
   if (mode.value === 'source') {

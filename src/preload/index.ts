@@ -98,7 +98,7 @@ const api = {
     setCurrentFile: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_CURRENT_FILE_SET, data),
     effectiveModel: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_EFFECTIVE_MODEL, data),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.AGENT_LIST),
-    // 会话命令面（/compact、/goal）：存活会话直接执行，否则主进程建临时会话 resume 持久上下文
+    // 会话命令面（/compact）：存活会话直接执行，否则主进程建临时会话 resume 持久上下文
     runCommand: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_COMMAND_RUN, data),
     // 流式输出事件监听（主进程推送）
     onTextDelta: subscribe(IPC_CHANNELS.AGENT_TEXT_DELTA),
@@ -115,8 +115,7 @@ const api = {
     onSubSessionEvent: subscribe(IPC_CHANNELS.AGENT_SUB_SESSION_EVENT),
     // 主进程推送：上下文压缩检查点（官方 dsh-compaction 的 compaction/summary）
     onCompaction: subscribe(IPC_CHANNELS.AGENT_COMPACTION),
-    // 主进程推送：goal 投影变更（状态条）与持久会话修剪留痕（goal 清理 + toast）
-    onGoalChanged: subscribe(IPC_CHANNELS.AGENT_GOAL_CHANGED),
+    // 主进程推送：持久会话修剪留痕（toast）
     onSessionPruned: subscribe(IPC_CHANNELS.AGENT_SESSION_PRUNED),
     // 主进程推送：待送达消息送达（清徽标/物化气泡）与主进程侧移除（清退待送达状态）
     onPendingDelivered: subscribe(IPC_CHANNELS.AGENT_PENDING_DELIVERED),
@@ -124,6 +123,7 @@ const api = {
     // 官方问答工具（dsh-tool-ask-user）宿主桥：提问推送 / 作答回填 / 终态收口
     onQuestionAsked: subscribe(IPC_CHANNELS.AGENT_QUESTION_ASKED),
     answerQuestion: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_QUESTION_ANSWER, data),
+    cancelQuestion: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_QUESTION_CANCEL, data),
     onQuestionSettled: subscribe(IPC_CHANNELS.AGENT_QUESTION_SETTLED)
   },
 
@@ -212,9 +212,6 @@ const api = {
     // 托盘（最小化到托盘）：意图读改写 settings.yaml 托盘段（托盘图标与关窗拦截由 main 收敛）
     trayGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TRAY_GET),
     traySet: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_TRAY_SET, data),
-    modelGatewayGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_MODEL_GATEWAY_GET),
-    modelGatewaySet: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_MODEL_GATEWAY_SET, data),
-    modelGatewayRotate: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_MODEL_GATEWAY_ROTATE),
     workspaceGet: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WORKSPACE_GET),
     workspaceMigrate: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WORKSPACE_MIGRATE, data),
     // 打开运行日志目录（main 侧 shell.openPath；目录解析与 logger 写入口径同源）

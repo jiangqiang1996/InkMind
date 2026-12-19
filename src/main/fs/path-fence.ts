@@ -37,6 +37,17 @@ export function pathContains(root: string, candidate: string): boolean {
 }
 
 /**
+ * 真实路径归一（围栏/技能根包含性比较的唯一口径）：
+ * 优先 native —— Windows 8.3 短名（ADMINI~1）与长名（Administrator）经它投影为同一拼写，
+ * JS 版 realpath 会保留调用方拼写导致同一目录在包含性比较中失配；测试替身未挂 native 或
+ * 不可用时回退 JS 实现。
+ */
+export function canonicalRealPath(path: string): string {
+  const nativeRealpath = (realpathSync as typeof realpathSync & { native?: typeof realpathSync.native }).native
+  return typeof nativeRealpath === 'function' ? nativeRealpath(path) : realpathSync(path)
+}
+
+/**
  * Resolve the nearest existing parent. Resolving only the target lets a
  * nonexistent file below an escaping symlink bypass workspace containment.
  * root 用于父目录上溯的词法早停；boundary 是 realpath 归一后的根，用于最终包含性判定。
@@ -46,7 +57,7 @@ function nearestExistingRealPath(path: string, root: string, boundary: string): 
   const suffix: string[] = []
   for (;;) {
     try {
-      const real = realpathSync(current)
+      const real = canonicalRealPath(current)
       if (!pathIsWithin(boundary, real)) return null
       return { realPath: real, canonicalPath: resolve(real, ...suffix) }
     } catch (error) {
@@ -80,10 +91,16 @@ export function validatePath(cwd: string, relPath: string): FencedPath {
   // 与 file-ops.assertInsideCwd 对齐：根路径先 realpath 归一再比较（失败回退原值），避免工作
   // 空间根含符号链接/Windows 短名/大小写偏差时前缀比较失配，导致工具被恒拒
   let boundary = cwd
-  try { boundary = realpathSync(cwd) } catch { /* cwd 不可解析时保留词法边界 */ }
+  try { boundary = canonicalRealPath(cwd) } catch { /* cwd 不可解析时保留词法边界 */ }
   const nearest = nearestExistingRealPath(absPath, cwd, boundary)
   if (nearest === null) throw new WorkspaceBoundaryError(relPath)
-  const normalizedRel = toNativePosix(normalize(relPath))
+  // canonicalRel 是 boundary 内的 realPath 逐段投影的结果（suffix 由 dirname/basename 累积，
+  // 不含 '..' 段），必然仍落在 boundary 之内——越界裁决已由 nearestExistingRealPath 对 realPath 完成
+  const canonicalRel = toNativePosix(relative(boundary, nearest.canonicalPath))
+  const lexicalRel = toNativePosix(normalize(relPath))
+  // Windows 盘符绝对路径若已通过 realpath 边界（含 8.3 短名/长名等拼写差异），
+  // 按 canonical 投影还原为 relative 形——盘符冒号不是 NTFS 备用数据流。
+  const normalizedRel = /^[A-Za-z]:\//.test(lexicalRel) ? canonicalRel : lexicalRel
   if (normalizedRel === '..' || normalizedRel.startsWith('../') || normalizedRel.startsWith('/')) {
     throw new WorkspaceBoundaryError(relPath)
   }
@@ -99,9 +116,6 @@ export function validatePath(cwd: string, relPath: string): FencedPath {
   if (normalizedRel !== '.' && normalizedRel.split('/').some(segment => /[ .]$/.test(segment))) {
     throw new Error('路径无效：路径段不能以空格或点结尾')
   }
-  // canonicalRel 是 boundary 内的 realPath 逐段投影的结果（suffix 由 dirname/basename 累积，
-  // 不含 '..' 段），必然仍落在 boundary 之内——越界裁决已由 nearestExistingRealPath 对 realPath 完成
-  const canonicalRel = toNativePosix(relative(boundary, nearest.canonicalPath))
   return { absPath, normalizedRel, canonicalRel }
 }
 

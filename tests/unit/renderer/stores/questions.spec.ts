@@ -22,6 +22,7 @@ const settledHandlers: Array<(payload: { requestId: string; reason: string }) =>
 const unsubscribers: Array<() => void> = []
 let unsubscribeThrows = false
 const answerQuestion = vi.fn()
+const cancelQuestion = vi.fn()
 
 function payload(requestId: string, overrides: Partial<QuestionAskedPayload> = {}): QuestionAskedPayload {
   return {
@@ -50,6 +51,7 @@ beforeEach(() => {
   unsubscribers.length = 0
   unsubscribeThrows = false
   answerQuestion.mockReset()
+  cancelQuestion.mockReset()
   const windowMock = {
     inkmind: {
       agent: {
@@ -68,6 +70,7 @@ beforeEach(() => {
           }
         },
         answerQuestion,
+        cancelQuestion,
       },
     },
   }
@@ -218,5 +221,40 @@ describe('questions store 归属断言', () => {
 
     expect(discreteMocks.error).toHaveBeenCalledWith(C().uiMessages.failureGenericPrefix)
     expect(store.pending).toHaveLength(1)
+  })
+
+  it('放弃整组问题：成功出队并释放 busy；失败保留卡片并由 cancelFailed 文案提示', async () => {
+    const store = await freshStore()
+    store.init()
+    askedHandlers[0](payload('r1'))
+    cancelQuestion.mockResolvedValueOnce({ success: false })
+    expect(await store.cancel('r1')).toBe(false)
+    expect(store.pending.map(item => item.requestId)).toEqual(['r1'])
+    expect(discreteMocks.error).toHaveBeenCalledWith(C().questionCard.cancelFailed)
+
+    cancelQuestion.mockRejectedValueOnce(new Error('主进程不可达'))
+    expect(await store.cancel('r1')).toBe(false)
+    expect(store.pending).toHaveLength(1)
+    expect(store.busyId).toBeNull()
+    expect(discreteMocks.error).toHaveBeenLastCalledWith('主进程不可达')
+
+    cancelQuestion.mockResolvedValueOnce({ success: true })
+    expect(await store.cancel('r1')).toBe(true)
+    expect(store.pending).toHaveLength(0)
+    expect(store.busyId).toBeNull()
+  })
+
+  it('作答与放弃共享单飞行互斥门', async () => {
+    const store = await freshStore()
+    store.init()
+    askedHandlers[0](payload('r1'))
+    const { promise, resolve } = Promise.withResolvers<{ success: boolean }>()
+    answerQuestion.mockImplementation(() => promise)
+    const first = store.answer('r1', [{ id: 'q1', selected: ['甲'] }])
+    await vi.waitFor(() => expect(store.busyId).toBe('r1'))
+    expect(await store.cancel('r1')).toBe(false)
+    expect(cancelQuestion).not.toHaveBeenCalled()
+    resolve({ success: true })
+    expect(await first).toBe(true)
   })
 })

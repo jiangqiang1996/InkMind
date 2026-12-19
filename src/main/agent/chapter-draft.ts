@@ -253,20 +253,27 @@ export function appendChapterBlocks(
   // 前者拦单个畸形大段，后者拦模型在同一条路上反复产出坏段。
 
   const receipts: ChapterBlockReceipt[] = []
+  /** 逐块记账：连续拒收达上限立即硬停（同一批后续好块不得把计数清零绕过硬停） */
+  const rejectBlock = (receipt: ChapterBlockReceipt): boolean => {
+    receipts.push(receipt)
+    draft.consecutiveRejections += 1
+    if (draft.consecutiveRejections < limits.maxConsecutiveRejections) return true
+    draft.hardStopped = true
+    writeLog('warn', 'agent', `[chapter-draft] hard_stop draft=${draftId} file=${draft.filePath} rejections=${draft.consecutiveRejections}`)
+    return false
+  }
   for (const [index, raw] of blocks.entries()) {
     const text = typeof raw === 'string' ? raw.trim() : ''
     if (text === '') {
-      receipts.push({ index, accepted: false, reason: C().uiMessages.chapterDraftBlockEmpty })
-      draft.consecutiveRejections++
+      if (!rejectBlock({ index, accepted: false, reason: C().uiMessages.chapterDraftBlockEmpty })) break
       continue
     }
     if (text.length > limits.maxBlockChars) {
-      receipts.push({
+      if (!rejectBlock({
         index,
         accepted: false,
         reason: replacePlaceholder(C().uiMessages.chapterDraftBlockTooLarge, '{max}', String(limits.maxBlockChars)),
-      })
-      draft.consecutiveRejections++
+      })) break
       continue
     }
     // 完整性闸门先行：命中即拒收该块，磁盘与草稿已受理块均不受影响
@@ -274,13 +281,12 @@ export function appendChapterBlocks(
     if (findings.length > 0) {
       const issues = findings.map(textIntegrityMessage).join('；')
       writeLog('warn', 'agent', `[chapter-draft] block_rejected_integrity draft=${draftId} file=${draft.filePath} block=${index} novel=${draft.writeDomain.novelId} codepoints=${findings.map(f => f.codepoint).join(',')}`)
-      receipts.push({
+      if (!rejectBlock({
         index,
         accepted: false,
         reason: C().uiMessages.chapterDraftBlocked.replace('{issues}', () => issues),
         findings,
-      })
-      draft.consecutiveRejections++
+      })) break
       continue
     }
     receipts.push({ index, accepted: true })
@@ -289,10 +295,6 @@ export function appendChapterBlocks(
     draft.consecutiveRejections = 0
   }
 
-  if (draft.consecutiveRejections >= limits.maxConsecutiveRejections) {
-    draft.hardStopped = true
-    writeLog('warn', 'agent', `[chapter-draft] hard_stop draft=${draftId} file=${draft.filePath} rejections=${draft.consecutiveRejections}`)
-  }
   const acceptedCount = receipts.filter(r => r.accepted).length
   return {
     ok: true,
@@ -399,7 +401,14 @@ export async function commitChapterDraft(
         try {
           draft.baseContent = await readFile(join(draft.writeDomain.cwd, draft.filePath), 'utf-8')
         } catch (readError) {
-          writeLog('warn', 'agent', `[chapter-draft] conflict rebase read failed draft=${draftId} file=${draft.filePath}: ${describeError(readError)}`)
+          // 起草期间文件被外部删除（含原有空文件被删）：基线改为「不存在」，重试走 expectMissing 新建；
+          // 其余读盘故障无法重定基线，不得伪称已 rebase
+          if ((readError as NodeJS.ErrnoException).code === 'ENOENT') {
+            draft.baseContent = null
+          } else {
+            writeLog('warn', 'agent', `[chapter-draft] conflict rebase read failed draft=${draftId} file=${draft.filePath}: ${describeError(readError)}`)
+            throw readError
+          }
         }
         writeLog('warn', 'agent', `[chapter-draft] commit_conflict_rebased draft=${draftId} file=${draft.filePath}`)
         return { ok: false, reason: C().uiMessages.chapterDraftConflictRebased }

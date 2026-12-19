@@ -11,7 +11,6 @@
 // 官方 workflow 只负责「谁先谁后、谁与谁并行」；产品语义全部在宿主。
 
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   RUN_SCHEMA_VERSION,
   type PipelineDefinition,
@@ -69,6 +68,7 @@ import { takePipelineControl } from './control.js'
 import { readDeclaredArtifacts } from './checks-host.js'
 import { describeError } from '../../shared/error-text.js'
 import type { CompiledPlan } from './compile.js'
+import { pipelineConfigPaths } from './config-paths.js'
 import { reduceUsageBySessionPrefix } from '../usage/usage-ledger.js'
 import type { WindowManager } from '../window-manager.js'
 import { compileWorkflowScript, pipelineProviderName } from './workflow-script.js'
@@ -1504,10 +1504,11 @@ export class Engine {
   // ── 供应商限流 ─────────────────────────────────────────────────────
 
   private async providerConfigFingerprint(): Promise<string | undefined> {
-    const files = [C().paths.modelsFile, C().paths.modelBindingsFile, C().paths.customAgentsFile]
+    const paths = pipelineConfigPaths(this.input.agentDir)
+    const files = [paths.modelsFile, paths.modelBindingsFile, paths.customAgentsFile]
     const parts = await Promise.all(files.map(async file => {
       try {
-        return `file:${await readFile(join(this.input.agentDir, file), 'utf-8')}`
+        return `file:${await readFile(file, 'utf-8')}`
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
         return undefined

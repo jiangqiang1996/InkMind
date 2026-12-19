@@ -21,7 +21,7 @@ import {
   mergeContextUsage,
   parseSlashSkill,
 } from '../utils/message-stream'
-import { createStreamHost } from '../utils/stream-host'
+import { createStreamHost, findMessageWithSubSession } from '../utils/stream-host'
 import { discreteMessage, discreteWarnThrottled } from '../composables/discrete'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
@@ -43,6 +43,16 @@ export type { DiscardedFileEntry, DiscardedFilesPlan, PendingImpact, UserMessage
 
 export const useChatStore = defineStore('chat', () => {
   const aiMode = useAiModeStore()
+  /** 本地空闲受理窗占用的 chat 互斥槽所对应的待送达消息 id（响应为 pending 后登记）：
+   *  仅当这些条目全部移除且无活动任务时才回收槽位，防陈旧取消误清后续新发送占用的槽。 */
+  const chatSlotPendingIds = new Set<string>()
+  function forgetChatSlotPending(pendingId: string): void {
+    chatSlotPendingIds.delete(pendingId)
+  }
+  function releaseChatSlotIfDrained(): void {
+    if (chatSlotPendingIds.size > 0) return
+    if (aiMode.activeMode === 'chat' && aiMode.taskId === null && activeTaskId.value === null) aiMode.clear('chat')
+  }
 
   // 会话标识：随机 UUID 经 localStorage 按小说跨重启延续（dispose 契约「关闭后重新打开可恢复上下文」）。
   // localStorage 为全应用共享（file:// 同源），键必须带小说 id 隔离；novelId 由宿主 EditorLayout
@@ -288,7 +298,7 @@ export const useChatStore = defineStore('chat', () => {
    *  isActiveTask 守卫判为孤儿——不中止就切会让 aiMode 的 chat 互斥永久占着旧 taskId，
    *  此后浮窗/批量/流水线全部被「已有任务运行中」拒绝，直到再跑一轮对话正常收口。 */
   async function switchHistorySession(id: string): Promise<boolean> {
-    // 命令面在途：/compact、/goal 的回执在 await 后无条件写入当前消息流，
+    // 命令面在途：/compact 的回执在 await 后无条件写入当前消息流，
     // 此时切会话会把旧会话的回执落进新会话槽（transcript 持久化按 messages 快照写）
     if (commandInFlight.value) {
       discreteMessage?.warning(C().uiMessages.commandInFlightSwitchSession)
@@ -367,11 +377,29 @@ export const useChatStore = defineStore('chat', () => {
 
   // 动作
 
-  /** 斜杠命令（/compact、/goal）转录插入消息流：命令原文入 user 气泡、命令面输出入 assistant 气泡
-   *  （MessageRole 无 system 值，assistant 即只读展示形态；不进主进程对话历史，命令面输出独立于任务上下文） */
+  /** 斜杠命令（/compact）转录插入消息流：命令原文入 user 气泡（命令芯片指令输入），
+   *  命令面输出入 assistant 气泡（GenericCommandCard 命令结果披露行）。
+   *  不进主进程对话历史，命令面输出独立于任务上下文。 */
   function appendCommandTranscript(commandText: string, output: string) {
-    messages.value.push({ id: crypto.randomUUID(), role: 'user', content: commandText, timestamp: new Date().toISOString(), streamState: 'done' })
-    messages.value.push({ id: crypto.randomUUID(), role: 'assistant', content: output, timestamp: new Date().toISOString(), streamState: 'done' })
+    const now = new Date().toISOString()
+    const matched = /^\/(\S+)/.exec(commandText.trim())
+    const name = matched?.[1] ?? ''
+    messages.value.push({
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: commandText,
+      timestamp: now,
+      streamState: 'done',
+      ...(name ? { commandInput: { name } } : {}),
+    })
+    messages.value.push({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      content: output,
+      timestamp: now,
+      streamState: 'done',
+      ...(name ? { commandResult: { name, ok: true } } : {}),
+    })
   }
 
   /** 输入框预填请求（跨组件闭环入口，如档案「AI 修复」）：seq 递增区分同文本重复请求；
@@ -465,10 +493,13 @@ export const useChatStore = defineStore('chat', () => {
     }
     // 无当前任务时仍走 aiMode 互斥（与流水线/批量共享）；有当前任务时由主进程判定能否排队
     // （chat-busy 提示已由入队成功路径取代，运行中发送不再是无反馈的空操作）
+    const freshChatSlot = !aiMode.isBusy
     if (!hasActiveChat.value && !aiMode.activate('chat')) {
       discreteWarnThrottled('aimode-busy', C().uiMessages.aiMutexBusy)
       return false
     }
+    // 新占用槽位时清理上一轮遗留的待送达归属（槽位此前已释放的陈旧条目不得影响本次占用）
+    if (freshChatSlot) chatSlotPendingIds.clear()
     const requestSessionId = retryContext?.sessionId || sessionId.value
     const requestScope = retryContext?.fileScope || fileScope.value.map(file => ({ ...file }))
     const contextPaths = [...new Set(requestScope.map(file => file.path))]
@@ -608,6 +639,7 @@ export const useChatStore = defineStore('chat', () => {
         // activeTaskId 已被清空 = 宿主轮在本次 IPC 往返期间已收口：既不得回填 streaming，
         // 也不得停在 sending（无本地活动任务却有全量中止钮，会连主进程在途任务一起杀）——
         // 回落 idle，待送达条目由送达/取消推送驱动后续状态
+        if (startsNewTurn) chatSlotPendingIds.add(response.taskId)
         chatState.value = activeTaskId.value !== null ? 'streaming' : 'idle'
         return true
       }
@@ -676,13 +708,6 @@ export const useChatStore = defineStore('chat', () => {
     return undefined
   }
 
-  /** goal 自动续行轮的任务键（`goal:<会话键>:<轮次>`，主进程 runGoalRound 生产）：
-   *  这类任务没有本地发起的用户气泡，早到事件必须现场建承载消息，否则整轮输出会被
-   *  早到缓冲吞掉——用户在面板里只看得到「目标状态条在跳轮次、却没有任何内容」 */
-  function isGoalRoundTask(taskId: string): boolean {
-    return taskId.startsWith(C().paths.goalTaskPrefix)
-  }
-
   /** 流式热路径诊断日志（sendMessage 等编排路径）；逐 delta/事件的留痕在 stream-host 内同口径 DEV 门控 */
   function debugLog(message: string) {
     if (import.meta.env.DEV) console.log(message)
@@ -696,31 +721,10 @@ export const useChatStore = defineStore('chat', () => {
    *  false，消除双重/幽灵通知） */
   const streamHost = createStreamHost(streamBuffers, {
     findMessage: taskId => findAssistantMessageByTaskId(taskId),
-    // goal 自动续行轮：没有本地发起的用户气泡，首个早到事件即建承载消息（正文/思考/工具行
-    // 全部落在这一条上）。非 goal 任务沿用早到缓冲（行为不变）。
-    ensureStreamingMessage: taskId => {
-      if (!isGoalRoundTask(taskId)) return
-      if (findAssistantMessageByTaskId(taskId)) return
-      messages.value.push({
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: '',
-        timestamp: new Date().toISOString(),
-        taskId,
-        streamState: 'streaming',
-      })
-      schedulePersistTranscript()
-    },
+    findSubSessionMessage: subTaskId => findMessageWithSubSession(messages.value, subTaskId),
     decorateError: failureMessage,
     isActiveTask: taskId => taskId === activeTaskId.value,
     onTaskSettled: (taskId, next) => {
-      // goal 续行轮不是本面板发起的主任务：只定格该轮气泡与释放互斥占位，
-      // 不得改写 chatState/activeTaskId（那是用户手上这轮对话的状态）
-      if (isGoalRoundTask(taskId)) {
-        aiMode.clear('chat', taskId)
-        schedulePersistTranscript()
-        return
-      }
       chatState.value = next
       activeTaskId.value = null
       aiMode.clear('chat', taskId)
@@ -1216,6 +1220,7 @@ export const useChatStore = defineStore('chat', () => {
     // 归属会话过滤（载荷的 sessionId 即主进程 historyKey）：切走后的旧会话投递
     // 不得落进新会话视图，否则旧消息会挂到新会话的活动任务上
     if (payload.sessionId !== sessionId.value) return
+    forgetChatSlotPending(payload.pendingId)
     const pendingMessage = messages.value.find(item => item.pending?.id === payload.pendingId)
     if (pendingMessage) delete pendingMessage.pending
     const queued = takeQueueItem(payload.pendingId)
@@ -1270,19 +1275,16 @@ export const useChatStore = defineStore('chat', () => {
   function onPendingCancelled(payload: PendingCancelledPayload): void {
     // 归属会话过滤（与 onPendingDelivered 同口径）：旧会话的取消推送不得触碰新会话本地状态
     if (payload.sessionId !== sessionId.value) return
+    forgetChatSlotPending(payload.pendingId)
     takeQueueItem(payload.pendingId)
     const index = messages.value.findIndex(item => item.pending?.id === payload.pendingId)
     if (index >= 0) {
       if (payload.cause === 'user') messages.value.splice(index, 1)
       else delete messages.value[index].pending
     }
-    // 陈旧互斥槽定向回收：本地空闲发送占用的 chat 槽（taskId 尚未登记）遇到「响应为 pending」
-    // 后，若该排队条目被撤回，槽位无人释放——宿主轮终态在本地无消息锚点走孤儿丢弃，
-    // 不触发 onTaskSettled 的 aiMode.clear。判据 = 槽位仍是 chat 且无任务登记且本地无活动任务；
-    // 带任务的槽位（插话/宿主轮/asTurn 送达轮）不受影响
-    if (aiMode.activeMode === 'chat' && aiMode.taskId === null && activeTaskId.value === null) {
-      aiMode.clear('chat')
-    }
+    // 陈旧互斥槽定向回收：本地空闲发送占用的 chat 槽（taskId 尚未登记）对应的待送达条目
+    // 全部移除后才回收；若其后已有新发送占用槽位，旧条目取消不得误清（归属集合判空）。
+    releaseChatSlotIfDrained()
     schedulePersistTranscript()
   }
 
@@ -1314,9 +1316,11 @@ export const useChatStore = defineStore('chat', () => {
     if (action === 'cancel') {
       // 移除可能已由 AGENT_PENDING_CANCELLED 推送先行完成（主进程在 invoke 返回前推送）：
       // 两路都做「有则摘、无则过」，受理成功即给回执，不依赖本地是否还剩可摘条目
+      forgetChatSlotPending(pendingId)
       takeQueueItem(pendingId)
       const index = messages.value.findIndex(item => item.pending?.id === pendingId)
       if (index >= 0) messages.value.splice(index, 1)
+      releaseChatSlotIfDrained()
       discreteMessage?.success(C().uiMessages.pendingCancelled)
       schedulePersistTranscript()
       return true

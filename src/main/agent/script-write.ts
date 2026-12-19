@@ -6,7 +6,6 @@
 // - 一次原子写 + 一个版本快照（version repository，与章节/文件工具同一历史）；
 // - 返回场数/字数/预计时长与短剧区间核对，供模型自检与流水线判定。
 // 作者手编不经过本模块（编辑器只体检，不改原文）。
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import {
@@ -25,6 +24,7 @@ import { loadVersionRepository } from './version-repository-loader.js'
 import { isWriteOkHistoryFailed } from './agent-write.js'
 import { lineChanges } from './version-paths.js'
 import { resolveEntryAbsPath } from '../fs/file-ops.js'
+import { readTextIfExists } from '../fs/read-text.js'
 import { validatePath } from '../fs/path-fence.js'
 import { writeLog } from '../logger.js'
 import { describeError } from '../../shared/error-text.js'
@@ -64,6 +64,29 @@ function integrityReason(content: string): string | null {
   const findings = inspectText(content)
   if (findings.length === 0) return null
   return findings.map(textIntegrityMessage).join('；')
+}
+
+/** 版本历史部分成功（磁盘已写入、仅历史提交失败）：合成与正常写回一致的变更摘要，
+ *  供调用方照常推送文件变更事件与回填观察台账，不把这次落盘当成「未写入」。 */
+function historyFailureOf(
+  error: unknown,
+  fallback: { filePath: string; before: string; after: string; taskId: string },
+): { fileChange: FileChangeSummary; message: string } | null {
+  if (!isWriteOkHistoryFailed(error)) return null
+  const message = error instanceof Error ? error.message : String(error)
+  const changes = lineChanges(fallback.before, fallback.after)
+  return {
+    fileChange: {
+      versionId: '',
+      filePath: fallback.filePath,
+      operation: 'replace',
+      addedLines: changes.addedLines,
+      removedLines: changes.removedLines,
+      lineChanges: changes.addedLines + changes.removedLines,
+      taskId: fallback.taskId,
+    },
+    message,
+  }
 }
 
 /** 补/刷新血缘指纹。整集重写（refreshSources）把来源指纹更新为当前源内容，重新改编后
@@ -129,7 +152,8 @@ export async function writeWholeScript(
   if (integrity) return { ok: false, reason: `字符完整性校验未通过：${integrity}` }
 
   const { getVersionRepository } = await loadVersionRepository()
-  const existed = existsSync(target.absPath)
+  const existingOnDisk = options.baseline === undefined ? await readTextIfExists(target.absPath) : null
+  const previousContent = options.baseline === null ? '' : options.baseline ?? existingOnDisk ?? ''
   let summary: FileChangeSummary | undefined
   let historyWarning: string | undefined
   try {
@@ -147,8 +171,15 @@ export async function writeWholeScript(
           : {}),
     })
   } catch (error) {
-    if (!isWriteOkHistoryFailed(error)) throw error
-    historyWarning = error instanceof Error ? error.message : String(error)
+    const partial = historyFailureOf(error, {
+      filePath: target.normalizedRel,
+      before: previousContent,
+      after: finalContent,
+      taskId: options.taskId,
+    })
+    if (!partial) throw error
+    summary = partial.fileChange
+    historyWarning = partial.message
   }
 
   const range = checkScriptRanges(finalDoc.stats, options.ranges ?? {})
@@ -163,7 +194,7 @@ export async function writeWholeScript(
     ...(historyWarning ? { historyWarning } : {}),
     ...(summary ? { fileChange: summary } : {}),
     content: finalContent,
-    operation: options.baseline === null ? 'create' : options.baseline !== undefined ? 'replace' : (existed ? 'replace' : 'create'),
+    operation: options.baseline === null ? 'create' : options.baseline !== undefined ? 'replace' : (existingOnDisk !== null ? 'replace' : 'create'),
   }
 }
 
@@ -233,8 +264,15 @@ export async function patchScript(
       expectedContent: before,
     })
   } catch (error) {
-    if (!isWriteOkHistoryFailed(error)) throw error
-    historyWarning = error instanceof Error ? error.message : String(error)
+    const partial = historyFailureOf(error, {
+      filePath: target.normalizedRel,
+      before,
+      after: finalContent,
+      taskId: options.taskId,
+    })
+    if (!partial) throw error
+    summary = partial.fileChange
+    historyWarning = partial.message
   }
   const range = checkScriptRanges(finalDoc.stats, options.ranges ?? {})
   writeLog('info', 'agent', `[script-write] patched file=${target.normalizedRel} patches=${patches.length} scenes=${finalDoc.stats.scenes} words=${finalDoc.stats.words} ok=${range.ok}`)

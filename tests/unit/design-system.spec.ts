@@ -926,55 +926,56 @@ describe('responsive layout', () => {
     expect(previewRules.some(rule => rule.includes('--ink-editor-zoom')), 'markdown-preview 缺字号缩放').toBe(true)
   })
 
-  // 问答卡是面板列里的阻塞式 flex 项（EditorLayout .workspace-panel / GlobalAssistantPanel .ga-panel
-  // 均为 overflow:hidden 裁剪区）：卡体高度随题数与选项描述暴涨，缺 min-height:0 + 内部滚动 +
-  // 提交行 sticky 三条时，卡体撑破裁剪区把输入区挤出视口、提交按钮裁在屏幕外，提问无法推进。
-  // 与 .pending-items（PendingChangesPanel）同族兜底：上限来自 constants，滚动区在卡内。
-  it('QuestionCard 是有界滚动区且提交行 sticky 常驻', () => {
+  // 问答卡是作曲区接管卡片（官方 QuestionComposer 语义，替换普通输入区而非在坞内堆叠）：
+  // 卡体限高 + 内部滚动 + 页脚操作固定三条保证题多/选项描述长时提交入口始终可达。
+  it('QuestionCard 是有界滚动区且页脚操作固定', () => {
     const source = readFileSync(resolve(componentsDir, 'chat/cards/QuestionCard.vue'), 'utf-8')
     const card = source.match(/\.qcard \{([\s\S]*?)\}/)?.[1] ?? ''
-    const actions = source.match(/\.qcard-actions \{([\s\S]*?)\}/)?.[1] ?? ''
+    const body = source.match(/\.qcard-body \{([\s\S]*?)\}/)?.[1] ?? ''
+    const footer = source.match(/\.qcard-actions \{([\s\S]*?)\}/)?.[1] ?? ''
 
     expect(card, 'QuestionCard 缺 .qcard 样式块').not.toBe('')
+    expect(card).toContain('display: flex')
+    expect(card).toContain('flex-direction: column')
     expect(card).toContain('min-height: 0')
-    expect(card).toContain('overflow-y: auto')
-    expect(card).toContain('overscroll-behavior: contain')
-    expect(actions, 'QuestionCard 缺 .qcard-actions 样式块').not.toBe('')
-    expect(actions).toContain('position: sticky')
-    expect(actions).toContain('bottom: 0')
+    expect(card).toContain('overflow: hidden')
+    expect(body, 'QuestionCard 缺 .qcard-body 样式块').not.toBe('')
+    expect(body).toContain('min-height: 0')
+    expect(body).toContain('overflow-y: auto')
+    expect(body).toContain('overscroll-behavior: contain')
+    expect(footer, 'QuestionCard 缺 .qcard-actions 样式块').not.toBe('')
+    expect(footer).toContain('flex: 0 0 auto')
   })
 
-  it('QuestionCard 高度上限走 constants 真源（禁组件内硬编码）', () => {
+  it('QuestionCard 高度上限走 constants 真源（min(60vh, 520px)）', () => {
     const source = readFileSync(resolve(componentsDir, 'chat/cards/QuestionCard.vue'), 'utf-8')
     expect(source).toContain('C().uiMessages.questionCardMaxHeightPx')
+    expect(source).toContain('C().ui.chatPanel.dockMaxHeightRatio')
     // 正数且为有限值：0/负数会让卡体塌成零高，作答入口直接不可见
     const cap = C().uiMessages.questionCardMaxHeightPx
     expect(Number.isFinite(cap)).toBe(true)
-    expect(cap).toBeGreaterThan(0)
+    expect(cap).toBe(520)
+    expect(C().ui.chatPanel.dockMaxHeightRatio).toBe(0.6)
+    expect(C().ui.chatPanel.dockMaxHeightPx).toBe(520)
   })
 
-  // 面板列高度预算：交互坞（flex:0 0 auto，不参与压缩）先占满时，在途问答卡只剩几十像素。
-  // 审阅/提案队列已退役，坞体内只剩「授权确认卡 + 问答卡」两段，高度上限归坞体统一裁决
-  // （constants ui.chatPanel.dockMaxHeightPx / dockMaxHeightRatio），坞内统一滚动。
-  it('交互坞的高度上限走 constants 坞体预算（两档同时约束）', () => {
+  // 作曲区接管席位（官方 conversation.composer chain）：同一时刻只呈现一个待处理交互，
+  // 交互卡取代普通输入区，不再由常驻坞体堆叠多张卡把消息区挤没。
+  it('ChatActionDock 是作曲区接管席位：单卡呈现 + 默认插槽回落普通输入区', () => {
     const dock = readFileSync(resolve(componentsDir, 'chat/ChatActionDock.vue'), 'utf-8')
-    expect(dock).toContain('dockMaxHeightRatio')
-    expect(dock).toContain('dockMaxHeightPx')
-    // 坞体预算：视口占比档 + 绝对上限，min 嵌套保留（两档同时约束）
-    expect(dock).toContain('maxHeight: `min(')
-    expect(dock).toContain('Math.round(C().ui.chatPanel.dockMaxHeightRatio * 100)')
-    expect(dock).toContain('}vh, ${C().ui.chatPanel.dockMaxHeightPx}px)')
-    // 上限不写死在样式块（真源唯一）；坞体自身是滚动区，flex:0 0 auto + min-height:0 防内容撑破裁剪区
+    expect(dock).toContain('activeQuestion')
+    expect(dock).toContain('activeApproval')
+    expect(dock).toContain('<QuestionCard')
+    expect(dock).toContain('<ApprovalCard')
+    expect(dock).toContain('<slot />')
+    expect(dock).not.toContain('GlobalActionCard')
     const styles = readStyleBlocks('chat/ChatActionDock.vue')
-    expect(styles).not.toMatch(/\.chat-action-dock \{[^}]*max-height/)
     expect(styles).toMatch(/\.chat-action-dock \{[^}]*flex: 0 0 auto/)
     expect(styles).toMatch(/\.chat-action-dock \{[^}]*min-height: 0/)
-    expect(styles).toMatch(/\.chat-action-dock \{[^}]*overflow-y: auto/)
+    expect(styles).not.toMatch(/\.chat-action-dock \{[^}]*overflow-y: auto/)
     const dockBudget = C().ui.chatPanel
-    // 占比档落在 (0,1)：≥1 时矮面板列上限失效，≤0 时坞体塌成内容行
     expect(dockBudget.dockMaxHeightRatio).toBeGreaterThan(0)
     expect(dockBudget.dockMaxHeightRatio).toBeLessThan(1)
-    // 绝对上限必须容得下问答卡自身的高度档，否则坞体上限会把卡压到内滚失效
     expect(dockBudget.dockMaxHeightPx).toBeGreaterThanOrEqual(C().uiMessages.questionCardMaxHeightPx)
   })
 
@@ -1004,7 +1005,7 @@ describe('responsive layout', () => {
   it('问答卡提交回执由真实返回值裁决，不再监听 busyId 假报成功', () => {
     const source = readFileSync(resolve(componentsDir, 'chat/cards/QuestionCard.vue'), 'utf-8')
     expect(source, 'QuestionCard 未消费 answer 的真实返回值').toContain('store.answer(')
-    expect(source).toMatch(/\.then\(\(accepted\) =>/)
+    expect(source).toMatch(/\.then\(accepted =>/)
     // 失败回执文案存在且走 constants 真源；旧的假回执「已提交」与 is-submitted 折叠态整体退场
     expect(source).toContain('C().questionCard')
     expect(source).toContain('uiSubmitFailed')
@@ -1033,6 +1034,42 @@ describe('responsive layout', () => {
     expect(card).toContain(':title="model.outputPreview"')
     // 预览字符预算与行数夹断是两个独立维度：前者截文本，后者收高度，缺一不可
     expect(C().ui.subOutputPreviewMaxChars).toBeGreaterThan(0)
+  })
+
+  // 官方对话交互复刻：变更文件卡（ChangedFiles）、命令转录与结果披露行
+  it('变更文件卡复刻官方 ChangedFiles：折叠 4 行、悬停预览、内联审阅与恢复安全网', () => {
+    const source = readFileSync(resolve(componentsDir, 'chat/cards/FileChangesCard.vue'), 'utf-8')
+    expect(source).toContain('C().fileChanges')
+    expect(source).toContain('COLLAPSED_ROWS = 4')
+    expect(source).toContain('changed-files-card')
+    expect(source).toContain('file-change-item')
+    expect(source).toContain(':data-operation="file.operation"')
+    expect(source).toContain('cf-hover-preview')
+    expect(source).toContain('data-changes-review')
+    expect(source).toContain('rollback-batch')
+    expect(source).toContain('buildVersionPreview')
+    expect(source).toContain('getVersionDiff')
+    const message = readFileSync(resolve(componentsDir, 'chat/ChatMessage.vue'), 'utf-8')
+    expect(message).toContain('<FileChangesCard')
+    expect(message).toContain('props.message.fileChanges')
+  })
+
+  it('/compact 命令芯片气泡与结果披露行渲染；/goal 已移除（组件与常量无残留）', () => {
+    const componentsDir = resolve(__dirname, '../../src/renderer/components')
+    const srcDir = resolve(__dirname, '../../src')
+    const input = readFileSync(resolve(componentsDir, 'chat/ChatInput.vue'), 'utf-8')
+    expect(input).not.toContain('goalClaimHint')
+    expect(input).not.toContain('/^\\/goal')
+    const message = readFileSync(resolve(componentsDir, 'chat/ChatMessage.vue'), 'utf-8')
+    expect(message).toContain('data-command-input')
+    expect(message).toContain('data-ref-chip="command"')
+    expect(message).toContain('CommandResultRow')
+    expect(message).not.toContain('data-turn-trigger')
+    expect(message).not.toContain('triggerGoalTitle')
+    expect(existsSync(resolve(componentsDir, 'agent/GoalStatusBar.vue'))).toBe(false)
+    expect(existsSync(resolve(srcDir, 'renderer/stores/agent-goal.ts'))).toBe(false)
+    expect(C().uiMessages).not.toHaveProperty('goalCommandHint')
+    expect(Object.keys(C().uiMessages).filter(key => /goal|trigger/i.test(key))).toEqual([])
   })
 
   // 审阅/提案车道已整体退役：待确认改动队列组件与免审阅策略文件不得复辟

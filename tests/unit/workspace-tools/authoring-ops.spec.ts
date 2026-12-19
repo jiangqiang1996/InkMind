@@ -98,6 +98,7 @@ const { createNovel } = await import('../../../src/main/fs/novel-ops.js')
 const { chapterDraftSnapshot, discardChapterDraft } = await import('../../../src/main/agent/chapter-draft.js')
 const { setSkillDisabled } = await import('../../../src/main/skills/skills-manager.js')
 const { C } = await import('../../../src/shared/app-config.js')
+const { hasImageModelConfigured } = await import('../../../src/main/image/image-service.js')
 
 const SCRIPT_SAMPLE = `〔集〕第1集 夜雨
 
@@ -490,6 +491,8 @@ describe('authoring-ops 错误分支与补充路径', () => {
       outputCompression: 80, moderation: 'low', inputFidelity: 'high', user: 'user-1',
     })
     expect(captured.current?.maskPath).toBe('设计/封面设计/mask.png')
+    // 显式 model 必须透传给配置门禁：默认模型未配置/悬空时，请求模型已配置仍可出图
+    expect(hasImageModelConfigured).toHaveBeenCalledWith(join(state.root, '.inkmind'), 'p:m')
     expect(state.imageEmit).toHaveBeenCalledWith(novel.id, expect.any(Array), 'p:m', 'tool')
     // 封面口径自动解析书名/作者；元信息读取失败按未提供处理
     captured.current = null

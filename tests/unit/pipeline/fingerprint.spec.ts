@@ -1,5 +1,5 @@
 // 单元指纹：稳定序列化、构成项与变更传播
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { planFingerprintOf, hashJson, hashString, stableStringify } from '../../../src/shared/pipeline/fingerprint.js'
 
 const base = {
@@ -95,6 +95,26 @@ describe('planFingerprintOf', () => {
     const reordered = { ...base, checks: [{ kind: 'file-exists', path: 'a.md' }, ...base.checks] }
     const same = { ...base, checks: [...base.checks, { kind: 'file-exists', path: 'a.md' }] }
     expect(planFingerprintOf(reordered)).toBe(planFingerprintOf(same))
+  })
+
+  it('判定项排序使用确定性码元序，不依赖 localeCompare', () => {
+    const checks = [{ label: 'a' }, { label: 'B' }, { label: '中' }]
+    const sorted = [{ label: 'B' }, { label: 'a' }, { label: '中' }]
+    expect(planFingerprintOf({ ...base, checks })).toBe(hashJson({
+      v: 1,
+      goal: base.goal,
+      agentId: base.agentId,
+      checks: sorted,
+      inputs: base.inputs.map(item => `${item.path}#${item.hash}`),
+    }))
+    const spy = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(() => {
+      throw new Error('planFingerprintOf 不得依赖 localeCompare')
+    })
+    try {
+      expect(() => planFingerprintOf({ ...base, checks })).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('输入顺序无关（指纹输入按 path#hash 排序）', () => {

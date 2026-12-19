@@ -7,6 +7,7 @@
 import type { PipelineBlock, PipelineTaskBlock, PipelineWorkItem } from '../types/pipeline.js'
 import { agentLabels } from '../types/agent.js'
 import { C } from '../app-config.js'
+import { isSafePathSegment } from '../rel-path.js'
 
 /** 区块集合内的唯一 id 校验（编译期调用；重复 id 会让单元键碰撞） */
 export function assertUniqueBlockIds(blocks: readonly PipelineBlock[]): void {
@@ -62,9 +63,9 @@ export function primaryArtifactOf(writes: readonly string[]): string | undefined
   return body ?? writes[0]
 }
 
-/** 键片段安全化：路径分隔符与 Windows 非法字符折成连字符，保留中文与数字可读性 */
+/** 键片段安全化：路径分隔符、控制字符与 Windows 非法字符折成连字符，保留中文与数字可读性 */
 export function safeSegment(raw: string): string {
-  const cleaned = raw.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '')
+  const cleaned = raw.replace(/[\u0000-\u001f\u007f\\/:*?"<>|\s]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '')
   return cleaned.length > 0 ? cleaned : '_'
 }
 
@@ -137,17 +138,18 @@ export function hasUnresolvedPlaceholder(text: string): boolean {
   return /\{\{[^}]*\}\}/.test(text)
 }
 
-/** 声明式路径必须是工作空间相对路径（绝对路径、盘符、上溯、冒号与段尾点/空格一律拒绝）。
- *  词法口径与写盘道 isSafeRelativePath 对齐（目录产物的单个尾斜杠除外）：带 NTFS 备用数据流
- *  冒号（`资料/x:stream.md`）或 Win32 静默归一的尾随点/空格段的声明，写入道会在运行期拒绝、
- *  初轮与修复轮全烧 token——「烧 token 前拒绝」的编译承诺必须用同一把尺兑现 */
+/** 声明式路径必须是工作空间相对路径（绝对路径、盘符、上溯、空段/`.` 段、冒号、
+ *  段尾点/空格、控制字符、Windows 非法字符与保留设备名一律拒绝）。
+ *  词法口径与写盘道 isSafeRelativePath 及 isSafePathSegment 对齐（仅额外允许目录产物的
+ *  单个尾斜杠）：带 NTFS 备用数据流冒号（`资料/x:stream.md`）或 Win32 静默归一的尾随
+ *  点/空格段的声明，写入道会在运行期拒绝、初轮与修复轮全烧 token——「烧 token 前拒绝」
+ *  的编译承诺必须用同一把尺兑现 */
 export function isRelativeWorkspacePath(path: string): boolean {
   if (!path || path.includes('\0') || path.includes(':')) return false
   const posix = path.replace(/\\/g, '/')
-  if (posix.startsWith('/') || /^[a-zA-Z]:/.test(posix)) return false
-  // 目录产物允许单个尾斜杠；段级判定与 isSafeRelativePath 同口径（`..` 与段尾点/空格）
+  if (posix.startsWith('/')) return false
   const body = posix.endsWith('/') ? posix.slice(0, -1) : posix
-  return !body.split('/').some(part => part === '..' || /[ .]$/.test(part))
+  return body.split('/').every(part => isSafePathSegment(part))
 }
 
 /** 声明式路径归一（统一 POSIX 分隔、逐段拒绝 `.`/空段、保留目录尾斜杠；校验失败即抛中文错误）。
@@ -157,11 +159,41 @@ export function normalizeDeclaredPath(path: string, label: string): string {
   let posix = path.replace(/\\/g, '/')
   if (hasUnresolvedPlaceholder(posix)) throw new Error(`${label}含未替换的占位符：${path}`)
   while (posix.startsWith('./')) posix = posix.slice(2)
-  if (!isRelativeWorkspacePath(posix)) throw new Error(`${label}必须是工作空间相对路径：${path}`)
   const directory = posix.endsWith('/')
   const body = directory ? posix.slice(0, -1) : posix
   const parts = body.split('/')
-  if (!body || parts.some(part => part === '' || part === '.')) throw new Error(`${label}必须是规范的工作空间相对路径：${path}`)
+  if (!isRelativeWorkspacePath(posix)) {
+    // 空段 / `.` 段是旧错误合同里的「不规范路径」；绝对路径、上溯、盘符、Windows 非法段等报相对路径错误
+    const absoluteLike = posix.startsWith('/') || /^[A-Za-z]:/.test(posix)
+    if (!absoluteLike && body && parts.some(part => part === '' || part === '.')) {
+      throw new Error(`${label}必须是规范的工作空间相对路径：${path}`)
+    }
+    throw new Error(`${label}必须是工作空间相对路径：${path}`)
+  }
   return `${parts.join('/')}${directory ? '/' : ''}`
+}
+
+/** 声明式路径模板的占位符白名单（只有循环项与运行输入可出现在路径里）。 */
+const PATH_PLACEHOLDER = /\{\{[^{}]*\}\}/g
+
+/**
+ * 校验并归一化声明式路径模板：先按白名单把合法占位符替换为安全探测值，再走运行期同款
+ * normalizeDeclaredPath；占位符之外的任何形态（未知占位符、`.`/空段、首尾空白等）一律拒绝。
+ * 通过时返回归一后的模板文本（POSIX 分隔、去掉前导 `./`，保留占位符原样）。
+ * 编译期（任务输出校验）与保存期（definition-store 校验）共用这一把尺。
+ */
+export function normalizeDeclaredPathTemplate(path: string, label: string): string {
+  const probe = path
+    .replace(/\{\{item\.file\}\}/g, 'x')
+    .replace(/\{\{item\.name\}\}/g, 'x')
+    .replace(/\{\{item\.index\}\}/g, '1')
+    .replace(/\{\{item\.total\}\}/g, '1')
+    .replace(/\{\{input\}\}/g, 'x')
+  const residual = probe.match(PATH_PLACEHOLDER)
+  if (residual) throw new Error(`${label}含无法解析的占位符 ${residual[0]}：${path}`)
+  normalizeDeclaredPath(probe, label)
+  let normalized = path.replace(/\\/g, '/')
+  while (normalized.startsWith('./')) normalized = normalized.slice(2)
+  return normalized
 }
 

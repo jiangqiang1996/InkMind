@@ -100,7 +100,10 @@ interface MarkdownHeadingLine {
  *  表头/表体行被表格收编不产生标题元素。返回项与渲染产物 h1-h6 元素一一对应（按序）。 */
 export function collectHeadingLines(source: string, sourceLines?: readonly string[]): MarkdownHeadingLine[] {
   if (!source) return []
-  const lines = sourceLines ?? source.split('\n')
+  // 与 renderMarkdown 同口径先剥离 YAML front matter：元数据块内的 `#` 注释行不是正文标题；
+  // 剥离以空行占位保持行号不变，标题行号与预览 data-source-line 仍严格对齐
+  const body = stripMarkdownFrontMatter(sourceLines ? sourceLines.join('\n') : source)
+  const lines = body.split('\n')
   const headings: MarkdownHeadingLine[] = []
   let inCodeBlock = false
   let inTable = false

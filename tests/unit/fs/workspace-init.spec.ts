@@ -219,7 +219,7 @@ describe('initWorkspace', () => {
     expect(mockHeal).not.toHaveBeenCalled()
   }, 15_000)
 
-  it('config.workspaceRoot 指向已删除目录时重置配置且不抛错（恢复出厂，下次重新引导）', async () => {
+  it('config.workspaceRoot 指向已删除目录时重置配置且不抛错（跨平台恢复出厂，下次重新引导）', async () => {
     const goneRoot = join(tmpDir, 'deleted-workspace')
     await writeFile(
       join(tmpDir, 'config.json'),
@@ -230,15 +230,6 @@ describe('initWorkspace', () => {
       }),
       'utf-8',
     )
-
-    if (process.platform !== 'win32') {
-      // POSIX 卷根恒为 /，无法区分「目录被删」与「外接卷未挂载」：按暂时不可达保留配置
-      await expect(initWorkspace()).rejects.toThrow(/工作空间目录暂时不可达/)
-      const preserved = JSON.parse(await readFile(join(tmpDir, 'config.json'), 'utf-8'))
-      expect(preserved.workspaceRoot).toBe(goneRoot)
-      expect(preserved.novels).toHaveLength(1)
-      return
-    }
 
     await expect(initWorkspace()).resolves.toBeUndefined()
 

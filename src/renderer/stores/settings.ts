@@ -13,7 +13,7 @@ import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinki
 import { normalizeAgentTemperature } from '@shared/model-temperature'
 import { describeThrown } from '../utils/errors'
 
-export type SettingsPanel = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'model-gateway' | 'compaction' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
+export type SettingsPanel = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'compaction' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 type FormState = 'empty' | 'submitting' | 'success' | 'error'
 type ListState = 'loading' | 'loaded' | 'empty' | 'error'
 export type DiscoverState = 'idle' | 'fetching' | 'success' | 'error'
@@ -75,6 +75,8 @@ export const useSettingsStore = defineStore('settings', () => {
   /** 托盘（最小化到托盘）意图：null = 尚未加载（开关禁用）；true/false = settings.yaml 意图 */
   const trayEnabled = ref<boolean | null>(null)
   const traySaving = ref(false)
+  /** 托盘意图加载失败原因（空串 = 无错误）：面板据此展示错误态与重试入口 */
+  const trayError = ref('')
   const saving = ref(false)
   const error = ref<string>('')
   let modelsLoadVersion = 0
@@ -315,10 +317,14 @@ let discoverInFlight: Promise<Model[]> | null = null
   /** 读取托盘意图（TrayPanel 挂载期）：失败留 null（开关禁用）并走文件日志留痕；
    *  查询失败同样留 null，面板不误报错误 */
   async function loadTraySettings() {
+    trayError.value = ''
     try {
       trayEnabled.value = (await window.inkmind.settings.trayGet()).enabled
     } catch (e) {
       const detail = describeThrown(e)
+      // 加载失败后意图未知：开关保持禁用（null），并把真实原因留给面板错误态与重试入口
+      trayEnabled.value = null
+      trayError.value = detail
       console.error('加载托盘设置失败:', detail)
       await Promise.resolve(window.inkmind.log.write('error', `加载托盘设置失败: ${detail}`, 'settings-store')).catch(() => undefined)
     }
@@ -956,6 +962,8 @@ let discoverInFlight: Promise<Model[]> | null = null
   const globalError = ref('')
   // 分字段保存态：全局面板两个保存按钮各自绑定 loading，互不串台（null = 空闲）
   const globalSavingField = ref<'instructions' | 'mcp' | null>(null)
+  // 已入队尚未收口的全局保存字段栈：连续排队保存时先完成的一笔不得提前清掉后一笔的保存态
+  const pendingGlobalSaves: Array<'instructions' | 'mcp'> = []
   /** 在途请求复用：'global' 与 'mcp-access' 两面板的草稿实例挂载时各调一次
    *  loadGlobal——不合并则每次进面板发起两次 GLOBAL_GET IPC（参照 selectionActions store 的 loadInFlight 模式）。
    *  版本守卫保留（非死代码，注释固化）：globalLoadInFlight 赋值发生在 IIFE 首个 await 之后，
@@ -1013,19 +1021,24 @@ let discoverInFlight: Promise<Model[]> | null = null
     let field: 'instructions' | 'mcp' | null = null
     if (payload.instructions !== undefined) field = 'instructions'
     else if (payload.mcp !== undefined) field = 'mcp'
-    if (field) globalSavingField.value = field
+    if (field) {
+      pendingGlobalSaves.push(field)
+      globalSavingField.value = field
+    }
     return enqueueGlobal(async () => {
       try {
         const payloadForSend = payload.instructions !== undefined
           ? { ...payload, expectedInstructions: globalInstructionsOnDisk.value }
           : payload
         await window.inkmind.settings.globalSave(payloadForSend)
-        if (version !== globalOperationVersion) return true
+        // 基线按落盘顺序推进，不受 UI 世代守卫影响：连续排队保存的下一笔依赖这份最新基线；
+        // 空内容在主进程侧删除文件（磁盘原文为空串），基线不得写成换行导致下次保存误报冲突
         if (payload.instructions !== undefined) {
           const trimmed = payload.instructions.trim()
-          globalInstructions.value = trimmed
-          globalInstructionsOnDisk.value = `${trimmed}\n`
+          globalInstructionsOnDisk.value = trimmed ? `${trimmed}\n` : ''
         }
+        if (version !== globalOperationVersion) return true
+        if (payload.instructions !== undefined) globalInstructions.value = payload.instructions.trim()
         if (payload.mcp !== undefined) globalMcp.value = payload.mcp.trim()
         globalState.value = 'loaded'
         globalError.value = ''
@@ -1037,7 +1050,11 @@ let discoverInFlight: Promise<Model[]> | null = null
         }
         return false
       } finally {
-        if (field && globalSavingField.value === field) globalSavingField.value = null
+        if (field) {
+          const index = pendingGlobalSaves.indexOf(field)
+          if (index >= 0) pendingGlobalSaves.splice(index, 1)
+          globalSavingField.value = pendingGlobalSaves.length > 0 ? pendingGlobalSaves[pendingGlobalSaves.length - 1] : null
+        }
       }
     })
   }
@@ -1115,6 +1132,7 @@ let discoverInFlight: Promise<Model[]> | null = null
     loadKeyStorageStatus,
     trayEnabled,
     traySaving,
+    trayError,
     loadTraySettings,
     saveTrayEnabled,
     loadModels,

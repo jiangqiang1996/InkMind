@@ -25,6 +25,7 @@ import { textIntegrityMessage } from '../../shared/text-integrity.js'
 import { readManifest, type ImportManifest } from './import-collect.js'
 import { sha256Hex } from '../fs/content-hash.js'
 import { writeAgentFile } from './agent-write.js'
+import { loadVersionRepository } from './version-repository-loader.js'
 import { updateNovelMeta, validateNovelDisplayName } from '../fs/novel-ops.js'
 import { writeTextAtomically } from '../fs/json-ops.js'
 import { writeLog } from '../logger.js'
@@ -388,8 +389,9 @@ export async function placeImportPlan(input: PlaceInput): Promise<PlaceOutcome> 
       })
       continue
     }
+    let written: Awaited<ReturnType<typeof writeAgentFile>>
     try {
-      await writeAgentFile({
+      written = await writeAgentFile({
         cwd: input.novelPath,
         novelId: input.novelId,
         relPath: bodyPath,
@@ -406,15 +408,15 @@ export async function placeImportPlan(input: PlaceInput): Promise<PlaceOutcome> 
     }
     // 回读校验：落盘车道对正文的唯一变换就是 prepareBodyText，磁盘内容必须与它的产物逐字相等。
     // 不存在「跳过首行」的比对口子——那会让首段随标题一起被吞掉却仍判通过。
-    const written = await readFile(join(input.novelPath, ...bodyPath.split('/')), 'utf-8').catch(() => null)
-    if (written === null) {
+    const writtenContent = await readFile(join(input.novelPath, ...bodyPath.split('/')), 'utf-8').catch(() => null)
+    if (writtenContent === null) {
       // 拒收即撤回：留着半成品会让重跑撞上「文件已存在」，done 核对也永远收不了口
-      await discardPlacedFile(input.novelPath, bodyPath, previousContent)
+      await rollbackPlacedFile(input, bodyPath, previousContent, written)
       outcome.failed.push({ index, reason: '落盘后回读失败（已撤回该章）' })
       continue
     }
-    if (written !== prepared.content) {
-      await discardPlacedFile(input.novelPath, bodyPath, previousContent)
+    if (writtenContent !== prepared.content) {
+      await rollbackPlacedFile(input, bodyPath, previousContent, written)
       outcome.failed.push({ index, reason: '回读内容与装配结果不一致（已撤回该章）' })
       continue
     }
@@ -424,8 +426,8 @@ export async function placeImportPlan(input: PlaceInput): Promise<PlaceOutcome> 
       source,
       startLine,
       endLine,
-      sha256: sha256Hex(written),
-      bytes: Buffer.byteLength(written, 'utf8'),
+      sha256: sha256Hex(writtenContent),
+      bytes: Buffer.byteLength(writtenContent, 'utf8'),
     })
   }
 
@@ -523,15 +525,28 @@ export async function placeImportPlan(input: PlaceInput): Promise<PlaceOutcome> 
 
 /** 撤回一条已落盘但校验未过的章节：恢复到**写入前**的磁盘状态，而不是无脑删文件。
  *  拒收的语义是「这一章没搬」，但搬运前就存在的正文（重跑旧计划 / 用户已有章节）不能被连带毁掉：
- *  此前不存在 → 删除；此前有内容 → 原样写回。
- *  previous 为 undefined 表示「写入前状态判定不了」（读取出错），此时一律不动作，只留日志。
+ *  此前不存在 → 删除；此前有内容 → 原样恢复。
+ *  版本车道已提交的坏版本必须同时回滚（否则版本 HEAD 指向磁盘上已不存在的「新正文」）：
+ *  优先用版本仓库回滚该次写入，保留精确原文并留下回滚节点；版本回滚不可用时才退为直接恢复。
  *  撤回失败同样只记日志——调用方要看到的是真正的校验失败原因，不是清理动作的副作用。 */
-async function discardPlacedFile(novelPath: string, relPath: string, previous: string | null | undefined): Promise<void> {
-  if (previous === undefined) {
-    writeLog('warn', 'main', `[import-place] 拒收章节撤回跳过（写入前状态未知，不动磁盘） path=${relPath}`)
-    return
+async function rollbackPlacedFile(
+  input: PlaceInput,
+  relPath: string,
+  previous: string | null,
+  written: { fileChange?: { versionId?: string } } | undefined,
+): Promise<void> {
+  const versionId = written?.fileChange?.versionId
+  if (previous !== null && input.recordVersion !== false && versionId) {
+    try {
+      const { getVersionRepository } = await loadVersionRepository()
+      const restored = await getVersionRepository(input.novelPath, input.novelId).rollbackVersion(versionId, true)
+      if (restored.success) return
+      writeLog('warn', 'main', `[import-place] 拒收章节版本回滚未生效 path=${relPath} reason=${restored.reason}`)
+    } catch (error) {
+      writeLog('warn', 'main', `[import-place] 拒收章节版本回滚失败 path=${relPath}: ${describeError(error)}`)
+    }
   }
-  const abs = join(novelPath, ...relPath.split('/'))
+  const abs = join(input.novelPath, ...relPath.split('/'))
   try {
     if (previous === null) await rm(abs, { force: true })
     else await writeFile(abs, previous, 'utf-8')

@@ -425,8 +425,6 @@ describe('0.9.0 重构审计 · 全链反向对账（防「静默断链」类功
       ...(agentsConstants.officialOptionalToolNames ?? []),
       // 官方工具名白名单（上游新增工具并登记绑定时应同步维护本清单——失败即提示重新对账）
       'read', 'write', 'edit', 'read_image', 'skill', 'subagent', 'ask_user_question',
-      // 官方 dsh-tool-goal 三动词（get/create/update_goal）
-      'get_goal', 'create_goal', 'update_goal',
     ])
     const unknown = [...bound].filter(name => !factoryNames.has(name) && !allowed.has(name))
     expect(unknown, `绑定名无可溯源注册面：${unknown.join(', ')}`).toHaveLength(0)

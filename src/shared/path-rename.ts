@@ -7,6 +7,7 @@
 // 形态闸门：from/to 必须是规范的小说 cwd 相对 posix 路径——绝对路径、盘符、NTFS 备用数据流
 // （`a.json::$DATA`）、NUL、反斜杠、空段、`.`/`..` 段一律拒绝。台账可被手工编辑，
 // 恶意/畸形规则若放行，历史条目会被改写到围栏外路径或让「恢复此版本」写向任意文件。
+import { isSafePathSegment } from './rel-path.js'
 
 /** 重命名台账规则：from/to 为小说 cwd 相对 posix 路径，at 为重命名时刻 ISO 串 */
 export interface PathRenameRule {
@@ -22,6 +23,8 @@ export interface PathRenameRule {
  *  - 含 NUL（路径截断）、反斜杠（win32 路径分隔符，须统一 posix）
  *  - 空段（`a//b`）、`.` 段、.. 段（目录穿越）
  *  - 段尾随空格或点（win32 归一化别名，`a.json ` 与 `a.json` 指同一文件）
+ *  - 其余非法段形态与 isSafePathSegment 同口径：控制字符、Windows 非法字符 `<>"|?*`、
+ *    Windows 保留设备名（`CON` / `NUL` / `COM1` 等）
  */
 export function novelRelativePathRejectReason(path: string): string | null {
   if (path.length === 0) return 'empty'
@@ -35,6 +38,7 @@ export function novelRelativePathRejectReason(path: string): string | null {
     if (segment === '.') return 'dot-segment'
     if (segment === '..') return 'parent-segment'
     if (segment !== segment.replace(/[ .]+$/, '')) return 'trailing-space-or-dot'
+    if (!isSafePathSegment(segment)) return 'illegal-segment'
   }
   return null
 }

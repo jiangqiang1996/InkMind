@@ -66,7 +66,7 @@ function mockReply(userText: string): string {
   }
   // 顺序验证：内联 think 块必须被归一为深度思考卡，且渲染在正文之前
   if (userText.includes('顺序验证')) {
-    return '<think>先梳理用户意图与上下文约束。</think>正式回答内容：悬浮窗按执行顺序渲染。'
+    return '<thinking>先梳理用户意图与上下文约束。</thinking>正式回答内容：悬浮窗按执行顺序渲染。'
   }
   return '这是 mock 模型的普通回复。'
 }

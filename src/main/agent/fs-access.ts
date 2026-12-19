@@ -10,7 +10,7 @@
 // 写执法链（浮窗目标锁定 → .inkmind 黑名单 → 文件锁）、正文改道与改写会话例外、选区装配。
 // 违规以结构化原因返回（code + 中文 message + details），由调用方决定序列化为模型可见 JSON
 // （dsh-tools errorText）还是宿主异常（InkMindFileSystem 的 FsError）。
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { AgentError } from '../../shared/types/agent.js'
@@ -20,7 +20,7 @@ import { isBodyPath } from '../../shared/body-format.js'
 import { isScriptPath } from '../../shared/script-format.js'
 import { normalizePathForCompare } from '../../shared/rel-path.js'
 import { spliceSelection } from '../../shared/content-splice.js'
-import { pathIsWithin, toNativePosix as toPosix, validatePath } from '../fs/path-fence.js'
+import { pathIsWithin, toNativePosix as toPosix, validatePath, canonicalRealPath } from '../fs/path-fence.js'
 import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { StatusStore } from '../fs/status-store.js'
 import { resolveSkillDir, resolveSkillsForAgent } from '../skills/skills-manager.js'
@@ -62,7 +62,7 @@ export async function locateBoundSkillResource(identity: AgentIdentity, rawPath:
   // 技能 resourceBase 来自主进程绝对路径，模型原样回传时 cwd 可能是另一种拼写，
   // 只做词法比较会把「绑定技能包内的合法资源」误判成工作空间外。故再比一轮 realpath。
   const realOrSelf = (value: string): string => {
-    try { return realpathSync(value) } catch { return value }
+    try { return canonicalRealPath(value) } catch { return value }
   }
   const targetSpellings = [abs, realOrSelf(abs)]
   const rootSpellings = [skillsRoot, realOrSelf(skillsRoot)]
@@ -75,9 +75,9 @@ export async function locateBoundSkillResource(identity: AgentIdentity, rawPath:
     const dir = await resolveSkillDir(identity.agentDir, skill.id)
     if (!dir) continue
     let realDir = dir
-    try { realDir = realpathSync(dir) } catch { continue }
+    try { realDir = canonicalRealPath(dir) } catch { continue }
     let realTarget = abs
-    try { realTarget = realpathSync(abs) } catch { /* 目标不存在：保留词法路径，交后续 stat 报文件不存在 */ }
+    try { realTarget = canonicalRealPath(abs) } catch { /* 目标不存在：保留词法路径，交后续 stat 报文件不存在 */ }
     if (pathIsWithin(realDir, realTarget)) return realTarget
   }
   return null

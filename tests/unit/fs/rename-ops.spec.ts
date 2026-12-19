@@ -212,11 +212,12 @@ describe('扫描读取防线', () => {
 
   it('非 UTF-8 文本与含 NUL 文本跳过（二进制伪装不参与替换），其余文件照常命中', async () => {
     await writeFile(join(cwd, '正文', 'binary.txt'), Buffer.from([0xff, 0xfe, 0x41]))
-    await writeFile(join(cwd, '正文', 'nul.txt'), `${NAME}\0尾部`, 'utf-8')
+    // 文件名不得使用 Windows 保留设备名（NUL.txt 会被词法守卫视为非法条目），用合法文件名承载 NUL 字节
+    await writeFile(join(cwd, '正文', 'nul-content.txt'), `${NAME}\0尾部`, 'utf-8')
     const result = await newOps().scan(scope(), { oldName: NAME })
     expect(result).toMatchObject({ success: true, truncated: true })
     if (!result.success) throw new Error(result.reason)
-    expect(result.skipped.map(item => item.filePath).sort()).toEqual(['正文/binary.txt', '正文/nul.txt'])
+    expect(result.skipped.map(item => item.filePath).sort()).toEqual(['正文/binary.txt', '正文/nul-content.txt'])
     expect(result.skipped.every(item => item.reason === C().rename.messages.nonText)).toBe(true)
     expect(new Set(result.hits.map(hit => hit.filePath))).toEqual(new Set([FILE]))
   })

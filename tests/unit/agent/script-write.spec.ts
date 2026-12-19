@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeWholeScript, patchScript, inspectScriptFile } from '../../../src/main/agent/script-write.js'
-import { releaseVersionRepository } from '../../../src/main/agent/version-repository.js'
+import { getVersionRepository, releaseVersionRepository } from '../../../src/main/agent/version-repository.js'
 import { C } from '../../../src/shared/app-config.js'
 import { parseScript } from '../../../src/shared/script-format.js'
 import { hashString } from '../../../src/shared/pipeline/fingerprint.js'
@@ -48,6 +48,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   releaseVersionRepository(cwd, NOVEL_ID)
   await rmWithRetry(cwd)
 })
@@ -158,6 +159,86 @@ describe('script-write / 整集写入', () => {
     const disk = await readFile(join(cwd, SCRIPT), 'utf-8')
     const doc = parseScript(disk)
     expect(doc.scenes.map(scene => scene.number)).toEqual([1, 2])
+  })
+})
+
+describe('script-write / 部分成功（磁盘已写、历史提交失败）', () => {
+  const failed = () => new Error(`${C().uiMessages.writeOkHistoryFailed}：模拟历史提交失败`)
+
+  it('整集写入部分成功仍返回合成 FileChangeSummary 与行数统计', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const modified = SAMPLE.endsWith('\n') ? `${SAMPLE.slice(0, -1)}X\n` : `${SAMPLE}X`
+    const repo = getVersionRepository(cwd, NOVEL_ID)
+    vi.spyOn(repo, 'write').mockImplementationOnce(async input => {
+      await writeFile(join(cwd, input.filePath), input.content, 'utf-8')
+      throw failed()
+    })
+    const result = await writeWholeScript(domain(), SCRIPT, modified, { agentId: 'screenwriter', taskId: 't-partial' })
+    expect(result.ok).toBe(true)
+    expect(result.historyWarning).toContain(C().uiMessages.writeOkHistoryFailed)
+    expect(result.fileChange).toMatchObject({
+      versionId: '',
+      filePath: SCRIPT,
+      operation: 'replace',
+      taskId: 't-partial',
+    })
+    expect(result.addedLines).toBeGreaterThan(0)
+    expect(result.fileChange?.lineChanges).toBe((result.addedLines ?? 0) + (result.removedLines ?? 0))
+    expect(result.content).toBe(await readFile(join(cwd, SCRIPT), 'utf-8'))
+  })
+
+  it('整集写入部分成功且基线为 null（新建）时同样合成摘要', async () => {
+    const repo = getVersionRepository(cwd, NOVEL_ID)
+    vi.spyOn(repo, 'write').mockImplementationOnce(async input => {
+      await writeFile(join(cwd, input.filePath), input.content, 'utf-8')
+      throw failed()
+    })
+    const result = await writeWholeScript(domain(), SCRIPT, SAMPLE, {
+      agentId: 'screenwriter',
+      taskId: 't-create-partial',
+      baseline: null,
+    })
+    expect(result.ok).toBe(true)
+    expect(result.operation).toBe('create')
+    expect(result.fileChange?.taskId).toBe('t-create-partial')
+    expect(result.addedLines).toBeGreaterThan(0)
+  })
+
+  it('局部修补部分成功仍返回合成摘要与行级统计', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const lines = SAMPLE.split('\n')
+    const patchLine = `${lines[7]}X`
+    const repo = getVersionRepository(cwd, NOVEL_ID)
+    vi.spyOn(repo, 'write').mockImplementationOnce(async input => {
+      await writeFile(join(cwd, input.filePath), input.content, 'utf-8')
+      throw failed()
+    })
+    const result = await patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: patchLine }], {
+      agentId: 'screenwriter',
+      taskId: 't-patch-partial',
+    })
+    expect(result.ok).toBe(true)
+    expect(result.historyWarning).toContain(C().uiMessages.writeOkHistoryFailed)
+    expect(result.fileChange).toMatchObject({
+      versionId: '',
+      filePath: SCRIPT,
+      operation: 'replace',
+      taskId: 't-patch-partial',
+    })
+    expect(result.addedLines).toBeGreaterThan(0)
+    expect(result.fileChange?.lineChanges).toBe((result.addedLines ?? 0) + (result.removedLines ?? 0))
+  })
+
+  it('非部分成功的历史错误照常上抛（整集/修补）', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const repo = getVersionRepository(cwd, NOVEL_ID)
+    vi.spyOn(repo, 'write').mockRejectedValueOnce(new Error('磁盘写失败'))
+    await expect(writeWholeScript(domain(), SCRIPT, SAMPLE, { agentId: 'screenwriter', taskId: 't' }))
+      .rejects.toThrow('磁盘写失败')
+    vi.spyOn(repo, 'write').mockRejectedValueOnce(new Error('磁盘写失败'))
+    const lines = SAMPLE.split('\n')
+    await expect(patchScript(domain(), SCRIPT, [{ startLine: 8, endLine: 8, text: `${lines[7]}Y` }], { agentId: 'screenwriter', taskId: 't' }))
+      .rejects.toThrow('磁盘写失败')
   })
 })
 

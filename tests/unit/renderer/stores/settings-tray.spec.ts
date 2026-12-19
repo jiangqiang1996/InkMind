@@ -36,13 +36,28 @@ describe('loadTraySettings', () => {
     expect(store.trayEnabled).toBe(true)
   })
 
-  it('读取失败：trayEnabled 留 null（面板开关禁用）并走文件日志留痕', async () => {
+  it('读取失败：trayEnabled 留 null（面板开关禁用）、错误原因可展示并走文件日志留痕', async () => {
     const trayGet = vi.fn().mockRejectedValue(new Error('工作空间未初始化'))
     setupWindowMock({ trayGet })
     const store = useSettingsStore()
     await store.loadTraySettings()
     expect(store.trayEnabled).toBeNull()
+    expect(store.trayError).toBe('工作空间未初始化')
     expect(window.inkmind.log.write).toHaveBeenCalledWith('error', expect.stringContaining('托盘设置'), 'settings-store')
+  })
+
+  it('重试加载成功：清空错误原因并恢复开关意图', async () => {
+    const trayGet = vi.fn()
+      .mockRejectedValueOnce(new Error('工作空间未初始化'))
+      .mockResolvedValueOnce({ enabled: true })
+    setupWindowMock({ trayGet })
+    const store = useSettingsStore()
+    await store.loadTraySettings()
+    expect(store.trayError).toBe('工作空间未初始化')
+
+    await store.loadTraySettings()
+    expect(store.trayError).toBe('')
+    expect(store.trayEnabled).toBe(true)
   })
 
   it('读取失败且日志写盘也失败：加载静默收口（不抛错，开关仍禁用）', async () => {
@@ -51,6 +66,7 @@ describe('loadTraySettings', () => {
     const store = useSettingsStore()
     await expect(store.loadTraySettings()).resolves.toBeUndefined()
     expect(store.trayEnabled).toBeNull()
+    expect(store.trayError).toBe('工作空间未初始化')
   })
 
 })

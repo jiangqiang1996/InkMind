@@ -1411,7 +1411,10 @@ async function executeImageTool(rawInput: unknown, exec: CouldBeToolExec): Promi
     const sandboxDenied = await sandboxWriteDenial(exec, identity, outputTarget.absPath)
     if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: outputDir, tool: toolName })
     console.log(`[dsh-tools] ${toolName} novelId=${targetNovelId} model=${input.model ?? '(默认)'} mode=${input.mode ?? (isEdit ? 'image-edit' : 'auto')} size=${input.size ?? '(默认)'} n=${input.n ?? 1}`)
-    if (!(await hasImageModelConfigured(identity.agentDir))) {
+    const imageConfigured = input.model !== undefined
+      ? await hasImageModelConfigured(identity.agentDir, input.model)
+      : await hasImageModelConfigured(identity.agentDir)
+    if (!imageConfigured) {
       return errorText('EAGENT_CONFIG', C().imageGeneration.notConfiguredMessage)
     }
     // 封面文字约束：generate_image 缺省按封面口径（自动补齐书名/作者名）；

@@ -43,14 +43,26 @@ interface InstalledPlugin {
   description?: string
 }
 
+/** 解析插件 package.json 的 main（缺省 index.js；剥去常见 ./ 前缀后过共享相对路径守卫） */
+function resolveManifestMain(raw: unknown): string | null {
+  if (raw === undefined) return 'index.js'
+  if (typeof raw !== 'string') return null
+  let main = raw.trim().replace(/\\/g, '/')
+  if (!main) return 'index.js'
+  while (main.startsWith('./')) main = main.slice(2)
+  main = main.replace(/\/+$/, '')
+  return isSafeRelativePath(main) ? main : null
+}
+
 /** 解析插件目录的入口（package.json main 缺省 index.js） */
 async function resolveEntry(dir: string): Promise<string | null> {
   const manifestPath = join(dir, 'package.json')
   if (!existsSync(manifestPath)) return null
   try {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf-8')) as { main?: unknown; version?: unknown }
-    const main = typeof manifest.main === 'string' && manifest.main.trim() ? manifest.main.trim() : 'index.js'
-    const entry = join(dir, main)
+    const main = resolveManifestMain(manifest.main)
+    if (main === null) return null
+    const entry = join(dir, ...main.split('/'))
     return existsSync(entry) ? entry : null
   } catch {
     return null
@@ -167,11 +179,13 @@ export async function installPluginPackage(name: string, files: readonly PluginF
   let entry: string | undefined
   try {
     const parsed = JSON.parse(manifest?.content ?? '{}') as { main?: unknown }
-    entry = typeof parsed.main === 'string' && parsed.main.trim() ? parsed.main.trim().replace(/\\/g, '/') : 'index.js'
-  } catch {
+    const resolved = resolveManifestMain(parsed.main)
+    if (resolved === null) throw new Error(`插件入口路径无效：${String(parsed.main)}`)
+    entry = resolved
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('插件入口路径无效')) throw error
     throw new Error('插件 package.json 不是合法 JSON')
   }
-  if (!isSafeRelativePath(entry)) throw new Error(`插件入口路径无效：${entry}`)
   if (!seen.has(entry)) throw new Error(`插件入口文件缺失：${entry}`)
   await mkdir(root, { recursive: true })
   try {

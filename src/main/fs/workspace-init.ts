@@ -77,11 +77,9 @@ function normalizeConfig(parsed: Partial<InkMindConfig>): InkMindConfig {
  * 工作空间所在卷是否可达：stat 工作空间返回 ENOENT 有两种成因——目录被删（卷仍在）与
  * 卷本身不存在（Windows 盘符拔出、网络盘断开时卷根的 stat 同样是 ENOENT）。
  * 卷根可达才允许按「用户删除工作空间」恢复出厂；卷根不可达一律按暂时不可用保留配置。
- * POSIX 的卷根恒为 /（挂载点随卷卸载一起消失，无通用探测面）：一律按暂时不可用处理，
- * 保留配置交给用户重新选择，绝不因一次掉盘把 novels/uiPreferences 清成空库。
+ * POSIX 卷根为 /（正常挂载下恒可达）：目录被删时按恢复出厂处理，避免启动被永久阻断。
  */
 async function isWorkspaceVolumeReachable(target: string): Promise<boolean> {
-  if (process.platform !== 'win32') return false
   const volumeRoot = parse(resolve(target)).root
   try {
     await stat(volumeRoot)

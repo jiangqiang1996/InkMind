@@ -16,8 +16,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify (release ref / typecheck / tests)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # 正式 Tag 必须校验位于 main 分支历史内，需要完整历史与远端分支
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Fetch main branch
+        run: git fetch origin +refs/heads/main:refs/remotes/origin/main --no-tags
+
+      - name: Validate release ref and package version
+        env:
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: node scripts/test/release-ref-check.mjs
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Unit tests and coverage gate
+        run: npm run test:coverage
+
+      - name: Integration tests
+        run: npm run test:integration
+
   build:
     name: Build ${{ matrix.name }}
+    needs: verify
     runs-on: ${{ matrix.os }}
     # macOS 公证（notarytool）单架构通常需要数分钟，x64 + arm64 两套产物需预留更长时间
     timeout-minutes: 90
@@ -175,7 +216,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [verify, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

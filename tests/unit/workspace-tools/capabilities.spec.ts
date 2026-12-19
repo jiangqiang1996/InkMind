@@ -3,6 +3,8 @@
 // 参数校验 → 委派 → 落盘/创建 → 按变更域广播 → 回执形状。
 // 工具绑定的归一/作用域/落点分权由 fs/tool-binding-edit 自己钉住，此处只验适配层。
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -80,6 +82,7 @@ vi.mock('../../../src/main/mcp-server/broadcast.js', () => ({
 }))
 
 import { capabilityOf } from '../../../src/main/workspace-tools/capabilities.js'
+import { C } from '../../../src/shared/app-config.js'
 
 const authoringBlocks = (): Array<Record<string, unknown>> => [
   ...(['worldview', 'characters', 'outline', 'body', 'review', 'publish'] as const)
@@ -282,5 +285,59 @@ describe('能力清单 · 变更类执行体', () => {
     await expect(capability!.run({ agentId: 'general', toolNames: 'read' })).rejects.toThrow(/工具名清单无效/)
     await expect(capability!.run({ agentId: 'general', toolNames: ['read', 1] })).rejects.toThrow(/工具名清单无效/)
     expect(h.updateToolBindings).not.toHaveBeenCalled()
+  })
+
+  it('list_files / list_novel_files 不暴露 .inkmind 配置树', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'inkmind-cap-files-'))
+    const novelPath = join(root, 'nv-1')
+    await mkdir(join(root, '.inkmind'), { recursive: true })
+    await mkdir(join(novelPath, '.inkmind'), { recursive: true })
+    await mkdir(join(novelPath, C().dirNames.mainText), { recursive: true })
+    await writeFile(join(root, '总纲.md'), '总纲', 'utf-8')
+    await writeFile(join(root, '.inkmind', 'secret.md'), '配置', 'utf-8')
+    await writeFile(join(novelPath, '.inkmind', 'secret.md'), '配置', 'utf-8')
+    await writeFile(join(novelPath, C().dirNames.mainText, '0001-甲.txt'), '正文', 'utf-8')
+    const savedRoot = h.root
+    const savedNovel = h.novel
+    h.root = root
+    h.novel = { id: 'nv-1', name: '书甲', path: novelPath }
+    try {
+      const entries = await capabilityOf('list_files')!.run({}) as { entries: string[] }
+      expect(entries.entries).toContain('总纲')
+      expect(entries.entries).not.toContain('.inkmind')
+      const files = await capabilityOf('list_novel_files')!.run({ novelId: 'nv-1' }) as { files: string[] }
+      expect(files.files).toContain(`${C().dirNames.mainText}/0001-甲.txt`)
+      expect(files.files.every(path => !path.split('/').some(segment => segment.toLowerCase() === '.inkmind'))).toBe(true)
+    } finally {
+      h.root = savedRoot
+      h.novel = savedNovel
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('list_skills withTree 隐藏停用的单文件技能（不泄漏停用包）并带出启用态', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'inkmind-cap-skills-'))
+    const agentDir = join(root, '.inkmind')
+    const skillsDir = join(agentDir, C().paths.skillsDir)
+    const agentsDir = join(agentDir, C().paths.agentDir)
+    await mkdir(skillsDir, { recursive: true })
+    await mkdir(agentsDir, { recursive: true })
+    await writeFile(join(skillsDir, 'active-skill.md'), '---\nname: 启用技能\ndescription: 启用\n---\n正文', 'utf-8')
+    await writeFile(join(skillsDir, 'offline-skill.md'), '---\nname: 停用技能\ndescription: 停用\n---\n正文', 'utf-8')
+    await writeFile(join(agentsDir, C().paths.skillBindingsFile), JSON.stringify({
+      bindings: {}, disabled: ['offline-skill'],
+    }), 'utf-8')
+    const savedRoot = h.root
+    h.root = root
+    try {
+      const tree = await capabilityOf('list_skills')!.run({ withTree: true }) as {
+        skills: Array<{ key: string; path: string; skill?: { disabledState?: string } }>
+      }
+      expect(tree.skills.map(node => node.key)).toEqual(['active-skill'])
+      expect(tree.skills[0]).toMatchObject({ path: 'active-skill.md', skill: { disabledState: 'on' } })
+    } finally {
+      h.root = savedRoot
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

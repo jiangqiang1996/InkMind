@@ -1,223 +1,550 @@
 <template>
-  <!-- 问答卡（官方 dsh-tool-ask-user 宿主桥）：模型暂停等待人类作答，卡渲染在对话流尾部。
-       单选=radio、多选=checkbox；每题附自由输入槽（官方语义「Other (type your own)」）。
-       选项与自由输入互斥：写入输入即清掉本题已选选项，点选选项即清掉本题输入。
-       不选不填可直接提交 = 官方语义的「跳过该题」（skipped：selected 为空且无 custom）。
-       作答回填后卡经 SETTLED 推送出队。 -->
-  <section class="qcard" :style="cardStyle" :aria-label="uiTitle" data-testid="question-card" @keydown="handleKeydown">
-    <!-- 提问者标注：卡片由哪个代理发出、投递到哪个宿主面。主进程能可靠给出这两项，
-         但拿不到「哪个子会话诱发了这次提问」的因果（问答卡经 hostSurface 路由，
-         子会话又无提问权），故不做子会话归因猜测，只标注确实知道的事实 -->
+  <!-- 问答卡（官方 QuestionComposer 同款 composer 接管交互）：
+       - 一次只呈现一题，底部 pager 切换（上一题/下一题/进度），单题保持原下标不跳动
+       - 单选点选后自动前进到下一题；自由输入与单选互斥，多选保留已选项与自由输入
+       - 可最小化为表头条；关闭按钮放弃整组问题（主进程按 cancelled 结算）
+       - 卡体内部滚动、页脚固定，高度上限 min(60vh, 520px) 来自 constants 真源
+       - 输入法组合期（含 compositionend 后残留按键）不触发 Enter 提交 -->
+  <section
+    class="qcard"
+    :class="{ 'qcard-minimized': minimized }"
+    :style="minimized ? undefined : cardStyle"
+    :aria-label="uiTitle"
+    data-testid="question-card"
+    @keydown="handleKeydown"
+    @keyup.capture="compositionEnded = false"
+    @compositionstart="composing = true"
+    @compositionend="handleCompositionEnd"
+  >
     <header class="qcard-head">
-      <strong>{{ uiTitle }}</strong>
-      <span class="qcard-asker" :title="uiAskerTitle">{{ askerLabel }}</span>
-    </header>
-    <div v-for="(question, index) in payload.questions" :key="question.id" class="qcard-item">
-      <p class="qcard-question">
-        <!-- 多题时标题号：提交按题逐条作答，缺号时用户难以确认自己答到了第几题 -->
-        <span v-if="payload.questions.length > 1" class="qcard-index">{{ index + 1 }}/{{ payload.questions.length }}</span>
-        <span v-if="question.header" class="qcard-header">{{ question.header }}</span>
-        {{ question.question }}
-      </p>
-      <p v-if="question.detail" class="qcard-detail">{{ question.detail }}</p>
-      <div v-if="question.options?.length" class="qcard-options" :role="question.multiSelect ? 'group' : 'radiogroup'" :aria-label="question.question">
-        <label v-for="option in question.options" :key="option.label" class="qcard-option">
-          <input
-            :type="question.multiSelect ? 'checkbox' : 'radio'"
-            :name="`${payload.requestId}-${index}`"
-            :checked="isSelected(index, option.label)"
-            :disabled="submitting"
-            @change="toggleOption(index, option.label, !!question.multiSelect)"
-          />
-          <span class="qcard-option-label">{{ option.label }}</span>
-          <span v-if="option.description" class="qcard-option-desc">{{ option.description }}</span>
-        </label>
+      <div class="qcard-heading">
+        <span v-if="!minimized && currentQuestion?.header" class="qcard-eyebrow">{{ currentQuestion.header }}</span>
+        <h2 v-if="minimized" class="qcard-title-min">{{ currentQuestion?.question }}</h2>
+        <span v-if="minimized" class="qcard-min-meta">{{ uiTitle }} · {{ askerLabel }}</span>
       </div>
-      <input
-        v-model="customTexts[index]"
-        class="qcard-custom"
-        :placeholder="uiCustomPlaceholder"
-        :aria-label="question.question"
-        :disabled="submitting"
-        :data-testid="`question-custom-${index}`"
-        @input="handleCustomInput(index, $event)"
-      />
-    </div>
-    <!-- 提交未送达的卡内回执：此前组件监听 busyId→null 就报「已提交」，而 busyId 在 invoke 的
-         finally 里无论成功失败都会归零，作答失败也照样显示「已提交，助手正在处理你的答复」——
-         假回执留在坞里直到下一次提问，把失败静默成「在处理中」。改由 store.answer 的真实返回值
-         裁决：成功即经 SETTLED 出队，失败留在卡内报错并保留表单供重试。 -->
-    <p v-if="submitFailed" class="qcard-submit-failed" role="alert">{{ uiSubmitFailed }}</p>
-    <footer class="qcard-actions">
-      <n-button size="small" type="primary" :loading="busy" :disabled="submitting" data-testid="question-submit" @click="submit">
-        {{ uiSubmit }}
-      </n-button>
-    </footer>
+      <div class="qcard-head-actions">
+        <span v-if="!minimized" class="qcard-asker" :title="uiAskerTitle">{{ askerLabel }}</span>
+        <button
+          type="button"
+          class="qcard-icon-btn"
+          :aria-label="minimized ? ui.maximize : ui.minimize"
+          :title="minimized ? ui.maximize : ui.minimize"
+          :aria-expanded="!minimized"
+          :disabled="submitting"
+          data-testid="question-minimize"
+          @click="minimized = !minimized"
+        >
+          <n-icon :size="16"><ChevronUp v-if="minimized" /><ChevronDown v-else /></n-icon>
+        </button>
+        <button
+          type="button"
+          class="qcard-icon-btn"
+          :aria-label="ui.cancel"
+          :title="ui.cancel"
+          :disabled="submitting"
+          data-testid="question-cancel"
+          @click="cancelAll"
+        >
+          <n-icon :size="16"><X /></n-icon>
+        </button>
+      </div>
+    </header>
+
+    <template v-if="!minimized">
+      <div ref="bodyRef" class="qcard-body" data-question-scroll>
+        <div v-if="currentQuestion" class="qcard-item" :data-question-index="index">
+          <div class="qcard-question-row">
+            <span class="qcard-index">{{ index + 1 }} / {{ questions.length }}</span>
+            <p class="qcard-question">{{ currentQuestion.question }}</p>
+          </div>
+          <p v-if="currentQuestion.detail" class="qcard-detail">{{ currentQuestion.detail }}</p>
+          <div
+            v-if="currentOptions.length"
+            class="qcard-options"
+            :role="currentQuestion.multiSelect ? 'group' : 'radiogroup'"
+            :aria-label="currentQuestion.question"
+          >
+            <label
+              v-for="(option, optionIndex) in currentOptions"
+              :key="option.label"
+              class="qcard-option"
+              :class="{ selected: isSelected(option.label) }"
+            >
+              <input
+                class="qcard-option-input"
+                :type="currentQuestion.multiSelect ? 'checkbox' : 'radio'"
+                :name="`${payload.requestId}-${index}`"
+                :checked="isSelected(option.label)"
+                :disabled="submitting"
+                @change="choose(option.label)"
+              />
+              <span class="qcard-option-indicator" aria-hidden="true">
+                <template v-if="currentQuestion.multiSelect">
+                  <n-icon v-if="isSelected(option.label)" :size="12"><Check /></n-icon>
+                </template>
+                <template v-else>{{ optionIndex + 1 }}</template>
+              </span>
+              <span class="qcard-option-copy">
+                <span class="qcard-option-label">
+                  {{ displayLabel(option.label).label }}
+                  <span v-if="displayLabel(option.label).recommended" class="qcard-badge">推荐</span>
+                </span>
+                <span v-if="option.description" class="qcard-option-desc">{{ option.description }}</span>
+              </span>
+            </label>
+          </div>
+          <div class="qcard-custom-row" :class="{ active: currentDraft.custom !== '', block: !currentOptions.length }">
+            <span class="qcard-custom-icon" aria-hidden="true">
+              <n-icon v-if="currentOptions.length" :size="13"><Edit /></n-icon>
+            </span>
+            <div class="qcard-field">
+              <span class="qcard-field-mirror" aria-hidden="true">{{ currentDraft.custom + '\n' }}</span>
+              <textarea
+                ref="customRef"
+                class="qcard-field-input qcard-custom"
+                rows="1"
+                :value="currentDraft.custom"
+                :placeholder="uiCustomPlaceholder"
+                :aria-label="currentQuestion.question"
+                :disabled="submitting"
+                :data-testid="`question-custom-${index}`"
+                @input="handleCustomInput"
+                @keydown="handleCustomKeydown"
+                @focus="handleCustomFocus"
+              />
+            </div>
+          </div>
+          <p v-if="currentDraft.skipped" class="qcard-skip-note">{{ ui.skippedNote }}</p>
+        </div>
+        <p v-if="errorText" class="qcard-error" role="alert">{{ errorText }}</p>
+      </div>
+
+      <footer class="qcard-actions qcard-footer">
+        <div class="qcard-pager">
+          <button
+            type="button"
+            class="qcard-icon-btn"
+            :aria-label="ui.navPrev"
+            :title="ui.navPrev"
+            :disabled="index === 0 || submitting"
+            data-testid="question-prev"
+            @click="goTo(index - 1)"
+          >
+            <n-icon :size="16"><ChevronLeft /></n-icon>
+          </button>
+          <span class="qcard-progress">{{ index + 1 }} / {{ questions.length }}</span>
+          <button
+            type="button"
+            class="qcard-icon-btn"
+            :aria-label="ui.navNext"
+            :title="ui.navNext"
+            :disabled="index === questions.length - 1 || submitting"
+            data-testid="question-next"
+            @click="goTo(index + 1)"
+          >
+            <n-icon :size="16"><ChevronRight /></n-icon>
+          </button>
+        </div>
+        <div class="qcard-footer-actions">
+          <n-button size="small" secondary :disabled="submitting" data-testid="question-skip" @click="skipQuestion">
+            {{ ui.skip }}
+          </n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="busyForThis"
+            :disabled="submitting || !canContinue"
+            data-testid="question-submit"
+            @click="continueFlow"
+          >
+            {{ submitLabel }}
+          </n-button>
+        </div>
+      </footer>
+    </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { NButton, NIcon } from 'naive-ui'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Edit, X } from '@vicons/tabler'
 import type { QuestionAskedPayload, QuestionAnswerItem } from '@shared/types/agent'
 import { agentLabels } from '@shared/types/agent'
 import { useQuestionsStore } from '../../../stores/questions'
 import { isImeComposing } from '../../../utils/ime'
 import { C } from '@shared/app-config'
 
+interface QuestionDraft {
+  selected: string[]
+  custom: string
+  skipped: boolean
+}
+
 const props = defineProps<{ payload: QuestionAskedPayload }>()
 
 const store = useQuestionsStore()
-const busy = computed(() => store.busyId === props.payload.requestId)
-/** 提交互斥门：store 单飞行（busyId 非空时 answer 直接 return false，无提示无异常），
- *  同屏另一张卡在途时本卡必须一并禁用，否则点击表现为「点了没反应」 */
-const submitting = computed(() => store.busyId !== null)
 const uiTitle = C().uiMessages.questionCardTitle
-const uiCustomPlaceholder = C().uiMessages.questionCustomPlaceholder
+const uiCustomPlaceholder = C().questionCard.customPlaceholder
 const uiSubmit = C().uiMessages.questionSubmit
 const ui = C().questionCard
 const uiAskerTitle = ui.askerTitle
 const uiSubmitFailed = ui.submitFailed
+const uiCancelFailed = ui.cancelFailed
 
-/** 提问者标注：代理名 + 宿主面（列表窗/小说窗）。宿主面让用户在子会话视图里看到坞内问答卡时
- *  知道提问来自哪个窗口会话，而不是误读为当前子会话在问（跨书委派场景两者确实不同） */
+const questions = computed(() => props.payload.questions)
+const busy = computed(() => store.busyId === props.payload.requestId)
+/** 提交/放弃互斥门：store 单飞行（另一张卡在途时本卡禁用，避免点了无反应）。 */
+const submitting = computed(() => store.busyId !== null)
+const busyForThis = computed(() => busy.value && submitting.value)
+
 const askerLabel = computed(() => {
-  const agent = agentLabelOf(props.payload.agentId)
+  const labels = agentLabels() as Readonly<Record<string, string>>
+  const agent = Object.hasOwn(labels, props.payload.agentId) ? labels[props.payload.agentId] ?? props.payload.agentId : props.payload.agentId
   const host = props.payload.hostSurface === 'list' ? ui.hostList : ui.hostNovel
   return `${ui.askerPrefix}${agent} · ${host}`
 })
 
-/** 代理展示名：自定义代理不在内置标签表内，按 id 原样回显 */
-function agentLabelOf(agentId: string): string {
-  const labels = agentLabels() as Readonly<Record<string, string>>
-  return Object.hasOwn(labels, agentId) ? labels[agentId] ?? agentId : agentId
+/** 卡体高度上限：官方 min(60vh, 520px)，两个档位均来自 constants 真源。 */
+const cardStyle = computed(() => ({
+  maxHeight: `min(${Math.round(C().ui.chatPanel.dockMaxHeightRatio * 100)}vh, ${C().uiMessages.questionCardMaxHeightPx}px)`,
+}))
+
+const index = ref(0)
+const minimized = ref(false)
+const errorText = ref<string | null>(null)
+const composing = ref(false)
+const compositionEnded = ref(false)
+const bodyRef = ref<HTMLElement | null>(null)
+const customRef = ref<HTMLTextAreaElement | null>(null)
+
+function createDraft(): QuestionDraft {
+  return { selected: [], custom: '', skipped: false }
 }
-/** 卡体高度上限：面板列内的 flex 项，卡体随题数/选项描述暴涨时超出上限即转卡内滚动，
- *  提交行 sticky 常驻（见样式区）。上限之外仍可被 flex 压缩，输入区与消息流不会被挤出面板 */
-const cardStyle = { maxHeight: `${C().uiMessages.questionCardMaxHeightPx}px` }
+const drafts = reactive<QuestionDraft[]>(questions.value.map(createDraft))
 
-/** 每题作答草稿：selected 选项 label 集 + 自由输入文本 */
-const selections = reactive<Array<Set<string>>>(props.payload.questions.map(() => new Set()))
-const customTexts = reactive<string[]>(props.payload.questions.map(() => ''))
+watch(
+  () => props.payload.requestId,
+  () => {
+    index.value = 0
+    minimized.value = false
+    errorText.value = null
+    composing.value = false
+    compositionEnded.value = false
+    drafts.splice(0, drafts.length, ...questions.value.map(createDraft))
+  },
+)
 
-function isSelected(index: number, label: string): boolean {
-  return selections[index]?.has(label) ?? false
+const currentQuestion = computed(() => questions.value[index.value] ?? questions.value[0])
+const currentOptions = computed(() => currentQuestion.value?.options ?? [])
+const currentDraft = computed<QuestionDraft>(() => drafts[index.value] ?? createDraft())
+const answered = computed(() => {
+  const draft = currentDraft.value
+  return draft.selected.length > 0 || draft.custom.trim() !== ''
+})
+const canContinue = computed(() => answered.value)
+const submitLabel = computed(() => {
+  if (busyForThis.value) return ui.submitting
+  return index.value === questions.value.length - 1 ? uiSubmit : ui.next
+})
+
+function isSelected(label: string): boolean {
+  return currentDraft.value.selected.includes(label)
 }
 
-function toggleOption(index: number, label: string, multi: boolean): void {
-  const set = selections[index]
-  if (!set) return
-  // 互斥（选项侧）：点选选项即清掉本题自由输入（写输入清选项见 handleCustomInput）
-  customTexts[index] = ''
-  if (multi) {
-    if (set.has(label)) set.delete(label)
-    else set.add(label)
-  } else {
-    set.clear()
-    set.add(label)
+/** 官方 parseRecommendedLabel：拆分「（推荐）/ (recommended)」后缀并标注推荐徽标。 */
+function displayLabel(raw: string): { label: string; recommended: boolean } {
+  const suffix = /\s*(?:\((?:recommended|推荐)\)|（?:推荐）|推荐)\s*$/i
+  return suffix.test(raw)
+    ? { label: raw.replace(suffix, ''), recommended: true }
+    : { label: raw, recommended: false }
+}
+
+function clearError(): void {
+  errorText.value = null
+}
+
+function focusCustomIfNeeded(): void {
+  void nextTick(() => {
+    if (!minimized.value && !currentOptions.value.length) customRef.value?.focus()
+  })
+}
+
+function goTo(next: number): void {
+  if (submitting.value) return
+  if (next < 0 || next >= questions.value.length) return
+  index.value = next
+  clearError()
+  void nextTick(() => {
+    if (bodyRef.value) bodyRef.value.scrollTop = 0
+  })
+  if (!currentOptions.value.length) focusCustomIfNeeded()
+}
+
+function choose(label: string): void {
+  if (submitting.value) return
+  const draft = drafts[index.value]
+  const question = currentQuestion.value
+  if (!draft || !question) return
+  draft.skipped = false
+  clearError()
+  if (question.multiSelect === true) {
+    if (draft.selected.includes(label)) draft.selected = draft.selected.filter(item => item !== label)
+    else draft.selected = [...draft.selected, label]
+    return
+  }
+  draft.selected = [label]
+  draft.custom = ''
+  // 官方交互：单选点选后自动进入下一题（最后一题停留等待提交）。
+  if (index.value < questions.value.length - 1) goTo(index.value + 1)
+}
+
+/** 输入事件目标值：不依赖 v-model 监听与本处理器的执行顺序。 */
+function handleCustomInput(event: Event): void {
+  if (submitting.value) return
+  const value = (event.target as HTMLTextAreaElement).value
+  const draft = drafts[index.value]
+  const question = currentQuestion.value
+  if (!draft || !question) return
+  draft.custom = value
+  draft.skipped = false
+  // 单选自由输入与选项互斥；多选保留已勾选选项（官方 draftCustom 语义）。
+  if (question.multiSelect !== true) draft.selected = []
+  clearError()
+}
+
+function handleCustomFocus(): void {
+  composing.value = false
+  compositionEnded.value = false
+}
+
+function handleCompositionEnd(): void {
+  composing.value = false
+  compositionEnded.value = true
+}
+
+function isComposingEvent(event: KeyboardEvent): boolean {
+  return composing.value || compositionEnded.value || isImeComposing(event)
+}
+
+function handleCustomKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.shiftKey) return
+  if (isComposingEvent(event)) return
+  event.preventDefault()
+  continueFlow()
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented) return
+  if (isComposingEvent(event)) return
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    submitDrafts()
   }
 }
 
-/** 互斥（输入侧）：写入非空自由输入即清掉本题已选选项；清空输入不回填旧选项。
- *  用事件目标值而非 v-model 值：不依赖 v-model 监听与本处理器的执行顺序 */
-function handleCustomInput(index: number, event: Event): void {
-  if (!(event.target as HTMLInputElement).value) return
-  selections[index]?.clear()
-}
-
-/** 提交门：不选不填也允许直接提交（官方语义的跳过该题：selected 为空且无 custom）；
- *  在途互斥由 submitting 挡（按钮禁用 + 本函数首行守卫） */
-function submit(): void {
-  if (submitting.value) return
-  const answers: QuestionAnswerItem[] = props.payload.questions.map((question, index) => {
-    const custom = customTexts[index].trim()
+/** 校验全部题目并提交：缺失题跳转到第一道未完成题并提示（官方 submitDrafts）。 */
+function submitDrafts(): void {
+  if (submitting.value) {
+    errorText.value = ui.unavailable
+    return
+  }
+  const values = drafts.map(item => ({ ...item }))
+  const missing = values.findIndex(item => !(item.skipped || item.selected.length > 0 || item.custom.trim() !== ''))
+  if (missing >= 0) {
+    goTo(missing)
+    errorText.value = ui.incomplete
+    return
+  }
+  const answers: QuestionAnswerItem[] = questions.value.map((question, questionIndex) => {
+    const draft = values[questionIndex] ?? createDraft()
+    if (draft.skipped) return { id: question.id, selected: [] }
+    const custom = draft.custom.trim()
+    const selected = custom !== '' && question.multiSelect !== true ? [] : draft.selected
     return {
       id: question.id,
-      selected: [...(selections[index] ?? [])],
+      selected: [...selected],
       ...(custom ? { custom } : {}),
     }
   })
-  submitFailed.value = false
-  // 成功路径：store 内即 settle 出队（SETTLED 推送也会到），卡随 pending 移除，无需本地「已提交」态
-  void store.answer(props.payload.requestId, answers).then((accepted) => {
-    if (!accepted) submitFailed.value = true
+  clearError()
+  void store.answer(props.payload.requestId, answers).then(accepted => {
+    if (!accepted) errorText.value = uiSubmitFailed
   })
 }
 
-/** 提交未送达的卡内回执（store.answer 返回 false：IPC 失败或归属不符）。重试前先清，
- *  成功出队后卡随 pending 移除，本地态不留残迹 */
-const submitFailed = ref(false)
-/** Ctrl/Cmd+Enter 提交：长按多行的输入区里「另一只手按 Ctrl+Enter」比移动到按钮更快 */
-function handleKeydown(event: KeyboardEvent): void {
-  // 输入法组合期 Ctrl+Enter 可能同时上屏半成品候选：让 IME 先处理，不提交。
-  if (isImeComposing(event)) return
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault()
-    submit()
+function continueFlow(): void {
+  if (submitting.value) return
+  if (!answered.value) {
+    errorText.value = ui.unanswered
+    return
   }
+  if (index.value < questions.value.length - 1) {
+    goTo(index.value + 1)
+    return
+  }
+  submitDrafts()
 }
+
+/** 跳过当前题：标记 skipped 并前进；最后一题跳过即提交整组（官方 skipQuestion）。 */
+function skipQuestion(): void {
+  if (submitting.value) return
+  const draft = drafts[index.value]
+  if (!draft) return
+  draft.selected = []
+  draft.custom = ''
+  draft.skipped = true
+  clearError()
+  if (index.value < questions.value.length - 1) {
+    goTo(index.value + 1)
+    return
+  }
+  submitDrafts()
+}
+
+function cancelAll(): void {
+  if (submitting.value) return
+  clearError()
+  void store.cancel(props.payload.requestId).then(accepted => {
+    if (!accepted) errorText.value = uiCancelFailed
+  })
+}
+
+onMounted(() => {
+  if (!currentOptions.value.length) focusCustomIfNeeded()
+})
 </script>
 
 <style scoped>
-/* 面板列（.workspace-panel / .ga-panel，overflow:hidden 裁剪区）内的独立滚动区：
-   卡体自然高超过可用高度时（多题、长选项描述、矮分辨率/窄面板）转卡内滚动，
-   提交行 sticky 常驻底部。缺这两条时 flex 项的 min-height:auto 会锁住内容高度，
-   卡体撑破面板裁剪区——输入区被挤出视口、提交按钮裁在屏幕外，提问无法推进下一步 */
+/* 官方作曲区接管卡片：卡体高度上限由内联样式（constants 真源）给出，内部滚动、页脚固定 */
 .qcard {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--ink-border);
+  border-radius: var(--ink-radius-lg);
+  background: var(--ink-panel);
+  box-shadow: var(--ink-shadow-sm);
+  overflow: hidden;
+}
+.qcard-minimized { max-height: none; }
+.qcard-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: var(--ink-sp-2);
-  border: 1px solid var(--ink-primary);
+  padding: var(--ink-sp-3) var(--ink-sp-3) var(--ink-sp-2) var(--ink-sp-4);
+}
+.qcard-minimized .qcard-head { padding-bottom: var(--ink-sp-3); }
+.qcard-heading { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; gap: 2px; }
+.qcard-eyebrow { color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); line-height: 1.4; }
+.qcard-title-min {
+  margin: 0;
+  color: var(--ink-text);
+  font-size: var(--ink-fs-sm);
+  font-weight: 600;
+  line-height: 1.45;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.qcard-min-meta { color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); }
+.qcard-head-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
+.qcard-asker { margin-right: var(--ink-sp-1); color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); white-space: nowrap; }
+.qcard-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
   border-radius: var(--ink-radius-sm);
-  padding: var(--ink-sp-2);
-  background: var(--ink-bg-sub);
+  background: transparent;
+  color: var(--ink-text-sub);
+  cursor: pointer;
+}
+.qcard-icon-btn:hover:not(:disabled) { background: var(--ink-surface-hover); color: var(--ink-text); }
+.qcard-icon-btn:focus-visible { outline: 2px solid var(--ink-accent); outline-offset: -2px; }
+.qcard-icon-btn:disabled { color: var(--ink-text-disabled); cursor: default; }
+.qcard-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding: 0 var(--ink-sp-3) var(--ink-sp-1);
 }
-.qcard-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--ink-sp-2);
-}
-.qcard-head strong { color: var(--ink-text); font-size: var(--ink-fs-sm); }
-/* 提问者标注：右对齐灰字，弱于标题但可读——卡片出现在子会话视图里时，
-   用户靠它区分「提问来自宿主会话」与「当前子会话在问」 */
-.qcard-asker { color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); white-space: nowrap; }
-/* 提交未送达回执：留在卡内而非坞外提示，用户视线不必离开正在作答的表单 */
-.qcard-submit-failed { margin: 0; color: var(--ink-error); font-size: var(--ink-fs-xs); }
-/* 多题序号：让用户知道提交要覆盖几题 */
-.qcard-index { margin-inline-end: var(--ink-sp-1); color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); font-variant-numeric: tabular-nums; }
-.qcard-item { display: flex; flex-direction: column; gap: var(--ink-sp-1); }
-.qcard-question { margin: 0; color: var(--ink-text); font-size: var(--ink-fs-sm); }
-.qcard-header {
-  margin-inline-end: var(--ink-sp-1);
-  padding: 0 var(--ink-sp-1);
-  border-radius: var(--ink-radius-pill);
-  background: var(--ink-primary);
-  color: var(--ink-bg);
-  font-size: var(--ink-fs-micro);
-}
-.qcard-detail { margin: 0; color: var(--ink-text-sub); font-size: var(--ink-fs-micro); white-space: pre-wrap; }
+.qcard-item { display: flex; flex-direction: column; gap: var(--ink-sp-2); min-height: 0; }
+.qcard-question-row { display: flex; align-items: baseline; gap: var(--ink-sp-2); padding: 0 var(--ink-sp-1); }
+.qcard-index { flex: none; color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); font-variant-numeric: tabular-nums; }
+.qcard-question { margin: 0; color: var(--ink-text); font-size: var(--ink-fs-md, 15px); line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
+.qcard-detail { margin: 0; padding: 0 var(--ink-sp-1); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .qcard-options { display: flex; flex-direction: column; gap: 2px; }
-.qcard-option { display: flex; align-items: baseline; gap: var(--ink-sp-2); }
-.qcard-option-label { color: var(--ink-text); font-size: var(--ink-fs-sm); white-space: nowrap; }
-.qcard-option-desc { color: var(--ink-text-sub); font-size: var(--ink-fs-micro); }
-.qcard-custom {
-  padding: 2px var(--ink-sp-2);
-  border: 1px solid var(--ink-line-strong);
-  border-radius: var(--ink-radius-sm);
-  background: var(--ink-panel);
-  color: var(--ink-text);
-  font-size: var(--ink-fs-sm);
-}
-/* 提交行 sticky 常驻滚动区底部：卡体再高也无需先滚到底才能点「提交」 */
-.qcard-actions {
-  position: sticky;
-  bottom: 0;
+.qcard-option {
+  position: relative;
   display: flex;
-  justify-content: flex-end;
-  padding: var(--ink-sp-1) 0;
-  background: var(--ink-bg-sub);
+  align-items: flex-start;
+  gap: var(--ink-sp-2);
+  min-height: 40px;
+  padding: var(--ink-sp-2) var(--ink-sp-2);
+  border: 0.5px solid transparent;
+  border-radius: var(--ink-radius-md);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.qcard-option:hover { background: var(--ink-surface-hover); }
+.qcard-option.selected { background: var(--ink-accent-soft); border-color: var(--ink-accent-line); }
+.qcard-option-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.qcard-option-indicator {
+  display: flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1px solid var(--ink-line-strong);
+  border-radius: var(--ink-radius-xs);
+  background: var(--ink-panel-sub);
+  color: var(--ink-text-sub);
+  font-size: var(--ink-fs-micro);
+  font-weight: 500;
+}
+.qcard-option.selected .qcard-option-indicator { border-color: var(--ink-accent); background: var(--ink-accent); color: var(--ink-on-primary); }
+.qcard-option-input:focus-visible + .qcard-option-indicator { outline: 2px solid var(--ink-accent); outline-offset: 1px; }
+.qcard-option-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.qcard-option-label { color: var(--ink-text); font-size: var(--ink-fs-sm); line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; }
+.qcard-badge { margin-left: var(--ink-sp-1); padding: 0 4px; border-radius: var(--ink-radius-xs); background: var(--ink-accent-soft); color: var(--ink-accent); font-size: var(--ink-fs-micro); font-weight: 600; }
+.qcard-option-desc { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.qcard-custom-row { display: flex; align-items: flex-start; gap: var(--ink-sp-2); min-height: 40px; padding: var(--ink-sp-2); border: 0.5px solid transparent; border-radius: var(--ink-radius-md); }
+.qcard-custom-row.active, .qcard-custom-row:focus-within { border-color: var(--ink-line-strong); background: var(--ink-surface-hover); }
+.qcard-custom-row.block { padding: 0; min-height: 64px; margin: 0 var(--ink-sp-1); }
+.qcard-custom-row.block .qcard-field { min-height: 64px; padding: var(--ink-sp-2) var(--ink-sp-3); border: 0.5px solid var(--ink-line-strong); border-radius: var(--ink-radius-md); background: var(--ink-panel-sub); }
+.qcard-custom-row.block .qcard-field:focus-within { border-color: var(--ink-accent); }
+.qcard-custom-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; margin-top: 2px; color: var(--ink-text-disabled); }
+.qcard-field { display: grid; flex: 1 1 auto; min-width: 0; }
+.qcard-field > * { grid-area: 1 / 1; min-width: 0; font: inherit; font-size: var(--ink-fs-sm); line-height: 1.5; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.qcard-field-mirror { box-sizing: content-box; max-height: 9em; overflow: hidden; visibility: hidden; pointer-events: none; }
+.qcard-field-input { resize: none; overflow-y: auto; padding: 0; border: none; outline: none; background: transparent; color: var(--ink-text); }
+.qcard-field-input::placeholder { color: var(--ink-text-disabled); }
+.qcard-skip-note { margin: 0; padding: 0 var(--ink-sp-1); color: var(--ink-text-disabled); font-size: var(--ink-fs-micro); }
+.qcard-error { flex: none; margin: var(--ink-sp-1) 0 0; color: var(--ink-error); font-size: var(--ink-fs-xs); }
+.qcard-actions { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: var(--ink-sp-2); padding: var(--ink-sp-2) var(--ink-sp-3); border-top: 1px solid var(--ink-line); }
+.qcard-pager { display: flex; align-items: center; gap: var(--ink-sp-1); }
+.qcard-progress { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qcard-footer-actions { display: flex; align-items: center; gap: var(--ink-sp-1); }
+@media (max-width: 720px) {
+  .qcard-head { padding: 10px 10px 8px 14px; }
+  .qcard-body { padding: 0 8px 4px; }
+  .qcard-actions { padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qcard-option { transition: none; }
 }
 </style>

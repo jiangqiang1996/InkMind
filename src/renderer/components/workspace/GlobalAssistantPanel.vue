@@ -88,8 +88,18 @@
             @quick-send="handleQuickSend"
             :reply-handler="handleReplySubSession"
             @pending-action="(action, pendingId) => store.updatePending(pendingId, action)"
+            :actions="store.actions"
+            :actions-error="store.actionsError"
+            :action-busy-id="store.actionBusyId"
+            @confirm-action="handleConfirm"
+            @discard-action="store.discardAction"
+            @reload-actions="handleReloadActions"
           />
+        </template>
 
+        <!-- 输入区接管席位（两宿主共用）：有问答/审批卡时单卡接管输入区（官方 composer chain 语义），
+             无待处理交互时渲染普通输入区；历史会话列表态只保留阻塞型卡片入口 -->
+        <ChatActionDock :history-open="store.historyOpen">
           <ChatComposer
             :chat-state="store.chatState"
             :current-agent="store.currentAgent"
@@ -144,18 +154,7 @@
               </button>
             </template>
           </ChatComposer>
-        </template>
-
-        <!-- 交互坞（全局变更确认卡 / 手动审批卡 / 问答卡）：挂在消息区替换视图（历史浏览）之外，
-             阻塞型卡片回看历史期间照样可达可答（与小说工作台同构，ChatActionDock 头注释） -->
-        <ChatActionDock
-          :actions="store.actions"
-          :actions-error="store.actionsError"
-          :action-busy-id="store.actionBusyId"
-          @confirm-action="handleConfirm"
-          @discard-action="store.discardAction"
-          @reload-actions="handleReloadActions"
-        />
+        </ChatActionDock>
 
         <!-- 消息操作的文件影响面板：列表窗无编辑器缓冲与回滚执行器，面板降级为信息 + 仅丢弃对话 -->
         <MessageImpactDialog
@@ -376,17 +375,25 @@ async function handleSwitchHistory(id: string): Promise<void> {
   await store.switchHistorySession(id)
 }
 
+let newSessionBusy = false
 async function handleNewSession(): Promise<void> {
-  if (store.hasActiveChat || store.messages.length > 0) {
-    const ok = await confirm({
-      title: sessionUi.newSessionTitle,
-      content: store.hasActiveChat ? sessionUi.newSessionActiveContent : sessionUi.newSessionContent,
-      positiveText: sessionUi.newSessionLabel,
-      negativeText: sessionUi.cancelLabel,
-    })
-    if (!ok) return
+  // 连点/确认弹窗期间重入保护：避免并发两次 newSession 与重复确认
+  if (newSessionBusy) return
+  newSessionBusy = true
+  try {
+    if (store.hasActiveChat || store.messages.length > 0) {
+      const ok = await confirm({
+        title: sessionUi.newSessionTitle,
+        content: store.hasActiveChat ? sessionUi.newSessionActiveContent : sessionUi.newSessionContent,
+        positiveText: sessionUi.newSessionLabel,
+        negativeText: sessionUi.cancelLabel,
+      })
+      if (!ok) return
+    }
+    await store.newSession()
+  } finally {
+    newSessionBusy = false
   }
-  await store.newSession()
 }
 
 function handleConfirm(actionId: string): void {

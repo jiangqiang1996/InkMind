@@ -2,7 +2,7 @@
 //
 // 编排合法性必须在烧 token 之前一次性给出：PLAN 与 RUN 走同一条 compilePlan，
 // 因此本组用例对两个频道用同一组输入断言同一类拒绝，不允许出现「预览能过、运行才炸」。
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -213,6 +213,14 @@ describe('归属隔离', () => {
     expect(result.pipelines).toEqual([])
   })
 
+  it('显式 novelId 未打开窗口时 fail-closed，绝不回落到发送方小说', async () => {
+    const sender = {}
+    senderNovel.set(sender, 'n1')
+    await expect(call(CH.PIPELINE_LIST, { novelId: 'nX' }, sender)).rejects.toThrow(/小说窗口未打开/)
+    await expect(call(CH.PIPELINE_LIST, { novelId: 123 }, sender)).rejects.toThrow(/小说窗口未打开/)
+    await expect(call(CH.PIPELINE_LIST, { novelId: '' }, sender)).rejects.toThrow(/小说窗口未打开/)
+  })
+
   it('跨小说不可见同一 id 的流水线', async () => {
     const id = await createPipeline()
     novelCwd.set('n2', await mkdtemp(join(tmpdir(), 'inkmind-pip2-')))
@@ -337,9 +345,13 @@ describe('干跑预览与运行共用同一条编译路径', () => {
   })
 
   it('PLAN 对非法编排的拒绝与 RUN 完全一致（同一 compilePlan，不允许口径分叉）', async () => {
-    // 定义层可接受的路径（相对路径形态合法），但编译期发现占位符不在白名单：
-    // 用来钉住 PLAN 与 RUN 共用同一条 compilePlan、拒绝文案不得分叉
-    const id = await createPipeline([task('a', { writes: ['资料库/{{bad}}.md'] })], '坏编排')
+    // 定义层已拒绝无法解析的路径占位符；此处手工改写落盘定义模拟外部破坏/旧定义，
+    // 钉住 PLAN 与 RUN 读定义/编译/拒绝的对外口径不得分叉
+    const id = await createPipeline([validBlock()], '坏编排')
+    const definitionFile = join(cwd, '.inkmind', C().paths.pipelinesDir, `${id}.json`)
+    const raw = JSON.parse(await readFile(definitionFile, 'utf-8')) as { blocks: Array<{ writes?: string[] }> }
+    raw.blocks[0].writes = ['资料库/{{bad}}.md']
+    await writeFile(definitionFile, JSON.stringify(raw), 'utf-8')
     const planError = await call(CH.PIPELINE_PLAN, { novelId: 'n1', pipelineId: id }).catch((error: Error) => error.message)
     const runError = await call(CH.PIPELINE_RUN, { novelId: 'n1', pipelineId: id }).catch((error: Error) => error.message)
     expect(typeof planError).toBe('string')

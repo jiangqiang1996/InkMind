@@ -13,7 +13,7 @@ const { mockGetAgentIdentity } = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/main/agent/dsh-tools.js', () => ({ getAgentIdentity: mockGetAgentIdentity }))
 
-import { attachUserQuestionsAnswerer, attachUserQuestionsWindowManager, resolveQuestion, pendingNovelOf, cancelQuestionsForNovel } from '../../../src/main/agent/user-questions-host.js'
+import { attachUserQuestionsAnswerer, attachUserQuestionsWindowManager, cancelQuestion, resolveQuestion, pendingNovelOf, cancelQuestionsForNovel } from '../../../src/main/agent/user-questions-host.js'
 import { C } from '../../../src/shared/app-config.js'
 import type { QuestionAskedPayload, QuestionSettledPayload } from '../../../src/shared/types/agent.js'
 
@@ -220,6 +220,20 @@ describe('作答与收口', () => {
     expect(resolveQuestion('nope', [])).toBe(false)
     expect(resolveQuestion(requestId, [{ id: 'q1', selected: ['甲'] }])).toBe(true)
     expect(resolveQuestion(requestId, [{ id: 'q1', selected: ['乙'] }])).toBe(false)
+  })
+
+  it('用户放弃整组问题：SETTLED(cancelled) + 专属取消错误拒绝，且重复放弃返回 false', async () => {
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    const ctx = fakeCtx()
+    const pendingPromise = ctx.handler(request())
+    await vi.waitFor(() => expect(novelWc.sent).toHaveLength(1))
+    const requestId = (novelWc.sent[0].payload as QuestionAskedPayload).requestId
+    expect(cancelQuestion('nope')).toBe(false)
+    expect(cancelQuestion(requestId)).toBe(true)
+    await expect(pendingPromise).rejects.toThrow(C().uiMessages.questionCancelledByUser)
+    expect((novelWc.sent[1].payload as QuestionSettledPayload).reason).toBe('cancelled')
+    expect(pendingNovelOf(requestId)).toBeNull()
+    expect(cancelQuestion(requestId)).toBe(false)
   })
 
   it('signal abort：SETTLED(cancelled) + ASK_ABORTED 拒绝', async () => {

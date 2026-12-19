@@ -57,7 +57,7 @@ const WRITTEN_WORLD = '被写入的世界设定内容。'
 
 /** 出厂文案与思考标签真源（不手抄字面量：文案/标签改动只动 constants） */
 const factory = await readFactoryJson<{
-  limits: { thinkOpenTag: string; thinkCloseTag: string }
+  limits: { thinkOpenTags: string[]; thinkCloseTags: string[] }
   ui: {
     chatMessageActions: {
       copy: string
@@ -115,7 +115,7 @@ function scriptedReply(request: MockModelRequest): ScriptedReply | null {
     return { toolCall: { name: 'write', args: { file_path: filePath, content: WRITTEN_WORLD } } }
   }
   if (prompt.includes('【思考】')) {
-    return { text: `${thinkTags.thinkOpenTag}思考原文：这段推理不应进入复制结果${thinkTags.thinkCloseTag}正文回答：复制只取正文。` }
+    return { text: `${thinkTags.thinkOpenTags[0]}思考原文：这段推理不应进入复制结果${thinkTags.thinkCloseTags[0]}正文回答：复制只取正文。` }
   }
   if (prompt.includes('【慢速】')) return { text: '慢速回合的分段回复。'.repeat(40) }
   return { text: `${REPLY_PREFIX}${prompt}` }

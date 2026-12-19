@@ -201,12 +201,18 @@ describe('IMAGE_GENERATE 校验失败路径', () => {
     await expect(generate({ ...base, modelId: '   ' })).resolves.toEqual({ success: false, reason: '模型 ID 无效' })
   })
 
-  it('拒绝非法 outputDir 与 referencePaths', async () => {
+  it('拒绝非法 outputDir 与 referencePaths（含冒号/空白段/结尾空段）', async () => {
     await expect(generate({ ...base, outputDir: '/abs/dir' })).resolves.toEqual({ success: false, reason: '图片输出目录无效' })
+    await expect(generate({ ...base, outputDir: '资产/a:stream' })).resolves.toEqual({ success: false, reason: '图片输出目录无效' })
+    await expect(generate({ ...base, outputDir: '资产/ /封面' })).resolves.toEqual({ success: false, reason: '图片输出目录无效' })
+    await expect(generate({ ...base, outputDir: '资产/' })).resolves.toEqual({ success: false, reason: '图片输出目录无效' })
     await expect(generate({ ...base, referencePaths: 'a.png' })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
+    await expect(generate({ ...base, referencePaths: ['素材//a.png'] })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
+    await expect(generate({ ...base, referencePaths: ['素材/a:b.png'] })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
     const tooMany = Array.from({ length: C().limits.externalPickMaxFileCount + 1 }, (_, i) => `素材/${i}.png`)
     await expect(generate({ ...base, referencePaths: tooMany })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
     await expect(generate({ ...base, referencePaths: ['../逃逸.png'] })).resolves.toEqual({ success: false, reason: '参考图路径参数无效' })
+    await expect(generate({ ...base, maskPath: '蒙版/x:y.png' })).resolves.toEqual({ success: false, reason: '蒙版图路径参数无效' })
   })
 
   it('拒绝非法 mode / 枚举参数 / output_compression / user', async () => {
@@ -304,7 +310,7 @@ describe('IMAGE_GENERATE 成功与失败路径', () => {
     expect(mockUnregisterImageTask).toHaveBeenCalledWith(taskId)
   })
 
-  it('全字段载荷按条件透传（title/author/modelId/size/n/seed/referencePaths/outputDir）', async () => {
+  it('全字段载荷按条件透传（title/author/modelId/size/n/seed/referencePaths/outputDir/maskPath）', async () => {
     mockGenerateImages.mockResolvedValue(outcome)
     const full = {
       ...base,
@@ -315,7 +321,8 @@ describe('IMAGE_GENERATE 成功与失败路径', () => {
       n: 2,
       seed: 7,
       referencePaths: ['素材/a.png', '素材/b.png'],
-      outputDir: '资产/封面'
+      outputDir: '资产/封面',
+      maskPath: '蒙版/a.png'
     }
     await generate(full)
     const { controller } = capturedTask()
@@ -330,8 +337,33 @@ describe('IMAGE_GENERATE 成功与失败路径', () => {
       seed: 7,
       referencePaths: ['素材/a.png', '素材/b.png'],
       outputDir: '资产/封面',
+      maskPath: '蒙版/a.png',
       signal: controller.signal
     })
+  })
+
+  it('路径与文本字段使用裁剪后的值（IPC 校验返回的 trim 值透传下游）', async () => {
+    mockGenerateImages.mockResolvedValue(outcome)
+    await generate({
+      ...base,
+      title: '  星海  ',
+      author: '  墨客  ',
+      modelId: '  p1:m1  ',
+      referencePaths: ['  素材/a.png  '],
+      outputDir: '  资产/封面  ',
+      maskPath: '  蒙版/a.png  ',
+    })
+    const { controller } = capturedTask()
+    expect(mockResolveImageModelRef).toHaveBeenCalledWith(expect.anything(), 'p1:m1')
+    expect(mockGenerateImages).toHaveBeenCalledWith(expect.objectContaining({
+      title: '星海',
+      author: '墨客',
+      modelId: 'p1:m1',
+      referencePaths: ['素材/a.png'],
+      outputDir: '资产/封面',
+      maskPath: '蒙版/a.png',
+      signal: controller.signal,
+    }))
   })
 
   it('窗口可用时推送 REGISTERED 与 SETTLED 生命周期事件（taskId 关联）', async () => {

@@ -44,10 +44,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, effectScope, getCurrentInstance } from 'vue'
 import type { AgentModelBinding, Model } from '@shared/types'
 import { C } from '@shared/app-config'
 import ThinkingLevelTags from './ThinkingLevelTags.vue'
+import { usePanelDirtyFlag } from './useDraftPanel'
+import { useSettingsStore } from '../../stores/settings'
 /** 档位偏好归一与 main 装配同口径（单源 @shared/model-thinking） */
 import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
 /** 温度归一与 main 装配同口径（单源 @shared/model-temperature）：界面与请求携带值不得漂移 */
@@ -60,19 +62,28 @@ const TEMPERATURE_RANGE = C().agents.temperature
 
 const props = withDefaults(defineProps<{ bindings: AgentModelBinding[]; models?: Model[]; /** 保存请求在途：下拉/变体禁用，防止快速二次修改被回写丢弃（与同屏默认模型下拉同口径） */ saving?: boolean }>(), { models: () => [], saving: false })
 const emit = defineEmits<{ (e: 'save', bindings: AgentModelBinding[]): void; (e: 'reload'): void }>()
+const settingsStore = useSettingsStore()
+const instance = getCurrentInstance()
 const localBindings = ref<AgentModelBinding[]>(props.bindings.map(binding => ({ ...binding })))
+/** 本地草稿与已落盘配置是否一致（温度在防抖窗口内也算未保存修改） */
+function bindingsEqual(left: AgentModelBinding[], right: AgentModelBinding[]): boolean {
+  return left.length === right.length &&
+    left.every((binding, index) => {
+      const other = right[index]
+      return other !== undefined
+        && binding.agentId === other.agentId && binding.agentName === other.agentName
+        && binding.modelId === other.modelId
+        && normalizeThinkingPreference(binding.thinkingLevel) === normalizeThinkingPreference(other.thinkingLevel)
+        // 温度入同值比对：保存后的回写若只差温度也必须重置本地态，否则输入框显示旧值
+        && binding.temperature === other.temperature
+    })
+}
+// 温度防抖等自动保存的待落盘修改纳入设置窗守卫面（切面板/关窗拦截提示）
+const localDirty = computed(() => !bindingsEqual(localBindings.value, props.bindings))
+usePanelDirtyFlag('model-binding', () => localDirty.value)
 // 父组件保存后会回写与本地内容一致的数组；内容比对一致时跳过重置，避免打断进行中的下拉/开关交互
 watch(() => props.bindings, value => {
-  const same = value.length === localBindings.value.length &&
-    value.every((binding, index) => {
-      const local = localBindings.value[index]
-      return binding.agentId === local.agentId && binding.agentName === local.agentName
-        && binding.modelId === local.modelId
-        && normalizeThinkingPreference(binding.thinkingLevel) === normalizeThinkingPreference(local.thinkingLevel)
-        // 温度入同值比对：保存后的回写若只差温度也必须重置本地态，否则输入框显示旧值
-        && binding.temperature === local.temperature
-    })
-  if (same) return
+  if (bindingsEqual(localBindings.value, value)) return
   localBindings.value = value.map(binding => ({ ...binding }))
 })
 const modelOptions = computed(() => props.models.map(model => ({
@@ -130,6 +141,10 @@ function queueSave(delayMs: number): void {
   }, delayMs)
 }
 
+function snapshotBindings(): AgentModelBinding[] {
+  return localBindings.value.map(binding => ({ ...binding }))
+}
+
 function flushPendingSave(): void {
   if (saveTimer !== null) {
     clearTimeout(saveTimer)
@@ -138,24 +153,55 @@ function flushPendingSave(): void {
   if (!savePending) return
   if (props.saving) return
   savePending = false
-  emit('save', localBindings.value.map(binding => ({ ...binding })))
+  emit('save', snapshotBindings())
 }
 
 watch(() => props.saving, saving => {
   if (!saving) flushPendingSave()
 })
 
+/** 卸载后 Vue 的 emit 会被 isUnmounted 闸门丢弃：延迟补投时直接调用父级保存监听器 */
+function deliverSaveAfterUnmount(bindings: AgentModelBinding[]): void {
+  const handler = instance?.vnode.props?.onSave as
+    | ((value: AgentModelBinding[]) => void)
+    | Array<(value: AgentModelBinding[]) => void>
+    | undefined
+  if (typeof handler === 'function') handler(bindings)
+  else if (Array.isArray(handler)) {
+    for (const listener of handler) listener(bindings)
+  }
+}
+
 onBeforeUnmount(() => {
   // 关闭设置页/切面板时把最后一次温度改动带出去（父级 store 仍存活，保存请求照常发出）。
-  // 上一次保存在途时不 emit：并发守卫会拒绝并回滚，既丢最后一次编辑又弹假错误。
   if (saveTimer !== null) {
     clearTimeout(saveTimer)
     saveTimer = null
   }
-  if (savePending && !props.saving) {
-    savePending = false
-    emit('save', localBindings.value.map(binding => ({ ...binding })))
+  if (!savePending) return
+  savePending = false
+  const pending = snapshotBindings()
+  if (!props.saving) {
+    emit('save', pending)
+    return
   }
+  if (!settingsStore.saving) {
+    deliverSaveAfterUnmount(pending)
+    return
+  }
+  // 上一次保存在途：立即 emit 会被并发守卫跳过并回滚。等 store.saving 归零后补投（脱离组件
+  // effectScope 的独立 watcher，组件卸载不会中断等待；再让出一拍让前一笔保存的父级回滚先落定）
+  const scope = effectScope(true)
+  scope.run(() => {
+    const stop = watch(() => settingsStore.saving, saving => {
+      if (saving) return
+      stop()
+      window.setTimeout(() => {
+        scope.stop()
+        deliverSaveAfterUnmount(pending)
+      }, 0)
+    })
+  })
 })
 </script>
 

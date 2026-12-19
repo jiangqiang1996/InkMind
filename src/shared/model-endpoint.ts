@@ -121,7 +121,10 @@ export function modelListEndpointPlan(baseUrl: string, api?: unknown): ModelList
     return { urls: dedupeUrls([`${root}/v1/models`, familyCandidate]), listKey: 'data' }
   }
   if (api === 'google-generative-ai') {
-    return { urls: dedupeUrls([`${base}/v1beta/models`, familyCandidate]), listKey: 'models' }
+    // 原生 Google 供应商的 baseURL 常已带版本段（…/v1beta）；再拼一次会得到
+    // /v1beta/v1beta/models。与 anthropic 的 /v1 同口径：先剥掉已有版本段再拼主端点。
+    const root = base.endsWith('/v1beta') ? base.slice(0, -'/v1beta'.length).replace(/\/+$/, '') : base
+    return { urls: dedupeUrls([`${root}/v1beta/models`, familyCandidate]), listKey: 'models' }
   }
   return { urls: dedupeUrls([`${base}/models`, familyCandidate]), listKey: 'data' }
 }

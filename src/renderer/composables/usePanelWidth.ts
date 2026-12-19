@@ -73,6 +73,8 @@ export function usePanelWidth(options: PanelWidthOptions): PanelWidthController 
   }
 
   function startDrag(event: MouseEvent): void {
+    // 仅左键（主键）可发起拖拽：右键/中键在手柄上不得进入拖拽态（右键菜单与滚动语义保留）
+    if ((event.button ?? 0) !== 0) return
     // 双拖互斥：两侧手柄的 mousedown 可同时命中。上一轮的拆除函数按监听器身份精确摘除
     // （beginPointerSession 返回的 disposer 闭包持有自己的 onMove），故收尾后不存在残留监听，
     // onMove 无需再按拖拽态自检——那个守卫是为「单槽存拆除函数」的旧实现准备的，现已不可达

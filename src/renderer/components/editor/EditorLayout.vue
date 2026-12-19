@@ -375,6 +375,7 @@
               @change="handleEditorChange"
               @save="saveActive"
               @update:mode="setScriptEditorMode"
+              @focus-scene="scriptStructureSceneIndex = $event"
             />
           </template>
           <template #surface-overlay>
@@ -402,7 +403,6 @@
           @scroll-line="handleScriptScroll"
           @scroll-scene="handleScriptSceneFocus"
           @focus-line="handleScriptLineFocus"
-          @focus-scene="scriptStructureSceneIndex = $event"
           @insert="handleScriptInsert"
           @preview="scriptPreviewOpen = true"
           @export="handleScriptExport"
@@ -479,9 +479,6 @@
         />
 
         <template v-else>
-        <!-- 长期目标状态条：消息流顶部常驻（有目标时），受阻转红色警示 -->
-        <GoalStatusBar v-if="currentGoal" :goal="currentGoal" :session-id="chat.sessionId" />
-
         <!-- Chat Messages -->
         <ChatMessageList
           ref="chatListRef"
@@ -504,72 +501,71 @@
           @pending-action="(action, pendingId) => chat.updatePending(pendingId, action)"
         />
 
-        <!-- Chat Input：上下文挂载 chip 行 + 会话模型 + 输入区 -->
-        <ChatComposer
-          :chat-state="chat.chatState"
-          :current-agent="chat.currentAgent"
-          :skills="chat.skillsForAgent"
-          :usage="chat.displayedContextUsage"
-          compressible
-          @compress="handleCompressContext"
-          :session-model-id="chat.sessionModelId"
-          :thinking-level="chat.displayedThinkingLevel"
-          :thinking-model="chat.sessionThinkingModel"
-          :effective-model-ref="chat.effectiveModelRef"
-          :model-options="chat.sessionModelOptions"
-          :model-disabled="chat.hasActiveChat"
-          :models-loading="chat.sessionModelsLoading"
-          :scope-items="chat.fileScope"
-          :pending-items="chat.pendingQueue"
-          :pending-in-flight-ids="chat.pendingActionsInFlight"
-          draft-key="novel-chat"
-          @update:session-model="chat.setSessionModelId"
-          @update:thinking-level="chat.setSessionThinkingLevel"
-          @remove-scope="handleRemoveScope"
-          @promote-pending="id => chat.updatePending(id, 'promote')"
-          @cancel-pending="id => chat.updatePending(id, 'cancel')"
-          @abort="chat.abortChat"
-        >
-          <template #scope-actions>
-            <button
-              class="ink-scope-action"
-              type="button"
-              :aria-label="SCOPE_BAR.workspaceAria"
-              :title="SCOPE_BAR.workspaceTitle"
-              @click="pickWorkspaceScope"
-            >
-              <n-icon size="14"><FolderPlus /></n-icon>
-              <span>{{ SCOPE_BAR.workspaceLabel }}</span>
-            </button>
-            <button
-              class="ink-scope-action"
-              type="button"
-              :aria-label="SCOPE_BAR.externalFileAria"
-              :title="SCOPE_BAR.externalFileTitle"
-              @click="pickExternalScope"
-            >
-              <n-icon size="14"><FileImport /></n-icon>
-              <span>{{ SCOPE_BAR.externalFileLabel }}</span>
-            </button>
-            <button
-              class="ink-scope-action"
-              type="button"
-              :aria-label="SCOPE_BAR.externalDirectoryAria"
-              :title="SCOPE_BAR.externalDirectoryTitle"
-              @click="pickExternalDirectoryScope"
-            >
-              <n-icon size="14"><Folder /></n-icon>
-              <span>{{ SCOPE_BAR.externalDirectoryLabel }}</span>
-            </button>
-          </template>
-        </ChatComposer>
         </template>
 
-        <!-- 交互坞：全局变更确认卡 / 手动审批卡 / 问答卡。历史浏览态下同样保留：
-             问答卡阻塞模型，用户回看历史期间也必须能作答 -->
-        <ChatActionDock
-          :actions="[]"
-        />
+        <!-- 输入区接管席位：有问答/审批卡时单卡接管输入区（官方 composer chain 语义），
+             无待处理交互时渲染普通输入区；历史浏览态仍保留阻塞型卡片入口 -->
+        <ChatActionDock :history-open="chat.historyOpen">
+          <!-- Chat Input：上下文挂载 chip 行 + 会话模型 + 输入区 -->
+          <ChatComposer
+            :chat-state="chat.chatState"
+            :current-agent="chat.currentAgent"
+            :skills="chat.skillsForAgent"
+            :usage="chat.displayedContextUsage"
+            compressible
+            @compress="handleCompressContext"
+            :session-model-id="chat.sessionModelId"
+            :thinking-level="chat.displayedThinkingLevel"
+            :thinking-model="chat.sessionThinkingModel"
+            :effective-model-ref="chat.effectiveModelRef"
+            :model-options="chat.sessionModelOptions"
+            :model-disabled="chat.hasActiveChat"
+            :models-loading="chat.sessionModelsLoading"
+            :scope-items="chat.fileScope"
+            :pending-items="chat.pendingQueue"
+            :pending-in-flight-ids="chat.pendingActionsInFlight"
+            draft-key="novel-chat"
+            @update:session-model="chat.setSessionModelId"
+            @update:thinking-level="chat.setSessionThinkingLevel"
+            @remove-scope="handleRemoveScope"
+            @promote-pending="id => chat.updatePending(id, 'promote')"
+            @cancel-pending="id => chat.updatePending(id, 'cancel')"
+            @abort="chat.abortChat"
+          >
+            <template #scope-actions>
+              <button
+                class="ink-scope-action"
+                type="button"
+                :aria-label="SCOPE_BAR.workspaceAria"
+                :title="SCOPE_BAR.workspaceTitle"
+                @click="pickWorkspaceScope"
+              >
+                <n-icon size="14"><FolderPlus /></n-icon>
+                <span>{{ SCOPE_BAR.workspaceLabel }}</span>
+              </button>
+              <button
+                class="ink-scope-action"
+                type="button"
+                :aria-label="SCOPE_BAR.externalFileAria"
+                :title="SCOPE_BAR.externalFileTitle"
+                @click="pickExternalScope"
+              >
+                <n-icon size="14"><FileImport /></n-icon>
+                <span>{{ SCOPE_BAR.externalFileLabel }}</span>
+              </button>
+              <button
+                class="ink-scope-action"
+                type="button"
+                :aria-label="SCOPE_BAR.externalDirectoryAria"
+                :title="SCOPE_BAR.externalDirectoryTitle"
+                @click="pickExternalDirectoryScope"
+              >
+                <n-icon size="14"><Folder /></n-icon>
+                <span>{{ SCOPE_BAR.externalDirectoryLabel }}</span>
+              </button>
+            </template>
+          </ChatComposer>
+        </ChatActionDock>
       </aside>
       <!-- 右栏收起后的图标轨：贴右缘常驻 48px，点击展开 -->
       <button v-if="!panelOpen" type="button" class="collapsed-rail collapsed-rail--right" title="展开面板" aria-label="展开面板" @click="panelOpen = true">
@@ -913,7 +909,6 @@ import ChatPanelHeader from '../chat/ChatPanelHeader.vue'
 import ChatActionDock from '../chat/ChatActionDock.vue'
 import ChatComposer from '../chat/ChatComposer.vue'
 import PanelResizeHandle from '../chat/PanelResizeHandle.vue'
-import GoalStatusBar from '../agent/GoalStatusBar.vue'
 import SessionHistoryList from '../chat/SessionHistoryList.vue'
 import { usePanelWidth } from '../../composables/usePanelWidth'
 import { bindEscapeDispatcher, registerEscapeLayer } from '../../utils/escape-layers'
@@ -937,7 +932,6 @@ interface EditorCanvasController {
 import { useEditorStore, isVisualKind, type VisualTabTransition } from '../../stores/editor'
 import { useWritingStore } from '../../stores/writing'
 import { useChatStore } from '../../stores/chat'
-import { useAgentGoalStore } from '../../stores/agent-goal'
 import { useQuestionsStore } from '../../stores/questions'
 import { useApprovalStore } from '../../stores/approval'
 import { flushPendingSaves, hasPendingSaves } from '../../utils/pending-saves'
@@ -989,9 +983,6 @@ const HISTORY_UI = C().globalAssistant.historyUi
 const { confirm, confirmUnsaved } = useConfirmDialog()
 const editor = useEditorStore()
 const chat = useChatStore()
-const agentGoal = useAgentGoalStore()
-/** 当前会话长期目标（状态条 v-if 数据源）：goalFor 在 computed 内读取响应式 Map，goal-changed 事件到达即刷新 */
-const currentGoal = computed(() => agentGoal.goalFor(chat.novelId, chat.sessionId))
 const questions = useQuestionsStore()
 const approvals = useApprovalStore()
 const floating = useFloatingAssistantStore()
@@ -4403,7 +4394,6 @@ onMounted(() => {
   // Escape 仲裁分发器：全窗口唯一 Escape 监听（各浮层以注册层参与，见 escape-layers）
   unbindEscapeDispatcher = bindEscapeDispatcher(document)
   agentEvents.start()
-  agentGoal.init()
   // 官方问答工具问答卡订阅（幂等 init）：模型提问经 AGENT_QUESTION_ASKED 推入对话流尾部
   questions.init()
   // 审批卡订阅（幂等 init）：与面板是否展开无关，收起面板时顶栏徽标与任务条也要能看见待审批
@@ -4462,9 +4452,9 @@ onUnmounted(() => {
   // 转录防抖尾部同理：卸载路径（路由切换）不得把最后一段对话留在内存里
   chat.flushPersistTranscript()
   agentEvents.stop()
-  // 问答卡/目标条订阅随宿主卸载退订（dispose 幂等，重挂 init 重订；在途卡片与目标状态有意保留）
+  // 问答卡/审批卡订阅随宿主卸载退订（dispose 幂等，重挂 init 重订；在途卡片有意保留）
   questions.dispose()
-  agentGoal.dispose()
+  approvals.dispose()
   aiMode.clear()
   unsubscribePipeline?.()
   unsubscribeRendererConfig?.()

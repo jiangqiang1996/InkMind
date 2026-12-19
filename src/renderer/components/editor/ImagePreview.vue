@@ -20,6 +20,7 @@
       ref="stage"
       class="image-stage"
       tabindex="0"
+      data-canvas-zoom-surface
       aria-label="图片预览，双击切换原始尺寸，Ctrl 加滚轮缩放"
       @wheel="handleWheel"
       @dblclick="toggleActual"
@@ -118,16 +119,15 @@ function handleWheel(event: WheelEvent): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === '+' || event.key === '=') {
-    event.preventDefault()
-    zoomBy(zoomStep.value)
-  } else if (event.key === '-') {
-    event.preventDefault()
-    zoomBy(1 / zoomStep.value)
-  } else if (event.key === '0') {
-    event.preventDefault()
-    fitContain()
-  }
+  let action: (() => void) | null = null
+  if (event.key === '+' || event.key === '=') action = () => zoomBy(zoomStep.value)
+  else if (event.key === '-') action = () => zoomBy(1 / zoomStep.value)
+  else if (event.key === '0') action = fitContain
+  if (!action) return
+  event.preventDefault()
+  // 图片预览自己消费缩放键：阻止冒泡到 EditorLayout 的全局字号缩放
+  event.stopPropagation()
+  action()
 }
 
 async function load(): Promise<void> {

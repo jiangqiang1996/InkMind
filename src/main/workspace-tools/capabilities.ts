@@ -18,7 +18,7 @@ import { currentSessionSandboxMode } from '../agent/sandbox-enforcement.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import type { PipelineRunParams } from '../../shared/types/pipeline.js'
-import { assertCanonicalWorkspacePath, filesystemPathKey } from '../fs/workspace-path-guard.js'
+import { assertCanonicalWorkspacePath, filesystemPathKey, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { listEntryNames, listTextFiles } from '../fs/dir-listing.js'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
 import { writeAgentFile, WriteOkHistoryFailedError } from '../agent/agent-write.js'
@@ -375,7 +375,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       const rel = path === '' ? '.' : path
       const target = assertCanonicalWorkspacePath(root, rel, { allowRoot: true, blockConfig: true })
       if (target.exists && !target.isDirectory) throw new Error(`${rel} 不是目录`)
-      return { path: rel, entries: await listEntryNames(root, rel) }
+      const entries = (await listEntryNames(root, rel)).filter(entry => !isInkmindPathSegment(entry))
+      return { path: rel, entries }
     },
   },
   {
@@ -386,7 +387,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     mutation: 'direct',
     run: async (args) => {
       const { cwd } = await novelContext(String(args.novelId))
-      return { files: await listTextFiles(cwd, '.') }
+      const files = (await listTextFiles(cwd, '.')).filter(rel => !rel.split('/').some(isInkmindPathSegment))
+      return { files }
     },
   },
   {

@@ -105,12 +105,16 @@ vi.mock('../../../src/shared/rel-path.js', async (importOriginal) => ({
 }))
 
 const { mockReloadAppConstants } = vi.hoisted(() => ({ mockReloadAppConstants: vi.fn() }))
-vi.mock('../../../src/main/app-config.js', () => ({
-  reloadAppConstants: mockReloadAppConstants,
-  // 装载期安全锚点清单（update_app_settings 执行侧与建卡侧共用同一真源）：
-  // 真实判定逻辑由 tests/unit/main/app-config.spec.ts 覆盖，此处只给可编程桩
-  isLoaderProtectedConfigPath: vi.fn(() => false),
-}))
+vi.mock('../../../src/main/app-config.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/app-config.js')>()
+  return {
+    ...actual,
+    reloadAppConstants: mockReloadAppConstants,
+    // 装载期安全锚点清单（update_app_settings 执行侧与建卡侧共用同一真源）：
+    // 真实判定逻辑由 tests/unit/main/app-config.spec.ts 覆盖，此处只给可编程桩
+    isLoaderProtectedConfigPath: vi.fn(() => false),
+  }
+})
 
 const { mockReadJson, mockWriteJson, mockWriteTextAtomically } = vi.hoisted(() => ({
   mockReadJson: vi.fn(),
@@ -612,7 +616,7 @@ describe('global:action-confirm 生命周期', () => {
   })
 
   it('执行成功：确认即回 executing，异步终态 executed 结果回卡', async () => {
-    const card = propose('updateSettings', { patch: { misc: { a: 1 } } })
+    const card = propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } })
     const result = await confirmCard(card.id)
     expect(result.status).toBe('executed')
     expect(result.result?.ok).toBe(true)
@@ -626,7 +630,7 @@ describe('global:action-confirm 生命周期', () => {
 
   it('执行失败：异步终态 failed，失败原因如实回卡并推送', async () => {
     mockGetWorkspaceRoot.mockResolvedValue(null)
-    const card = propose('updateSettings', { patch: { a: 1 } })
+    const card = propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } })
     const result = await confirmCard(card.id)
     expect(result.status).toBe('failed')
     expect(result.result).toEqual({ ok: false, message: C().uiMessages.workspaceNotReady })
@@ -921,15 +925,18 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       mkdirSync(join(root, INKMIND_DIR), { recursive: true })
       await writeFile(overlay, JSON.stringify({ misc: { keep: 1 } }), 'utf-8')
       mockGetWorkspaceRoot.mockResolvedValue(root)
-      const card = propose('updateSettings', { patch: { 'misc.a': 1, 'deep.nest.key': 'v' } })
+      const card = propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60, 'misc.promptMaxLength': 5000 } })
       const result = await confirmCard(card.id)
       expect(result.status).toBe('executed')
       expect(result.result?.message).toContain('2 个键')
-      expect(mockWriteJson).toHaveBeenCalledWith(overlay, { misc: { keep: 1, a: 1 }, deep: { nest: { key: 'v' } } })
+      expect(mockWriteJson).toHaveBeenCalledWith(overlay, {
+        misc: { keep: 1, promptMaxLength: 5000 },
+        ui: { commandPaletteMaxResults: 60 },
+      })
       expect(mockReloadAppConstants).toHaveBeenCalled()
       expect(mockWindowManager.broadcastRendererConfigChanged.mock.calls.map(call => (call[0] as { kind: string }).kind))
         .toEqual(['selectionActions', 'agentSuggestions', 'skillBindings', 'modelBindings', 'fontSizes'])
-      expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('keys=misc.a,deep.nest.key'))
+      expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('keys=ui.commandPaletteMaxResults,misc.promptMaxLength'))
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -937,10 +944,20 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
 
   it('保护键（顶级段命中保护清单）执行时刻复核拒绝', async () => {
     const protectedKey = C().globalAssistant.protectedConfigKeys[0]
-    const card = propose('updateSettings', { patch: { [`${protectedKey}.x`]: 1, misc: 2 } })
+    const card = propose('updateSettings', { patch: { [`${protectedKey}.x`]: 1, 'ui.commandPaletteMaxResults': 60 } })
     const result = await confirmCard(card.id)
     expect(result.status).toBe('failed')
     expect(result.result?.message).toBe(`键 ${protectedKey}.x 属受保护配置，拒绝修改`)
+    expect(mockWriteJson).not.toHaveBeenCalled()
+  })
+
+  it('执行时刻拒绝未知键与形态不符（与对外 MCP 直执行体共用统一校验）', async () => {
+    const unknown = await confirmCard(propose('updateSettings', { patch: { 'no.such.key': 1 } }).id)
+    expect(unknown.status).toBe('failed')
+    expect(unknown.result?.message).toContain('键不存在: no.such.key')
+    const mismatch = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 'bad' } }).id)
+    expect(mismatch.status).toBe('failed')
+    expect(mismatch.result?.message).toContain('新值形态与当前配置不符')
     expect(mockWriteJson).not.toHaveBeenCalled()
   })
 
@@ -952,11 +969,11 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       mkdirSync(join(root, INKMIND_DIR), { recursive: true })
       mockGetWorkspaceRoot.mockResolvedValue(root)
       await writeFile(overlay, 'null', 'utf-8')
-      const r1 = await confirmCard(propose('updateSettings', { patch: { a: 1 } }).id)
+      const r1 = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(r1.status).toBe('failed')
       expect(r1.result?.message).toContain('设置覆盖层文件形态无效')
       await writeFile(overlay, '[1]', 'utf-8')
-      const r2 = await confirmCard(propose('updateSettings', { patch: { a: 1 } }).id)
+      const r2 = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(r2.status).toBe('failed')
       expect(mockWriteJson).not.toHaveBeenCalled()
     } finally {
@@ -998,7 +1015,7 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
 
     it('覆盖层 JSON 损坏：备份原文件后拒绝覆盖，失败原因含解析错误', async () => {
       await writeFile(realOverlay, '{ 不是 JSON', 'utf-8')
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toContain(C().globalAssistant.settingsOverlayCorrupt)
       // 原文件原样留在盘上，且另存一份 .bak
@@ -1012,7 +1029,7 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       await writeFile(realOverlay, '{ 不是 JSON', 'utf-8')
       // .bak 路径被占成目录：备份写不进去
       mkdirSync(`${realOverlay}.bak`, { recursive: true })
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toBe(C().globalAssistant.settingsOverlayBackupFailed)
       expect(await readFile(realOverlay, 'utf-8')).toBe('{ 不是 JSON')
@@ -1026,7 +1043,7 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       ['顶层原始值', '42'],
     ])('覆盖层形状非法（%s）：备份后拒绝覆盖并回形状无效', async (_label, content) => {
       await writeFile(realOverlay, content, 'utf-8')
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toBe(C().globalAssistant.settingsOverlayShapeInvalid)
       expect(await readFile(`${realOverlay}.bak`, 'utf-8')).toBe(content)
@@ -1036,7 +1053,7 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
     it('覆盖层形状非法且备份写入失败：如实上报备份失败', async () => {
       await writeFile(realOverlay, '[]', 'utf-8')
       mkdirSync(`${realOverlay}.bak`, { recursive: true })
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toBe(C().globalAssistant.settingsOverlayBackupFailed)
       expect(mockWriteLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('形状非法且备份失败'))
@@ -1044,7 +1061,7 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
 
     it('覆盖层读取本身失败（非 ENOENT，如路径被占成目录）：拒绝覆盖且不尝试备份', async () => {
       mkdirSync(realOverlay, { recursive: true })
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toContain(C().globalAssistant.settingsOverlayCorrupt)
       // 读取失败不做备份（没有可信内容可留），更不得写入
@@ -1054,9 +1071,9 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
 
     it('覆盖层为合法 JSON 对象：按真实内容深写入（既有键保留）', async () => {
       await writeFile(realOverlay, JSON.stringify({ misc: { keep: 1 } }), 'utf-8')
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 2 } }).id)
+      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.promptMaxLength': 5000 } }).id)
       expect(result.status).toBe('executed')
-      expect(mockWriteJson).toHaveBeenCalledWith(realOverlay, { misc: { keep: 1, a: 2 } })
+      expect(mockWriteJson).toHaveBeenCalledWith(realOverlay, { misc: { keep: 1, promptMaxLength: 5000 } })
       expect(mockReloadAppConstants).toHaveBeenCalled()
     })
 
@@ -1077,13 +1094,13 @@ describe('执行器：updateSettings（设置覆盖层深写入）', () => {
       const overlay = join(root, INKMIND_DIR, CONSTANTS_FILE)
       mkdirSync(join(root, INKMIND_DIR), { recursive: true })
       mockGetWorkspaceRoot.mockResolvedValue(root)
-      await writeFile(overlay, JSON.stringify({ misc: 'str' }), 'utf-8')
-      const result = await confirmCard(propose('updateSettings', { patch: { 'misc.a': 1 } }).id)
+      await writeFile(overlay, JSON.stringify({ ui: 'str' }), 'utf-8')
+      const result = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
       expect(result.status).toBe('failed')
-      expect(result.result?.message).toContain('设置键路径冲突（misc 不是对象）')
-      await writeFile(overlay, JSON.stringify({ arr: [1] }), 'utf-8')
-      const r2 = await confirmCard(propose('updateSettings', { patch: { 'arr.a': 1 } }).id)
-      expect(r2.result?.message).toContain('设置键路径冲突（arr 不是对象）')
+      expect(result.result?.message).toContain('设置键路径冲突（ui 不是对象）')
+      await writeFile(overlay, JSON.stringify({ ui: [1] }), 'utf-8')
+      const r2 = await confirmCard(propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } }).id)
+      expect(r2.result?.message).toContain('设置键路径冲突（ui 不是对象）')
     } finally {
       await rm(root, { recursive: true, force: true })
     }

@@ -17,7 +17,7 @@ import type { GlobalActionCard } from '@shared/types/global-assistant'
 import { isTerminalActionStatus } from '@shared/types/global-assistant'
 import type { SkillManifest } from '@shared/types/skills'
 import { createStreamEventBuffers, dropEmptySegment, failureMessage, insertCompactionMessage, interleaveSteerMessage, mergeContextUsage, parseSlashSkill } from '../utils/message-stream'
-import { createStreamHost } from '../utils/stream-host'
+import { createStreamHost, findMessageWithSubSession } from '../utils/stream-host'
 import { createAgentSkillsLoader } from '../utils/agent-skills'
 import { discreteMessage, discreteWarnThrottled } from '../composables/discrete'
 import { describeThrown } from '../utils/errors'
@@ -28,6 +28,7 @@ import { createSessionModelLoader } from '../utils/session-model-loader'
 import { planDiscardedFiles as planDiscardedFilesFor } from '../utils/discarded-files'
 import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
 import { renderTranscriptHandoff } from '../utils/transcript-handoff'
+import { clonePlain } from '../utils/plain-clone'
 import { createModelPreview } from '../utils/model-preview'
 import { clearTranscript } from '../utils/transcript'
 import { listSessionHistory, loadSessionMessages, saveSessionRecord, removeSessionRecord, clearSessionRecords, type SessionHistoryEntry } from '../utils/session-history'
@@ -225,38 +226,41 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       && ['pending', 'executing', 'executed', 'failed', 'discarded'].includes(card.status)
   }
   function restorePersistedState(): void {
+    let expiredHintAdded = false
     hydrating = true
     try {
       const restored = loadSessionMessages(sessionStorageKey(), sessionId.value)
       if (restored) messages.value = restored
-    let storedActions: GlobalActionCard[] | null = null
-    try {
-      const raw = localStorage.getItem(actionsKey())
-      const parsed: unknown = raw ? JSON.parse(raw) : null
-      if (Array.isArray(parsed)) storedActions = parsed.filter(isActionCard)
-    } catch {
-      logStoreFailure('全局助手确认卡恢复失败')
-    }
-    if (!storedActions) return
-    // 待确认/执行中的卡重启后失去执行上下文：一律按过期交代，只恢复终态卡供回看
-    const expired = storedActions.filter(card => !isTerminalActionStatus(card.status))
-    const terminal = storedActions.filter(card => isTerminalActionStatus(card.status))
-    actions.value = terminal
-    // 过期卡不再可执行：立即发布净化后的索引，避免下次启动重复恢复。
-    persistActions()
-    if (expired.length > 0) {
-      messages.value.push({
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: C().globalAssistant.actionExpiredHint,
-        timestamp: new Date().toISOString(),
-        streamState: 'done',
-      })
-      markTranscriptDirty()
-    }
+      let storedActions: GlobalActionCard[] | null = null
+      try {
+        const raw = localStorage.getItem(actionsKey())
+        const parsed: unknown = raw ? JSON.parse(raw) : null
+        if (Array.isArray(parsed)) storedActions = parsed.filter(isActionCard)
+      } catch {
+        logStoreFailure('全局助手确认卡恢复失败')
+      }
+      if (!storedActions) return
+      // 待确认/执行中的卡重启后失去执行上下文：一律按过期交代，只恢复终态卡供回看
+      const expired = storedActions.filter(card => !isTerminalActionStatus(card.status))
+      const terminal = storedActions.filter(card => isTerminalActionStatus(card.status))
+      actions.value = terminal
+      // 过期卡不再可执行：立即发布净化后的索引，避免下次启动重复恢复。
+      persistActions()
+      if (expired.length > 0) {
+        messages.value.push({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: C().globalAssistant.actionExpiredHint,
+          timestamp: new Date().toISOString(),
+          streamState: 'done',
+        })
+        expiredHintAdded = true
+      }
     } finally {
       hydrating = false
     }
+    // 水合期间 markTranscriptDirty 被闸门抑制：退出水合后补记脏，过期交代气泡才会落盘
+    if (expiredHintAdded) markTranscriptDirty()
   }
   restorePersistedState()
   // 只观察数组长度：外部追加消息仍可触发落盘，流式字段归约由显式 dirty 标记负责，
@@ -296,57 +300,66 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
    *  有在途任务时先中止：切换会清空 activeTaskId，在途轮次的终态事件随即成为孤儿，
    *  既不收口消息也无法再被停止按钮触达。 */
   async function switchHistorySession(id: string): Promise<boolean> {
-    // 切会话即换对话现场：挂起的文件影响面板随旧会话失效（防御清空）
-    cancelPendingImpact()
-    historyError.value = null
-    if (id === sessionId.value) {
+    if (isRotating()) {
+      discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
+      return false
+    }
+    rotationInFlight += 1
+    try {
+      // 切会话即换对话现场：挂起的文件影响面板随旧会话失效（防御清空）
+      cancelPendingImpact()
+      historyError.value = null
+      if (id === sessionId.value) {
+        closeHistory()
+        return true
+      }
+      const entry = historyEntries.value.find(item => item.sessionId === id)
+      if (!entry) {
+        historyError.value = C().globalAssistant.historyUi.switchFailed
+        return false
+      }
+      const agent = agents.value.find(item => item.agentId === entry.agentId)
+      if (!agent) {
+        historyError.value = C().globalAssistant.historyUi.switchAgentMissing
+        return false
+      }
+      if (hasActiveChat.value) await abortChat()
+      // 中止等待窗（IPC 往返）内可能又受理了新任务：此刻切走会把它孤儿化（activeTaskId/chatState
+      // 随切换清空，终态事件被判孤儿、aiMode 的 chat 互斥永久占着旧 taskId），必须拒绝切换。
+      // 与 chat store 同款复核——切历史是纯本地操作，无主进程 task_running 闸门可依。
+      if (hasActiveChat.value) {
+        discreteMessage?.warning(C().uiMessages.switchSessionTaskStarted)
+        return false
+      }
+      // 当前会话沉淀（flush 走旧 sessionId 槽；新会话尚未产生消息时无槽可写，天然 no-op）
+      flushPersistTranscript()
+      sessionId.value = entry.sessionId
+      // 切历史换的是会话上下文：上一会话的接线段不得带到新会话首轮
+      pendingHandoff.value = null
+      try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
+      currentAgent.value = agent
+      hydrating = true
+      try { messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [] } finally { hydrating = false }
+      transcriptDirty = false
+      actions.value = []
+      clearTranscript(actionsKey())
+      activeTaskId.value = null
+      chatState.value = 'idle'
+      contextUsage.value = null
+      // 待送达条目归属会话（排队条目挂在旧 sessionId 上），切历史不得残留在新会话视图
+      pendingQueue.value = []
+      sessionModelId.value = null
+      sessionThinkingLevel.value = null
+      refreshModelPreview()
+      streamBuffers.clear()
+      skillsForAgent.value = []
+      void skillsLoader.load(agent.agentId)
       closeHistory()
+      historyEntries.value = listSessionHistory(sessionStorageKey())
       return true
+    } finally {
+      rotationInFlight -= 1
     }
-    const entry = historyEntries.value.find(item => item.sessionId === id)
-    if (!entry) {
-      historyError.value = C().globalAssistant.historyUi.switchFailed
-      return false
-    }
-    const agent = agents.value.find(item => item.agentId === entry.agentId)
-    if (!agent) {
-      historyError.value = C().globalAssistant.historyUi.switchAgentMissing
-      return false
-    }
-    if (hasActiveChat.value) await abortChat()
-    // 中止等待窗（IPC 往返）内可能又受理了新任务：此刻切走会把它孤儿化（activeTaskId/chatState
-    // 随切换清空，终态事件被判孤儿、aiMode 的 chat 互斥永久占着旧 taskId），必须拒绝切换。
-    // 与 chat store 同款复核——切历史是纯本地操作，无主进程 task_running 闸门可依。
-    if (hasActiveChat.value) {
-      discreteMessage?.warning(C().uiMessages.switchSessionTaskStarted)
-      return false
-    }
-    // 当前会话沉淀（flush 走旧 sessionId 槽；新会话尚未产生消息时无槽可写，天然 no-op）
-    flushPersistTranscript()
-    sessionId.value = entry.sessionId
-    // 切历史换的是会话上下文：上一会话的接线段不得带到新会话首轮
-    pendingHandoff.value = null
-    try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
-    currentAgent.value = agent
-    hydrating = true
-    try { messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [] } finally { hydrating = false }
-    transcriptDirty = false
-    actions.value = []
-    clearTranscript(actionsKey())
-    activeTaskId.value = null
-    chatState.value = 'idle'
-    contextUsage.value = null
-    // 待送达条目归属会话（排队条目挂在旧 sessionId 上），切历史不得残留在新会话视图
-    pendingQueue.value = []
-    sessionModelId.value = null
-    sessionThinkingLevel.value = null
-    refreshModelPreview()
-    streamBuffers.clear()
-    skillsForAgent.value = []
-    void skillsLoader.load(agent.agentId)
-    closeHistory()
-    historyEntries.value = listSessionHistory(sessionStorageKey())
-    return true
   }
   function removeHistorySession(id: string): void {
     // 当前会话不可删（正在进行时；「清空历史」同口径保留当前槽）
@@ -470,6 +483,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
 
   const streamHost = createStreamHost(streamBuffers, {
     findMessage: taskId => findAssistantMessageByTaskId(taskId),
+    findSubSessionMessage: subTaskId => findMessageWithSubSession(messages.value, subTaskId),
     // 合成宿主（直执行卡委派无父对话任务）：子会话 start 相建流式助手消息承载 SubAgentCard（label 即正文），
     // 主通道早到事件（直接导入的实时输出）建空正文宿主供增量续写；非合成前缀任务沿用早到缓冲（行为不变）
     ensureStreamingMessage: (taskId, label) => {
@@ -579,7 +593,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   }
 
   async function sendMessage(text: string, retryContextOverride?: ChatRetryContext, skipUserMessage = false, delivery: PendingDelivery = 'steer', internal = false): Promise<boolean> {
-    const agentId = currentAgent.value?.agentId
+    // 重试沿用原轮固化的代理身份：切代理后重试旧错误气泡仍回到原代理，不得被当前选择顶替
+    const agentId = retryContextOverride?.agentId || currentAgent.value?.agentId
     if (!agentId) return false
     if (isRotating()) {
       discreteWarnThrottled('chat-rotating', C().uiMessages.aiMutexBusy)
@@ -675,7 +690,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
           sessionId: requestSessionId,
           userContextFiles,
           delivery,
-          ...(handoff ? { handoff } : {}),
+          // 接力块须脱离响应式代理（clonePlain）再跨 IPC，否则结构化克隆整笔失败
+          ...(handoff ? { handoff: clonePlain(handoff) } : {}),
            ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
            ...(effectiveThinkingLevel ? { thinkingLevel: effectiveThinkingLevel } : {}),
          }) as AgentTurnResponse
@@ -699,6 +715,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       if (sendGeneration !== sendAbortGeneration) {
         await window.inkmind.globalAssistant.abort({ taskId: response.taskId }).catch(() => undefined)
         retractUserMessage()
+        // 本地中止 = 本次发送未被受理：接力块放回待用位，下一次发送仍能带上；
+        // 期间若 switchAgent 已生成新接力块则不覆盖
+        if (handoff && pendingHandoff.value === null) pendingHandoff.value = handoff
         return false
       }
       if (response.pending) {
@@ -1170,12 +1189,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       discreteMessage?.warning(config.importDialog.emptyHint)
       return false
     }
-    try {
-      // 授权登记键必须与随后的对话轮同键（GLOBAL_CHAT 的 historyKey = sessionId ?? agent:<id>），
-      // 否则 import_novel 的授权闸门找不到登记、导入第一步就被拒
-      await window.inkmind.globalAssistant.startImport({ sources, ...(sessionId.value ? { sessionId: sessionId.value } : {}) })
-    } catch (e) {
-      discreteMessage?.error(describeThrown(e, '启动导入失败'))
+    // 授权只登记在即将发起对话轮之前：面板/代理/互斥准备阶段的失败不得留下悬挂的来源导入授权
+    if (isRotating() || actionInFlight.value) {
+      discreteMessage?.warning(config.importDialog.notStarted)
       return false
     }
     // 导入全程在对话里可见：展开助手面板后再发起对话（面板折叠时导入会跑在不可见的会话里，
@@ -1189,12 +1205,24 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       return false
     }
     if (!currentAgent.value) await loadAgents()
+    if (!currentAgent.value || isRotating() || actionInFlight.value) {
+      discreteMessage?.warning(config.importDialog.notStarted)
+      return false
+    }
+    try {
+      // 授权登记键必须与随后的对话轮同键（GLOBAL_CHAT 的 historyKey = sessionId ?? agent:<id>），
+      // 否则 import_novel 的授权闸门找不到登记、导入第一步就被拒
+      await window.inkmind.globalAssistant.startImport({ sources, ...(sessionId.value ? { sessionId: sessionId.value } : {}) })
+    } catch (e) {
+      discreteMessage?.error(describeThrown(e, '启动导入失败'))
+      return false
+    }
     // 等价指令经标准对话入口发出（与手打同一条 GLOBAL_CHAT 路径：用户气泡、转录落盘、
     // 运行态与插话/排队语义全部复用），主进程那一步只做来源授权登记
     const text = config.assistantTemplate.replaceAll('{sources}', () => sources.join('、'))
     const sent = await sendMessage(text)
     if (!sent) {
-      // 来源授权已登记但对话轮未受理（无可用代理/互斥）：弹窗不能静默停在原地
+      // 来源授权已登记但对话轮未受理（授权登记与发送之间的竞态/本地中止）：弹窗不能静默停在原地
       discreteMessage?.warning(config.importDialog.notStarted)
       return false
     }

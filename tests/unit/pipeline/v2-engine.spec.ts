@@ -734,6 +734,46 @@ describe('Engine 2.0', () => {
     }
   })
 
+  it('运行中修改 agents/custom-agents.json：配置指纹按真实子目录路径感知并刷新供应商缓存', async () => {
+    const original = C()
+    setAppConstants({
+      ...original,
+      pipeline: {
+        ...original.pipeline,
+        providerGate: { ...original.pipeline.providerGate, minConcurrency: 1, maxConcurrency: 1, slotPollMs: 1 },
+      },
+    })
+    workflowLaunch.mode = 'parallel'
+    let releaseB: (() => void) | undefined
+    workflowLaunch.beforeB = new Promise<void>(resolve => { releaseB = resolve })
+    let releaseA: ((value: ReturnType<typeof outcome>) => void) | undefined
+    runUnitMock.mockImplementation(({ unit }: { unit: { key: string } }) => {
+      if (unit.key === 'a') return new Promise<ReturnType<typeof outcome>>(resolve => { releaseA = resolve })
+      return Promise.resolve(outcome('completed', 'b'))
+    })
+    try {
+      const handle = start()
+      await vi.waitFor(() => expect(runUnitMock).toHaveBeenCalledTimes(1))
+      const agentDir = join(cwd, '.inkmind')
+      const agentsDir = join(agentDir, C().paths.agentDir)
+      await mkdir(agentsDir, { recursive: true })
+      await writeFile(join(agentsDir, C().paths.customAgentsFile), JSON.stringify({ agents: [] }), 'utf-8')
+      runtimeState.providerId = 'provider-custom'
+      releaseB?.()
+      await vi.waitFor(() => {
+        expect(runtimeState.describeCalls).toContainEqual({ agentId: 'writer', providerId: 'provider-custom' })
+        expect(runUnitMock).toHaveBeenCalledTimes(2)
+      }, { timeout: 500 })
+      releaseA?.(outcome('completed', 'a'))
+      await handle.settled()
+      expect((await readRun(cwd, 'n1', 'r1'))?.status).toBe('completed')
+    } finally {
+      releaseB?.()
+      releaseA?.(outcome('completed', 'a'))
+      setAppConstants(original)
+    }
+  })
+
   it('活动运行存在时拒绝第二次启动', async () => {
     let release: (() => void) | undefined
     runUnitMock.mockImplementation(async ({ unit }: { unit: { key: string } }) => {
@@ -952,12 +992,15 @@ describe('Engine 2.0', () => {
       await handle.settled()
       expect((await readRun(cwd, 'n1', 'r1'))?.status).toBe('paused')
       // 首拍恢复失败 → 退避表耗尽：清空 retryAt 并持久化失败档位，重启扫描不得复活
-      await new Promise(resolve => setTimeout(resolve, 150))
+      // 用 waitFor 而非固定睡眠：失败重排要落事件日志/摘要，Windows 并发写盘时固定 150ms 可能不够
+      await vi.waitFor(async () => {
+        const current = await readRun(cwd, 'n1', 'r1')
+        expect(current?.retryAt).toBeUndefined()
+        expect((current as PipelineRun & { networkResumeFailures?: number }).networkResumeFailures).toBe(1)
+      }, { timeout: 5000 })
       const run = await readRun(cwd, 'n1', 'r1')
       expect(run?.status).toBe('paused')
       expect(run?.attempt).toBe(1)
-      expect(run?.retryAt).toBeUndefined()
-      expect((run as PipelineRun & { networkResumeFailures?: number }).networkResumeFailures).toBe(1)
     } finally {
       resumeBehavior.failOnce = false
       setAppConstants(original)

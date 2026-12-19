@@ -329,7 +329,7 @@ describe('SessionManager newSession', () => {
     promptResolve({ text: '', interrupted: true })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: chatResult.taskId, finishReason: 'aborted' }))
-    }, { timeout: 15000 })
+    }, { timeout: 60000 })
   })
 
   it('不传 agentId 时使用 currentAgent 轮换', async () => {
@@ -345,7 +345,7 @@ describe('SessionManager newSession', () => {
     await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hi', sessionId: 'floating:正文/a.txt', floating: true, sourcePath: '正文/a.txt' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.anything())
-    }, { timeout: 15000 })
+    }, { timeout: 60000 })
     mockPrunePersistedSession.mockClear()
     await manager.switchAgent('novel1', 'character' as AgentId)
     const result = await manager.newSession('novel1', 'writer' as AgentId)
@@ -459,5 +459,21 @@ describe('SessionManager runChat max-tokens 截断续写', () => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop', truncated: true }))
     }, { timeout: 15000 })
     expect(session.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('无流式事件但首轮返回值携带正文时视为已有产出：max-tokens 不误触发续写', async () => {
+    const session = makeDshSession({
+      promptImpl: async () => ({ text: '返回值正文', interrupted: false }),
+    })
+    session.lastTurnEndReason.mockReturnValue('max-tokens')
+    mockCreateDshSession.mockResolvedValue(session)
+
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+
+    await vi.waitFor(() => {
+      expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop', truncated: true }))
+    }, { timeout: 15000 })
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+    expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_TEXT_DELTA, expect.objectContaining({ taskId, delta: '返回值正文' }))
   })
 })

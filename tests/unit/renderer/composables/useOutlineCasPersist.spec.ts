@@ -175,6 +175,37 @@ describe('useOutlineCasPersist', () => {
     expect(h.saveState.value).toBe('saved')
   })
 
+  it('STALE 后作废已排队旧内容：不覆盖重载回来的磁盘内容，随后新保存正常落盘', async () => {
+    const staleGate = Promise.withResolvers<never>()
+    const api = setupEditor({
+      applyOutline: vi.fn()
+        .mockImplementationOnce(() => staleGate.promise)
+        .mockResolvedValue({}),
+      readOutline: vi.fn(async () => ({ mtimeMs: 300, hash: 'hash-3' })),
+    })
+    let h!: ReturnType<typeof harness>
+    h = harness({
+      reloadKeepMode: async () => {
+        h.stamp.value = { mtimeMs: 300, hash: 'hash-3' }
+        h.current.value = '磁盘新内容'
+      },
+    })
+    const first = h.persist('旧内容一')
+    const second = h.persist('旧内容二')
+    staleGate.reject(new Error(C().uiMessages.outlineStaleConflict))
+
+    await expect(first).resolves.toBe(false)
+    await expect(second).resolves.toBe(false)
+    // 第二笔基于旧基线的排队内容被世代守卫跳过，不得以重载后的新戳覆盖磁盘
+    expect(api.applyOutline).toHaveBeenCalledTimes(1)
+    expect(h.stamp.value).toEqual({ mtimeMs: 300, hash: 'hash-3' })
+
+    // 重载后的新保存捕获新世代并携带重载刷新后的版本戳
+    await expect(h.persist('新内容')).resolves.toBe(true)
+    expect(api.applyOutline).toHaveBeenCalledTimes(2)
+    expect(api.applyOutline.mock.calls[1][0]).toMatchObject({ content: '新内容', mtimeMs: 300, hash: 'hash-3' })
+  })
+
   it('waitIdle：等待串行队列收口并返回最后一笔结果，失败后返回 false 不抛出', async () => {
     const api = setupEditor()
     const h = harness()

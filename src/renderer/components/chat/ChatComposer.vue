@@ -59,6 +59,9 @@
 
     <slot name="extras" />
 
+    <!-- 输入区上方 dock 槽（官方 conversation.input.dock）：按官方排序 Queue（20）紧贴输入卡之前 -->
+    <slot name="composer-dock" />
+
     <!-- 排队区汇总条：排队消息不进消息流，送达前可提升为插话或撤回 -->
     <PendingQueueDock
       v-if="pendingItems.length > 0"
@@ -115,7 +118,7 @@ withDefaults(defineProps<{
   currentAgent: AgentMeta | null
   skills?: readonly SkillManifest[]
   sendHandler?: (text: string, delivery: PendingDelivery) => Promise<boolean>
-  /** 是否展示内置斜杠命令（/compact、/goal）：只有能真正执行命令面的宿主才开（全局助手无该通道） */
+  /** 是否展示内置斜杠命令（/compact）：只有能真正执行命令面的宿主才开（全局助手无该通道） */
   showBuiltinCommands?: boolean
   pendingItems?: readonly PendingQueueItem[]
   /** 管理动作在途的条目 id（透传排队区，按钮据此禁用） */

@@ -16,6 +16,10 @@
         @update:value="(value: boolean) => handleToggle(value)"
       />
     </div>
+    <div v-if="store.trayError" class="tray-error">
+      <n-alert :title="store.trayError || trayUi.loadFailed" type="error" show-icon />
+      <n-button size="small" @click="loadTray">{{ settingsUi.retry }}</n-button>
+    </div>
   </div>
 </template>
 
@@ -30,10 +34,13 @@ const store = useSettingsStore()
 const message = useMessage()
 // 界面文案真源 defaults/constants.json tray.ui（禁硬编码）
 const trayUi = C().tray.ui
+const settingsUi = C().settings.ui
 
-onMounted(() => {
+function loadTray(): void {
   void store.loadTraySettings()
-})
+}
+
+onMounted(loadTray)
 
 async function handleToggle(nextEnabled: boolean): Promise<void> {
   try {
@@ -50,4 +57,5 @@ async function handleToggle(nextEnabled: boolean): Promise<void> {
 .tray-intro { margin: 0; color: var(--ink-text-sub); font-size: var(--ink-fs-sm); }
 .tray-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ink-sp-4); padding: var(--ink-sp-3); border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); }
 .tray-label { color: var(--ink-text); font-size: var(--ink-fs-base); font-weight: 600; }
+.tray-error { display: grid; gap: var(--ink-sp-2); }
 </style>

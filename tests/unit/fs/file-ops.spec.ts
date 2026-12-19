@@ -1009,6 +1009,29 @@ describe('resolveEntryAbsPath', () => {
   })
 })
 
+describe('moveEntry/copyEntry 自嵌套大小写不敏感判定', () => {
+  it('大小写变体指向同一目录/子目录时拒绝（不区分大小写文件系统口径）', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      await mkdir(join(cwd, 'Src', 'sub'), { recursive: true })
+      await expect(moveEntry(cwd, 'Src', 'src')).rejects.toThrow('不能将目录移动到自身或其子目录内')
+      await expect(moveEntry(cwd, 'Src', 'SRC/sub')).rejects.toThrow('不能将目录移动到自身或其子目录内')
+      await expect(copyEntry(cwd, 'Src', 'src')).rejects.toThrow('不能将目录复制到自身或其子目录内')
+      await expect(copyEntry(cwd, 'Src', 'Src/SUB')).rejects.toThrow('不能将目录复制到自身或其子目录内')
+      // 仅前缀相似的同级目录不是子树，放行
+      await mkdir(join(cwd, 'Src2'), { recursive: true })
+      await mkdir(join(cwd, 'Src3'), { recursive: true })
+      await copyEntry(cwd, 'Src', 'Src2')
+      expect(existsSync(join(cwd, 'Src2', 'Src', 'sub'))).toBe(true)
+      await moveEntry(cwd, 'Src', 'Src3')
+      expect(existsSync(join(cwd, 'Src3', 'Src'))).toBe(true)
+    } finally {
+      if (descriptor) Object.defineProperty(process, 'platform', descriptor)
+    }
+  })
+})
+
 // 角色设计目录就是普通目录（字段注册表与档案保留名闸门随角色档案 JSON 一起退役）：
 // createEntry/moveEntry/copyEntry 在该目录内不再有任何保留名拒绝面
 describe('角色设计目录（普通目录语义，无保留名闸门）', () => {

@@ -21,6 +21,8 @@ import {
   optionalHandoff,
 } from '../../../src/main/ipc/validation.js'
 import { C } from '../../../src/shared/app-config.js'
+import { isVersionRepoPath } from '../../../src/main/agent/version-paths.js'
+import { lockKey } from '../../../src/main/fs/status-store.js'
 
 const MESSAGE = '参数无效'
 
@@ -60,9 +62,11 @@ describe('requireRelativePath', () => {
       expect(() => requireRelativePath('./a.md', MESSAGE)).toThrow(MESSAGE)
     })
 
-    it('allowDot=true 时 "." 单独作为目录根合法（editor 口径）', () => {
+    it('allowDot=true 时 "." 单独作为目录根合法且返回规范形（折叠 ./ 段，防绕过版本仓库/锁键）', () => {
       expect(requireRelativePath('.', MESSAGE, { allowDot: true })).toBe('.')
-      expect(requireRelativePath('./a.md', MESSAGE, { allowDot: true })).toBe('./a.md')
+      expect(requireRelativePath('./a.md', MESSAGE, { allowDot: true })).toBe('a.md')
+      expect(requireRelativePath('a/./b.md', MESSAGE, { allowDot: true })).toBe('a/b.md')
+      expect(requireRelativePath('./', MESSAGE, { allowDot: true, stripTrailingSlash: true })).toBe('.')
     })
   })
 
@@ -83,9 +87,10 @@ describe('requireRelativePath', () => {
       expect(() => requireRelativePath('dest/', MESSAGE)).toThrow(MESSAGE)
     })
 
-    it('stripTrailingSlash=true 时放行结尾斜杠且返回值保留原样（editor 目录惯例）', () => {
-      expect(requireRelativePath('dest/', MESSAGE, { stripTrailingSlash: true })).toBe('dest/')
-      expect(requireRelativePath('dest//', MESSAGE, { stripTrailingSlash: true })).toBe('dest//')
+    it('stripTrailingSlash=true 时放行结尾斜杠并归一为规范形（editor 目录惯例）', () => {
+      expect(requireRelativePath('dest/', MESSAGE, { stripTrailingSlash: true })).toBe('dest')
+      expect(requireRelativePath('dest//', MESSAGE, { stripTrailingSlash: true })).toBe('dest')
+      expect(requireRelativePath('  dest/  ', MESSAGE, { stripTrailingSlash: true })).toBe('dest')
       // 纯斜杠串剥除后为空仍拒绝
       expect(() => requireRelativePath('/', MESSAGE, { stripTrailingSlash: true })).toThrow(MESSAGE)
     })
@@ -104,9 +109,21 @@ describe('requireRelativePath', () => {
   it('组合规则（editor 口径）：allowDot + rejectColon + stripTrailingSlash', () => {
     const rules = { allowDot: true, rejectColon: true, stripTrailingSlash: true }
     expect(requireRelativePath('.', MESSAGE, rules)).toBe('.')
-    expect(requireRelativePath('dest/', MESSAGE, rules)).toBe('dest/')
+    expect(requireRelativePath('dest/', MESSAGE, rules)).toBe('dest')
+    expect(requireRelativePath('./dest/./a.md', MESSAGE, rules)).toBe('dest/a.md')
     expect(() => requireRelativePath('a.txt:stream', MESSAGE, rules)).toThrow(MESSAGE)
     expect(() => requireRelativePath('../outside.md', MESSAGE, rules)).toThrow(MESSAGE)
+  })
+
+  it('返回值规范形与版本仓库/锁键口径一致：./ 与结尾斜杠变体不再绕开', () => {
+    const rules = { allowDot: true, rejectColon: true, stripTrailingSlash: true }
+    const variants = ['./正文/第一章.md', '正文/第一章.md/', '正文\\./第一章.md']
+    for (const variant of variants) {
+      const canonical = requireRelativePath(variant, MESSAGE, rules)
+      expect(canonical).toBe('正文/第一章.md')
+      expect(isVersionRepoPath(canonical)).toBe(true)
+      expect(lockKey(canonical)).toBe(lockKey('正文/第一章.md'))
+    }
   })
 })
 

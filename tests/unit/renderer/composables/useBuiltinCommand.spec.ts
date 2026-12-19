@@ -5,7 +5,7 @@
  * 成功以转录消息插入消息流（输出为空回退「命令 /x 已执行」文案）、
  * 失败（success=false 且带/不带 error）与抛异常均弹中文 toast 并返回 false，不向调用方抛错。
  */
-import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import type { useChatStore } from '@/renderer/stores/chat'
 
 const errorSpy = vi.hoisted(() => vi.fn())
@@ -13,13 +13,10 @@ const warnThrottledSpy = vi.hoisted(() => vi.fn())
 const runCommandMock = vi.hoisted(() => vi.fn())
 
 // discrete 模块 import 即挂载 naive-ui DOM 容器（node 环境不可用）：整体 mock；
-// 命令面 store 同样替换为最小桩，断言锚定 hoisted mock
+// 主进程命令面经 window.inkmind.agent.runCommand 触达，断言锚定 hoisted mock
 vi.mock('@/renderer/composables/discrete', () => ({
   discreteMessage: { error: errorSpy },
   discreteWarnThrottled: warnThrottledSpy,
-}))
-vi.mock('@/renderer/stores/agent-goal', () => ({
-  useAgentGoalStore: () => ({ runCommand: runCommandMock }),
 }))
 
 import { runBuiltinCommand } from '@/renderer/composables/useBuiltinCommand'
@@ -39,6 +36,9 @@ beforeEach(() => {
   errorSpy.mockReset()
   warnThrottledSpy.mockReset()
   runCommandMock.mockReset()
+  ;(globalThis as Record<string, unknown>).window = {
+    inkmind: { agent: { runCommand: runCommandMock } },
+  }
   appendCommandTranscript = vi.fn()
   // 真实 store 的 beginCommand/endCommand 语义桩：互斥标志 + 首调占用成功
   let commandInFlight = false
@@ -54,6 +54,10 @@ beforeEach(() => {
     beginCommand,
     endCommand,
   } as unknown as ChatStore
+})
+
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>).window
 })
 
 describe('runBuiltinCommand', () => {
@@ -87,20 +91,20 @@ describe('runBuiltinCommand', () => {
   it('成功但输出为空：回退「命令 /x 已执行」转录文案', async () => {
     runCommandMock.mockResolvedValue({ success: true, output: '' })
 
-    const accepted = await runBuiltinCommand(chatStore, '/goal', 'goal')
+    const accepted = await runBuiltinCommand(chatStore, '/compact', 'compact')
 
     expect(accepted).toBe(true)
-    expect(appendCommandTranscript).toHaveBeenCalledWith('/goal', '命令 /goal 已执行')
+    expect(appendCommandTranscript).toHaveBeenCalledWith('/compact', '命令 /compact 已执行')
     expect(endCommand).toHaveBeenCalledTimes(1)
   })
 
   it('失败且带 error：弹错误原文并返回 false', async () => {
-    runCommandMock.mockResolvedValue({ success: false, error: '目标会话不存在' })
+    runCommandMock.mockResolvedValue({ success: false, error: '没有可压缩的历史消息' })
 
-    const accepted = await runBuiltinCommand(chatStore, '/goal', 'goal')
+    const accepted = await runBuiltinCommand(chatStore, '/compact', 'compact')
 
     expect(accepted).toBe(false)
-    expect(errorSpy).toHaveBeenCalledWith('目标会话不存在')
+    expect(errorSpy).toHaveBeenCalledWith('没有可压缩的历史消息')
     expect(appendCommandTranscript).not.toHaveBeenCalled()
     expect(endCommand).toHaveBeenCalledTimes(1)
   })
@@ -133,7 +137,7 @@ describe('runBuiltinCommand', () => {
 
     const first = runBuiltinCommand(chatStore, '/compact', 'compact')
     // 首条命令在 await 期间仍占用互斥（真实 store 的 commandInFlight 语义）
-    const second = await runBuiltinCommand(chatStore, '/goal', 'goal')
+    const second = await runBuiltinCommand(chatStore, '/compact', 'compact')
 
     expect(second).toBe(false)
     expect(runCommandMock).toHaveBeenCalledTimes(1)

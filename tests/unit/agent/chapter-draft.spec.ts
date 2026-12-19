@@ -270,6 +270,19 @@ describe('硬停', () => {
     expect(appendOk(draftId, ['好段。']).hardStopped).toBe(false)
     expect(chapterDraftSnapshot(draftId)?.hardStopped).toBe(false)
   })
+
+  it('同一批块内连续拒收达上限立即硬停：后续好块不得清零绕过', () => {
+    const draftId = begin()
+    const limit = C().chapterDraft.maxConsecutiveRejections
+    const outcome = appendOk(draftId, [...Array.from({ length: limit }, () => BROKEN), '好段。'])
+    expect(outcome.hardStopped).toBe(true)
+    expect(outcome.acceptedCount).toBe(0)
+    expect(outcome.receipts).toHaveLength(limit)
+    expect(chapterDraftSnapshot(draftId)).toMatchObject({ hardStopped: true, blockCount: 0 })
+    const after = appendOk(draftId, ['后续好段。'])
+    expect(after.receipts).toEqual([])
+    expect(after.hardStopped).toBe(true)
+  })
 })
 
 describe('commitChapterDraft 落盘', () => {
@@ -333,6 +346,19 @@ describe('commitChapterDraft 落盘', () => {
     // 磁盘内容不变（零差异），但版本历史里多了一个可回滚节点
     expect(await readFile(join(cwd, BODY), 'utf-8')).toBe(before)
     expect(chapterDraftSnapshot(second)).toBeNull()
+  })
+
+  it('起草期间空文件被外部删除：首次提交按冲突 rebase 为缺失基线，重试新建落盘', async () => {
+    await writeFile(join(cwd, BODY), '', 'utf-8')
+    const draftId = begin()
+    appendOk(draftId, ['第1章 起', '段一。'])
+    await rm(join(cwd, BODY))
+    const first = await commitChapterDraft(draftId, commitOptions())
+    expect(first.ok).toBe(false)
+    expect(first.reason).toBe(C().uiMessages.chapterDraftConflictRebased)
+    const retry = await commitChapterDraft(draftId, commitOptions())
+    expect(retry.ok).toBe(true)
+    expect(await readFile(join(cwd, BODY), 'utf-8')).toContain('段一。')
   })
 })
 

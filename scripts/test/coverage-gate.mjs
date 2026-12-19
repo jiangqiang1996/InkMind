@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// 覆盖率门禁：逐文件复核 vitest 覆盖率 json-summary，强制「行 + 函数」均 100%。
+// 覆盖率门禁：逐文件复核 vitest 覆盖率 json-summary，要求「行 + 函数」均 100%；
+// 仅 scripts/test/coverage-exemptions.json 登记且未超声明上限的构造不可达缺口按警告放行。
 // 口径 = vitest.config.ts 的 coverage.include/exclude（test:coverage 产出 coverage/coverage-summary.json）；
 // 无可执行代码的文件（total === 0）视为达标。分支/语句不设门禁（仓库约定：行+函数 100%）。
 // fail-closed：预期文件集由 vitest.config.ts 的 include/exclude 独立推导，摘要缺项/零文件/总体不足
-// 一律判失败——否则「摘要为空」会被当成 100% 通过，门禁形同虚设。
+// 一律判失败——否则「摘要为空」会被当成 100% 通过，门禁形同虚设；总体未达 100% 仅在缺口全部
+// 来自已登记豁免时放行（规则详解见 docs/coverage.md）。
 // 用法：node scripts/test/coverage-gate.mjs [summaryJson 路径]，缺省 coverage/coverage-summary.json。
 //
-// 构造不可达豁免：scripts/test/coverage-exemptions.json 登记「源码级证明不可达、且刻意保留」的
-// 缺口（同一不变量的重复判定 / 安全纵深 / 状态机纵深）。门禁对其余文件仍严格 fail-closed；
-// 豁免必须写明理由、不得超过声明上限、路径须真实存在，否则一律判失败（详见 loadExemptions）。
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
-import { resolve, relative, join, sep } from 'node:path'
+// 构造不可达豁免：scripts/test/coverage-exemptions.json 登记「源码级证明不可达或单测无法稳定构造、
+// 且刻意保留」的缺口（同一不变量的重复判定 / 安全纵深 / 状态机纵深）。门禁对其余文件仍严格
+// fail-closed；豁免必须写明理由、不得超过声明上限、路径须存在于预期文件集，否则一律判失败（详见 loadExemptions）。
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
+import { resolve, relative, join } from 'node:path'
 
 const summaryPath = resolve(process.argv[2] ?? 'coverage/coverage-summary.json')
 if (!existsSync(summaryPath)) {
@@ -218,4 +220,7 @@ if (total.lines.pct !== 100 || total.functions.pct !== 100) {
   }
 }
 if (failed) process.exit(1)
-console.log(`[coverage-gate] ${hardOffenders.length === 0 ? '全部文件行+函数覆盖率 100%' : ''}${exemptOffenders.length > 0 ? `，另有 ${exemptOffenders.length} 个构造不可达豁免` : ''}，门禁通过`)
+const summaryText = exemptOffenders.length > 0
+  ? `全部非豁免文件行+函数覆盖率 100%，另有 ${exemptOffenders.length} 个已登记构造不可达豁免按上限放行`
+  : '全部文件行+函数覆盖率 100%'
+console.log(`[coverage-gate] ${summaryText}，门禁通过`)

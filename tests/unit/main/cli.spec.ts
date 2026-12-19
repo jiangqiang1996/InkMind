@@ -88,7 +88,11 @@ vi.mock('../../../src/main/agent/import-staging.js', () => ({ resolveImportSourc
 const mockRegisterImportIntent = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/agent/global-mount-registry.js', () => ({ registerImportIntent: mockRegisterImportIntent }))
 const mockAssertAgentScopeForList = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('../../../src/main/ipc/agent-scope.js', () => ({ assertAgentScopeForList: mockAssertAgentScopeForList }))
+const mockAssertAgentScopeForNovel = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('../../../src/main/ipc/agent-scope.js', () => ({
+  assertAgentScopeForList: mockAssertAgentScopeForList,
+  assertAgentScopeForNovel: mockAssertAgentScopeForNovel,
+}))
 const mockListPipelines = vi.hoisted(() => vi.fn())
 const mockGetPipeline = vi.hoisted(() => vi.fn())
 const mockAssertBlockAgentsRegistered = vi.hoisted(() => vi.fn(async () => undefined))
@@ -174,6 +178,8 @@ const mockSdk = vi.hoisted(() => ({
   lastPromptText: '',
   /** dispose 拒绝桩：CLI 的 finally 必须吞掉销毁失败并按任务结果收口 */
   disposeRejects: false,
+  /** 会话 prompt 返回的正文（空串用于驱动 max-tokens 无产出续写守卫） */
+  promptText: 'ok',
 }))
 vi.mock('../../../src/main/agent/dsh-runtime.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../src/main/agent/dsh-runtime.js')>()
@@ -188,7 +194,7 @@ vi.mock('../../../src/main/agent/dsh-runtime.js', async importOriginal => {
         prompt: async (text?: string) => {
           mockSdk.lastPromptText = String(text ?? '')
           for (const event of mockSdk.events) subscriber?.(event)
-          return { text: 'ok', interrupted: false }
+          return { text: mockSdk.promptText, interrupted: false }
         },
         abort: () => {},
         dispose: async () => {
@@ -247,6 +253,7 @@ beforeEach(() => {
   mockSdk.turnEndReason = 'completed'
   mockSdk.lastPromptText = ''
   mockSdk.disposeRejects = false
+  mockSdk.promptText = 'ok'
   mockExistsSync.mockReturnValue(false)
   mockStatSync.mockReturnValue({ isDirectory: () => false })
   mockEngine.hasActiveRun.mockReturnValue(false)
@@ -520,10 +527,30 @@ describe('run 一次性任务', () => {
     const custom = makeIo()
     expect(await runCli(['run', '任务', '--agent', 'my-run-agent'], custom.io)).toBe(0)
     expect((mockSdk.lastOptions as { agentId: string }).agentId).toBe('my-run-agent')
+    expect(mockAssertAgentScopeForNovel).toHaveBeenLastCalledWith('my-run-agent', undefined)
 
     const bad = makeIo()
     expect(await runCli(['run', '任务', '--agent', 'nope'], bad.io)).toBe(1)
     expect(bad.stderr[0]).toContain('代理无效：nope')
+  })
+
+  it('run 走小说域作用域/作品类型裁决：按目标小说 kind 校验；无小说走列表域裁决', async () => {
+    mockListNovels.mockResolvedValue([{ id: 'nv-1', name: '剧本甲', chapterCount: 0, path: 'C:/ws/nv-1', kind: 'screenplay' }])
+    expect(await runCli(['run', '任务', '--agent', 'writer'], makeIo().io)).toBe(0)
+    expect(mockAssertAgentScopeForNovel).toHaveBeenLastCalledWith('writer', 'screenplay')
+
+    mockAssertAgentScopeForNovel.mockRejectedValueOnce(new Error('代理「写作」不适用于当前剧本项目'))
+    const denied = makeIo()
+    expect(await runCli(['run', '任务', '--agent', 'writer'], denied.io)).toBe(1)
+    expect(denied.stderr[0]).toContain('不适用于当前剧本项目')
+
+    mockListNovels.mockResolvedValue([])
+    expect(await runCli(['run', '任务'], makeIo().io)).toBe(0)
+    expect(mockAssertAgentScopeForList).toHaveBeenLastCalledWith(C().agents.generalId)
+    mockAssertAgentScopeForList.mockRejectedValueOnce(new Error('代理「全局助手」不可在列表页使用'))
+    const listDenied = makeIo()
+    expect(await runCli(['run', '任务'], listDenied.io)).toBe(1)
+    expect(listDenied.stderr[0]).toContain('不可在列表页使用')
   })
 
   it('运行失败时退出码 1 并回显原因', async () => {
@@ -536,6 +563,7 @@ describe('run 一次性任务', () => {
   it('max-tokens 截断且无可见产出：续写守卫闭包被求值并同会话续写；结束补空行', async () => {
     // 截断 + 无产出驱动 promptWithContinuation 的 hasOutput/aborted 两个守卫闭包（都取值为假 → 续写）
     mockSdk.turnEndReason = 'max-tokens'
+    mockSdk.promptText = ''
     const io = makeIo()
     expect(await runCli(['run', '任务'], io.io)).toBe(0)
     // 无流式产出：非 JSON 模式补一行空行（与有产出时的尾部换行对称）

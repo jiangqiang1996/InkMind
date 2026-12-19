@@ -21,6 +21,7 @@ export async function promptWithContinuation(
   while (
     session.lastTurnEndReason() === 'max-tokens'
     && continuations < maxContinuations
+    && !outcome.text.trim()
     && !guards.hasOutput()
     && !guards.aborted()
   ) {

@@ -1,5 +1,5 @@
 // 会话直写车道（对话轮与命令面临时会话共用）：写入基线 CAS、并发串行、部分成功记账与观察回填。
-// 从 SessionManager.runChat 内联闭包抽出，避免命令面/goal 续行会话另写一份简化版导致
+// 从 SessionManager.runChat 内联闭包抽出，避免命令面临时会话另写一份简化版导致
 // 两条车道的漂移保护、版本记账与失败语义分叉。
 import { join } from 'node:path'
 import type { AgentFileCommit, AgentReadObservation, AgentWriteRequest } from './dsh-tools.js'
@@ -16,7 +16,7 @@ export interface SessionWriteLaneOptions {
   cwd: string
   /** 观察台账（模型最近一次观察到的内容；写入基线单一真源） */
   observations: Map<string, string | null>
-  /** 写入归属引用：goal 续行轮会改指到该轮 taskId，每次写入现取 */
+  /** 写入归属引用：按当前任务 id 记账，每次写入现取 */
   taskIdRef: { taskId: string }
   /** 会话是否已中止/关闭：为真时拒绝新的直写 */
   aborted?: () => boolean

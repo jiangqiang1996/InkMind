@@ -10,6 +10,7 @@ import { C } from './app-config.js'
 import { fileExtension } from './file-name.js'
 import { parseJsonSource } from './json-source.js'
 import { isRecord } from './record.js'
+import { isSafePathSegment } from './rel-path.js'
 
 /** 画布取景（平移 + 缩放） */
 interface CharacterGraphView {
@@ -43,7 +44,8 @@ export function isCharacterGraphFileName(fileName: string): boolean {
 
 /**
  * 排除路径规范化：只接受关系图目录内的相对路径。
- * 反斜杠归一为 `/`、去掉前导 `./`、拒绝空段/`.`/`..`/绝对路径/盘符与超长路径；
+ * 反斜杠归一为 `/`、去掉前导 `./`、拒绝绝对路径/盘符与超长路径；
+ * 每段复用 isSafePathSegment（空段/`.`/`..`、控制字符、Windows 非法字符、保留设备名与段尾点/空格）；
  * 任何不合法取值返回 null（解析层据此报错，写入层据此跳过）。
  */
 export function normalizeGraphExcludePath(value: unknown): string | null {
@@ -53,7 +55,7 @@ export function normalizeGraphExcludePath(value: unknown): string | null {
   if (path === '' || path.length > C().characterGraph.maxExcludePathLength) return null
   if (path.startsWith('/') || /^[a-z]:/i.test(path)) return null
   const segments = path.split('/')
-  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return null
+  if (segments.some(segment => !isSafePathSegment(segment))) return null
   return segments.join('/')
 }
 

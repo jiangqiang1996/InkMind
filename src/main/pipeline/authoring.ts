@@ -375,13 +375,14 @@ async function prepareStageBlocks(
       ...structuredClone(block),
       children: await prepareStageBlocks(block.children, phase, batchSize, inventory, generation, semanticPartial, cwd, true, scope, scopeKinds),
     }
-    // 作者显式写了起点（第 M 项起 / 后 N 项）：批量缩减只压数量，保留起点语义；否则按 前 N 项 收口
+    // 作者显式写了起点（第 M 项起 / 后 N 项）：批量缩减只压数量，保留起点语义；
+    // 只写 from 不给 limit 时同样以 batchSize 封顶，不能让无 limit 绕过单代批量上限。
     const authoredStart = loop.select?.from
     const authoredCount = loop.select?.limit
-    if (authoredStart !== undefined) {
-      loop.select = { ...loop.select, limit: authoredCount !== undefined ? Math.min(authoredCount, batchSize) : undefined, from: authoredStart }
-    } else {
-      loop.select = { ...loop.select, limit: Math.min(authoredCount ?? batchSize, batchSize) }
+    loop.select = {
+      ...loop.select,
+      ...(authoredStart !== undefined ? { from: authoredStart } : {}),
+      limit: Math.min(authoredCount ?? batchSize, batchSize),
     }
     if (loop.select.only === undefined) loop.select.only = phase === 'body' ? 'unsatisfied' : 'missing'
     if (phase === 'body' && loop.source.kind === 'chapters' && loop.source.from === 'outline') {
@@ -394,14 +395,21 @@ async function prepareStageBlocks(
       const loopBatchSize = loop.select.limit ?? batchSize
       if (loop.source.kind === 'items') {
         loop.source = { ...loop.source, items: rotate(loop.source.items, (generation - 1) * loopBatchSize).slice(0, loopBatchSize) }
+        // 轮转后的 source 已是本代切片：残留 from 会把已切片子集再次从旧起点截断（常为空集）
+        delete loop.select.from
+        loop.select.limit = loopBatchSize
       } else if (loop.source.kind === 'chapter-items') {
         loop.source = { ...loop.source, items: rotate(loop.source.items, (generation - 1) * loopBatchSize).slice(0, loopBatchSize) }
+        delete loop.select.from
+        loop.select.limit = loopBatchSize
       } else if (loop.source.kind === 'catalog') {
         const resolved = await resolveWorkSet(loop.source, { only: 'all' }, undefined, {
           cwd, scope, scopeKinds, isSatisfied: () => true,
         }, [loop.id])
         const selected = rotate(resolved.items, (generation - 1) * loopBatchSize).slice(0, loopBatchSize)
         loop.source = { kind: 'items', items: selected.map(item => item.label) }
+        delete loop.select.from
+        loop.select.limit = loopBatchSize
       } else {
         // 文件/清单/卷/章节源保留原 kind：轮转交给 missing/unsatisfied 的磁盘判定逐代推进，
         // 不能冻结成 chapter-items，否则会改变章节域注入与卷作用域。
@@ -419,8 +427,8 @@ async function estimateUnits(blocks: readonly PipelineBlock[], cwd: string): Pro
       if (block.enabled === false) continue
       if (block.kind === 'task') { total++; continue }
       if (block.kind === 'group') { total += await count(block.children, scope, scopeKinds); continue }
-      const limit = block.select?.limit ?? C().pipeline.unitConcurrency
-      const resolved = await resolveWorkSet(block.source, { ...block.select, only: 'all', ...(block.select?.from !== undefined ? { from: block.select.from } : {}), limit }, undefined, {
+      // 与编译期同口径：不在估算侧补 unitConcurrency 默认 limit（那会让估算范围与真实编译不一致）
+      const resolved = await resolveWorkSet(block.source, { ...block.select, only: 'all' }, undefined, {
         cwd,
         scope,
         scopeKinds,

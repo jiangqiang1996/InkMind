@@ -313,6 +313,18 @@ describe('条目名称/路径守卫（补充）', () => {
     // './' normalize 后为 '.'，防止 join(cwd,'./') 解析回工作空间根被整树删除
     await expect(deleteEntry(cwd, './')).rejects.toThrow('路径无效')
   })
+
+  it('Windows 保留设备名与尾随点名称被拒绝（跨平台对齐）', async () => {
+    for (const name of ['CON', 'con.txt', 'NUL', 'COM1.md', 'LPT9']) {
+      await expect(createEntry(cwd, '', name, 'file'), name).rejects.toThrow('名称无效')
+      expect(existsSync(join(cwd, name))).toBe(false)
+    }
+    await expect(createEntry(cwd, '', '尾随点.', 'file')).rejects.toThrow('名称无效')
+    await expect(createEntry(cwd, '', '尾随点. ', 'file')).rejects.toThrow('名称无效')
+    // 合法名称（不含保留名基名）照常放行
+    await createEntry(cwd, '', 'converter.md', 'file')
+    expect(existsSync(join(cwd, 'converter.md'))).toBe(true)
+  })
 })
 
 describe('原生竞态错误归一（TOCTOU）', () => {

@@ -442,7 +442,8 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
   })
   if (isEdit && (!referencePaths || referencePaths.length === 0)) throw new Error('图片编辑必须提供 reference_images 底图')
   const outputDir = resolveRel(args.output_dir ?? C().imageGeneration.outputDir, '输出目录')
-  if (!(await hasImageModelConfigured(join(root, '.inkmind')))) throw new Error(C().imageGeneration.notConfiguredMessage)
+  const requestedModel = typeof args.model === 'string' ? args.model : undefined
+  if (!(await hasImageModelConfigured(join(root, '.inkmind'), requestedModel))) throw new Error(C().imageGeneration.notConfiguredMessage)
   const coverText = isEdit ? args.cover_text === true : args.cover_text !== false
   let title = typeof args.title === 'string' && args.title.trim() ? args.title : undefined
   let author = typeof args.author === 'string' && args.author.trim() ? args.author : undefined
@@ -458,7 +459,7 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
     ...(title !== undefined ? { title } : {}),
     ...(author !== undefined ? { author } : {}),
     ...(isEdit || args.cover_text !== undefined ? { coverText } : {}),
-    ...(typeof args.model === 'string' ? { modelId: args.model } : {}),
+    ...(requestedModel !== undefined ? { modelId: requestedModel } : {}),
     ...(typeof args.size === 'string' ? { size: args.size } : {}),
     ...(typeof args.n === 'number' ? { n: args.n } : {}),
     ...(typeof args.seed === 'number' ? { seed: args.seed } : {}),

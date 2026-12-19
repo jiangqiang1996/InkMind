@@ -1,6 +1,7 @@
 // 供应商高级字段的结构化表单支撑纯逻辑（ProviderFormDialog 请求头/容量覆盖行编辑与
 // ProviderCard 模型容量/JSON 字段共用同一口径，禁止任一侧自写判定导致提示与落盘漂移）。
 // 无 Electron/Node 依赖，可直接单测。
+import { validateReasoningEffortsDeclaration } from './reasoning-efforts.js'
 
 /** 请求头行编辑形态（键值均为输入框原文） */
 export interface HeaderRow {
@@ -120,15 +121,18 @@ export function validateOverrideRows(rows: OverrideRow[]): 'ok' | 'bad-id' | 'ba
   return 'ok'
 }
 
-/** 容量覆盖行落盘形态：全空行丢弃；无有效行返回 undefined（删键语义） */
+/** 容量覆盖行落盘形态：无有效数字的行丢弃（避免写空对象覆盖已有容量配置）；无有效行返回 undefined（删键语义） */
 export function overridesFromRows(rows: OverrideRow[]): Record<string, { contextWindow?: number; maxTokens?: number }> | undefined {
   const overrides: Record<string, { contextWindow?: number; maxTokens?: number }> = {}
   for (const row of rows) {
     const modelId = row.modelId.trim()
     if (!modelId) continue
+    const hasContextWindow = row.contextWindow.trim() !== ''
+    const hasMaxTokens = row.maxTokens.trim() !== ''
+    if (!hasContextWindow && !hasMaxTokens) continue
     const entry: { contextWindow?: number; maxTokens?: number } = {}
-    if (row.contextWindow.trim() !== '') entry.contextWindow = Number(row.contextWindow)
-    if (row.maxTokens.trim() !== '') entry.maxTokens = Number(row.maxTokens)
+    if (hasContextWindow) entry.contextWindow = Number(row.contextWindow)
+    if (hasMaxTokens) entry.maxTokens = Number(row.maxTokens)
     overrides[modelId] = entry
   }
   return Object.keys(overrides).length > 0 ? overrides : undefined
@@ -150,7 +154,10 @@ export function parseJsonObjectInput(text: string): { empty: true } | { value: R
   return { value: parsed.value }
 }
 
-/** 手写思考档位表形状校验（与主进程 MODEL_SAVE 白名单同口径：档位→wire 拼写或 null） */
-export function isReasoningEffortsShape(value: Record<string, unknown>): boolean {
-  return Object.values(value).every(v => typeof v === 'string' || v === null)
+/** 手写思考档位表校验（与主进程 MODEL_SAVE 同口径：纯对象、值为 string 或 null、
+ *  档位限 pi-ai 七档、非 off 档须填非空 wire 且至少含一个非 off 思考档） */
+export function isReasoningEffortsShape(value: unknown): boolean {
+  if (!isAdvancedObject(value)) return false
+  if (!Object.values(value).every(v => typeof v === 'string' || v === null)) return false
+  return validateReasoningEffortsDeclaration(value).ok
 }

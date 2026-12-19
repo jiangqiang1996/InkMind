@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import { C } from '@shared/app-config'
-import { describeModelFailure } from '../../../src/main/agent/model-failure-text.js'
+import { describeModelFailure, emptyOutputErrorMessage, turnEndFailureMessage } from '../../../src/main/agent/model-failure-text.js'
 
 describe('模型失败文案映射', () => {
   it('上下文窗口溢出（官方 CONTEXT_WINDOW_EXCEEDED）映射为压缩/换模型的提示', () => {
@@ -20,5 +20,15 @@ describe('模型失败文案映射', () => {
 
   it('无失败时返回空串', () => {
     expect(describeModelFailure(undefined)).toBe('')
+  })
+
+  it('空产出文案优先级：模型调用失败 > 截断 > turn 结束原因', () => {
+    expect(emptyOutputErrorMessage({ message: '网关 500' }, true, 'blocked')).toContain('模型调用失败：网关 500')
+    expect(emptyOutputErrorMessage(undefined, true, 'blocked')).toContain('模型输出达到长度上限被截断')
+    expect(emptyOutputErrorMessage(undefined, false, 'blocked')).toBe(turnEndFailureMessage('blocked'))
+    expect(turnEndFailureMessage('blocked')).toContain('安全策略拦截')
+    expect(turnEndFailureMessage('interrupted')).toContain('被中断')
+    expect(turnEndFailureMessage('error')).toContain('模型运行出错')
+    expect(turnEndFailureMessage('completed')).toBe('未收到 AI 回复内容')
   })
 })

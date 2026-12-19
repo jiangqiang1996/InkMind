@@ -69,6 +69,8 @@ const submitting = ref(false)
 // 运行参数弹窗叠在抽屉之上：Escape 先关本层（提交中让位给下层，避免关掉在途操作）
 useEscapeClose(() => props.show && !submitting.value, () => emit('update:show', false))
 
+/** 打开/切流水线重置期间的同步闸门：重置写回各 range/input ref 时不得再触发 watch 重复编译 */
+let resettingForOpen = false
 watch([() => props.show, () => props.pipeline?.id], ([visible]) => {
   // 关闭/切流水线即作废在途编译：迟到响应不得写回新会话的计划（否则显示另一条流水线的单元数）
   clearInputPlanTimer()
@@ -79,14 +81,20 @@ watch([() => props.show, () => props.pipeline?.id], ([visible]) => {
     planError.value = null
     return
   }
-  input.value = props.initialInput
-  inputTouched = false
-  rangeMode.value = 'all'
-  rangeCount.value = null
-  rangeStart.value = null
-  only.value = 'all'
-  plan.value = null
-  planError.value = null
+  resettingForOpen = true
+  try {
+    input.value = props.initialInput
+    inputTouched = false
+    rangeMode.value = 'all'
+    rangeCount.value = null
+    rangeStart.value = null
+    rangeEnd.value = null
+    only.value = 'all'
+    plan.value = null
+    planError.value = null
+  } finally {
+    resettingForOpen = false
+  }
   // 打开即干跑：用户不必先点「重新编译」才能看到单元数与模型调用估算（与面板文案承诺一致）
   void refreshPlan()
 })
@@ -200,11 +208,14 @@ function handleKeydown(event: KeyboardEvent): void {
 /** 计划里被判为「无需执行」的单元数（声明产物已齐备且判定全过） */
 const warningCount = computed(() => plan.value?.warnings.length ?? 0)
 
-watch([rangeMode, rangeCount, rangeStart, rangeEnd, only], () => { void refreshPlan() })
+watch([rangeMode, rangeCount, rangeStart, rangeEnd, only], () => {
+  if (resettingForOpen) return
+  void refreshPlan()
+}, { flush: 'sync' })
 // 任务输入也参与编译（{{input}} 替换与指纹）：改输入后预览必须重算，否则提交的是旧计划。
 // 输入框逐字触发，按常量去抖；窗口期内提交钮禁用，最新编译完成前不发 run。
 watch(input, () => {
-  if (!props.show) return
+  if (!props.show || resettingForOpen) return
   clearInputPlanTimer()
   inputPlanPending.value = true
   inputPlanTimer = setTimeout(() => {
@@ -212,7 +223,7 @@ watch(input, () => {
     inputPlanPending.value = false
     void refreshPlan()
   }, C().pipeline.runtimePlanDebounceMs)
-})
+}, { flush: 'sync' })
 onBeforeUnmount(clearInputPlanTimer)
 </script>
 

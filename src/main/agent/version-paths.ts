@@ -14,10 +14,20 @@ export function requireVersionId(value: unknown): string {
 }
 
 export function requireVersionPath(value: unknown): string {
-  if (!isSafeRelativePath(value) || value.length > C().validation.versionPathMaxLength) throw new Error('版本文件路径无效')
+  if (typeof value !== 'string' || value.length > C().validation.versionPathMaxLength) throw new Error('版本文件路径无效')
+  const specificMessage = '版本历史仅支持工作区内的正文、剧本、Markdown 与 JSON 档案文本'
+  // 控制字符/隐藏段/扩展名属「档案文本域」违规：即使 isSafeRelativePath 以词法守卫拒绝，
+  // 也保留精确原因文案（而非笼统的版本文件路径无效）。
+  const hasControl = /[\u0000-\u001f\u007f]/.test(value)
+  const lexicalControlViolation = hasControl
+    && !value.startsWith('/') && !value.startsWith('\\') && !/^[A-Za-z]:[\\/]/.test(value)
+    && !value.split(/[\\/]/).includes('..')
+  if (lexicalControlViolation) throw new Error(specificMessage)
+  const safePath = isSafeRelativePath(value)
+  if (!safePath) throw new Error('版本文件路径无效')
   const path = value.replace(/\\/g, '/')
-  if (path.split('/').some(part => part.startsWith('.') || /[\r\n]/.test(part)) || !compiledRegex(C().validation.versionRepositoryExtensions).test(path)) {
-    throw new Error('版本历史仅支持工作区内的正文、剧本、Markdown 与 JSON 档案文本')
+  if (path.split('/').some(part => part.startsWith('.')) || !compiledRegex(C().validation.versionRepositoryExtensions).test(path)) {
+    throw new Error(specificMessage)
   }
   return path
 }

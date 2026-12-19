@@ -12,12 +12,14 @@ import { basename, join, parse, relative, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import type * as Fs from 'node:fs'
 
-const { mockRealpathSync } = vi.hoisted(() => ({ mockRealpathSync: vi.fn() }))
+const { mockRealpathSync, mockRealpathNative } = vi.hoisted(() => ({ mockRealpathSync: vi.fn(), mockRealpathNative: vi.fn() }))
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof Fs>()
   // 委托包装：默认转发真实实现，测试内用 mockImplementationOnce 注入一次性故障
   mockRealpathSync.mockImplementation(actual.realpathSync as never)
+  mockRealpathNative.mockImplementation(actual.realpathSync.native as never)
+  ;(mockRealpathSync as unknown as { native: typeof mockRealpathNative }).native = mockRealpathNative
   return { ...actual, default: actual, realpathSync: mockRealpathSync }
 })
 
@@ -118,10 +120,30 @@ describe('validatePath 补充分支', () => {
 
   it('realpathSync 抛出非 ENOENT 错误时原样上抛（不误报为越界）', () => {
     const eacces = Object.assign(new Error('权限拒绝'), { code: 'EACCES' })
-    mockRealpathSync
-      .mockImplementationOnce((...args: unknown[]) => mockRealpathSync.getMockImplementation()!(...args)) // boundary 归一（吞掉）
+    mockRealpathNative
+      .mockImplementationOnce((...args: unknown[]) => mockRealpathNative.getMockImplementation()!(...args)) // boundary 归一（吞掉）
       .mockImplementationOnce(() => { throw eacces }) // nearestExistingRealPath(absPath)
     expect(() => validatePath(wsRoot, 'inner.txt')).toThrow('权限拒绝')
+  })
+
+  it('同一目录的 8.3 短名/长名拼写差异：native realpath 规范化后仍判在围栏内', () => {
+    const original = mockRealpathNative.getMockImplementation()!
+    const lexicalCwd = resolve(wsRoot)
+    const aliasRoot = join(parse(lexicalCwd).root, 'inkmind-long-alias-workspace')
+    mockRealpathNative.mockImplementation((target: Parameters<typeof mockRealpathNative>[0]) => {
+      const raw = resolve(String(target))
+      if (raw === lexicalCwd) return aliasRoot
+      if (raw.startsWith(lexicalCwd + sep)) return join(aliasRoot, raw.slice(lexicalCwd.length + 1))
+      if (raw === aliasRoot) return aliasRoot
+      if (raw.startsWith(aliasRoot + sep)) return raw
+      return original(target)
+    })
+    try {
+      expect(validatePath(wsRoot, join(aliasRoot, 'sub', 'new.txt')).canonicalRel).toBe('sub/new.txt')
+      expect(() => validatePath(wsRoot, join(aliasRoot, '..', 'outside.txt'))).toThrow(WorkspaceBoundaryError)
+    } finally {
+      mockRealpathNative.mockImplementation(original)
+    }
   })
 
   it('上溯到文件系统根仍不存在（空盘符）→ WorkspaceBoundaryError', () => {
@@ -172,7 +194,7 @@ describe('canUseVirtualCwd', () => {
 /** realpath 归一失败时回退词法值（与围栏自身的边界归一口径一致，便于断言） */
 function realpathOrSelf(path: string): string {
   try {
-    return mockRealpathSync.getMockImplementation()!(path) as string
+    return mockRealpathNative.getMockImplementation()!(path) as string
   } catch {
     return path
   }

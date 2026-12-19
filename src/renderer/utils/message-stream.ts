@@ -137,12 +137,7 @@ function applySubInternalEvent(sub: SubSessionCard, payload: SubSessionEventPayl
     if (last?.kind === 'text') last.text += payload.delta ?? ''
     else timeline.push({ kind: 'text', text: payload.delta ?? '' })
     sub.text += payload.delta ?? ''
-    /* v8 ignore start */
-    // 不变量：applySubInternalEvent 仅经 applySubSessionEventToMessage 的 reasoning/delta/tool
-    // 三 case 调入（'done'/'error' 在外层 switch 处理），第四相位在本函数内不可达；
-    // SubSessionEventPayload 类型层保留全部相位，故本 else-if 臂不可删除
   } else if (payload.phase === 'tool') {
-    /* v8 ignore stop */
     mergeToolEntry(timeline, payload, payload.toolPhase ?? 'end', payload.subTaskId)
     sub.toolEvents = timeline.filter(item => item.kind === 'tool').map(item => (item as { tool: ToolEventSummary }).tool)
   }
@@ -181,6 +176,7 @@ export function applySubSessionEventToMessage(msg: ChatMessage, payload: SubSess
       break
     case 'done':
       sub.status = 'done'
+      delete sub.error
       if (!sub.text && payload.summary) {
         sub.text = payload.summary
         sub.timeline ?? (sub.timeline = [])
@@ -208,10 +204,10 @@ function clearSubLoading(sub: SubSessionCard): void {
   })
 }
 
-function finalizeSub(sub: SubSessionCard): void {
-  if (sub.status === 'running') {
-    // 主任务结束（完成/中止/失败）时仍为 running 的子会话不会再来 done 事件：
-    // 收尾为 error，避免子会话卡片永久停在「执行中」
+function finalizeSub(sub: SubSessionCard, markRunningAsError: boolean): void {
+  if (markRunningAsError && sub.status === 'running') {
+    // 主任务被中止/失败时仍为 running 的子会话不会再正常收尾；
+    // 正常 stop 不收尾：官方后台子代理在父轮结束后仍继续运行，完成后由 done/error 事件回写同一张卡
     sub.status = 'error'
     sub.error = sub.error ?? '子会话随任务结束'
   }
@@ -219,15 +215,15 @@ function finalizeSub(sub: SubSessionCard): void {
 }
 
 /** 清除消息上的流式加载态（推理/工具行/子会话，含时间线内部） */
-function clearMessageLoading(msg: ChatMessage): void {
+function clearMessageLoading(msg: ChatMessage, markRunningSubsAsError: boolean): void {
   for (const item of msg.timeline ?? []) {
     if (item.kind === 'reasoning') item.reasoning.loading = false
     else if (item.kind === 'tool') item.tool.loading = false
-    else if (item.kind === 'sub') finalizeSub(item.sub)
+    else if (item.kind === 'sub') finalizeSub(item.sub, markRunningSubsAsError)
   }
   if (msg.reasoning) msg.reasoning.loading = false
   msg.toolEvents?.forEach(tool => { tool.loading = false })
-  msg.subSessions?.forEach(finalizeSub)
+  msg.subSessions?.forEach(sub => finalizeSub(sub, markRunningSubsAsError))
 }
 
 /** 终止消息流式：aborted 置中性中止标记（空内容也不报失败，保留已产出部分）；
@@ -240,14 +236,14 @@ export function finishMessageStream(msg: ChatMessage, finishReason: 'stop' | 'ab
   } else {
     msg.streamState = 'done'
   }
-  clearMessageLoading(msg)
+  clearMessageLoading(msg, finishReason === 'aborted')
 }
 
 /** 标记消息流式失败 */
 export function failMessageStream(msg: ChatMessage, reason: string): void {
   msg.streamState = 'error'
   msg.failureReason = reason
-  clearMessageLoading(msg)
+  clearMessageLoading(msg, true)
 }
 
 /** 消息是否带有任何可见产出（正文/工具/文件变更/子会话）：与 finishMessageStream 的
@@ -292,7 +288,7 @@ export function interleaveSteerMessage(messages: ChatMessage[], steerMessageId: 
   }
   // 定格该刻之前的执行记录（含思考/工具/子会话加载态），此后的反应全部落入续段
   host.streamState = 'done'
-  clearMessageLoading(host)
+  clearMessageLoading(host, false)
   // 续段重试上下文取插话自身的（缺省回落宿主轮）：重试/重新生成针对的是模型对这条
   // 提示词的反应，而非宿主轮开头的原始提问
   const tail: ChatMessage = {

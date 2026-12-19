@@ -243,7 +243,7 @@ describe('registerEditorIpc', () => {
       const handler = getHandler('editor:move-entry')
       const result = await handler(null, { srcPath: 'src.md', destDirPath: 'dest/' })
       expect(result).toEqual({ success: true, finalPath: 'dest/src.md' })
-      expect(mockMoveEntry).toHaveBeenCalledWith('/mock/cwd', 'src.md', 'dest/')
+      expect(mockMoveEntry).toHaveBeenCalledWith('/mock/cwd', 'src.md', 'dest')
     })
   })
 

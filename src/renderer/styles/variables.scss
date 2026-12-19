@@ -165,6 +165,11 @@ $ink-radius-pill: 9999px;
   --ink-accent-soft: color-mix(in srgb, var(--ink-accent) 13%, transparent);
   --ink-accent-line: color-mix(in srgb, var(--ink-accent) 34%, transparent);
   --ink-focus: 0 0 0 3px color-mix(in srgb, var(--ink-accent) 22%, transparent);
+  // 历史/别名 Token：统一映射到语义层（强调焦点圈 / 弱化文字 / 小号字号），避免引用未定义变量
+  --ink-accent-focus: var(--ink-accent);
+  --ink-text-muted: var(--ink-text-sub);
+  --ink-muted: var(--ink-text-sub);
+  --ink-text-xs: var(--ink-fs-xs);
 }
 
 // 配色身份色（设置页主题面板的色点专用）：每个配色的主色标 + 强调色标，与当前激活配色无关，

@@ -4,7 +4,6 @@ import type { LockStatus } from './status.js'
 import type { OutlineFormatKind } from '../app-constants.js'
 
 export type { McpServerMode } from './mcp.js'
-export type { ModelGatewaySettings, ModelGatewayState, ModelGatewayReason } from './model-gateway.js'
 export type { ThemePalette, ThemeVariant } from './theme.js'
 export type {
   ApprovalMode,
@@ -174,6 +173,10 @@ export interface ChatMessage {
   sourcePath?: string
   /** 上下文压缩检查点卡片（官方 compaction/summary 投影；空正文的独立条目，随消息流按时间落位） */
   compaction?: CompactionCard
+  /** 斜杠命令输入（user 消息）：命令芯片气泡（不加普通消息动作） */
+  commandInput?: { name: string }
+  /** 斜杠命令结果（assistant 消息）：GenericCommandCard 同款披露行（标题 + 摘要 + 可展开全文） */
+  commandResult?: { name: string; ok: boolean }
 }
 
 /** 待送达消息的投递方式（与主进程 dsh inbox 语义一一对应）：
@@ -473,6 +476,6 @@ export interface GlobalSettingsSaveRequest {
  *  主进程广播给全部窗口（kind 指明变更域，接收方按需重新加载对应 store）。
  *  modelList = 模型清单发生变化。 */
 export interface RendererConfigChangedPayload {
-  kind: 'selectionActions' | 'agentSuggestions' | 'skillBindings' | 'modelBindings' | 'fontSizes' | 'customAgents' | 'modelList' | 'approvalMode'
+  kind: 'selectionActions' | 'agentSuggestions' | 'skillBindings' | 'modelBindings' | 'fontSizes' | 'customAgents' | 'modelList' | 'approvalMode' | 'author'
 }
 

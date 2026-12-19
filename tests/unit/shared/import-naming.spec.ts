@@ -22,9 +22,20 @@ describe('import-naming / 安全化', () => {
     expect(safeStem(long)).toHaveLength(STEM_MAX_LENGTH)
   })
 
+  it('控制字符（换行/制表/响铃/DEL）替换为下划线', () => {
+    expect(safeStem('甲\n乙\t丙\u0007丁\u007f戊')).toBe('甲_乙_丙_丁_戊')
+  })
+
+  it('截断不切开代理对，也不留下截断产生的段尾点/空格', () => {
+    expect(safeStem(`${'a'.repeat(STEM_MAX_LENGTH - 1)}😀`)).toBe('a'.repeat(STEM_MAX_LENGTH - 1))
+    expect(safeStem('😀'.repeat(40))).toBe('😀'.repeat(30))
+    expect(safeStem(`${'标'.repeat(STEM_MAX_LENGTH - 1)} 后半`)).toBe('标'.repeat(STEM_MAX_LENGTH - 1))
+  })
+
   it('空值与纯空白返回 null（调用方决定回落）', () => {
     expect(safeStem('')).toBeNull()
     expect(safeStem('   ')).toBeNull()
+    expect(safeStem('...')).toBeNull()
   })
 })
 

@@ -7,7 +7,19 @@
   >
     <div class="message-wrapper">
       <template v-if="message.role === 'user'">
-        <div class="message-bubble user-bubble" :class="{ 'is-editing': editing }" @contextmenu="openContextMenu">
+        <!-- 斜杠命令输入气泡：/compact 等渲染为命令芯片，其余为普通正文 -->
+        <div
+          v-if="message.commandInput"
+          class="command-input-row"
+          role="group"
+          :aria-label="commandInputAria"
+          data-command-input
+        >
+          <div class="command-bubble">
+            <span class="command-chip" data-ref-chip="command">/{{ message.commandInput.name }}</span><span class="command-args">{{ commandArgs }}</span>
+          </div>
+        </div>
+        <div v-else class="message-bubble user-bubble" :class="{ 'is-editing': editing }" @contextmenu="openContextMenu">
           <!-- 就地编辑：气泡换成编辑面（Enter 重新发送、Shift+Enter 换行、Esc 取消；
                提交后气泡随回退截断下线，失败（如会话忙）停留原处可继续编辑重试） -->
           <template v-if="editing">
@@ -44,6 +56,13 @@
       </template>
       <template v-else-if="message.role === 'assistant'">
         <div ref="bubbleRef" class="message-bubble ai-bubble" @contextmenu="openContextMenu">
+          <!-- 斜杠命令结果（复刻官方 GenericCommandCard）：披露行替代普通助手气泡 -->
+          <template v-if="message.commandResult">
+            <div class="message-content">
+              <CommandResultRow :name="message.commandResult.name" :output="message.content" :ok="message.commandResult.ok" />
+            </div>
+          </template>
+          <template v-else>
           <!-- hover 显示的气泡操作组：助手消息只有复制（复制非思考正文，天然不含思考/工具/文件卡） -->
           <div v-if="message.content" class="bubble-actions">
             <n-button text size="small" class="msg-action" :title="UA.copyTitle" @click="copyContent">{{ UA.copy }}</n-button>
@@ -77,34 +96,19 @@
           <div v-if="isStreaming && lastTextIndex === -1" class="message-content">
             <span class="streaming-loading" role="status" :aria-label="UA.respondingAria"><n-spin :size="12" /></span>
           </div>
-          <!-- 外层显隐与内层 v-for 同用过滤后的 rollbackableFileChanges：主进程对版本仓库管辖外路径
+          <!-- 外层显隐与内层共用过滤后的 rollbackableFileChanges：主进程对版本仓库管辖外路径
                恒发 versionId:'' 的 AGENT_FILE_CHANGE（写入车道），按未过滤 length 判定会渲染空摘要盒 -->
-          <div v-if="rollbackableFileChanges.length" class="file-change-summary">
-            <!-- 任务级回滚（/rewind 与整 PR revert 的对应物）：一条消息落盘多个文件时，
-                 逐个「恢复此版本」在批量写入后是数十次点击；组头部一次确认后顺序复用单文件恢复链 -->
-            <div v-if="rollbackableFileChanges.length > 1" class="file-change-batch">
-              <n-button
-                text
-                size="small"
-                class="file-change-batch-btn"
-                :title="ROLLBACK_UI.rollbackBatchTitle"
-                data-testid="rollback-batch"
-                @click="emit('rollback-batch', rollbackableFileChanges.map(fc => ({ versionId: fc.versionId, filePath: fc.filePath })))"
-              >{{ ROLLBACK_UI.rollbackBatch }}</n-button>
-            </div>
-            <!-- 单行文件行：操作类型由行首图标 + data-operation 承载（不再以「已写入/已生成回滚版本」文字占行宽）；
-                 目录段可收缩省略、文件名恒完整，整行不换行 -->
-            <div v-for="fc in rollbackableFileChanges" :key="fc.versionId" class="file-change-item" :data-operation="fc.operation">
-              <n-icon class="file-change-icon"><History v-if="fc.operation === 'rollback'" /><FileCheck v-else /></n-icon>
-              <span class="file-change-path" :title="fc.filePath"><span v-if="pathDir(fc.filePath)" class="file-change-dir">{{ pathDir(fc.filePath) }}</span><span class="file-change-base">{{ pathBase(fc.filePath) }}</span></span>
-              <span class="file-change-lines">+{{ fc.addedLines }} / −{{ fc.removedLines }}</span>
-              <n-button text size="small" class="file-change-restore" :title="UA.restoreVersionTitle" @click="emit('rollback', fc.versionId, fc.filePath)">{{ UA.restoreVersion }}</n-button>
-            </div>
-          </div>
+          <FileChangesCard
+            v-if="rollbackableFileChanges.length"
+            :changes="rollbackableFileChanges"
+            @rollback="(versionId, filePath) => emit('rollback', versionId, filePath)"
+            @rollback-batch="items => emit('rollback-batch', items)"
+          />
+          </template>
         </div>
       </template>
     </div>
-    <div :class="['message-timestamp', message.role]">
+    <div v-if="!message.commandInput && !message.commandResult" :class="['message-timestamp', message.role]">
       {{ formatTime(message.timestamp) }}
     </div>
     <div v-if="message.streamState === 'error'" class="error-hint">
@@ -138,7 +142,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { AlertTriangle, PlayerPause, FileCheck, History, Clock } from '@vicons/tabler'
+import { AlertTriangle, PlayerPause, Clock } from '@vicons/tabler'
 import { renderMarkdown } from '../../utils/markdown'
 import { useMermaid } from '../../composables/useMermaid'
 import { useTheme } from '../../composables/useTheme'
@@ -146,15 +150,26 @@ import ThinkCard from './cards/ThinkCard.vue'
 import ToolCallCard from './cards/ToolCallCard.vue'
 import ImageResultCard from './cards/ImageResultCard.vue'
 import SubAgentCard from './cards/SubAgentCard.vue'
+import FileChangesCard from './cards/FileChangesCard.vue'
+import CommandResultRow from './cards/CommandResultRow.vue'
 import type { ChatMessage, ChatTimelineItem, SubSessionCard } from '@shared/types'
 import { timelineItemsOf } from '../../utils/chat-timeline'
 import { copyMessageText } from '../../utils/chat-copy'
 import { isImeComposing } from '../../utils/ime'
 import { C } from '@shared/app-config'
 
-const ROLLBACK_UI = C().ui.versionHistory
 /** 消息操作文案（悬停操作条与右键菜单同源） */
 const UA = C().ui.chatMessageActions
+const UI = C().uiMessages
+const commandInputAria = UI.commandInputAria
+/** 指令输入气泡：命令芯片之后保留原文参数（尾部空白裁剪） */
+const commandArgs = computed(() => {
+  const input = props.message.commandInput
+  if (!input) return ''
+  const prefix = `/${input.name}`
+  const raw = props.message.content.startsWith(prefix) ? props.message.content.slice(prefix.length) : props.message.content
+  return raw.replace(/\s+$/, '')
+})
 /** 图片生成工具真名（图片结果卡的并列判据） */
 const imageResultTool = C().agents.imageResultTool
 
@@ -234,16 +249,6 @@ const lastTextIndex = computed(() => {
 /** 可回滚的文件写入摘要（模板 filter 移入 script）：仅含 versionId 的条目才渲染「恢复此版本」，
  *  computed 缓存避免每次重渲染都新建过滤数组 */
 const rollbackableFileChanges = computed(() => (props.message.fileChanges ?? []).filter(change => Boolean(change.versionId)))
-
-/** 文件行路径拆分：目录段（含尾斜杠）可省略收缩，文件名恒完整展示——窄气泡下行的识别部分不丢 */
-function pathDir(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index === -1 ? '' : path.slice(0, index + 1)
-}
-function pathBase(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index === -1 ? path : path.slice(index + 1)
-}
 
 /** 分段 markdown 缓存（按时间线索引，记录上次渲染的源文本）：时间线仅追加，历史文本段
  *  内容定格——流式期间每 token 仅尾段重渲 markdown，历史段直接复用。
@@ -352,11 +357,11 @@ function submitEdit() {
 /** 用户消息悬停操作条：有内容即显示「复制」（只读能力恒可用）；编辑/重新生成/回退/分支
  *  另由 userActionsVisible 门控（悬浮窗没有这些动作，但复制不得一并消失） */
 const showUserActions = computed(() =>
-  !props.readonly && props.message.role === 'user' && Boolean(props.message.content))
+  !props.readonly && props.message.role === 'user' && Boolean(props.message.content) && !props.message.commandInput)
 
 /** 右键入口：宿主打开消息操作菜单（只读/悬浮窗/编辑态不弹；返回时保留原生菜单） */
 function openContextMenu(event: MouseEvent) {
-  if (!props.forkEnabled || props.readonly || props.editing) return
+  if (!props.forkEnabled || props.readonly || props.editing || props.message.commandInput || props.message.commandResult) return
   event.preventDefault()
   emit('open-menu', event, props.message)
 }
@@ -448,15 +453,28 @@ function copyContent() {
 .aborted-hint { display: flex; align-items: center; align-self: flex-start; gap: var(--ink-sp-2); margin-top: var(--ink-sp-2); padding: var(--ink-sp-2) var(--ink-sp-2); border: 1px solid var(--ink-line-strong); border-radius: var(--ink-radius-md); background: var(--ink-panel-sub); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .pending-hint { display: flex; align-items: center; align-self: flex-start; gap: var(--ink-sp-2); margin-top: var(--ink-sp-2); padding: var(--ink-sp-2) var(--ink-sp-2); border: 1px dashed var(--ink-line-strong); border-radius: var(--ink-radius-md); background: var(--ink-panel-sub); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .pending-action { padding: var(--ink-sp-0) var(--ink-sp-1); color: var(--ink-accent); font-size: var(--ink-fs-xs); }
-.file-change-summary { display: flex; flex-direction: column; align-items: stretch; gap: var(--ink-sp-1); margin-top: var(--ink-sp-2); padding: var(--ink-sp-2) var(--ink-sp-2); border-radius: var(--ink-radius-sm); background: var(--ink-surface-success); color: var(--ink-success); font-size: var(--ink-fs-xs); }
-/* 单行文件行：目录段省略收缩，文件名/增减行数为可省略上限内的固定段，操作按钮恒可见，整行不换行 */
-.file-change-item { display: flex; align-items: center; gap: var(--ink-sp-1); }
-.file-change-icon { flex: 0 0 auto; }
-.file-change-path { display: flex; flex: 1 1 auto; min-width: 0; }
-.file-change-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-change-base { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-change-lines { flex: 0 0 auto; font-family: var(--ink-font-mono); }
-.file-change-restore { flex: 0 0 auto; }
-.file-change-batch { display: flex; justify-content: flex-end; padding: 0 var(--ink-sp-1) 2px; }
-.file-change-batch-btn { font-size: var(--ink-fs-micro); }
+/* ── 非人类轮次触发（官方 TurnTriggerNodeView） ── */
+/* ── 斜杠指令输入气泡 ── */
+.command-input-row { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.command-bubble {
+  max-width: min(100%, 82%);
+  padding: 10px 16px;
+  border-radius: var(--ink-radius-xl);
+  background: var(--ink-surface-chip);
+  color: var(--ink-text);
+  font-size: var(--ink-fs-lg);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-surface-code);
+  color: var(--ink-text);
+  font: var(--ink-fs-xs)/1.8 var(--ink-font-mono);
+}
+.command-args { white-space: pre-wrap; }
 </style>

@@ -48,7 +48,6 @@ import {
   getCompactionSummarizer,
   getMcpServerSettings,
   getMcpServers,
-  getModelGatewaySettings,
   getSection,
   mcpNamespace,
   onSettingsUpdated,
@@ -58,7 +57,6 @@ import {
   saveCompactionSummarizer,
   saveMcpServerSettings,
   saveMcpServers,
-  saveModelGatewaySettings,
   settingsFilePath,
   getPublicSettingsSection,
   savePublicSettingsSection,
@@ -477,130 +475,6 @@ describe('文件通道（宿主唯一读写入口）', () => {
     })
   })
 
-  // ── 模型网关设置（启停 + 外放模型 + 接入边界 + 监听端口）──
-  describe('模型网关设置段', () => {
-    const ns = C().modelGateway.settingsNamespace
-    const defaults = () => ({
-      enabled: C().modelGateway.defaultEnabled,
-      providerId: '',
-      modelId: '',
-      requireAuth: C().modelGateway.defaultRequireAuth,
-      lan: C().modelGateway.defaultLan,
-      port: C().modelGateway.defaultPort,
-    })
-
-    it('出厂缺省为关闭 + 回环 + 要求令牌：段缺失时按缺省裁决且不写盘', async () => {
-      expect(await getModelGatewaySettings()).toEqual(defaults())
-      expect(existsSync(await settingsFilePath())).toBe(false)
-    })
-
-    it('完整配置写入后往返一致，且监听者收到 modelGateway namespace', async () => {
-      const settings = {
-        enabled: true,
-        providerId: 'provider-a',
-        modelId: 'model-a',
-        requireAuth: false,
-        lan: true,
-        port: 32123,
-      }
-      const listener = vi.fn()
-      const off = onSettingsUpdated(listener)
-      try {
-        await saveModelGatewaySettings(settings)
-        expect(await getModelGatewaySettings()).toEqual(settings)
-        expect((await readYamlFile())?.[ns]).toEqual(settings)
-        expect(listener).toHaveBeenCalledWith(ns)
-      } finally {
-        off()
-      }
-    })
-
-    it('部分 patch 保留同段未提交键、手写键和其它 namespace', async () => {
-      await writeYamlDoc(YAML.stringify({
-        'other-ns': { keep: true },
-        [ns]: {
-          enabled: true,
-          providerId: 'provider-a',
-          modelId: 'model-a',
-          requireAuth: false,
-          lan: true,
-          port: 32123,
-          handWritten: 'keep-me',
-        },
-      }))
-
-      await saveModelGatewaySettings({ port: 40000 })
-
-      expect(await getModelGatewaySettings()).toEqual({
-        enabled: true,
-        providerId: 'provider-a',
-        modelId: 'model-a',
-        requireAuth: false,
-        lan: true,
-        port: 40000,
-      })
-      const doc = await readYamlFile()
-      expect(doc?.[ns]).toEqual({
-        enabled: true,
-        providerId: 'provider-a',
-        modelId: 'model-a',
-        requireAuth: false,
-        lan: true,
-        port: 40000,
-        handWritten: 'keep-me',
-      })
-      expect(doc?.['other-ns']).toEqual({ keep: true })
-    })
-
-    it('并发部分 patch 与 MCP 写共用 YAML 队列，互不覆盖', async () => {
-      await Promise.all([
-        saveModelGatewaySettings({ enabled: true, providerId: 'provider-a' }),
-        saveModelGatewaySettings({ modelId: 'model-a', port: 40000 }),
-        saveMcpServers({ s1: { command: 'node' } }),
-      ])
-
-      expect(await getModelGatewaySettings()).toEqual({ ...defaults(), enabled: true, providerId: 'provider-a', modelId: 'model-a', port: 40000 })
-      const doc = await readYamlFile()
-      expect(doc?.[ns]).toEqual({ enabled: true, providerId: 'provider-a', modelId: 'model-a', port: 40000 })
-      expect(doc?.[mcpNamespace()]).toEqual({ servers: { s1: { command: 'node' } } })
-    })
-
-    it('坏 enabled/requireAuth/lan 回退出厂默认并逐项留痕', async () => {
-      await writeYamlDoc([`${ns}:`, '  enabled: "yes"', '  requireAuth: "no"', '  lan: 1', ''].join('\n'))
-
-      expect(await getModelGatewaySettings()).toEqual(defaults())
-      expect(h.writeLog).toHaveBeenCalledTimes(3)
-      expect(h.writeLog).toHaveBeenCalledWith(
-        'error',
-        'main',
-        `模型网关设置形状非法，已按出厂缺省处理：namespace=${ns}`,
-      )
-    })
-
-    it('坏 providerId/modelId 回退空串，不泄露非字符串值', async () => {
-      await writeYamlDoc(YAML.stringify({ [ns]: { providerId: 42, modelId: ['model-a'] } }))
-
-      expect(await getModelGatewaySettings()).toEqual(defaults())
-    })
-
-    it.each([
-      ['非数字', '32123'],
-      ['非整数', 32123.5],
-      ['零', 0],
-      ['超上限', 65536],
-    ])('坏 port（%s）回退出厂默认端口', async (_label, raw) => {
-      await writeYamlDoc(YAML.stringify({ [ns]: { port: raw } }))
-
-      expect((await getModelGatewaySettings()).port).toBe(C().modelGateway.defaultPort)
-    })
-
-    it.each([1, 65535])('合法 port 边界 %s 写入后原样读回', async port => {
-      await saveModelGatewaySettings({ port })
-
-      expect((await getModelGatewaySettings()).port).toBe(port)
-      expect((await readYamlFile())?.[ns]).toEqual({ port })
-    })
-  })
 
   it('损坏原档备份失败（.bak 路径被目录占用）时留痕并拒绝覆盖', async () => {
     const path = await settingsFilePath()
@@ -795,6 +669,31 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
       secret: { transport: 'stdio', command: 'node', args: ['s2.js'], env: {}, disabled: false },
       remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: {}, disabled: false },
     })
+  })
+
+  it('mcp 写入在 settings 写队列内完成读-改-写：并发更新凭据不丢最新值', async () => {
+    await saveMcpServers({ remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: { Authorization: 'Bearer old' } } })
+    // savePublicSettingsSection 内部先异步加载解析器；并发 saveMcpServers 先完成头部更新，
+    // 公开写入必须在锁内读取最新凭据再合并，不能用旧的 'Bearer old' 覆盖掉新值
+    const publicSave = savePublicSettingsSection('mcp', {
+      servers: { remote: { transport: 'streamable-http', url: 'https://mcp.example/v1' } },
+    })
+    const directSave = saveMcpServers({
+      remote: { transport: 'streamable-http', url: 'https://mcp.example/v1', headers: { Authorization: 'Bearer new' } },
+    })
+    await Promise.all([publicSave, directSave])
+    expect((await getMcpServers()).remote.headers).toEqual({ Authorization: 'Bearer new' })
+  })
+
+  it('mcp 写入兼容损坏的既有 servers 段（非对象归一为空表）；既有条目无凭据字段时不伪造', async () => {
+    const path = await settingsFilePath()
+    await writeFile(path, YAML.stringify({ [mcpNamespace()]: { servers: 'broken' } }), 'utf-8')
+    await savePublicSettingsSection('mcp', { servers: { clean: { command: 'node' } } })
+    expect(await getMcpServers()).toMatchObject({ clean: { transport: 'stdio', command: 'node' } })
+    // 既有 clean 条目无 headers/env：写回省略字段仍不添加凭据键
+    await savePublicSettingsSection('mcp', { servers: { clean: { command: 'node', args: ['a.js'] } } })
+    expect(await getMcpServers()).toMatchObject({ clean: { command: 'node', args: ['a.js'] } })
+    expect(Object.hasOwn((await getMcpServers()).clean, 'headers')).toBe(false)
   })
 
   it('未知设置段与非法段形状一律中文拒绝', async () => {

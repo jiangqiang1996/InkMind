@@ -67,7 +67,13 @@ export function planFingerprintOf(input: FingerprintInput): string {
     v: 1,
     goal: input.goal,
     agentId: input.agentId,
-    checks: [...input.checks].sort((a, b) => stableStringify(a).localeCompare(stableStringify(b))),
+    // 稳定序列化后按 UTF-16 码元序比较：localeCompare 依赖运行环境 locale，
+    // 同一份计划在不同机器/ICU 版本可能排出不同顺序而指纹漂移。
+    checks: [...input.checks].sort((a, b) => {
+      const left = stableStringify(a)
+      const right = stableStringify(b)
+      return left < right ? -1 : left > right ? 1 : 0
+    }),
     inputs: [...input.inputs]
       .map(item => `${item.path}#${item.hash}`)
       .sort(),

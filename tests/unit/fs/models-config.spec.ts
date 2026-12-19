@@ -103,6 +103,66 @@ describe('readModelsFile', () => {
   })
 })
 
+describe('readModelsFile strict（读-改-写路径防静默覆盖）', () => {
+  it('缺失文件按空结构起步；合法结构正常返回', async () => {
+    await expect(readModelsFile(join(dir, 'missing-strict.json'), { strict: true }))
+      .resolves.toEqual({ providers: [], imageProviders: [], defaultImageModelId: null })
+    const content = {
+      providers: [{ id: 'p1', headers: { A: 'B' }, models: [{ id: 'm1' }] }],
+      imageProviders: [{ id: 'img', api: 'openai-images', headers: { C: 'D' }, models: [{ id: 'im' }] }],
+      defaultImageModelId: 'img:im',
+    }
+    const file = await writeRaw('strict-valid.json', JSON.stringify(content))
+    await expect(readModelsFile(file, { strict: true })).resolves.toEqual({ ...content })
+  })
+
+  it('JSON 损坏/顶层非对象/字段结构损坏均抛错拒绝覆盖', async () => {
+    await expect(readModelsFile(await writeRaw('strict-broken.json', '{ broken'), { strict: true })).rejects.toThrow('models.json 损坏或无法读取')
+    for (const [name, value] of [
+      ['strict-null.json', 'null'],
+      ['strict-array.json', '[]'],
+      ['strict-scalar.json', '42'],
+      ['strict-providers.json', JSON.stringify({ providers: 'bad' })],
+      ['strict-provider-elem.json', JSON.stringify({ providers: [null] })],
+      ['strict-provider-array.json', JSON.stringify({ providers: [[]] })],
+      ['strict-models.json', JSON.stringify({ providers: [{ id: 'p1', models: 'bad' }] })],
+      ['strict-model-elem.json', JSON.stringify({ providers: [{ id: 'p1', models: [null] }] })],
+      ['strict-headers.json', JSON.stringify({ providers: [{ id: 'p1', headers: [] }] })],
+      ['strict-headers-value.json', JSON.stringify({ providers: [{ id: 'p1', headers: { A: 1 } }] })],
+      ['strict-image-providers.json', JSON.stringify({ providers: [], imageProviders: {} })],
+      ['strict-image-model.json', JSON.stringify({ providers: [], imageProviders: [{ id: 'i', models: [3] }] })],
+      ['strict-image-headers.json', JSON.stringify({ providers: [], imageProviders: [{ id: 'i', headers: 'x' }] })],
+      ['strict-default-image.json', JSON.stringify({ providers: [], defaultImageModelId: 7 })],
+    ] as const) {
+      await expect(readModelsFile(await writeRaw(name, value), { strict: true }), name).rejects.toThrow('models.json 结构损坏')
+    }
+  })
+})
+
+describe('readBindingsFile strict', () => {
+  it('缺失/合法结构正常返回；结构损坏或 JSON 损坏抛错', async () => {
+    await expect(readBindingsFile(join(dir, 'missing-bindings.json'), { strict: true }))
+      .resolves.toEqual({ defaultModelId: null, bindings: [] })
+    const valid = await writeRaw('strict-bindings-ok.json', JSON.stringify({
+      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }],
+    }))
+    await expect(readBindingsFile(valid, { strict: true })).resolves.toEqual({
+      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }],
+    })
+    await expect(readBindingsFile(await writeRaw('strict-bindings-broken.json', '{bad'), { strict: true }))
+      .rejects.toThrow('model-bindings.json 损坏或无法读取')
+    for (const [name, value] of [
+      ['strict-bindings-null.json', 'null'],
+      ['strict-bindings-array.json', '[]'],
+      ['strict-bindings-default.json', JSON.stringify({ defaultModelId: 1 })],
+      ['strict-bindings-list.json', JSON.stringify({ bindings: 'bad' })],
+      ['strict-bindings-elem.json', JSON.stringify({ bindings: [null] })],
+    ] as const) {
+      await expect(readBindingsFile(await writeRaw(name, value), { strict: true }), name).rejects.toThrow('model-bindings.json 结构损坏')
+    }
+  })
+})
+
 describe('readBindingsFile', () => {
   it('文件缺失/损坏/顶层非法形态回退默认结构', async () => {
     await expect(readBindingsFile(join(dir, '不存在.json'))).resolves.toEqual({ defaultModelId: null, bindings: [] })

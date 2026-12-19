@@ -34,14 +34,12 @@ const { mockSessionManager } = vi.hoisted(() => ({
     getVersionDiff: vi.fn(),
     rollbackVersion: vi.fn(),
     getLiveSession: vi.fn(),
-    getRetainedSession: vi.fn(),
     resolveSessionAgent: vi.fn(),
     registerCommandSession: vi.fn(),
     createCommandSession: vi.fn(),
     releaseCommandSessionState: vi.fn(),
     currentPersistKey: vi.fn((novelId: string, sessionId: string) => `inkmind:${novelId}::${sessionId}`),
     releaseRetainedSession: vi.fn(async () => {}),
-    retainGoalSession: vi.fn(),
     // 命令执行窗占用：默认放行并返回释放函数（占用语义单测在 session-manager-extra2）
     acquireCommandSlot: vi.fn(() => () => {})
   }
@@ -447,25 +445,23 @@ describe('registerAgentIpc', () => {
   })
 
   describe('agent:command-run', () => {
-    it('白名单外命令被拒绝（仅支持 compact/goal）', async () => {
+    it('白名单外命令被拒绝（仅支持 compact）', async () => {
       const handler = getHandler('agent:command-run')
+      await expect(handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal' }))
+        .rejects.toThrow('不支持的会话命令')
       await expect(handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'rm' }))
         .rejects.toThrow('不支持的会话命令')
       expect(mockSessionManager.getLiveSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
     })
 
-    it('无存活会话：经 SessionManager 完整装配临时会话执行后销毁并清理写入归属，goal 变更转发渲染层', async () => {
+    it('无存活会话：经 SessionManager 完整装配临时会话执行后销毁并清理写入归属', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
       mockSessionManager.resolveSessionAgent.mockReturnValue('writer')
       const runCommand = vi.fn().mockResolvedValue({ success: true, output: '压缩完成' })
       const dispose = vi.fn().mockResolvedValue(undefined)
-      let goalChanged: ((goal: unknown) => void) | undefined
-      mockSessionManager.createCommandSession.mockImplementation(async (options: { onGoalChanged?: (goal: unknown) => void }) => {
-        goalChanged = options.onGoalChanged
-        return { runCommand, dispose }
-      })
+      mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose })
       const handler = getHandler('agent:command-run')
       const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact', input: '附加参数' })
       expect(result).toEqual({ success: true, output: '压缩完成' })
@@ -487,92 +483,36 @@ describe('registerAgentIpc', () => {
       // 执行后立即销毁（临时会话不驻留）并清理写入归属
       expect(dispose).toHaveBeenCalledOnce()
       expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
-      // onGoalChanged 回调 → AGENT_GOAL_CHANGED 广播（载荷与 runChat 转发同构）
-      const goal = { id: 'g1', objective: '写完第一章', phase: 'active', roundsStarted: 1, maxGoalRounds: 5 }
-      goalChanged!(goal)
-      expect(send).toHaveBeenCalledWith('agent:goal-changed', { novelId: 'novel-1', sessionId: 's1', goal })
     })
 
     it('存活会话优先：直接在其上执行命令，不创建临时会话', async () => {
-      const runCommand = vi.fn().mockResolvedValue({ success: true, output: '目标已解除' })
+      const runCommand = vi.fn().mockResolvedValue({ success: true, output: '压缩完成' })
       mockSessionManager.getLiveSession.mockReturnValue({ runCommand })
       const handler = getHandler('agent:command-run')
-      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal', input: '解除' })
-      expect(result).toEqual({ success: true, output: '目标已解除' })
+      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact', input: '保留最近' })
+      expect(result).toEqual({ success: true, output: '压缩完成' })
       expect(mockSessionManager.getLiveSession).toHaveBeenCalledWith('novel-1', 's1')
-      expect(runCommand).toHaveBeenCalledWith('goal', '解除')
+      expect(runCommand).toHaveBeenCalledWith('compact', '保留最近')
       expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
       expect(mockCreateDshSession).not.toHaveBeenCalled()
       // 存活会话直用：不触碰保留句柄
       expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
     })
 
-    it('goal 命中空闲保留会话：直接执行且不释放，避免官方 Goal Round 被取消并 paused', async () => {
-      const runCommand = vi.fn().mockResolvedValue({ success: true, output: 'Goal updated' })
-      mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.getRetainedSession.mockReturnValue({ runCommand })
-      const handler = getHandler('agent:command-run')
-      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal', input: '优化全书正文' })
-      expect(result).toEqual({ success: true, output: 'Goal updated' })
-      expect(runCommand).toHaveBeenCalledWith('goal', '优化全书正文')
-      expect(mockSessionManager.releaseRetainedSession).not.toHaveBeenCalled()
-      expect(mockSessionManager.createCommandSession).not.toHaveBeenCalled()
-      expect(mockCreateDshSession).not.toHaveBeenCalled()
-    })
-
-    it('goal 成功后转保留句柄而非销毁（否则激活态随句柄消失，第 1 轮永不执行）', async () => {
-      mockGetWorkspaceRoot.mockResolvedValue('/ws')
-      mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.getRetainedSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
-      const dispose = vi.fn().mockResolvedValue(undefined)
-      const runCommand = vi.fn().mockResolvedValue({ success: true, output: 'Goal created' })
-      mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose })
-      const handler = getHandler('agent:command-run')
-      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal', input: '写完第一章' })
-
-      expect(result).toEqual({ success: true, output: 'Goal created' })
-      // 关键：goal 的 activation / Goal Round 是 Session 对象的进程内状态，
-      // dispose 会让第 1 轮永远不跑（目标建了、状态条也在，却零产出）。
-      expect(dispose).not.toHaveBeenCalled()
-      expect(mockSessionManager.releaseCommandSessionState).not.toHaveBeenCalled()
-      expect(mockSessionManager.retainGoalSession).toHaveBeenCalledWith('novel-1', 's1', expect.objectContaining({ runCommand }))
-    })
-
-    it('goal 命令失败仍按原语义即时销毁临时会话', async () => {
-      mockGetWorkspaceRoot.mockResolvedValue('/ws')
-      mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.getRetainedSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
-      const dispose = vi.fn().mockResolvedValue(undefined)
-      mockSessionManager.createCommandSession.mockResolvedValue({
-        runCommand: vi.fn().mockResolvedValue({ success: false, error: 'A goal is already active' }),
-        dispose,
-      })
-      const handler = getHandler('agent:command-run')
-      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'goal', input: 'x' })
-
-      expect(result).toMatchObject({ success: false })
-      expect(dispose).toHaveBeenCalledOnce()
-      expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
-      expect(mockSessionManager.retainGoalSession).not.toHaveBeenCalled()
-    })
-
-    it('compact 走临时会话且执行后销毁（与 goal 的保留语义区分）', async () => {
+    it('命令执行失败仍即时销毁临时会话并清理写入归属', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
       mockSessionManager.resolveSessionAgent.mockReturnValue('general')
       const dispose = vi.fn().mockResolvedValue(undefined)
       mockSessionManager.createCommandSession.mockResolvedValue({
-        runCommand: vi.fn().mockResolvedValue({ success: true, output: '压缩完成' }),
+        runCommand: vi.fn().mockResolvedValue({ success: false, error: '没有可压缩的历史' }),
         dispose,
       })
       const handler = getHandler('agent:command-run')
-      await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
-
+      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
+      expect(result).toMatchObject({ success: false, error: '没有可压缩的历史' })
       expect(dispose).toHaveBeenCalledOnce()
       expect(mockSessionManager.releaseCommandSessionState).toHaveBeenCalledWith('novel-1', 's1')
-      expect(mockSessionManager.retainGoalSession).not.toHaveBeenCalled()
     })
 
     it('建会话失败不留下写入归属，也不销毁未建成的会话', async () => {

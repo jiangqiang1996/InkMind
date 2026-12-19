@@ -236,31 +236,34 @@ function onVariableInput(toolId: string): void {
   variableErrors[toolId] = undefined
 }
 
-/** 用后端状态重填全部草稿（加载/保存后唯一入口；不保留旧草稿，避免半保存态残留） */
+/** 用后端状态重填单个工具的变量草稿（加载/保存变量后的唯一入口） */
+function applyToolDrafts(tool: BuiltinToolStatus): void {
+  const def = toolDef(tool.id)
+  if (!def?.variables?.length) return
+  const ranges: Record<string, { min: number | null; max: number | null }> = {}
+  const texts: Record<string, string> = {}
+  const bools: Record<string, boolean> = {}
+  for (const spec of def.variables) {
+    const value = tool.variables[spec.key] ?? spec.default ?? ''
+    if (spec.kind === 'range') {
+      const parsed = parseWordRange(value)
+      ranges[spec.key] = parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
+    } else if (spec.kind === 'boolean') {
+      bools[spec.key] = value === 'true'
+    } else {
+      texts[spec.key] = value
+    }
+  }
+  rangeDrafts[tool.id] = ranges
+  textDrafts[tool.id] = texts
+  boolDrafts[tool.id] = bools
+  variableErrors[tool.id] = undefined
+}
+
+/** 首次加载/失败重试：用后端状态重填全部草稿（加载入口专用，保存路径不得全量重建） */
 function applyStatuses(tools: BuiltinToolStatus[]): void {
   builtinTools.value = tools
-  for (const tool of tools) {
-    const def = toolDef(tool.id)
-    if (!def?.variables?.length) continue
-    const ranges: Record<string, { min: number | null; max: number | null }> = {}
-    const texts: Record<string, string> = {}
-    const bools: Record<string, boolean> = {}
-    for (const spec of def.variables) {
-      const value = tool.variables[spec.key] ?? spec.default ?? ''
-      if (spec.kind === 'range') {
-        const parsed = parseWordRange(value)
-        ranges[spec.key] = parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
-      } else if (spec.kind === 'boolean') {
-        bools[spec.key] = value === 'true'
-      } else {
-        texts[spec.key] = value
-      }
-    }
-    rangeDrafts[tool.id] = ranges
-    textDrafts[tool.id] = texts
-    boolDrafts[tool.id] = bools
-    variableErrors[tool.id] = undefined
-  }
+  for (const tool of tools) applyToolDrafts(tool)
 }
 
 /** 校验单工具全部变量（range 用共享 validateWordRange；保存按钮与行内错误共用） */
@@ -362,12 +365,19 @@ function keyDraftReady(id: string): boolean {
   return (keyDrafts[id] ?? '').trim().length > 0
 }
 
-/** 保存内置服务（开关/密钥/变量同通道）：以后端回执为准更新清单 */
+/** 保存内置服务（开关/密钥/变量同通道）：以后端回执为准更新清单；
+ *  只刷新本次保存的变量草稿（变量保存）或仅更新状态字段（开关/密钥），
+ *  不得全量重建草稿把其它工具/本工具未保存的变量输入冲掉 */
 async function saveBuiltin(id: string, payload: { enabled?: boolean; apiKey?: string; variables?: Record<string, string> }): Promise<boolean> {
   builtinBusyId.value = id
   try {
     const response = await window.inkmind.builtinTools.save({ id, ...payload })
-    applyStatuses(response.tools)
+    const tools = response.tools as BuiltinToolStatus[]
+    builtinTools.value = tools
+    if (payload.variables !== undefined) {
+      const saved = tools.find((tool: BuiltinToolStatus) => tool.id === id)
+      if (saved) applyToolDrafts(saved)
+    }
     return true
   } catch (error) {
     message.error(describeThrown(error))
@@ -497,7 +507,7 @@ onMounted(() => {
 .mt-card-title { display: flex; align-items: baseline; gap: var(--ink-sp-2); min-width: 0; }
 .mt-card-name { font-size: var(--ink-fs-base); font-weight: 600; color: var(--ink-text); }
 /* 工具真名（裸名，对照 tool-bindings.json 里的 id） */
-.mt-tool-name { font-family: var(--ink-font-mono); font-size: var(--ink-text-xs); color: var(--ink-text-muted); }
+.mt-tool-name { font-family: var(--ink-font-mono); font-size: var(--ink-fs-xs); color: var(--ink-text-sub); }
 .mt-card-actions { display: flex; align-items: center; gap: var(--ink-sp-2); flex: 0 0 auto; }
 .mt-key-block { display: grid; gap: var(--ink-sp-1); }
 .mt-key-label { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
@@ -506,7 +516,7 @@ onMounted(() => {
 .mt-vars-block { display: grid; gap: var(--ink-sp-2); padding-top: var(--ink-sp-2); border-top: 1px solid var(--ink-line); }
 .mt-var-row { display: grid; gap: var(--ink-sp-1); }
 .mt-var-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ink-sp-2); color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
-.mt-var-hint { color: var(--ink-text-muted); font-size: var(--ink-text-xs); }
+.mt-var-hint { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .mt-range-row { display: flex; align-items: center; gap: var(--ink-sp-2); }
 .mt-range-input { width: 140px; }
 .mt-range-sep { color: var(--ink-text-sub); }

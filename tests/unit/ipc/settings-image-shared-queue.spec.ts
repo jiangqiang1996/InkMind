@@ -325,6 +325,23 @@ describe('供应商配置双文件事务（真实文件系统）', () => {
     expect(await readFile(`${realModelsPath}.bak`, 'utf-8')).toBe(corrupt)
   })
 
+  it('models.json 结构损坏（字段形态非法）：供应商保存拒绝覆盖，原文件字节保留', async () => {
+    const malformed = JSON.stringify({ providers: 'not-array' })
+    await writeFile(realModelsPath, malformed, 'utf-8')
+    await expect(getHandler(C().ipcChannels.SETTINGS_PROVIDER_SAVE)({}, {
+      name: '新供应商', apiKey: 'sk-new', baseUrl: 'https://new.example.com/v1', api: 'openai-completions'
+    })).rejects.toThrow('models.json 结构损坏')
+    expect(await readFile(realModelsPath, 'utf-8')).toBe(malformed)
+
+    const imageResult = await getHandler(C().ipcChannels.SETTINGS_IMAGE_PROVIDER_SAVE)({}, {
+      name: '新图像供应商', api: 'openai-images', baseUrl: 'https://img.example.com/v1',
+      models: [{ id: 'gpt-image-1' }]
+    })
+    expect(imageResult).toMatchObject({ success: false })
+    expect(String(imageResult.reason)).toContain('models.json 结构损坏')
+    expect(await readFile(realModelsPath, 'utf-8')).toBe(malformed)
+  })
+
   it('safeStorage 不可用且带 Key 时两侧保存均拒绝，不落盘', async () => {
     await writeFile(realModelsPath, JSON.stringify({ providers: [] }), 'utf-8')
     mockSafeStorageHelper.isAvailable.mockReturnValue(false)

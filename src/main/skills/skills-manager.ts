@@ -528,13 +528,21 @@ export function loadSkillBindings(agentDir: string): Promise<Record<string, stri
 }
 
 /** 保存绑定：全量写入工作空间 agents/skill-bindings.json 的 bindings 键（disabled 原样保留）。
+ *  入参可以是完整绑定表，也可以是「当前绑定表 → 下一绑定表」的更新函数：后者在 skill→settings
+ *  锁内读取当前值，供单代理读-改-写与安装/卸载/重种子串行，避免锁外读快照覆盖并发清理。
  *  general 走已安装技能全集豁免，文件里不接受该键。
  *  锁序 skill → settings 单向：外层 withSkillWriteLock 与安装/卸载串行（卸载路径在锁内读改写同一文件），
  *  内层共享 withSettingsFileLock 与「恢复默认」（RESEED_AGENT_CONFIG 在同一队列内 rm + 覆盖写本文件）互斥——
  *  两把互不相干的锁并存时并发保存与重种子会互相覆盖丢写入；重种子路径不取技能锁，无环无死锁。
  *  锁内调用方（uninstallSkillLocked）直用 persistSkillBindings */
-export function saveSkillBindings(agentDir: string, bindings: Record<string, string[]>): Promise<void> {
+export function saveSkillBindings(
+  agentDir: string,
+  bindingsOrUpdate: Record<string, string[]> | ((current: Record<string, string[]>) => Record<string, string[]>),
+): Promise<void> {
   return withSkillWriteLock(() => withSettingsFileLock(async () => {
+    const bindings = typeof bindingsOrUpdate === 'function'
+      ? bindingsOrUpdate(await effectiveSkillBindings(agentDir))
+      : bindingsOrUpdate
     const next = { ...bindings }
     // general 走全集豁免，文件里不接受该键：设置页提交含它也剥掉，避免与豁免口径双写漂移
     delete next[C().agents.generalId]
@@ -1009,18 +1017,19 @@ export async function listSkillTree(agentDir: string): Promise<SkillTreeResponse
   for (const id of [...byId.keys()].sort((a, b) => compareNaturalName(a, b))) {
     // 目录形态按实际目录定位（skill.json 清单 id 与目录名可不同）；单文件形态（<id>.md）根节点自身即文件
     const dir = await resolveSkillDir(agentDir, id)
+    const skill = byId.get(id)!
+    const skillNode: SkillManifest = { ...skill, disabledState: states.get(id)?.state ?? 'on' }
     if (dir) {
       const dirName = basename(dir)
       budget.left -= 1
       const children = await buildSkillTreeNodes(skillsDir, dirName, id, 1, budget)
-      const skill = byId.get(id)
       roots.push({
         key: id,
         label: dirName,
         kind: 'skill',
         path: dirName,
         children,
-        ...(skill ? { skill: { ...skill, disabledState: states.get(id)?.state ?? 'on' } } : {}),
+        skill: skillNode,
       })
       continue
     }
@@ -1031,7 +1040,7 @@ export async function listSkillTree(agentDir: string): Promise<SkillTreeResponse
     } catch {
       continue
     }
-    roots.push({ key: id, label: `${id}.md`, kind: 'file', path: `${id}.md`, size, text: true, skill: byId.get(id) })
+    roots.push({ key: id, label: `${id}.md`, kind: 'file', path: `${id}.md`, size, text: true, skill: skillNode })
   }
   return { skills: roots, truncated: budget.left <= 0 }
 }

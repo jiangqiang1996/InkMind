@@ -9,7 +9,7 @@
  * - markStreamingError：decorateError 装饰、终态守卫（迟到 AGENT_ERROR 不覆盖已终态）、返回值语义
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createStreamHost, type StreamHostHooks } from '@renderer/utils/stream-host'
+import { createStreamHost, findMessageWithSubSession, type StreamHostHooks } from '@renderer/utils/stream-host'
 import { createStreamEventBuffers } from '@renderer/utils/message-stream'
 import type { ChatMessage } from '@shared/types'
 import type { ReasoningPayload, SubSessionEventPayload, ToolEventPayload } from '@shared/types/agent'
@@ -352,6 +352,27 @@ describe('合成子会话宿主', () => {
     const msg = h.messages.get('t9')!
     expect(msg.streamState).toBe('streaming')
     expect(msg.subSessions?.map(card => card.subTaskId)).toEqual(['sub-1'])
+  })
+
+  it('父轮结束后的续行任务事件按 subTaskId 回写终态旧消息里的既有子会话卡（不另起/不丢弃）', () => {
+    const h = setupWithEnsure()
+    const old = streamingMessage('t1')
+    h.messages.set('t1', old)
+    h.host.appendSubSessionEvent(subEvent('t1', { phase: 'start' }))
+    expect(h.host.markStreamingDone('t1')).toBe(true)
+    expect(old.streamState).toBe('done')
+    // 后台子代理在续行观察者任务下到达 done：承载消息已是终态，仍必须更新原卡片
+    const hooks: StreamHostHooks = {
+      findMessage: taskId => h.messages.get(taskId),
+      findSubSessionMessage: subTaskId => findMessageWithSubSession([...h.messages.values()], subTaskId),
+      isActiveTask: () => true,
+      onTaskSettled: h.onTaskSettled,
+    }
+    const host2 = createStreamHost(h.buffers, hooks)
+    host2.appendSubSessionEvent(subEvent('task:t1:1', { phase: 'done', summary: '后台完成' }))
+    expect(old.subSessions?.[0].status).toBe('done')
+    expect(old.subSessions?.[0].text).toBe('后台完成')
+    expect(h.messages.has('task:t1:1')).toBe(false)
   })
 
   it('非 start 相无归属消息时仍入缓冲（钩子不触发）', () => {

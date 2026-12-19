@@ -58,6 +58,28 @@ describe('isSafeRelativePath 的七道词法关', () => {
     expect(isSafeRelativePath('正文/0001-开端 v2.txt')).toBe(true)
   })
 
+  it('每段与 isSafePathSegment 同口径：控制字符、Windows 非法字符与保留设备名一律拒', () => {
+    for (const value of [
+      '正文/第1章\u0007.txt',
+      '正文/第1章\t.txt',
+      '正文/第1章?.txt',
+      '正文/第1章*.txt',
+      '正文/第1章<1>.txt',
+      '正文/第1章|2.txt',
+      '正文/第1章"引号".txt',
+      '正文/CON',
+      '正文/con.txt',
+      'NUL/说明.md',
+      '正文/COM1.tar.gz',
+      '正文/LPT9',
+    ]) {
+      expect(isSafeRelativePath(value), JSON.stringify(value)).toBe(false)
+    }
+    // 仅精确设备名保留；前缀相近的普通名称照常放行
+    expect(isSafeRelativePath('正文/CONSOLE.txt')).toBe(true)
+    expect(isSafeRelativePath('正文/COM10.txt')).toBe(true)
+  })
+
   it('正常的工作空间相对路径（含中文与反斜杠分隔）放行', () => {
     for (const value of ['正文/第1章.txt', '设计/角色设计/主角.json', 'a.txt', '资料库/摘要/第1章.md']) {
       expect(isSafeRelativePath(value), value).toBe(true)
@@ -78,7 +100,7 @@ describe('isSafePathSegment 的单级段词法关', () => {
   })
 
   it('分隔符、NUL、Windows 非法字符与控制字符一律拒（单级输入不得变成多级路径）', () => {
-    for (const value of ['第一卷/上', '第一卷\\上', 'a\u0000b', '第一卷:上', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'a\u0007b']) {
+    for (const value of ['第一卷/上', '第一卷\\上', 'a\u0000b', '第一卷:上', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'a\u0007b', 'a\u007fb']) {
       expect(isSafePathSegment(value), JSON.stringify(value)).toBe(false)
     }
   })

@@ -14,7 +14,7 @@ import {
   mergeContextUsage,
   parseSlashSkill,
 } from '../utils/message-stream'
-import { createStreamHost } from '../utils/stream-host'
+import { createStreamHost, findMessageWithSubSession } from '../utils/stream-host'
 import { createAgentSkillsLoader } from '../utils/agent-skills'
 import { useAiModeStore } from './aiMode'
 import { useWritingStore } from './writing'
@@ -65,7 +65,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
   /** 使用轮次令牌：每次 beginUse/resetUseState 递增；组件据此清空未发送的输入草稿 */
   const useGeneration = ref(0)
   const taskPathIndex = new Map<string, string>()
-  let stateGeneration = 0
 
   function pathForTask(taskId: string): string | null {
     const cached = taskPathIndex.get(taskId)
@@ -314,6 +313,15 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     }
   }
 
+  /** 在途绑定解析的取消钩子：新一次 bindToTab 使旧世代失效时立即收口旧 Promise，
+   *  避免挂起的 resolveByPath 让旧 Promise 永久悬挂（迟到响应仍按世代守卫丢弃） */
+  let activeBindCancel: (() => void) | null = null
+  function cancelActiveBind(): void {
+    const cancel = activeBindCancel
+    activeBindCancel = null
+    cancel?.()
+  }
+
   /** 随活动标签页切换绑定；代理由主进程目录映射解析，页面不可指定 */
   async function bindToTab(path: string | null) {
     const samePath = boundPath.value === path
@@ -321,7 +329,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     // 目录映射修复/新增后重选同一标签即可生效，无需切走再切回；
     // 重解析不清 selection/contextUsage（同一文件的上下文仍然有效）
     if (samePath && (!path || boundAgent.value?.locked)) return
-    stateGeneration += 1
+    cancelActiveBind()
     if (!samePath) {
       selection.value = null
       contextUsage.value = null
@@ -331,7 +339,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       boundPath.value = path
     }
     const generation = ++bindGeneration
-    const stateAtStart = stateGeneration
     if (!path) {
       boundAgent.value = null
       modelPreviewHolder.clear()
@@ -340,22 +347,45 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     }
     ensureConversation(path)
     ensureSessionForPath(path)
+    const cancelled = new Promise<'cancelled'>(resolve => {
+      activeBindCancel = () => resolve('cancelled')
+    })
     try {
-      const result = await window.inkmind.agent.resolveByPath({ path }) as { agentId: AgentId | null; matchedPrefix: string | null }
-      if (generation !== bindGeneration || stateAtStart !== stateGeneration) return
-      if (result.agentId) {
-        boundAgent.value = { agentId: result.agentId, label: agentLabels()[result.agentId], matchedPrefix: result.matchedPrefix, locked: true }
+      type BindOutcome =
+        | { kind: 'resolved'; value: { agentId: AgentId | null; matchedPrefix: string | null } }
+        | { kind: 'rejected'; error: unknown }
+        | { kind: 'cancelled' }
+      const outcome: BindOutcome = await Promise.race([
+        (window.inkmind.agent.resolveByPath({ path }) as Promise<{ agentId: AgentId | null; matchedPrefix: string | null }>).then(
+          value => ({ kind: 'resolved' as const, value }),
+          error => ({ kind: 'rejected' as const, error }),
+        ),
+        cancelled.then(() => ({ kind: 'cancelled' as const })),
+      ])
+      if (generation !== bindGeneration || outcome.kind === 'cancelled') return
+      if (outcome.kind === 'resolved') {
+        const result = outcome.value
+        if (result.agentId) {
+          boundAgent.value = { agentId: result.agentId, label: agentLabels()[result.agentId], matchedPrefix: result.matchedPrefix, locked: true }
+        } else {
+          boundAgent.value = fallbackBinding()
+        }
+        resolvedGeneration = generation
       } else {
+        // 目录映射解析失败：兜底通用代理（locked=false，重选同一标签可重解析）；
+        // 留痕便于排查 IPC 异常——静默兜底会让「代理与目录映射不符」无从归因
+        console.warn('[floatingAssistant] 目录映射解析失败，已兜底通用代理:', describeThrown(outcome.error))
         boundAgent.value = fallbackBinding()
+        resolvedGeneration = generation
       }
-      resolvedGeneration = generation
     } catch (e) {
-      if (generation !== bindGeneration || stateAtStart !== stateGeneration) return
-      // 目录映射解析失败：兜底通用代理（locked=false，重选同一标签可重解析）；
-      // 留痕便于排查 IPC 异常——静默兜底会让「代理与目录映射不符」无从归因
+      // 仅 resolveByPath 同步抛错会进入此处（异步拒绝在 Promise.race 内归一为 rejected）：
+      // 同步调用发生在世代未被后续 bindToTab 失效之前，直接兜底即可
       console.warn('[floatingAssistant] 目录映射解析失败，已兜底通用代理:', describeThrown(e))
       boundAgent.value = fallbackBinding()
       resolvedGeneration = generation
+    } finally {
+      if (generation === bindGeneration) activeBindCancel = null
     }
     if (boundAgent.value) {
       // 重载前先清空旧代理技能（对齐 chat.ts switchAgent 口径），避免重载窗口内斜杠指令用旧技能集解析
@@ -744,6 +774,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
    *  决定是否弹通知（孤儿/迟到 DONE/ERROR 返回 false，消除幽灵通知） */
   const streamHost = createStreamHost(streamBuffers, {
     findMessage: taskId => findAssistantMessage(taskId),
+    findSubSessionMessage: subTaskId => findMessageWithSubSession(messages.value, subTaskId),
     releaseTask: taskId => { floatingTasks.delete(taskId) },
     isActiveTask: taskId => taskId === activeTaskId.value,
     // AGENT_ERROR 走主进程推送、不经过 dispatch 的 catch：文案分类必须在这里做，
@@ -903,7 +934,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
       // 发送中止代际必须在这之后推进：sendAbortGeneration 是进程级计数器，若在返回前递增，
       // 他文件仍在 IPC 受理窗口的 dispatch 会被误判为「本地已中止」，把刚受理的任务撤掉。
       if (runningTaskPath.value !== null && runningTaskPath.value !== path) return
-      stateGeneration += 1
       contextUsage.value = null
       sendAbortGeneration += 1
       chatState.value = 'idle'
@@ -921,8 +951,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
    *  旧路径条目残留会让内存随已消失的文件无限累积；删除即遗忘该文件的对话与派生会话键，
    *  下次绑定新路径时按 dispatch 口径重新派生 */
   function dropConversation(path: string): void {
-    // 他文件任务在跑时，删除别的对话不得推进全局世代（会作废在途绑定解析与运行态归属）
-    if (runningTaskPath.value === null || runningTaskPath.value === path) stateGeneration += 1
     void clearSessionForPath(path)
     delete conversations.value[path]
     forgetTaskPaths(path)

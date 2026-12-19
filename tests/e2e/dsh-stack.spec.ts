@@ -7,7 +7,7 @@
  *      persistentId（编码目录数不变），且模型上下文延续（mock 按历史消息回 CONTEXT_OK）。
  *   S3 技能官方栈：绑定 kebab 技能后模型经官方 skill 工具加载正文（回复含技能标记）。
  *   S4 多层子代理：general 代理 subagent 工具剧本 → L1 卡片 + 完成摘要。
- *   S5 命令面：/goal 创建 → GoalStatusBar 展示 objective/轮次；/compact 转录消息上屏。
+ *   S5 命令面：/compact 转录消息上屏
  *   S6 web 工具挂载：联网搜索开启（免密后端离线打到 mock 引擎实例）后 web_search
  *      对模型可见且调用成功收束。
  *   S7 MCP official-direct：stdio 服务器（server-everything 真实进程）工具直注
@@ -309,13 +309,6 @@ async function sendChat(text: string): Promise<void> {
   await waitForTurnSettled(panel)
 }
 
-async function sendBuiltinCommand(text: string): Promise<void> {
-  const panel = workspace.locator('.workspace-panel.open')
-  await panel.locator('.chat-textarea textarea').fill(text)
-  await panel.locator('.send-btn').click()
-  await expect(workspace.locator('.chat-message.assistant').last()).toContainText(text.startsWith('/compact') ? 'Compact' : /Goal|No goal/, { timeout: 30_000 })
-}
-
 /** MCP 服务器工具经 stdio 握手异步注册：剧本调用前先以探针轮次等待工具进入模型可见清单，
  *  避免在注册完成前强制调用造成 unknown tool（真实模型只会调用可见工具） */
 async function waitForToolVisible(needle: string, probes = 10): Promise<void> {
@@ -414,7 +407,7 @@ test('S4 多层子代理：L1 卡片与完成摘要', async () => {
   await waitForTurnSettled(workspace.locator('.workspace-panel.open'))
 })
 
-test('S5 命令面：/goal 状态条与 /compact 转录', async () => {
+test('S5 命令面：/compact 转录', async () => {
   // /compact 需要越过保留窗口的可压缩历史：先注入一轮长回复再压缩
   await sendChat('【剧本:bulk】请输出长文本。')
   const panel = workspace.locator('.workspace-panel.open')
@@ -422,29 +415,6 @@ test('S5 命令面：/goal 状态条与 /compact 转录', async () => {
   // 运行中发送会走插话车道滞留于无后继轮的轮尾，命令面用例将整组脱靶——命令只在空闲期受理
   await expect(workspace.locator('.chat-message.assistant').last()).toContainText('批量载荷文本', { timeout: 60_000 })
   await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 60_000 })
-  await panel.locator('.chat-textarea textarea').fill('/goal 完成本套生态栈验收')
-  await panel.locator('.send-btn').click()
-  // 受理物证：命令成功即以转录消息插入消息流（失败则 toast 揭示原因——把 toast 带进报错便于定位）
-  try {
-    await expect(workspace.locator('.chat-message.user').last()).toContainText('/goal', { timeout: 30_000 })
-  } catch (error) {
-    const toasts = await workspace.locator('.n-message').allTextContents().catch(() => [] as string[])
-    throw new Error(`/goal 命令未被受理；页面 toast=${JSON.stringify(toasts)}；原始错误：${String(error)}`)
-  }
-  const bar = workspace.locator('.goal-status')
-  await expect(bar).toBeVisible({ timeout: 30_000 })
-  await expect(bar).toContainText('完成本套生态栈验收')
-  await expect(bar).toContainText('轮')
-  // /goal 命令 IPC 返回时会清空输入框：等转录上屏（命令完成）再填 /compact，避免清框竞态。
-  // 断言全部 assistant 消息而非 .last()：goal 续行轮的模型回复可能先于/晚于命令转录到达，
-  // 只盯末条会在轮次回复插到后面时假红（mock 模型对本轮回复 CONTEXT_OK）
-  await expect(workspace.locator('.chat-message.assistant').filter({ hasText: 'Goal' }).last()).toBeVisible({ timeout: 15_000 })
-  // goal 续行轮会持续占用会话互斥（/compact 会被 beginCommand 拒为忙）。先经状态条暂停：
-  // 该动作直连命令面、不受对话忙闸限制，主进程暂停时同时叫停在途轮；等轮次收口再压缩。
-  const pauseBtn = bar.getByTestId('goal-pause-btn')
-  if (await pauseBtn.count() > 0) await pauseBtn.click()
-  await expect(bar.getByTestId('goal-resume-btn')).toBeVisible({ timeout: 30_000 })
-  await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 30_000 })
   await panel.locator('.chat-textarea textarea').fill('/compact')
   await panel.locator('.send-btn').click()
   // 命令转录即时上屏（不经模型轮次）；失败时把 toast 文本带进报错便于定位（如压缩摘要不可用）
@@ -510,27 +480,6 @@ test('S9 当前选中文件删除后：工具按实盘裁决，绝不把已删�
   await sendChat('【剧本:gcf-已删】请再次读取当前选中文件。')
   content = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
   expect(content, `删除后必须裁决为不可用：${content.slice(0, 200)}`).toContain('删除后裁决：OK')
-})
-
-test('S5b /goal 新会话隔离：新会话查询无目标，原会话仍在历史', async () => {
-  const panel = workspace.locator('.workspace-panel.open')
-  await panel.locator('.panel-btn[title="新建会话"]').click()
-  const confirm = workspace.getByRole('dialog').filter({ hasText: '新建会话' })
-  await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', { name: '新建会话', exact: true }).click()
-  await expect(workspace.locator('.goal-status')).toHaveCount(0)
-
-  await sendBuiltinCommand('/goal')
-  const emptyGoal = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
-  expect(emptyGoal).toContain('No goal is currently set.')
-  expect(emptyGoal).not.toContain('Status: paused')
-  expect(emptyGoal).not.toContain('完成本套生态栈验收')
-
-  await workspace.locator('[data-testid="chat-history-btn"]').click()
-  const history = workspace.locator('[data-testid="chat-history-list"]')
-  await expect(history.locator('.sh-item').first()).toBeVisible()
-  await workspace.screenshot({ path: join(e2eResultsRoot, 'goal-session-scope.png') })
-  await workspace.locator('[data-testid="chat-history-btn"]').click()
 })
 
 test('S8 全程无渲染进程报错', async () => {

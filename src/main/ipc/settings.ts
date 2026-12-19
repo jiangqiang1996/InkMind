@@ -23,8 +23,7 @@ import {
   type AgentPresetsConfig,
 } from '../fs/agent-presets-format.js'
 import { saveTemplate, deleteTemplate, resetTemplatesToDefaults, mergeFactoryTemplates, listAllTemplates } from '../pipeline/template-store.js'
-import { hasActiveRun } from '../pipeline/run-registry.js'
-import { isImportRunning } from '../agent/import-staging.js'
+import { isAnyNovelBusy } from '../fs/novel-busy-guard.js'
 import { applySandboxModeToAllTrackedSessions } from '../agent/session-sandbox-registry.js'
 import { getSessionManager } from './agent.js'
 import { effectiveToolBindings, effectiveScopes, effectiveDirectoryMapping, defaultScopeFor, persistToolBindings, persistScopes, type ScopeMatrix } from '../fs/agent-config.js'
@@ -36,7 +35,7 @@ import { copyFile, readFile } from 'node:fs/promises'
 import { pathContains } from '../fs/path-fence.js'
 import { existsSync, statSync } from 'node:fs'
 import { normalizeSelectionActions } from '../../shared/selection-actions.js'
-import { isAdvancedObject, isReasoningEffortsShape } from '../../shared/provider-advanced.js'
+import { isAdvancedObject } from '../../shared/provider-advanced.js'
 import { PREFERENCE_LEVELS, THINKING_LEVELS, sanitizeModelReasoningEfforts, validateReasoningEffortsDeclaration } from '../../shared/reasoning-efforts.js'
 import { THINKING_AUTO } from '../../shared/model-thinking.js'
 import { normalizeAgentTemperature } from '../../shared/model-temperature.js'
@@ -63,8 +62,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { withWorkspaceMutationLock } from '../fs/workspace-path-guard.js'
 import { readGlobalInstructions } from '../agent/workspace-context.js'
 import { reinitFileLogging, resolveLogsDir, writeLog } from '../logger.js'
-import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings, saveModelGatewaySettings } from '../settings/runtime-settings.js'
-import { applyModelGateway, modelGatewayOptions, modelGatewayState, rotateModelGatewayKey } from '../agent/model-gateway.js'
+import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings } from '../settings/runtime-settings.js'
 import { builtinToolDef, builtinToolDefs, builtinToolStatuses, saveBuiltinToolKey, saveBuiltinToolVariables, validateBuiltinToolVariables } from '../tools/builtin-tools.js'
 import { loadDshRuntime } from '../agent/dsh-runtime-loader.js'
 import { readModelsFile, readBindingsFile, DEEPSEEK_NATIVE_API, DEEPSEEK_NATIVE_ROUTE_ID, type ModelsFile, type ProviderEntry, type ProviderModelEntry } from '../fs/models-config.js'
@@ -128,12 +126,6 @@ function clearModelTestResults(providerId: string): void {
   }
 }
 
-async function refreshModelGateway(): Promise<void> {
-  await applyModelGateway(app.getPath('userData')).catch(error => {
-    writeLog('warn', 'settings', `模型配置变更后网关重算失败: ${describeError(error)}`)
-  })
-}
-
 /** 作用域保存后的警示（§3.3 目录映射防绕过 + §六风险表「小说窗无可用代理」）：
  *  保存已生效，警示仅作事后提示——目录映射条目在运行时由 effectiveDirectoryMapping 消费点
  *  过滤 scope=list（该目录回落手动触发），无需阻断保存 */
@@ -192,28 +184,24 @@ let factoryResetRunning = false
 let factoryResetApplied = false
 let factoryResetRestartScheduled = false
 
-/** 工作空间迁移前置忙判定：与恢复出厂同源（在途 AI 任务 / 流水线 / 导入都在写旧根目录） */
-async function assertWorkspaceMigrationIdle(): Promise<void> {
-  if (getSessionManager()?.hasActiveTasks()) throw invalidSettingsInput('有 AI 任务、流水线或导入正在进行，请等待完成或中止后再迁移工作空间')
+/** 工作空间级破坏性操作前置忙判定（迁移与恢复出厂共用）：在途会话任务 + 逐书统一在途裁决
+ *  （流水线活动运行/跨进程租约、导入内存登记/记录态、无窗后台会话内存登记/跨进程租约）。
+ *  任一条车道在跑都在往旧根/将被清盘的目录写盘，必须先拒绝。 */
+async function assertWorkspaceIdle(windowManager: WindowManager, message: string): Promise<void> {
+  if (getSessionManager()?.hasActiveTasks()) throw invalidSettingsInput(message)
   const config = await readAppConfigStrict()
-  for (const novel of config.novels) {
-    if (typeof novel.id !== 'string' || !novel.id) continue
-    if (hasActiveRun(novel.id) || isImportRunning(novel.id)) {
-      throw invalidSettingsInput('有 AI 任务、流水线或导入正在进行，请等待完成或中止后再迁移工作空间')
-    }
-  }
+  if (await isAnyNovelBusy(config.novels, windowManager)) throw invalidSettingsInput(message)
 }
 
-/** 恢复出厂设置前置忙判定：在途 AI 任务 / 流水线运行 / 导入均拒绝——三者都在重置中被抽掉
- *  配置（关窗只能中止会话，不能保证后台任务/失败写盘收口）。会话侧经 SessionManager 全量裁决
- *  （含列表页 __global__ 会话），流水线与导入逐书枚举。 */
-async function assertFactoryResetIdle(): Promise<void> {
-  if (getSessionManager()?.hasActiveTasks()) throw invalidSettingsInput(C().factoryReset.ui.busy)
-  const config = await readAppConfigStrict()
-  for (const novel of config.novels) {
-    if (typeof novel.id !== 'string' || !novel.id) continue
-    if (hasActiveRun(novel.id) || isImportRunning(novel.id)) throw invalidSettingsInput(C().factoryReset.ui.busy)
-  }
+/** 工作空间迁移前置忙判定：与恢复出厂同源（在途 AI 任务 / 流水线 / 导入/后台任务都在写旧根目录） */
+async function assertWorkspaceMigrationIdle(windowManager: WindowManager): Promise<void> {
+  await assertWorkspaceIdle(windowManager, '有 AI 任务、流水线或导入正在进行，请等待完成或中止后再迁移工作空间')
+}
+
+/** 恢复出厂设置前置忙判定：在途 AI 任务 / 流水线运行 / 导入 / 后台会话均拒绝——它们都在重置中被
+ *  抽掉配置或继续写已清盘目录（关窗只能中止会话，不能保证后台任务/失败写盘收口）。 */
+async function assertFactoryResetIdle(windowManager: WindowManager): Promise<void> {
+  await assertWorkspaceIdle(windowManager, C().factoryReset.ui.busy)
 }
 
 /** 已注册自定义代理 id 集合（代理快捷建议表键域裁剪：清单损坏/缺失按空集处理，只留内置键） */
@@ -250,8 +238,8 @@ function addCatalogProviderIds(
 async function sanitizeImportedModelBindings(root: string): Promise<number> {
   const inkmindDir = join(root, INKMIND_DIR)
   const bindingPath = join(inkmindDir, C().paths.modelBindingsFile)
-  const current = await readBindingsFile(bindingPath)
-  const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
+  const current = await readBindingsFile(bindingPath, { strict: true })
+  const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile), { strict: true })
   const modelIds = collectModelIds(models)
   addCatalogProviderIds(modelIds, models, await loadProviderCatalog())
   const keepRef = (value: unknown): string | null => (typeof value === 'string' && modelIds.has(value) ? value : null)
@@ -447,7 +435,8 @@ function rebuildSavedModel(
   let reasoningEfforts: Record<string, string | null> | undefined
   if (model.reasoningEfforts !== undefined) {
     const declared = model.reasoningEfforts
-    if (!isAdvancedObject(declared) || !isReasoningEffortsShape(declared)) {
+    // 形状门只检查纯对象 + 值类型；具体档位/空 wire/仅 off 语义交由下方校验给出精确拒绝文案
+    if (!isAdvancedObject(declared) || !Object.values(declared).every(value => typeof value === 'string' || value === null)) {
       throw invalidSettingsInput('reasoningEfforts 必须是 { "档位": "wire 拼写或 null" } 形式的对象')
     }
     const validation = validateReasoningEffortsDeclaration(declared)
@@ -545,54 +534,6 @@ function validateMigrationPath(toPath: string, currentRoot?: string | null): voi
 }
 
 export function registerSettingsIpc(windowManager: WindowManager): void {
-  ipcMain.handle(C().ipcChannels.SETTINGS_MODEL_GATEWAY_GET, async () => {
-    await requireWorkspaceRoot()
-    const userDataDir = app.getPath('userData')
-    const [state, options] = await Promise.all([modelGatewayState(userDataDir), modelGatewayOptions()])
-    return { state, options }
-  })
-
-  ipcMain.handle(C().ipcChannels.SETTINGS_MODEL_GATEWAY_SET, async (_event, data) => {
-    const input = requireRecord(data, '模型网关参数无效')
-    for (const key of ['enabled', 'requireAuth', 'lan']) {
-      if (input[key] !== undefined && typeof input[key] !== 'boolean') throw invalidSettingsInput('模型网关参数无效')
-    }
-    for (const key of ['providerId', 'modelId']) {
-      if (input[key] !== undefined && typeof input[key] !== 'string') throw invalidSettingsInput('模型网关参数无效')
-    }
-    if (input.port !== undefined && (typeof input.port !== 'number' || !Number.isInteger(input.port) || input.port < 1 || input.port > 65535)) {
-      throw invalidSettingsInput('模型网关端口无效')
-    }
-    return withSettingsFileLock(async () => {
-      await requireWorkspaceRoot()
-      const options = await modelGatewayOptions()
-      const providerId = typeof input.providerId === 'string' ? input.providerId : undefined
-      const modelId = typeof input.modelId === 'string' ? input.modelId : undefined
-      if (providerId !== undefined || modelId !== undefined || input.enabled === true) {
-        const current = await modelGatewayState(app.getPath('userData'))
-        const selectedProvider = providerId ?? current.settings.providerId
-        const selectedModel = modelId ?? current.settings.modelId
-        if (!options.some(option => option.providerId === selectedProvider && option.modelId === selectedModel)) {
-          throw invalidSettingsInput(C().modelGateway.ui.modelRequired)
-        }
-      }
-      await saveModelGatewaySettings({
-        enabled: input.enabled as boolean | undefined,
-        providerId: providerId as string | undefined,
-        modelId: modelId as string | undefined,
-        requireAuth: input.requireAuth as boolean | undefined,
-        lan: input.lan as boolean | undefined,
-        port: input.port as number | undefined,
-      })
-      return applyModelGateway(app.getPath('userData'))
-    })
-  })
-
-  ipcMain.handle(C().ipcChannels.SETTINGS_MODEL_GATEWAY_ROTATE, async () => {
-    await requireWorkspaceRoot()
-    return withSettingsFileLock(() => rotateModelGatewayKey(app.getPath('userData')))
-  })
-
   // EP-07-provider-list：获取供应商列表
   ipcMain.handle(C().ipcChannels.SETTINGS_PROVIDER_LIST, async () => {
     const catalog = await loadProviderCatalog()
@@ -659,7 +600,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const inkmindDir = join(root, INKMIND_DIR)
       const modelsPath = join(inkmindDir, C().paths.modelsFile)
       return withProviderConfigTransaction(inkmindDir, async transaction => {
-        const models = await readModelsFile(modelsPath)
+        const models = await readModelsFile(modelsPath, { strict: true })
         const auth = await loadAuthMap(inkmindDir)
 
         // 创建 / 编辑的裁决依据 = 条目是否已存在：目录创建同样携带 id（目录键），
@@ -751,7 +692,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         void loadDshRuntime()
           .then(runtime => runtime.reloadWebTools())
           .catch(err => writeLog('warn', 'settings', `供应商保存后联网搜索工具热重挂失败: ${String(err)}`))
-        await refreshModelGateway()
         windowManager.broadcastRendererConfigChanged({ kind: 'modelBindings' })
         return { success: true, id: data.id }
       })
@@ -768,7 +708,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const modelsPath = join(inkmindDir, C().paths.modelsFile)
       const bindingPath = join(inkmindDir, C().paths.modelBindingsFile)
       return withProviderConfigTransaction(inkmindDir, async transaction => {
-        const models = await readModelsFile(modelsPath)
+        const models = await readModelsFile(modelsPath, { strict: true })
         const auth = await loadAuthMap(inkmindDir)
 
         const deletedProvider = models.providers.find(provider => provider.id === providerId)
@@ -782,7 +722,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         ])
         models.providers = models.providers.filter(p => p.id !== providerId)
         delete auth[providerId]
-        const bindings = await readBindingsFile(bindingPath)
+        const bindings = await readBindingsFile(bindingPath, { strict: true })
         // 默认模型被删（清空）即无默认可继承变体：defaultThinkingLevel 悬空同清；默认模型幸存则按现值保留
         const nextDefaultModelId = deletedIds.has(bindings.defaultModelId || '') ? null : bindings.defaultModelId ?? null
         const nextDefaultLevel = nextDefaultModelId === null ? undefined : normalizeThinkingLevel(bindings.defaultThinkingLevel)
@@ -834,7 +774,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         void loadDshRuntime()
           .then(runtime => runtime.reloadWebTools())
           .catch(err => writeLog('warn', 'settings', `供应商删除后联网搜索工具热重挂失败: ${String(err)}`))
-        await refreshModelGateway()
         windowManager.broadcastRendererConfigChanged({ kind: 'modelBindings' })
         // 联动清理改写了自定义代理记录（B32）：customAgents kind 补广播，否则已挂载面板/内存 store
         // 与磁盘脱节（CustomAgentsPanel 以 customAgents kind 驱动 store.load）
@@ -855,7 +794,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const inkmindDir = await requireInkmindDir()
       const modelsPath = join(inkmindDir, C().paths.modelsFile)
       return withProviderConfigTransaction(inkmindDir, async transaction => {
-        const models = await readModelsFile(modelsPath)
+        const models = await readModelsFile(modelsPath, { strict: true })
         const provider = models.providers.find(p => p.id === providerId)
         if (!provider) throw invalidSettingsInput('供应商不存在')
         if ((provider.enabled ?? true) === input.enabled) return { success: true, enabled: input.enabled }
@@ -865,7 +804,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
           await writeJson(modelsPath, models)
         })
         writeLog('info', 'settings', `供应商已${input.enabled ? '启用' : '停用'} id=${providerId}`)
-        await refreshModelGateway()
         // 停用改变模型清单本身（整组消失/恢复）：所有窗口的会话模型下拉以 modelList 广播刷新
         windowManager.broadcastRendererConfigChanged({ kind: 'modelList' })
         return { success: true, enabled: input.enabled }
@@ -1318,7 +1256,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const inkmindDir = join(root, INKMIND_DIR)
       const modelsPath = join(inkmindDir, C().paths.modelsFile)
       const bindingPath = join(inkmindDir, C().paths.modelBindingsFile)
-      const models = await readModelsFile(modelsPath)
+      const models = await readModelsFile(modelsPath, { strict: true })
       // 官方目录供应商的模型清单由目录实时提供：MODEL_SAVE 拒绝（增删改随目录自动更新，无手动维护面）
       if (models.providers.some(p => p.id === data.providerId && p.catalog === true)) throw invalidSettingsInput(C().settings.form.catalogModelManaged)
       let idx = models.providers.findIndex(p => p.id === data.providerId)
@@ -1351,7 +1289,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         }
         models.providers[idx].models = Array.from(merged.values())
       }
-      const bindingConfig = await readBindingsFile(bindingPath)
+      const bindingConfig = await readBindingsFile(bindingPath, { strict: true })
       const firstModelId = models.providers[idx].models?.[0]?.id
       let bindingPayload: {
         defaultModelId: string | null
@@ -1419,7 +1357,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         .then(() => loadDshRuntime())
         .then(runtime => runtime.reloadWebTools())
         .catch(err => writeLog('warn', 'settings', `模型保存后联网搜索工具热重挂失败: ${String(err)}`))
-      await refreshModelGateway()
       windowManager.broadcastRendererConfigChanged({ kind: 'modelBindings' })
       return { success: true }
     })
@@ -1489,7 +1426,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
           throw error
         }
       }
-      const models = await readModelsFile(join(root, INKMIND_DIR, C().paths.modelsFile))
+      const models = await readModelsFile(join(root, INKMIND_DIR, C().paths.modelsFile), { strict: true })
       const modelIds = collectModelIds(models)
       // 官方目录供应商模型不在 models.json：绑定/默认模型合法性并集实时目录（与 MODEL_LIST 合成同源）
       addCatalogProviderIds(modelIds, models, await loadProviderCatalog())
@@ -1637,13 +1574,9 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         // 工作空间根再走一遍同一校验（含双向嵌套守卫），以配置文件为准
         validateMigrationPath(toPath, current.workspaceRoot)
         // 迁移前忙判定（与恢复出厂同源）：在途会话/流水线/导入都在往旧根写盘，搬目录会与它们竞态
-        await assertWorkspaceMigrationIdle()
-        // 常驻服务必须先于目录搬迁收口：受管服务/网关/内嵌插件/运行时都绑定旧根的 DSH_HOME，
+        await assertWorkspaceMigrationIdle(windowManager)
+        // 常驻服务必须先于目录搬迁收口：受管服务/内嵌插件/运行时都绑定旧根的 DSH_HOME，
         // 搬迁期间仍持有文件句柄与异步写。放下面的关窗之后再做就晚了。
-        const { stopModelGateway } = await import('../agent/model-gateway.js')
-        await stopModelGateway().catch(error => {
-          writeLog('warn', 'settings', `工作空间迁移前模型网关停止失败（继续迁移）: ${describeError(error)}`)
-        })
         const { releaseDshRuntimeForWorkspaceChange } = await loadDshRuntime()
         await releaseDshRuntimeForWorkspaceChange().catch(error => {
           writeLog('warn', 'settings', `工作空间迁移前运行时释放失败（继续迁移）: ${describeError(error)}`)
@@ -1705,7 +1638,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
               .catch(restartError => writeLog('warn', 'settings', `迁移失败后网络自动恢复重排失败: ${describeError(restartError)}`))
           }
           startPluginWatch()
-          await refreshModelGateway()
           throw error
         }
         // DSH_HOME 必须随新根重钉：插件目录与用户覆写 profile 在重启运行时都按它解析，
@@ -1738,8 +1670,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         .catch(err => writeLog('warn', 'settings', `插件目录监听迁移重挂失败: ${describeError(err)}`))
       // 迁移成功后日志目录随新根重定向：否则后续日志持续写入旧工作空间 logs/，无从在新根定位问题
       void reinitFileLogging()
-      // 模型网关同样按新根的设置与模型配置重起；旧根服务已在搬迁前停止。
-      await refreshModelGateway()
       // 对外 MCP 服务随工作空间切换：启停意图的真源在新根的 settings.yaml，故先停（旧根的意图
       // 不该带进新工作空间，也不该让旧端口继续对外服务），再按新根的意图决定是否重起。
       // 失败只留痕：迁移本身已成功，不因外部接入服务的启停而回滚用户裁决的工作空间。
@@ -1772,7 +1702,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const report = await withSettingsFileLock(() => withConfigWriteLock(async () => {
         const root = await requireWorkspaceRoot()
         // 忙判定先于关窗：在途任务直接拒绝，避免关窗把任务静默中止在半途
-        await assertFactoryResetIdle()
+        await assertFactoryResetIdle(windowManager)
         await windowManager.closeAllNovelWindows(C().misc.migrationWindowCloseTimeoutMs)
         // 清盘前收口绑定旧根的后台服务（网关/受管服务/常驻运行时/对外 MCP）：
         // 意图文档即将被删除，监听不能带着旧配置继续对外服务
@@ -2270,6 +2200,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     return withConfigWriteLock(async () => {
       const config = await readAppConfigStrict()
       await writeAppConfig({ ...config, defaultAuthorName: raw.trim() })
+      // 全局默认作者名是所有小说卡片的副标题回退源：保存后广播全部窗口重取（列表窗常驻不重建）
+      windowManager.broadcastRendererConfigChanged({ kind: 'author' })
       return { success: true }
     })
   })

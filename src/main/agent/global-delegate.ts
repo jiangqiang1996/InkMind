@@ -24,6 +24,7 @@ import { getNovelRecord } from '../fs/novel-ops.js'
 import { resolveAgentAllowedTools } from './tool-binding.js'
 import { loadDshRuntime } from './dsh-runtime-loader.js'
 import { promptWithContinuation } from './session-prompt.js'
+import { emptyOutputErrorMessage } from './model-failure-text.js'
 import { buildAgentPersona } from './agent-presets.js'
 import { resolveSkillsForAgent } from '../skills/skills-manager.js'
 import type { DshSession } from './dsh-runtime.js'
@@ -355,19 +356,23 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
         })
       }
     })
-    try {
-      await promptWithContinuation(session, prompt, {
-        hasOutput: () => assistantText.trim().length > 0 || fileChanges.length > 0,
-        aborted: () => controller.signal.aborted,
-      })
-    } finally {
-      unsubscribe()
-    }
+    const outcome = await promptWithContinuation(session, prompt, {
+      hasOutput: () => assistantText.trim().length > 0 || fileChanges.length > 0,
+      aborted: () => controller.signal.aborted,
+    }).finally(() => unsubscribe())
 
-    // 空产出报错必须带有效工具面：模型写不进文件时能直接看出「write 不在工具集里」，
-    // 无需翻日志（此前该错误文案无任何诊断信息，故障现场只能靠猜）
+    const runError = session.lastRunError()
+    if (outcome.text && !assistantText.trim()) {
+      // 非流式/仅快照通道：最终消息文本同样算可见产出并回填中继卡片（与 session-manager 对齐）
+      assistantText = outcome.text
+      relay?.(subTaskId, input.agentId, { type: 'text_delta', delta: outcome.text })
+    }
+    // 空产出报错必须带有效工具面与真实原因（模型调用失败/截断/拦截/中止）：
+    // 只报「未产生任何输出」会把供应商错误与权限错误伪装成模型沉默，故障现场无从定位
     if (!assistantText.trim() && fileChanges.length === 0) {
-      throw new Error(`委派任务未产生任何输出（有效工具集: ${allowedTools.join(',') || '空'}；正文写入须 chapter_* 事务工具或 write 授权）`)
+      if (outcome.interrupted || controller.signal.aborted) throw new Error('任务已中止')
+      const reason = emptyOutputErrorMessage(runError, outcome.truncated, session.lastTurnEndReason())
+      throw new Error(`委派任务未产生任何输出（有效工具集: ${allowedTools.join(',') || '空'}；正文写入须 chapter_* 事务工具或 write 授权）；${reason}`)
     }
     manager.broadcastNovelsChanged()
     writeLog(
@@ -379,7 +384,7 @@ export async function runDelegatedNovelTask(input: DelegatedNovelTaskInput): Pro
       type: 'done',
       summary: assistantText.slice(0, C().limits.toolSummaryMaxChars),
     })
-    return { text: assistantText, novelId: targetNovelId, fileChanges, truncated: session.lastTurnEndReason() === 'max-tokens' }
+    return { text: assistantText, novelId: targetNovelId, fileChanges, truncated: outcome.truncated }
   } catch (error) {
     const message = describeError(error)
     writeLog('warn', 'agent', `[delegate] failed novel=${targetNovelId} agent=${input.agentId}: ${message}`)

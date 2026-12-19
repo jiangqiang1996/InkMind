@@ -127,10 +127,13 @@ describe('createOpenAiImageFetch 生产下载（pinned lookup）', () => {
       timeout: C().imageGeneration.timeoutMs,
       headers: { Host: 'cdn.example.com', Accept: 'image/*,*/*;q=0.8' },
     })
-    const lookupFn = handle.options.lookup as (host: string, options: unknown, cb: (err: null, address: string, family: number) => void) => void
+    const lookupFn = handle.options.lookup as (host: string, options: unknown, cb: (...args: unknown[]) => void) => void
     const cb = vi.fn()
     lookupFn('other-host', {}, cb)
     expect(cb).toHaveBeenCalledWith(null, '93.184.216.34', 4)
+    const allCb = vi.fn()
+    lookupFn('other-host', { all: true }, allCb)
+    expect(allCb).toHaveBeenCalledWith(null, [{ address: '93.184.216.34', family: 4 }])
 
     const response = makeFakeResponse(200, {})
     handle.callback(response)

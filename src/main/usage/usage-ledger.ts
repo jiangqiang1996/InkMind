@@ -42,7 +42,7 @@ async function pruneExpired(): Promise<void> {
   const cutoffMs = Date.now() - C().usage.retentionDays * C().usage.millisecondsPerDay
   const cutoff = new Date(cutoffMs)
   const cutoffMonth = `${cutoff.getUTCFullYear()}-${String(cutoff.getUTCMonth() + 1).padStart(2, '0')}`
-  for (const file of await files()) {
+  for (const file of (await files()).list) {
     const month = file.slice(file.lastIndexOf('usage-') + 6, file.lastIndexOf('.'))
     if (month >= cutoffMonth) continue
     await rm(file, { force: true })
@@ -65,22 +65,26 @@ function validRecord(value: unknown): value is UsageRecord {
     && (r.source === 'provider' || r.source === 'estimated')
     && r.usage !== undefined && ['input','output','cacheRead'].every(key => validNumber((r.usage as Record<string, unknown>)[key]))
 }
-async function files(): Promise<string[]> {
+async function files(): Promise<{ list: string[]; complete: boolean }> {
   try {
-    return (await readdir(usageDir())).filter(name => /^usage-\d{4}-\d{2}\.jsonl$/.test(name)).map(name => join(usageDir(), name))
+    const list = (await readdir(usageDir())).filter(name => /^usage-\d{4}-\d{2}\.jsonl$/.test(name)).map(name => join(usageDir(), name))
+    return { list, complete: true }
   } catch (error) {
-    // 首启目录不存在（ENOENT）属正常；其余 I/O 失败（权限/占用/磁盘错误）不得静默丢整月台账
+    // 首启目录不存在（ENOENT）属正常；其余 I/O 失败（权限/占用/磁盘错误）不得静默丢整月台账，也不得钉死空缓存
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       console.warn('[usage-ledger] 用量目录读取失败，本次台账按空处理:', error)
+      return { list: [], complete: false }
     }
-    return []
+    return { list: [], complete: true }
   }
 }
 async function readAll(): Promise<UsageRecord[]> {
   if (rowCache) return rowCache
   const out: UsageRecord[] = []
   let complete = true
-  for (const file of await files()) {
+  const listing = await files()
+  if (!listing.complete) complete = false
+  for (const file of listing.list) {
     let text = ''
     try {
       text = await readFile(file, 'utf8')
@@ -99,9 +103,11 @@ async function readAll(): Promise<UsageRecord[]> {
       } catch { console.warn('[usage-ledger] 跳过损坏用量记录') }
     }
   }
-  loadedIds = true
-  // 有文件读失败时不落缓存：本次结果可能少算，后续查询须重读补齐
-  if (complete) rowCache = out
+  // 仅完整扫描后记账并落缓存：目录/文件读取失败时本次结果可能少算，后续查询与 append 均须重读补齐
+  if (complete) {
+    loadedIds = true
+    rowCache = out
+  }
   return out
 }
 export function appendUsage(record: UsageRecord): Promise<void> {

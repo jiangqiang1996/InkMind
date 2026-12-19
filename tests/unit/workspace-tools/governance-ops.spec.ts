@@ -38,6 +38,7 @@ const {
   manageSkillsOperation,
 } = await import('../../../src/main/workspace-tools/governance-ops.js')
 const { C } = await import('../../../src/shared/app-config.js')
+const { onSkillsChanged } = await import('../../../src/main/skills/skills-manager.js')
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -80,7 +81,7 @@ describe('update_app_settings', () => {
     for (const key of [
       'approval.autoReviewMaxTokens', 'security.maxPathLength', 'limits.readMaxBytes',
       'files.maxOpenTabs', 'pipeline.maxParallelTasks', 'mcpServer.external.maxResults',
-      'dsh.compaction.modelPolicies', 'agents.delegationToolNames', 'modelGateway.enabled',
+      'dsh.compaction.modelPolicies', 'agents.delegationToolNames',
       'builtinTools.defaultEnabled', 'imageGeneration.timeoutMs', 'shell.timeoutMs',
     ]) {
       await expect(updateAppSettingsOperation({ patch: { [key]: 1 } }), key).rejects.toThrow('受保护配置')
@@ -250,5 +251,31 @@ describe('manage_skills', () => {
     expect(bound).toEqual({ success: true, agentId: 'writer', skillIds: ['skill-a', 'skill-b'] })
     const raw = JSON.parse(await readFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
     expect(raw.bindings.writer).toEqual(['skill-a', 'skill-b'])
+  })
+
+  it('bind：走 saveSkillBindings 在读改写锁内保留其它代理并通知技能目录失效，非法 ID/超量拒绝', async () => {
+    const bindingsPath = join(state.root, '.inkmind', 'agents', 'skill-bindings.json')
+    await writeFile(bindingsPath, JSON.stringify({ bindings: { character: ['keep'] }, disabled: [] }), 'utf-8')
+    const notifications: string[] = []
+    const off = onSkillsChanged(agentDir => { notifications.push(agentDir) })
+    try {
+      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'writer', skillIds: ['bad/id'] }))
+        .rejects.toThrow('技能绑定格式无效')
+      const tooMany = Array.from({ length: C().validation.maxSkillIds + 1 }, (_, index) => `s${index}`)
+      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'writer', skillIds: tooMany }))
+        .rejects.toThrow('技能绑定格式无效')
+      expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({ character: ['keep'] })
+
+      const bound = await manageSkillsOperation({
+        operation: 'bind', agentId: 'writer', skillIds: ['skill-a'],
+      }) as { success: boolean; agentId: string; skillIds: string[] }
+      expect(bound.success).toBe(true)
+      expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({
+        character: ['keep'], writer: ['skill-a'],
+      })
+      expect(notifications).toContain(join(state.root, '.inkmind'))
+    } finally {
+      off()
+    }
   })
 })

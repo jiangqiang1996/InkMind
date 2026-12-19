@@ -10,7 +10,6 @@
 // 本模块额外提供「按扩展名反查登记格式」与「骨架格式裁决」两个纯函数，供新建向导与
 // 初始内容落盘共用（手写后缀时以手写格式为准）。
 import { C } from './app-config.js'
-import { escapeYamlDoubleQuoted } from './character-card-format.js'
 import { fileExtension } from './file-name.js'
 import type { CharacterFileFormatKind, OutlineFormatKind, OutlineFormatSpec, ScriptFileFormatKind } from './app-constants.js'
 
@@ -171,8 +170,12 @@ export function outlineSkeleton(kind: FileFormatKind, name?: string): string {
     }
   }
   if (kind === 'characterCard') {
-    const escaped = escapeYamlDoubleQuoted(name)
-    return skeleton.replace('id: ""', `id: "${escaped}"`).replace('name: ""', `name: "${escaped}"`)
+    // JSON.stringify 的转义序列是合法 YAML 双引号标量内容：引号、反斜杠、换行与控制字符
+    // 全部转义，避免名字里的换行注入额外 YAML 行；函数形式替换防止 `$&` 等替换模式被二次解释。
+    const escaped = JSON.stringify(name).slice(1, -1)
+    return skeleton
+      .replace('id: ""', () => `id: "${escaped}"`)
+      .replace('name: ""', () => `name: "${escaped}"`)
   }
   return skeleton
 }

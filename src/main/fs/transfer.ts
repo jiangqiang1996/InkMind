@@ -16,6 +16,7 @@ import { C, compiledRegex } from '../../shared/app-config.js'
 import { positiveInt } from '../../shared/number-guard.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import type { TransferKind, TransferManifest } from '../../shared/types/transfer.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { generateNovelDirId, validateNovelDisplayName } from './novel-ops.js'
 import { pathContains } from './path-fence.js'
 import { STATUS_SCHEMA_VERSION } from './status-store.js'
@@ -37,14 +38,17 @@ export function isExcludedRelative(relPath: string, excludeList: readonly string
 }
 
 /** 目录遍历收集（导出共用）：符号链接跳过留痕（zip 不保留链接语义，跟随会逃逸目录边界）、
- *  原子写临时文件（paths.atomicWriteTmpPrefix）跳过（保存瞬间的半截副本无归档价值） */
+ *  原子写临时文件（paths.atomicWriteTmpPrefix）跳过（保存瞬间的半截副本无归档价值）。
+ *  另收集「叶子空目录」：目录本身可读且其下没有任何收入包的文件/子目录（空目录或被排除/临时条目清空），
+ *  导出侧写显式目录条目以在导入后保留（非空目录由文件写入自动重建，不重复写条目） */
 async function walkCollect(
   rawRootDir: string,
   isExcluded: (relPath: string) => boolean
-): Promise<Array<{ rel: string; abs: string }>> {
+): Promise<{ files: Array<{ rel: string; abs: string }>; emptyDirs: string[] }> {
   // 尾随分隔符归一：rootDir 以分隔符结尾时 join 出的子路径会多剥一位，包内条目名丢失层级前缀
   const rootDir = rawRootDir.replace(/[\\/]+$/, '')
-  const collected: Array<{ rel: string; abs: string }> = []
+  const files: Array<{ rel: string; abs: string }> = []
+  const directories: string[] = []
   const stack: string[] = [rootDir]
   while (stack.length > 0) {
     const dir = stack.pop() as string
@@ -58,6 +62,9 @@ async function walkCollect(
       console.warn('[transfer] 目录读取失败，已跳过:', dir, err)
       continue
     }
+    // readdir 成功才登记目录：消失/被排除的目录不进入空目录推断（否则会把未知目录误作空目录归档）；
+    // .inkmind 配置根不参与空目录归档（其下只有被排除的会话目录时不应凭空产出空配置目录）
+    if (relDir && relDir !== INKMIND_DIR) directories.push(relDir)
     for (const entry of entries) {
       const rel = relDir ? `${relDir}/${entry.name}` : entry.name
       if (isExcluded(rel)) continue
@@ -71,10 +78,14 @@ async function walkCollect(
       }
       if (!entry.isFile()) continue
       if (entry.name.startsWith(C().paths.atomicWriteTmpPrefix)) continue
-      collected.push({ rel, abs: join(dir, entry.name) })
+      files.push({ rel, abs: join(dir, entry.name) })
     }
   }
-  return collected
+  const emptyDirs = directories
+    .filter(dir => !files.some(file => file.rel.startsWith(`${dir}/`))
+      && !directories.some(other => other !== dir && other.startsWith(`${dir}/`)))
+    .sort()
+  return { files, emptyDirs }
 }
 
 /** 导出供单测直调（模块内管线自用，非外部 API 面）。 */
@@ -114,6 +125,8 @@ interface ArchiveSource {
   abs?: string
   /** 内存数据（与 abs 二选一，清单条目用） */
   data?: Uint8Array
+  /** 空目录条目：名称以 '/' 结尾且写零字节；不读磁盘 */
+  directory?: boolean
 }
 
 /** 打包：清单恒为第一条目；逐文件读取-压缩-落盘（事件循环在文件间呼吸，不长时间阻塞主进程）。
@@ -162,7 +175,7 @@ export async function createArchive(
   let cumulative = strToU8(JSON.stringify(manifest, null, 2)).byteLength
   const eligible: Array<{ source: ArchiveSource }> = []
   for (const source of sources) {
-    if (source.abs === undefined) {
+    if (source.directory === true || source.abs === undefined) {
       eligible.push({ source })
       continue
     }
@@ -194,9 +207,11 @@ export async function createArchive(
       if (nextToRead >= eligible.length) return
       const item = eligible[nextToRead]!
       nextToRead++
-      const read = item.source.abs === undefined
-        ? Promise.resolve(item.source.data as Uint8Array)
-        : readFile(item.source.abs).then(data => new Uint8Array(data))
+      const read = item.source.directory === true
+        ? Promise.resolve(new Uint8Array(0))
+        : item.source.abs === undefined
+          ? Promise.resolve(item.source.data as Uint8Array)
+          : readFile(item.source.abs).then(data => new Uint8Array(data))
       reads.push(read.then(data => ({ data }), error => ({ error })))
     }
     for (let i = 0; i < readAhead && nextToRead < eligible.length; i++) scheduleNextRead()
@@ -204,7 +219,8 @@ export async function createArchive(
       const read = await reads.shift()!
       if ('error' in read) throw read.error
       scheduleNextRead()
-      await pushEntry(source.name, read.data)
+      const entryName = source.directory === true && !source.name.endsWith('/') ? `${source.name}/` : source.name
+      await pushEntry(entryName, read.data)
       onProgress?.(fileCount, eligible.length + 1)
     }
     zipper.end()
@@ -265,6 +281,17 @@ interface ReadArchiveResult {
   manifest: TransferManifest
   /** 内容条目（清单已剔除；键为守卫归一后的包内路径） */
   entries: Map<string, Uint8Array>
+  /** 显式目录条目（以 '/' 结尾的 zip 目录条目；键为去掉尾斜杠后的归一包内路径） */
+  directories: string[]
+}
+
+/** 条目名解析：目录条目（结尾 '/'）剥掉尾斜杠后走同一安全守卫；只允许单个尾斜杠（'a//' 仍按空段拒绝） */
+function parseArchiveEntryName(rawName: string): { name: string; directory: boolean } {
+  const normalized = rawName.replace(/\\/g, '/')
+  const directory = normalized.endsWith('/')
+  const candidate = directory ? normalized.slice(0, -1) : normalized
+  if (directory && !candidate) throw new Error('导出包含路径遍历条目，已拒绝导入')
+  return { name: assertSafeEntryName(candidate), directory }
 }
 
 /** 包内条目名台账（大小写不敏感）：同名重复与「同名路径既是文件又是目录」都在解压前拒绝。
@@ -272,14 +299,19 @@ interface ReadArchiveResult {
  *  后写者静默覆盖前者，包内容与导入结果分叉；文件与目录同名则让解包在中途以 EISDIR/ENOTDIR
  *  失败。两者都是包内容问题，按词法判定 fail-closed，错误直接指回包而不是落盘期的系统错误。 */
 class EntryNameLedger {
+  private readonly entries = new Set<string>()
   private readonly fileKeys = new Set<string>()
   private readonly dirKeys = new Set<string>()
 
   /** 登记成功返回 null；冲突返回中文原因（冲突时不登记任何键） */
-  register(name: string): string | null {
+  register(name: string, isDirectory: boolean): string | null {
     const key = name.toLowerCase()
-    if (this.fileKeys.has(key)) return '导出包含重复条目，已拒绝导入'
-    if (this.dirKeys.has(key)) return '导出包含文件与目录同名冲突的条目，已拒绝导入'
+    if (isDirectory) {
+      if (this.fileKeys.has(key)) return '导出包含文件与目录同名冲突的条目，已拒绝导入'
+    } else if (this.dirKeys.has(key)) {
+      return '导出包含文件与目录同名冲突的条目，已拒绝导入'
+    }
+    if (this.entries.has(key)) return '导出包含重复条目，已拒绝导入'
     const segments = key.split('/')
     const ancestors: string[] = []
     for (let index = 1; index < segments.length; index += 1) {
@@ -288,7 +320,9 @@ class EntryNameLedger {
       ancestors.push(ancestor)
     }
     for (const ancestor of ancestors) this.dirKeys.add(ancestor)
-    this.fileKeys.add(key)
+    if (isDirectory) this.dirKeys.add(key)
+    else this.fileKeys.add(key)
+    this.entries.add(key)
     return null
   }
 }
@@ -319,8 +353,11 @@ export async function readArchive(zipPath: string, expectedKind: TransferKind): 
       return
     }
     let normalizedName: string
+    let isDirectory: boolean
     try {
-      normalizedName = assertSafeEntryName(file.name)
+      const parsed = parseArchiveEntryName(file.name)
+      normalizedName = parsed.name
+      isDirectory = parsed.directory
     } catch (err) {
       firstError.value = err as Error
       return
@@ -329,7 +366,7 @@ export async function readArchive(zipPath: string, expectedKind: TransferKind): 
       firstError.value = new Error('导出包含重复清单条目，已拒绝导入')
       return
     }
-    const conflict = ledger.register(normalizedName)
+    const conflict = ledger.register(normalizedName, isDirectory)
     if (conflict !== null) {
       firstError.value = new Error(conflict)
       return
@@ -372,14 +409,15 @@ export async function readArchive(zipPath: string, expectedKind: TransferKind): 
   // 条目名与条目数上限已由第一遍在同一字节缓冲上逐条裁决（两遍 onfile 序列同源，
   // 第一遍已 fail-closed 的重复名/超限包不会走到这里），本遍只做解压体积闸门。
   const entries = new Map<string, Uint8Array>()
+  const directories: string[] = []
   let totalUncompressed = 0
   let guardError: Error | null = null
   const second = new Unzip()
   second.register(UnzipInflate)
   second.onfile = file => {
     if (guardError) return
-    const name = assertSafeEntryName(file.name)
-    if (name === transfer.manifestFile) return
+    const { name, directory } = parseArchiveEntryName(file.name)
+    if (name === transfer.manifestFile && !directory) return
     // originalSize 为中央目录声明值：流式包（无中央目录尺寸）时为 0，解压侧按实际字节再累计兜底
     if (typeof file.originalSize === 'number' && totalUncompressed + file.originalSize > transfer.maxTotalUncompressedBytes) {
       guardError = new Error('导出包解压后体积超过上限，已拒绝导入')
@@ -394,7 +432,10 @@ export async function readArchive(zipPath: string, expectedKind: TransferKind): 
         return
       }
       chunks.push(data)
-      if (final && !guardError) entries.set(name, concatChunks(chunks))
+      if (final && !guardError) {
+        if (directory) directories.push(name)
+        else entries.set(name, concatChunks(chunks))
+      }
     }
     file.start()
   }
@@ -404,7 +445,7 @@ export async function readArchive(zipPath: string, expectedKind: TransferKind): 
     throw new Error(`导出包无法解析：${(err as Error).message}`, { cause: err })
   }
   if (guardError) throw guardError
-  return { manifest, entries }
+  return { manifest, entries, directories }
 }
 
 function concatChunks(chunks: Uint8Array[]): Uint8Array {
@@ -472,6 +513,16 @@ async function writeEntryFile(destRoot: string, relPath: string, data: Uint8Arra
   await writeFile(target, data)
 }
 
+/** 空目录条目落盘：递归建目录并复核整条路径无链接（与 writeEntryFile 同防线） */
+async function writeEntryDirectory(destRoot: string, relPath: string): Promise<void> {
+  const root = resolve(destRoot)
+  const target = resolve(root, relPath.split('/').join(sep))
+  await mkdir(root, { recursive: true })
+  await assertNoLinkBelowRoot(root, target)
+  await mkdir(target, { recursive: true })
+  await assertNoLinkBelowRoot(root, target)
+}
+
 /**
  * 设置包原子导入：先逐条校验并写同目录临时文件，全部成功后再 rename 提交；
  * 提交中任一失败按备份回滚已覆盖的旧文件（旧文件不存在则删除新文件）。
@@ -529,19 +580,30 @@ async function writeSettingsEntriesAtomically(
 
 // ── 小说包 ──────────────────────────────────────────────────────────────
 
-/** 小说导出：整目录打包（含 .inkmind 版本历史/聊天历史，排除 transfer.novelExcludeRelative） */
+/** 小说导出：整目录打包（含 .inkmind 版本历史/聊天历史，排除 transfer.novelExcludeRelative）；
+ *  空目录写显式目录条目、清单携带作品类型（导入后原样还原） */
 export async function exportNovelArchive(
   novelPath: string,
   destPath: string,
-  novel: { name: string; createdAt: string | null; author?: string },
+  novel: { name: string; createdAt: string | null; author?: string; kind?: WorkKind },
   appVersion: string,
   onProgress?: (done: number, total: number) => void
 ): Promise<{ fileCount: number; totalBytes: number; skippedFiles: number }> {
   const excludeList = C().transfer.novelExcludeRelative
-  const files = await walkCollect(novelPath, rel => isExcludedRelative(rel, excludeList))
-  const manifest = buildManifest('novel', appVersion, { novel: { name: novel.name, createdAt: novel.createdAt, ...(novel.author ? { author: novel.author } : {}) } })
-  const sources = files.map(file => ({ name: `${novelPrefix()}${file.rel}`, abs: file.abs }))
-  console.log(`[transfer] 小说导出开始 novel=${novel.name} 文件数=${files.length} 目标=${destPath}`)
+  const { files, emptyDirs } = await walkCollect(novelPath, rel => isExcludedRelative(rel, excludeList))
+  const manifest = buildManifest('novel', appVersion, {
+    novel: {
+      name: novel.name,
+      createdAt: novel.createdAt,
+      ...(novel.author ? { author: novel.author } : {}),
+      ...(novel.kind ? { kind: novel.kind } : {}),
+    },
+  })
+  const sources: ArchiveSource[] = [
+    ...files.map(file => ({ name: `${novelPrefix()}${file.rel}`, abs: file.abs })),
+    ...emptyDirs.map(rel => ({ name: `${novelPrefix()}${rel}/`, directory: true })),
+  ]
+  console.log(`[transfer] 小说导出开始 novel=${novel.name} 文件数=${files.length} 空目录=${emptyDirs.length} 目标=${destPath}`)
   const result = await createArchive(destPath, manifest, sources, onProgress)
   console.log(`[transfer] 小说导出完成 novel=${novel.name} 条目=${result.fileCount} 原始字节=${result.totalBytes}`)
   return result
@@ -578,20 +640,26 @@ export async function importNovelArchive(
   archivePath: string,
   workspaceRoot: string
 ): Promise<{ novelDir: string; id: string; name: string; renamedFrom: string | null; manifest: TransferManifest }> {
-  const { manifest, entries } = await readArchive(archivePath, 'novel')
+  const { manifest, entries, directories } = await readArchive(archivePath, 'novel')
   const rawName = manifest.novel?.name
   const name = resolveImportBaseName(rawName)
   // renamedFrom 仅在非法名回退缺省名时非 null（展示名与 manifest 原值可辨时留痕）
   const renamedFrom = typeof rawName === 'string' && rawName.trim() && rawName.trim() !== name ? rawName.trim() : null
   const id = generateNovelDirId(workspaceRoot)
   const novelDir = join(workspaceRoot, id)
-  console.log(`[transfer] 小说导入开始 包=${archivePath} 目标目录=${novelDir} 展示名=${name} 条目数=${entries.size}`)
+  console.log(`[transfer] 小说导入开始 包=${archivePath} 目标目录=${novelDir} 展示名=${name} 条目数=${entries.size + directories.length}`)
   // existsSync→mkdir 之间存在 TOCTOU 窗口：外部并发建同名随机目录时 mkdir（非 recursive）抛 EEXIST。
   // 此时目录非本次导入创建，catch 的 rm 会把既有目录整体删除（数据丢失）——EEXIST 直接报错不清理。
   let createdHere = false
   try {
     await mkdir(novelDir)
     createdHere = true
+    const prefixRoot = novelPrefix().replace(/\/$/, '')
+    for (const dirName of directories) {
+      if (dirName === prefixRoot) continue
+      if (!dirName.startsWith(novelPrefix())) throw new Error('导出包结构无效：存在小说目录之外的条目')
+      await writeEntryDirectory(novelDir, dirName.slice(novelPrefix().length))
+    }
     let contentCount = 0
     for (const [entryName, data] of entries) {
       if (!entryName.startsWith(novelPrefix())) throw new Error('导出包结构无效：存在小说目录之外的条目')
@@ -678,7 +746,7 @@ export async function exportSettingsArchive(
   const allowedList = C().transfer.settingsExportAllowedRelative
   const sources: ArchiveSource[] = []
   if (existsSync(inkmindDir)) {
-    const files = await walkCollect(inkmindDir, rel => (
+    const { files } = await walkCollect(inkmindDir, rel => (
       isExcludedRelative(rel, excludeList) || !isAllowedSettingsRelative(rel, allowedList)
     ))
     for (const file of files) sources.push({ name: `${settingsInkmindPrefix()}${file.rel}`, abs: file.abs })

@@ -205,7 +205,6 @@ interface SessionOptions {
   modelOverride?: string
   thinkingLevel?: string
   persona?: AgentPersonaConfig
-  onGoalChanged?: (goal: unknown) => void
   onWrite?: (params: { relPath: string; content: string; agentId: AgentId; taskId: string }) => Promise<{ filePath: string }>
   getWriteBaseline?: (relPath: string) => Promise<string | null | undefined>
   onFileCommitted?: (params: {
@@ -552,7 +551,7 @@ function prunedIds(): string[] {
   return mockPrunePersistedSession.mock.calls.map(call => String(call[0]))
 }
 
-/** AGENT_SESSION_PRUNED 推送载荷（渲染层 goal 清理与 toast 消费） */
+/** AGENT_SESSION_PRUNED 推送载荷（渲染层 toast 消费） */
 function prunedPayloads(wm: MockWindowManager): Array<Record<string, unknown>> {
   return sendPayloads(wm.send.mock.calls, IPC.AGENT_SESSION_PRUNED)
 }
@@ -976,21 +975,6 @@ describe('runChat 装配与守卫', () => {
     // 会话层零技能拼装：手势逐字透传给官方监听器，正文注入不在产品侧发生
     expect(promptText).not.toContain('【技能｜')
     expect(promptText).toContain('/de-ai-flavor 第三章')
-  })
-
-  it('onGoalChanged 回调转发 AGENT_GOAL_CHANGED（载荷以历史键为会话 ID）', async () => {
-    let goalChanged: ((goal: unknown) => void) | undefined
-    captureSession(options => {
-      goalChanged = options.onGoalChanged
-      return makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] })
-    })
-    const { taskId } = await chatN(manager, 'novel1', { agentId: WRITER, text: 'hello', sessionId: 'panel-g' })
-    await waitForDone(wm, taskId)
-    const goal = { id: 'g1', objective: '写完第一章', phase: 'active', roundsStarted: 1, maxGoalRounds: 5 }
-    goalChanged!(goal)
-    expect(wm.send).toHaveBeenCalledWith(IPC.AGENT_GOAL_CHANGED, { novelId: 'novel1', sessionId: 'panel-g', goal })
-    goalChanged!(null)
-    expect(wm.send).toHaveBeenLastCalledWith(IPC.AGENT_GOAL_CHANGED, { novelId: 'novel1', sessionId: 'panel-g', goal: null })
   })
 
   it('未知事件类型被忽略，不影响后续事件与终态', async () => {

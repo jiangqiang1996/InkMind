@@ -665,8 +665,15 @@ export class TaskReadGrant {
     readonly taskId: string,
     readonly selection: TaskReadSelection,
   ) {
+    // 路径摘要在登记之前求值：畸形 selection 导致的 TypeError 在持久化之前抛出（不留半成品 grant）；
+    // 已登记后的留痕失败只降级为控制台告警，不得向上抛错破坏调用方的授权/取消语义。
+    const paths = logPaths(selection.entries.map(entry => entry.realPath))
     taskGrants.set(taskId, this)
-    writeLog('info', 'agent', `task_read_grant_created taskId=${taskId} novel=${selection.novelId} paths=${logPaths(selection.entries.map(entry => entry.realPath))} entries=${selection.entries.length} result=ok`)
+    try {
+      writeLog('info', 'agent', `task_read_grant_created taskId=${taskId} novel=${selection.novelId} paths=${paths} entries=${selection.entries.length} result=ok`)
+    } catch (error) {
+      console.warn('[task-read-grant] 创建授权留痕失败:', error)
+    }
   }
 
   isActive(): boolean {

@@ -37,12 +37,19 @@ function messageWithRunningSub(): ChatMessage {
 }
 
 describe('消息流收尾时子会话加载态清理', () => {
-  it('running 子会话在任务正常结束时收尾为 error，已完成的保持不变', () => {
+  it('running 子会话在任务正常结束时保持 running（后台子代理跨轮结算，完成后由 done/error 事件回写）', () => {
     const msg = messageWithRunningSub()
     finishMessageStream(msg, 'stop')
-    expect(msg.subSessions?.[0].status).toBe('error')
-    expect(msg.subSessions?.[0].error).toBeTruthy()
+    expect(msg.subSessions?.[0].status).toBe('running')
+    expect(msg.subSessions?.[0].error).toBeUndefined()
     expect(msg.subSessions?.[1].status).toBe('done')
+  })
+
+  it('running 子会话在任务中止时收尾为 error，避免卡片永久停在执行中', () => {
+    const msg = messageWithRunningSub()
+    finishMessageStream(msg, 'aborted')
+    expect(msg.subSessions?.[0].status).toBe('error')
+    expect(msg.subSessions?.[0].error).toBe('子会话随任务结束')
   })
 
   it('失败收尾同样清理子会话加载态', () => {
@@ -386,15 +393,24 @@ describe('子会话事件可选字段缺省', () => {
     applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'error' })
     expect(subOf(msg).error).toBe('子会话执行失败')
   })
+
+  it('done 相位清除先前失败标记（中止收尾后子代理又正常完成）', () => {
+    const msg = freshMessage()
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'error', error: '子会话随任务结束' })
+    applySubSessionEventToMessage(msg, { taskId: 't2', subTaskId: 's1', agentId: 'general', phase: 'done', summary: '完成' })
+    const sub = subOf(msg)
+    expect(sub.status).toBe('done')
+    expect(sub.error).toBeUndefined()
+  })
 })
 
 describe('消息收尾的时间线子会话镜像', () => {
-  it('仅时间线持有子会话（无 legacy 镜像）时收尾同样定格为 error', () => {
+  it('仅时间线持有子会话（无 legacy 镜像）时中止收尾同样定格为 error', () => {
     const msg: ChatMessage = { id: 'm-tl', role: 'assistant', content: '正文', timestamp: '2026-01-01T00:00:00Z', streamState: 'streaming' }
     applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'start' })
     // 卡片与 legacy 镜像共享引用：删除镜像后仅时间线一路可见
     delete msg.subSessions
-    finishMessageStream(msg, 'stop')
+    finishMessageStream(msg, 'aborted')
     const item = msg.timeline?.find(entry => entry.kind === 'sub')
     if (!item || item.kind !== 'sub') throw new Error('时间线应含子会话卡片')
     expect(item.sub.status).toBe('error')
@@ -571,6 +587,16 @@ describe('failureMessage 分类前缀', () => {
 describe('parseSlashSkill 非技能输入', () => {
   it('不匹配技能语法：原样返回不挂 unmatched', () => {
     expect(parseSlashSkill('普通正文', [{ id: 'Outline', name: '大纲', description: '' }])).toEqual({ text: '普通正文' })
+  })
+})
+
+describe('流事件缓冲 flush', () => {
+  it('子会话早到事件入队后按 taskId 回放给 subSession 处理器', () => {
+    const buffers = createStreamEventBuffers()
+    const subSession = vi.fn()
+    buffers.pushSubSession({ taskId: 't1', subTaskId: 's1', agentId: 'general', phase: 'start' })
+    buffers.flush('t1', { delta: vi.fn(), reasoning: vi.fn(), tool: vi.fn(), subSession })
+    expect(subSession).toHaveBeenCalledWith(expect.objectContaining({ taskId: 't1', subTaskId: 's1', phase: 'start' }))
   })
 })
 

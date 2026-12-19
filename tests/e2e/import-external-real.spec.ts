@@ -129,22 +129,29 @@ async function dumpImportEvidence(novelRoot: string, importDir: string): Promise
  */
 async function answerQuestionCardsIfAny(page: Page): Promise<number> {
   let answered = 0
-  for (let round = 0; round < 5; round += 1) {
+  for (let round = 0; round < 12; round += 1) {
     const card = page.locator('[data-testid="question-card"]').first()
     if (!(await card.isVisible().catch(() => false))) break
-    const items = card.locator('.qcard-item')
-    const count = await items.count()
-    for (let index = 0; index < count; index += 1) {
-      const item = items.nth(index)
-      const option = item.locator('.qcard-option').first()
-      if (await option.count()) await option.click()
-      else await item.locator(`[data-testid="question-custom-${index}"]`).fill('按推荐方案执行')
+    const item = card.locator('.qcard-item').first()
+    const option = item.locator('.qcard-option').first()
+    if (await option.count()) {
+      const input = option.locator('input')
+      if (!(await input.isChecked().catch(() => false))) {
+        await option.click({ timeout: 10_000 }).catch(() => undefined)
+      }
+    } else {
+      await item.locator('.qcard-field-input').fill('按推荐方案执行')
     }
     const submit = card.locator('[data-testid="question-submit"]')
-    await expect(submit).toBeEnabled({ timeout: 10_000 })
-    await submit.click()
-    await card.waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined)
-    answered += 1
+    if (await submit.isEnabled().catch(() => false)) {
+      await submit.click({ timeout: 10_000 }).catch(() => undefined)
+      await card.waitFor({ state: 'detached', timeout: 500 }).catch(() => undefined)
+    }
+    if (await card.count() === 0) {
+      answered += 1
+      continue
+    }
+    await page.waitForTimeout(50)
   }
   return answered
 }

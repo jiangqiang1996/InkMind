@@ -4,8 +4,9 @@
 // InkMindFileSystem 提供方 + 调用上下文桥 rememberCallIdentity）；(3) 代理装配（人设挂载
 // mountAgentPersona、温度 waterfall installAgentTemperature）；(4) 供应商层热重载 reloadProviders。
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
-import { rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { readdir, rm } from 'node:fs/promises'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import * as dshLlm from '@deepseek-ai/dsh-llm'
 import * as dshSession from '@deepseek-ai/dsh-session'
@@ -47,6 +48,7 @@ import { filterToolsForDomain, IMAGE_TOOL_NAMES, type ToolDomain } from '../../s
 import { agentMatchesKind } from '../../shared/work-kind.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { stripThinkTags, ThinkTagSplitter } from './think-splitter.js'
+import { installReadToolLimitClamp } from './read-limit.js'
 import { anchorSeqInEvents } from './session-events.js'
 import type { AgentPersonaConfig, EffectiveModelInfo } from '../../shared/types/agent.js'
 import { processStreamChunk, processSessionEvent, flushThinkSplitter, normalizeTurnEndReason, truncate, contentBlockText, type DshSessionEvent } from './dsh-stream.js'
@@ -84,10 +86,6 @@ import * as dshCompactionPruner from '@deepseek-ai/dsh-compaction-tool-result-pr
 import * as dshCompactionImageOffload from '@deepseek-ai/dsh-compaction-image-offload'
 import * as dshCommands from '@deepseek-ai/dsh-commands'
 import * as dshCommandCompact from '@deepseek-ai/dsh-command-compact'
-import * as dshCommandGoal from '@deepseek-ai/dsh-command-goal'
-import * as dshGoal from '@deepseek-ai/dsh-goal'
-import * as dshToolGoal from '@deepseek-ai/dsh-tool-goal'
-import * as dshGoalRoundDriver from '@deepseek-ai/dsh-goal-round-driver'
 import * as dshTokenMeter from '@deepseek-ai/dsh-token-meter'
 import * as dshJobsLocal from '@deepseek-ai/dsh-jobs-local'
 import * as dshSpillLocal from '@deepseek-ai/dsh-spill-local'
@@ -914,6 +912,8 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
     readMaxBytes: C().limits.readMaxBytes,
     readStreamMinSize: C().limits.readStreamMinSize,
   })
+  // 模型传入超过 readLimit 的正整数 limit 时钳到出厂上限（官方 read 注册完成后经 tools/change 就地包装）
+  installReadToolLimitClamp(ctx)
   // 工具分发前把调用方身份登记到 fs 调用上下文桥（提供方方法签名不带 actor；
   // guard 是同义的第一道登记，本挂钩覆盖信号被超时策略包装替换的形态）
   ctx.on('tools/execute', (exec, next) => {
@@ -1037,13 +1037,9 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // 选择随会话日志持久化（后续切换路由/恢复/回放都保留）。无配置项。
   mount(dshCompactionImageOffload)
 
-  // 命令面：/compact /goal 斜杠命令 + goal 服务/工具/轮驱动
+  // 命令面：/compact 斜杠命令
   mount(dshCommands)
   mount(dshCommandCompact)
-  mount(dshCommandGoal)
-  mount(dshGoal, { defaultMaxGoalRounds: dshTunables.goal.defaultMaxGoalRounds })
-  mount(dshToolGoal, { blockedAfterConsecutiveRounds: dshTunables.goal.blockedAfterConsecutiveRounds })
-  mount(dshGoalRoundDriver)
 
   // ---------------------------------------------------------------------------
   // 官方 workflow 编排栈（模型侧 workflow 工具 + 流水线执行引擎）：
@@ -1858,10 +1854,14 @@ async function mountWebToolsNow(ctx: Context): Promise<void> {
   } catch (error) {
     writeLog('error', 'main', `[web] 免密搜索覆盖段读取失败，已按出厂值降级：${describeError(error)}`)
   }
+  const freeSearchLang = freeSearchSection.lang ?? constants.websearch.freeSearch.lang
+  // 显式 bingMarket 优先；只覆盖 lang 时不把出厂默认市场硬塞进去，否则 lang 推导的市场被默认 zh-CN 压住
+  const freeSearchMarket = freeSearchSection.bingMarket
+    ?? (freeSearchSection.lang === undefined ? constants.websearch.freeSearch.bingMarket : undefined)
   const freeSearch: FreeSearchConfig = {
     provider: freeSearchSection.provider ?? constants.websearch.freeSearch.engine,
-    bingMarket: freeSearchSection.bingMarket ?? constants.websearch.freeSearch.bingMarket,
-    lang: freeSearchSection.lang ?? constants.websearch.freeSearch.lang,
+    ...(freeSearchMarket === undefined ? {} : { bingMarket: freeSearchMarket }),
+    lang: freeSearchLang,
     ...(freeSearchSection.searxngInstances ? { searxngInstances: freeSearchSection.searxngInstances } : {}),
   }
   webFibers.push(await mount(dshWebSearchFree, { ...freeSearch, id: constants.websearch.freeSearch.providerId }))
@@ -2143,8 +2143,6 @@ interface DshSessionOptions {
   persistentId?: string
   /** fork 回退种子（官方 buildForkSeed 产物）：传 seed 时不走 resume，直接以种子历史 create */
   seed?: readonly dshSession.SessionEvent[]
-  /** goal 投影变更回调（payload 经 session-manager 转发为 AGENT_GOAL_CHANGED 广播） */
-  onGoalChanged?: (goal: GoalProjectionView | null) => void
   /** 建会话时写入的沙箱档位（权限模式 → 官方 SandboxMode；缺省则不写，落回部署默认） */
   sandboxMode?: string
   /** 纯模型会话（识别/一致性检查等）：隐藏全部全局工具面——无身份会话一切工具调用被 guard fail-closed 拒绝，可见却必拒会诱导模型浪费回合并产出脱契约散文 */
@@ -2163,67 +2161,10 @@ interface DshSessionOptions {
   readonlySession?: boolean
 }
 
-/** dsh sessionProjections 服务的宿主消费面（依赖面未导出类型，命名形状一次声明）。
- *  onChanged 监听签名（官方契约）：(session, key, value, seq)，value 为 schema 校验后的视图 */
-interface ProjectionRegistryShape {
-  onChanged?(listener: (session: { id: string }, key: string, value: unknown, seq: unknown) => void): () => void
-  /** 一致切面：读取某个会话当前 client 可见投影值（激活态变化后重读用） */
-  snapshot?(session: unknown, keys?: readonly string[]): { values?: Record<string, unknown> } | undefined
-}
-
-
-/** goal 投影客户端视图（dsh-goal wire view 子集；渲染层状态条消费） */
-export interface GoalProjectionView {
-  id: string
-  objective: string
-  phase: string
-  roundsStarted: number
-  maxGoalRounds: number
-  blocker?: string
-  /** 进程内续行许可（armed=自动续行开启 / disarmed=已解除）：
-   *  resume/fork 后官方恒置 disarmed，状态条据此提示「点继续以恢复自动推进」 */
-  activation?: string
-}
-
-
 /** dsh-commands 服务的执行面（同上：命名形状一次声明） */
 interface CommandsServiceShape {
   execute(agent: unknown, line: string, attachments: readonly unknown[], signal: AbortSignal): Promise<{ result: { kind: string; text?: string } } | undefined>
 }
-
-/** goal 投影 wire 视图 → 门面视图（wire 形状 {goal:{...}, roundsStarted, ...} | null；缺字段/异形状归一为 null，渲染层状态条据此隐藏）。
- *
- *  `activation` 不在 wire 视图里（官方 `GoalProjection` 只承载 durable phase，激活态是**进程内**
- *  状态，由 `ctx.goals.get(agent)` 单独给出），必须由调用方现取后传入——从投影值上读
- *  activation 恒为 undefined，状态条就永远显示不出「目标还在但自动续行已停止」。 */
-function normalizeGoalView(view: unknown, activation?: string): GoalProjectionView | null {
-  if (!view || typeof view !== 'object') return null
-  const record = view as Record<string, unknown>
-  const goal = record.goal
-  if (!goal || typeof goal !== 'object') return null
-  const g = goal as Record<string, unknown>
-  if (typeof g.objective !== 'string' || typeof g.phase !== 'string') return null
-  const roundsStarted = typeof record.roundsStarted === 'number' ? record.roundsStarted : 0
-  const maxGoalRounds = typeof g.maxGoalRounds === 'number' ? g.maxGoalRounds : 0
-  const blocked = g.blockedReason
-  const blocker = blocked && typeof blocked === 'object' && typeof (blocked as { message?: unknown }).message === 'string'
-    ? (blocked as { message: string }).message
-    : undefined
-  return {
-    id: typeof g.id === 'string' ? g.id : '',
-    objective: g.objective,
-    phase: g.phase,
-    roundsStarted,
-    maxGoalRounds,
-    ...(activation ? { activation } : {}),
-    ...(blocker ? { blocker } : {}),
-  }
-}
-
-
-
-
-
 /** 一次对话会话：创建代理、订阅事件、驱动单轮 prompt、收集最终输出 */
 export interface DshSession {
   /** 官方 Agent 句柄（workflow 引擎 start() 的 parent 参数唯一来源：流水线编排路径消费，
@@ -2259,7 +2200,7 @@ export interface DshSession {
    *  dispose 前与「空闲保留」前调用——保留句柄让会话在下一轮 resume 之前驻留内存，
    *  不显式冲刷时磁盘上没有本轮日志，resume 会落空并回退新建（上下文连续性被静默破坏）。 */
   flush(): Promise<void>
-  /** 执行官方命令面斜杠命令（/compact、/goal 等；需会话存活） */
+  /** 执行官方命令面斜杠命令（/compact 等；需会话存活） */
   runCommand(command: string, input?: string): Promise<{ success: boolean; output?: string; error?: string }>
   /** 把权限模式对应的沙箱档位写入本会话日志（官方 `sandbox/mode` 事件）。
    *  官方策略服务 resolve 时按影子投影折叠，下一次受限调用即按新档位执法；
@@ -2418,6 +2359,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const unattended = options.feature === 'pipeline'
     || options.toolsHidden === true
     || options.denyTools?.includes('ask_user_question') === true
+    || options.approvalExempt === true
   const readPolicyText = agentId && promptTools.length > 0
     ? buildReadPolicyText(agentId, { interactive: !unattended })
     : null
@@ -2804,50 +2746,6 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     pendingByDshId.delete(claimedId)
     emit({ type: 'pending_claimed', messageId: claimedId, turn: payload.turn })
   })
-  // goal 投影订阅：客户端视图整体变化（Object.is）时回调宿主（session-manager 转发为渲染层广播）。
-  // root ctx 上的 onChanged 是全局变更流：必须按本会话 dsh session id 过滤，否则多会话并发时
-  // A 会话的目标会被转发到 B 会话的状态条（渲染层按 novelId::sessionId 存储，显示/清除串台）。
-  // 命令面临时会话（ipc/agent.ts）各自建会话并自带订阅，按本会话 id 过滤不会丢事件。
-  let goalUnsubscribe: (() => void) | undefined
-  let goalActivationUnsubscribe: (() => void) | undefined
-  const projections = runtime.ctx.get('sessionProjections' as never) as ProjectionRegistryShape | undefined
-  // 激活态是进程内状态，不在投影 wire 视图里（官方 GoalProjection 只承载 durable phase）：
-  // 必须逐次从 goals 服务现取，再合并进状态条视图。读不到就不注入（按 phase 表达，不会误报）。
-  const goalActivationOf = (): string | undefined => {
-    try {
-      const goals = runtime.ctx.get('goals' as never) as {
-        get?: (target: unknown) => { activation?: unknown } | undefined
-      } | undefined
-      const activation = goals?.get?.(agent)?.activation
-      return typeof activation === 'string' ? activation : undefined
-    } catch {
-      return undefined
-    }
-  }
-  const emitGoalView = (view: unknown): void => {
-    options.onGoalChanged?.(normalizeGoalView(view, goalActivationOf()))
-  }
-  if (options.onGoalChanged && projections?.onChanged) {
-    goalUnsubscribe = projections.onChanged((session, key, value) => {
-      if (key !== 'goal') return
-      if (String(session.id) !== String(sessionId)) return
-      emitGoalView(value)
-    })
-    // 激活态变化不产生投影变更（phase 没变）。resume/fork/重启后续上会话时 activation
-    // 变 disarmed 而 phase 仍是 active——不推这一帧，状态条会一直显示「暂停」且无从恢复续行。
-    const offActivation = runtime.ctx.on('goal/activation-changed', (payload: { sessionId?: unknown }) => {
-      if (String(payload?.sessionId ?? '') !== String(sessionId)) return
-      let view: unknown = null
-      try {
-        view = projections.snapshot?.(agent.session, ['goal'])?.values?.goal ?? null
-      } catch {
-        view = null
-      }
-      emitGoalView(view)
-    })
-    // 测试替身/旧装配可能不返回退订函数：只在拿到函数时登记为退订入口
-    goalActivationUnsubscribe = typeof offActivation === 'function' ? offActivation : undefined
-  }
   try {
     // 代理建会话异步收尾（setup 发布、持久层挂载）在此 settle：失败即建会话失败
     await agent.whenIdle()
@@ -2862,20 +2760,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         writeLog('warn', 'agent', `sandbox_mode_seed_failed mode=${initialSandboxMode}: ${describeError(error)}`)
       }
     }
-    // 续上既有会话时投影不会自发变更：建会话即推一次当前目标，状态条才能显示
-    // durable phase 与真实 activation（重启后 active+disarmed 的「继续」就在这一帧里）。
-    if (options.onGoalChanged) {
-      try {
-        emitGoalView(projections?.snapshot?.(agent.session, ['goal'])?.values?.goal ?? null)
-      } catch (error) {
-        writeLog('warn', 'agent', `goal_projection_seed_failed: ${describeError(error)}`)
-      }
-    }
   } catch (err) {
-    // 建会话失败时退订 goal 投影并销毁句柄：否则每次失败泄漏一个订阅闭包，
-    // 且残留监听会继续向已废弃回调转发投影变更
-    goalUnsubscribe?.()
-    goalActivationUnsubscribe?.()
+    // 建会话失败时销毁句柄，避免半建会话泄漏
     await handle.dispose().catch(() => {})
     throw err
   }
@@ -2951,10 +2837,6 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     async dispose() {
       unregisterSandbox?.()
       unregisterSandbox = undefined
-      goalUnsubscribe?.()
-      goalActivationUnsubscribe?.()
-      goalUnsubscribe = undefined
-      goalActivationUnsubscribe = undefined
       // 持久会话先冲刷再销毁：dispose 会移除会话并释放句柄，未冲刷的尾段日志将不可恢复。
       // flush 是会话门面契约的可选能力（测试替身的 core.sessions 未必实现）：缺失即跳过
       const sessionStore = runtime.core.sessions as { flush?: (session: unknown) => Promise<unknown> }
@@ -3050,11 +2932,63 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   return facade
 }
 
+/** 与官方 JSONL 后端 encodeSegment 同构的会话目录段编码（运行时未引导时定位磁盘产物用） */
+function encodeSessionDirSegment(raw: string): string {
+  if (raw === '.') return '~002E'
+  if (raw === '..') return '~002E~002E'
+  let out = ''
+  for (let index = 0; index < raw.length; index += 1) {
+    const code = raw.charCodeAt(index)
+    const ch = String.fromCharCode(code)
+    if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) out += ch
+    else out += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+  }
+  return out
+}
+
+/** 运行时未引导时的持久会话产物清理：从 cwd 向上找 `.inkmind/sessions`，按编码后的会话目录名
+ *  在所有项目目录下删除。产物目录布局由官方 JSONL 后端固定（project/session），不依赖运行时服务。 */
+async function prunePersistedArtifactsWithoutRuntime(persistentId: string, cwd: string): Promise<void> {
+  const roots: string[] = []
+  let cursor = resolve(cwd)
+  for (;;) {
+    const candidate = join(cursor, INKMIND_DIR, C().paths.sessionsDir)
+    if (!roots.includes(candidate)) roots.push(candidate)
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+  const segment = encodeSessionDirSegment(persistentId)
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    const projects = await readdir(root, { withFileTypes: true })
+    for (const project of projects) {
+      if (!project.isDirectory() || project.isSymbolicLink()) continue
+      const projectDir = join(root, project.name)
+      const entries = await readdir(projectDir, { withFileTypes: true })
+      const match = entries.find(entry => entry.name === segment && entry.isDirectory() && !entry.isSymbolicLink())
+      if (!match) continue
+      const sessionDir = join(projectDir, match.name)
+      await rm(sessionDir, { recursive: true, force: true })
+      writeLog('info', 'agent', `prune_persisted_session id=${persistentId} dir=${sessionDir}`)
+    }
+  }
+}
+
 /** 删除持久会话产物（clearSession/newSession 语义）：经持久化后端 locate 定位目录后整目录删除。
- *  运行时未引导或后端缺失时为 no-op（无产物可删）；删除失败留痕不抛（清理语义非会话前置条件） */
+ *  运行时未引导（重启后删除历史/瞬态会话清理）时走磁盘布局直定位，不得静默 no-op 留下可被 resume 复活的产物；
+ *  删除失败留痕不抛（清理语义非会话前置条件）。 */
 export async function prunePersistedSession(persistentId: string, cwd: string): Promise<void> {
   const runtime = runtimePromise ? await runtimePromise.catch(() => null) : null
-  if (!runtime) return
+  if (!runtime) {
+    if (!persistentId) return
+    try {
+      await prunePersistedArtifactsWithoutRuntime(persistentId, cwd)
+    } catch (err) {
+      console.warn(`[dsh-runtime] 持久会话产物定位失败 id=${persistentId} cwd=${cwd}:`, err)
+    }
+    return
+  }
   // 经公开 API resolveCurrentLog 定位会话当前代产物（此前 as never 调 TS-private locate()，
   // 升级改名即静默破坏 prune）：返回 undefined = 会话未落盘（无产物可删），no-op 安全。
   // cwd 仅用于早期日志说明（产物目录由持久化后端按会话 ID 编码，不含调用方 cwd）

@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   apply,
+  Config,
   createFreeWebSearchProvider,
   decodeHtmlEntities,
   parseBingHtml,
@@ -180,5 +181,46 @@ describe('免密搜索 provider 回退与边界', () => {
     )
     expect(registered).toHaveLength(1)
     expect(registered[0]).toMatchObject({ id: 'ddg' })
+  })
+
+  it('未显式设 bingMarket 时按 lang 选择 Bing 市场与 Accept-Language', async () => {
+    const fetchMock = vi.fn(async () => new Response('<html></html>', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'bing', lang: 'en' })
+    await provider.search({ query: 'test' })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain('mkt=en-US')
+    expect(url).toContain('setlang=en')
+    expect((init.headers as Record<string, string>)['accept-language']).toBe('en-US,en;q=0.9,en;q=0.8')
+
+    // 显式 bingMarket 优先于 lang；未知 lang 回落 zh-CN
+    fetchMock.mockClear()
+    const explicit = createFreeWebSearchProvider({ provider: 'bing', bingMarket: 'ja-JP', lang: 'en' })
+    await explicit.search({ query: 'test' })
+    const explicitCalls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>
+    expect(String(explicitCalls[0]?.[0])).toContain('mkt=ja-JP')
+    fetchMock.mockClear()
+    const fallback = createFreeWebSearchProvider({ provider: 'bing', lang: 'unknown' })
+    await fallback.search({ query: 'test' })
+    const fallbackCalls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>
+    expect(String(fallbackCalls[0]?.[0])).toContain('mkt=zh-CN')
+  })
+
+  it('Config schema 不给 bingMarket 注入默认市场，lang 覆盖可被采用', () => {
+    const parsed = Config({ lang: 'en' })
+    expect(parsed.bingMarket).toBe('')
+    expect(parsed.lang).toBe('en')
+    const explicit = Config({ lang: 'en', bingMarket: 'de-DE' })
+    expect(explicit.bingMarket).toBe('de-DE')
+  })
+
+  it('DuckDuckGo 同样按 lang 推导 Accept-Language', async () => {
+    const fetchMock = vi.fn(async () => new Response('<html></html>', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'ddg', lang: 'ja' })
+    await provider.search({ query: 'test' })
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>
+    const init = calls[0]![1]
+    expect((init.headers as Record<string, string>)['accept-language']).toBe('ja-JP,ja;q=0.9,en;q=0.8')
   })
 })

@@ -58,6 +58,22 @@
             @pending-action="(action, pendingId) => emit('pending-action', action, pendingId)"
           />
         </div>
+        <!-- 全局变更确认卡：官方 ActionCardTail 语义（跟在对话流尾部随内容滚动，不占用固定坞体挤压消息区） -->
+        <div v-if="actions.length || actionsError" class="chat-action-tail" data-testid="chat-action-tail">
+          <p v-if="actionsError" class="chat-action-error" role="alert">
+            <span>{{ actionsError }}</span>
+            <button type="button" class="chat-action-retry" @click="emit('reload-actions')">{{ actionReloadLabel }}</button>
+          </p>
+          <GlobalActionCard
+            v-for="card in actions"
+            :key="card.id"
+            :action="card"
+            :busy="actionBusyId === card.id"
+            :disabled="Boolean(actionBusyId) && actionBusyId !== card.id"
+            @confirm="emit('confirm-action', $event)"
+            @discard="emit('discard-action', $event)"
+          />
+        </div>
       </div>
       <!-- 消息操作右键菜单（复制/编辑/重新生成/回退/分支）：单实例挂列表级，右键任一消息打开 -->
       <ChatMessageMenu
@@ -89,9 +105,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { ChatMessage as ChatMessageType, ChatState, SubSessionCard } from '@shared/types'
+import type { GlobalActionCard as GlobalActionCardType } from '@shared/types/global-assistant'
 import type { AgentSuggestionConfig } from '@shared/agent-suggestions'
 import ChatMessage from './ChatMessage.vue'
 import ChatMessageMenu from './ChatMessageMenu.vue'
+import GlobalActionCard from '../workspace/GlobalActionCard.vue'
 import type { ChatMenuActionKey, ChatMessageMenuItem } from './message-menu-items'
 import SubSessionView from './cards/SubSessionView.vue'
 import CompactionCard from './cards/CompactionCard.vue'
@@ -123,6 +141,10 @@ interface Props {
   actionsBlocked?: boolean
   /** 子会话答复通道（宿主发送实现）：缺省 = 当前宿主没有发送面（悬浮窗），回复行不渲染 */
   replyHandler?: (sub: SubSessionCard, text: string) => Promise<boolean>
+  /** 全局变更确认卡队列（仅列表窗全局助手传入；小说工作台恒空） */
+  actions?: GlobalActionCardType[]
+  actionsError?: string | null
+  actionBusyId?: string | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -136,6 +158,9 @@ const props = withDefaults(defineProps<Props>(), {
   actionsBlocked: false,
   replyHandler: undefined,
   emptyClass: '',
+  actions: () => [],
+  actionsError: null,
+  actionBusyId: null,
 })
 
 const emit = defineEmits<{
@@ -153,7 +178,13 @@ const emit = defineEmits<{
   'edit-resend': [message: ChatMessageType, text: string]
   /** 插话待送达管理：改为排队 / 撤回 */
   'pending-action': [action: 'demote' | 'cancel', pendingId: string]
+  /** 全局变更确认卡动作（仅列表窗） */
+  'confirm-action': [actionId: string]
+  'discard-action': [actionId: string]
+  'reload-actions': []
 }>()
+
+const actionReloadLabel = C().uiMessages.retryActions
 
 const listRef = ref<HTMLDivElement>()
 const isAtBottom = ref(true)
@@ -370,6 +401,15 @@ const scrollToBottom = () => {
 // 首次挂载即定位到最新回复：从历史恢复的长会话若停在顶部，用户会误以为对话只有前几条
 onMounted(() => { void nextTick(() => scrollToBottom()) })
 
+/** 确认卡队列变化（新卡出现/状态推进/加载失败重试行）：用户本就在底部时跟随到底部。 */
+const actionSignature = computed(() => [
+  ...props.actions.map(card => `${card.id}:${card.status}:${card.result?.message.length ?? 0}`),
+  props.actionsError ?? '',
+].join('|'))
+watch(actionSignature, () => {
+  if (isAtBottom.value) scrollToBottom()
+})
+
 // 子会话视图「返回主会话」：焦点跌回 body（子会话视图随 v-if 销毁），
 // DOM 更新后把焦点移回常驻的列表容器（tabindex=0），键盘用户不丢位置
 const handleInspectorBack = () => {
@@ -552,6 +592,31 @@ watch(
   font-size: var(--ink-fs-sm);
 }
 .chat-empty-suggestions button:hover { background: var(--ink-accent-soft); }
+
+/* 全局变更确认卡尾部：随消息流滚动，不固定占位 */
+.chat-action-tail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ink-sp-2);
+  margin-top: var(--ink-sp-2);
+}
+.chat-action-error {
+  display: flex;
+  align-items: center;
+  gap: var(--ink-sp-1);
+  margin: 0;
+  color: var(--ink-error);
+  font-size: var(--ink-fs-xs);
+}
+.chat-action-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-accent);
+  cursor: pointer;
+  font-size: var(--ink-fs-xs);
+}
+.chat-action-retry:hover { text-decoration: underline; }
 
 /* ── 回到底部（脱锚悬浮出口）── */
 .scroll-bottom-anchor { position: sticky; bottom: 0; z-index: var(--ink-z-sticky); height: 0; }

@@ -237,16 +237,6 @@ if (!gotTheLock) {
 
       void afterListWindowVisible.then(async shown => {
         if (!shown) return
-        const root = await currentRootIfUnchanged()
-        if (!root) return
-        const { applyModelGateway } = await import('./agent/model-gateway.js')
-        await applyModelGateway(app.getPath('userData')).catch(err => {
-          writeLog('warn', 'main', `模型网关启动失败（按未运行处理）: ${describeError(err)}`)
-        })
-      }).catch(err => writeLog('warn', 'main', `模型网关延迟引导失败: ${describeError(err)}`))
-
-      void afterListWindowVisible.then(async shown => {
-        if (!shown) return
         const { syncMcpServerEnabledWithWorkspace } = await import('./mcp-server/index.js')
         const { attachMcpServerWindowManager } = await import('./mcp-server/window-manager.js')
         attachMcpServerWindowManager(wm)
@@ -420,10 +410,6 @@ if (!gotTheLock) {
       ])
       await Promise.allSettled([
         shutdownWithTimeout,
-        // 模型网关：退出即释放端口与全部在途 socket（含无工作空间的进程态）
-        import('./agent/model-gateway.js')
-          .then(module => module.stopModelGateway())
-          .catch(err => writeLog('warn', 'main', `模型网关退出清理失败: ${describeError(err)}`)),
         // 对外 MCP 服务端口随进程退出即释放，停服只做日志收口（幂等，无在途请求时立即返回）
         stopMcpServer().catch(err => writeLog('warn', 'main', `对外 MCP 服务停止失败: ${describeError(err)}`)),
         // 截图贴图：销毁选择层/贴图并注销全局快捷键（窗口自身销毁不保证注销快捷键）

@@ -41,7 +41,6 @@ import type {
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { scriptBodyPathForOutline } from '../../shared/script-format.js'
 import { filesystemPathKey, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
-import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { workflowAgentCeiling } from './workflow-script.js'
 import {
@@ -51,6 +50,7 @@ import {
   blockTreeDepth,
   isRelativeWorkspacePath,
   normalizeDeclaredPath,
+  normalizeDeclaredPathTemplate,
   primaryArtifactOf,
   unitKeyOf,
 } from '../../shared/pipeline/plan.js'
@@ -67,6 +67,7 @@ import { bodyCheckContext, evaluateChecks, readDeclaredArtifacts, summarizeCheck
 import type { CheckBodyContext } from '../../shared/pipeline/checks.js'
 import { getChapterWordsSetting } from '../settings/runtime-settings.js'
 import { assertBlockAgentsRegistered } from './definition-store.js'
+import { pipelineConfigPaths } from './config-paths.js'
 
 import { describeError } from '../../shared/error-text.js'
 
@@ -78,16 +79,9 @@ function isConfigRelativePath(path: string): boolean {
  *  这些文件任一变化都会改变单元实际用的模型与提示词，旧指纹不得复用。 */
 async function configFingerprint(agentDir: string | undefined): Promise<string> {
   if (!agentDir) return ''
-  const files = [
-    C().paths.modelsFile,
-    C().paths.modelBindingsFile,
-    C().paths.agentPresetsFile,
-    C().paths.customAgentsFile,
-    C().paths.toolBindingsFile,
-    C().paths.skillBindingsFile,
-  ]
-  const contents = await Promise.all(files.map(file => readFile(join(agentDir, file), 'utf-8').catch(() => '')))
-  return hashString(files.map((file, index) => `${file}\n${contents[index]}`).join('\n'))
+  const entries = Object.entries(pipelineConfigPaths(agentDir))
+  const contents = await Promise.all(entries.map(([, file]) => readFile(file, 'utf-8').catch(() => '')))
+  return hashString(entries.map(([, file], index) => `${file}\n${contents[index]}`).join('\n'))
 }
 
 /** 编译产物：静态计划（声明式产物快照只服务编译期判定，不随计划传入运行期）。 */
@@ -141,25 +135,9 @@ function warn(state: CompileState, blockPath: readonly string[], message: string
 
 // ── 声明式路径校验 ──────────────────────────────────────────────────
 
-/** 路径声明的占位符白名单（只有循环项的 name/file 能出现在路径里；目标不受此限）。
- *  文件名里出现其它占位符一定是作者笔误，干跑预览阶段就报错比运行期落盘失败更早可见。 */
-const PATH_PLACEHOLDER = /\{\{[^{}]*\}\}/g
-
-/** 占位符路径（含 `{{item.file}}` 形态）先替换再判相对路径；item 之外的占位符即声明错误。 */
+/** 声明式路径校验（与保存期 definition-store 共用 shared normalizeDeclaredPathTemplate） */
 function assertReadablePath(path: string, label: string): void {
-  const probe = path
-    .replace(/\{\{item\.file\}\}/g, 'x')
-    .replace(/\{\{item\.name\}\}/g, 'x')
-    // 章节序号/总数是合法循环项占位符（work-sets 的 itemPlaceholders 已提供），
-    // 只用于路径探测，不参与最终路径（最终路径在运行期按真实值装配）。
-    .replace(/\{\{item\.index\}\}/g, '1')
-    .replace(/\{\{item\.total\}\}/g, '1')
-    // 运行输入是合法占位符（全部单元可用，运行期按真实值装配并再过一次路径围栏）；
-    // 编译期只做形态探测，用固定安全值代替，不能因「无法解析」在预览阶段误拒
-    .replace(/\{\{input\}\}/g, 'x')
-  const residual = probe.match(PATH_PLACEHOLDER)
-  if (residual) throw new Error(`${label}含无法解析的占位符 ${residual[0]}：${path}`)
-  const normalized = normalizeDeclaredPath(probe, label)
+  const normalized = normalizeDeclaredPathTemplate(path, label)
   if (isConfigRelativePath(normalized)) {
     throw new Error(`${label}不得指向工作空间配置目录：${path}`)
   }

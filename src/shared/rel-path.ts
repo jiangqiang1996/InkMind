@@ -12,18 +12,19 @@ function looksAbsolute(value: string): boolean {
  * - 非空串、不含 NUL、不含冒号（NTFS 备用数据流 `foo.txt:zone.identifier` 会绕开
  *   文件锁与版本历史，必须在词法层就拒）；
  * - 非绝对路径、非盘符形态，首尾无 `/`（`//a` 与 `/a` 都不接受）；
- * - 无 `.` / `..` 路径段（`..` 会被 resolve 吃掉形成上溯逃逸）；
- * - 无「以空格或点结尾」的路径段：Win32 在 CreateFileW 时静默剥掉尾随空格/点，
- *   `正文/0001-开端.txt ` 会落到真实章节文件上，但正文改道、版本历史与文件锁的
- *   分类判定都按原始字符串走——等于绕过三条写保护（与 isSafePathSegment 同口径）。
- * 通过时返回值已把 `\` 归一为 `/`，调用方直接拼路径不会因平台分隔符失配。
+ * - 无 `.` / `..` / 空路径段（`..` 会被 resolve 吃掉形成上溯逃逸）；
+ * - 每一段都过 isSafePathSegment 同一把尺：拒绝控制字符、Windows 非法字符
+ *   （`<>"|?*`）、段尾空格/点（Win32 CreateFileW 会静默剥离，`正文/0001-开端.txt `
+ *   与 `正文/0001-开端.txt` 落到同一物理文件却绕过正文改道/版本历史/文件锁）与
+ *   Windows 保留设备名（`CON` / `NUL` / `COM1` 等）。
+ * 通过时调用方按 `\` 归一为 `/` 拼路径不会因平台分隔符失配。
  */
 export function isSafeRelativePath(value: unknown): value is string {
   if (typeof value !== 'string') return false
   if (value === '' || value.includes('\0') || value.includes(':')) return false
   if (value.startsWith('/') || value.endsWith('/')) return false
   if (looksAbsolute(value)) return false
-  return value.split(/[\\/]/).every(part => part !== '' && part !== '.' && part !== '..' && !/[ .]$/.test(part))
+  return value.split(/[\\/]/).every(part => isSafePathSegment(part))
 }
 
 /**
@@ -38,7 +39,7 @@ export function isSafeRelativePath(value: unknown): value is string {
 export function isSafePathSegment(value: unknown): value is string {
   if (typeof value !== 'string') return false
   if (value === '' || value === '.' || value === '..') return false
-  if (/[\u0000-\u001f<>:"\\/|?*]/.test(value)) return false
+  if (/[\u0000-\u001f\u007f<>:"\\/|?*]/.test(value)) return false
   if (/[ .]$/.test(value)) return false
   return !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(value)
 }

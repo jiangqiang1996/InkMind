@@ -99,11 +99,18 @@ describe('import-text / 行区间取原始字节', () => {
     expect(sliceByLineRange(bytes, spans, 1, 1).length).toBeGreaterThan(0)
   })
 
-  it('越界行号返回空 Buffer（不抛错、不越界取字节）', () => {
+  it('越界行号按实际可用范围收敛（文档契约：endLine 超末行取到末行，startLine < 1 从首行起）', () => {
     const bytes = Buffer.from('甲\n乙', 'utf8')
     const spans = splitLines(bytes)
-    expect(sliceByLineRange(bytes, spans, 1, 99).length).toBe(0)
-    expect(sliceByLineRange(bytes, spans, 0, 1).length).toBe(0)
+    expect(sliceByLineRange(bytes, spans, 1, 99).toString('utf8')).toBe('甲\n乙')
+    expect(sliceByLineRange(bytes, spans, 0, 1).toString('utf8')).toBe('甲\n')
+    expect(sliceByLineRange(bytes, spans, 0, 99).toString('utf8')).toBe('甲\n乙')
+    // 完全落在可用行之外或与可用行无交集仍返回空
+    expect(sliceByLineRange(bytes, spans, 99, 100).length).toBe(0)
+    expect(sliceByLineRange(bytes, spans, 0, 0).length).toBe(0)
+    // 非整数行号不误选全部行
+    expect(sliceByLineRange(bytes, spans, Number.NaN, 1).length).toBe(0)
+    expect(sliceByLineRange(bytes, spans, 1, 1.5).length).toBe(0)
   })
 
   it('空文件切片恒空', () => {

@@ -37,8 +37,12 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
   /** 落盘串行队列：并发写入（防抖保存 + 手动保存 + 卸载补落盘）排队执行——`saving` 直接拒绝
    *  会让在途窗口内的最后一次改动被静默丢弃；串行同时保证 CAS 版本戳（写入后重读刷新）先于下一笔写入就位 */
   let persistQueue: Promise<boolean> = Promise.resolve(true)
+  // STALE 冲突使基于旧基线的排队写入全部作废：递增世代后，已入队旧内容跳过落盘，
+  // 重载后的新保存捕获新世代照常执行，避免旧队列内容覆盖刚重载回来的磁盘内容
+  let persistGeneration = 0
 
-  async function doPersist(content: string): Promise<boolean> {
+  async function doPersist(content: string, generation: number): Promise<boolean> {
+    if (generation !== persistGeneration) return false
     if (!stamp.value) return false
     saving.value = true
     saveState.value = 'saving'
@@ -59,6 +63,7 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
       // 只认主进程错误文案（outline-store 的 STALE_OUTLINE 文案单源 uiMessages.outlineStaleConflict）
       if (describeThrown(cause).includes(C().uiMessages.outlineStaleConflict)) {
         discreteMessage.warning(C().uiMessages.outlineStaleConflict)
+        persistGeneration += 1
         await reloadKeepMode()
       } else {
         error.value = describeThrown(cause)
@@ -80,8 +85,9 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
     } catch (error) {
       return Promise.reject(error)
     }
+    const generation = persistGeneration
     // doPersist 全程守卫不 reject（失败落 error 条/STALE 重载），队列按构造恒 fulfilled
-    const run = persistQueue.then(() => doPersist(content))
+    const run = persistQueue.then(() => doPersist(content, generation))
     persistQueue = run
     return run
   }

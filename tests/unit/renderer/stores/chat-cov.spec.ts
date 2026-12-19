@@ -1290,7 +1290,7 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
   })
 })
 
-describe('chat store — goal 续行轮事件与轮换闸', () => {
+describe('chat store — 会话轮换闸', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -1330,43 +1330,6 @@ describe('chat store — goal 续行轮事件与轮换闸', () => {
 
     resolve({ rotated: true })
     await clearing
-  })
-
-  it('goal 续行轮：首个早到事件建模合成承载气泡，后续事件归并同一消息并在收尾按 goal 轮释放互斥', async () => {
-    const { store } = await freshChat()
-    store.setNovelId('novel-goal-events')
-    const aiMode = useAiModeStore()
-    aiMode.clear()
-    const goalTaskId = `${C().paths.goalTaskPrefix}goal-session:1`
-
-    store.appendDelta('续行正文', goalTaskId)
-    const created = store.messages.find(item => item.taskId === goalTaskId)
-    expect(created).toMatchObject({ role: 'assistant', content: '续行正文', streamState: 'streaming' })
-
-    // 同一任务再来正文/思考/工具/子会话/压缩：复用已有消息而非重复新建
-    store.appendDelta(' 继续', goalTaskId)
-    store.appendReasoning({ taskId: goalTaskId, delta: '推理' })
-    store.appendToolEvent({ taskId: goalTaskId, tool: 'read', phase: 'start', callId: 'c1' })
-    store.appendSubSessionEvent({ taskId: goalTaskId, subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendCompaction({
-      sessionId: store.sessionId,
-      taskId: goalTaskId,
-      compactionId: 'cmp-1',
-      shadowedCount: 2,
-      shadowedTokens: 100,
-      provider: 'p1',
-      model: 'm1',
-    })
-    expect(store.messages.filter(item => item.taskId === goalTaskId)).toHaveLength(1)
-    expect(created?.content).toBe('续行正文 继续')
-
-    // goal 轮终态：只清 chat 槽位、不改写宿主 chatState/任务态
-    store.activeTaskId = goalTaskId
-    expect(aiMode.activate('chat', goalTaskId)).toBe(true)
-    expect(store.markStreamingDone(goalTaskId, 'stop')).toBe(true)
-    expect(aiMode.isRunning).toBe(false)
-    expect(store.chatState).toBe('idle')
-    store.flushPersistTranscript()
   })
 })
 

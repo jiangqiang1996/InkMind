@@ -21,7 +21,7 @@ import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import { appendUsage } from '../../../src/main/usage/usage-ledger'
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AppConstants } from '../../../src/shared/app-constants'
@@ -252,7 +252,7 @@ const h = vi.hoisted(() => {
    *  （web 工具族 / mcp__ 前缀名 / 未绑定名注入项）。宿主 ctx 与 agentCtx 两处同源。 */
   function registeredToolNames(): string[] {
     return [
-      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script'],
+      ...['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'generate_image', 'skill', 'run_skill_script'],
       ...state.globalToolNames,
       ...state.extraRegisteredNames,
     ]
@@ -513,7 +513,7 @@ vi.mock('@deepseek-ai/dsh-fs-local', () => ({
 }))
 vi.mock('@deepseek-ai/dsh-subagent-fork-in-process', () => ({ default: { name: 'dsh-subagent-fork-in-process' } }))
 
-// 官方插件栈：settings/持久化/压缩/命令面/goal/编排/后台任务/溢出/附件/子进程/技能/web/重试。
+// 官方插件栈：settings/持久化/压缩/命令面/编排/后台任务/溢出/附件/子进程/技能/web/重试。
 // FakeContext 只记录挂载；mock 形状与既有 SDK 模块同款（default 插件对象，无 apply → 不执行真实装配）
 vi.mock('@deepseek-ai/dsh-session-persistence-jsonl', () => ({ name: 'dsh-session-persistence-jsonl', apply: undefined, default: undefined }))
 vi.mock('@deepseek-ai/dsh-compaction', () => ({ default: { name: 'dsh-compaction' } }))
@@ -522,10 +522,6 @@ vi.mock('@deepseek-ai/dsh-compaction-image-offload', () => ({ default: { name: '
 vi.mock('@deepseek-ai/dsh-compaction-tool-result-pruner', () => ({ default: { name: 'dsh-compaction-tool-result-pruner' } }))
 vi.mock('@deepseek-ai/dsh-commands', () => ({ default: { name: 'dsh-commands' } }))
 vi.mock('@deepseek-ai/dsh-command-compact', () => ({ default: { name: 'dsh-command-compact' } }))
-vi.mock('@deepseek-ai/dsh-command-goal', () => ({ default: { name: 'dsh-command-goal' } }))
-vi.mock('@deepseek-ai/dsh-goal', () => ({ default: { name: 'dsh-goal' } }))
-vi.mock('@deepseek-ai/dsh-tool-goal', () => ({ default: { name: 'dsh-tool-goal' } }))
-vi.mock('@deepseek-ai/dsh-goal-round-driver', () => ({ default: { name: 'dsh-goal-round-driver' } }))
 vi.mock('@deepseek-ai/dsh-jobs', () => ({ default: { name: 'dsh-jobs' } }))
 vi.mock('@deepseek-ai/dsh-jobs-local', () => ({ default: { name: 'dsh-jobs-local' } }))
 vi.mock('@deepseek-ai/dsh-spill', () => ({ default: { name: 'dsh-spill' } }))
@@ -2269,6 +2265,14 @@ describe('createDshSession 装配', () => {
     await pipeline.session.dispose()
   })
 
+  it('approvalExempt 无人值守会话同样不注入交互式提问/确认规则', async () => {
+    const exempt = await openSession({ approvalExempt: true })
+    const identity = h.state.identities.get(exempt.agent)!
+    expect(identity.readPolicyText).toContain('【读取范围｜无人值守】')
+    expect(identity.readPolicyText).not.toContain('等用户确认')
+    await exempt.session.dispose()
+  })
+
   it('只读会话：写盘/出图/系统命令/技能脚本/MCP/跨会话委派工具从模型面整组隐藏', async () => {
     h.state.extraRegisteredNames = ['write', 'edit', 'generate_image', 'pwsh', 'run_skill_script', 'delegate_task', 'mcp__demo__mutate']
     const readonly = await openSession({ readonlySession: true })
@@ -2376,7 +2380,7 @@ it('generate_image 可见性门控：未配置图像模型或未绑定该工具�
     const novel = await openSession()
     expect(novel.agentCtx.restrictCalls).toHaveLength(1)
     expect(new Set(novel.agentCtx.restrictCalls[0].deny)).toEqual(
-      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal', 'skill', 'run_skill_script']),
+      new Set([...GLOBAL_ASSISTANT_TOOL_NAMES, 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent', 'fork_subagent', 'skill', 'run_skill_script']),
     )
     // 裁决登记进身份：官方 spawn 的子会话按此名单 restrict，guard 同步执法
     expect(h.state.identities.get(novel.agent)!.sessionDeniedTools).toEqual(novel.agentCtx.restrictCalls[0].deny)
@@ -2428,7 +2432,7 @@ it('generate_image 可见性门控：未配置图像模型或未绑定该工具�
     mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'generate_image'])
     const trimmed = await openSession()
     const deny = trimmed.agentCtx.restrictCalls.map(call => call.deny).flat()
-    for (const name of ['subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal',
+    for (const name of ['subagent', 'fork_subagent',
       'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort']) {
       expect(deny).toContain(name)
     }
@@ -3427,6 +3431,17 @@ it('引导失败后的 MCP 拆除失败仅留痕，原始错误照常透出', as
     })
   })
 
+  it('只覆盖 lang 时不注入默认 bingMarket（避免压住 lang 推导的市场）', async () => {
+    mockReadFreeSearchSettings.mockResolvedValueOnce({ lang: 'en' })
+    const dir = nextDir()
+    await getDshRuntime(dir)
+    expect(mountsOf('web-search-free')[0].config).toEqual({
+      provider: C().websearch.freeSearch.engine,
+      lang: 'en',
+      id: C().websearch.freeSearch.providerId,
+    })
+  })
+
   it('web 栈重挂：旧 fiber 拆除失败被吞，新栈照常挂载', async () => {
     const dir = nextDir()
     await describeEffectiveModel(dir)
@@ -3677,124 +3692,6 @@ describe('会话门面补边', () => {
     await session.dispose()
   })
 
-  it('goal 投影订阅：仅本会话的 goal 键变更回调宿主，异会话与异形状一律不串台', async () => {
-    const goals: unknown[] = []
-    const dir = nextDir()
-    await describeEffectiveModel(dir)
-    const ctx = h.state.contexts[h.state.contexts.length - 1]
-    let listener: ((session: { id: string }, key: string, value: unknown, seq: unknown) => void) | undefined
-    ctx.services.set('sessionProjections', {
-      onChanged: (cb: (session: { id: string }, key: string, value: unknown, seq: unknown) => void) => {
-        listener = cb
-        return () => { listener = undefined }
-      },
-    })
-    const session = await createDshSession({
-      agentDir: dir,
-      cwd: '/ws/novel',
-      agentId: 'writer',
-      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
-      onGoalChanged: goal => goals.push(goal),
-    } as Parameters<typeof createDshSession>[0])
-    expect(listener).toBeDefined()
-    // 建会话即推一帧当前目标：续上既有会话时投影不会自发变更，状态条需要这一帧才能
-    // 显示 durable 状态与真实激活态（此处投影无值 → null，状态条隐藏）
-    expect(goals).toEqual([null])
-    goals.length = 0
-    const sessionId = lastCreated().opts.sessionId
-    listener?.({ id: sessionId }, 'other', { goal: { id: 'g0', objective: 'o', phase: 'active' } }, 1)
-    expect(goals).toEqual([])
-    // 异会话的 goal 变更不得转发：root 投影流对任一会话的变更都通知全部监听者，
-    // 不过滤会让 A 会话的目标显示到 B 会话的状态条上（渲染层按 novelId::sessionId 存储）
-    listener?.({ id: 'inkmind-别的会话' }, 'goal', {
-      goal: { id: 'gx', objective: '别人的目标', phase: 'active' },
-    }, 2)
-    expect(goals).toEqual([])
-    listener?.({ id: sessionId }, 'goal', {
-      goal: { id: 'g1', objective: '写完第一章', phase: 'active', maxGoalRounds: 5, blockedReason: { message: '缺素材' } },
-      roundsStarted: 2,
-    }, 3)
-    expect(goals).toEqual([
-      { id: 'g1', objective: '写完第一章', phase: 'active', roundsStarted: 2, maxGoalRounds: 5, blocker: '缺素材' },
-    ])
-    // 异形状（null / 缺 goal / 缺 objective）归一为 null：渲染层状态条据此隐藏
-    listener?.({ id: sessionId }, 'goal', null, 4)
-    listener?.({ id: sessionId }, 'goal', { goal: 'oops' }, 5)
-    listener?.({ id: sessionId }, 'goal', { goal: { id: 'g2' } }, 6)
-    // 缺省字段按零值/空串归一（maxGoalRounds 与 roundsStarted 各自独立）
-    listener?.({ id: sessionId }, 'goal', { goal: { objective: 'o', phase: 'p' } }, 7)
-    expect(goals.slice(1)).toEqual([
-      null,
-      null,
-      null,
-      { id: '', objective: 'o', phase: 'p', roundsStarted: 0, maxGoalRounds: 0 },
-    ])
-    await session.dispose()
-  })
-
-  it('goal 激活态从 goals 服务现取合并（投影 wire 视图不含 activation），激活变化单独成帧', async () => {
-    const goals: unknown[] = []
-    const dir = nextDir()
-    await describeEffectiveModel(dir)
-    const ctx = h.state.contexts[h.state.contexts.length - 1]
-    const projectionValue = {
-      goal: { id: 'g1', objective: '写完第一章', phase: 'active', maxGoalRounds: 5 },
-      roundsStarted: 1,
-    }
-    let activation = 'disarmed'
-    ctx.services.set('sessionProjections', {
-      onChanged: () => () => {},
-      snapshot: () => ({ values: { goal: projectionValue } }),
-    })
-    ctx.services.set('goals', { get: () => ({ activation }) })
-    const session = await createDshSession({
-      agentDir: dir,
-      cwd: '/ws/novel',
-      agentId: 'writer',
-      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
-      onGoalChanged: goal => goals.push(goal),
-    } as Parameters<typeof createDshSession>[0])
-    const sessionId = lastCreated().opts.sessionId
-    // 建会话那帧就带真实激活态：重启/续上会话后 phase 仍是 active 而续行已 disarmed
-    expect(goals).toEqual([{
-      id: 'g1', objective: '写完第一章', phase: 'active', roundsStarted: 1, maxGoalRounds: 5, activation: 'disarmed',
-    }])
-    // 激活态变化不产生投影变更：不推这一帧，状态条永远显示「暂停」且无从恢复续行
-    activation = 'armed'
-    ctx.emit('goal/activation-changed', { sessionId, goal: { id: 'g1', revision: 1, activation: 'armed' } })
-    expect(goals.at(-1)).toMatchObject({ id: 'g1', activation: 'armed' })
-    expect(goals).toHaveLength(2)
-    // 异会话的激活变化不串台
-    ctx.emit('goal/activation-changed', { sessionId: 'inkmind-别的会话', goal: { id: 'gx', revision: 1, activation: 'armed' } })
-    expect(goals).toHaveLength(2)
-    await session.dispose()
-  })
-
-  it('goal 投影/激活服务读取异常时降级为无激活态，不阻断建会话与后续事件', async () => {
-    const goals: unknown[] = []
-    const dir = nextDir()
-    await describeEffectiveModel(dir)
-    const ctx = h.state.contexts[h.state.contexts.length - 1]
-    ctx.services.set('sessionProjections', {
-      onChanged: () => () => {},
-      snapshot: () => { throw new Error('projection broken') },
-    })
-    ctx.services.set('goals', { get: () => { throw new Error('goals broken') } })
-    const session = await createDshSession({
-      agentDir: dir,
-      cwd: '/ws/novel',
-      agentId: 'writer',
-      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
-      onGoalChanged: goal => goals.push(goal),
-    } as Parameters<typeof createDshSession>[0])
-    // 建会话那一帧读取失败：只留痕、不推帧（状态条退回事件驱动）
-    expect(goals).toEqual([])
-    // 激活事件仍要成帧（快照与激活服务同时故障 → 无激活态的空目标视图）
-    ctx.emit('goal/activation-changed', { sessionId: lastCreated().opts.sessionId, goal: { id: 'g1', revision: 1, activation: 'armed' } })
-    expect(goals).toEqual([null])
-    await session.dispose()
-  })
-
   it('auto 审查路由：逐次读当前绑定；无自有绑定回落默认；两者皆无返回 undefined', async () => {
     const dir = nextDir()
     setBindings({
@@ -3992,8 +3889,41 @@ describe('持久会话产物清理', () => {
     h.state.deferBridge = true
     const dir = nextDir()
     const bootstrapping = getDshRuntime(dir)
+    // 等首次引导把 runtimePromise 置位后再清理：覆盖在途引导最终失败的 await/catch 路径
+    await new Promise(resolve => setTimeout(resolve, 20))
     await expect(prunePersistedSession('inkmind:n1::s1', '/ws/novel')).resolves.toBeUndefined()
     await expect(bootstrapping).rejects.toThrow()
+  })
+
+  it('运行时未引导：按磁盘编码目录直定位删除产物（重启后删除历史不 no-op）', async () => {
+    await releaseDshRuntimeForWorkspaceChange()
+    const agentDir = nextDir()
+    const sessionDir = join(agentDir, C().paths.sessionsDir, '--project--', 'inkmind~003An1~003A~003As1')
+    await mkdir(sessionDir, { recursive: true })
+    await writeFile(join(sessionDir, 'session-v4.jsonl.zstd'), 'x', 'utf-8')
+    const sibling = join(agentDir, C().paths.sessionsDir, '--project--', 'other-session')
+    await mkdir(sibling, { recursive: true })
+    await writeFile(join(agentDir, C().paths.sessionsDir, 'stray-file'), 'x', 'utf-8')
+    await prunePersistedSession('inkmind:n1::s1', join(lastDirRoot, 'novel'))
+    expect(existsSync(sessionDir)).toBe(false)
+    expect(existsSync(sibling)).toBe(true)
+    // 空 id 与不存在产物均为安全 no-op；特殊目录段（./..）编码分支同样安全
+    await expect(prunePersistedSession('', join(lastDirRoot, 'novel'))).resolves.toBeUndefined()
+    await expect(prunePersistedSession('.', join(lastDirRoot, 'novel'))).resolves.toBeUndefined()
+    await expect(prunePersistedSession('..', join(lastDirRoot, 'novel'))).resolves.toBeUndefined()
+    await expect(prunePersistedSession('inkmind:n1::missing', join(lastDirRoot, 'novel'))).resolves.toBeUndefined()
+  })
+
+  it('运行时未引导：磁盘定位故障只留痕不抛（清理非前置条件）', async () => {
+    await releaseDshRuntimeForWorkspaceChange()
+    const agentDir = nextDir()
+    const sessionsPath = join(agentDir, C().paths.sessionsDir)
+    await mkdir(agentDir, { recursive: true })
+    await writeFile(sessionsPath, '不是目录', 'utf-8')
+    const warnBefore = logSpies.warn.mock.calls.length
+    await expect(prunePersistedSession('inkmind:n1::s1', join(lastDirRoot, 'novel'))).resolves.toBeUndefined()
+    expect(logSpies.warn.mock.calls.slice(warnBefore).some(call =>
+      String(call[0]).includes('持久会话产物定位失败'))).toBe(true)
   })
 })
 

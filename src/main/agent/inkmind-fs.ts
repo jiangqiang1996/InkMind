@@ -196,11 +196,18 @@ export class InkMindFileSystem extends LocalFileSystem {
     return target
   }
 
-  /** 绝对路径归一：cwd 之内换算成 posix 相对（执法链只认相对形态）；cwd 之外或相对路径原样进执法 */
+  /** 绝对路径归一：cwd 之内换算成 posix 相对（执法链只认相对形态）；cwd 之外或相对路径原样进执法。
+   *  先做零 IO 词法比较；Windows 8.3 短名/长名等同一目录的两种拼写导致词法判外时，
+   *  再按围栏 canonical 投影换算一次（目标不存在也可由最近存在祖先投影出相对路径）。 */
   private admissionPath(cwd: string, rawPath: string): string {
     if (!isAbsolute(rawPath)) return rawPath
     const rel = relative(cwd, rawPath)
-    return rel.startsWith('..') ? rawPath : rel.replaceAll('\\', '/')
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return rel.replaceAll('\\', '/')
+    try {
+      return validatePath(cwd, rawPath).canonicalRel
+    } catch {
+      return rawPath
+    }
   }
   /** grant 目标的文本读取：走授权通道（授权链内自带体积上限、根身份未变与链接分量复核） */
   private async readGrantText(meta: TargetMeta): Promise<string> {

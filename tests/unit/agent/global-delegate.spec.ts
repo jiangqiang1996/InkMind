@@ -56,7 +56,7 @@ interface FakeSession {
   subscribe: (fn: (event: Record<string, unknown>) => void) => () => void
   abort: () => void
   dispose: () => Promise<void>
-  lastRunError: () => undefined
+  lastRunError: () => { message: string; code?: string } | undefined
   lastTurnEndReason: () => string
   __emit: (event: Record<string, unknown>) => void
 }
@@ -80,6 +80,7 @@ const holders = vi.hoisted(() => ({
   /** 句柄销毁抛错（finally 吞错留痕） */
   disposeError: null as null | Error,
   turnEndReason: 'completed',
+  runError: null as null | { message: string; code?: string },
   abortCalls: 0,
   /** listScopedAgents 入参捕获（作用域过滤谓词与兜底工厂契约） */
   scopeFilter: null as null | ((scope: string) => boolean),
@@ -202,7 +203,7 @@ vi.mock('../../../src/main/agent/dsh-runtime.js', async importOriginal => {
         dispose: vi.fn(async () => {
           if (holders.disposeError) throw holders.disposeError
         }),
-        lastRunError: () => undefined,
+        lastRunError: () => holders.runError ?? undefined,
         lastTurnEndReason: () => holders.turnEndReason,
         __emit: (event: Record<string, unknown>) => listener?.(event),
       }
@@ -241,6 +242,7 @@ beforeEach(async () => {
   holders.session = null
   holders.disposeError = null
   holders.turnEndReason = 'completed'
+  holders.runError = null
   holders.abortCalls = 0
   holders.scopeFilter = null
   holders.scopeFallback = null
@@ -475,6 +477,30 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     expect(bindings.writer).not.toContain('create_novel')
   })
 
+  it('非流式回复（只有最终快照文本、无 text_delta）：按可见产出成功返回并回填中继', async () => {
+    holders.promptImpl = async () => ({ text: '第一季概要设计包已交付', interrupted: false })
+    const relay = relayCollector()
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: 'x', onSubSessionEvent: relay.fn })
+    expect(result.text).toBe('第一季概要设计包已交付')
+    expect(result.fileChanges).toEqual([])
+    expect(relay.events.map(item => item.event.type)).toEqual(['start', 'text_delta', 'done'])
+    expect(relay.events[1].event).toEqual({ type: 'text_delta', delta: '第一季概要设计包已交付' })
+  })
+
+  it('模型调用失败且无产出：透传真实失败原因而非泛化空产出', async () => {
+    holders.promptImpl = async () => ({ text: '', interrupted: false })
+    holders.runError = { message: 'Free usage limit reached', code: 'RATE_LIMIT' }
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+      .rejects.toThrow('模型调用失败：Free usage limit reached')
+  })
+
+  it('max-tokens 截断续写仍无产出：上报截断而非泛化空产出', async () => {
+    holders.promptImpl = async () => ({ text: '', interrupted: false })
+    holders.turnEndReason = 'max-tokens'
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+      .rejects.toThrow('模型输出达到长度上限被截断')
+  })
+
   it('空产出错误带有效工具集诊断', async () => {
     // 调用方绑定面只留委派工具自身，目标绑定面只有 read（缺 write 时错误文案要能直接看出）
     holders.bindingsResolver = agentId => (agentId === C().globalAssistant.agentId ? [DELEGATE] : ['read'])
@@ -505,10 +531,11 @@ describe('直做链路', () => {
     })
     // 落盘断言真实文件
     await expect(readFile(join(novelDir, '正文/001-开篇.txt'), 'utf-8')).resolves.toBe('正文内容')
-    // 写入一律直写：回执只带 fileChanges 与 novelId，无提案提交计数
-    expect(result).toMatchObject({ novelId: 'nv-1', text: '', fileChanges: [{ filePath: '正文/001-开篇.txt', operation: 'create' }] })
+    // 写入一律直写：回执只带 fileChanges 与 novelId，无提案提交计数；
+    // 非流式通道的最终文本同样回填（不再因「无 text_delta」被判空产出）
+    expect(result).toMatchObject({ novelId: 'nv-1', text: '已续写', fileChanges: [{ filePath: '正文/001-开篇.txt', operation: 'create' }] })
     expect(result).not.toHaveProperty('proposalsCommitted')
-    expect(result.text).toBe('')
+    expect(result.text).toBe('已续写')
     // 会话装配：小说域 scope + 全局 feature（用量归全局助手）
     expect(holders.capturedOptions).toMatchObject({
       cwd: novelDir,
@@ -516,9 +543,10 @@ describe('直做链路', () => {
       scope: { novelId: 'nv-1' },
       feature: 'global-assistant',
     })
-    // 中继 start→done（无 text_delta 帧时摘要为空；done 只带摘要，提案路径字段已退役）
-    expect(relay.events.map(item => item.event.type)).toEqual(['start', 'done'])
-    expect(relay.events[1].event).toEqual({ type: 'done', summary: '' })
+    // 中继 start→text_delta→done（无流式帧时用最终快照文本补齐，done 只带摘要）
+    expect(relay.events.map(item => item.event.type)).toEqual(['start', 'text_delta', 'done'])
+    expect(relay.events[1].event).toEqual({ type: 'text_delta', delta: '已续写' })
+    expect(relay.events[2].event).toEqual({ type: 'done', summary: '已续写' })
     // 直写车道的另一半是版本快照：source='ai' + 落盘代理与任务标识 + 新建文件的 CAS 期望。
     // 统一走 writeAgentFile 后 baseline=null 落成 expectMissing（不再另带空串 expectedContent），
     // 两者同为「落盘前确认目标不存在」的同一表达

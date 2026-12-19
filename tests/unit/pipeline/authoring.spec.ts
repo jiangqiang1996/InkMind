@@ -241,6 +241,98 @@ describe('持续创作按磁盘状态规划', () => {
     expect(next.plan.units.every(unit => unit.task.id !== 'worldview-fill' || (unit.item?.placeholders['item.index'] !== '1'))).toBe(true)
   })
 
+  it('只写 select.from 不给 limit 时同样以 batchSize 封顶（不得绕过单代批量上限）', async () => {
+    await put('设计/世界观/核心.md', '已有世界观。')
+    for (const label of ['a', 'b', 'c', 'd', 'e']) await put(`设计/世界观/工作项/${label}.md`, `设定 ${label}。`)
+    const def = definition()
+    def.blocks[0] = {
+      kind: 'loop', id: 'worldview', concurrency: 1,
+      source: { kind: 'files', baseDir: '设计/世界观/工作项', match: '*.md' },
+      select: { from: 3 },
+      children: [{ kind: 'task', id: 'worldview-fill', agentId: 'worldview', goal: '补设定', writes: ['设计/世界观/{{item.name}}.md'] }],
+    }
+    def.authoring.stages.find(stage => stage.phase === 'worldview')!.batchSize = 2
+    const next = await prepare(assessment({ worldview: 'partial' }, false), undefined, 1, def)
+    const loop = next.plan.units.filter(unit => unit.task.id === 'worldview-fill')
+    expect(loop.map(unit => unit.item?.label)).toEqual(['c', 'd'])
+    expect(next.plan.estimate.unitCount).toBe(next.plan.units.length)
+  })
+
+  it('semanticPartial 轮转 items 工作源时清除残留 select.from，已轮转子集不被二次截空', async () => {
+    await put('设计/世界观/核心.md', '已有世界观。')
+    const def = definition()
+    def.blocks[0] = {
+      kind: 'loop', id: 'worldview', concurrency: 1,
+      source: { kind: 'items', items: ['a', 'b', 'c', 'd'] },
+      select: { from: 3 },
+      children: [{ kind: 'task', id: 'worldview-fill', agentId: 'worldview', goal: '补设定', writes: ['设计/世界观/{{item.name}}.md'] }],
+    }
+    def.authoring.stages.find(stage => stage.phase === 'worldview')!.batchSize = 2
+    const first = await prepare(assessment({ worldview: 'partial' }, false), undefined, 1, def)
+    expect(first.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)).toEqual(['a', 'b'])
+    const second = await prepare(assessment({ worldview: 'partial' }, false), undefined, 2, def)
+    expect(second.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)).toEqual(['c', 'd'])
+  })
+
+  it('semanticPartial 轮转 chapter-items 工作源同样清除残留 select.from', async () => {
+    await put('设计/世界观/核心.md', '已有世界观。')
+    const def = definition()
+    def.blocks[0] = {
+      kind: 'loop', id: 'worldview', concurrency: 1,
+      source: {
+        kind: 'chapter-items',
+        items: [
+          { label: '0001-甲', path: '章纲/0001-甲.md' },
+          { label: '0002-乙', path: '章纲/0002-乙.md' },
+          { label: '0003-丙', path: '章纲/0003-丙.md' },
+          { label: '0004-丁', path: '章纲/0004-丁.md' },
+        ],
+      },
+      select: { from: 3, limit: 9 },
+      children: [{ kind: 'task', id: 'worldview-fill', agentId: 'worldview', goal: '补设定', writes: ['设计/世界观/{{item.name}}.md'] }],
+    }
+    def.authoring.stages.find(stage => stage.phase === 'worldview')!.batchSize = 2
+    const first = await prepare(assessment({ worldview: 'partial' }, false), undefined, 1, def)
+    expect(first.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)).toEqual(['0001-甲', '0002-乙'])
+    const second = await prepare(assessment({ worldview: 'partial' }, false), undefined, 2, def)
+    expect(second.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)).toEqual(['0003-丙', '0004-丁'])
+  })
+
+  it('semanticPartial 轮转 catalog 工作源并清除残留 select.from', async () => {
+    await put('设计/世界观/核心.md', '已有世界观。')
+    const def = definition()
+    def.blocks[0] = {
+      kind: 'loop', id: 'worldview', concurrency: 1,
+      source: { kind: 'catalog', key: '设计' },
+      select: { from: 3, limit: 9 },
+      children: [{ kind: 'task', id: 'worldview-fill', agentId: 'worldview', goal: '补设定', writes: ['设计/{{item.name}}/补写.md'] }],
+    }
+    def.authoring.stages.find(stage => stage.phase === 'worldview')!.batchSize = 2
+    const first = await prepare(assessment({ worldview: 'partial' }, false), undefined, 1, def)
+    const firstLabels = first.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)
+    const second = await prepare(assessment({ worldview: 'partial' }, false), undefined, 2, def)
+    const secondLabels = second.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)
+    expect(firstLabels).toHaveLength(2)
+    expect(secondLabels).toHaveLength(2)
+    expect([...firstLabels, ...secondLabels].sort()).toEqual(['世界观', '发版介绍', '封面设计', '角色设计'].sort())
+    expect(firstLabels).not.toEqual(secondLabels)
+  })
+
+  it('semanticPartial 对非轮转工作源保留 kind，并把显式 only=all 改成按磁盘缺失/返工推进', async () => {
+    await put('设计/世界观/核心.md', '已有世界观。')
+    for (const label of ['a', 'b', 'c']) await put(`设计/世界观/工作项/${label}.md`, `设定 ${label}。`)
+    const def = definition()
+    def.blocks[0] = {
+      kind: 'loop', id: 'worldview', concurrency: 1,
+      source: { kind: 'files', baseDir: '设计/世界观/工作项', match: '*.md' },
+      select: { only: 'all' },
+      children: [{ kind: 'task', id: 'worldview-fill', agentId: 'worldview', goal: '补设定', writes: ['设计/世界观/{{item.name}}.md'] }],
+    }
+    def.authoring.stages.find(stage => stage.phase === 'worldview')!.batchSize = 2
+    const next = await prepare(assessment({ worldview: 'partial' }, false), undefined, 1, def)
+    expect(next.plan.units.filter(unit => unit.task.id === 'worldview-fill').map(unit => unit.item?.label)).toEqual(['a', 'b'])
+  })
+
   it('语义修复优先残缺章节，不重写同批结构合格章节', async () => {
     await completeStructure()
     await put('章纲/0002-发展.md', '第二章事件完整。')
@@ -486,5 +578,14 @@ describe('持续创作 inventory 与回执边界', () => {
     expect(next.plan.units.every((unit: PipelineUnitPlan) => unit.key.startsWith('g1::'))).toBe(true)
     expect(next.plan.edges.every(([from, to]) => from.startsWith('g1::') && to.startsWith('g1::'))).toBe(true)
     expect(unitsOf(next).filter(unit => unit.authoringReceipt !== undefined)).toHaveLength(1)
+  })
+
+  it('完成态返回空代次计划，代次前缀工具与生成器口径一致', async () => {
+    await completeStructure()
+    const done = await prepare(assessment(), { version: 1, complete: true, unresolved: [] })
+    expect(done.plan.units).toEqual([])
+    expect(done.selectedStages).toEqual([])
+    expect(done.completionRequested).toBe(false)
+    expect(authoringPlanner.authoringUnitPrefix(7)).toBe('g7::')
   })
 })

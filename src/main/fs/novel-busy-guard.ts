@@ -15,7 +15,32 @@ import type { NovelItem } from '../../shared/types/index.js'
 /** 本进程内在途判定（三个内存登记表）：流水线活动运行 / 在途导入 / 无窗后台会话（委派与流水线引擎）。
  *  CLI 进程没有 windowManager 与任务登记，传 null 即只作内存表空判（无窗车道在 CLI 内不可并发）。 */
 function isNovelBusyInProcess(novelId: string, windowManager: WindowManager | null | undefined): boolean {
-  return hasActiveRun(novelId) || isImportRunning(novelId) || (windowManager?.hasBackgroundCwd(novelId) ?? false)
+  return hasActiveRun(novelId) || isImportRunning(novelId) || (windowManager?.hasBackgroundCwd?.(novelId) ?? false)
+}
+
+/** 单本在途判定（本进程内存登记 + 跨进程磁盘租约/导入态）：删除守卫与工作空间迁移/恢复出厂
+ *  守卫共用同一裁决，避免两处漏掉后台会话/跨进程任务。record.path 损坏时无租约可读，按不忙处理。 */
+export async function isNovelBusy(
+  record: Pick<NovelItem, 'id' | 'path' | 'importState'>,
+  windowManager: WindowManager | null | undefined,
+): Promise<boolean> {
+  if (isNovelBusyInProcess(record.id, windowManager)) return true
+  if (record.importState === 'importing') return true
+  if (typeof record.path !== 'string' || !record.path) return false
+  if (await hasForeignLiveLease(record.path)) return true
+  return hasForeignLiveTaskLease(record.path)
+}
+
+/** 工作空间级在途判定：任一本小说命中在途车道即忙（记录 id 非字符串损坏条目跳过） */
+export async function isAnyNovelBusy(
+  novels: ReadonlyArray<Pick<NovelItem, 'id' | 'path' | 'importState'>>,
+  windowManager: WindowManager | null | undefined,
+): Promise<boolean> {
+  for (const novel of novels) {
+    if (typeof novel.id !== 'string' || !novel.id) continue
+    if (await isNovelBusy(novel, windowManager)) return true
+  }
+  return false
 }
 
 /** 删除守卫的统一裁决（逐本调用）：命中任一在途车道返回中文原因（constants 单源），否则 null。
@@ -30,9 +55,5 @@ export async function findNovelDeletionBlockReason(
   record: NovelItem,
   windowManager: WindowManager | null | undefined,
 ): Promise<string | null> {
-  if (isNovelBusyInProcess(record.id, windowManager)) return C().novelListUi.deleteDialog.busyHint
-  if (record.importState === 'importing') return C().novelListUi.deleteDialog.busyHint
-  if (await hasForeignLiveLease(record.path)) return C().novelListUi.deleteDialog.busyHint
-  if (hasForeignLiveTaskLease(record.path)) return C().novelListUi.deleteDialog.busyHint
-  return null
+  return (await isNovelBusy(record, windowManager)) ? C().novelListUi.deleteDialog.busyHint : null
 }

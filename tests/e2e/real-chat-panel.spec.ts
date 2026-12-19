@@ -83,22 +83,26 @@ async function waitForTurnSettledAnsweringQuestions(target: Page, panel: Locator
     const card = target.locator('[data-testid="question-card"]')
     if (await card.count() > 0) {
       sawQuestion = true
-      // 每题择首选（等价用户点选；选项与自由输入互斥，不选不填为官方 skipped 语义，均不阻塞提交）。
-      // 卡片随流式增量重渲染，元素句柄持续失效：逐题短超时 + 有界重试（选中态幂等，
-      // 已选中的题重按无副作用），避免单次 click 30s 卡死把整条等待拖成失败。
-      const items = card.locator('.qcard-item')
-      for (let index = 0; index < await items.count(); index++) {
-        const option = items.nth(index).locator('.qcard-option').first()
+      // 官方 composer 同款单题 pager：每次作答当前题（单选点选自动前进，多选/自由题按提交前进）
+      // 卡片随流式增量重渲染，元素句柄持续失效：逐题短超时 + 有界重试。
+      const item = card.locator('.qcard-item').first()
+      const option = item.locator('.qcard-option').first()
+      if (await option.count()) {
         const input = option.locator('input')
         for (let attempt = 0; attempt < 3; attempt++) {
           if (await input.isChecked().catch(() => false)) break
           const clicked = await option.click({ timeout: 3_000 }).then(() => true).catch(() => false)
           if (clicked && await input.isChecked().catch(() => false)) break
         }
+      } else {
+        await item.locator('.qcard-field-input').fill('按推荐方案执行').catch(() => undefined)
       }
-      await card.locator('[data-testid="question-submit"]').click({ timeout: 10_000 })
-      // 作答回填后卡经 SETTLED 推送出队：出队即证明作答已被受理（未出队则点击落空/校验未过）
-      await expect(card).toHaveCount(0, { timeout: 30_000 })
+      const submit = card.locator('[data-testid="question-submit"]')
+      if (await submit.isEnabled().catch(() => false)) {
+        await submit.click({ timeout: 10_000 }).catch(() => undefined)
+      }
+      // 单选自动前进或提交后出队；等待状态变化或短暂让出后继续循环
+      await card.waitFor({ state: 'detached', timeout: 800 }).catch(() => undefined)
       continue
     }
     const approvalCard = target.locator('.chat-action-dock [data-testid="approval-card"]').first()

@@ -53,6 +53,7 @@ npm-debug.log*
 Thumbs.db
 
 # 其他本机临时目录
+.cache/
 **/tmp
 **/__pycache__/
 local/

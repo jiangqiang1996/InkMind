@@ -29,7 +29,7 @@ import type { DshSessionEvent } from './dsh-stream.js'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { loadVersionRepository } from './version-repository-loader.js'
 import { discardDraftsForTask } from './chapter-draft.js'
-import { describeModelFailure } from './model-failure-text.js'
+import { emptyOutputErrorMessage, turnEndFailureMessage } from './model-failure-text.js'
 import { isContentMutationRequest, type SelectionRange } from '../../shared/content-splice.js'
 import { isSafeRelativePath, toPosixRelativePath } from '../../shared/rel-path.js'
 import { isBodyPath } from '../../shared/body-format.js'
@@ -105,8 +105,6 @@ function makeTaskId(prefix: string): string {
 async function disposeRetainedEntry(state: SessionState | undefined, historyKey: string): Promise<void> {
   const retained = state?.retainedSessions.get(historyKey)
   if (!state || !retained) return
-  // 先撤观察者再释放句柄：否则释放触发的 agent 取消会被观察者当成一轮 aborted 投帧
-  state.goalWatches.get(historyKey)?.stop()
   state.retainedSessions.delete(historyKey)
   await flushSessionSafely(retained)
   await retained.dispose().catch((error: unknown) => {
@@ -130,36 +128,6 @@ function resolveUsageFeature(novelId: string, historyKey: string, floating: bool
   if (novelId === C().globalAssistant.sessionId) return 'global-assistant'
   if (historyKey.startsWith(C().paths.rewriteSessionPrefix)) return 'rewrite'
   return floating ? 'floating' : 'chat'
-}
-
-/** turn 非正常结束（blocked/interrupted 等）且无任何可见产出时的明确错误文案：
- *  替代泛化的「未收到 AI 回复内容」，让用户据实排查（如 blocked 多为路径权限拦截）。
- *  completed/max-tokens/aborted/unknown 各有既有路径或无额外信息，回退通用文案。 */
-function turnEndFailureMessage(reason: string | undefined): string {
-  switch (reason) {
-    case 'blocked':
-      return '本轮被安全策略拦截，未产生回复：请检查代理读写范围与工具权限设置'
-    case 'interrupted':
-      return '本轮被中断，未产生回复：请重试'
-    case 'error':
-      return '模型运行出错，未产生回复：请重试或检查供应商配置'
-    default:
-      return '未收到 AI 回复内容'
-  }
-}
-
-/** 空产出（无文本、无提案、无文件变更）时的错误文案：按优先级拆解嵌套三元——
- *  模型调用失败 > 输出截断 > turn 非正常结束（见 turnEndFailureMessage），每级各据实报告 */
-function emptyOutputErrorMessage(
-  runError: { message: string } | undefined,
-  outputTruncated: boolean,
-  lastTurnEndReason: string | undefined,
-): string {
-  if (runError) return `模型调用失败：${describeModelFailure(runError)}`
-  // 整轮输出预算被耗尽（推理吃满/正文前截断）且续写仍无产出：如实上报截断，
-  // 泛化的「未收到 AI 回复内容」会掩盖真实原因（模型其实回复了，只是产出全部落在被截断的思考里）
-  if (outputTruncated) return '模型输出达到长度上限被截断，未产生可见回复：可在设置中调高该模型的 maxTokens 后重试'
-  return turnEndFailureMessage(lastTurnEndReason)
 }
 
 /** 单个批量目标的状态判定（buildBatchProgress 的嵌套三元拆解）：
@@ -207,9 +175,8 @@ interface SessionState {
   taskControllers: Map<string, AbortController>
   taskAbortSessions: Map<string, () => void>
   /** 每个会话键当前把「文件写入」记到哪个任务上的可变引用：
-   *  runChat 建会话时登记（指向宿主任务），保留句柄上的 goal 续行轮由观察者改指到该轮
-   *  taskId（`goal:<键>:<轮>`）。onWrite/recordCommitted 读取的是同一份引用，写入的版本元数据
-   *  与文件变更卡才不会挂在已经结束的旧任务上。 */
+   *  runChat 建会话时登记指向宿主任务，onWrite/recordCommitted 读取的是同一份引用，
+   *  写入的版本元数据与文件变更卡随任务归属记账。 */
   writeTaskRefs: Map<string, { taskId: string }>
   /** 待送达消息台账（先入先出）：运行中发送的插话/排队消息共用一条台账，驱动器认领或任务收尾时逐条结清。
    *  插话投官方 inbox 的 next-step（当前步骤收尾后的下一个步骤送达），排队投 next-turn（当前轮收尾后逐条送达） */
@@ -238,10 +205,6 @@ interface SessionState {
   /** 空闲保留的最近会话句柄（historyKey → session）：fork 回退要读内存日志，
    *  下一任务建会话（resume 同 id 拒绝存活 Agent）与窗口关闭前必须先释放 */
   retainedSessions: Map<string, DshSession>
-  /** goal 自动续行轮的宿主观察者（historyKey → 订阅）：保留句柄上的官方续行轮必须包成
-   *  可见任务（流式上屏 / 可中止 / 文件变更归属 / 审批卡有主），否则整轮输出静默丢失。
-   *  宿主自建对话任务开始前必须先撤掉它，避免两个写入方抢同一会话。 */
-  goalWatches: Map<string, GoalRoundWatch>
   /** 上下文轮换（切换代理/新建会话）在途：非空表示正在冲刷并销毁空闲保留句柄。
    *  建任务与读会话句柄的入口（chat/fork/命令面）先 await 它——轮换的异步收尾期间
    *  不得落位新任务（见 rotateContext 注释） */
@@ -293,21 +256,6 @@ interface PendingMessage {
   dshMessageId?: string
 }
 
-/** goal 自动续行轮的宿主观察者。
- *
- *  背景：官方 `dsh-goal-round-driver` 通过 `agent.followup()` 在同会话里自己续行，
- *  轮次与该会话的普通对话共用同一 Agent。不挂观察者时，这些轮次既不上屏、也不能被中止，
- *  写入还会沿用上一个任务的 taskId（变更徽章全堆在旧消息上）。
- *
- *  做法：把保留句柄上的官方轮次包成一个**可见任务**——每轮合成独立 taskId
- *  （`<goalTaskPrefix><historyKey>:<round>`），复用与 runChat 相同的事件转发口径，
- *  任务位 / 中止控制器 / 文件变更记账全部按该 taskId 登记，渲染层即按普通助手消息渲染。
- *
- *  生命周期：仅在保留句柄期间存活；宿主自建对话任务前必须先 `stop()`（撤掉观察者），
- *  否则同一个 Agent 会有两条车道同时转发与写盘。 */
-interface GoalRoundWatch {
-  stop: () => void
-}
 export class SessionManager {
   private sessions = new Map<string, SessionState>()
   /** 有在途任务时删除的历史会话（novelId → sessionIds）：任务收口后补剪，避免「UI 已删、产物永留」 */
@@ -349,7 +297,6 @@ export class SessionManager {
         messageAnchors: new Map(),
         slotForks: new Map(),
         retainedSessions: new Map(),
-        goalWatches: new Map(),
         rotating: null,
         forkingKeys: new Set(),
         cwd,
@@ -396,8 +343,8 @@ export class SessionManager {
    *
    *  建会话窗口：chat() 同步登记任务后 runChat 才异步建 dsh 会话，两者之间到达的消息先入账，
    *  由 runChat 在登记存活会话后经 reconcilePending 补投，消除「连续两次 Enter 第二条被互斥拒绝」的竞态。 */
-  /** 运行中可投递待送达消息的会话句柄：存活会话或空闲保留句柄（goal 续行轮跑在保留句柄上，
-   *  不属于 liveSessions）。收尾窗口返回 undefined，由台账收尾路径兜底。 */
+  /** 运行中可投递待送达消息的会话句柄：存活会话或空闲保留句柄。
+   *  收尾窗口返回 undefined，由台账收尾路径兜底。 */
   private deliverableSession(state: SessionState, historyKey: string): DshSession | undefined {
     if (state.finalizingSessions.has(historyKey)) return undefined
     return state.liveSessions.get(historyKey) ?? state.retainedSessions.get(historyKey)
@@ -537,11 +484,6 @@ export class SessionManager {
     // 若反过来「先等轮换、后占位」，等待期间到达的轮换仍可能整体跑完并把占位抹掉（见 rotateContext）。
     // 等待本身只为旧句柄释放：否则建会话 resume/create 撞 SessionAlreadyOwned 或撞上半销毁句柄。
     await this.settleRotation(state)
-    // 宿主自建任务开始前先撤 goal 续行轮观察者：保留句柄即将被 runChat 的 disposeRetainedEntry 释放，
-    // 观察者若仍在，释放触发的取消会被它当成一轮 aborted 投帧（同会话出现幽灵气泡），
-    // 且新任务与观察者会同时向渲染层转发同一 Agent 的事件。
-    this.stopGoalRoundWatch(state, historyKey)
-
     // 批量生成：已落盘目标集合由 chat() 持有并传入 runChat——失败/中止兜底帧需按实际落盘区分 done/error
     const batchWrittenPaths = new Set<string>()
     let readGrant: TaskReadGrant | undefined
@@ -761,16 +703,6 @@ export class SessionManager {
     return false
   }
 
-  /** 同会话是否存在**非 goal 续行轮**的在途任务：命令面在允许 goal 轮并行时用它做互斥判据
-   *  （goal 命令必须能在自动续行中执行——暂停/清除的意义就是叫停正在跑的这一轮） */
-  private hasNonGoalActiveTask(state: SessionState, historyKey: string): boolean {
-    for (const taskId of state.activeTaskIds) {
-      if (state.taskHistoryKeys.get(taskId) !== historyKey) continue
-      if (!taskId.startsWith(C().paths.goalTaskPrefix)) return true
-    }
-    return false
-  }
-
   /** 回退边界裁决（null = 无可回退）：目标用户消息追加前的日志序号。
    *  台账消息经 dsh 消息标识定位（消息锚点优先），任务首条消息用任务锚点；
    *  消息就是日志首条事件时得到 -1 = 空前缀，效果等同重置会话——首条消息的回退/编辑/重新生成落点。
@@ -948,8 +880,7 @@ export class SessionManager {
     return this.sessions.get(novelId)?.liveSessions.get(sessionId)
   }
 
-  /** 命令面临时会话（/compact、/goal）：与 runChat 同口径装配完整身份、工具域与直写车道——
-   *  缺 scope/onWrite 时模型看不到身份，goal 自动续行轮的所有工具调用都会以 EAGENT_SESSION 失败。 */
+  /** 命令面临时会话（/compact）：与 runChat 同口径装配完整身份、工具域与直写车道 */
   async createCommandSession(input: {
     novelId: string
     sessionId: string
@@ -957,7 +888,6 @@ export class SessionManager {
     agentId: string
     persistentId: string
     sandboxMode: string
-    onGoalChanged?: (goal: import('./dsh-runtime.js').GoalProjectionView | null) => void
   }): Promise<DshSession> {
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
@@ -1000,14 +930,13 @@ export class SessionManager {
       onRead: writeLane.onRead,
       getWriteBaseline: writeLane.getWriteBaseline,
       onFileCommitted: writeLane.recordCommitted,
-      ...(input.onGoalChanged ? { onGoalChanged: input.onGoalChanged } : {}),
     })
     // 建会话成功后才登记写入归属：构建失败不留下悬空引用
     state.writeTaskRefs.set(input.sessionId, writeTaskRef)
     return session
   }
 
-  /** 命令面临时会话销毁后的写入归属清理（goal 成功的保留会话不调用，由 goal 观察者接管该引用） */
+  /** 命令面临时会话销毁后的写入归属清理 */
   releaseCommandSessionState(novelId: string, sessionId: string): void {
     const state = this.sessions.get(novelId)
     if (!state) return
@@ -1046,297 +975,6 @@ export class SessionManager {
     return applied
   }
 
-  /** 空闲保留句柄：goal 命令必须复用它，释放会取消官方 Goal Round 并把目标置 paused。 */
-  getRetainedSession(novelId: string, sessionId: string): DshSession | undefined {
-    return this.sessions.get(novelId)?.retainedSessions.get(sessionId)
-  }
-
-  /** 为保留句柄挂上 goal 续行轮观察者（幂等：同键已挂则不重复）。
-   *
-   *  官方 `dsh-goal-round-driver` 在 agent 空闲时通过 `followup()` 自己续行。保留句柄**不经过
-   *  runChat**，因此默认既没有事件转发也没有任务位：轮次照跑、写入照落，但界面上什么都没有，
-   *  写入还会归到上一个任务的 taskId 上。本观察者把这些轮次包成可见任务：
-   *  - 每轮开轮（首个事件）合成 `<goalTaskPrefix><historyKey>:<round>` 并登记任务位与中止控制器；
-   *  - 正文/思考/工具/子会话/压缩全部按该 taskId 转发（渲染层即按普通助手消息渲染）；
-   *  - 轮次结束（turn_end 且无后续轮）时按该轮原因投终态帧并释放任务位；
-   *  - 文件写入改道到该轮 taskId（activeTaskIdRef），不再污染旧消息的变更卡。
-   *
-   *  与官方驱动器的分工：驱动器负责**何时**再来一轮，本观察者只负责**这一轮在界面上是什么**。 */
-  private startGoalRoundWatch(novelId: string, historyKey: string, session: DshSession, state: SessionState, ownerTaskId?: string): void {
-    if (state.goalWatches.has(historyKey)) return
-    /** 草稿归属的宿主任务 id：goal 续行轮沿用会话身份（identity.scope.taskId），
-     *  轮任务 id 只是渲染层气泡；收轮时两者都要清，否则 goal 轮开始的章节草稿永久占位。 */
-    const draftOwnerTaskId = ownerTaskId ?? state.writeTaskRefs.get(historyKey)?.taskId
-    /** 当前在途的 goal 轮（null = 两轮之间，官方尚未开新轮） */
-    let active: {
-      taskId: string
-      controller: AbortController
-      text: string
-      reasoning: number
-      sawEvent: boolean
-    } | null = null
-    let roundSeq = 0
-    let stopped = false
-    /** 挂载时刻的会话日志长度：只有 seq 更大的事件才是挂载之后的新轮（收尾残留的 seq 更小） */
-    const attachSeq = (() => {
-      try {
-        return session.sessionSeq()
-      } catch {
-        return 0
-      }
-    })()
-    let seeded = false
-    /** 排队消息被认领为本轮宿主时可预占本轮 taskId（官方先 claim 后 turn_start 的时序兜底） */
-    let pendingTurnTaskId: string | null = null
-
-    /** 收轮时结算本任务名下未送达的待送达条目：重置归属、插话续跑/排队停放（与 finishTask 同口径） */
-    const settleRoundPending = (taskId: string, outcome: 'stop' | 'aborted' | 'error'): void => {
-      for (const entry of state.pendingMessages) {
-        if (entry.ownerTaskId !== taskId) continue
-        entry.ownerTaskId = ''
-        entry.dshMessageId = undefined
-      }
-      this.resumePendingAfterSettle(novelId, state, taskId, historyKey, outcome)
-    }
-
-    const finishRound = (reason: 'completed' | 'aborted' | 'error' | 'blocked' | 'interrupted' | 'max-tokens' | 'unknown'): void => {
-      if (!active) return
-      const round = active
-      active = null
-      // 文件变更必须先快照再清表：只写文件的 goal 轮同样有可见产出，清表后再判会误报「未回复」
-      const fileChanges = state.fileChanges.get(round.taskId) ?? []
-      // 章节草稿只有内存态：goal 轮收尾未提交的草稿必须释放，否则同一文件后续写入会被
-      // 「draft in flight」永久拒绝。同时清会话宿主任务 id（identity.scope.taskId）。
-      if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
-      if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
-      state.activeTaskIds.delete(round.taskId)
-      state.taskControllers.delete(round.taskId)
-      state.taskAbortSessions.delete(round.taskId)
-      state.taskHistoryKeys.delete(round.taskId)
-      state.fileChanges.delete(round.taskId)
-      const outcome: 'stop' | 'aborted' | 'error' = reason === 'aborted' || reason === 'interrupted'
-        ? 'aborted'
-        : reason === 'error' || reason === 'blocked' || reason === 'unknown' ? 'error' : 'stop'
-      // 审阅/拒绝/运行错误即使已有部分产出也必须按失败收口：伪装成 stop 会让失败轮次
-      // 与正常完成无法区分；空产出且非中止同样报错，别让界面显示空壳「已完成」气泡。
-      const hasOutput = round.text.trim().length > 0 || round.reasoning > 0 || fileChanges.length > 0
-      if (reason === 'error' || reason === 'blocked' || (!hasOutput && reason !== 'aborted' && reason !== 'interrupted')) {
-        const errorReason = reason === 'error' || reason === 'blocked' ? reason : 'unknown'
-        this.forward(novelId, C().ipcChannels.AGENT_ERROR, {
-          taskId: round.taskId,
-          error: turnEndFailureMessage(errorReason === 'unknown' ? 'error' : errorReason),
-        })
-        settleRoundPending(round.taskId, outcome === 'error' ? 'error' : outcome)
-        return
-      }
-      if (reason === 'aborted' || reason === 'interrupted') {
-        this.forward(novelId, C().ipcChannels.AGENT_DONE, { taskId: round.taskId, finishReason: 'aborted' })
-        settleRoundPending(round.taskId, 'aborted')
-        return
-      }
-      this.forward(novelId, C().ipcChannels.AGENT_DONE, {
-        taskId: round.taskId,
-        finishReason: 'stop',
-        ...(reason === 'max-tokens' ? { truncated: true } : {}),
-      })
-      settleRoundPending(round.taskId, 'stop')
-    }
-
-    const registerRound = (taskId: string, controller: AbortController): NonNullable<typeof active> => {
-      state.activeTaskIds.add(taskId)
-      state.taskControllers.set(taskId, controller)
-      state.taskHistoryKeys.set(taskId, historyKey)
-      // 文件写入归属改指到本轮：版本元数据与文件变更卡落在可见的续行气泡上，
-      // 而不是已经收尾的上一轮宿主任务（onWrite 读的就是这同一份引用）。
-      const writeRef = state.writeTaskRefs.get(historyKey)
-      if (writeRef) writeRef.taskId = taskId
-      state.taskAbortSessions.set(taskId, () => {
-        // 中止语义 = 用户要求停下这一轮：先停 Agent，再让官方驱动器把目标置 paused
-        // （驱动器在 turn_end(aborted) 且 attempt 已 claimed 时会 pause，与手动 /goal pause 同效）
-        session.abort()
-        controller.abort()
-      })
-      return { taskId, controller, text: '', reasoning: 0, sawEvent: false }
-    }
-
-    /** 排队消息被认领为本轮宿主：把本轮任务 id 改挂到该待送达条目上（渲染层按条目 id 物化气泡） */
-    const rekeyRound = (round: NonNullable<typeof active>, nextTaskId: string): void => {
-      if (round.taskId === nextTaskId) return
-      state.activeTaskIds.delete(round.taskId)
-      state.taskControllers.delete(round.taskId)
-      state.taskAbortSessions.delete(round.taskId)
-      state.taskHistoryKeys.delete(round.taskId)
-      state.fileChanges.delete(round.taskId)
-      round.taskId = nextTaskId
-      state.activeTaskIds.add(nextTaskId)
-      state.taskControllers.set(nextTaskId, round.controller)
-      state.taskHistoryKeys.set(nextTaskId, historyKey)
-      state.taskAbortSessions.set(nextTaskId, () => {
-        session.abort()
-        round.controller.abort()
-      })
-      const writeRef = state.writeTaskRefs.get(historyKey)
-      if (writeRef) writeRef.taskId = nextTaskId
-    }
-
-    const beginRound = (): NonNullable<typeof active> => {
-      roundSeq += 1
-      const taskId = pendingTurnTaskId ?? `${C().paths.goalTaskPrefix}${historyKey}:${roundSeq}`
-      pendingTurnTaskId = null
-      const controller = new AbortController()
-      const next = registerRound(taskId, controller)
-      active = next
-      writeLog('info', 'agent', `goal_round_started novel=${novelId} key=${historyKey} task=${taskId}`)
-      return next
-    }
-
-    const unsubscribe = session.subscribe((event: DshSessionEvent) => {
-      if (stopped) return
-      // 待送达消息被官方驱动认领：从台账出账并通知渲染层物化/穿插气泡。
-      // 插话并入当前轮（不换轮）；排队消息下一轮作为独立宿主轮（rekey 本轮任务 id）。
-      if (event.type === 'pending_claimed') {
-        const pendingIndex = state.pendingMessages.findIndex(item => item.dshMessageId === event.messageId)
-        if (pendingIndex < 0) return
-        const entry = state.pendingMessages[pendingIndex]
-        state.pendingMessages.splice(pendingIndex, 1)
-        const asTurn = entry.delivery === 'queue' && event.turn > 1
-        if (asTurn) {
-          if (active) rekeyRound(active, entry.id)
-          else pendingTurnTaskId = entry.id
-        }
-        this.forward(novelId, C().ipcChannels.AGENT_PENDING_DELIVERED, {
-          pendingId: entry.id,
-          asTurn,
-          ...(asTurn ? { taskId: entry.id } : {}),
-          text: entry.text,
-          sessionId: entry.historyKey,
-        })
-        writeLog('info', 'agent', `goal_pending_delivered novel=${novelId} key=${historyKey} pending=${entry.id} asTurn=${asTurn} turn=${event.turn}`)
-        return
-      }
-      // 开轮判定：优先看官方 `turn_start`（驱动器每轮必发）；同时容忍「挂载后首个轮内事件
-      // 即为正文/工具」的形态（官方驱动器在 followup 已入 inbox 时可能先发增量）。
-      // 关键防重：**必须是一次新的轮**——收尾残留事件不能让观察者再开一轮，
-      // 否则同一轮会被 runChat 与本观察者各转发一次（实测工具卡与正文各出现两份）。
-      if (event.type === 'turn_start') {
-        if (active) finishRound('completed')
-        seeded = true
-        beginRound()
-      } else if (!active && !seeded) {
-        // 挂载后第一条轮内事件：只有在它能证明「发生于挂载之后」时才认作新轮。
-        // 收尾残留事件的 seq 小于挂载点 → 丢弃；seq 不可知（测试替身/无日志）时同样丢弃，
-        // 交给紧随其后的 turn_start 开轮——宁可晚一拍，也不要把上一轮再转发一份。
-        const seq = typeof (event as { seq?: unknown }).seq === 'number' ? (event as { seq: number }).seq : undefined
-        if (seq === undefined || seq < attachSeq) return
-        seeded = true
-        beginRound()
-      } else if (!active) {
-        // 已开过轮且当前轮已收尾：这是下一轮的开头（官方驱动器续行时不必然重发 turn_start）
-        beginRound()
-      }
-      const round = active
-      if (!round) return
-      round.sawEvent = true
-      if (event.type === 'text_delta') {
-        round.text += event.delta
-        this.forwardTextDelta(novelId, round.taskId, event.delta, round.text.length)
-      } else if (event.type === 'reasoning_delta') {
-        round.reasoning += event.delta.length
-        this.forwardReasoning(novelId, round.taskId, event.delta)
-      } else if (event.type === 'context_usage') {
-        this.forwardContextUsage(novelId, round.taskId, event)
-      } else if (event.type === 'tool_start' || event.type === 'tool_end') {
-        this.forwardToolEvent(novelId, round.taskId, event)
-      } else if (event.type === 'sub_session') {
-        this.forwardSubSession(novelId, round.taskId, event)
-      } else if (event.type === 'compaction') {
-        this.forwardCompaction(novelId, historyKey, round.taskId, event)
-      } else if (event.type === 'turn_end') {
-        finishRound(event.reason)
-      }
-    })
-
-    const watch: GoalRoundWatch = {
-      stop: () => {
-        if (stopped) return
-        stopped = true
-        unsubscribe()
-        // 在途轮按中止收口：观察者撤掉后没有人再为它投终态帧，留一条停在「生成中」的气泡
-        if (active) {
-          active.controller.abort()
-          const round = active
-          active = null
-          if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
-          if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
-          state.activeTaskIds.delete(round.taskId)
-          state.taskControllers.delete(round.taskId)
-          state.taskAbortSessions.delete(round.taskId)
-          state.taskHistoryKeys.delete(round.taskId)
-          state.fileChanges.delete(round.taskId)
-          this.forward(novelId, C().ipcChannels.AGENT_DONE, { taskId: round.taskId, finishReason: 'aborted' })
-        }
-        if (state.goalWatches.get(historyKey) === watch) state.goalWatches.delete(historyKey)
-        writeLog('info', 'agent', `goal_watch_stopped novel=${novelId} key=${historyKey}`)
-      },
-    }
-    state.goalWatches.set(historyKey, watch)
-    writeLog('info', 'agent', `goal_watch_started novel=${novelId} key=${historyKey}`)
-  }
-
-  /** 撤掉某会话的 goal 续行轮观察者（宿主自建任务 / 释放保留句柄 / 会话销毁前必须调用） */
-  private stopGoalRoundWatch(state: SessionState | undefined, historyKey: string): void {
-    state?.goalWatches.get(historyKey)?.stop()
-  }
-
-  /** 中止该会话当前在途的 goal 续行轮（`/goal pause` / `/goal clear` 专用）。
-   *
-   *  官方驱动器只在 turn_end(aborted) 时才把目标置 paused，且中止的是**正在跑的这一轮**；
-   *  不主动叫停的话，`/goal pause` 只是不再排下一轮，当前轮仍会跑完并继续写盘、继续vise审批卡——
-   *  用户按下「暂停」后界面还在动，正是这条缺陷。
-   *  返回是否确实中止了一个在途轮。 */
-  abortGoalRounds(novelId: string, sessionId: string): boolean {
-    const state = this.sessions.get(novelId)
-    if (!state) return false
-    let aborted = false
-    for (const taskId of [...state.activeTaskIds]) {
-      if (state.taskHistoryKeys.get(taskId) !== sessionId) continue
-      if (!taskId.startsWith(C().paths.goalTaskPrefix)) continue
-      const controller = state.taskControllers.get(taskId)
-      // 已中止（abort 置位但观察者尚未收口）的不再重复结算：重复调用是幂等查询语义
-      if (!controller || controller.signal.aborted) continue
-      // 会话层的中止回调会 cancel Agent（驱动器据此把目标置 paused）；控制器同步置位，
-      // 观察者的在途轮随即走 aborted 结算
-      this.invokeAbortCallbackSafely(state.taskAbortSessions.get(taskId), `中止 goal 续行轮失败 task=${taskId}`)
-      controller.abort()
-      aborted = true
-      writeLog('info', 'agent', `goal_round_aborted novel=${novelId} key=${sessionId} task=${taskId}`)
-    }
-    return aborted
-  }
-
-  /** 命令面执行完 `/goal` 后把临时会话转成**保留句柄**并挂上续行轮观察者。
-   *
-   *  为什么不能直接 dispose：goal 的 activation（armed）与 Goal Round 都是官方 Session 对象的
-   *  **进程内**状态，句柄一销毁续行轮就再也不会跑——表现正是「目标建好了、状态条也在跳，但一行字都没有」。
-   *  转入保留后：句柄沿用 runChat 的空闲保留语义（下一轮对话或切换代理时会照常释放），
-   *  期间官方驱动器发起的每一轮都由观察者包成可见任务。 */
-  retainGoalSession(novelId: string, historyKey: string, session: DshSession): void {
-    const state = this.sessions.get(novelId)
-    if (!state || state.closing) {
-      void session.dispose().catch(() => {})
-      return
-    }
-    const previous = state.retainedSessions.get(historyKey)
-    state.retainedSessions.set(historyKey, session)
-    this.startGoalRoundWatch(novelId, historyKey, session, state)
-    if (previous && previous !== session) {
-      void previous.dispose().catch((error: unknown) => {
-        writeLog('warn', 'agent', `goal_retain_replaced_release_failed key=${historyKey}: ${describeError(error)}`)
-      })
-    }
-    writeLog('info', 'agent', `goal_session_retained novel=${novelId} key=${historyKey}`)
-  }
-
   /** 命令面临时会话建会话前的保留句柄释放：空闲保留句柄仍持有该持久会话 ID 的所有权，
    *  不释放即 resume 报 SessionAlreadyOwned、回退 create 又报 already exists（命令面带病静默失败）。
    *  与 runChat 建会话前的 disposeRetainedEntry 同一纪律；轮换在途时先等收尾——
@@ -1348,27 +986,21 @@ export class SessionManager {
     await disposeRetainedEntry(state, sessionId)
   }
 
-  /** 命令面（/compact、/goal）的执行窗占用：以合成任务位占住会话键的互斥台账。
+  /** 命令面（/compact）的执行窗占用：以合成任务位占住会话键的互斥台账。
    *  命令临时会话不登记 liveSessions，执行期间（/compact 是一次模型调用，可达数十秒）
    *  同键 chat() 若放行会对同一持久键并发 resume——失败被运行时按「回退新建」吞掉，
    *  表现为该条消息失忆（空会话）且两个句柄写同一份会话日志。占位后同键 chat 在
    *  enqueuePending 因无任务控制器按互斥拒绝，同键第二条命令与切代理/回退按 task_running 拒绝。
    *  同键已被在途任务（chat 或另一条命令）占用时返回 null，由调用方按忙拒绝；
-   *  cwd 缺省/null（窗口已关）时不建状态、返回空释放函数——命令随后按窗口校验自行失败。
-   *
-   *  `allowGoalRounds`：goal 命令必须能在**自动续行轮运行中**执行——`/goal pause`、`/goal clear`
-   *  的整个意义就是「叫停正在跑的这一轮」，把它们判成「忙」会让目标再也停不下来
-   *  （此前缺陷：轮次跑起来后暂停按钮恒失败，状态条永远停在「进行中」）。
-   *  只豁免由本会话 goal 观察者合成的任务，其它在途任务（chat/另一条命令）照旧互斥。 */
-  acquireCommandSlot(novelId: string, sessionId: string, cwd?: string | null, allowGoalRounds = false): (() => void) | null {
+   *  cwd 缺省/null（窗口已关）时不建状态、返回空释放函数——命令随后按窗口校验自行失败。 */
+  acquireCommandSlot(novelId: string, sessionId: string, cwd?: string | null): (() => void) | null {
     if (!cwd) return () => {}
     const state = this.getOrCreateState(novelId, cwd)
-    if (!allowGoalRounds && this.sessionHasActiveTask(state, sessionId)) return null
-    if (allowGoalRounds && this.hasNonGoalActiveTask(state, sessionId)) return null
+    if (this.sessionHasActiveTask(state, sessionId)) return null
     const taskId = makeTaskId('command')
     state.activeTaskIds.add(taskId)
     state.taskHistoryKeys.set(taskId, sessionId)
-    writeLog('info', 'agent', `command_slot_acquired novel=${novelId} session=${sessionId} task=${taskId} goalRoundsAllowed=${allowGoalRounds}`)
+    writeLog('info', 'agent', `command_slot_acquired novel=${novelId} session=${sessionId} task=${taskId}`)
     let released = false
     return () => {
       if (released) return
@@ -1400,7 +1032,7 @@ export class SessionManager {
   }
 
   /** 会话键当前生效的持久会话键（切代理/回退/分支后与稳定键不同）：
-   *  命令面（/compact、/goal）建临时会话必须 resume 这一份，而不是从 sessionId 反推稳定键——
+   *  命令面（/compact）建临时会话必须 resume 这一份，而不是从 sessionId 反推稳定键——
    *  反推会把命令作用到旧身份/回退前的日志上（新工具面 resume 旧 tool_use 直接 400，
    *  或把压缩标记写进当前对话之外的会话文件）。 */
   async currentPersistKey(novelId: string, sessionId: string): Promise<string> {
@@ -1613,9 +1245,7 @@ export class SessionManager {
     // selectedText 仍随身份下发，供 get_selection 工具读取；写入目标由 rewriteTargetPath 裁决，
     // 渲染层收到写回结果后再用同一份选区把替换文本拼回原文。
     const prompt = [handoffBlock, contextText, data.actionType ? `操作类型：${data.actionType}` : '', data.text].filter(Boolean).join('\n\n')
-    // 文件写入的任务归属引用：runChat 内指向宿主任务；保留句柄上的 goal 续行轮由观察者
-    // 改指到该轮 taskId（见 startGoalRoundWatch），版本元数据与文件变更卡随写入时刻的
-    // 真实轮次走，不再挂在已经结束的旧任务上。
+    // 文件写入的任务归属引用：runChat 内指向宿主任务，版本元数据与文件变更卡随任务归属记账。
     const writeTaskRef = { taskId }
     state.writeTaskRefs.set(historyKey, writeTaskRef)
     // 直写车道与命令面临时会话共用同一实现（基线 CAS / 同目标串行 / 部分成功记账 / 观察回填）
@@ -1683,10 +1313,6 @@ export class SessionManager {
       // fork 回退带种子时以种子历史直接建会话（见 dsh-runtime seed 分支）
       persistentId: persistKey,
       ...(pendingFork ? { seed: pendingFork.seed } : {}),
-      // goal 投影变更 → 渲染层状态条（GoalStatusBar 按 novelId+sessionId 隔离显示）
-      onGoalChanged: goal => {
-        this.forward(novelId, C().ipcChannels.AGENT_GOAL_CHANGED, { novelId, sessionId: historyKey, goal })
-      },
     })
     // 种子消费只在会话真正建成后提交：建会话失败（模型/供应商/配置瞬时故障）时保留 slotForks，
     // 下一次发消息仍能带着回退/分支前缀重试；先消费会让分支前缀永久丢失。
@@ -1847,8 +1473,6 @@ export class SessionManager {
           await flushSessionSafely(session)
           const previous = state.retainedSessions.get(historyKey)
           state.retainedSessions.set(historyKey, session)
-          // 保留句柄上挂 goal 续行轮观察者：官方驱动器的后续轮次不再静默跑
-          this.startGoalRoundWatch(novelId, historyKey, session, state, taskId)
           if (previous && previous !== session) {
             await previous.dispose().catch((err: unknown) => {
               console.warn(`[agent:runChat] taskId=${taskId} 旧保留会话释放失败（留痕）:`, err)
@@ -1903,7 +1527,7 @@ export class SessionManager {
   }
 
   /** 会话键批量销毁（历史条目删除/清空/容量淘汰共用）：删除内存登记、修剪 dsh 持久会话
-   *  产物并逐键推送 AGENT_SESSION_PRUNED（渲染层 goal 状态删除与 toast 消费；去重防重复修剪）。
+   *  产物并逐键推送 AGENT_SESSION_PRUNED（渲染层 toast 消费；去重防重复修剪）。
    *  无 cwd（窗口已关闭的幽灵 state）时跳过修剪仍推送事件：内存登记已删，渲染层状态不得悬空 */
   private async pruneSessionKeys(novelId: string, cwd: string | undefined, state: SessionState | undefined, keys: Iterable<string>, reason: AgentSessionPrunedPayload['reason']): Promise<void> {
     const uniqueKeys = [...new Set(keys)]
@@ -2353,7 +1977,7 @@ export class SessionManager {
     })
   }
 
-  /** 流式正文（runChat 与 goal 续行轮共用同一载荷形状） */
+  /** 流式正文载荷构造（本轮统一形状） */
   private forwardTextDelta(novelId: string, taskId: string, delta: string, cumulativeOffset: number): void {
     this.forward(novelId, C().ipcChannels.AGENT_TEXT_DELTA, { taskId, delta, cumulativeOffset })
   }

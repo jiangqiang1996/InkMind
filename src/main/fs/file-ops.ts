@@ -3,7 +3,7 @@
 import { join, dirname, relative, resolve, sep, basename, normalize } from 'node:path'
 import { mkdir, rm, readdir, rename, cp, writeFile as fsWriteFile, readFile as fsReadFile, lstat } from 'node:fs/promises'
 import { writeTextAtomically } from './json-ops.js'
-import { assertCanonicalWorkspacePath, bumpWorkspaceMutationGeneration, CONFIG_DIR_ERROR, evictWorkspaceRealPath, isInkmindPathSegment, PATH_ESCAPE_ERROR, withWorkspaceMutationLocks } from './workspace-path-guard.js'
+import { assertCanonicalWorkspacePath, bumpWorkspaceMutationGeneration, CONFIG_DIR_ERROR, evictWorkspaceRealPath, filesystemPathKey, isInkmindPathSegment, PATH_ESCAPE_ERROR, withWorkspaceMutationLocks } from './workspace-path-guard.js'
 import { existsSync } from 'node:fs'
 import { watch, type FSWatcher } from 'node:fs'
 import { longWatchPath } from './watch-path.js'
@@ -362,7 +362,18 @@ function validateEntryName(name: string): string {
   }
   // 非法字符正则真源 validation.entryNameForbiddenChars（与渲染层同源）
   if (compiledRegex(C().validation.entryNameForbiddenChars).test(trimmed)) throw new Error(messages.entryNameInvalidChars)
+  // 跨平台对齐（与 transfer.assertSafeEntryName / isSafePathSegment 同口径）：Win32 会剥掉段尾点号，
+  // 保留设备名（CON/NUL/COM1…，含扩展名形态）会写向设备——两者都不得作为普通条目名落盘
+  if (/[ .]$/.test(trimmed)) throw new Error(messages.entryNameInvalid)
+  if (C().validation.windowsReservedNames.includes(trimmed.split('.')[0].toUpperCase())) throw new Error(messages.entryNameInvalid)
   return trimmed
+}
+
+/** 同一路径或位于其子树内（段边界；大小写不敏感平台按文件系统身份归一） */
+function isSameOrDescendantPath(candidate: string, ancestor: string): boolean {
+  const candidateKey = filesystemPathKey(candidate.replace(/\\/g, '/')).replace(/\/+$/, '')
+  const ancestorKey = filesystemPathKey(ancestor.replace(/\\/g, '/')).replace(/\/+$/, '')
+  return candidateKey === ancestorKey || (ancestorKey !== '' && candidateKey.startsWith(`${ancestorKey}/`))
 }
 
 // 条目路径守卫：拒绝空路径、根路径与任何含 `..` 段的路径，
@@ -546,10 +557,7 @@ export async function moveEntry(cwd: string, srcPath: string, destDirPath: strin
     // 自拖拽检查：源是目标目录的祖先则拒绝（不能将目录移入自身或其子目录）
     const normalizedSource = toPosix(relative(cwd, srcAbs)).replace(/\/$/, '')
     const normalizedDestination = toPosix(relative(cwd, destDirAbs)).replace(/\/$/, '')
-    if (
-      normalizedDestination === normalizedSource ||
-      normalizedDestination.startsWith(`${normalizedSource}/`)
-    ) {
+    if (isSameOrDescendantPath(normalizedDestination, normalizedSource)) {
       throw new Error('不能将目录移动到自身或其子目录内')
     }
     if (!existsSync(destDirAbs)) throw new Error(DEST_DIR_MISSING)
@@ -623,7 +631,7 @@ export async function copyEntry(cwd: string, srcPath: string, destDirPath: strin
   // 目录不得复制进自身子树（无限递归结构错误，与 moveEntry 自拖拽守卫同口径）
   const normalizedSource = toPosix(relative(cwd, srcAbs)).replace(/\/$/, '')
   const normalizedDestination = toPosix(relative(cwd, destDirAbs)).replace(/\/$/, '')
-  if (sourceInfo.isDirectory() && (normalizedDestination === normalizedSource || normalizedDestination.startsWith(`${normalizedSource}/`))) {
+  if (sourceInfo.isDirectory() && isSameOrDescendantPath(normalizedDestination, normalizedSource)) {
     throw new Error('不能将目录复制到自身或其子目录内')
   }
   if (!existsSync(destDirAbs)) throw new Error(DEST_DIR_MISSING)

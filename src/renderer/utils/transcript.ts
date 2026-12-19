@@ -99,8 +99,10 @@ export function loadTranscript(key: string): ChatMessage[] | null {
     for (const rawMessage of transcript.messages) {
       const message = normalizeMessage(rawMessage)
       if (!message) continue
+      // 压缩检查点等空正文卡片同样是合法消息：只有正文/工具/文件/子会话/时间线/压缩卡全空才视为空壳丢弃
       if (message.streamState === 'done' && !message.content && !message.toolEvents?.length
-        && !message.fileChanges?.length && !message.subSessions?.length && !message.timeline?.length) continue
+        && !message.fileChanges?.length && !message.subSessions?.length && !message.timeline?.length
+        && !message.compaction) continue
       out.push(message)
     }
     return out.slice(-retainMax())

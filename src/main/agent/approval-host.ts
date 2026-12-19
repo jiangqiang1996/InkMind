@@ -145,7 +145,7 @@ function needsApproval(toolName: string, args: unknown): boolean {
  *  `script` 按 action 分权（不在固定白名单里）：inspect 只读免审，write/patch 按写入口审查。 */
 const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body',
-  'get_current_file', 'get_selection', 'get_goal',
+  'get_current_file', 'get_selection',
   'web_search', 'web_fetch',
   'detect_ai_text', 'humanize_text', 'rename_scan',
   'skill', 'ask_user_question',

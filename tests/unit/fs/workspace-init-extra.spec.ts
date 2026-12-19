@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, readFile, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, parse, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { rmWithRetry } from '../../helpers/cleanup'
 import type * as Fsp from 'node:fs/promises'
@@ -727,6 +727,25 @@ describe('initWorkspace 幂等补充', () => {
     const persisted = JSON.parse(await readFile(configFile, 'utf-8')) as InkMindConfig
     expect(persisted.workspaceRoot).toBe(ws)
     expect(persisted.novels).toHaveLength(1)
+  }, 30_000)
+
+  it('工作空间目录 ENOENT 且卷根不可达：保留配置与记录并中止（不误判为用户删除）', async () => {
+    const ws = join(tmpDir, 'ws-gone-volume')
+    const configFile = await writeConfigRaw({
+      workspaceRoot: ws,
+      novels: [novel('n1', join(ws, 'n1'))],
+      uiPreferences: { themeVariant: 'dark' },
+    })
+    mockStat.mockImplementation((async (target: string, opts?: Parameters<typeof Fsp.stat>[1]) => {
+      if (String(target) === ws) throw errno('ENOENT: missing workspace', 'ENOENT')
+      if (String(target) === parse(resolve(ws)).root) throw errno('ENOENT: missing volume root', 'ENOENT')
+      return fsp.real.stat(target, opts)
+    }) as typeof Fsp.stat)
+    await expect(initWorkspace()).rejects.toThrow('工作空间目录暂时不可达')
+    const persisted = JSON.parse(await readFile(configFile, 'utf-8')) as InkMindConfig
+    expect(persisted.workspaceRoot).toBe(ws)
+    expect(persisted.novels).toHaveLength(1)
+    expect(persisted.uiPreferences).toEqual({ themeVariant: 'dark' })
   }, 30_000)
 
   it('工作空间路径被同名文件占据（非目录）：保留配置并中文中止，不让 ENOTDIR 英文异常直达启动兜底', async () => {

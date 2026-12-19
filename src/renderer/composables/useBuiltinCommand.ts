@@ -1,8 +1,7 @@
-// 内置斜杠命令执行（/compact、/goal）：命令面由主进程直接处理，输出以转录消息插入消息流。
+// 内置斜杠命令执行（/compact）：命令面由主进程直接处理，输出以转录消息插入消息流。
 // ChatInput 的发送入口与 ContextUsage 的压缩按钮共用单一实现：流式期节流提示、失败中文 toast。
-import type { AgentRunCommandRequest } from '@shared/types/agent'
+import type { AgentRunCommandRequest, AgentRunCommandResponse } from '@shared/types/agent'
 import type { useChatStore } from '../stores/chat'
-import { useAgentGoalStore } from '../stores/agent-goal'
 import { discreteMessage, discreteWarnThrottled } from './discrete'
 import { describeThrown } from '../utils/errors'
 import { C } from '@shared/app-config'
@@ -21,9 +20,8 @@ export async function runBuiltinCommand(
     discreteWarnThrottled('chat-busy', C().uiMessages.aiMutexCommand)
     return false
   }
-  const agentGoalStore = useAgentGoalStore()
   try {
-    const result = await agentGoalStore.runCommand({ sessionId: chatStore.sessionId, command, input })
+    const result = await window.inkmind.agent.runCommand({ sessionId: chatStore.sessionId, command, input }) as AgentRunCommandResponse
     if (result.success) {
       chatStore.appendCommandTranscript(rawText, result.output || `命令 /${command} 已执行`)
       return true

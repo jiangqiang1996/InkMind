@@ -291,6 +291,24 @@ const fabLabel = ref(C().globalAssistant.entryButtonLabel)
 // 全局默认作者名（卡片副标题回退源）：经 IPC 向主进程实时读取（区别于 C() 常量快照，
 // 迁移后无需窗口重建即可取到新值），在 refreshWorkspace 内重取；加载失败静默留痕（副标题只显示创建日期）
 const fallbackAuthor = ref('')
+/** 全局默认作者名读取世代：连续广播/刷新时仅采纳最后一次响应，乱序迟到响应不得覆盖新值。 */
+let fallbackAuthorRequest = 0
+function refreshFallbackAuthor(): void {
+  const seq = ++fallbackAuthorRequest
+  let pending: Promise<{ authorName?: string }>
+  try {
+    pending = window.inkmind.image.authorGet()
+  } catch (e) {
+    // preload 桥缺失或同步抛错：不得击穿工作空间刷新
+    console.warn('[NovelListView] 全局默认作者名读取失败:', describeThrown(e))
+    return
+  }
+  void pending.then(result => {
+    if (seq === fallbackAuthorRequest) fallbackAuthor.value = result?.authorName ?? ''
+  }, e => {
+    console.warn('[NovelListView] 全局默认作者名读取失败:', describeThrown(e))
+  })
+}
 
 // 工作空间变更推送的退订句柄：组件卸载时退订，避免离开列表页后仍触发刷新
 let unsubscribeWorkspaceChanged: (() => void) | null = null
@@ -316,13 +334,7 @@ const refreshWorkspace = (): Promise<void> => {
     try {
       // 非关键路径（全局默认作者名）自带兜底：preload 桥缺失时 authorGet 会同步抛错，
       // 不得击穿工作空间刷新（句柄登记时序见下方）
-      try {
-        window.inkmind.image.authorGet()
-          .then(result => { fallbackAuthor.value = result?.authorName ?? '' })
-          .catch(e => console.warn('[NovelListView] 全局默认作者名读取失败:', describeThrown(e)))
-      } catch (e) {
-        console.warn('[NovelListView] 全局默认作者名读取失败:', describeThrown(e))
-      }
+      refreshFallbackAuthor()
       const hadContent = store.pathStatus === 'ready' && (store.listStatus === 'loaded' || store.listStatus === 'empty')
       await store.loadWorkspacePath({ silent: hadContent })
       if (store.workspacePath) await store.loadNovels({ silent: hadContent })
@@ -361,6 +373,7 @@ onMounted(async () => {
     // skillBindings 仅重拉当前代理的技能列表
     if (payload.kind === 'customAgents') void assistant.loadAgents()
     else if (payload.kind === 'skillBindings') void assistant.reloadSkills()
+    else if (payload.kind === 'author') refreshFallbackAuthor()
   })
   // 模型清单不在列表首帧预取，避免为设置数据提前引导模型运行时；全局助手面板懒挂载时再加载。
   await refreshWorkspace()

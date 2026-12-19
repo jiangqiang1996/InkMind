@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { sep, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type * as Fs from 'node:fs'
 import { Context } from '@deepseek-ai/cordis'
@@ -210,6 +210,25 @@ describe('InkMindFileSystem.resolve（读范围执法）', () => {
     const { fs } = makeProvider(undefined)
     const target = await fs.resolve(join(cwd, '卷纲', '开篇.md'))
     await expect(fs.readText(target)).resolves.toBe('正文内容')
+  })
+
+  it('绝对路径与 cwd 拼写不同（8.3 短名/别名）：canonical 投影后仍按工作区内放行', async () => {
+    const aliasCwd = join(root, 'novel-alias-long')
+    const aliasTarget = join(aliasCwd, '卷纲', '开篇.md')
+    const base = mockFs.realpathSync.getMockImplementation() as (path: string) => string
+    mockFs.realpathSync.mockImplementation((target: string) => {
+      const raw = String(target)
+      if (raw === aliasCwd) return cwd
+      if (raw.startsWith(`${aliasCwd}${sep}`)) return join(cwd, raw.slice(aliasCwd.length + 1))
+      return base(raw)
+    })
+    try {
+      const { fs, signal } = makeProvider(makeIdentity(cwd))
+      const target = await fs.resolve(aliasTarget, { cwd, signal })
+      await expect(fs.readText(target, signal)).resolves.toBe('正文内容')
+    } finally {
+      mockFs.realpathSync.mockImplementation(base as never)
+    }
   })
 })
 

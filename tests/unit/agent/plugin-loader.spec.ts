@@ -162,6 +162,24 @@ describe('插件目录解析', () => {
     fsState.failReaddir = true
     expect(await listInstalledPlugins()).toEqual([])
   })
+
+  it('manifest main 支持合法 ./ 前缀并拒绝越界入口；缺省 main 回落 index.js', async () => {
+    const dotted = await makePlugin('dotted-entry', 'export const apply = () => {}', { main: './nested/entry.js' })
+    await mkdir(join(dotted, 'nested'), { recursive: true })
+    await writeFile(join(dotted, 'nested', 'entry.js'), 'export const apply = () => {}\n', 'utf-8')
+    const defaultMain = join(dshHome, 'plugins', 'default-main')
+    await mkdir(defaultMain, { recursive: true })
+    await writeFile(join(defaultMain, 'package.json'), JSON.stringify({ name: 'default-main', version: '1.0.0' }), 'utf-8')
+    await writeFile(join(defaultMain, 'index.js'), 'export const apply = () => {}\n', 'utf-8')
+    const escaped = join(dshHome, 'plugins', 'escaped-main')
+    await mkdir(escaped, { recursive: true })
+    await writeFile(join(escaped, 'package.json'), JSON.stringify({ name: 'escaped-main', main: '../../escape.js' }), 'utf-8')
+    const nonString = join(dshHome, 'plugins', 'non-string-main')
+    await mkdir(nonString, { recursive: true })
+    await writeFile(join(nonString, 'package.json'), JSON.stringify({ name: 'non-string-main', main: 42 }), 'utf-8')
+    expect((await listInstalledPlugins()).map(item => item.name)).toEqual(['default-main', 'dotted-entry'])
+    expect((await loadPlugins()).map(item => item.name)).toEqual(['default-main', 'dotted-entry'])
+  })
 })
 
 describe('插件装载', () => {
@@ -243,6 +261,18 @@ describe('目录监听', () => {
     stopPluginWatch()
   })
 
+  it('去抖等待期间停止监听会清掉待触发定时器（不再通知）', async () => {
+    await mkdir(join(dshHome, 'plugins'), { recursive: true })
+    let notified = 0
+    onPluginsChanged(() => { notified += 1 })
+    startPluginWatch()
+    const watcher = fsState.watchers.at(-1) as { emit: (event: string, type: string, file: string) => boolean }
+    watcher.emit('change', 'rename', 'pending-stop')
+    stopPluginWatch()
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    expect(notified).toBe(0)
+  })
+
   it('监听关闭时不创建目录（总开关语义）', () => {
     const off = structuredClone(factoryConstants)
     off.app.ecosystemAdapters.pluginWatch = false
@@ -297,6 +327,23 @@ describe('插件安装 / 移除（外部 MCP 自服务面）', () => {
     ])).rejects.toThrow('插件已存在')
   })
 
+  it('安装标准包：manifest main 带 ./ 前缀（含嵌套入口）照常落盘并解析', async () => {
+    const installed = await installPluginPackage('dotted-install', [
+      { path: 'package.json', content: JSON.stringify({ name: 'dotted-install', version: '1.0.0', main: './lib/index.js' }) },
+      { path: 'lib/index.js', content: 'export const apply = () => {}\n' },
+    ])
+    expect(installed).toMatchObject({ name: 'dotted-install', version: '1.0.0' })
+    expect(installed.entry).toBe(join(dshHome, 'plugins', 'dotted-install', 'lib', 'index.js'))
+  })
+
+  it('安装标准包：manifest main 空白回落缺省 index.js', async () => {
+    const installed = await installPluginPackage('blank-main', [
+      { path: 'package.json', content: JSON.stringify({ name: 'blank-main', main: '   ' }) },
+      { path: 'index.js', content: 'export const apply = () => {}\n' },
+    ])
+    expect(installed.entry).toBe(join(dshHome, 'plugins', 'blank-main', 'index.js'))
+  })
+
   it('非法包被拒且不落半成品（名字 / 清单 / 入口 / 路径 / 重复 / 体积）', async () => {
     await expect(installPluginPackage('../evil', [])).rejects.toThrow('插件名无效')
     await expect(installPluginPackage('', [])).rejects.toThrow('插件名无效')
@@ -326,13 +373,19 @@ describe('插件安装 / 移除（外部 MCP 自服务面）', () => {
     await expect(installPluginPackage('bad-entry-path', [
       { path: 'package.json', content: JSON.stringify({ main: '../evil.js' }) },
     ])).rejects.toThrow('插件入口路径无效')
+    await expect(installPluginPackage('dotted-escape', [
+      { path: 'package.json', content: JSON.stringify({ main: './../evil.js' }) },
+    ])).rejects.toThrow('插件入口路径无效')
+    await expect(installPluginPackage('blank-entry', [
+      { path: 'package.json', content: JSON.stringify({ main: './' }) },
+    ])).rejects.toThrow('插件入口路径无效')
     // 文件数上限：用最小合法包逐条凑到上限 + 1
     const overflow = Array.from({ length: C().app.ecosystemAdapters.pluginInstallMaxFiles + 1 }, (_, index) => ({
       path: index === 0 ? 'package.json' : `f${index}.js`,
       content: index === 0 ? JSON.stringify({ main: 'f1.js' }) : 'x',
     }))
     await expect(installPluginPackage('too-many', overflow)).rejects.toThrow('插件文件数超过上限')
-    for (const name of ['no-manifest', 'bad-json', 'no-entry', 'escape', 'dup', 'too-big', 'bad-entry-path', 'too-many']) {
+    for (const name of ['no-manifest', 'bad-json', 'no-entry', 'escape', 'dup', 'too-big', 'bad-entry-path', 'dotted-escape', 'blank-entry', 'too-many']) {
       expect(existsSync(join(dshHome, 'plugins', name)), name).toBe(false)
     }
   })

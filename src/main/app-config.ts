@@ -82,7 +82,6 @@ const LOADER_PROTECTED_PATHS: ReadonlySet<string> = new Set([
   'limits',
   'mcp',
   'mcpServer',
-  'modelGateway',
   'pipeline',
   'security',
   'shell',

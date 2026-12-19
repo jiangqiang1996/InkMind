@@ -67,14 +67,19 @@ export function countLines(bytes: Buffer): number {
 
 /**
  * 取 [startLine, endLine] 闭区间的原始字节。
- * 越界时按实际可用范围收敛（行号 1 基；startLine > endLine 返回空 Buffer）。
+ * 两端越界时按实际可用范围收敛（如 (1, 99) 取到末行，(0, 1) 取到第 1 行）；
+ * 行号 1 基；startLine > endLine、非整数行号或闭区间与可用行无交集返回空 Buffer。
  */
 export function sliceByLineRange(bytes: Buffer, spans: readonly LineSpan[], startLine: number, endLine: number): Buffer {
   if (spans.length === 0 || startLine > endLine) return Buffer.alloc(0)
-  const byLine = new Map<number, LineSpan>()
-  for (const span of spans) byLine.set(span.line, span)
-  const first = byLine.get(startLine)
-  const last = byLine.get(endLine)
+  if (!Number.isInteger(startLine) || !Number.isInteger(endLine)) return Buffer.alloc(0)
+  let first: LineSpan | undefined
+  let last: LineSpan | undefined
+  for (const span of spans) {
+    if (span.line < startLine || span.line > endLine) continue
+    if (!first) first = span
+    last = span
+  }
   if (!first || !last) return Buffer.alloc(0)
   return bytes.subarray(first.start, last.end)
 }

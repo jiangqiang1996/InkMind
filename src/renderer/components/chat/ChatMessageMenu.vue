@@ -116,13 +116,14 @@ function handleDocumentClick(): void {
 }
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
-  // fixed 菜单坐标只算一次：滚动/视口变化后必须关闭，避免菜单悬在与目标消息无关的位置
-  document.addEventListener('scroll', handleDocumentClick, true)
+  // fixed 菜单坐标只算一次：用户滚轮/视口变化后关闭，避免菜单悬在与目标消息无关的位置；
+  // 流式自动滚动（scroll 事件）不算用户操作，不得把正在查看的右键菜单关掉
+  document.addEventListener('wheel', handleDocumentClick, { capture: true, passive: true })
   window.addEventListener('resize', handleDocumentClick)
 })
 onUnmounted(() => {
   document.removeEventListener('click', handleDocumentClick)
-  document.removeEventListener('scroll', handleDocumentClick, true)
+  document.removeEventListener('wheel', handleDocumentClick, true)
   window.removeEventListener('resize', handleDocumentClick)
 })
 </script>

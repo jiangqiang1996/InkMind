@@ -141,6 +141,13 @@ describe('normalizeGraphExcludePath', () => {
     expect(normalizeGraphExcludePath('a//b.md')).toBeNull()
     expect(normalizeGraphExcludePath(`${'x'.repeat(241)}.md`)).toBeNull()
   })
+
+  it('与 isSafePathSegment 同口径：拒绝控制字符、Windows 非法字符、冒号与保留设备名', () => {
+    for (const value of ['a\u0007b.md', 'a?b.md', 'a*b.md', 'a<b>.md', 'a|b.md', 'a"b.md', 'a:b.md', 'CON.md', 'NUL/a.md', 'a ./b.md']) {
+      expect(normalizeGraphExcludePath(value), JSON.stringify(value)).toBeNull()
+    }
+    expect(normalizeGraphExcludePath('console.md')).toBe('console.md')
+  })
 })
 
 describe('setCharacterGraphExcludes', () => {

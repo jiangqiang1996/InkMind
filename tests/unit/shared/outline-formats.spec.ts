@@ -2,6 +2,7 @@
 // 纯函数级用例即覆盖行为契约；本模块零 IO/零 DOM，故用 node 环境直接断言。
 // 格式语法（.mind/.tl 的 JSON schema）在各自格式模块的单测里覆盖，本文件不涉解析。
 import { describe, it, expect } from 'vitest'
+import YAML from 'yaml'
 import {
   outlineFormatOf,
   isOutlineGraphFormat,
@@ -79,6 +80,11 @@ describe('outlineExtensions / 规格与骨架', () => {
     expect(filled).not.toContain('{{name}}')
   })
 
+  it('名字只作用于思维导图与角色卡：其余格式忽略 name 原样返回骨架', () => {
+    expect(outlineSkeleton('markdown', '名称')).toBe('')
+    expect(outlineSkeleton('timeline', '名称')).toBe(C().outlineFormats.timeline.skeleton)
+  })
+
   it('骨架损坏（非 JSON）时原样返回，不抛错', () => {
     const original = C()
     const overridden = structuredClone(original)
@@ -135,6 +141,17 @@ describe('fileFormatKindOf / skeletonKindFor', () => {
     const filled = outlineSkeleton('characterCard', '陆"沉\\丙')
     expect(filled).toContain('id: "陆\\"沉\\\\丙"')
     expect(filled).not.toContain('{{name}}')
+  })
+
+  it('角色卡骨架名字含 $& 与换行/控制字符时不触发替换模式、不注入新 YAML 行', () => {
+    const name = '$& 陆"沉\\丙\n\t\u0007尾'
+    const filled = outlineSkeleton('characterCard', name)
+    expect(filled).toContain('id: "$& 陆\\"沉\\\\丙\\n\\t\\u0007尾"')
+    expect(filled).not.toContain('陆\n')
+    const frontmatter = filled.slice(filled.indexOf('---') + 3, filled.lastIndexOf('---'))
+    const parsed = YAML.parse(frontmatter) as { id: string; name: string }
+    expect(parsed.id).toBe(name)
+    expect(parsed.name).toBe(name)
   })
 })
 

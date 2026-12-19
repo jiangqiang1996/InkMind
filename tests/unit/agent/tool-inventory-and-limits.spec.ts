@@ -115,7 +115,7 @@ describe('工具清册（55 个自研工具在册且名字唯一；read/write/ed
     // 绑定表引用的自研工具名必须都有定义（官方工具、MCP 通配与内置 MCP 服务工具不在此断言范围）
     const official = new Set([
       // read_image 同属官方 dsh-tool-fs 套件（仅在 attachments 挂载时注册，绑定面见出厂绑定表）
-      'read', 'write', 'edit', 'read_image', 'ask_user_question', 'skill', 'subagent', 'fork_subagent', 'get_goal', 'create_goal', 'update_goal',
+      'read', 'write', 'edit', 'read_image', 'ask_user_question', 'skill', 'subagent', 'fork_subagent',
       'pwsh', 'bash', 'web_search', 'web_fetch',
       // 官方 workflow 编排工具（dsh-tool-workflow；工具名真源 constants dsh.workflow.toolName）
       C().dsh.workflow.toolName,

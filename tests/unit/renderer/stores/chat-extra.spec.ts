@@ -885,6 +885,32 @@ describe('chat store — 补充', () => {
     expect(store.chatState).not.toBe('sending')
   })
 
+  it('onPendingCancelled：旧待送达取消不清后续新发送占用的 chat 槽，全部清空才回收', async () => {
+    const { store, inkmind } = await freshChat()
+    const aiMode = useAiModeStore()
+    inkmind.agent.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 'p-a', accepted: true, pending: 'queue' })
+    await store.sendMessage('排队A', {}, undefined, false, 'queue')
+    expect(aiMode.activeMode).toBe('chat')
+    expect(aiMode.isBusy).toBe(true)
+
+    // 第二个空闲发送复用同一 chat 受理槽并登记自己的待送达条目
+    inkmind.agent.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 'p-b', accepted: true, pending: 'queue' })
+    await store.sendMessage('排队B', {}, undefined, false, 'queue')
+    expect(store.pendingQueue.map(item => item.id)).toEqual(['p-a', 'p-b'])
+
+    // 旧条目取消：仍有本槽登记的 p-b，不得清掉当前占用
+    store.onPendingCancelled({ pendingId: 'p-a', cause: 'user', reason: '已撤回待送达消息', sessionId: store.sessionId })
+    expect(store.pendingQueue.map(item => item.id)).toEqual(['p-b'])
+    expect(aiMode.activeMode).toBe('chat')
+    expect(aiMode.isBusy).toBe(true)
+
+    // 最后一个登记条目取消后才回收陈旧槽
+    store.onPendingCancelled({ pendingId: 'p-b', cause: 'user', reason: '已撤回待送达消息', sessionId: store.sessionId })
+    expect(store.pendingQueue).toHaveLength(0)
+    expect(aiMode.activeMode).toBeNull()
+    expect(aiMode.taskId).toBeNull()
+  })
+
   it('onPendingDelivered：本地条目缺失（重载后迟到送达）按推送文本兜底物化', async () => {
     const { store } = await freshChat()
     // 文件范围非空：兜底重试上下文的 fileScope 派生走真实映射（否则空集不触达该函数体）

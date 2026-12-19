@@ -1,6 +1,7 @@
 // models.json / model-bindings.json 的解析单一来源：
 // settings IPC（写侧）与 dsh-runtime（消费侧）此前各持一份近似结构 + 宽容解析，
 // 字段并集归一于此，文件名字面量统一经 C().paths.modelsFile/modelBindingsFile（defaults/constants.json 真源）。
+import { existsSync } from 'node:fs'
 import { readJson } from './json-ops.js'
 
 /** models.json 的模型条目（pi-ai 官方结构；设置页添加模型/自动发现可携带，字段宽容可选。
@@ -113,15 +114,87 @@ interface NormalizedModelBindingsFile extends Omit<ModelBindingsFile, 'bindings'
   bindings: ModelBindingEntry[]
 }
 
+/** 读-改-写路径专用严格模式：结构损坏必须拒绝覆盖（宽容解析会把损坏字段归一为空并与新内容一起写回，
+ *  原文件里的用户数据被静默销毁）。只读路径保持宽容自愈（界面/运行时消费方不得因坏文件抛英文 TypeError） */
+export interface ReadModelsOptions {
+  strict?: boolean
+}
+
+const MISSING_JSON = Symbol('missing-json')
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function shapeError(fileName: string, detail: string): Error {
+  return new Error(`${fileName} 结构损坏，已拒绝覆盖：${detail}`)
+}
+
+function assertStringRecordShape(value: unknown, fileName: string, path: string): void {
+  if (!isPlainRecord(value) || Object.values(value).some(entry => typeof entry !== 'string')) {
+    throw shapeError(fileName, `${path} 必须是值全为字符串的对象`)
+  }
+}
+
+function assertProviderListShape(value: unknown, fileName: string, section: string): void {
+  if (!Array.isArray(value)) throw shapeError(fileName, `${section} 必须是数组`)
+  for (const [index, provider] of value.entries()) {
+    if (!isPlainRecord(provider)) throw shapeError(fileName, `${section}[${index}] 必须是对象`)
+    if (provider.models !== undefined) {
+      if (!Array.isArray(provider.models)) throw shapeError(fileName, `${section}[${index}].models 必须是数组`)
+      for (const [modelIndex, model] of provider.models.entries()) {
+        if (!isPlainRecord(model)) throw shapeError(fileName, `${section}[${index}].models[${modelIndex}] 必须是对象`)
+      }
+    }
+    if (provider.headers !== undefined) assertStringRecordShape(provider.headers, fileName, `${section}[${index}].headers`)
+  }
+}
+
+function assertModelsFileShape(parsed: unknown): asserts parsed is ModelsFile {
+  if (!isPlainRecord(parsed)) throw shapeError('models.json', '顶层必须是对象')
+  if (parsed.providers !== undefined) assertProviderListShape(parsed.providers, 'models.json', 'providers')
+  if (parsed.imageProviders !== undefined) assertProviderListShape(parsed.imageProviders, 'models.json', 'imageProviders')
+  if (parsed.defaultImageModelId !== undefined && parsed.defaultImageModelId !== null && typeof parsed.defaultImageModelId !== 'string') {
+    throw shapeError('models.json', 'defaultImageModelId 必须是字符串或 null')
+  }
+}
+
+function assertBindingsFileShape(parsed: unknown): asserts parsed is ModelBindingsFile {
+  if (!isPlainRecord(parsed)) throw shapeError('model-bindings.json', '顶层必须是对象')
+  if (parsed.defaultModelId !== undefined && parsed.defaultModelId !== null && typeof parsed.defaultModelId !== 'string') {
+    throw shapeError('model-bindings.json', 'defaultModelId 必须是字符串或 null')
+  }
+  if (parsed.bindings !== undefined) {
+    if (!Array.isArray(parsed.bindings)) throw shapeError('model-bindings.json', 'bindings 必须是数组')
+    for (const [index, binding] of parsed.bindings.entries()) {
+      if (!isPlainRecord(binding)) throw shapeError('model-bindings.json', `bindings[${index}] 必须是对象`)
+    }
+  }
+}
+
+/** 严格模式读取：readJson 对缺失与损坏都返回默认值，借哨兵 + existsSync 区分「文件不存在」与「文件存在但损坏」 */
+async function readStrictJson(filePath: string, fileName: string, assertShape: (parsed: unknown) => void): Promise<unknown> {
+  const parsed = await readJson<unknown>(filePath, MISSING_JSON)
+  if (parsed === MISSING_JSON) {
+    if (existsSync(filePath)) throw new Error(`${fileName} 损坏或无法读取，已拒绝覆盖`)
+    return null
+  }
+  assertShape(parsed)
+  return parsed
+}
+
 /** 读取 models.json 并自愈：文件缺失/损坏/顶层非对象或 providers 非数组时回退空数组；providers/models 元素级
  * 过滤、嵌套 models 非数组归一为缺省（与 readBindingsFile 声明的同口径）——该文件可被手工改坏，
- * 损坏元素/非数组值不得让各消费方的 .map/字段访问抛英文 TypeError */
-export async function readModelsFile(modelsPath: string): Promise<ModelsFile> {
+ * 损坏元素/非数组值不得让各消费方的 .map/字段访问抛英文 TypeError。
+ * strict=true（读-改-写路径）：结构损坏直接抛错，绝不以归一后的空数据回写覆盖原文件 */
+export async function readModelsFile(modelsPath: string, options: ReadModelsOptions = {}): Promise<ModelsFile> {
   // 合法 JSON 标量/null 会让 readJson 原样返回（JSON.parse('123') 不抛错）：?? 只拦 null/undefined，
   // 标量上赋 .providers 在严格模式抛英文 TypeError——对象形态守卫统一兜底默认形状
-  const parsed = await readJson<unknown>(modelsPath, null)
-  const models: ModelsFile = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? parsed as ModelsFile
+  const parsed = options.strict === true
+    ? await readStrictJson(modelsPath, 'models.json', assertModelsFileShape)
+    : await readJson<unknown>(modelsPath, null)
+  const models: ModelsFile = isPlainRecord(parsed)
+    ? parsed as unknown as ModelsFile
     : { providers: [] }
   models.providers = Array.isArray(models.providers) ? models.providers.filter(provider => !!provider && typeof provider === 'object') : []
   // imageProviders 同口径元素级自愈（该文件可被手工改坏；缺省归一为空数组，消费方免 ?? 兜底）
@@ -156,10 +229,12 @@ function sanitizeStringRecord(value: unknown): Record<string, string> | undefine
 /** 读取 model-bindings.json 并自愈：文件缺失/JSON 损坏/顶层非对象回退默认结构；bindings 非数组回空数组、
  * 过滤 null 元素（与 readModelsFile 同口径——该文件可被手工改坏，损坏形态不得让后续
  * .map/字段访问抛英文 TypeError） */
-export async function readBindingsFile(bindingPath: string): Promise<NormalizedModelBindingsFile> {
+export async function readBindingsFile(bindingPath: string, options: ReadModelsOptions = {}): Promise<NormalizedModelBindingsFile> {
   // 合法 JSON 标量/null 守卫与 readModelsFile 同口径：对象形态检查后回退默认形状
-  const parsed = await readJson<unknown>(bindingPath, null)
-  const file = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+  const parsed = options.strict === true
+    ? await readStrictJson(bindingPath, 'model-bindings.json', assertBindingsFileShape)
+    : await readJson<unknown>(bindingPath, null)
+  const file = (isPlainRecord(parsed)
     ? parsed
     : { defaultModelId: null }) as ModelBindingsFile
   // 归一 bindings：非数组/缺失回空数组，过滤 null 与非对象元素（损坏形态不得让消费方抛英文 TypeError）

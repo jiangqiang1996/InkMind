@@ -6,22 +6,21 @@
 // 资源只是把“提示词/路径”以客户端可挂载的形式暴露；不替代工具，也不写文件。
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { C } from '../../../shared/app-config.js'
 import { formatSpec, formatSpecKinds, type FormatSpecKind } from './format-specs.js'
 import { novelLayout, resolveNovelContext, workspaceRoot } from './context.js'
+import { readInlineInstruction } from './instructions-inline.js'
 
 function text(uri: string, value: string, mimeType = 'text/plain'): { contents: Array<{ uri: string; mimeType: string; text: string }> } {
   return { contents: [{ uri, mimeType, text: value }] }
 }
 
+/** AGENTS.md 资源读取复用外部模式的有界指令读取器：超大文件只取有界前缀，不把整份读入内存。 */
 async function readFileText(path: string): Promise<string> {
-  try {
-    return await readFile(path, 'utf-8')
-  } catch {
-    throw new Error(`文件不存在或不可读：${path}`)
-  }
+  const info = await readInlineInstruction(path, C().mcpServer.external.instructionsInlineMaxChars)
+  if (info.content === undefined) throw new Error(`文件不存在或不可读：${path}`)
+  return info.truncated ? `${info.content}\n\n…（内容已截断，原文 ${info.bytes} 字节）` : info.content
 }
 
 export function registerExternalResources(server: McpServer): void {

@@ -109,6 +109,7 @@ function getHandler(channel: string) {
 }
 
 const answer = (event: unknown, data: unknown) => getHandler(C().ipcChannels.AGENT_QUESTION_ANSWER)(event, data)
+const cancel = (event: unknown, data: unknown) => getHandler(C().ipcChannels.AGENT_QUESTION_CANCEL)(event, data)
 
 /** 发起一次待答提问：返回其 requestId 与待结算 Promise（ASKED 已推送到归属窗口）
  *  taskId 按用例递增：宿主单飞键是 novel+task，独立 taskId 保证每例都有干净的在途状态 */
@@ -207,6 +208,27 @@ describe('同一会话提问单飞门', () => {
     const second = askQuestion!({ questions: [{ id: 'q2', question: '再选？' }], agent: { __agent: true } })
     second.catch(() => undefined)
     await vi.waitFor(() => expect(novelWc.sent.filter(item => item.channel === ASKED)).toHaveLength(2))
+  })
+})
+
+describe('agent:question-cancel 放弃整组问题', () => {
+  it('归属窗口校验与作答同口径，成功按 cancelled 结算并拒绝等待中的提问', async () => {
+    const { requestId, pending } = await startPending()
+    await expect(cancel({ sender: listWc }, { requestId })).rejects.toThrow('问答请求不属于当前窗口')
+    await expect(cancel({ sender: novelWc }, null)).rejects.toThrow('问答取消失败')
+    await expect(cancel({ sender: novelWc }, { requestId: 42 })).rejects.toThrow('问答请求 ID 无效')
+    await expect(cancel({ sender: novelWc }, { requestId })).resolves.toEqual({ success: true })
+    await expect(pending).rejects.toThrow(C().uiMessages.questionCancelledByUser)
+    expect(novelWc.sent.filter(item => item.channel === SETTLED)).toHaveLength(1)
+    expect((novelWc.sent.find(item => item.channel === SETTLED)!.payload as { reason: string }).reason).toBe('cancelled')
+    await expect(cancel({ sender: novelWc }, { requestId })).rejects.toThrow('问答请求不属于当前窗口')
+  })
+
+  it('未知 requestId 与归属窗口已关时拒绝', async () => {
+    await expect(cancel({ sender: novelWc }, { requestId: 'ghost' })).rejects.toThrow('问答请求不属于当前窗口')
+    const { requestId } = await startPending()
+    getConversationHostMock.mockReturnValue(null)
+    await expect(cancel({ sender: novelWc }, { requestId })).rejects.toThrow('问答请求不属于当前窗口')
   })
 })
 

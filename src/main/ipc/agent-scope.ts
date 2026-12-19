@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { agentLabels, type AgentScope, type AgentMeta } from '../../shared/types/agent.js'
-import { agentMatchesKind } from '../../shared/work-kind.js'
+import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { effectiveScopes, defaultScopeFor } from '../fs/agent-config.js'
@@ -85,6 +85,16 @@ export async function assertAgentScopeForSender(
 export async function assertAgentScopeForList(agentId: string): Promise<void> {
   const { scope, label } = await resolveScopeAndLabel(agentId)
   if (scope === 'novel') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.list}使用`)
+}
+
+/** 小说域专用裁决（CLI run 按目标小说落入 novel 域）：与 sender 推断版同口径——
+ *  作用域拒绝列表专用代理；同时按作品类型隔离（小说项目不出现剧本专属代理，反之亦然） */
+export async function assertAgentScopeForNovel(agentId: string, projectKind: WorkKind | null | undefined): Promise<void> {
+  const { scope, label } = await resolveScopeAndLabel(agentId)
+  if (scope === 'list') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.novel}使用`)
+  if (projectKind && !agentMatchesKind(agentId, projectKind)) {
+    throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+  }
 }
 
 /** 作用域过滤后的代理清单（AGENT_LIST 与 GLOBAL_LIST_AGENTS 共用单一实现）：

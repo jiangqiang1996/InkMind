@@ -148,11 +148,21 @@ describe('chat store — 转录与预填补充', () => {
     store.appendCommandTranscript('/compact', '上下文已压缩')
 
     expect(store.messages).toHaveLength(2)
-    expect(store.messages[0]).toMatchObject({ role: 'user', content: '/compact', streamState: 'done' })
-    expect(store.messages[1]).toMatchObject({ role: 'assistant', content: '上下文已压缩', streamState: 'done' })
+    expect(store.messages[0]).toMatchObject({ role: 'user', content: '/compact', streamState: 'done', commandInput: { name: 'compact' } })
+    expect(store.messages[1]).toMatchObject({
+      role: 'assistant',
+      content: '上下文已压缩',
+      streamState: 'done',
+      commandResult: { name: 'compact', ok: true },
+    })
     // 命令面输出独立于任务上下文：不携带 taskId/retryContext
     expect(store.messages[1].taskId).toBeUndefined()
     expect(store.messages[1].retryContext).toBeUndefined()
+
+    // 无命令名前缀的文本仍按普通转录上屏（不伪造命令芯片）
+    store.appendCommandTranscript('无斜杠文本', '输出')
+    expect(store.messages[2].commandInput).toBeUndefined()
+    expect(store.messages[3].commandResult).toBeUndefined()
   })
 
   // ── 会话历史（沉淀全部会话，可切回继续对话） ────────────────────────────
