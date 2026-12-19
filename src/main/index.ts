@@ -28,6 +28,20 @@ let uninstallPowerMonitor: (() => void) | null = null
 initAppConfig()
 perfMark('constants-loaded')
 
+// 全局未捕获错误留痕：诊断包需要覆盖软件自身逻辑异常。uncaughtExceptionMonitor 只观测不改变
+// Node 原有崩溃语义；unhandledRejection 仅记录后继续保持原行为（不主动吞掉异步错误）。
+process.on('uncaughtExceptionMonitor', error => {
+  try { writeLog('error', 'main', `未捕获异常: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`) } catch { /* ignore */ }
+})
+process.on('unhandledRejection', reason => {
+  try {
+    const detail = reason instanceof Error ? (reason.stack ?? reason.message) : (() => {
+      try { return typeof reason === 'object' && reason !== null ? JSON.stringify(reason) : String(reason) } catch { return String(reason) }
+    })()
+    writeLog('error', 'main', `未处理的 Promise 拒绝: ${detail}`)
+  } catch { /* ignore */ }
+})
+
 // 自动化 Electron 测试会话会故意启动相互隔离的应用实例（NODE_ENV=test 跳过单实例锁）；
 // CLI 模式同理：`墨灵 --cli ...` 要能与已开桌面端并存，单实例锁被拒会让 CLI 直接退出。
 // 生产环境 GUI 形态保留 Electron 单实例保护。

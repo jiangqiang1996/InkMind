@@ -89,15 +89,22 @@ function validateImageProvider(data: Record<string, unknown>): { name: string; a
 }
 
 /** 连接测试（GET 模型清单口径，settings.ts MODEL_DISCOVER 同型）：按供应商 api 分流 */
-async function testImageProvider(provider: ImageProviderEntry, apiKey: string): Promise<Array<{ id: string; name?: string }>> {
+async function testImageProvider(provider: Pick<ImageProviderEntry, 'api' | 'baseUrl' | 'headers'>, apiKey: string): Promise<Array<{ id: string; name?: string }>> {
   const timeoutMs = C().imageGeneration.testConnectionTimeoutMs
   const isGoogle = provider.api === 'google-generative-ai'
   const base = (provider.baseUrl?.trim() || (isGoogle ? C().imageGeneration.googleOfficialBaseUrl : '')).replace(/\/+$/, '')
   if (!base) throw invalidImageInput('图像服务地址无效')
   // google 官方端点以 ?key= 查询参数携带凭据；openai 兼容端点走 Bearer 头（用户 headers 最后展开=覆盖默认，
-  // 与 settings.ts discoveryEndpointFor「用户自定义值优先」同口径）
-  const url = isGoogle ? `${base}/models?key=${encodeURIComponent(apiKey)}` : `${base}/models`
-  const headers: Record<string, string> = { Accept: 'application/json', ...(isGoogle ? {} : { Authorization: `Bearer ${apiKey}` }), ...(provider.headers ?? {}) }
+  // 与 settings.ts discoveryEndpointFor「用户自定义值优先」同口径；空密钥不携带畸形鉴权头/空 key 参数，
+  // 让本地免密端点可用，需要密钥的端点返回 401/403 由用户补填）
+  const url = isGoogle
+    ? `${base}/models${apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''}`
+    : `${base}/models`
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(isGoogle || !apiKey ? {} : { Authorization: `Bearer ${apiKey}` }),
+    ...(provider.headers ?? {})
+  }
   let response: Response
   try {
     // redirect:'error' 与 settings.ts MODEL_DISCOVER 同口径：30x 跳转会把 Authorization/?key= 凭据
@@ -442,6 +449,76 @@ export function registerImageIpc(windowManager: WindowManager): void {
       if (!encryptedKey) throw invalidImageInput('请先填写 API Key 后再测试连接')
       const apiKey = SafeStorageHelper.decrypt(encryptedKey)
       return { success: true as const, models: await testImageProvider(provider, apiKey) }
+    } catch (err) {
+      return { success: false as const, reason: toReason(err) }
+    }
+  })
+
+  // EP-17-discover：获取模型列表（支持已保存供应商与配置弹窗未保存草稿）。
+  // 与文本供应商「获取模型」同口径：按 api 分流 GET /models；草稿 apiKey 留空时编辑态回退已保存密钥，
+  // 新建/无密钥场景按匿名请求探测（本地免密图像服务可用，需要密钥的端点由 HTTP 错误文案引导）。
+  ipcMain.handle(C().ipcChannels.SETTINGS_IMAGE_DISCOVER, async (_event, data: unknown) => {
+    try {
+      const input = requireRecord(data, '模型发现参数无效', invalidImageInput)
+      let providerId = ''
+      if (input.providerId !== undefined && input.providerId !== null) {
+        if (typeof input.providerId !== 'string' || input.providerId.includes('\0')) throw invalidImageInput('模型发现参数无效')
+        providerId = input.providerId.trim()
+      }
+      const inkmindDir = await requireInkmindDir()
+      let savedProvider: ImageProviderEntry | undefined
+      if (providerId) {
+        const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
+        savedProvider = (models.imageProviders ?? []).find(p => p && p.id === providerId)
+        if (!savedProvider) throw invalidImageInput('供应商不存在')
+      }
+      const cfg = C().imageGeneration
+      const rawApi = input.api !== undefined && input.api !== null && input.api !== ''
+        ? input.api
+        : savedProvider?.api
+      if (typeof rawApi !== 'string' || !cfg.apiTypes.includes(rawApi)) throw invalidImageInput('API 类型无效')
+      const api = rawApi as ImageApiType
+      let baseUrl: string | undefined
+      if (input.baseUrl !== undefined && input.baseUrl !== null && String(input.baseUrl).trim() !== '') {
+        if (typeof input.baseUrl !== 'string' || input.baseUrl.length > C().validation.providerUrlMaxLength || input.baseUrl.includes('\0')) {
+          throw invalidImageInput('图像服务地址无效')
+        }
+        assertValidHttpUrl(input.baseUrl.trim(), '图像服务地址无效', invalidImageInput)
+        baseUrl = input.baseUrl.trim()
+      } else if (savedProvider && typeof savedProvider.baseUrl === 'string' && savedProvider.baseUrl.trim()) {
+        baseUrl = savedProvider.baseUrl.trim()
+      }
+      if (api !== 'google-generative-ai' && !baseUrl) throw invalidImageInput('图像服务地址无效')
+      let headers: Record<string, string> | undefined
+      if (input.headers !== undefined) {
+        const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+          typeof value === 'object' && value !== null && !Array.isArray(value)
+        if (!isPlainObject(input.headers) || Object.values(input.headers).some(v => typeof v !== 'string')) {
+          throw invalidImageInput('headers 必须是值全为字符串的对象')
+        }
+        headers = input.headers as Record<string, string>
+      } else if (savedProvider?.headers && typeof savedProvider.headers === 'object' && !Array.isArray(savedProvider.headers)) {
+        const safeHeaders: Record<string, string> = {}
+        for (const [key, value] of Object.entries(savedProvider.headers)) {
+          if (typeof value === 'string') safeHeaders[key] = value
+        }
+        if (Object.keys(safeHeaders).length > 0) headers = safeHeaders
+      }
+      let draftKey = ''
+      if (input.apiKey !== undefined && input.apiKey !== null) {
+        if (typeof input.apiKey !== 'string' || input.apiKey.length > C().validation.providerApiKeyMaxLength || input.apiKey.includes('\0')) {
+          throw invalidImageInput('API Key 无效')
+        }
+        draftKey = input.apiKey.trim()
+      }
+      let apiKey = draftKey
+      if (!apiKey && providerId) {
+        const auth = await loadAuthMap(inkmindDir)
+        const encryptedKey = auth[imageAuthKey(providerId)]
+        if (encryptedKey) apiKey = SafeStorageHelper.decrypt(encryptedKey)
+      }
+      const discovered = await testImageProvider({ api, baseUrl, headers }, apiKey)
+      return { success: true as const, models: discovered }
     } catch (err) {
       return { success: false as const, reason: toReason(err) }
     }

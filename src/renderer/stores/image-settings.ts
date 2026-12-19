@@ -8,6 +8,7 @@ import { C } from '@shared/app-config'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type {
+  ImageModelDiscoverRequest,
   ImageProviderInfo,
   ImageProviderSaveRequest,
   ImageProviderSaveResponse,
@@ -45,7 +46,23 @@ function busyResponse(): { success: false; reason: string } {
   return { success: false, reason: saveBusyText() }
 }
 
+/** 发现失败归一：产物/网络类失败是用户可预期路径（子域 401/超时等），只留文件日志，不打印 console.error
+ *  （与 settings.ts discoverModels 同口径：UI 就地展示主进程中文原因） */
+function discoveryFailure(action: string, cause: unknown): { success: false; reason: string } {
+  logImageFailure(action, cause)
+  return { success: false, reason: describeThrown(cause) }
+}
+
 type ImageListState = 'loading' | 'loaded' | 'empty' | 'error'
+type ImageDiscoverState = 'idle' | 'fetching' | 'success' | 'error'
+
+export interface ImageModelsAddResult {
+  success: boolean
+  reason?: string
+  added: number
+  skipped: number
+  defaultApplied?: boolean
+}
 
 export const useImageSettingsStore = defineStore('imageSettings', () => {
   // ── 供应商列表 ──
@@ -115,6 +132,92 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
     } catch (e) {
       return normalizeFailure('图像供应商连接测试失败', e)
     }
+  }
+
+  // ── 获取模型列表（参考文本供应商发现链路） ──
+  const discoverState = ref<ImageDiscoverState>('idle')
+  const discoverError = ref('')
+  const discoveredModels = ref<Array<{ id: string; name?: string }>>([])
+  const discoveredProviderId = ref<string | null>(null)
+  let discoverVersion = 0
+  let discoverInFlight: { providerId: string; promise: Promise<ImageTestResponse> } | null = null
+
+  /** 直接按请求参数发现模型（编辑弹窗草稿态与已保存供应商共用；不做全局状态污染） */
+  async function discoverProviderModels(request: ImageModelDiscoverRequest): Promise<ImageTestResponse> {
+    try {
+      return await window.inkmind.image.discover(request)
+    } catch (e) {
+      return discoveryFailure('图像模型列表获取失败', e)
+    }
+  }
+
+  /** 已保存供应商模型发现（卡片「获取模型」弹窗）：同供应商在途去重 + 迟到响应丢弃 */
+  function discoverModels(providerId: string): Promise<ImageTestResponse> {
+    if (discoverState.value === 'fetching' && discoveredProviderId.value === providerId && discoverInFlight?.providerId === providerId) {
+      return discoverInFlight.promise
+    }
+    const version = ++discoverVersion
+    discoverState.value = 'fetching'
+    discoveredProviderId.value = providerId
+    discoveredModels.value = []
+    discoverError.value = ''
+    const promise = (async (): Promise<ImageTestResponse> => {
+      const response = await discoverProviderModels({ providerId })
+      if (version !== discoverVersion || discoveredProviderId.value !== providerId) return response
+      if (response.success) {
+        discoveredModels.value = response.models
+        discoverState.value = 'success'
+        discoverError.value = ''
+      } else {
+        discoveredModels.value = []
+        discoverState.value = 'error'
+        discoverError.value = response.reason
+      }
+      return response
+    })()
+    discoverInFlight = { providerId, promise }
+    void promise.finally(() => {
+      if (discoverInFlight?.promise === promise) discoverInFlight = null
+    })
+    return promise
+  }
+
+  /** 清空发现状态（关闭弹窗/切换目标时由面板调用；推进版本使在途响应失效） */
+  function cancelDiscover(): void {
+    discoverVersion += 1
+    discoverState.value = 'idle'
+    discoverError.value = ''
+    discoveredModels.value = []
+    discoveredProviderId.value = null
+  }
+
+  /** 获取模型弹窗批量保存：把勾选的新模型并入供应商模型清单，单次 providerSave 落盘并重载列表 */
+  async function addDiscoveredModels(providerId: string, models: Array<{ id: string; name?: string }>): Promise<ImageModelsAddResult> {
+    const provider = providers.value.find(item => item.id === providerId)
+    if (!provider) return { success: false, reason: '供应商不存在', added: 0, skipped: models.length }
+    const existing = new Set(provider.models.map(model => model.id))
+    const fresh: Array<{ id: string; label?: string }> = []
+    const seen = new Set<string>()
+    let skipped = 0
+    for (const model of models) {
+      const id = typeof model.id === 'string' ? model.id.trim() : ''
+      if (!id) { skipped += 1; continue }
+      if (existing.has(id) || seen.has(id)) { skipped += 1; continue }
+      seen.add(id)
+      const label = model.name && model.name !== id ? model.name : undefined
+      fresh.push(label ? { id, label } : { id })
+    }
+    if (fresh.length === 0) return { success: true, added: 0, skipped }
+    const response = await saveProvider({
+      id: provider.id,
+      name: provider.name,
+      api: provider.api,
+      ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
+      models: [...provider.models, ...fresh],
+      ...(provider.headers && Object.keys(provider.headers).length > 0 ? { headers: provider.headers } : {})
+    })
+    if (!response.success) return { success: false, reason: response.reason, added: 0, skipped }
+    return { success: true, added: fresh.length, skipped, ...(response.defaultApplied ? { defaultApplied: true } : {}) }
   }
 
   /** 设置/清除默认图像模型（modelId=null 清除）：成功后重载列表同步 defaultImageModelId */
@@ -199,6 +302,10 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
     listState,
     listError,
     saving,
+    discoverState,
+    discoverError,
+    discoveredModels,
+    discoveredProviderId,
     authorName,
     authorState,
     authorError,
@@ -207,6 +314,10 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
     saveProvider,
     deleteProvider,
     testProvider,
+    discoverProviderModels,
+    discoverModels,
+    cancelDiscover,
+    addDiscoveredModels,
     saveDefault,
     loadAuthor,
     saveAuthor,

@@ -326,8 +326,7 @@ describe('仓库内的真实模型配置', () => {
     expect(env.INKMIND_TEST_CUSTOM_MODEL_ID).toBeUndefined()
     expect(raw).not.toContain('minimax-m3.1-flash')
     expect(raw).not.toContain('deepseek-v4.1-flash\n')
-    // 图片模型是独立测试档位，仍应齐备（朱雀检测车道已随其用例删除而退役）
-    expect(env.INKMIND_COVER_TEST_MODEL).toBeTruthy()
+    // 图片模型档位为可选真实凭据配置：真实凭据不强制入库，未配置时对应真实封面用例整组 skip。
     expect(env.INKMIND_TEST_ZHUQUE_API_KEY).toBeUndefined()
   })
 
