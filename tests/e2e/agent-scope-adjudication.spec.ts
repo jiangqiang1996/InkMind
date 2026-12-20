@@ -40,14 +40,14 @@ test.afterAll(async () => {
 
 test('S1: 保存 publish=list 触发目录映射警示（代理展示名入文案）', async () => {
   const saved = await session.page.evaluate(async () => window.inkmind.settings.scopesSave({
-    rows: [{ agentId: 'publish', agentName: '发版与封面代理', scope: 'list' }],
+    rows: [{ agentId: 'novel-publish', agentName: '小说发版与封面', scope: 'list' }],
   }))
   expect(saved.success).toBe(true)
   // 警示文案 = constants agents.scopeWarnings.directoryMapped 占位替换（publish 仍被 设计/封面设计/ 引用）
-  expect(saved.warnings?.some(w => w.includes('发版与封面代理') && w.includes('目录映射'))).toBe(true)
+  expect(saved.warnings?.some(w => w.includes('小说发版与封面') && w.includes('目录映射'))).toBe(true)
   // 矩阵已生效
   const matrix = await session.page.evaluate(async () => window.inkmind.settings.scopesGet())
-  expect(matrix.rows.find(r => r.agentId === 'publish')?.scope).toBe('list')
+  expect(matrix.rows.find(r => r.agentId === 'novel-publish')?.scope).toBe('list')
 })
 
 test('S2: 小说窗 AGENT_SWITCH 切 list 域代理被拒（中文裁决文案）', async () => {
@@ -75,24 +75,35 @@ test('S3: 目录映射防绕过——list 域 publish 不再自动绑定，novel
   expect(publishResolved.matchedPrefix).toBeNull()
   // 对照组：novel 域 writer 的映射不受影响
   const writerResolved = await workspace.evaluate(async () => window.inkmind.agent.resolveByPath({ path: '正文/第一章.md' }))
-  expect(writerResolved.agentId).toBe('writer')
+  expect(writerResolved.agentId).toBe('novel-writer')
 })
 
 test('S4: 列表页 GLOBAL_SWITCH_AGENT 切 novel 域代理被拒', async () => {
   const error = await session.page.evaluate(async () => {
     try {
-      await window.inkmind.globalAssistant.switchAgent({ agentId: 'writer' })
+      await window.inkmind.globalAssistant.switchAgent({ agentId: 'novel-writer' })
       return null
     } catch (err) {
       return err instanceof Error ? err.message : String(err)
     }
   })
   expect(error).not.toBeNull()
-  expect(error).toContain('正文创作代理')
+  expect(error).toContain('小说正文')
   expect(error).toContain('不可在列表页使用')
-  // publish 同为 list 域后，列表页可切换（裁决放行的正向对照）
-  const ok = await session.page.evaluate(async () => window.inkmind.globalAssistant.switchAgent({ agentId: 'publish' }))
-  expect(ok.switched).toBe(true)
+  // 领域隔离优先于作用域矩阵：novel-publish 改为 both 也不能进入列表页
+  await session.page.evaluate(async () => window.inkmind.settings.scopesSave({
+    rows: [{ agentId: 'novel-publish', agentName: '小说发版与封面', scope: 'both' }],
+  }))
+  const publishError = await session.page.evaluate(async () => {
+    try {
+      await window.inkmind.globalAssistant.switchAgent({ agentId: 'novel-publish' })
+      return null
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err)
+    }
+  })
+  expect(publishError).toContain('小说发版与封面')
+  expect(publishError).toContain('不可在列表页使用')
   // 还原列表页会话代理，避免影响后续断言
   await session.page.evaluate(async () => window.inkmind.globalAssistant.switchAgent({ agentId: 'global' }))
 })
@@ -100,10 +111,10 @@ test('S4: 列表页 GLOBAL_SWITCH_AGENT 切 novel 域代理被拒', async () => 
 test('S5: 全 list 触发 noNovelAgent 警示；恢复默认后矩阵与目录映射绑定回出厂', async () => {
   // 全量出厂代理（9 个）：漏掉任何一个（如剧本创作）都会让它保持 novel 域，
   // noNovelAgent 警示便不会触发，用例失去意义
-  const agentIds = ['general', 'worldview', 'character', 'outline', 'writer', 'screenwriter', 'research', 'publish', 'global'] as const
-  const saved = await session.page.evaluate(async (ids) => window.inkmind.settings.scopesSave({
-    rows: ids.map(agentId => ({ agentId, agentName: agentId, scope: 'list' as const })),
-  }), [...agentIds])
+  const allRows = await session.page.evaluate(async () => (await window.inkmind.settings.scopesGet()).rows)
+  const saved = await session.page.evaluate(async (rows) => window.inkmind.settings.scopesSave({
+    rows: rows.map(row => ({ ...row, scope: 'list' as const })),
+  }), allRows)
   expect(saved.success).toBe(true)
   // 风险表「小说窗将无可用代理」警示（保存不阻断）
   expect(saved.warnings?.some(w => w.includes('小说工作台将无可用代理'))).toBe(true)
@@ -112,12 +123,12 @@ test('S5: 全 list 触发 noNovelAgent 警示；恢复默认后矩阵与目录�
   const reset = await session.page.evaluate(async () => window.inkmind.settings.agentDefaultsReset())
   expect(reset.success).toBe(true)
   const matrix = await session.page.evaluate(async () => window.inkmind.settings.scopesGet())
-  expect(matrix.rows.find(r => r.agentId === 'publish')?.scope).toBe('novel')
+  expect(matrix.rows.find(r => r.agentId === 'novel-publish')?.scope).toBe('novel')
   expect(matrix.rows.find(r => r.agentId === 'global')?.scope).toBe('list')
 
   // 目录映射绑定即时恢复：设计/封面设计/ 重新命中 publish（矩阵读取无缓存残留）
   expect(workspace).not.toBeNull()
   if (!workspace) return
   const resolved = await workspace.evaluate(async () => window.inkmind.agent.resolveByPath({ path: '设计/封面设计/草案.md' }))
-  expect(resolved.agentId).toBe('publish')
+  expect(resolved.agentId).toBe('novel-publish')
 })

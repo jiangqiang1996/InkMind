@@ -30,11 +30,11 @@ function setupEnv(seed: Record<string, string> = {}) {
   })
   const globalAssistant = {
     chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 't-1', accepted: true }),
-    switchAgent: vi.fn().mockResolvedValue({ agentId: 'writer', switched: true }),
+    switchAgent: vi.fn().mockResolvedValue({ agentId: 'novel-writer', switched: true }),
     listAgents: vi.fn().mockResolvedValue({
       agents: [
         { agentId: GLOBAL_AGENT, label: '全局助手', directory: null, trigger: 'manual', kind: 'builtin' },
-        { agentId: 'writer', label: '正文创作代理', directory: null, trigger: 'manual', kind: 'builtin' },
+        { agentId: 'novel-writer', label: '正文创作代理', directory: null, trigger: 'manual', kind: 'builtin' },
       ],
     }),
     newSession: vi.fn().mockResolvedValue({ rotated: true }),
@@ -83,7 +83,7 @@ describe('globalAssistant store — 审计缺陷回归', () => {
     const store = createStore()
     await store.loadAgents()
     store.messages.push({ id: 'u-old', role: 'user', content: '旧消息', timestamp: '2026-01-01T00:00:00.000Z', streamState: 'done' })
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
 
     expect(await store.sendMessage('下一轮')).toBe(true)
     const request = globalAssistant.chat.mock.calls[0]?.[0] as { handoff?: { fromAgentId: string; text: string } }
@@ -98,7 +98,7 @@ describe('globalAssistant store — 审计缺陷回归', () => {
     const store = createStore()
     await store.loadAgents()
     store.messages.push({ id: 'u-old', role: 'user', content: '旧消息', timestamp: '2026-01-01T00:00:00.000Z', streamState: 'done' })
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
 
     const gate = Promise.withResolvers<{ kind: 'chat'; taskId: string; accepted: true }>()
     globalAssistant.chat
@@ -127,13 +127,13 @@ describe('globalAssistant store — 审计缺陷回归', () => {
       content: '失败',
       timestamp: '2026-01-01T00:00:00.000Z',
       streamState: 'error',
-      retryContext: { text: '原文', agentId: 'writer', sessionId: store.sessionId, fileScope: [] },
+      retryContext: { text: '原文', agentId: 'novel-writer', sessionId: store.sessionId, fileScope: [] },
     })
     globalAssistant.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 't-r', accepted: true })
 
     expect(await store.retryMessage(store.messages[0])).toBe(true)
-    expect(globalAssistant.chat).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'writer', text: '原文' }))
-    expect(store.messages[0]?.retryContext?.agentId).toBe('writer')
+    expect(globalAssistant.chat).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'novel-writer', text: '原文' }))
+    expect(store.messages[0]?.retryContext?.agentId).toBe('novel-writer')
   })
 
   it('switchHistorySession：轮换在途时拒绝切换并提示互斥', async () => {

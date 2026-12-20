@@ -83,7 +83,7 @@ async function seedModelConfig(root: string) {
   if (!realModel) return
   const agentDir = join(root, '.inkmind')
   await writeRealModelBindings(agentDir, realModel, {
-    agentIds: ['general', 'worldview', 'character', 'outline', 'writer', 'research', 'publish'],
+    agentIds: ['novel-general', 'novel-worldview', 'novel-character', 'novel-outline', 'novel-writer', 'novel-research', 'novel-publish'],
   })
   await seedRealModelProvider(agentDir, realModel, plain => encryptTestSecret(app, plain))
 }
@@ -231,7 +231,7 @@ test('T3 真实模型写入：对话指令直写已重建目录下的文件', as
   }
   await expect(workspace.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
   await workspace.waitForFunction(
-    () => document.querySelector('.agent-select')?.textContent?.includes('通用代理'),
+    () => document.querySelector('.agent-select')?.textContent?.includes('小说通用代理'),
     { timeout: 20_000 },
   )
   await sendWriteAndWaitFile('正文/第一章.txt', '初稿完成', '请使用写入工具把正文/第一章.txt 的内容写为：初稿完成。只回复两个字：收到')

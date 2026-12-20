@@ -86,7 +86,7 @@ function execWith(agent: Agent): ToolRunContext {
 function bindAgent(cwd: string, overrides: Partial<AgentIdentity> = {}): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: 'n-dsh3', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -155,9 +155,16 @@ describe('guard 技能族可见性执法', () => {
 
   it('代理不适用于当前作品类型时 guard 拒绝（作品类型隔离先于工具绑定）', () => {
     const guardFn = captureGuard()
-    const agent = bindAgent('/ws', { agentId: 'writer', projectKind: 'screenplay' })
+    const agent = bindAgent('/ws', { agentId: 'novel-writer', projectKind: 'screenplay' })
     expect(guardFn({ name: 'read', agent } as unknown as Readonly<ToolExecution>))
-      .toBe('EAGENT_PERM: 代理 writer 不适用于当前作品类型')
+      .toBe('EAGENT_PERM: 代理 novel-writer 不适用于当前作品类型')
+  })
+
+  it('代理适用但工具不适用于当前作品类型时 guard 拒绝', () => {
+    const guardFn = captureGuard()
+    const agent = bindAgent('/ws', { agentId: 'novel-general', projectKind: 'novel', allowedTools: ['script'] })
+    expect(guardFn({ name: 'script', agent } as unknown as Readonly<ToolExecution>))
+      .toBe('EAGENT_PERM: 工具 script 不适用于当前作品类型')
   })
 })
 

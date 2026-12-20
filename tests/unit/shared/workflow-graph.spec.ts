@@ -1,426 +1,372 @@
-// 工作流图纯函数真源：解析/校验/配对/追加删除/视口归一
-import { describe, it, expect, afterEach } from 'vitest'
-import { C, setAppConstants } from '../../../src/shared/app-config.js'
+/**
+ * 工作流自由图模型纯函数单测（src/shared/workflow/graph.ts / templates.ts / presets.ts）。
+ * 覆盖：节点/边解析校验、自由判断真假分支、循环体/完成出口、不限循环次数、模板与预设按领域隔离。
+ */
+import { describe, it, expect } from 'vitest'
+import { C } from '../../../src/shared/app-config.js'
 import {
-  appendPromptPair,
+  autoLayoutWorkflowGraph,
+  cloneWorkflowNode,
+  hasWorkflowItemPlaceholder,
   isConditionalEdge,
   isWorkflowNodeId,
   newWorkflowUid,
+  nodeKindLabel,
+  normalizeArtifactTemplatePath,
   normalizeWorkflowGraph,
   normalizeWorkflowPoint,
   normalizeWorkflowViewport,
-  pairedReviewNode,
+  outgoingEdge,
+  outgoingEdges,
+  incomingEdges,
   parseWorkflowGraph,
-  removePromptPair,
-  reviewOutgoingEdge,
-  reviewedPromptNode,
+  removeWorkflowEdges,
+  removeWorkflowNodes,
+  resolveWorkflowItemTemplate,
   starterWorkflowGraph,
   validateWorkflowGraph,
+  workflowDefaultAgentId,
 } from '../../../src/shared/workflow/graph.js'
-import type { WorkflowGraph, WorkflowPromptNode, WorkflowReviewNode } from '../../../src/shared/types/workflow.js'
+import { WORKFLOW_TEMPLATES, buildWorkflowTemplateGraph, getWorkflowTemplate, listWorkflowTemplates } from '../../../src/shared/workflow/templates.js'
+import {
+  WORKFLOW_NODE_PRESETS,
+  createWorkflowNodeFromPreset,
+  getWorkflowNodePreset,
+  listWorkflowNodePresets,
+} from '../../../src/shared/workflow/presets.js'
+import { WORKFLOW_ITEM_PLACEHOLDER, type WorkflowGraph, type WorkflowPromptNode } from '../../../src/shared/types/workflow.js'
+import { agentDomainOf } from '../../../src/shared/work-kind.js'
 
-const original = structuredClone(C())
-
-afterEach(() => {
-  setAppConstants(original)
+const prompt = (overrides: Partial<WorkflowPromptNode> = {}): WorkflowPromptNode => ({
+  id: 'p-1',
+  kind: 'prompt',
+  title: '执行节点',
+  position: { x: 10, y: 20 },
+  instruction: '完成任务',
+  agentId: 'novel-general',
+  outputMode: 'readonly',
+  writes: [],
+  ...overrides,
 })
 
-function prompt(id: string, extra: Partial<WorkflowPromptNode> = {}): WorkflowPromptNode {
-  return {
-    id,
-    kind: 'prompt',
-    title: `执行 ${id}`,
-    position: { x: 10, y: 20 },
-    instruction: '完成目标',
-    agentId: 'writer',
-    outputMode: 'readonly',
-    writes: [],
-    ...extra,
-  }
-}
-
-function review(id: string, extra: Partial<WorkflowReviewNode> = {}): WorkflowReviewNode {
-  return {
-    id,
-    kind: 'review',
-    title: `审查 ${id}`,
-    position: { x: 300, y: 20 },
-    criteria: '检查产物',
-    agentId: 'general',
-    ...extra,
-  }
-}
-
-/** 单对执行+审查（可通过 pass 边验收成功） */
-function simplePairGraph(): WorkflowGraph {
+function graph(partial: Partial<WorkflowGraph> = {}): WorkflowGraph {
   return {
     entryNodeId: 'p-1',
-    nodes: [prompt('p-1'), review('r-1')],
-    edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+    nodes: [prompt()],
+    edges: [],
+    ...partial,
   }
 }
 
-/** 两对节点链条：p1 -> r1 ->(pass) p2 -> r2 */
-function chainGraph(): WorkflowGraph {
-  return {
-    entryNodeId: 'p-1',
-    nodes: [prompt('p-1'), review('r-1'), prompt('p-2'), review('r-2')],
-    edges: [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'r-1', to: 'p-2', when: 'pass' },
-      { id: 'e-3', from: 'p-2', to: 'r-2', when: 'always' },
-    ],
-  }
-}
-
-describe('工作流图：基础工具', () => {
-  it('newWorkflowUid / isWorkflowNodeId / point / viewport 归一', () => {
-    expect(newWorkflowUid('p')).toMatch(/^p-[a-z0-9]{6,}$/)
-    expect(newWorkflowUid('r')).toMatch(/^r-/)
-    expect(newWorkflowUid('e')).toMatch(/^e-/)
-    expect(isWorkflowNodeId('p-abc_123')).toBe(true)
+describe('基础构造与工具函数', () => {
+  it('UID / 节点 ID / 坐标 / 视口 / 模板替换', () => {
+    expect(newWorkflowUid('p')).toMatch(/^p-[a-z0-9]+$/)
+    expect(isWorkflowNodeId('p-abc_1')).toBe(true)
     expect(isWorkflowNodeId('')).toBe(false)
-    expect(isWorkflowNodeId('含空格 id')).toBe(false)
-    expect(isWorkflowNodeId(123)).toBe(false)
-    expect(normalizeWorkflowPoint({ x: 1, y: 2 })).toEqual({ x: 1, y: 2 })
-    expect(normalizeWorkflowPoint({ x: Infinity, y: 0 })).toBeNull()
-    expect(normalizeWorkflowPoint({ x: 1 })).toBeNull()
+    expect(isWorkflowNodeId('bad id')).toBe(false)
+    expect(normalizeWorkflowPoint({ x: 1, y: -2 })).toEqual({ x: 1, y: -2 })
+    expect(normalizeWorkflowPoint({ x: 1, y: Number.NaN })).toBeNull()
     expect(normalizeWorkflowPoint(null)).toBeNull()
-    expect(normalizeWorkflowViewport({ x: 1, y: 2, zoom: 0.5 })).toEqual({ x: 1, y: 2, zoom: 0.5 })
-    expect(normalizeWorkflowViewport({ x: 1, y: 2, zoom: 0 })).toBeNull()
-    expect(normalizeWorkflowViewport({ x: 1, y: 2, zoom: -1 })).toBeNull()
-    expect(normalizeWorkflowViewport({ x: 1, y: 2, zoom: '1' })).toBeNull()
-    expect(isConditionalEdge('always')).toBe(false)
+    expect(normalizeWorkflowViewport({ x: 0, y: 0, zoom: 1 })).toEqual({ x: 0, y: 0, zoom: 1 })
+    expect(normalizeWorkflowViewport({ x: 0, y: 0, zoom: 0 })).toBeNull()
+    expect(normalizeWorkflowViewport({ x: 0, y: 0, zoom: -1 })).toBeNull()
+    expect(normalizeWorkflowViewport('x')).toBeNull()
+    expect(hasWorkflowItemPlaceholder(`a${WORKFLOW_ITEM_PLACEHOLDER}b`)).toBe(true)
+    expect(hasWorkflowItemPlaceholder('plain')).toBe(false)
+    expect(resolveWorkflowItemTemplate('写 {{item}} 与 {{item}} $&', '$&')).toBe('写 $& 与 $& $&')
     expect(isConditionalEdge('pass')).toBe(true)
     expect(isConditionalEdge('fail')).toBe(true)
+    expect(isConditionalEdge('always')).toBe(false)
+    expect(nodeKindLabel('prompt')).toBe('执行')
+    expect(nodeKindLabel('decision')).toBe('判断')
+    expect(nodeKindLabel('loop')).toBe('循环')
+    expect(workflowDefaultAgentId('novel')).toBe(C().agents.novelGeneralId)
+    expect(workflowDefaultAgentId('screenplay')).toBe(C().agents.screenplayGeneralId)
+  })
+
+  it('写入路径模板校验：允许 {{item}}，拒绝越界/配置目录/过长/空', () => {
+    expect(normalizeArtifactTemplatePath('正文/{{item}}.txt')).toEqual({ path: '正文/{{item}}.txt' })
+    expect(normalizeArtifactTemplatePath('a\\b.md')).toEqual({ path: 'a/b.md' })
+    expect(normalizeArtifactTemplatePath('')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath('a\0b')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath('../escape.md')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath('.inkmind/x.md')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath(`${'a'.repeat(C().workflow.pathMaxLength)}.md`)).toMatchObject({ error: '路径过长' })
   })
 })
 
-describe('starterWorkflowGraph 与配对辅助', () => {
-  it('初始图为一个执行节点 + 配套审查节点 + 未通过回环', () => {
-    const graph = starterWorkflowGraph()
-    expect(validateWorkflowGraph(graph)).toEqual([])
-    const prompts = graph.nodes.filter(node => node.kind === 'prompt')
-    const reviews = graph.nodes.filter(node => node.kind === 'review')
-    expect(prompts).toHaveLength(1)
-    expect(reviews).toHaveLength(1)
-    expect(graph.entryNodeId).toBe(prompts[0]!.id)
-    expect(pairedReviewNode(graph, prompts[0]!.id)?.id).toBe(reviews[0]!.id)
-    expect(reviewedPromptNode(graph, reviews[0]!.id)?.id).toBe(prompts[0]!.id)
-    expect(reviewOutgoingEdge(graph, reviews[0]!.id, 'fail')?.to).toBe(prompts[0]!.id)
-    expect(reviewOutgoingEdge(graph, reviews[0]!.id, 'pass')).toBeUndefined()
-    expect(prompts[0]).toMatchObject({ outputMode: 'readonly', writes: [], agentId: C().workflow.defaultAgentId })
-    expect(reviews[0]).toMatchObject({ agentId: C().workflow.defaultReviewerAgentId })
-  })
-
-  it('appendPromptPair 自动接在尾部审查节点的通过边上并设标题', () => {
-    const graph = starterWorkflowGraph()
-    const tailReview = graph.nodes.find(node => node.kind === 'review')!.id
-    const appended = appendPromptPair(graph, {
-      title: '执行节点 2',
-      instruction: '继续推进',
-      agentId: 'writer',
-      criteria: '继续审查',
-      reviewerAgentId: 'general',
-      position: { x: 600, y: 40 },
-      tailReviewId: tailReview,
-    })
-    expect(appended.graph.nodes).toHaveLength(4)
-    expect(appended.graph.edges.some(edge => edge.from === tailReview && edge.to === appended.promptId && edge.when === 'pass')).toBe(true)
-    expect(appended.graph.nodes.find(node => node.id === appended.reviewId)).toMatchObject({
-      title: '执行节点 2 · 审查',
-      position: { x: 980, y: 40 },
-    })
-    expect(validateWorkflowGraph(appended.graph)).toEqual([])
-    // 选中已有通过边的审查节点：新节点插入其后，原后继不被孤立
-    const second = appendPromptPair(appended.graph, {
-      title: '执行节点 3', instruction: '三', agentId: 'writer', criteria: '三审',
-      position: { x: 1200, y: 200 }, tailReviewId: tailReview,
-    })
-    const passEdgesFromTail = second.graph.edges.filter(edge => edge.from === tailReview && edge.when === 'pass')
-    expect(passEdgesFromTail).toHaveLength(1)
-    expect(passEdgesFromTail[0]!.to).toBe(second.promptId)
-    expect(second.graph.edges).toContainEqual(expect.objectContaining({
-      from: second.reviewId, to: appended.promptId, when: 'pass',
-    }))
-    expect(validateWorkflowGraph(second.graph)).toEqual([])
-  })
-
-  it('appendPromptPair 对空入口图设置入口；无审查代理时不写 agentId', () => {
-    const empty: WorkflowGraph = { entryNodeId: '', nodes: [], edges: [] }
-    const appended = appendPromptPair(empty, {
-      title: '首节点', instruction: '做', agentId: 'writer', criteria: '审', position: { x: 0, y: 0 },
-    })
-    expect(appended.graph.entryNodeId).toBe(appended.promptId)
-    const createdReview = appended.graph.nodes.find(node => node.id === appended.reviewId)!
-    expect('agentId' in createdReview).toBe(false)
-  })
-
-  it('removePromptPair 删除一对节点和相连连边，并在入口被删时改选剩余执行节点', () => {
-    const graph = chainGraph()
-    const removed = removePromptPair(graph, 'p-1')
-    expect(removed.nodes.map(node => node.id)).toEqual(['p-2', 'r-2'])
-    expect(removed.edges.map(edge => edge.id)).toEqual(['e-3'])
-    expect(removed.entryNodeId).toBe('p-2')
-    const all = removePromptPair(
-      { entryNodeId: 'p-1', nodes: [prompt('p-1'), review('r-1')], edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }] },
-      'p-1',
-    )
-    expect(all.nodes).toEqual([])
-    expect(all.edges).toEqual([])
-    expect(all.entryNodeId).toBe('')
-    // 删除链中间一对：上游条件边改接原通过后继，图保持可达可运行
-    const middle = chainGraph()
-    middle.nodes.push(prompt('p-3'), review('r-3'))
-    middle.edges.push(
-      { id: 'e-4', from: 'r-2', to: 'p-3', when: 'pass' },
-      { id: 'e-5', from: 'p-3', to: 'r-3', when: 'always' },
-    )
-    const stitched = removePromptPair(middle, 'p-2')
-    expect(stitched.nodes.map(node => node.id)).toEqual(['p-1', 'r-1', 'p-3', 'r-3'])
-    expect(stitched.edges).toContainEqual({ id: 'e-2', from: 'r-1', to: 'p-3', when: 'pass' })
-    expect(validateWorkflowGraph(stitched)).toEqual([])
-  })
-})
-
-describe('parseWorkflowGraph：形态校验', () => {
-  it('合法图原样归一（去标题/指令首尾空白、writes 去重）', () => {
-    const raw = {
-      entryNodeId: 'p-1',
+describe('parseWorkflowGraph / validateWorkflowGraph', () => {
+  it('接受合法 prompt / decision(任意连边) / loop 图，允许判断真假回环且不限制访问次数', () => {
+    const raw: WorkflowGraph = {
+      entryNodeId: 'p-start',
       nodes: [
-        { ...prompt('p-1', { title: '  写作  ', instruction: '  写一章  ', outputMode: 'write', writes: ['正文/1.txt', '正文\\1.txt'] }), extra: true },
-        review('r-1', { criteria: '  检查  ' }),
+        prompt({ id: 'p-start', outputMode: 'write', writes: ['总纲/{{item}}.md', '总纲/{{item}}.md'] }),
+        { id: 'l-1', kind: 'loop', title: '循环', position: { x: 0, y: 0 }, items: ['0001', '0002'] },
+        { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: '检查产出' },
+        prompt({ id: 'p-2', title: '完成', outputMode: 'readonly' }),
       ],
-      edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+      edges: [
+        { id: 'e1', from: 'p-start', to: 'l-1', when: 'always' },
+        { id: 'e2', from: 'l-1', to: 'd-1', when: 'always' },
+        { id: 'e3', from: 'd-1', to: 'l-1', when: 'fail' },
+        { id: 'e4', from: 'd-1', to: 'p-2', when: 'pass' },
+      ],
     }
     const parsed = parseWorkflowGraph(raw)
     expect(parsed.errors).toEqual([])
-    expect(parsed.graph?.nodes[0]).toMatchObject({ title: '写作', instruction: '写一章', writes: ['正文/1.txt'] })
-    expect(parsed.graph?.nodes[1]).toMatchObject({ criteria: '检查' })
-    expect('extra' in (parsed.graph!.nodes[0] as unknown as Record<string, unknown>)).toBe(false)
+    expect(parsed.graph?.nodes[0]).toMatchObject({ writes: ['总纲/{{item}}.md'] })
+    expect(parsed.graph?.nodes[2]).toMatchObject({ kind: 'decision', instruction: '检查产出' })
+    expect(parsed.graph?.edges).toHaveLength(4)
   })
 
-  it('合法 maxVisits（边界 1 与上限）被解析并保留在执行节点上', () => {
-    for (const maxVisits of [1, C().workflow.maxVisitsLimit]) {
-      const parsed = parseWorkflowGraph({
-        entryNodeId: 'p-1',
-        nodes: [prompt('p-1', { maxVisits }), review('r-1')],
-        edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
-      })
-      expect(parsed.errors).toEqual([])
-      expect(parsed.graph?.nodes[0]).toMatchObject({ maxVisits })
-      expect(parsed.graph?.nodes[0]).toHaveProperty('maxVisits', maxVisits)
-    }
-  })
-
-  it('非对象/缺数组/空图/超过上限均报错且不返回图', () => {
-    expect(parseWorkflowGraph(null)).toEqual({ graph: null, errors: ['工作流图结构无效'] })
-    expect(parseWorkflowGraph({ nodes: 'x', edges: 'y' }).errors).toEqual(expect.arrayContaining(['节点列表无效', '连边列表无效']))
-    expect(parseWorkflowGraph({ nodes: [], edges: [], entryNodeId: '' }).errors).toContain('工作流至少需要一个执行节点')
-    const many: unknown[] = []
-    const nodesMax = C().workflow.nodesMaxLength
-    for (let i = 0; i < nodesMax + 1; i += 1) many.push(prompt(`p-${i}`))
-    expect(parseWorkflowGraph({ entryNodeId: 'p-0', nodes: many, edges: [] }).errors).toContain(`节点数量不能超过 ${nodesMax}`)
-    const edges = Array.from({ length: C().workflow.edgesMaxLength + 1 }, (_, i) => ({ id: `e-${i}`, from: 'p-1', to: 'r-1', when: 'always' }))
-    expect(parseWorkflowGraph({ entryNodeId: 'p-1', nodes: [prompt('p-1')], edges }).errors).toContain(`连边数量不能超过 ${C().workflow.edgesMaxLength}`)
-  })
-
-  it('节点字段错误聚合：无效节点/重复 ID/标题/坐标/执行字段/写入路径/只读声明/访问上限/未知形态', () => {
+  it('拒绝空/非对象图与节点/边形态错误并聚合错误', () => {
+    expect(parseWorkflowGraph(null).errors).toEqual(['工作流图结构无效'])
+    expect(parseWorkflowGraph({ nodes: [], edges: [] }).errors).toEqual(expect.arrayContaining(['工作流至少需要一个节点', '入口节点无效']))
+    expect(parseWorkflowGraph({}).errors).toEqual(expect.arrayContaining(['节点列表无效', '连边列表无效']))
     const parsed = parseWorkflowGraph({
       entryNodeId: 'p-1',
       nodes: [
-        'bad',
+        null,
         { id: 'bad id', kind: 'prompt' },
-        prompt('p-1'),
-        prompt('p-1'),
-        prompt('p-2', { title: '   ' }),
-        prompt('p-3', { position: { x: NaN, y: 0 } }),
-        prompt('p-4', { instruction: ' ' }),
-        prompt('p-5', { agentId: '' }),
-        { id: 'p-6', kind: 'prompt', title: 'x', position: { x: 0, y: 0 }, instruction: 'i', agentId: 'writer', outputMode: 'bad' },
-        prompt('p-7', { outputMode: 'write', writes: [] }),
-        prompt('p-8', { outputMode: 'write', writes: ['../escape.txt'] }),
-        prompt('p-9', { outputMode: 'write', writes: ['.inkmind/x.json'] }),
-        prompt('p-10', { outputMode: 'readonly', writes: ['正文/a.txt'] }),
-        prompt('p-11', { maxVisits: 0 }),
-        prompt('p-12', { maxVisits: C().workflow.maxVisitsLimit + 1 }),
-        prompt('p-13', { maxVisits: 1.5 }),
-        review('r-1', { criteria: '' }),
-        review('r-2', { agentId: 'bad agent' }),
-        { id: 'x-1', kind: 'unknown', title: 'x', position: { x: 0, y: 0 } },
+        { id: 'p-1', kind: 'prompt', title: '', position: { x: 0, y: 0 } },
+        { id: 'p-2', kind: 'prompt', title: 'T', position: { x: 0, y: 0 }, instruction: '', agentId: 'bad id', outputMode: 'write', writes: [] },
+        { id: 'p-3', kind: 'prompt', title: 'T', position: { x: 0, y: 0 }, instruction: 'x', agentId: 'novel-general', outputMode: 'readonly', writes: ['a.md'] },
+        { id: 'p-4', kind: 'prompt', title: 'T', position: { x: 0, y: 0 }, instruction: 'x', agentId: 'novel-general', outputMode: 'write', writes: ['../x.md'] },
+        { id: 'p-5', kind: 'prompt', title: 'T', position: null, instruction: 'x', agentId: 'novel-general', outputMode: 'readonly' },
+        { id: 'd-1', kind: 'decision', title: 'D', position: { x: 0, y: 0 }, instruction: '', agentId: 'bad id' },
+        { id: 'd-2', kind: 'decision', title: 'D', position: { x: 0, y: 0 }, instruction: 'ok', agentId: null },
+        { id: 'l-1', kind: 'loop', title: 'L', position: { x: 0, y: 0 }, items: [] },
+        { id: 'l-2', kind: 'loop', title: 'L', position: { x: 0, y: 0 }, items: [1, 'ok', 'bad{{x}}', 'line\nbreak', 'a'.repeat(C().workflow.loopItemMaxLength + 1)] },
+        { id: 'x-1', kind: 'other', title: 'X' },
       ],
+      edges: [
+        null,
+        { id: 'bad id', from: 'p-1', to: 'p-2', when: 'always' },
+        { id: 'e-ok', from: 'p-1', to: 'missing', when: 'always' },
+        { id: 'e-bad-when', from: 'p-1', to: 'p-2', when: 'sometimes' },
+        { id: 'e-bad-end', from: 1, to: 'p-2', when: 'always' },
+      ],
+    })
+    expect(parsed.graph).toBeNull()
+    expect(parsed.errors.length).toBeGreaterThan(10)
+    expect(parsed.errors.join('\n')).toContain('指令无效')
+    expect(parsed.errors.join('\n')).toContain('产出文件路径无效')
+    expect(parsed.errors.join('\n')).toContain('只读节点不得声明产出文件')
+  })
+
+  it('节点/边数量上限与重复 ID 拒绝', () => {
+    const tooMany = Array.from({ length: C().workflow.nodesMaxLength + 1 }, (_, i) => prompt({ id: `p-${i}` }))
+    expect(parseWorkflowGraph({ entryNodeId: 'p-0', nodes: tooMany, edges: [] }).errors).toContain(`节点数量不能超过 ${C().workflow.nodesMaxLength}`)
+    const dup = parseWorkflowGraph({ entryNodeId: 'p-1', nodes: [prompt(), prompt()], edges: [] })
+    expect(dup.errors).toContain('节点 ID 重复：p-1')
+    const dupEdge = parseWorkflowGraph({
+      ...graph(),
+      edges: [
+        { id: 'e1', from: 'p-1', to: 'p-1', when: 'always' },
+        { id: 'e1', from: 'p-1', to: 'p-1', when: 'always' },
+      ],
+    })
+    expect(dupEdge.errors.join('\n')).toContain('ID 无效或重复')
+  })
+
+  it('结构规则：执行节点唯一无条件出边、判断节点无 always/分支唯一、循环节点必须一条循环体且无 fail', () => {
+    const g = graph({
+      nodes: [
+        prompt(),
+        prompt({ id: 'p-2' }),
+        { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: '判断' },
+        { id: 'l-1', kind: 'loop', title: '循环', position: { x: 0, y: 0 }, items: ['1'] },
+      ],
+      edges: [
+        { id: 'e1', from: 'p-1', to: 'p-2', when: 'always' },
+        { id: 'e2', from: 'p-1', to: 'p-2', when: 'always' },
+        { id: 'e3', from: 'p-1', to: 'p-2', when: 'pass' },
+        { id: 'e4', from: 'p-2', to: 'p-1', when: 'always' },
+        { id: 'e5', from: 'd-1', to: 'p-1', when: 'always' },
+        { id: 'e6', from: 'd-1', to: 'p-1', when: 'pass' },
+        { id: 'e7', from: 'd-1', to: 'p-2', when: 'pass' },
+        { id: 'e8', from: 'd-1', to: 'p-1', when: 'fail' },
+        { id: 'e9', from: 'd-1', to: 'p-2', when: 'fail' },
+        { id: 'e10', from: 'l-1', to: 'p-1', when: 'fail' },
+        { id: 'e11', from: 'l-1', to: 'p-1', when: 'pass' },
+        { id: 'e12', from: 'l-1', to: 'p-2', when: 'pass' },
+        { id: 'e13', from: 'p-2', to: 'p-2', when: 'always' },
+      ],
+    })
+    const errors = validateWorkflowGraph(g).join('\n')
+    expect(errors).toContain('最多只能有一条出边')
+    expect(errors).toContain('出边必须是无条件边')
+    expect(errors).toContain('不能使用无条件边')
+    expect(errors).toContain('最多只能有一条真分支')
+    expect(errors).toContain('最多只能有一条假分支')
+    expect(errors).toContain('必须且只能连接一条循环体边')
+    expect(errors).toContain('不能使用假分支边')
+    expect(errors).toContain('最多只能有一条完成出口')
+    expect(errors).toContain('不能连接到自身')
+  })
+
+  it('可达性/成功终点/入口/未知代理检查', () => {
+    const unreachable = graph({
+      nodes: [prompt(), prompt({ id: 'p-2' })],
       edges: [],
     })
-    const joined = parsed.errors.join('\n')
-    expect(parsed.graph).toBeNull()
-    for (const expected of [
-      '节点[1]结构无效', '节点[2] ID 无效', '节点 ID 重复：p-1', '节点[5]名称无效', '节点[6]坐标无效',
-      '节点[7]指令无效', '节点[8]执行代理无效', '节点[9]输出模式无效', '节点[10]产出文件路径无效',
-      '节点[11]产出文件路径无效', '节点[12]产出文件路径无效', '节点[13]只读节点不得声明产出文件',
-      '节点[14]访问次数上限无效', '节点[15]访问次数上限无效', '节点[16]访问次数上限无效',
-      '节点[17]审查标准无效', '节点[18]审查代理无效', '节点[19]形态无效',
-    ]) {
-      expect(joined, expected).toContain(expected)
-    }
+    expect(validateWorkflowGraph(unreachable)).toContain('节点「执行节点」从入口不可达')
+    const noExit = graph({
+      nodes: [prompt(), { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: '判断' }],
+      edges: [{ id: 'e1', from: 'p-1', to: 'd-1', when: 'always' }, { id: 'e2', from: 'd-1', to: 'p-1', when: 'pass' }],
+    })
+    expect(validateWorkflowGraph(noExit).join('\n')).toContain('没有可达的成功终点')
+    const badEntry = graph({ entryNodeId: 'missing' })
+    expect(validateWorkflowGraph(badEntry)).toContain('入口节点无效')
+    const badAgent = graph({ nodes: [prompt({ agentId: 'bad id!' })] })
+    expect(validateWorkflowGraph(badAgent).join('\n')).toContain('代理无效')
+    const badEdge = graph({ edges: [{ id: 'e1', from: 'missing', to: 'p-1', when: 'always' }] })
+    expect(validateWorkflowGraph(badEdge)).toContain('连边指向不存在的节点')
+    expect(validateWorkflowGraph(graph({ nodes: [] }))).toEqual(['工作流至少需要一个节点'])
   })
 
-  it('写入路径按 POSIX 归一，反斜杠/大小写变体的配置目录仍被拒绝', () => {
-    const node = prompt('p-1', { outputMode: 'write', writes: ['.inkmind\\x.json', '.INKMIND/y.json'] })
-    const parsed = parseWorkflowGraph({
-      entryNodeId: 'p-1', nodes: [node, review('r-1')], edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
-    })
-    expect(parsed.graph).toBeNull()
-    expect(parsed.errors.join('\n')).toContain('.inkmind\\x.json')
-    expect(parsed.errors.join('\n')).toContain('.INKMIND/y.json')
-  })
-
-  it('连边与入口校验：重复/未知端点/条件无效/入口不存在', () => {
-    const parsed = parseWorkflowGraph({
-      entryNodeId: 'p-missing',
-      nodes: [prompt('p-1'), review('r-1')],
-      edges: [
-        'bad',
-        { id: 'bad id', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-1', from: 'p-1', to: 'nope', when: 'always' },
-        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-2', from: 'p-1', to: 'r-1', when: 'sometimes' },
-      ],
-    })
-    const joined = parsed.errors.join('\n')
-    expect(joined).toContain('连边[1]结构无效')
-    expect(joined).toContain('连边[2] ID 无效或重复')
-    expect(joined).toContain('连边[3]指向不存在的节点')
-    expect(joined).toContain('连边[5] ID 无效或重复')
-    expect(joined).toContain('连边[6]条件无效')
-    expect(joined).toContain('入口节点无效')
+  it('normalizeWorkflowGraph 成功返回规范化图，失败抛首个错误', () => {
+    expect(normalizeWorkflowGraph(graph()).entryNodeId).toBe('p-1')
+    expect(() => normalizeWorkflowGraph(null)).toThrow('工作流图结构无效')
   })
 })
 
-describe('validateWorkflowGraph：配对 / 连边规则 / 可达性 / 终点', () => {
-  it('合法链与合法回环均通过', () => {
-    expect(validateWorkflowGraph(simplePairGraph())).toEqual([])
-    expect(validateWorkflowGraph(chainGraph())).toEqual([])
-    const rollback: WorkflowGraph = {
+describe('图操作与默认图', () => {
+  it('starterWorkflowGraph 按领域选择默认代理且为无出边成功终点', () => {
+    const novel = starterWorkflowGraph('novel')
+    expect(novel.nodes[0]).toMatchObject({ kind: 'prompt', agentId: 'novel-general', outputMode: 'readonly' })
+    expect(validateWorkflowGraph(novel)).toEqual([])
+    const screenplay = starterWorkflowGraph('screenplay')
+    expect(screenplay.nodes[0]).toMatchObject({ agentId: 'screenplay-general' })
+  })
+
+  it('outgoing/incoming/remove 节点与边', () => {
+    const g: WorkflowGraph = {
       entryNodeId: 'p-1',
-      nodes: [prompt('p-1'), review('r-1'), prompt('p-2'), review('r-2')],
+      nodes: [prompt(), prompt({ id: 'p-2' })],
       edges: [
-        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-2', from: 'r-1', to: 'p-2', when: 'pass' },
-        { id: 'e-3', from: 'p-2', to: 'r-2', when: 'always' },
-        { id: 'e-4', from: 'r-2', to: 'p-1', when: 'fail' },
+        { id: 'e1', from: 'p-1', to: 'p-2', when: 'always' },
+        { id: 'e2', from: 'p-2', to: 'p-1', when: 'always' },
       ],
     }
-    expect(validateWorkflowGraph(rollback)).toEqual([])
+    expect(outgoingEdges(g, 'p-1').map(e => e.id)).toEqual(['e1'])
+    expect(incomingEdges(g, 'p-1').map(e => e.id)).toEqual(['e2'])
+    expect(outgoingEdge(g, 'p-1', 'always')?.id).toBe('e1')
+    expect(outgoingEdge(g, 'p-1', 'pass')).toBeUndefined()
+    const removedEdge = removeWorkflowEdges(g, ['e1'])
+    expect(removedEdge.edges.map(e => e.id)).toEqual(['e2'])
+    const removedNode = removeWorkflowNodes(g, ['p-1'])
+    expect(removedNode.entryNodeId).toBe('p-2')
+    expect(removedNode.edges).toEqual([])
+    const empty = removeWorkflowNodes(graph(), ['p-1'])
+    expect(empty.entryNodeId).toBe('')
   })
 
-  it('入口必须存在且为执行节点；无节点报错；未知代理/自定义代理形态判定', () => {
-    expect(validateWorkflowGraph({ entryNodeId: 'p-1', nodes: [], edges: [] })).toContain('工作流至少需要一个执行节点')
-    expect(validateWorkflowGraph(simplePairGraph()).length).toBe(0)
-    const reviewEntry = simplePairGraph()
-    reviewEntry.entryNodeId = 'r-1'
-    expect(validateWorkflowGraph(reviewEntry)).toContain('入口节点必须是执行节点')
-    const armed = simplePairGraph()
-    armed.nodes[0] = prompt('p-1', { agentId: '1bad' })
-    expect(validateWorkflowGraph(armed).join('\n')).toContain('的代理无效：1bad')
-    const custom = simplePairGraph()
-    custom.nodes[0] = prompt('p-1', { agentId: 'my-custom' })
-    expect(validateWorkflowGraph(custom)).toEqual([])
+  it('cloneWorkflowNode 支持三类节点并生成新 ID/偏移', () => {
+    const p = cloneWorkflowNode(prompt({ outputMode: 'write', writes: ['a.md'] }), { x: 5, y: 6 })
+    expect(p.id).not.toBe('p-1')
+    expect(p.position).toEqual({ x: 15, y: 26 })
+    expect((p as WorkflowPromptNode).writes).toEqual(['a.md'])
+    const d = cloneWorkflowNode({ id: 'd-1', kind: 'decision', title: 'D', position: { x: 0, y: 0 }, instruction: 'x', agentId: 'novel-general' })
+    expect(d.kind).toBe('decision')
+    expect(d.id).toMatch(/^d-/)
+    const l = cloneWorkflowNode({ id: 'l-1', kind: 'loop', title: 'L', position: { x: 0, y: 0 }, items: ['a'] })
+    expect(l.kind).toBe('loop')
+    expect(l.id).toMatch(/^l-/)
+    expect((l as { items: string[] }).items).toEqual(['a'])
   })
 
-  it('执行节点只能且必须有一条无条件边连向审查节点', () => {
-    const graph = simplePairGraph()
-    graph.edges = [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'pass' }]
-    expect(validateWorkflowGraph(graph).join('\n')).toContain('执行节点「执行 p-1」只能以无条件边连到审查节点')
-    const missing = simplePairGraph()
-    missing.edges = []
-    expect(validateWorkflowGraph(missing).join('\n')).toContain('必须且只能连接一个审查节点')
-    const duplicate = simplePairGraph()
-    duplicate.nodes.push(review('r-2'))
-    duplicate.edges.push({ id: 'e-2', from: 'p-1', to: 'r-2', when: 'always' })
-    expect(validateWorkflowGraph(duplicate).join('\n')).toContain('必须且只能连接一个审查节点')
-  })
-
-  it('审查节点只能接收唯一执行节点的无条件入边，且只能发出通过/未通过边到执行节点', () => {
-    const wrongIncoming = simplePairGraph()
-    wrongIncoming.edges = [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'pass' }]
-    expect(validateWorkflowGraph(wrongIncoming).join('\n')).toContain('审查节点「审查 r-1」必须只接收配套执行节点的无条件边')
-
-    const twoIncoming = simplePairGraph()
-    twoIncoming.nodes.push(review('r-2'))
-    twoIncoming.edges = [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'r-1', to: 'r-1', when: 'pass' },
-      { id: 'e-3', from: 'p-1', to: 'r-2', when: 'always' },
-    ]
-    expect(validateWorkflowGraph(twoIncoming).join('\n')).toContain('审查节点「审查 r-1」必须且只能审查一个执行节点')
-
-    const wrongOutgoing = simplePairGraph()
-    wrongOutgoing.edges = [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'r-1', to: 'p-1', when: 'always' },
-    ]
-    expect(validateWorkflowGraph(wrongOutgoing).join('\n')).toContain('只能使用通过/未通过条件边')
-
-    const toReview = simplePairGraph()
-    toReview.nodes.push(review('r-2'))
-    toReview.edges = [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'r-1', to: 'r-2', when: 'pass' },
-      { id: 'e-3', from: 'p-1', to: 'r-2', when: 'always' },
-    ]
-    expect(validateWorkflowGraph(toReview).join('\n')).toContain('条件边只能指向执行节点')
-
-    const twoPass = simplePairGraph()
-    twoPass.nodes.push(prompt('p-2'), review('r-2'))
-    twoPass.edges = [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'p-2', to: 'r-2', when: 'always' },
-      { id: 'e-3', from: 'r-1', to: 'p-2', when: 'pass' },
-      { id: 'e-4', from: 'r-1', to: 'p-1', when: 'pass' },
-    ]
-    expect(validateWorkflowGraph(twoPass).join('\n')).toContain('最多只能有一条通过边')
-
-    const twoFail = simplePairGraph()
-    twoFail.edges = [
-      { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-      { id: 'e-2', from: 'r-1', to: 'p-1', when: 'fail' },
-      { id: 'e-3', from: 'r-1', to: 'p-1', when: 'fail' },
-    ]
-    expect(validateWorkflowGraph(twoFail).join('\n')).toContain('最多只能有一条未通过边')
-  })
-
-  it('执行节点只能由审查节点的条件边进入', () => {
-    const graph: WorkflowGraph = {
-      entryNodeId: 'p-1',
-      nodes: [prompt('p-1'), review('r-1')],
+  it('autoLayout 按层深排布（循环完成出口额外一层）并安置不可达节点', () => {
+    const g: WorkflowGraph = {
+      entryNodeId: 'l-1',
+      nodes: [
+        { id: 'l-1', kind: 'loop', title: '循环', position: { x: 0, y: 0 }, items: ['a'] },
+        prompt({ id: 'p-body', position: { x: 999, y: 999 } }),
+        prompt({ id: 'p-exit' }),
+        prompt({ id: 'p-orphan' }),
+      ],
       edges: [
-        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-2', from: 'p-1', to: 'p-1', when: 'pass' },
+        { id: 'e1', from: 'l-1', to: 'p-body', when: 'always' },
+        { id: 'e2', from: 'l-1', to: 'p-exit', when: 'pass' },
       ],
     }
-    expect(validateWorkflowGraph(graph).join('\n')).toContain('只能由审查节点的通过/未通过边进入')
+    const laid = autoLayoutWorkflowGraph(g)
+    const pos = Object.fromEntries(laid.nodes.map(n => [n.id, n.position]))
+    expect(pos['l-1']).toEqual({ x: 80, y: 80 })
+    expect(pos['p-body']!.x).toBe(400)
+    expect(pos['p-exit']!.x).toBe(720)
+    expect(pos['p-orphan']!.x).toBeGreaterThan(pos['p-exit']!.x)
   })
+})
 
-  it('所有节点必须从入口可达；必须存在可达成功终点；纯通过环不算成功终点', () => {
-    const unreachable = chainGraph()
-    unreachable.nodes.push(prompt('p-9'), review('r-9'))
-    unreachable.edges.push({ id: 'e-9', from: 'p-9', to: 'r-9', when: 'always' })
-    expect(validateWorkflowGraph(unreachable).join('\n')).toContain('节点「执行 p-9」从入口不可达')
-
-    const loopOnly: WorkflowGraph = {
-      entryNodeId: 'p-1',
-      nodes: [prompt('p-1'), review('r-1')],
-      edges: [
-        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
-        { id: 'e-2', from: 'r-1', to: 'p-1', when: 'pass' },
-      ],
+describe('模板与节点预设按领域隔离', () => {
+  it('4 套模板均通过图校验、节点代理与项目领域一致、不含旧代理 ID', () => {
+    expect(WORKFLOW_TEMPLATES.map(t => t.id)).toEqual(['novel-short', 'novel-medium', 'novel-long', 'screenplay-full'])
+    for (const template of WORKFLOW_TEMPLATES) {
+      const built = buildWorkflowTemplateGraph(template)
+      const parsed = parseWorkflowGraph(built)
+      expect(parsed.errors, template.id).toEqual([])
+      expect(parsed.graph, template.id).not.toBeNull()
+      for (const node of built.nodes) {
+        if (node.kind === 'loop') continue
+        expect(node.agentId, `${template.id}/${node.id}`).toBeTruthy()
+        expect(agentDomainOf(node.agentId!), `${template.id}/${node.id}`).toBe(template.projectKind)
+      }
+      expect(template.buildGraph().nodes.length).toBeGreaterThan(3)
     }
-    expect(validateWorkflowGraph(loopOnly).join('\n')).toContain('工作流没有可达的成功终点')
+    expect(listWorkflowTemplates('novel').map(t => t.id)).toEqual(['novel-short', 'novel-medium', 'novel-long'])
+    expect(listWorkflowTemplates('screenplay').map(t => t.id)).toEqual(['screenplay-full'])
+    expect(listWorkflowTemplates(null)).toHaveLength(4)
+    expect(getWorkflowTemplate('novel-short')?.name).toContain('短篇')
+    expect(getWorkflowTemplate('nope')).toBeUndefined()
   })
 
-  it('normalizeWorkflowGraph 返回图或抛首个错误', () => {
-    expect(normalizeWorkflowGraph(simplePairGraph()).entryNodeId).toBe('p-1')
-    expect(() => normalizeWorkflowGraph({ nodes: [], edges: [] })).toThrow('工作流至少需要一个执行节点')
+  it('模板包含循环节点与判断节点（双循环模板含章纲/正文循环）', () => {
+    const medium = getWorkflowTemplate('novel-medium')!.buildGraph()
+    expect(medium.nodes.filter(n => n.kind === 'loop')).toHaveLength(2)
+    expect(medium.nodes.filter(n => n.kind === 'decision').length).toBeGreaterThanOrEqual(4)
+    const long = getWorkflowTemplate('novel-long')!.buildGraph()
+    expect(long.nodes.filter(n => n.kind === 'loop')).toHaveLength(2)
+    const screenplay = getWorkflowTemplate('screenplay-full')!.buildGraph()
+    expect(screenplay.nodes.filter(n => n.kind === 'loop')).toHaveLength(2)
+    expect(screenplay.nodes.some(n => n.kind === 'prompt' && n.writes.includes('正文/{{item}}.script'))).toBe(true)
+  })
+
+  it('节点库按领域只返回本领域预设，并可创建对应节点', () => {
+    const novelPresets = listWorkflowNodePresets('novel')
+    const screenplayPresets = listWorkflowNodePresets('screenplay')
+    expect(novelPresets.length).toBeGreaterThan(0)
+    expect(screenplayPresets.length).toBeGreaterThan(0)
+    expect(listWorkflowNodePresets(null)).toHaveLength(WORKFLOW_NODE_PRESETS.length)
+    for (const preset of novelPresets) {
+      expect(preset.projectKind).toBe('novel')
+      const node = createWorkflowNodeFromPreset(preset, { x: 1, y: 2 })
+      expect(node.position).toEqual({ x: 1, y: 2 })
+      if (preset.kind === 'prompt') expect(agentDomainOf((node as WorkflowPromptNode).agentId)).toBe('novel')
+      if (preset.kind === 'decision') expect(agentDomainOf((node as { agentId?: string }).agentId!)).toBe('novel')
+    }
+    for (const preset of screenplayPresets) {
+      expect(preset.projectKind).toBe('screenplay')
+      const node = createWorkflowNodeFromPreset(preset, { x: 0, y: 0 })
+      if (preset.kind === 'prompt') expect(agentDomainOf((node as WorkflowPromptNode).agentId)).toBe('screenplay')
+      if (preset.kind === 'decision') expect(agentDomainOf((node as { agentId?: string }).agentId!)).toBe('screenplay')
+    }
+    expect(getWorkflowNodePreset('novel-loop-chapter')?.kind).toBe('loop')
+    expect(getWorkflowNodePreset('screenplay-loop-episode')?.items).toHaveLength(4)
+    expect(getWorkflowNodePreset('nope')).toBeUndefined()
+    const writePreset = getWorkflowNodePreset('novel-prompt-write')!
+    expect(createWorkflowNodeFromPreset(writePreset, { x: 0, y: 0 })).toMatchObject({ outputMode: 'write', writes: ['资料库/产出.md'] })
+  })
+})
+
+describe('parseWorkflowGraph 未知节点形态', () => {
+  it('未知 kind 报节点[n]形态无效', () => {
+    const parsed = parseWorkflowGraph({
+      entryNodeId: 'x-1',
+      nodes: [{ id: 'x-1', kind: 'mystery', title: '未知', position: { x: 0, y: 0 } }],
+      edges: [],
+    })
+    expect(parsed.graph).toBeNull()
+    expect(parsed.errors).toContain('节点[1]形态无效')
   })
 })

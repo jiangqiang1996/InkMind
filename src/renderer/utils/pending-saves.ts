@@ -40,6 +40,18 @@ function probesForPath(path: string): PendingSaveProbe[] {
   })
 }
 
+function probesUnderPath(path: string): PendingSaveProbe[] {
+  const prefix = `${path}/`
+  return [...probes].filter(probe => {
+    try {
+      const probePath = probe.path?.()
+      return probePath === path || (probePath?.startsWith(prefix) ?? false)
+    } catch {
+      return false
+    }
+  })
+}
+
 /** 是否存在任何待落盘的编辑器内容（宿主据此决定是否需要拦截关窗）。 */
 export function hasPendingSaves(): boolean {
   for (const probe of probes) {
@@ -76,4 +88,14 @@ export async function flushPendingSaves(): Promise<boolean> {
 /** 收口指定标签路径的编辑器探针；无探针或已干净返回 true。 */
 export async function flushPendingSaveForPath(path: string): Promise<boolean> {
   return flushProbes(probesForPath(path))
+}
+
+/** 路径自身及其子目录下是否存在待落盘编辑器内容（移动/重命名目录前守卫）。 */
+export function hasPendingSavesUnder(path: string): boolean {
+  return probesUnderPath(path).some(probeHasPending)
+}
+
+/** 收口路径自身及子目录下全部编辑器探针（移动/重命名/剪切前必须先落盘旧路径，失败即取消操作）。 */
+export async function flushPendingSavesUnder(path: string): Promise<boolean> {
+  return flushProbes(probesUnderPath(path))
 }

@@ -21,21 +21,21 @@ function scopeBlock(text: string): string {
 
 describe('buildReadPolicyText', () => {
   it('交互会话包含硬边界规则与默认读取域块', () => {
-    const text = buildReadPolicyText('worldview')
+    const text = buildReadPolicyText('novel-worldview')
     expect(text).toContain('【读取范围｜硬边界】')
     expect(text).toContain('只读')
-    expect(text).toContain('【默认读取域｜世界观设计代理】')
+    expect(text).toContain('【默认读取域｜世界观设计】')
   })
 
   it('世界观代理默认只读设计/世界观/，不把总纲/角色设计带进默认域', () => {
-    const scope = scopeBlock(buildReadPolicyText('worldview'))
+    const scope = scopeBlock(buildReadPolicyText('novel-worldview'))
     expect(scope).toContain('设计/世界观/')
     expect(scope).not.toContain('总纲/')
     expect(scope).not.toContain('设计/角色设计/')
   })
 
   it('封面代理默认只读封面设计与世界观', () => {
-    const scope = scopeBlock(buildReadPolicyText('publish'))
+    const scope = scopeBlock(buildReadPolicyText('novel-publish'))
     expect(scope).toContain('设计/封面设计/')
     expect(scope).toContain('设计/世界观/')
     // 角色/发版只在用户点名或确认后读，不写进封面默认域
@@ -43,22 +43,22 @@ describe('buildReadPolicyText', () => {
   })
 
   it('正文代理默认域覆盖正文/设定/大纲/伏笔与小说化来源', () => {
-    const scope = scopeBlock(buildReadPolicyText('writer'))
-    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/', '资料库/来源剧本/']) {
+    const scope = scopeBlock(buildReadPolicyText('novel-writer'))
+    for (const path of ['正文/', '设计/', '总纲/', '卷纲/', '章纲/', '伏笔/', '资料库/来源参考/']) {
       expect(scope, `writer 默认域应包含 ${path}`).toContain(path)
     }
   })
 
   it('编剧代理改编可读正文来源，上下文注入覆盖编剧/小说化双向', () => {
-    const scope = scopeBlock(buildReadPolicyText('screenwriter'))
+    const scope = scopeBlock(buildReadPolicyText('screenplay-writer'))
     for (const path of [
       '设计/剧本设定/00-剧本设定.md', '设计/角色设计/角色表.md', '设计/视觉资产/',
-      '伏笔/连续性台账.md', '总纲/', '集纲/', '正文/', '资料库/来源小说/',
+      '伏笔/连续性台账.md', '总纲/', '集纲/', '正文/', '资料库/来源参考/',
     ]) {
       expect(scope, `screenwriter 默认域应包含 ${path}`).toContain(path)
     }
-    expect(C().agents.readPolicy.scriptContextAgentIds).toEqual(expect.arrayContaining(['screenwriter', 'writer']))
-    expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['writer', 'screenwriter']))
+    expect(C().agents.readPolicy.scriptContextAgentIds).toEqual(expect.arrayContaining(['screenplay-writer', 'novel-writer']))
+    expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['novel-writer', 'screenplay-writer']))
   })
 
   it('所有内置代理都有默认读取域（漏配即红）', () => {
@@ -72,12 +72,12 @@ describe('buildReadPolicyText', () => {
   it('自定义代理走回退域（当前小说目录，且允许其说明写得更窄）', () => {
     const text = buildReadPolicyText('custom-agent')
     expect(text).toContain('【默认读取域｜当前代理】')
-    expect(scopeBlock(text)).toContain('当前小说目录')
-    expect(scopeBlock(text)).toContain('自定义代理说明')
+    expect(scopeBlock(text)).toContain('当前作品目录')
+    expect(scopeBlock(text)).toContain('当前代理说明')
   })
 
   it('无人值守会话使用无人值守变体：不注入等待用户确认的交互规则', () => {
-    const text = buildReadPolicyText('writer', { interactive: false })
+    const text = buildReadPolicyText('novel-writer', { interactive: false })
     expect(text).toContain('【读取范围｜无人值守】')
     expect(text).toContain('不向用户提问')
     expect(text).not.toContain('等用户确认后再读')
@@ -91,10 +91,10 @@ describe('buildReadPolicyText', () => {
 
   it('内置代理缺默认域条目时回退 fallbackDefault', () => {
     const constants = structuredClone(C()) as AppConstants
-    delete constants.agents.readPolicy.defaultScopes.worldview
+    delete constants.agents.readPolicy.defaultScopes['novel-worldview']
     setAppConstants(constants)
     try {
-      expect(scopeBlock(buildReadPolicyText('worldview'))).toContain(constants.agents.readPolicy.fallbackDefault)
+      expect(scopeBlock(buildReadPolicyText('novel-worldview'))).toContain(constants.agents.readPolicy.fallbackDefault)
     } finally {
       setAppConstants(originalConstants)
     }
@@ -105,7 +105,7 @@ describe('buildReadPolicyText', () => {
     ;(constants.agents as unknown as { readPolicy?: unknown }).readPolicy = undefined
     setAppConstants(constants)
     try {
-      expect(buildReadPolicyText('writer')).toBe('')
+      expect(buildReadPolicyText('novel-writer')).toBe('')
     } finally {
       setAppConstants(originalConstants)
     }

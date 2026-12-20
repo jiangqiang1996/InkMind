@@ -46,7 +46,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
   {
     name: 'inkmind_create_screenplay',
     title: '创建剧本',
-    description: '调用 create_screenplay 新建剧本项目（可基于已有小说复制到 资料库/来源小说/）；基于已有剧本创建小说用 create_novel + sourceNovelId；不修改源项目。',
+    description: '调用 create_screenplay 新建剧本项目（可基于已有小说复制到 资料库/来源参考/）；基于已有剧本创建小说用 create_novel + sourceNovelId；不修改源项目。',
     file: 'create-screenplay.md',
     tools: ['create_screenplay', 'create_novel', 'list_novels', 'get_novel_layout', 'get_instructions', 'script'],
   },

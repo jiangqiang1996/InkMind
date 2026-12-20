@@ -46,7 +46,7 @@ const attemptStatusLabel = computed(() => {
       </div>
       <div v-if="props.attempt.error" class="wf-attempt-error">{{ ui.errorLabel }}：{{ props.attempt.error }}</div>
       <section v-if="props.attempt.verdict" class="wf-attempt-section">
-        <h4>{{ ui.verdictNone }} / {{ props.attempt.verdict.pass ? ui.verdictPass : ui.verdictFail }}</h4>
+        <h4>{{ ui.decisionVerdictLabel }} · {{ props.attempt.verdict.pass ? ui.verdictPass : ui.verdictFail }}</h4>
         <p>{{ props.attempt.verdict.summary }}</p>
         <ul v-if="props.attempt.verdict.defects.length > 0">
           <li v-for="(defect, index) in props.attempt.verdict.defects" :key="index">

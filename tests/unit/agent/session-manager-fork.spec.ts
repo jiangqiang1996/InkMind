@@ -172,19 +172,19 @@ afterEach(async () => {
 describe('forkSession 边界与种子消费', () => {
   it('回退后的连续消息继续使用同一 fork 持久键（旋转不能只生效一轮）', async () => {
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第一问', sessionId: 'slot-keep' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第一问', sessionId: 'slot-keep' })
     await waitForDone((task as { taskId: string }).taskId)
     await manager.forkSession(NOVEL, { sessionId: 'slot-keep', targetId: (task as { taskId: string }).taskId })
 
     installSession({ seqAtCreate: () => 1 })
-    const second = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第二问', sessionId: 'slot-keep' })
+    const second = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第二问', sessionId: 'slot-keep' })
     await waitForDone((second as { taskId: string }).taskId)
     const forkKey = (mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }).persistentId
     expect(forkKey).toContain('::fork-')
 
     // 第二次发送没有新种子：仍须续用同一 fork 键；回落稳定键会把回退前的完整日志整段复活
     installSession({ seqAtCreate: () => 1 })
-    const third = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第三问', sessionId: 'slot-keep' })
+    const third = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第三问', sessionId: 'slot-keep' })
     await waitForDone((third as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.persistentId).toBe(forkKey)
@@ -194,7 +194,7 @@ describe('forkSession 边界与种子消费', () => {
   it('就地回退：任务锚点作边界，回退后首条消息以新持久键 + 官方种子建会话（旧保留句柄先释放）', async () => {
     // 会话创建时即有历史长度 5（模拟 resume 的既有会话）：任务锚点 = 5 - 1 = 4
     const first = installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第一问', sessionId: 'slot-1' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第一问', sessionId: 'slot-1' })
     expect(task).toMatchObject({ accepted: true })
     const taskId = (task as { taskId: string }).taskId
     await waitForDone(taskId)
@@ -208,7 +208,7 @@ describe('forkSession 边界与种子消费', () => {
 
     sent.length = 0
     installSession({ seqAtCreate: () => 1 })
-    const secondTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第二问', sessionId: 'slot-1' })
+    const secondTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第二问', sessionId: 'slot-1' })
     await waitForDone((secondTask as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.seed).toEqual([{ type: 'seed', boundary: 4 }])
@@ -217,14 +217,14 @@ describe('forkSession 边界与种子消费', () => {
 
   it('建会话失败不消费 fork 种子：下一次发消息仍以该前缀建会话', async () => {
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '第一问', sessionId: 'slot-retry' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '第一问', sessionId: 'slot-retry' })
     const taskId = (task as { taskId: string }).taskId
     await waitForDone(taskId)
     await manager.forkSession(NOVEL, { sessionId: 'slot-retry', targetId: taskId })
 
     // 建会话失败（模型配置瞬时故障）：种子必须留在 slotForks，下一次发送仍能重试
     mockSdk.createDshSession.mockRejectedValueOnce(new Error('模型未绑定'))
-    const failed = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '重试前', sessionId: 'slot-retry' })
+    const failed = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '重试前', sessionId: 'slot-retry' })
     await waitForError((failed as { taskId: string }).taskId)
     const state = (manager as unknown as {
       sessions: Map<string, { slotForks: Map<string, unknown> }>
@@ -232,7 +232,7 @@ describe('forkSession 边界与种子消费', () => {
     expect(state.slotForks.has('slot-retry')).toBe(true)
 
     installSession({ seqAtCreate: () => 1 })
-    const retry = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '重试', sessionId: 'slot-retry' })
+    const retry = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '重试', sessionId: 'slot-retry' })
     await waitForDone((retry as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.seed).toEqual([{ type: 'seed', boundary: 4 }])
@@ -241,34 +241,34 @@ describe('forkSession 边界与种子消费', () => {
 
   it('重启后仍用切代理重铸的持久键（台账跨进程）', async () => {
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const first = await manager.chat(NOVEL, { agentId: C().agents.writerId, text: '第一问', sessionId: 'restart-key' })
+    const first = await manager.chat(NOVEL, { agentId: C().agents.novelWriterId, text: '第一问', sessionId: 'restart-key' })
     await waitForDone((first as { taskId: string }).taskId)
     installSession({ seqAtCreate: () => 1 })
-    const second = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '切代理', sessionId: 'restart-key' })
+    const second = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '切代理', sessionId: 'restart-key' })
     await waitForDone((second as { taskId: string }).taskId)
     expect((mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }).persistentId)
-      .toContain('::general')
+      .toContain('::novel-general')
     await vi.waitFor(async () => {
       const raw = JSON.parse(await readFile(join(novelDir, '.inkmind', C().paths.sessionPersistLedgerFile), 'utf-8')) as Record<string, { persistKey?: string }>
-      expect(raw['restart-key']?.persistKey).toBe(`inkmind:${NOVEL}::restart-key::general`)
+      expect(raw['restart-key']?.persistKey).toBe(`inkmind:${NOVEL}::restart-key::novel-general`)
     }, { timeout: 45_000 })
 
     // 模拟进程重启：新的 SessionManager 从磁盘台账恢复当前生效键，而不是回落稳定键
     installSession({ seqAtCreate: () => 1 })
     const restarted = new SessionManager(mockWindowManager)
-    const third = await restarted.chat(NOVEL, { agentId: C().agents.generalId, text: '重启后继续', sessionId: 'restart-key' })
+    const third = await restarted.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '重启后继续', sessionId: 'restart-key' })
     await waitForDone((third as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }
-    expect(options.persistentId).toBe(`inkmind:${NOVEL}::restart-key::general`)
+    expect(options.persistentId).toBe(`inkmind:${NOVEL}::restart-key::novel-general`)
     restarted.dispose(NOVEL)
   }, 60_000)
 
   it('branch：种子登记到新会话键、源会话与待送达台账原样保留；分支首条消息以新键 + 种子建会话', async () => {
     const source = installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const host = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '宿主问', sessionId: 'slot-branch' })
+    const host = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '宿主问', sessionId: 'slot-branch' })
     const hostTaskId = (host as { taskId: string }).taskId
     // 运行中入账的排队条目：分支不得清退（原对话继续保留可回）
-    const queued = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '排队问', sessionId: 'slot-branch', delivery: 'queue' })
+    const queued = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '排队问', sessionId: 'slot-branch', delivery: 'queue' })
     const pendingId = (queued as { taskId: string }).taskId
     await waitForDone(hostTaskId)
     sent.length = 0
@@ -284,7 +284,7 @@ describe('forkSession 边界与种子消费', () => {
     // 分支首条消息：以新会话键消费种子（新持久键 + 官方种子）
     sent.length = 0
     installSession({ seqAtCreate: () => 1 })
-    const branchTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '分支首问', sessionId: 'slot-child' })
+    const branchTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '分支首问', sessionId: 'slot-child' })
     await waitForDone((branchTask as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.seed).toEqual([{ type: 'seed', boundary: 4 }])
@@ -298,7 +298,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('空前缀（boundary=-1）：首条消息的回退按重置登记空种子，下一次建会话以空种子 + 新持久键', async () => {
     const first = installSession({ seqAtCreate: () => 0, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 1 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 2 }); return 3 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '首问', sessionId: 'slot-empty' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '首问', sessionId: 'slot-empty' })
     const taskId = (task as { taskId: string }).taskId
     await waitForDone(taskId)
     sent.length = 0
@@ -312,7 +312,7 @@ describe('forkSession 边界与种子消费', () => {
     expect(whiteboxState(NOVEL).taskAnchors.size).toBe(0)
 
     installSession({ seqAtCreate: () => 1 })
-    const secondTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '重来', sessionId: 'slot-empty' })
+    const secondTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '重来', sessionId: 'slot-empty' })
     await waitForDone((secondTask as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.seed).toEqual([])
@@ -321,7 +321,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('分支 + 空前缀：分支首条消息按重置登记空种子，目标会话以空种子 + 新持久键建会话', async () => {
     installSession({ seqAtCreate: () => 0, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 1 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 2 }); return 3 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '首问', sessionId: 'slot-branch-empty' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '首问', sessionId: 'slot-branch-empty' })
     const taskId = (task as { taskId: string }).taskId
     await waitForDone(taskId)
     sent.length = 0
@@ -331,7 +331,7 @@ describe('forkSession 边界与种子消费', () => {
     expect(result).toEqual({ success: true, boundary: -1 })
     // 空前缀分支：目标会话首次发送时以空种子 + 新持久键建会话（源会话产物不被 resume）
     installSession({ seqAtCreate: () => 1 })
-    const branchTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '分支重来', sessionId: 'slot-branch-child' })
+    const branchTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '分支重来', sessionId: 'slot-branch-child' })
     await waitForDone((branchTask as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown; persistentId?: string }
     expect(options.seed).toEqual([])
@@ -342,18 +342,18 @@ describe('forkSession 边界与种子消费', () => {
   it('锚点按会话键过滤：分支会话就地回退不裁剪源会话锚点（D11）', async () => {
     // 源会话任务：锚点 = 5 - 1 = 4
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const sourceTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '源问', sessionId: 'slot-src' })
+    const sourceTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '源问', sessionId: 'slot-src' })
     const sourceTaskId = (sourceTask as { taskId: string }).taskId
     await waitForDone(sourceTaskId)
     await manager.forkSession(NOVEL, { sessionId: 'slot-src', targetId: sourceTaskId, targetSessionId: 'slot-child' })
 
     // 分支会话自己的两个任务：锚点 2 与 5（回退到首个任务后，第二个任务的锚点应被裁剪）
     installSession({ seqAtCreate: () => 3, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 4 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 5 }); return 6 } })
-    const childFirst = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '分支一', sessionId: 'slot-child' })
+    const childFirst = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '分支一', sessionId: 'slot-child' })
     const childFirstId = (childFirst as { taskId: string }).taskId
     await waitForDone(childFirstId)
     installSession({ seqAtCreate: () => 6, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 7 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const childSecond = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '分支二', sessionId: 'slot-child' })
+    const childSecond = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '分支二', sessionId: 'slot-child' })
     const childSecondId = (childSecond as { taskId: string }).taskId
     await waitForDone(childSecondId)
 
@@ -370,18 +370,18 @@ describe('forkSession 边界与种子消费', () => {
   it('锚点按会话键过滤：源会话就地回退不裁剪分支会话锚点（D11 反向）', async () => {
     // 源会话两个任务：锚点 4 与 8；回退到 4 时本会话的 8 被裁，分支会话锚点不受影响
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const sourceFirst = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '源一', sessionId: 'slot-src' })
+    const sourceFirst = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '源一', sessionId: 'slot-src' })
     const sourceFirstId = (sourceFirst as { taskId: string }).taskId
     await waitForDone(sourceFirstId)
     installSession({ seqAtCreate: () => 9, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 10 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 11 }); return 12 } })
-    const sourceSecond = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '源二', sessionId: 'slot-src' })
+    const sourceSecond = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '源二', sessionId: 'slot-src' })
     const sourceSecondId = (sourceSecond as { taskId: string }).taskId
     await waitForDone(sourceSecondId)
 
     // 以第二个任务为边界分支；分支会话再跑一个任务（锚点 2）
     await manager.forkSession(NOVEL, { sessionId: 'slot-src', targetId: sourceSecondId, targetSessionId: 'slot-child' })
     installSession({ seqAtCreate: () => 3 })
-    const childTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '分支问', sessionId: 'slot-child' })
+    const childTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '分支问', sessionId: 'slot-child' })
     const childTaskId = (childTask as { taskId: string }).taskId
     await waitForDone(childTaskId)
 
@@ -397,7 +397,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('锚点归属缺失：按本会话处理并留痕（保守：宁删勿留错锚）', async () => {
     installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-orphan' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-orphan' })
     const taskId = (task as { taskId: string }).taskId
     await waitForDone(taskId)
     // 白盒注入无归属锚点（公开 API 下锚点与归属同源写入，此形态只可能来自状态损坏）
@@ -415,7 +415,7 @@ describe('forkSession 边界与种子消费', () => {
     // 在途任务：prompt 永不结算
     const hanging = installSession({ seqAtCreate: () => 3 })
     hanging.handle.prompt = () => new Promise(() => {})
-    await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '慢', sessionId: 'slot-3' })
+    await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '慢', sessionId: 'slot-3' })
     await expect(manager.forkSession(NOVEL, { sessionId: 'slot-3', targetId: 'task-x' })).rejects.toThrow(C().uiMessages.forkBusy)
     manager.dispose(NOVEL)
 
@@ -425,7 +425,7 @@ describe('forkSession 边界与种子消费', () => {
     await expect(manager.forkSession(NOVEL, { sessionId: 'slot-4', targetId: 'task-x' })).rejects.toThrow(C().uiMessages.forkNoHistory)
 
     installSession({ seqAtCreate: () => 0 })
-    const anonymous = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-4' })
+    const anonymous = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-4' })
     await waitForDone((anonymous as { taskId: string }).taskId)
     // 未知目标标识没有对应锚点 → 无可回退
     await expect(manager.forkSession(NOVEL, { sessionId: 'slot-4', targetId: 'task-unknown' })).rejects.toThrow(C().uiMessages.forkNoHistory)
@@ -433,13 +433,13 @@ describe('forkSession 边界与种子消费', () => {
 
   it('清理面：新建会话清空种子与保留句柄并释放句柄；浮窗会话不进入保留面', async () => {
     const floating = installSession({ seqAtCreate: () => 0 })
-    const floatingTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '浮窗', sessionId: `${C().paths.floatingSessionPrefix}正文/0001.txt:u1`, floating: true })
+    const floatingTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '浮窗', sessionId: `${C().paths.floatingSessionPrefix}正文/0001.txt:u1`, floating: true })
     await waitForDone((floatingTask as { taskId: string }).taskId)
     // 浮窗不提供回退：任务收尾即销毁句柄
     expect(floating.disposed()).toBe(1)
 
     const slot = installSession({ seqAtCreate: () => 2 })
-    const slotTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '对话', sessionId: 'slot-5' })
+    const slotTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '对话', sessionId: 'slot-5' })
     await waitForDone((slotTask as { taskId: string }).taskId)
     expect(slot.disposed()).toBe(0)
     const rotated = await manager.newSession(NOVEL)
@@ -448,7 +448,7 @@ describe('forkSession 边界与种子消费', () => {
     // 种子随会话轮换清空：下一次建会话不吃旧种子
     sent.length = 0
     installSession({ seqAtCreate: () => 1 })
-    const nextTask = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '新会话', sessionId: 'slot-5' })
+    const nextTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '新会话', sessionId: 'slot-5' })
     await waitForDone((nextTask as { taskId: string }).taskId)
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { seed?: unknown }
     expect(options.seed).toBeUndefined()
@@ -456,7 +456,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('命令面释放：releaseRetainedSession 释放同键保留句柄（临时会话建会话前防同名冲突）', async () => {
     const slot = installSession({ seqAtCreate: () => 2 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '对话', sessionId: 'slot-release' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '对话', sessionId: 'slot-release' })
     await waitForDone((task as { taskId: string }).taskId)
     // 空闲保留（任务收尾不销毁；命令面若直接 resume/create 会同名冲突 SessionAlreadyOwned → already exists）
     expect(slot.disposed()).toBe(0)
@@ -469,7 +469,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('轮换在途：新任务同步占位但等保留句柄释放完再建会话（不撞同一持久会话）', async () => {
     const first = installSession({ seqAtCreate: () => 2 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-rot' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-rot' })
     await waitForDone((task as { taskId: string }).taskId)
     expect(first.disposed()).toBe(0)
 
@@ -481,7 +481,7 @@ describe('forkSession 边界与种子消费', () => {
 
     // 轮换的异步尾巴（冲刷并销毁保留句柄）里到达：占位同步完成（不会被随后的清理面抹掉），
     // 但 chat 要等轮换收尾才返回、才建会话
-    const pendingChat = manager.chat(NOVEL, { agentId: C().agents.generalId, text: '轮换中', sessionId: 'slot-rot' })
+    const pendingChat = manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '轮换中', sessionId: 'slot-rot' })
     let settled = false
     void pendingChat.then(() => { settled = true })
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -507,7 +507,7 @@ describe('forkSession 边界与种子消费', () => {
     expect(second).toMatchObject({ accepted: true })
     const secondTaskId = (second as { taskId: string }).taskId
     // 占位归属未被清理面抹掉：同会话追问仍按「运行中发送」入台账，而不是被判成跨会话互斥
-    const followUp = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '继续', sessionId: 'slot-rot', delivery: 'queue' })
+    const followUp = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '继续', sessionId: 'slot-rot', delivery: 'queue' })
     expect(followUp).toMatchObject({ accepted: true, pending: 'queue' })
 
     promptGate.resolve()
@@ -517,7 +517,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('轮换在途时切换代理：等轮换收尾后看到已占位的任务，按 task_running 拒绝且不改写身份', async () => {
     const first = installSession({ seqAtCreate: () => 2 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-switch-gate' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-switch-gate' })
     await waitForDone((task as { taskId: string }).taskId)
 
     const release = Promise.withResolvers<void>()
@@ -525,8 +525,8 @@ describe('forkSession 边界与种子消费', () => {
     const rotating = manager.newSession(NOVEL)
     // 等轮换进入异步尾巴（同步清理已完成、保留句柄未释放完）
     await new Promise(resolve => setTimeout(resolve, 10))
-    const pendingChat = manager.chat(NOVEL, { agentId: C().agents.generalId, text: '轮换中', sessionId: 'slot-switch-gate' })
-    const switching = manager.switchAgent(NOVEL, C().agents.writerId)
+    const pendingChat = manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '轮换中', sessionId: 'slot-switch-gate' })
+    const switching = manager.switchAgent(NOVEL, C().agents.novelWriterId)
 
     release.resolve()
     expect(await rotating).toMatchObject({ rotated: true })
@@ -535,17 +535,17 @@ describe('forkSession 边界与种子消费', () => {
     const second = await pendingChat
     expect(second).toMatchObject({ accepted: true })
     await waitForDone((second as { taskId: string }).taskId)
-    expect(whiteboxState(NOVEL).currentAgent).toBe(C().agents.generalId)
+    expect(whiteboxState(NOVEL).currentAgent).toBe(C().agents.novelGeneralId)
   })
 
   it('同键 fork 在途：新消息按 forkBusy 拒绝（不得以旧上下文占位）', async () => {
     const slot = installSession({ seqAtCreate: () => 0 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '先说话', sessionId: 'slot-fork-guard' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '先说话', sessionId: 'slot-fork-guard' })
     await waitForDone((task as { taskId: string }).taskId)
     const state = whiteboxState(NOVEL)
     state.forkingKeys.add('slot-fork-guard')
     try {
-      await expect(manager.chat(NOVEL, { agentId: C().agents.generalId, text: '并发消息', sessionId: 'slot-fork-guard' }))
+      await expect(manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '并发消息', sessionId: 'slot-fork-guard' }))
         .rejects.toThrow(C().uiMessages.forkBusy)
       expect(mockSdk.createDshSession).toHaveBeenCalledTimes(1)
     } finally {
@@ -556,10 +556,10 @@ describe('forkSession 边界与种子消费', () => {
 
   it('同键 fork 在途：待送达提升暂缓停放（条目保留台账按 forkBusy 回报，不以旧键起跑）', async () => {
     installSession({ seqAtCreate: () => 0 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '先说话', sessionId: 'slot-pending-fork' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '先说话', sessionId: 'slot-pending-fork' })
     const hostTaskId = (task as { taskId: string }).taskId
     // 宿主任务运行中排队一条待送达；收尾后条目停放台账等待提升
-    const queued = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '排队消息', sessionId: 'slot-pending-fork', delivery: 'queue' })
+    const queued = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '排队消息', sessionId: 'slot-pending-fork', delivery: 'queue' })
     const pendingId = (queued as { taskId: string }).taskId
     await waitForDone(hostTaskId)
     const state = whiteboxState(NOVEL)
@@ -578,7 +578,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('同键 fork 已在途：再次 fork 直接拒绝（不得并发读同一份会话日志）', async () => {
     installSession({ seqAtCreate: () => 0 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '先说话', sessionId: 'slot-double' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '先说话', sessionId: 'slot-double' })
     await waitForDone((task as { taskId: string }).taskId)
     const state = whiteboxState(NOVEL)
     state.forkingKeys.add('slot-double')
@@ -600,7 +600,7 @@ describe('forkSession 边界与种子消费', () => {
     // flush 拒绝：flushSessionSafely 吞掉（冲不出去最多损失一次 resume 连续性，不得把任务收尾打成失败）
     const first = installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })
     ;(first.handle as Record<string, unknown>).flush = () => Promise.reject(new Error('落盘失败'))
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-flush' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-flush' })
     await waitForDone((task as { taskId: string }).taskId)
     // 收尾冲刷失败被吞，保留照常
     expect(first.disposed()).toBe(0)
@@ -612,7 +612,7 @@ describe('forkSession 边界与种子消费', () => {
 
   it('retained dispose 失败只留痕：登记先行摘除，轮换照常返回', async () => {
     const first = installSession({ seqAtCreate: () => 2 })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-dispose' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-dispose' })
     await waitForDone((task as { taskId: string }).taskId)
     ;(first.handle as Record<string, unknown>).dispose = vi.fn(async () => { throw new Error('释放失败') })
 
@@ -625,7 +625,7 @@ describe('forkSession 边界与种子消费', () => {
     // chat 兜底释放任务位但 liveSessions 仍持句柄（finally 未执行）——fork 应能从 liveSessions 取到并释放
     const broken = installSession({ seqAtCreate: () => 5 })
     ;(broken.handle as Record<string, unknown>).subscribe = vi.fn(() => { throw new Error('订阅失败') })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-live' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-live' })
     const taskId = (task as { taskId: string }).taskId
     await waitForError(taskId)
     ;(broken.handle as Record<string, unknown>).dispose = vi.fn(async () => { throw new Error('在途释放失败') })
@@ -640,10 +640,10 @@ describe('forkSession 边界与种子消费', () => {
 
   it('消息锚点：已投递消息经 dsh 消息标识定位边界，fork 一并清退该会话的待送达条目', async () => {
     const session = installSession({ seqAtCreate: () => 3, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 4 }); emit({ type: 'text_delta', delta: '宿主' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 6 }); return 7 } })
-    const host = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '宿主问', sessionId: 'slot-msg' })
+    const host = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '宿主问', sessionId: 'slot-msg' })
     const hostTaskId = (host as { taskId: string }).taskId
     // 运行中入账（队列投递）：条目认领/停放出账后仍按 dsh 消息标识保留回退锚点
-    const queued = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '排队问', sessionId: 'slot-msg', delivery: 'queue' })
+    const queued = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '排队问', sessionId: 'slot-msg', delivery: 'queue' })
     const pendingId = (queued as { taskId: string }).taskId
     await waitForDone(hostTaskId)
     // 已停放的排队条目：fork 时用其 dsh 消息标识定位日志序号
@@ -671,7 +671,7 @@ describe('forkSession 边界与种子消费', () => {
         return 3
       },
     })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '问', sessionId: 'slot-replace' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-replace' })
     await waitForDone((task as { taskId: string }).taskId)
 
     expect(stale.dispose).toHaveBeenCalledTimes(1)

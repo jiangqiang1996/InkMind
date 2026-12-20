@@ -141,7 +141,7 @@ describe('系统提示注入点', () => {
 
   it('injectWritingPolicy：正文格式与冲突优先级作为硬规则段注入（不依赖 AGENTS.md）', () => {
     const section = vi.fn()
-    injectWritingPolicy({ section })
+    injectWritingPolicy({ section }, 'novel')
     expect(section).toHaveBeenCalledTimes(1)
     const arg = section.mock.calls[0][0]
     expect(arg.name).toBe('inkmind:writing-policy')
@@ -149,6 +149,16 @@ describe('系统提示注入点', () => {
     expect(arg.text).toContain('段落之间不得出现任何空白行')
     expect(arg.text).toContain('世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔')
     expect(arg.text).toContain('导入保真例外')
+  })
+
+  it('injectWritingPolicy：按领域注入剧本硬规则，非作品会话不注入', () => {
+    const section = vi.fn()
+    injectWritingPolicy({ section }, 'screenplay')
+    expect(section).toHaveBeenCalledTimes(1)
+    expect(section.mock.calls[0][0].text).toContain('剧本设定')
+    const empty = vi.fn()
+    injectWritingPolicy({ section: empty }, null)
+    expect(empty).not.toHaveBeenCalled()
   })
 })
 

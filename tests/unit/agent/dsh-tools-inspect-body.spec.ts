@@ -64,7 +64,7 @@ let cwd = ''
 function bindAgent(overrides: Partial<AgentIdentity> = {}): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: NOVEL_ID, sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

@@ -25,6 +25,7 @@ import {
   deleteCustomAgent,
   findCustomAgent,
   updateCustomAgentTools,
+  removeSkillsFromCustomAgents,
   customAgentsPath,
 } from '../../../src/main/fs/custom-agent-store'
 import { C } from '../../../src/shared/app-config'
@@ -81,6 +82,13 @@ describe('saveCustomAgent 新建与归一', () => {
 
   it('拒绝占用内置代理 ID', async () => {
     await expect(saveCustomAgent(dir, draft({ id: BUILTIN_ID }) as never)).rejects.toThrow(MESSAGES.duplicateId)
+  })
+
+  it('domain 与 scope 组合矛盾拒绝落盘', async () => {
+    await expect(saveCustomAgent(dir, draft({ domain: 'global', scope: 'novel' }) as never)).rejects.toThrow(MESSAGES.invalidInput)
+    await expect(saveCustomAgent(dir, draft({ domain: 'global', scope: 'both' }) as never)).rejects.toThrow(MESSAGES.invalidInput)
+    await expect(saveCustomAgent(dir, draft({ domain: 'novel', scope: 'list' }) as never)).rejects.toThrow(MESSAGES.invalidInput)
+    expect(await listCustomAgents(dir)).toEqual([])
   })
 
   it('拒绝非法 ID 模式', async () => {
@@ -173,6 +181,13 @@ describe('listCustomAgents 宽容读取', () => {
     expect(cfg.maxSkills).toBeGreaterThan(0)
   })
 
+  it('写路径严格读取：非法 domain 拒绝整份注册表', async () => {
+    await writeFile(customAgentsPath(dir), JSON.stringify({
+      agents: [{ id: 'bad-domain', name: '坏领域', instructions: '指令', domain: 'stage' }],
+    }), 'utf-8')
+    await expect(updateCustomAgentTools(dir, 'bad-domain', [VALID_TOOL])).rejects.toThrow('自定义代理注册表损坏：domain 无效')
+  })
+
   it('工具名形态裁决走 isBindableToolName 单一真源（工具目录里的名字恒为合法绑定项）', async () => {
     // 守卫钉住测试夹具本身：VALID_TOOL 若不是合法绑定项，下面的过滤断言会失去意义
     expect(isBindableToolName(VALID_TOOL)).toBe(true)
@@ -229,14 +244,11 @@ describe('saveCustomAgent 上限与校验拒绝', () => {
     expect(renamed.metadata.createdAt).toBeTruthy()
   }, 60_000)
 
-  it('小说作用域的自定义代理绑定列表页专用工具即拒绝（作用域硬闸保存侧）', async () => {
-    const message = C().agents.bindingRejectListOnly.replace('{tool}', 'create_novel')
-    await expect(saveCustomAgent(dir, draft({ tools: ['read', 'create_novel'] }) as never))
-      .rejects.toThrow(message)
-    expect(await listCustomAgents(dir)).toEqual([])
-    // 列表页/双端作用域不受限（这些工具本来就是给它们用的）
-    const saved = await saveCustomAgent(dir, draft({ id: 'list-agent', name: '列表代理', tools: ['read', 'create_novel'], scope: 'list' }) as never)
-    expect(saved.tools).toContain('create_novel')
+  it('保存时不做作用域裁剪：列表页专用工具按用户选择原样落盘', async () => {
+    const saved = await saveCustomAgent(dir, draft({ tools: ['read', 'create_novel'] }) as never)
+    expect(saved.tools).toEqual(['read', 'create_novel'])
+    const listAgent = await saveCustomAgent(dir, draft({ id: 'list-agent', name: '列表代理', tools: ['read', 'create_novel'], scope: 'list' }) as never)
+    expect(listAgent.tools).toEqual(['read', 'create_novel'])
   })
 
   it('落盘清单按 ID 排序，多条并存不互相覆盖', async () => {
@@ -309,13 +321,9 @@ describe('updateCustomAgentTools（工具绑定的唯一写落点）', () => {
     await expect(updateCustomAgentTools(dir, 'my-agent', over)).rejects.toThrow(MESSAGES.invalidInput)
   })
 
-  it('作用域硬闸取记录内 scope：小说作用域代理不能拿到列表页专用工具', async () => {
+  it('工具更新不做作用域裁剪：记录内 tools 原样替换', async () => {
     await saveCustomAgent(dir, draft({ scope: 'novel' }) as never)
-    const message = C().agents.bindingRejectListOnly.replace('{tool}', 'create_novel')
-    await expect(updateCustomAgentTools(dir, 'my-agent', ['read', 'create_novel'])).rejects.toThrow(message)
-    // 同一清单对列表页作用域的代理合法
-    await saveCustomAgent(dir, draft({ id: 'list-agent', name: '列表代理', scope: 'list' }) as never)
-    const updated = await updateCustomAgentTools(dir, 'list-agent', ['read', 'create_novel'])
+    const updated = await updateCustomAgentTools(dir, 'my-agent', ['read', 'create_novel'])
     expect(updated.tools).toEqual(['read', 'create_novel'])
   })
 })
@@ -346,6 +354,23 @@ describe('clearCustomAgentModelRefs（模型集合消失时的悬空自选模型
     // 再次清理无命中：不重写文件（内容逐字不变）
     const before = await readFile(customAgentsPath(dir), 'utf-8')
     await expect(clearCustomAgentModelRefs(dir, modelId => modelId.startsWith('retired-provider:'))).resolves.toBe(0)
+    expect(await readFile(customAgentsPath(dir), 'utf-8')).toBe(before)
+  })
+})
+
+describe('removeSkillsFromCustomAgents（技能卸载/下线时摘除自定义代理引用）', () => {
+  it('摘除命中技能引用并保留其余技能；无命中与空入参不写盘', async () => {
+    await saveCustomAgent(dir, draft({ id: 'hit-agent', name: '命中', skills: ['alpha', 'beta'] }) as never)
+    await saveCustomAgent(dir, draft({ id: 'keep-agent', name: '保留', skills: ['gamma'] }) as never)
+
+    await expect(removeSkillsFromCustomAgents(dir, ['alpha'])).resolves.toBe(1)
+    const records = await listCustomAgents(dir)
+    expect(records.find(record => record.id === 'hit-agent')!.skills).toEqual(['beta'])
+    expect(records.find(record => record.id === 'keep-agent')!.skills).toEqual(['gamma'])
+
+    const before = await readFile(customAgentsPath(dir), 'utf-8')
+    await expect(removeSkillsFromCustomAgents(dir, ['missing'])).resolves.toBe(0)
+    await expect(removeSkillsFromCustomAgents(dir, [])).resolves.toBe(0)
     expect(await readFile(customAgentsPath(dir), 'utf-8')).toBe(before)
   })
 })

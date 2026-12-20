@@ -191,7 +191,7 @@ test('工作台对话可选择代理、发送消息并中止进行中的任务',
   const panel = workspace.locator('.workspace-panel.open')
   await expect(panel).toBeVisible()
   await panel.locator('.agent-select').click()
-  await workspace.locator('.n-base-select-option').filter({ hasText: AGENT.writer }).first().click()
+  await workspace.locator('.n-base-select-option').filter({ hasText: AGENT['novel-writer'] }).first().click()
   const input = panel.locator('.chat-textarea textarea')
   await expect(input).toBeEnabled()
   await input.fill('请给出一句写作建议')

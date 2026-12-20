@@ -136,32 +136,27 @@ describe('供应商与模型管理', () => {
   it('tool-bindings get：全部内置代理同表逐项维护，绑定 × 注册表求交后得可见工具', async () => {
     const get = await h('settings:tool-bindings:get')(undefined, undefined) as {
       tools: Array<{ name: string; mcp: boolean; mcpServer?: string }>
-      mcpServers: Array<{ name: string; wildcard: string; tools: string[]; connected: boolean }>
-      listOnlyGroups: string[]
-      bindingNoteListOnly: string
-      agents: Array<{ agentId: string; agentName: string; bindings: string[]; factoryBindings: string[]; allowedTools: string[] }>
+      mcpServers: Array<{ name: string; wildcard: string; tools: string[]; connected: boolean }>      agents: Array<{ agentId: string; agentName: string; bindings: string[]; factoryBindings: string[]; allowedTools: string[] }>
     }
     // 工具目录即本次运行注册表（宿主不再持有出厂工具词表）
     expect(get.tools.map(tool => tool.name).sort()).toEqual([...registry.tools].sort())
     expect(get.tools.find(tool => tool.name === 'mcp__files__read_file')).toMatchObject({ mcp: true, mcpServer: 'files' })
     // 每个内置代理一行，行数与代理清单同源
     expect(get.agents.map(row => row.agentId).sort()).toEqual(defaultAgentBindings().map(([agentId]) => agentId).sort())
-    // 列表页专用分组下发给面板（小说域代理据此整组隐藏）
-    expect(get.listOnlyGroups).toEqual(C().agents.listOnlyToolGroups)
 
     const factory = await readBundledToolBindings()
-    const generalRow = get.agents.find(row => row.agentId === C().agents.generalId)!
+    const generalRow = get.agents.find(row => row.agentId === C().agents.novelGeneralId)!
     // 通用代理与其余内置代理同表逐项维护：出厂即有绑定清单，勾选值全量生效、可逐项取消
-    expect(generalRow.factoryBindings).toEqual(factory[C().agents.generalId])
-    expect(generalRow.bindings).toEqual(factory[C().agents.generalId])
-    expect(generalRow.allowedTools.sort()).toEqual(factory[C().agents.generalId].filter(tool => registry.tools.includes(tool)).sort())
+    expect(generalRow.factoryBindings).toEqual(factory[C().agents.novelGeneralId])
+    expect(generalRow.bindings).toEqual(factory[C().agents.novelGeneralId])
+    expect(generalRow.allowedTools.sort()).toEqual(factory[C().agents.novelGeneralId].filter(tool => registry.tools.includes(tool)).sort())
     // 委派族在通用代理的清单内（不再有全集豁免旁路）
     expect(generalRow.bindings).toContain(C().agents.delegationToolName)
 
     // 具体代理：出厂绑定 × 注册表求交，指向未注册工具的条目静默失效（不产生「配了但看不到」错觉）
-    const writerRow = get.agents.find(row => row.agentId === 'writer')!
-    expect(writerRow.factoryBindings).toEqual(factory.writer)
-    expect(writerRow.allowedTools.sort()).toEqual(factory.writer.filter(tool => registry.tools.includes(tool)).sort())
+    const writerRow = get.agents.find(row => row.agentId === 'novel-writer')!
+    expect(writerRow.factoryBindings).toEqual(factory['novel-writer'])
+    expect(writerRow.allowedTools.sort()).toEqual(factory['novel-writer'].filter(tool => registry.tools.includes(tool)).sort())
     // 正文事务车道在正文创作代理出厂绑定内
     expect(writerRow.factoryBindings).toContain('chapter_write')
     // 未配置任何 MCP 服务器：mcp__ 前缀工具不进目录行，通配项也无从保存
@@ -171,55 +166,51 @@ describe('供应商与模型管理', () => {
   it('tool-bindings save：全量落盘 tool-bindings.json 并即时生效，非法形态整行拒绝', async () => {
     const file = join(state.workspaceRoot, '.inkmind', 'agents', C().paths.toolBindingsFile)
     const saved = await h('settings:tool-bindings:save')(undefined, {
-      rows: [{ agentId: 'writer', bindings: ['read', 'write'] }],
+      rows: [{ agentId: 'novel-writer', bindings: ['read', 'write'] }],
     }) as { success: boolean }
     expect(saved.success).toBe(true)
     const onDisk = JSON.parse(await readFile(file, 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(onDisk.bindings.writer).toEqual(['read', 'write'])
+    expect(onDisk.bindings['novel-writer']).toEqual(['read', 'write'])
     // 全量覆盖语义：未提交的代理保持出厂值（effectiveToolBindings 回落捆绑）
     const factory = await readBundledToolBindings()
-    expect(onDisk.bindings.worldview).toEqual(factory.worldview)
+    expect(onDisk.bindings['novel-worldview']).toEqual(factory['novel-worldview'])
     // 生效回读：allowedTools 随之收敛到新绑定
     const after = await h('settings:tool-bindings:get')(undefined, undefined) as {
       agents: Array<{ agentId: string; bindings: string[]; allowedTools: string[] }>
     }
-    expect(after.agents.find(row => row.agentId === 'writer')!.allowedTools).toEqual(['read', 'write'])
+    expect(after.agents.find(row => row.agentId === 'novel-writer')!.allowedTools).toEqual(['read', 'write'])
 
     // 形态校验：精确工具名必须命中本次注册表
-    await expect(h('settings:tool-bindings:save')(undefined, { rows: [{ agentId: 'writer', bindings: ['不存在的工具'] }] })).rejects.toThrow('工具不存在或当前不可用')
+    await expect(h('settings:tool-bindings:save')(undefined, { rows: [{ agentId: 'novel-writer', bindings: ['不存在的工具'] }] })).rejects.toThrow('工具不存在或当前不可用')
     // 未知代理 / 非数组 rows 直接拒绝
     await expect(h('settings:tool-bindings:save')(undefined, { rows: [{ agentId: 'no-such-agent', bindings: [] }] })).rejects.toThrow()
     await expect(h('settings:tool-bindings:save')(undefined, { rows: 'nope' })).rejects.toThrow('工具绑定参数无效')
     // 通用代理与其余代理同表逐项维护：勾选值全量生效（保存即收窄到提交清单，无豁免旁路）
-    await h('settings:tool-bindings:save')(undefined, { rows: [{ agentId: C().agents.generalId, bindings: ['read'] }] })
+    await h('settings:tool-bindings:save')(undefined, { rows: [{ agentId: C().agents.novelGeneralId, bindings: ['read'] }] })
     const withGeneral = await h('settings:tool-bindings:get')(undefined, undefined) as {
       agents: Array<{ agentId: string; bindings: string[]; allowedTools: string[] }>
     }
-    expect(withGeneral.agents.find(row => row.agentId === C().agents.generalId)!.bindings).toEqual(['read'])
-    expect(withGeneral.agents.find(row => row.agentId === C().agents.generalId)!.allowedTools).toEqual(['read'])
+    expect(withGeneral.agents.find(row => row.agentId === C().agents.novelGeneralId)!.bindings).toEqual(['read'])
+    expect(withGeneral.agents.find(row => row.agentId === C().agents.novelGeneralId)!.allowedTools).toEqual(['read'])
     // 失败的保存不得污染既有绑定
-    expect(JSON.parse(await readFile(file, 'utf-8')).bindings.writer).toEqual(['read', 'write'])
+    expect(JSON.parse(await readFile(file, 'utf-8')).bindings['novel-writer']).toEqual(['read', 'write'])
   })
 
-  it('tool-bindings save：退役单名 shell 从存量绑定剔除，平台双名（pwsh/bash）保留（真实 fs）', async () => {
+  it('tool-bindings save：未注册工具整行拒绝，平台双名（pwsh/bash）保留（真实 fs）', async () => {
     const file = join(state.workspaceRoot, '.inkmind', 'agents', C().paths.toolBindingsFile)
-    await mkdir(dirname(file), { recursive: true })
-    // 存量工作空间快照形态：旧的自研 shell 与出厂平台双名并存
-    await writeFile(file, JSON.stringify({ bindings: { writer: ['read', 'shell', 'pwsh', 'bash'] } }), 'utf-8')
-    // 真实运行注册表里不存在退役的 shell：临时从集成注册面摘掉以还原生产形态（finally 还原）
-    const index = registry.tools.indexOf('shell')
-    if (index >= 0) registry.tools.splice(index, 1)
-    try {
-      const saved = await h('settings:tool-bindings:save')(undefined, {
-        rows: [{ agentId: 'writer', bindings: ['read', 'shell', 'pwsh', 'bash'] }],
-      }) as { success: boolean }
-      expect(saved.success).toBe(true)
-      const onDisk = JSON.parse(await readFile(file, 'utf-8')) as { bindings: Record<string, string[]> }
-      // shell：未注册且属存量 → 剔除；pwsh/bash：平台双名语义 → 保留（跨平台设置包不丢目标工具名）
-      expect(onDisk.bindings.writer).toEqual(['read', 'pwsh', 'bash'])
-    } finally {
-      if (index >= 0) registry.tools.splice(index, 0, 'shell')
-    }
+    // 平台双名不在本次注册表也可保存（跨平台设置包不丢目标工具名）
+    const saved = await h('settings:tool-bindings:save')(undefined, {
+      rows: [{ agentId: 'novel-writer', bindings: ['read', 'pwsh', 'bash'] }],
+    }) as { success: boolean }
+    expect(saved.success).toBe(true)
+    const onDisk = JSON.parse(await readFile(file, 'utf-8')) as { bindings: Record<string, string[]> }
+    expect(onDisk.bindings['novel-writer']).toEqual(['read', 'pwsh', 'bash'])
+    // 未注册且非平台/内置的可选名整行拒绝，不污染既有绑定
+    await expect(h('settings:tool-bindings:save')(undefined, {
+      rows: [{ agentId: 'novel-writer', bindings: ['read', 'no-such-tool'] }],
+    })).rejects.toThrow('工具不存在或当前不可用')
+    const after = JSON.parse(await readFile(file, 'utf-8')) as { bindings: Record<string, string[]> }
+    expect(after.bindings['novel-writer']).toEqual(['read', 'pwsh', 'bash'])
   })
 
   it('workspace get 与 model discover', async () => {
@@ -285,21 +276,21 @@ describe('skills IPC（真实 fs）', () => {
     expect(list.skills.map(s => s.id)).toEqual(['demo'])
     expect(list.skills[0].source).toBe('workspace')
     // 绑定 = 工作空间 agents/skill-bindings.json 全量文件（{ bindings } 形状）：保存后整体落盘并生效
-    await h('skill:bindings:save')({ sender: {} }, { bindings: { writer: ['demo'] } })
+    await h('skill:bindings:save')({ sender: {} }, { bindings: { 'novel-writer': ['demo'] } })
     const bindingsPath = join(state.workspaceRoot, '.inkmind', 'agents', 'skill-bindings.json')
     const defaultBindings = await loadSkillBindings(join(state.workspaceRoot, '.inkmind'))
     const savedBindings = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(savedBindings.bindings.writer).toEqual(['demo'])
-    expect(savedBindings.bindings.general).toEqual(defaultBindings.general)
+    expect(savedBindings.bindings['novel-writer']).toEqual(['demo'])
+    expect(savedBindings.bindings['novel-general']).toEqual(defaultBindings['novel-general'])
     // 作用域裁决：writer 为 novel 域代理，经小说窗 sender（windowManager 桩恒反查命中）发起查询
-    const forAgent = await h('skill:for-agent')({ sender: {} }, { agentId: 'writer' }) as { skills: Array<{ id: string }> }
+    const forAgent = await h('skill:for-agent')({ sender: {} }, { agentId: 'novel-writer' }) as { skills: Array<{ id: string }> }
     expect(forAgent.skills.map(s => s.id)).toEqual(['demo'])
     // 工作空间技能可卸载，且各代理绑定引用同步清理
     await h('skill:uninstall')({ sender: {} }, { skillId: 'demo' })
     expect(existsSync(skillDir)).toBe(false)
     const afterUninstall = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(afterUninstall.bindings.writer).toEqual([])
-    expect(afterUninstall.bindings.general).toEqual(defaultBindings.general)
+    expect(afterUninstall.bindings['novel-writer']).toEqual([])
+    expect(afterUninstall.bindings['novel-general']).toEqual(defaultBindings['novel-general'])
   })
 
   it('种子后出厂技能可卸载（与用户自装技能同权）', async () => {

@@ -92,13 +92,20 @@ describe('能力面对齐：对外 MCP 与内置全局助手', () => {
     }
   })
 
-  it('承载能力的全局助手工具在出厂绑定表里默认给全局助手勾上（默认全开）', () => {
+  it('承载全局能力的工具在出厂绑定表里默认给全局助手勾上；作品专属能力不授予全局助手', () => {
     const globalNames = availableGlobalTools()
     const bindings = factoryBindings()
     const globalAgent = bindings[C().globalAssistant.agentId] ?? []
+    const workbenchOnly = new Set([
+      'script', 'chapter_write', 'chapter_patch', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort',
+      'inspect_body', 'check_chapter_titles', 'rename_scan',
+    ])
+    for (const name of workbenchOnly) {
+      expect(globalAgent, `全局助手不得默认持有作品专属工具 ${name}`).not.toContain(name)
+    }
     const carried = workspaceCapabilities
       .map(capability => (globalNames.has(capability.name) ? capability.name : capabilityAliases[capability.name]))
-      .filter((name): name is string => Boolean(name))
+      .filter((name): name is string => Boolean(name) && !workbenchOnly.has(name))
     const missing = carried.filter(name => !globalAgent.includes(name))
     expect(missing, `全局助手的出厂绑定缺少：${missing.join('、')}`).toEqual([])
   })

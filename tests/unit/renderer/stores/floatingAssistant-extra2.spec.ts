@@ -48,7 +48,7 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const agent = {
     chat: vi.fn().mockResolvedValue({ taskId: 'f-1' }),
     abort: vi.fn().mockResolvedValue({ aborted: true, taskIds: [] }),
-    resolveByPath: vi.fn().mockResolvedValue({ agentId: C().agents.writerId, matchedPrefix: '正文/' }),
+    resolveByPath: vi.fn().mockResolvedValue({ agentId: C().agents.novelWriterId, matchedPrefix: '正文/' }),
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
     effectiveModel: vi.fn().mockResolvedValue({ model: null }),
     ...overrides,
@@ -187,7 +187,7 @@ describe('floatingAssistant store — 会话模型与绑定补充', () => {
         await staleGate.promise
         return { agentId: 'consistency', matchedPrefix: '旧/' }
       })
-      .mockResolvedValueOnce({ agentId: C().agents.writerId, matchedPrefix: '正文/' })
+      .mockResolvedValueOnce({ agentId: C().agents.novelWriterId, matchedPrefix: '正文/' })
     const store = useFloatingAssistantStore()
 
     const staleBind = store.bindToTab(PATH_A)
@@ -197,7 +197,7 @@ describe('floatingAssistant store — 会话模型与绑定补充', () => {
 
     // 迟到结果被世代守卫丢弃：绑定保持后发解析的代理，不出现「新 path + 旧 agentId」错配
     expect(store.boundPath).toBe(PATH_CHILD)
-    expect(store.boundAgent?.agentId).toBe(C().agents.writerId)
+    expect(store.boundAgent?.agentId).toBe(C().agents.novelWriterId)
   })
 })
 

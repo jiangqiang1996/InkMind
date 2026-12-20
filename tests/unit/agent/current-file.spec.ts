@@ -63,7 +63,7 @@ let cwd: string
 function novelAgent(novelId = NOVEL): Agent {
   const agent = {} as Agent
   const identity: AgentIdentity = {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, '.inkmind'),
     scope: { novelId, sessionId: 'sess-1', taskId: 'task-1', hostSurface: 'novel' },

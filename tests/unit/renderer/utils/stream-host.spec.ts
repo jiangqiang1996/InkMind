@@ -27,7 +27,7 @@ function toolEvent(taskId: string, overrides: Partial<ToolEventPayload> = {}): T
 }
 
 function subEvent(taskId: string, overrides: Partial<SubSessionEventPayload> = {}): SubSessionEventPayload {
-  return { taskId, subTaskId: 'sub-1', agentId: 'general', phase: 'delta', delta: '子会话增量', ...overrides }
+  return { taskId, subTaskId: 'sub-1', agentId: 'novel-general', phase: 'delta', delta: '子会话增量', ...overrides }
 }
 
 interface Harness {

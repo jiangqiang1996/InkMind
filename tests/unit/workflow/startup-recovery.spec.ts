@@ -4,20 +4,24 @@ import { join } from 'node:path'
 import { C } from '../../../src/shared/app-config.js'
 import type { WorkflowRun } from '../../../src/shared/types/workflow.js'
 
-const mocks = vi.hoisted(() => ({
-  listNovelRecords: vi.fn(),
-  listRuns: vi.fn(),
-  writeRun: vi.fn(async () => undefined),
-  hasActiveWorkflowRun: vi.fn((_novelId: string) => false),
-  resumeWorkflow: vi.fn(async () => ({})),
-  writeLog: vi.fn(),
-}))
+const mocks = vi.hoisted(() => {
+  class WorkflowStartBlockedError extends Error {}
+  return {
+    WorkflowStartBlockedError,
+    listNovelRecords: vi.fn(),
+    listRuns: vi.fn(),
+    writeRun: vi.fn(async () => undefined),
+    hasActiveWorkflowRun: vi.fn((_novelId: string) => false),
+    resumeWorkflow: vi.fn(async () => ({})),
+    writeLog: vi.fn(),
+  }
+})
 
 vi.mock('../../../src/main/fs/workspace-init.js', () => ({ getAppConfigPath: () => '/cfg/app.json' }))
 vi.mock('../../../src/main/fs/novel-ops.js', () => ({ listNovelRecords: mocks.listNovelRecords }))
 vi.mock('../../../src/main/workflow/run-store.js', () => ({ listRuns: mocks.listRuns, writeRun: mocks.writeRun }))
 vi.mock('../../../src/main/workflow/run-registry.js', () => ({ hasActiveWorkflowRun: mocks.hasActiveWorkflowRun }))
-vi.mock('../../../src/main/workflow/command-bus.js', () => ({ resumeWorkflow: mocks.resumeWorkflow }))
+vi.mock('../../../src/main/workflow/command-bus.js', () => ({ resumeWorkflow: mocks.resumeWorkflow, WorkflowStartBlockedError: mocks.WorkflowStartBlockedError }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mocks.writeLog }))
 
 import { resumeIncompleteWorkflows, stopWorkflowRecovery, workflowActiveHint } from '../../../src/main/workflow/startup-recovery.js'
@@ -26,8 +30,8 @@ const windowManager = {} as never
 
 function run(runId: string, status: WorkflowRun['status'], startedAt: string): WorkflowRun {
   return {
-    schemaVersion: 1, runId, workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试',
-    status, startedAt, entryNodeId: 'p-1', nodeStates: {}, transitions: [], stats: { nodeRuns: 0, attempts: 0 },
+    schemaVersion: 2, runId, workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试',
+    status, startedAt, entryNodeId: 'p-1', nodeStates: {}, transitions: [], loopStack: [], stats: { nodeRuns: 0, attempts: 0 },
   }
 }
 
@@ -59,7 +63,7 @@ describe('resumeIncompleteWorkflows', () => {
     expect(mocks.listRuns).toHaveBeenCalledWith('/ws/nv-1', 'nv-1', Number.POSITIVE_INFINITY)
     expect(mocks.resumeWorkflow).toHaveBeenCalledTimes(1)
     expect(mocks.resumeWorkflow).toHaveBeenCalledWith(
-      { windowManager, cwd: '/ws/nv-1', novelId: 'nv-1', agentDir: join('/ws', '.inkmind') },
+      { windowManager, cwd: '/ws/nv-1', novelId: 'nv-1', projectKind: 'novel', agentDir: join('/ws', '.inkmind') },
       'run-c',
     )
     // 旧未完成运行被收口为 failed
@@ -82,7 +86,7 @@ describe('resumeIncompleteWorkflows', () => {
     await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws', agentDir: '/custom-agent' })
     expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('startup_scan_failed novel=nv-1'))
     expect(mocks.resumeWorkflow).toHaveBeenCalledWith(
-      { windowManager, cwd: '/ws/nv-2', novelId: 'nv-2', agentDir: '/custom-agent' },
+      { windowManager, cwd: '/ws/nv-2', novelId: 'nv-2', projectKind: 'novel', agentDir: '/custom-agent' },
       'run-2',
     )
   })
@@ -134,6 +138,21 @@ describe('resumeIncompleteWorkflows', () => {
     await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
     expect(mocks.writeLog).toHaveBeenCalledWith('info', 'workflow', expect.stringContaining('startup_resume_skipped novel=nv-1 run=run-skip'))
     expect(mocks.writeLog).not.toHaveBeenCalledWith('info', 'workflow', expect.stringContaining('startup_resume_started'))
+  })
+
+  it('启动条件暂时不满足（导入/已有运行）时延后保留可恢复，不误标失败', async () => {
+    mocks.listRuns.mockResolvedValue([run('run-deferred', 'running', '2026-01-01T00:00:00Z')])
+    mocks.resumeWorkflow.mockRejectedValueOnce(new mocks.WorkflowStartBlockedError('已有运行'))
+    await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
+    expect(mocks.writeRun).not.toHaveBeenCalled()
+    expect(mocks.writeLog).toHaveBeenCalledWith('info', 'workflow', expect.stringContaining('startup_resume_deferred novel=nv-1 run=run-deferred'))
+  })
+
+  it('剧本项目恢复时传递 screenplay 领域', async () => {
+    mocks.listNovelRecords.mockResolvedValue([{ id: 'nv-s', name: '剧本甲', path: '/ws/nv-s', kind: 'screenplay' }])
+    mocks.listRuns.mockResolvedValue([run('run-s', 'running', '2026-01-01T00:00:00Z')])
+    await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
+    expect(mocks.resumeWorkflow).toHaveBeenCalledWith(expect.objectContaining({ projectKind: 'screenplay' }), 'run-s')
   })
 
   it('workflowActiveHint 取自常量文案', () => {

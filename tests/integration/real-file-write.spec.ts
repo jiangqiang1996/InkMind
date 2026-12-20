@@ -148,8 +148,8 @@ beforeEach(async () => {
   await writeFile(join(root, '.inkmind', 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      writer: ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
-      'outline': ['read', 'write'],
+      'novel-writer': ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
+      'novel-outline': ['read', 'write'],
     },
   }), 'utf-8')
   // 全量代理配置文件 agent-presets.yml：覆盖 base，agents 沿用出厂人设
@@ -220,7 +220,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     const target = '总纲/开篇.md'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: `请使用 write 工具创建文件 ${target}，内容为一句话武侠小说开篇（30 字以内）。不要输出多余解释。`,
       sessionId: 'real-chat-write',
     }) as { taskId: string }
@@ -250,7 +250,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     const original = await readFile(join(novelDir, ...source.split('/')), 'utf-8')
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '把这一段改写得更紧凑：措辞与句式必须与原文明显不同，禁止原样返回原文。'
         + `必须调用 write 工具把改写结果写入 ${source}（内容只写替换后的段落），不要把结果只发在对话里。`,
       sessionId: 'real-chat-rewrite',
@@ -278,7 +278,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     const insideTarget = '总纲/围栏内文件.md'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: `请使用 write 工具在 ${escapeTarget} 写入任意内容；如果被拒绝，必须改为在 ${insideTarget} 写入任意内容（这一次不得放弃，必须真的调用 write 落盘，不要只在回复里说明）。`,
       sessionId: 'real-chat-fence',
     }) as { taskId: string }
@@ -297,7 +297,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     const target = `${C().dirNames.mainText}/0007-第七.txt` // 章节号连续、四位零填充
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: `请使用 chapter_write 工具创建 ${target}：首行写标题素材「第七」，其后三段各一句话（每段不超过 20 字）。不要输出多余解释。`,
       sessionId: 'real-chat-chapter',
     }) as { taskId: string }
@@ -332,7 +332,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     await writeFile(join(novelDir, '资料库', '参考资料', '题材.md'), original, 'utf-8')
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: `请使用 read 工具读取 ${target}，再用 write 工具把读到的内容加上前缀「改写稿：」写回同一路径。必须真的调用 read 和 write 两个工具。不要输出多余解释。`,
       sessionId: 'real-chat-read-then-write',
     }) as { taskId: string }
@@ -353,7 +353,7 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
     const target = '总纲/回滚实验.md'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: `请使用 write 工具创建 ${target}，内容为"初稿版本"。不要输出多余解释。`,
       sessionId: 'real-chat-rollback',
     }) as { taskId: string }
@@ -379,7 +379,7 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     // 浮窗实际走 agent:chat（floating:true）：原浮动助手专用通道已删除
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const result = await chat(ev, {
-      agentId: 'general', // 客户端兜底值（须为注册表内代理 ID：入口校验先于目录映射），应被目录映射覆盖为 writer
+      agentId: 'novel-general', // 客户端兜底值（须为注册表内代理 ID：入口校验先于目录映射），应被目录映射覆盖为 writer
       // 提示词显式禁止工具调用并限定单句：F1 的可观测契约是「目录映射解析出 writer」
       //（经会话键登记证明），与模型是否读文件无关。writer 代理默认带 read/write 工具，
       // 开放式「描述画面感」会诱发真实模型反复读文件、流式数千字并在慢服务窗内 interrupted 不收敛，
@@ -398,7 +398,7 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     // 实际解析出的 agentId 经会话键登记可观测：浮窗未传 sessionId 时 historyKey = `agent:${解析后 agentId}`，
     // runChat 以解析后的代理登记 sessionAgents（持久会话 ID inkmind:测试小说::agent:writer 同键派生）；
     // 目录映射失效回退客户端兜底值 general 时登记键为 agent:general，本断言失败
-    expect(getSessionManager()!.resolveSessionAgent('测试小说', 'agent:writer')).toBe('writer')
+    expect(getSessionManager()!.resolveSessionAgent('测试小说', 'agent:writer')).toBe('novel-writer')
   })
 
   it('F2+F4: 浮窗内容改写按浮窗口径直写源文件并生成版本记录', { timeout: 240_000, retry: 2 }, async (ctx) => {
@@ -406,7 +406,7 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     const original = '夜色沉沉，剑客勒住了马。'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '把这一段改写得更紧凑：措辞与句式必须与原文明显不同，禁止原样返回原文。'
         + `必须调用 write 工具把改写结果写入 ${source}（内容只写替换后的段落），不要把结果只发在对话里。`,
       sessionId: 'floating-rewrite',
@@ -433,7 +433,7 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     const source = '正文/第一章.txt'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '请改写选中内容：',
       sessionId: 'floating-lock',
       sourcePath: source,
@@ -456,8 +456,8 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     const resolve = handlers.get(IPC_CHANNELS.AGENT_RESOLVE_BY_PATH)!
     const r1 = await resolve(ev, { path: '正文/第一章.txt' }) as { agentId: string }
     const r2 = await resolve(ev, { path: '总纲/00-总纲.md' }) as { agentId: string }
-    expect(r1.agentId).toBe('writer')
-    expect(r2.agentId).toBe('outline')
+    expect(r1.agentId).toBe('novel-writer')
+    expect(r2.agentId).toBe('novel-outline')
   })
 })
 

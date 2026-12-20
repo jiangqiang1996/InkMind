@@ -43,7 +43,7 @@ function makeModel(overrides: Partial<Model> = {}): Model {
 }
 
 function makeBinding(overrides: Partial<AgentModelBinding> = {}): AgentModelBinding {
-  return { agentId: 'worldview', agentName: 'worldview', modelId: 'p1:m1', ...overrides }
+  return { agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: 'p1:m1', ...overrides }
 }
 
 /** 手动控制结算时机的 Promise：构造「陈旧响应晚到」竞态 */
@@ -56,8 +56,8 @@ function deferred<T = unknown>() {
 
 function makeToolBindingRow(overrides: Partial<ToolBindingAgentRow> = {}): ToolBindingAgentRow {
   return {
-    agentId: 'worldview',
-    agentName: 'worldview',
+    agentId: 'novel-worldview',
+    agentName: 'novel-worldview',
     factoryBindings: ['read'],
     bindings: ['read'],
     allowedTools: ['read'],
@@ -71,10 +71,8 @@ function makeToolBindingsResponse(overrides: Partial<ToolBindingsResponse> = {})
     tools: [{ name: 'read', label: '读取文件', group: 'files', description: '', mcp: false }],
     mcpServers: [{ name: 'docs', wildcard: 'mcp__docs__*', tools: [], connected: true }],
     groups: { files: '文件读写' },
-    listOnlyGroups: ['global'],
     bindingNote: '未勾选的工具对该代理完全不可见',
     bindingNoteShell: '系统命令工具可以让模型执行任意本机命令',
-    bindingNoteListOnly: '列表页专用工具组不向小说工作台内的代理展示',
     agents: [makeToolBindingRow()],
     ...overrides,
   }
@@ -237,7 +235,7 @@ describe('loadAgentPresets', () => {
 })
 
 describe('saveAgentPresets', () => {
-  const generalId = C().agents.generalId
+  const generalId = C().agents.novelGeneralId
 
   it('在途守卫：saving 占用时拒绝保存并提示重试', async () => {
     const api = setupWindowMock()
@@ -648,7 +646,7 @@ describe('版本号竞态守卫', () => {
   it('loadBindings：迟到的成功响应被丢弃', async () => {
     const api = setupWindowMock()
     const d = deferred<{ defaultModelId: string | null; bindings: AgentModelBinding[] }>()
-    const fresh = makeBinding({ agentId: 'character', modelId: 'p1:m2' })
+    const fresh = makeBinding({ agentId: 'novel-character', modelId: 'p1:m2' })
     api.settings.bindingGet
       .mockReturnValueOnce(d.promise)
       .mockResolvedValueOnce({ defaultModelId: 'p1:m2', bindings: [fresh] })
@@ -702,7 +700,7 @@ describe('版本号竞态守卫', () => {
     const api = setupWindowMock()
     const d = deferred<ToolBindingsResponse>()
     const fresh = makeToolBindingsResponse({
-      agents: [makeToolBindingRow({ agentId: 'character', bindings: ['write'] })],
+      agents: [makeToolBindingRow({ agentId: 'novel-character', bindings: ['write'] })],
       groups: { files: '文件读写二' },
     })
     api.settings.toolBindingsGet
@@ -1011,7 +1009,7 @@ describe('模型操作在途守卫与失败路径', () => {
     const api = setupWindowMock()
     api.settings.bindingGet.mockResolvedValue({
       defaultModelId: 'p9:other',
-      bindings: [makeBinding({ modelId: 'p1:m1' }), makeBinding({ agentId: 'character', agentName: 'character', modelId: 'p1:keep' })],
+      bindings: [makeBinding({ modelId: 'p1:m1' }), makeBinding({ agentId: 'novel-character', agentName: 'novel-character', modelId: 'p1:keep' })],
     })
     const store = useSettingsStore()
     store.models = [makeModel()]
@@ -1020,8 +1018,8 @@ describe('模型操作在途守卫与失败路径', () => {
 
     // 指向被删模型的绑定解绑为 null，其余绑定原样保留
     expect(store.agentBindings).toEqual([
-      expect.objectContaining({ agentId: 'worldview', modelId: null }),
-      expect.objectContaining({ agentId: 'character', modelId: 'p1:keep' }),
+      expect.objectContaining({ agentId: 'novel-worldview', modelId: null }),
+      expect.objectContaining({ agentId: 'novel-character', modelId: 'p1:keep' }),
     ])
     expect(api.settings.bindingSave).toHaveBeenCalledTimes(1)
   })

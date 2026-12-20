@@ -32,7 +32,7 @@ export function isTerminalActionStatus(status: GlobalActionStatus): boolean {
 /** create_novel / create_screenplay 工具参数：name 可缺省（落占位名，进入工作台后可改）；drafts 为草稿文件 → 新项目相对路径的映射（可空 = 只建空项目）；
  *  kind 指定新建项目类型（缺省 novel；create_screenplay 恒为 screenplay）；sourceNovelId 为跨类型参考来源作品
  *  （仅允许小说与剧本互为来源：新建剧本可基于已有小说，新建小说可基于已有剧本；源项目只读不修改，必要产物复制到
- *  新项目 资料库/来源小说 或 资料库/来源剧本）；
+ *  新项目 资料库/来源参考）；
  *  initialTask 可选：建项目后在全局助手内直接完成后置任务（写大纲/试读章节等），完成后告知项目名、用户手动进入 */
 export interface CreateNovelActionParams {
   name?: string
@@ -97,7 +97,8 @@ export interface SaveCustomAgentActionParams {
   instructions: string
   tools?: string[]
   skills?: string[]
-  scope?: 'list' | 'novel' | 'both'
+  /** 代理领域：novel / screenplay / global（决定可出现的界面与运行时加载的技能/工具） */
+  domain?: import('../work-kind.js').WorkDomain
   /** 更新既有代理时指定其原 ID（不填 = 新建） */
   originalId?: string
 }
@@ -154,6 +155,8 @@ export interface ManageSkillsActionParams {
   skillIds?: string[]
   /** create：技能 ID（kebab-case） */
   id?: string
+  /** create：技能分类（novel / screenplay / global） */
+  projectKind?: import('../work-kind.js').WorkDomain
   /** create：展示名（缺省回落 id） */
   name?: string
   /** create：技能描述（写进 frontmatter，代理据此判断何时加载） */

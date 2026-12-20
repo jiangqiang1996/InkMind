@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../../helpers/cleanup.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
-import type { WorkflowNode, WorkflowPromptNode, WorkflowReviewNode } from '../../../src/shared/types/workflow.js'
+import type { WorkflowNode, WorkflowPromptNode, WorkflowDecisionNode } from '../../../src/shared/types/workflow.js'
 import type { DshSessionEvent } from '../../../src/main/agent/dsh-stream.js'
 
 const mocks = vi.hoisted(() => ({
@@ -87,18 +87,18 @@ const promptWriteNode: WorkflowPromptNode = {
   title: '写第一节',
   position: { x: 0, y: 0 },
   instruction: '完成 {{input}}',
-  agentId: 'writer',
+  agentId: 'novel-writer',
   outputMode: 'write',
   writes: ['正文/001.txt'],
 }
 
-const reviewNode: WorkflowReviewNode = {
-  id: 'r-1',
-  kind: 'review',
-  title: '审查第一节',
+const decisionNode: WorkflowDecisionNode = {
+  id: 'd-1',
+  kind: 'decision',
+  title: '判断第一节',
   position: { x: 0, y: 0 },
-  criteria: '必须完整',
-  agentId: 'general',
+  instruction: '必须完整',
+  agentId: 'novel-general',
 }
 
 function makeInput(node: WorkflowNode, overrides: Partial<ExecuteNodeAttemptInput> = {}): ExecuteNodeAttemptInput {
@@ -164,14 +164,16 @@ describe('executeNodeAttempt · 执行节点', () => {
     installSession(session, 'workflow-task-x')
     const input = makeInput(promptWriteNode, {
       onProgress: progress,
-      promptIncoming: {
+      incoming: {
         when: 'fail',
-        reviewTitle: '上游审查',
+        sourceId: 'd-0',
+        sourceTitle: '上游判断',
+        sourceKind: 'decision',
         verdict: { pass: false, summary: '需修改', defects: [{ subject: 's', detail: 'd', suggestion: 'g' }], requiredFixes: ['修复'] },
-        reviewedNodeTitle: '上一节点',
-        reviewedHandoff: {
-          nodeId: 'p-0', nodeKind: 'prompt', title: '上一节点', visit: 1, attempt: 1, settledAt: 't',
-          status: 'completed', outputSummary: '上一节点摘要', artifacts: [],
+        sourceHandoff: {
+          nodeId: 'd-0', nodeKind: 'decision', title: '上游判断', visit: 1, attempt: 1, settledAt: 't',
+          status: 'completed', outputSummary: '需修改', artifacts: [],
+          verdict: { pass: false, summary: '需修改', defects: [{ subject: 's', detail: 'd', suggestion: 'g' }], requiredFixes: ['修复'] },
         },
       },
     })
@@ -181,21 +183,20 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(outcome.output).toBe('最终摘要')
     expect(outcome.sessionKey).toBe('wf:run-1:p-1:v1:a1:test-fixed-uuid')
     expect(outcome.prompt).toContain('完成 雨夜相遇')
-    expect(outcome.prompt).toContain('上一节点审查未通过（回退修复）')
+    expect(outcome.prompt).toContain('判断节点「上游判断」判定为假（进入假分支/回退修复）')
     expect(outcome.prompt).toContain('需修改')
-    expect(outcome.prompt).toContain('上一节点摘要')
+    expect(outcome.prompt).toContain('需修改')
     expect(outcome.handoff).toMatchObject({
       nodeId: 'p-1', nodeKind: 'prompt', title: '写第一节', visit: 1, attempt: 1, status: 'completed', outputSummary: '最终摘要',
     })
     expect(outcome.handoff!.artifacts).toEqual([
       expect.objectContaining({ path: '正文/001.txt', exists: true, bytes: 21, excerpt: '写好的正文内容' }),
     ])
-    expect(outcome.conversation).toHaveLength(2)
-    expect(outcome.conversation[0]).toMatchObject({ role: 'user', content: outcome.prompt })
-    expect(outcome.conversation[1]).toMatchObject({
+    expect(outcome.conversation).toHaveLength(1)
+    expect(outcome.conversation[0]).toMatchObject({
       role: 'assistant', content: '最终摘要', reasoning: { content: '先想', loading: false },
     })
-    expect(outcome.conversation[1]!.toolEvents).toEqual([expect.objectContaining({
+    expect(outcome.conversation[0]!.toolEvents).toEqual([expect.objectContaining({
       id: 'c1', tool: 'read', phase: 'end', loading: false, resultSummary: 'ok', success: true,
     })])
     expect(progress).toHaveBeenCalledWith({ reasoningDelta: '先想' })
@@ -204,7 +205,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(progress).toHaveBeenCalledWith({ toolEvent: { tool: 'read', phase: 'end', callId: 'c1', resultSummary: 'ok', success: true } })
     expect(mocks.openWorkflowNodeSession).toHaveBeenCalledWith(expect.objectContaining({
       cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), runId: 'run-1', nodeId: 'p-1',
-      nodeTitle: '写第一节', visit: 1, attempt: 1, profile: 'prompt-write', agentId: 'writer',
+      nodeTitle: '写第一节', visit: 1, attempt: 1, profile: 'prompt-write', agentId: 'novel-writer',
       declaredWrites: ['正文/001.txt'], sessionKey: 'wf:run-1:p-1:v1:a1:test-fixed-uuid',
     }))
     expect(mocks.disposeWorkflowNodeSession).toHaveBeenCalledWith(session, { cwd, taskId: 'workflow-task-x' })
@@ -244,7 +245,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     installSession(session)
     const outcome = await executeNodeAttempt(makeInput({ ...promptWriteNode, outputMode: 'readonly', writes: [] }))
     expect(outcome.status).toBe('completed')
-    const tools = outcome.conversation[1]!.toolEvents!
+    const tools = outcome.conversation[0]!.toolEvents!
     expect(tools).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'a', tool: 'read', phase: 'end', loading: false, resultSummary: 'first', success: true }),
       expect.objectContaining({ id: 'b', tool: 'read', phase: 'end', loading: false, resultSummary: 'second', success: false }),
@@ -280,7 +281,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     const truncated = await executeNodeAttempt(makeInput(readonlyNode))
     expect(truncated.status).toBe('failed')
     expect(truncated.error).toContain('被截断')
-    expect(truncated.conversation[1]).toMatchObject({ truncated: true, failureReason: expect.stringContaining('被截断') })
+    expect(truncated.conversation[0]).toMatchObject({ truncated: true, failureReason: expect.stringContaining('被截断') })
 
     installSession(makeSession({
       run: () => ({ text: '被打断的部分', interrupted: true }),
@@ -353,7 +354,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(failed.status).toBe('failed')
     expect(failed.error).toContain('节点没有产出任何内容')
     expect(failed.infraKind).toBeUndefined()
-    expect(failed.conversation[1]).toMatchObject({ role: 'assistant', failureReason: '节点没有产出任何内容' })
+    expect(failed.conversation[0]).toMatchObject({ role: 'assistant', failureReason: '节点没有产出任何内容' })
     expect(mocks.disposeWorkflowNodeSession).toHaveBeenCalledTimes(2)
   })
 
@@ -458,13 +459,14 @@ describe('executeNodeAttempt · 执行节点', () => {
   })
 })
 
-describe('executeNodeAttempt · 审查节点', () => {
-  const reviewedHandoff = {
+describe('executeNodeAttempt · 判断节点', () => {
+  const upstreamHandoff = {
     nodeId: 'p-1', nodeKind: 'prompt' as const, title: '写第一节', visit: 1, attempt: 1, settledAt: 't',
-    status: 'completed' as const, outputSummary: '写完了', artifacts: [],
+    status: 'completed' as const, outputSummary: '写完了',
+    artifacts: [{ path: '正文/001.txt', exists: true, bytes: 10, chars: 5 }],
   }
 
-  it('合法 JSON 结论：审查只读会话、产物事实取被审查节点声明文件、交接携带 verdict', async () => {
+  it('合法 JSON 结论：判断只读会话、产物事实取上游交接声明文件、交接携带 verdict', async () => {
     await writeFile(join(cwd, '正文', '001.txt'), '正文内容', 'utf-8')
     const session = makeSession({
       run: async () => ({
@@ -472,56 +474,45 @@ describe('executeNodeAttempt · 审查节点', () => {
       }),
     })
     installSession(session)
-    const input = makeInput(reviewNode, {
-      reviewInput: {
-        reviewedPrompt: promptWriteNode,
-        reviewedVisit: 1,
-        reviewedHandoff,
-        previousVerdicts: [{ pass: false, summary: '上次未过', defects: [{ subject: 'a', detail: 'b', suggestion: 'c' }], requiredFixes: ['x'] }],
-      },
+    const input = makeInput(decisionNode, {
+      incoming: { when: 'always', sourceKind: 'prompt', sourceId: 'p-1', sourceTitle: '写第一节', sourceHandoff: upstreamHandoff },
+      previousVerdicts: [{ pass: false, summary: '上次未过', defects: [{ subject: 'a', detail: 'b', suggestion: 'c' }], requiredFixes: ['x'] }],
     })
     const outcome = await executeNodeAttempt(input)
     expect(outcome.status).toBe('completed')
-    expect(outcome.verdict).toMatchObject({
-      pass: false,
-      summary: '需修改',
-      requiredFixes: ['补一段冲突'],
-    })
-    expect(outcome.handoff).toMatchObject({ nodeId: 'r-1', nodeKind: 'review', title: '审查第一节', visit: 1, attempt: 1 })
-    expect(outcome.handoff!.review).toEqual(outcome.verdict)
+    expect(outcome.verdict).toMatchObject({ pass: false, summary: '需修改', requiredFixes: ['补一段冲突'] })
+    expect(outcome.handoff).toMatchObject({ nodeId: 'd-1', nodeKind: 'decision', title: '判断第一节', visit: 1, attempt: 1 })
+    expect(outcome.handoff!.verdict).toEqual(outcome.verdict)
     expect(outcome.handoff!.artifacts).toEqual([expect.objectContaining({ path: '正文/001.txt', exists: true })])
-    expect(outcome.prompt).toContain('【审查标准】\n必须完整')
-    expect(outcome.prompt).toContain('第 1 次审查')
+    expect(outcome.prompt).toContain('【判断提示词】\n必须完整')
+    expect(outcome.prompt).toContain('第 1 次判断')
     expect(mocks.openWorkflowNodeSession).toHaveBeenCalledWith(expect.objectContaining({
-      profile: 'review', agentId: 'general', declaredWrites: [],
+      profile: 'decision', agentId: 'novel-general', declaredWrites: [],
     }))
   })
 
-  it('审查结论非法 JSON 记为普通失败（供调度器按尝试重试）', async () => {
+  it('判断结论非法 JSON 记为普通失败（供调度器按尝试重试）', async () => {
     installSession(makeSession({ run: () => ({ text: '我认为通过' }) }))
-    const outcome = await executeNodeAttempt(makeInput(reviewNode, {
-      reviewInput: { reviewedPrompt: promptWriteNode, reviewedVisit: 1, reviewedHandoff },
-    }))
+    const outcome = await executeNodeAttempt(makeInput(decisionNode))
     expect(outcome.status).toBe('failed')
     expect(outcome.infraKind).toBeUndefined()
-    expect(outcome.error).toContain('审查结论无效')
+    expect(outcome.error).toContain('判断结论无效')
     expect(outcome.verdict).toBeUndefined()
     expect(outcome.handoff).toBeUndefined()
   })
 
   it('未通过且没有任何缺陷/修复建议视为非法结论', async () => {
     installSession(makeSession({ run: () => ({ text: '{"pass":false,"summary":"不行"}' }) }))
-    const outcome = await executeNodeAttempt(makeInput(reviewNode, {
-      reviewInput: { reviewedPrompt: promptWriteNode, reviewedVisit: 1 },
-    }))
+    const outcome = await executeNodeAttempt(makeInput(decisionNode))
     expect(outcome.status).toBe('failed')
-    expect(outcome.error).toContain('审查结论无效')
+    expect(outcome.error).toContain('判断结论无效')
   })
 
-  it('缺少被审查上下文时构建提示词即失败', async () => {
-    const session = makeSession()
-    installSession(session)
-    await expect(executeNodeAttempt(makeInput(reviewNode))).rejects.toThrow('审查节点缺少被审查节点上下文')
-    expect(mocks.openWorkflowNodeSession).not.toHaveBeenCalled()
+  it('判断节点被截断或缺少代理时失败', async () => {
+    installSession(makeSession({ run: () => ({ text: '{"pass":true,"summary":"x"}' }), endReason: () => 'max-tokens' }))
+    const truncated = await executeNodeAttempt(makeInput(decisionNode))
+    expect(truncated.status).toBe('failed')
+    expect(truncated.error).toContain('被截断')
+    await expect(executeNodeAttempt(makeInput({ ...decisionNode, agentId: undefined }))).rejects.toThrow('缺少执行代理')
   })
 })

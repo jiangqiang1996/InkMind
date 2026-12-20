@@ -58,7 +58,7 @@ export interface CreateNovelRequest {
   author?: string
   /** 作品类型（novel / screenplay；创建后不可更改） */
   kind?: WorkTrack
-  /** 跨类型转换来源作品 ID（新建剧本可选已有小说；新建小说可选已有剧本）；源作品必要产物复制到 资料库/来源小说|来源剧本 */
+  /** 跨类型转换来源作品 ID（新建剧本可选已有小说；新建小说可选已有剧本）；源作品必要产物复制到 资料库/来源参考 */
   sourceNovelId?: string
 }
 

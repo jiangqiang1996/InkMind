@@ -16,7 +16,7 @@ import { INKMIND_DIR } from '../../../shared/protocol.js'
 import { pathIsWithin } from '../../fs/path-fence.js'
 import { isInkmindPathSegment } from '../../fs/workspace-path-guard.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
-import { scopeMatchesKind, skillScopeOf, type WorkKind } from '../../../shared/work-kind.js'
+import { domainMatchesKind, type WorkKind, type WorkDomain } from '../../../shared/work-kind.js'
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
 import { countWords } from '../../../shared/word-count.js'
@@ -919,7 +919,8 @@ async function assertSkillUsable(agentDir: string, skillId: string, projectKind?
   if (!state.enabled) throw new Error(`技能已被停用：${skillId}（设置 → 技能管理 可恢复）`)
   if (projectKind) {
     const skill = (await listSkillFiles(agentDir)).find(item => item.id === skillId)
-    if (!scopeMatchesKind(skillScopeOf(skill?.projectKind), projectKind)) {
+    const skillDomain: WorkDomain = skill?.projectKind ?? 'novel'
+    if (!domainMatchesKind(skillDomain, projectKind)) {
       throw new Error(`技能 ${skillId} 不适用于当前作品类型（${projectKind === 'screenplay' ? '剧本' : '小说'}项目）`)
     }
   }
@@ -937,8 +938,8 @@ async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
   const skills: Array<Record<string, unknown>> = []
   for (const skill of files) {
     if (states.get(skill.id)?.enabled === false) continue
-    const scope = skillScopeOf(skill.projectKind)
-    if (projectKind && !scopeMatchesKind(scope, projectKind)) continue
+    const scope: WorkDomain = skill.projectKind ?? 'novel'
+    if (projectKind && !domainMatchesKind(scope, projectKind)) continue
     // 目录形态按清单 id 经权威定位器解析（目录名可与清单 id 不同），单文件形态为 <id>.md
     const dir = await resolveSkillDir(agentDir, skill.id)
     skills.push({
@@ -1099,7 +1100,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     name: 'create_novel',
     title: '创建作品（小说/剧本）',
     description: '在工作空间创建一本新作品（标准目录 + 记录），不需要内置模型，也不写任何内容。返回 novelId、kind 与后续必须携带的上下文。'
-      + 'kind 可选 novel（缺省）或 screenplay；sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：只读源项目并把必要产物复制到新项目 资料库/来源小说/ 或 资料库/来源剧本/，绝不修改源项目。',
+      + 'kind 可选 novel（缺省）或 screenplay；sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：只读源项目并把必要产物复制到新项目 资料库/来源参考/ 或 资料库/来源参考/，绝不修改源项目。',
     parameters: {
       name: { type: 'string', description: '书名/剧本名（可留空）' },
       author: { type: 'string', description: '作者名（可留空）' },
@@ -1113,11 +1114,11 @@ export const externalCapabilities: readonly ToolCapability[] = [
     name: 'create_screenplay',
     title: '创建剧本',
     description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构：设计/总纲/集纲/正文/伏笔/资料库，无顶层 剧本/；创建标准目录 + 记录），不写任何内容。'
-      + '返回 novelId、kind=screenplay 与后续必须携带的上下文。sourceNovelId 可选，为已有【小说项目】ID：新建剧本项目并把源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到 资料库/来源小说/ 作为只读参考，绝不修改源小说；同类型来源会被拒绝。',
+      + '返回 novelId、kind=screenplay 与后续必须携带的上下文。sourceNovelId 可选，为已有【小说项目】ID：新建剧本项目并把源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到 资料库/来源参考/ 作为只读参考，绝不修改源小说；同类型来源会被拒绝。',
     parameters: {
       name: { type: 'string', description: '剧本名（可留空）' },
       author: { type: 'string', description: '作者名（可留空）' },
-      sourceNovelId: { type: 'string', description: '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源小说/，不修改原小说）' },
+      sourceNovelId: { type: 'string', description: '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源参考/，不修改原小说）' },
     },
     mutation: 'direct',
     run: createScreenplayTool,

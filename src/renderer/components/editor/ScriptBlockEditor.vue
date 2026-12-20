@@ -659,9 +659,14 @@ function dropBlock(targetScene: number, targetBlock: number): void {
   const sourceScene = model.value.scenes[state.scene]
   const targetSceneObj = model.value.scenes[targetScene]
   if (!sourceScene || !targetSceneObj) return
+  if (state.scene === targetScene && state.block === targetBlock) {
+    dragState.value = null
+    return
+  }
   const [block] = sourceScene.blocks.splice(state.block, 1)
-  const insertAt = state.scene === targetScene && state.block < targetBlock ? targetBlock - 1 : targetBlock
-  targetSceneObj.blocks.splice(insertAt, 0, block)
+  // 统一采用「放到目标块之后」语义：移除源块后目标下标不变（源在目标前时目标左移一位，
+  // 恰好等于原 targetBlock），因此可把块拖到后续任意块之后直到末尾。
+  targetSceneObj.blocks.splice(targetBlock, 0, block)
   dragState.value = null
   emitChange()
 }
@@ -716,7 +721,14 @@ function focusLine(line: number): void {
   })
 }
 
-defineExpose({ focusScene, focusLine })
+defineExpose({
+  focusScene,
+  focusLine,
+  appendScene(): void {
+    if (props.locked) return
+    addScene(model.value.scenes.length)
+  },
+})
 </script>
 
 <style scoped>

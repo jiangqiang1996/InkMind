@@ -81,7 +81,7 @@ beforeAll(async () => {
   // （identity 密文桩，与产品 SafeStorageHelper 同形往返）
   // 工作空间真源（新契约）：工具绑定/代理配置均为全量文件 = 出厂基线覆盖被测条目后整体写出；
   // 缺失的文件（如 skill-bindings.json、directory-mapping.json）回退出厂捆绑。
-  await writeRealModelBindings(agentDir, target!, { agentIds: ['writer'] })
+  await writeRealModelBindings(agentDir, target!, { agentIds: ['novel-writer'] })
   await seedRealModelProvider(agentDir, target!, identityCipher)
   // 以下写入相互独立（仅依赖上方 mkdir），并行收敛
   await Promise.all([
@@ -90,7 +90,7 @@ beforeAll(async () => {
     writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        writer: ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'count_words'],
+        'novel-writer': ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'count_words'],
       },
     }), 'utf-8'),
     writeFile(join(root, '正文', '第一章.txt'), '剑客推开酒馆的门，风雪灌了进来。', 'utf-8'),
@@ -134,7 +134,7 @@ describeReal('真实模型：dsh 完整链路', () => {
     const session = await createDshSession({
       agentDir,
       cwd: root,
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'real-novel', sessionId: 'real-session', taskId: 'real-task', hostSurface: 'novel' },
     })
     const unsubscribe = session.subscribe((event: DshSessionEvent) => {
@@ -158,7 +158,7 @@ describeReal('真实模型：dsh 完整链路', () => {
     const session = await createDshSession({
       agentDir,
       cwd: root,
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'real-novel', sessionId: 'real-session', taskId: 'real-task', hostSurface: 'novel' },
     })
     const unsubscribe = session.subscribe((event: DshSessionEvent) => {

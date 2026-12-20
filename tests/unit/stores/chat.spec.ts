@@ -35,7 +35,7 @@ type UuidString = `${string}-${string}-${string}-${string}-${string}`
 
 /** 构造测试用 AgentMeta */
 function makeAgent(agentId: AgentId, label: string, directory: string | null = null): AgentMeta {
-  return { agentId, label, directory, trigger: directory ? 'auto' : 'manual', kind: 'builtin' }
+  return { agentId, label, directory, trigger: directory ? 'auto' : 'manual', kind: 'builtin', domain: 'novel' }
 }
 
 /** 设置 window.inkmind IPC mock */
@@ -78,8 +78,8 @@ describe('04-chat-window store', () => {
   describe('TC-04-SC2-001：代理下拉列表展示', () => {
     it('loadAgents 成功时设置 agents 列表', async () => {
       const agents = [
-        makeAgent('worldview', '世界观设计代理', '设计/世界观/'),
-        makeAgent('character', '角色设计代理', '设计/角色设计/'),
+        makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/'),
+        makeAgent('novel-character', '角色设计代理', '设计/角色设计/'),
         makeAgent('consistency' as AgentId, '一致性检查代理', null),
         makeAgent('brainstorm' as AgentId, '灵感脑暴代理', null),
       ]
@@ -98,12 +98,12 @@ describe('04-chat-window store', () => {
   describe('TC-04-SC2-002：无对话历史时直接切换代理', () => {
     it('hasActiveChat=false 时切换代理不阻塞', async () => {
       const agents = [
-        makeAgent('worldview', '世界观设计代理', '设计/世界观/'),
+        makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/'),
         // 目标代理必须在本地列表中：否则 switchAgent 成功分支的 `if (agent)` 静默保留旧 currentAgent，用例走兜底路径而非正常切换路径
-        makeAgent('character', '角色设计代理', '设计/角色设计/'),
+        makeAgent('novel-character', '角色设计代理', '设计/角色设计/'),
       ]
       setupInkmindMock({
-        switch: vi.fn().mockResolvedValue({ agentId: 'character', switched: true }),
+        switch: vi.fn().mockResolvedValue({ agentId: 'novel-character', switched: true }),
         list: vi.fn().mockResolvedValue({ agents }),
       })
       const store = useChatStore()
@@ -112,7 +112,7 @@ describe('04-chat-window store', () => {
 
       expect(store.hasActiveChat).toBe(false)
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
 
       expect(store.messages).toHaveLength(0)
       expect(store.chatState).toBe('idle')
@@ -138,7 +138,7 @@ describe('04-chat-window store', () => {
 
   describe('TC-04-SC2-004：switchAgent IPC 异常回退（任务运行中拒绝由 switched:false 分支覆盖，见「异步任务生命周期」小节）', () => {
     it('switchAgent IPC 失败时提示错误且代理不变', async () => {
-      const agents = [makeAgent('worldview', '世界观设计代理', '设计/世界观/')]
+      const agents = [makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/')]
       setupInkmindMock({
         switch: vi.fn().mockRejectedValue(new Error('task_running')),
         list: vi.fn().mockResolvedValue({ agents }),
@@ -148,7 +148,7 @@ describe('04-chat-window store', () => {
       store.currentAgent = store.agents[0]
       const originalAgent = store.currentAgent
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
 
       expect(discreteMessage.error).toHaveBeenCalledWith(expect.stringContaining('切换代理失败'))
       expect(store.currentAgent).toBe(originalAgent)
@@ -158,11 +158,11 @@ describe('04-chat-window store', () => {
   describe('TC-04-SC2-010：切换后保留 fileScope', () => {
     it('switchAgent 成功后保留已选择的文件范围', async () => {
       const agents = [
-        makeAgent('worldview', '世界观设计代理', '设计/世界观/'),
-        makeAgent('character', '角色设计代理', '设计/角色设计/'),
+        makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/'),
+        makeAgent('novel-character', '角色设计代理', '设计/角色设计/'),
       ]
       setupInkmindMock({
-        switch: vi.fn().mockResolvedValue({ agentId: 'character', switched: true }),
+        switch: vi.fn().mockResolvedValue({ agentId: 'novel-character', switched: true }),
         list: vi.fn().mockResolvedValue({ agents }),
       })
       const store = useChatStore()
@@ -172,7 +172,7 @@ describe('04-chat-window store', () => {
       store.addFileScope([fileItem])
       expect(store.fileScope).toHaveLength(1)
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
 
       expect(store.fileScope).toEqual([fileItem])
     })
@@ -181,11 +181,11 @@ describe('04-chat-window store', () => {
   describe('TC-04-SC2-011：切换后清空 taskId', () => {
     it('switchAgent 成功后 activeTaskId 清空为 null', async () => {
       const agents = [
-        makeAgent('worldview', '世界观设计代理', '设计/世界观/'),
-        makeAgent('character', '角色设计代理', '设计/角色设计/'),
+        makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/'),
+        makeAgent('novel-character', '角色设计代理', '设计/角色设计/'),
       ]
       setupInkmindMock({
-        switch: vi.fn().mockResolvedValue({ agentId: 'character', switched: true }),
+        switch: vi.fn().mockResolvedValue({ agentId: 'novel-character', switched: true }),
         list: vi.fn().mockResolvedValue({ agents }),
       })
       const store = useChatStore()
@@ -193,7 +193,7 @@ describe('04-chat-window store', () => {
       store.currentAgent = store.agents[0]
       store.activeTaskId = 'task-123'
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
 
       expect(store.activeTaskId).toBeNull()
     })
@@ -228,7 +228,7 @@ describe('04-chat-window store', () => {
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-fixed-context', accepted: true }),
       })
       const store = useChatStore()
-      store.currentAgent = makeAgent('general', '通用代理')
+      store.currentAgent = makeAgent('novel-general', '通用代理')
       store.addFileScope([{ path: 'AGENTS.md', source: 'workspace', kind: 'file', label: 'AGENTS.md' }])
 
       expect(store.fileScope).toHaveLength(0)
@@ -255,7 +255,7 @@ describe('04-chat-window store', () => {
 
   describe('TC-04-SC4-001：流式输出逐字显示', () => {
     it('sendMessage 成功时 chatState 从 sending 转为 streaming 并创建 assistant 消息', async () => {
-      const agent = makeAgent('worldview', '世界观设计代理', '设计/世界观/')
+      const agent = makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -275,7 +275,7 @@ describe('04-chat-window store', () => {
 
     it('appendDelta 追加内容到最后一条 assistant 消息', async () => {
       const store = useChatStore()
-      const agent = makeAgent('worldview', '世界观设计代理', '设计/世界观/')
+      const agent = makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -292,7 +292,7 @@ describe('04-chat-window store', () => {
   describe('TC-04-SC4-002：流式输出完成', () => {
     it('markStreamingDone 将 chatState 转为 done 并清空 activeTaskId', async () => {
       const store = useChatStore()
-      const agent = makeAgent('worldview', '世界观设计代理', '设计/世界观/')
+      const agent = makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -312,7 +312,7 @@ describe('04-chat-window store', () => {
 
   describe('TC-04-SC4-004：用户中止对话', () => {
     it('abortChat 调用 IPC 并将 chatState 转为 aborted，消息置中性 aborted 标记', async () => {
-      const agent = makeAgent('worldview', '世界观设计代理', '设计/世界观/')
+      const agent = makeAgent('novel-worldview', '世界观设计代理', '设计/世界观/')
       const ag = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
         abort: vi.fn().mockResolvedValue({ aborted: true }),
@@ -377,7 +377,7 @@ describe('04-chat-window store', () => {
 
   describe('可靠文件写入提案', () => {
     it('普通消息不携带写入上下文', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       const ag = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-normal', accepted: true }),
       })
@@ -389,7 +389,7 @@ describe('04-chat-window store', () => {
       // 会话 ID 为 store 内部状态（不再导出）：crypto.randomUUID 桩值即当前会话键；
       // 空闲发送恒带投递方式（缺省插话，空闲时与普通发送等价）
       expect(ag.chat).toHaveBeenCalledWith({
-        agentId: 'writer',
+        agentId: 'novel-writer',
         text: '请分析这段文字',
         sessionId: '00000000-0000-4000-8000-000000000000',
         delivery: 'steer',
@@ -409,7 +409,7 @@ describe('04-chat-window store', () => {
       let uuidIndex = 0
       vi.mocked(crypto.randomUUID).mockImplementation(() => uuidSequence[uuidIndex++] as UuidString)
       const store = useChatStore()
-      store.currentAgent = makeAgent('writer', '写作代理', '正文/')
+      store.currentAgent = makeAgent('novel-writer', '写作代理', '正文/')
       const pending = store.sendMessage('旧请求')
 
       await store.newSession()
@@ -422,21 +422,21 @@ describe('04-chat-window store', () => {
     })
 
     it('切换被拒绝时保留对话并回到 ready', async () => {
-      setupInkmindMock({ switch: vi.fn().mockResolvedValue({ agentId: 'character', switched: false, reason: 'task_running' }) })
+      setupInkmindMock({ switch: vi.fn().mockResolvedValue({ agentId: 'novel-character', switched: false, reason: 'task_running' }) })
       const store = useChatStore()
-      store.currentAgent = makeAgent('writer', '写作代理', '正文/')
+      store.currentAgent = makeAgent('novel-writer', '写作代理', '正文/')
       store.messages.push({ id: 'message', role: 'user', content: '保留', timestamp: '', streamState: 'done' })
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
 
       expect(store.messages).toHaveLength(1)
-      expect(store.currentAgent?.agentId).toBe('writer')
+      expect(store.currentAgent?.agentId).toBe('novel-writer')
     })
   })
 
   describe('failureMessage', () => {
     it('sendMessage IPC 失败时设置 failureReason（超时）', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockRejectedValue(new Error('timeout: request timed out')),
       })
@@ -451,7 +451,7 @@ describe('04-chat-window store', () => {
     })
 
     it('sendMessage IPC 失败时设置 failureReason（API key）', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockRejectedValue(new Error('api key 认证失败')),
       })
@@ -465,7 +465,7 @@ describe('04-chat-window store', () => {
     })
 
     it('sendMessage IPC 失败时设置 failureReason（普通错误）', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockRejectedValue(new Error('unknown error')),
       })
@@ -479,7 +479,7 @@ describe('04-chat-window store', () => {
     })
 
     it('markStreamingError 设置 failureReason', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -496,7 +496,7 @@ describe('04-chat-window store', () => {
 
   describe('TC-04-SC4-003：流式输出错误', () => {
     it('markStreamingError 将 chatState 转为 error', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -513,7 +513,7 @@ describe('04-chat-window store', () => {
 
   describe('TC-04-SC4-007：代理越权写入外部文件提示', () => {
     it('markStreamingError 处理 EAGENT_PERM 错误码', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -562,7 +562,7 @@ describe('04-chat-window store', () => {
   describe('会话前模型预览', () => {
     it('loadAgents 后按生效模型填充预览（供应商名/模型/最大窗口，占用为空）', async () => {
       const ag = setupInkmindMock({
-        list: vi.fn().mockResolvedValue({ agents: [makeAgent('general', '通用代理')] }),
+        list: vi.fn().mockResolvedValue({ agents: [makeAgent('novel-general', '通用代理')] }),
         effectiveModel: vi.fn().mockResolvedValue({
           model: { providerId: 'provider-1', providerName: '深度求索', modelId: 'deepseek-chat', contextWindow: 128000 },
         }),
@@ -571,7 +571,7 @@ describe('04-chat-window store', () => {
       await store.loadAgents()
       await vi.waitFor(() => expect(store.displayedContextUsage).not.toBeNull())
 
-      expect(ag.effectiveModel).toHaveBeenCalledWith({ agentId: 'general' })
+      expect(ag.effectiveModel).toHaveBeenCalledWith({ agentId: 'novel-general' })
       expect(store.displayedContextUsage).toEqual({
         taskId: 'model-preview',
         provider: 'provider-1',
@@ -585,7 +585,7 @@ describe('04-chat-window store', () => {
 
     it('未绑定且无全局默认模型时预览为空', async () => {
       const ag = setupInkmindMock({
-        list: vi.fn().mockResolvedValue({ agents: [makeAgent('general', '通用代理')] }),
+        list: vi.fn().mockResolvedValue({ agents: [makeAgent('novel-general', '通用代理')] }),
         effectiveModel: vi.fn().mockResolvedValue({ model: null }),
       })
       const store = useChatStore()
@@ -600,7 +600,7 @@ describe('04-chat-window store', () => {
 
     it('任务用量到达后展示源让位给任务快照', async () => {
       setupInkmindMock({
-        list: vi.fn().mockResolvedValue({ agents: [makeAgent('general', '通用代理')] }),
+        list: vi.fn().mockResolvedValue({ agents: [makeAgent('novel-general', '通用代理')] }),
         effectiveModel: vi.fn().mockResolvedValue({
           model: { providerId: 'provider-1', providerName: '深度求索', modelId: 'deepseek-chat', contextWindow: 128000 },
         }),
@@ -620,15 +620,15 @@ describe('04-chat-window store', () => {
         .mockResolvedValueOnce({ model: { providerId: 'p1', providerName: '甲', modelId: 'm1' } })
         .mockResolvedValueOnce({ model: { providerId: 'p2', providerName: '乙', modelId: 'm2', contextWindow: 64000 } })
       setupInkmindMock({
-        list: vi.fn().mockResolvedValue({ agents: [makeAgent('general', '通用代理'), makeAgent('character', '角色设计代理')] }),
-        switch: vi.fn().mockResolvedValue({ agentId: 'character', switched: true }),
+        list: vi.fn().mockResolvedValue({ agents: [makeAgent('novel-general', '通用代理'), makeAgent('novel-character', '角色设计代理')] }),
+        switch: vi.fn().mockResolvedValue({ agentId: 'novel-character', switched: true }),
         effectiveModel,
       })
       const store = useChatStore()
       await store.loadAgents()
       await vi.waitFor(() => expect(store.displayedContextUsage?.providerName).toBe('甲'))
 
-      await store.switchAgent('character')
+      await store.switchAgent('novel-character')
       await vi.waitFor(() => expect(store.displayedContextUsage?.providerName).toBe('乙'))
       expect(store.displayedContextUsage?.contextWindow).toBe(64000)
     })
@@ -638,7 +638,7 @@ describe('04-chat-window store', () => {
     it('无 retryContext 时不做任何操作', () => {
       const ag = setupInkmindMock({ chat: vi.fn() })
       const store = useChatStore()
-      store.currentAgent = makeAgent('writer', '写作代理', '正文/')
+      store.currentAgent = makeAgent('novel-writer', '写作代理', '正文/')
       const msg = { id: '1', role: 'assistant' as const, content: 'hi', timestamp: '', streamState: 'done' as const }
       store.retryMessage(msg)
       // 未发起任何重试：不调用 chat，消息列表保持为空
@@ -695,23 +695,23 @@ describe('04-chat-window store', () => {
   describe('switchAgent with loaded agents', () => {
     it('switchAgent 找到 agent 时设置 currentAgent', async () => {
       const agents = [
-        makeAgent('writer', '写作代理', '正文/'),
-        makeAgent('character', '角色设计代理', '设计/角色设计/'),
+        makeAgent('novel-writer', '写作代理', '正文/'),
+        makeAgent('novel-character', '角色设计代理', '设计/角色设计/'),
       ]
       setupInkmindMock({
         list: vi.fn().mockResolvedValue({ agents }),
-        switch: vi.fn().mockResolvedValue({ switched: true, agentId: 'character' }),
+        switch: vi.fn().mockResolvedValue({ switched: true, agentId: 'novel-character' }),
       })
       const store = useChatStore()
       await store.loadAgents()
-      await store.switchAgent('character')
-      expect(store.currentAgent?.agentId).toBe('character')
+      await store.switchAgent('novel-character')
+      expect(store.currentAgent?.agentId).toBe('novel-character')
     })
   })
 
   describe('retryMessage with context', () => {
     it('有 retryContext 且无活跃对话时发起重试', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       const ag = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-2', accepted: true }),
       })
@@ -725,7 +725,7 @@ describe('04-chat-window store', () => {
         timestamp: '',
         streamState: 'done' as const,
         // sessionId 与当前会话一致，重试响应才会被接受
-        retryContext: { text: 'retry', agentId: 'writer' as const, sessionId: '00000000-0000-4000-8000-000000000000', fileScope: [], options: {} }
+        retryContext: { text: 'retry', agentId: 'novel-writer' as const, sessionId: '00000000-0000-4000-8000-000000000000', fileScope: [], options: {} }
       }
       store.retryMessage(msg)
 
@@ -740,7 +740,7 @@ describe('04-chat-window store', () => {
 
   describe('newSession with active task', () => {
     it('有活跃任务时先中止再新建会话', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
         abort: vi.fn().mockResolvedValue({ aborted: true }),
@@ -758,7 +758,7 @@ describe('04-chat-window store', () => {
 
   describe('abortChat error', () => {
     it('abort IPC 失败时保留本地 aborted 终态（本地终态先行，不回滚）', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
         abort: vi.fn().mockRejectedValue(new Error('abort failed')),
@@ -776,7 +776,7 @@ describe('04-chat-window store', () => {
 
   describe('markStreamingDone fallback', () => {
     it('无内容时标记为 error', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -793,7 +793,7 @@ describe('04-chat-window store', () => {
 
   describe('appendDelta buffered', () => {
     it('消息不存在时缓冲，消息创建后冲刷入消息', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
@@ -810,7 +810,7 @@ describe('04-chat-window store', () => {
 
   describe('appendReasoning buffered', () => {
     it('消息不存在时缓冲，消息创建后冲刷入消息', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
@@ -824,7 +824,7 @@ describe('04-chat-window store', () => {
 
   describe('appendToolEvent buffered', () => {
     it('消息不存在时缓冲，消息创建后冲刷入消息', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
@@ -839,7 +839,7 @@ describe('04-chat-window store', () => {
 
   describe('appendToolEvent with message', () => {
     it('同 callId 的 start/end 合并为单卡片并回填终态', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -864,7 +864,7 @@ describe('04-chat-window store', () => {
 
   describe('appendReasoning with message', () => {
     it('思考增量初始化 reasoning', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -878,7 +878,7 @@ describe('04-chat-window store', () => {
     })
 
     it('连续思考增量追加到同一张卡', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -895,7 +895,7 @@ describe('04-chat-window store', () => {
 
   describe('sendMessage with fileScope', () => {
     it('带 fileScope 发送消息', async () => {
-      const agent = makeAgent('writer', '写作代理', '正文/')
+      const agent = makeAgent('novel-writer', '写作代理', '正文/')
       const ag = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }),
       })
@@ -948,7 +948,7 @@ describe('04-chat-window store', () => {
 
   describe('斜杠技能解析', () => {
     it('命中技能：手势原样发送（官方 dsh-tool-skill 据此注入技能正文）', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       const mock = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-slash', accepted: true }),
       })
@@ -963,7 +963,7 @@ describe('04-chat-window store', () => {
     })
 
     it('未匹配技能时原样发送', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       const mock = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-noskill', accepted: true }),
       })
@@ -976,7 +976,7 @@ describe('04-chat-window store', () => {
     })
 
     it('大小写变体命中技能：命令词归一为 manifest 精确 id', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       const mock = setupInkmindMock({
         chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-slash-case', accepted: true }),
       })
@@ -993,13 +993,13 @@ describe('04-chat-window store', () => {
 
   describe('appendSubSessionEvent', () => {
     it('消息不存在时缓冲，消息创建后冲刷入子会话卡片', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-1', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       // 早到事件：归属消息尚未创建，进入缓冲队列（stream-host pushSubSession）待补发
-      store.appendSubSessionEvent({ taskId: 'task-1', subTaskId: 'sub-1', agentId: 'writer', phase: 'start' })
-      store.appendSubSessionEvent({ taskId: 'task-1', subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: 'text' })
+      store.appendSubSessionEvent({ taskId: 'task-1', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start' })
+      store.appendSubSessionEvent({ taskId: 'task-1', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: 'text' })
 
       await store.sendMessage('hi')
 
@@ -1010,7 +1010,7 @@ describe('04-chat-window store', () => {
     })
 
     it('新建子会话卡片', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-sub', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
@@ -1022,24 +1022,24 @@ describe('04-chat-window store', () => {
     })
 
     it('delta 追加文本', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-delta', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'writer', phase: 'start' })
-      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: '子代理' })
-      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: '输出' })
+      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start' })
+      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: '子代理' })
+      store.appendSubSessionEvent({ taskId: 'task-delta', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: '输出' })
       expect(store.messages[1].subSessions![0].text).toBe('子代理输出')
     })
 
     it('done 标记完成并把摘要并入正文（提案车道退役后终态无提案路径）', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-done', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-done', subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: '完成' })
+      store.appendSubSessionEvent({ taskId: 'task-done', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: '完成' })
       const sub = store.messages[1].subSessions![0]
       expect(sub.status).toBe('done')
       // 摘要单独到达时并入卡片正文（与 delta 共用同一 text 字段，先到者为准）
@@ -1049,25 +1049,25 @@ describe('04-chat-window store', () => {
     })
 
     it('error 标记失败', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-err', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-err', subTaskId: 'sub-1', agentId: 'writer', phase: 'error', error: '执行失败' })
+      store.appendSubSessionEvent({ taskId: 'task-err', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'error', error: '执行失败' })
       const sub = store.messages[1].subSessions![0]
       expect(sub.status).toBe('error')
       expect(sub.error).toBe('执行失败')
     })
 
     it('tool 阶段创建并更新工具事件', async () => {
-      const agent = makeAgent('writer', '写作代理')
+      const agent = makeAgent('novel-writer', '写作代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-tool', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-tool', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
-      store.appendSubSessionEvent({ taskId: 'task-tool', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
+      store.appendSubSessionEvent({ taskId: 'task-tool', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+      store.appendSubSessionEvent({ taskId: 'task-tool', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
       const tools = store.messages[1].subSessions![0].toolEvents
       expect(tools).toBeDefined()
       expect(tools!.length).toBe(1)
@@ -1076,30 +1076,30 @@ describe('04-chat-window store', () => {
     })
 
     it('reasoning 阶段写入深度思考卡片，done 后 loading 置否', async () => {
-      const agent = makeAgent('general', '通用代理')
+      const agent = makeAgent('novel-general', '通用代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-think', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'writer', phase: 'start' })
-      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning', delta: '分析' })
-      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning', delta: '结构' })
+      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start' })
+      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: '分析' })
+      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: '结构' })
       let sub = store.messages[1].subSessions![0]
       expect(sub.reasoning).toMatchObject({ content: '分析结构', loading: true })
-      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: '完成' })
+      store.appendSubSessionEvent({ taskId: 'task-think', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: '完成' })
       sub = store.messages[1].subSessions![0]
       expect(sub.reasoning?.loading).toBe(false)
       expect(sub.status).toBe('done')
     })
 
     it('tool end 相位携带 resultSummary 与 success', async () => {
-      const agent = makeAgent('general', '通用代理')
+      const agent = makeAgent('novel-general', '通用代理')
       setupInkmindMock({ chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'task-tool2', accepted: true }) })
       const store = useChatStore()
       store.currentAgent = agent
       await store.sendMessage('编排任务')
-      store.appendSubSessionEvent({ taskId: 'task-tool2', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
-      store.appendSubSessionEvent({ taskId: 'task-tool2', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end', resultSummary: '文件内容', success: true })
+      store.appendSubSessionEvent({ taskId: 'task-tool2', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+      store.appendSubSessionEvent({ taskId: 'task-tool2', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end', resultSummary: '文件内容', success: true })
       const tool = store.messages[1].subSessions![0].toolEvents![0]
       expect(tool.resultSummary).toBe('文件内容')
       expect(tool.success).toBe(true)

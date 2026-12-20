@@ -67,9 +67,9 @@ test('PT-001: 设置页代理与提示词合并面板可编辑保存', async () 
   await configModal.getByRole('button', { name: '完成' }).click()
   await expect(configModal).toBeHidden()
 
-  await panel.locator('.agent-list-item').filter({ hasText: '通用代理' }).getByRole('button', { name: '设置' }).click()
+  await panel.locator('.agent-list-item').filter({ hasText: '小说通用代理' }).getByRole('button', { name: '设置' }).click()
   await expect(configModal).toBeVisible()
-  const generalInput = configModal.locator('#agent-prompt-general textarea')
+  const generalInput = configModal.locator('#agent-prompt-novel-general textarea')
   await expect(generalInput).toBeVisible()
   await generalInput.fill('E2E 通用代理人设')
   await configModal.getByRole('button', { name: '保存配置' }).click()
@@ -92,7 +92,7 @@ test('PT-003: 可迁移配置无用户环境绑定，凭据隔离到 local/ 且�
   ])
   await Promise.all([
     writeFile(join(inkmindDir, 'agents', 'tool-bindings.json'), JSON.stringify({
-      bindings: { ...factoryToolBindings.bindings, writer: ['read', 'write'] },
+      bindings: { ...factoryToolBindings.bindings, 'novel-writer': ['read', 'write'] },
     }, null, 2), 'utf-8'),
     writeFile(join(inkmindDir, 'agents', 'skill-bindings.json'), JSON.stringify(factoryBindings, null, 2), 'utf-8'),
   ])
@@ -106,7 +106,7 @@ test('PT-003: 可迁移配置无用户环境绑定，凭据隔离到 local/ 且�
   }
   // 定制随行迁移：全量文件内容完整（复制 .inkmind/ 即迁移定制）
   const toolBindingsFile = await readJson<FactoryToolBindings>(join(inkmindDir, 'agents', 'tool-bindings.json'))
-  expect(toolBindingsFile.bindings.writer).toEqual(['read', 'write'])
+  expect(toolBindingsFile.bindings['novel-writer']).toEqual(['read', 'write'])
 
   // 创建带 API Key 的供应商：凭据必须落在 local/auth.json，旧路径 auth.json 不再出现
   await session.page.evaluate(async () => {
@@ -163,7 +163,7 @@ test('PT-004: 带预设的设置页提供恢复默认并落盘内置预设', asy
     join(session.workspaceRoot, '.inkmind', 'agents', 'tool-bindings.json'),
   )
   // 出厂 writer 绑定逐字对账（恢复默认后工作空间副本与捆绑出厂等价）
-  expect(restoredBindings.bindings.writer).toEqual((await readFactoryJson<FactoryToolBindings>('agents/tool-bindings.json')).bindings.writer)
+  expect(restoredBindings.bindings['novel-writer']).toEqual((await readFactoryJson<FactoryToolBindings>('agents/tool-bindings.json')).bindings['novel-writer'])
 
   // 选区快捷操作：恢复默认即落盘
   await navigateTo(session.page, '#/settings')

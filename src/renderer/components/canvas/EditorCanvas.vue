@@ -30,6 +30,7 @@
         :file-type="activeTab.fileType"
         :path="activeTab.path"
         :disabled="effectiveMode === 'preview' || isLocked"
+        :save-disabled="isLocked"
         :disabled-reason="effectiveMode === 'preview' ? '预览模式下只读，切回「编辑」或「分屏」视图后可用' : isLocked ? '文件已锁定，解除锁定后可编辑' : undefined"
         :view-mode="viewMode"
         :effective-view-mode="effectiveMode"
@@ -701,6 +702,8 @@ const isBodyFile = computed(() => props.activeTab?.path.startsWith(`${C().dirNam
 // AI 子菜单仅悬停出现，无法并入钳制宽度，改以「主菜单+子菜单」总宽判定右缘溢出并翻转子菜单
 // 展开方向，见 .menu-flip）
 function handleContextMenu(event: MouseEvent) {
+  // 结构模式（剧本卡片）由可见 DOM 输入承载：放行原生右键菜单，避免操作隐藏的 CodeMirror 选区
+  if (props.structureMode) return
   // CM6 搜索面板（.ink-search-panel）早退放行原生菜单：面板输入框的右键粘贴/拷贝不被画布菜单吞掉
   if ((event.target as HTMLElement | null)?.closest('.ink-search-panel')) return
   // 预览态是只读文档面：没有编辑类操作，原生菜单（复制/全选/搜索选中文本）是这里唯一的鼠标取词入口。
@@ -1552,7 +1555,7 @@ function selectedPreviewText(): string {
  * 编辑面仍走 CM6 面板。返回是否真正打开：对比标签/无视图时不适用，调用方据此给可感知提示。
  */
 function openSearch(focusReplace = false): boolean {
-  if (props.activeTab?.kind === 'diff') return false
+  if (props.activeTab?.kind === 'diff' || props.structureMode) return false
   if (isPreviewSurface.value) {
     // focusReplace 在预览面降级为纯查找：不展示替换行，也不改写渲染后的 DOM
     void focusReplace
@@ -1568,7 +1571,7 @@ function openSearch(focusReplace = false): boolean {
 /** 把焦点归还编辑器（全局替换遮罩/全局搜索面板关闭后的统一出口）：无 CM 视图时返回 false */
 function focusEditor(): boolean {
   const view = editorView.value
-  if (!view) return false
+  if (!view || props.structureMode) return false
   view.focus()
   return true
 }
@@ -1576,7 +1579,7 @@ function focusEditor(): boolean {
  *  偏移以磁盘内容为基准，缓冲与磁盘不一致时由 CM6 按 doc 长度钳制，不抛错 */
 function revealMatchRange(from: number, to: number) {
   const view = editorView.value
-  if (!view || isPreviewSurface.value) return
+  if (!view || isPreviewSurface.value || props.structureMode) return
   const clampedFrom = Math.min(Math.max(0, from), view.state.doc.length)
   const clampedTo = Math.min(Math.max(clampedFrom, to), view.state.doc.length)
   view.focus()
@@ -1587,7 +1590,7 @@ function revealMatchRange(from: number, to: number) {
  *  只改编辑器缓冲，落盘仍走既有自动保存/版本历史车道。 */
 function insertText(text: string): boolean {
   const view = editorView.value
-  if (!view || props.isLocked || isPreviewSurface.value) return false
+  if (!view || props.isLocked || isPreviewSurface.value || props.structureMode) return false
   const range = view.state.selection.main
   view.dispatch({
     changes: { from: range.from, to: range.to, insert: text },

@@ -65,9 +65,9 @@ async function writeToolBindingsFile(content: unknown, raw?: string): Promise<vo
 
 describe('严格出厂读取器的兜底姿态', () => {
   it('捆绑工具绑定含 general 行：合法条目（通用代理与其余内置代理同表维护）', async () => {
-    await writeBundledToolBindings({ bindings: { [C().agents.generalId]: ['read'] } })
+    await writeBundledToolBindings({ bindings: { [C().agents.novelGeneralId]: ['read'] } })
 
-    await expect(effectiveToolBindings(dir)).resolves.toEqual({ [C().agents.generalId]: ['read'] })
+    await expect(effectiveToolBindings(dir)).resolves.toEqual({ [C().agents.novelGeneralId]: ['read'] })
   })
 
   it('捆绑工具绑定结构损坏 + 工作空间副本缺失：错误上抛而非静默按空表放行', async () => {
@@ -84,9 +84,9 @@ describe('严格出厂读取器的兜底姿态', () => {
   })
 
   it('工作空间副本的 general 行原样保留（删它等于把通用代理削成零工具）', async () => {
-    await writeToolBindingsFile({ bindings: { [C().agents.generalId]: ['read', 'write'] } })
+    await writeToolBindingsFile({ bindings: { [C().agents.novelGeneralId]: ['read', 'write'] } })
 
-    await expect(effectiveToolBindings(dir)).resolves.toEqual({ [C().agents.generalId]: ['read', 'write'] })
+    await expect(effectiveToolBindings(dir)).resolves.toEqual({ [C().agents.novelGeneralId]: ['read', 'write'] })
   })
 
   it('工作空间副本存在时以副本为真源：捆绑损坏不升级为整体失效', async () => {

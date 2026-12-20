@@ -1,6 +1,6 @@
 ---
 name: import-novel
-projectKind: novel
+projectKind: global
 displayName: 导入外部小说
 version: 1.1.2
 description: 把可解码的外部小说（纯文本、Word docx、EPUB；PDF/MOBI/AZW3 只归档原件）导入成一本可继续创作的书：建匿名书并全量镜像原稿进资料库、识别书名、解析并搬运已写正文、归纳世界观与角色与大纲设计。用户在列表页「导入外部小说」入口选好稿后使用（导入授权由该入口登记；纯对话里只给路径时，先调用 import_novel 由宿主裁决授权，被拒后再引导用户用该入口或 CLI `novel import` 选稿）。

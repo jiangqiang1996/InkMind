@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { agentLabels, type AgentScope, type AgentMeta } from '../../shared/types/agent.js'
-import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, domainMatchesKind, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { effectiveScopes, defaultScopeFor } from '../fs/agent-config.js'
@@ -43,7 +43,7 @@ async function resolveScopes(): Promise<Record<string, AgentScope>> {
 
 /** 解析代理的作用域与展示名（内置走 scope-matrix + labels，自定义走 custom-agents.json 记录）：
  *  未命中任一侧按内置出厂默认域裁决，展示名回退 id 原文 */
-async function resolveScopeAndLabel(agentId: string): Promise<{ scope: AgentScope; label: string }> {
+async function resolveScopeAndLabel(agentId: string): Promise<{ scope: AgentScope; label: string; domain: WorkDomain }> {
   const dir = await inkmindDirOrNull()
   if (dir) {
     const custom = await listCustomAgents(dir).catch(err => {
@@ -51,11 +51,13 @@ async function resolveScopeAndLabel(agentId: string): Promise<{ scope: AgentScop
       return []
     })
     const record = custom.find(item => item.id === agentId)
-    if (record) return { scope: record.scope ?? 'novel', label: record.name }
+    if (record) return { scope: record.scope ?? 'novel', label: record.name, domain: record.domain }
   }
   const scopes = await resolveScopes()
   const labels = agentLabels()
-  return { scope: scopes[agentId] ?? defaultScopeFor(agentId), label: labels[agentId as keyof typeof labels] ?? agentId }
+  const builtinDomain = agentDomainOf(agentId)
+  const domain: WorkDomain = builtinDomain ?? ((scopes[agentId] ?? defaultScopeFor(agentId)) === 'list' ? 'global' : 'novel')
+  return { scope: scopes[agentId] ?? defaultScopeFor(agentId), label: labels[agentId as keyof typeof labels] ?? agentId, domain }
 }
 
 /** 作用域裁决（agentId 形状校验后的第二道）：scope=both 两侧放行；与发起域不符抛中文错误。
@@ -66,33 +68,36 @@ export async function assertAgentScopeForSender(
   agentId: string
 ): Promise<void> {
   const domain = domainOfSender(windowManager, event)
-  const { scope, label } = await resolveScopeAndLabel(agentId)
+  const { scope, label, domain: agentDomain } = await resolveScopeAndLabel(agentId)
   if (scope !== 'both' && scope !== domain) {
     // 文案由常量标签派生（agents.scopeLabels.list/novel）：域标签调整时主进程文案不漂移
     throw new Error(`代理「${label}」不可在${C().agents.scopeLabels[domain]}使用`)
   }
-  // 作品类型隔离：小说项目不出现剧本专属代理，剧本项目不出现小说专属代理
-  const novelId = event?.sender ? windowManager.getNovelIdByWebContents(event.sender) : null
-  const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
-  const projectKind = cwd ? detectProjectKind(cwd) : undefined
-  if (projectKind && !agentMatchesKind(agentId, projectKind)) {
-    throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+  // 领域隔离：工作台只允许本作品类型的专属代理，全局助手不进入作品工作台
+  if (domain === 'novel') {
+    if (agentDomain === 'global') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.novel}使用`)
+    const novelId = event?.sender ? windowManager.getNovelIdByWebContents(event.sender) : null
+    const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
+    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    if (projectKind && !domainMatchesKind(agentDomain, projectKind)) {
+      throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+    }
   }
 }
 
 /** 列表页全局通道专用裁决（GLOBAL_CHAT/GLOBAL_SWITCH_AGENT/GLOBAL_NEW_SESSION）：
  *  固定 list 域——全局通道只服务列表窗（requireGlobalWindow 已挡小说窗借用），sender 推断冗余 */
 export async function assertAgentScopeForList(agentId: string): Promise<void> {
-  const { scope, label } = await resolveScopeAndLabel(agentId)
-  if (scope === 'novel') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.list}使用`)
+  const { scope, label, domain: agentDomain } = await resolveScopeAndLabel(agentId)
+  if (scope === 'novel' || agentDomain !== 'global') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.list}使用`)
 }
 
 /** 小说域专用裁决（CLI run 按目标小说落入 novel 域）：与 sender 推断版同口径——
  *  作用域拒绝列表专用代理；同时按作品类型隔离（小说项目不出现剧本专属代理，反之亦然） */
 export async function assertAgentScopeForNovel(agentId: string, projectKind: WorkKind | null | undefined): Promise<void> {
-  const { scope, label } = await resolveScopeAndLabel(agentId)
-  if (scope === 'list') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.novel}使用`)
-  if (projectKind && !agentMatchesKind(agentId, projectKind)) {
+  const { scope, label, domain: agentDomain } = await resolveScopeAndLabel(agentId)
+  if (scope === 'list' || agentDomain === 'global') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.novel}使用`)
+  if (projectKind && !domainMatchesKind(agentDomain, projectKind)) {
     throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
 }
@@ -118,13 +123,20 @@ export async function listScopedAgents(
     const scope = scopes[agentId] ?? defaultScopeFor(agentId)
     if (!keep(scope)) continue
     const meta = decorate(agentId)
-    agents.push({ agentId, label: labels[agentId as keyof typeof labels] ?? agentId, directory: meta.directory, trigger: meta.trigger, kind: 'builtin' })
+    agents.push({
+      agentId,
+      label: labels[agentId as keyof typeof labels] ?? agentId,
+      directory: meta.directory,
+      trigger: meta.trigger,
+      kind: 'builtin',
+      domain: agentDomainOf(agentId) ?? (scope === 'list' ? 'global' : 'novel'),
+    })
   }
   for (const record of customs) {
     const scope = record.scope ?? 'novel'
     if (!keep(scope)) continue
     const meta = decorate(record.id)
-    agents.push({ agentId: record.id, label: record.name, directory: meta.directory, trigger: meta.trigger, kind: 'custom' })
+    agents.push({ agentId: record.id, label: record.name, directory: meta.directory, trigger: meta.trigger, kind: 'custom', domain: record.domain })
   }
   return agents
 }

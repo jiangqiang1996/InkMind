@@ -6,6 +6,8 @@ import type {
   WorkflowAttemptDetail,
   WorkflowCompletePayload,
   WorkflowDefinition,
+  WorkflowLoopProgress,
+  WorkflowNodeKind,
   WorkflowNodeProgressPayload,
   WorkflowNodeRunState,
   WorkflowNodeSettledPayload,
@@ -23,6 +25,9 @@ export interface WorkflowNodeLiveProgress {
   text: string
   reasoning: string
   tool: string
+  loop?: WorkflowLoopProgress
+  fileChanges?: string[]
+  truncated?: boolean
 }
 
 function nowIso(): string {
@@ -36,6 +41,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
   const activeRun = ref<WorkflowRun | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const runsError = ref<string | null>(null)
   const panelOpen = ref(false)
   const nodeProgress = ref<Record<string, WorkflowNodeLiveProgress>>({})
 
@@ -70,6 +76,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
     nodeProgress.value = {}
     loading.value = false
     error.value = null
+    runsError.value = null
     aiMode.clear('workflow')
   }
 
@@ -90,17 +97,19 @@ export const useWorkflowStore = defineStore('workflow', () => {
     } catch (err) {
       if (version === workflowsVersion && currentNovelId === novelId) error.value = describeThrown(err, '工作流列表加载失败')
     } finally {
-      if (version === workflowsVersion) loading.value = false
+      if (currentNovelId === novelId) loading.value = false
     }
   }
 
   async function loadRuns(novelId: string): Promise<void> {
     selectNovel(novelId)
     const version = ++runsVersion
+    runsError.value = null
     try {
       const result = await window.inkmind.workflow.runs({ novelId })
       if (version !== runsVersion || currentNovelId !== novelId) return
       runs.value = Array.isArray(result?.runs) ? result.runs : []
+      runsError.value = null
       const current = activeRun.value
       if (current && current.novelId === novelId) {
         const updated = runs.value.find(run => run.runId === current.runId)
@@ -113,24 +122,33 @@ export const useWorkflowStore = defineStore('workflow', () => {
       }
       if (!current || current.novelId === novelId) {
         const nextLive = runs.value.find(run => !isTerminalWorkflowRunStatus(run.status)) ?? null
-        if (nextLive) {
-          activeRun.value = nextLive
-          if (!aiMode.isBusy) aiMode.activate('workflow', nextLive.runId)
-        }
+        activeRun.value = nextLive
+        if (nextLive && !aiMode.isBusy) aiMode.activate('workflow', nextLive.runId)
       }
-    } catch {
-      // 历史加载失败不阻断画布编辑
+    } catch (err) {
+      if (version === runsVersion && currentNovelId === novelId) {
+        runsError.value = describeThrown(err, C().workflow.ui.runsLoadFailed)
+        console.warn('[workflow] 运行历史加载失败:', err)
+      }
     }
   }
 
-  async function createWorkflow(novelId: string, name: string, description?: string): Promise<WorkflowDefinition> {
+  async function createWorkflow(
+    novelId: string,
+    name: string,
+    options: { description?: string; templateId?: string } = {},
+  ): Promise<WorkflowDefinition> {
     selectNovel(novelId)
     const result = await window.inkmind.workflow.create({
       novelId,
       name,
-      ...(description !== undefined ? { description } : {}),
+      ...(options.description !== undefined ? { description: options.description } : {}),
+      ...(options.templateId !== undefined ? { templateId: options.templateId } : {}),
     })
-    if (currentNovelId === novelId) workflows.value = [result.workflow, ...workflows.value]
+    if (currentNovelId === novelId) {
+      workflowsVersion += 1
+      workflows.value = [result.workflow, ...workflows.value.filter(item => item.id !== result.workflow.id)]
+    }
     return result.workflow
   }
 
@@ -141,6 +159,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
   ): Promise<WorkflowDefinition> {
     const result = await window.inkmind.workflow.update({ novelId, workflowId, ...patch })
     if (currentNovelId === novelId) {
+      workflowsVersion += 1
       const index = workflows.value.findIndex(item => item.id === workflowId)
       if (index >= 0) workflows.value[index] = result.workflow
     }
@@ -150,7 +169,10 @@ export const useWorkflowStore = defineStore('workflow', () => {
   async function deleteWorkflow(novelId: string, workflowId: string): Promise<void> {
     const result = await window.inkmind.workflow.delete({ novelId, workflowId })
     if (!result.deleted) throw new Error(C().workflow.ui.notFound)
-    if (currentNovelId === novelId) workflows.value = workflows.value.filter(item => item.id !== workflowId)
+    if (currentNovelId === novelId) {
+      workflowsVersion += 1
+      workflows.value = workflows.value.filter(item => item.id !== workflowId)
+    }
     if (activeRun.value?.workflowId === workflowId) activeRun.value = null
   }
 
@@ -172,6 +194,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
       entryNodeId: workflow.graph.entryNodeId,
       nodeStates,
       transitions: [],
+      loopStack: [],
       stats: { nodeRuns: 0, attempts: 0 },
     }
   }
@@ -195,6 +218,8 @@ export const useWorkflowStore = defineStore('workflow', () => {
       if (optimistic) {
         activeRun.value = optimistic
         runs.value = [optimistic, ...runs.value.filter(run => run.runId !== result.runId)]
+      } else {
+        await loadRuns(novelId)
       }
       nodeProgress.value = {}
       aiMode.setTask(result.runId, 'workflow')
@@ -208,7 +233,11 @@ export const useWorkflowStore = defineStore('workflow', () => {
   async function abortRun(novelId: string, runId: string): Promise<void> {
     if (currentNovelId !== novelId) return
     const result = await window.inkmind.workflow.abort({ novelId, runId })
-    if (!result.aborted) throw new Error(C().workflow.ui.abortFinished)
+    if (!result.aborted) {
+      await loadRuns(novelId)
+      aiMode.clear('workflow', runId)
+      throw new Error(C().workflow.ui.abortFinished)
+    }
     if (activeRun.value?.runId === runId) {
       activeRun.value = { ...activeRun.value, status: 'aborted', finishedAt: nowIso(), terminalReason: C().workflow.ui.runAborted }
     }
@@ -234,7 +263,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
     return found
   }
 
-  function ensureNodeState(run: WorkflowRun, nodeId: string, kind: 'prompt' | 'review', title: string): WorkflowNodeRunState {
+  function ensureNodeState(run: WorkflowRun, nodeId: string, kind: WorkflowNodeKind, title: string): WorkflowNodeRunState {
     let state = run.nodeStates[nodeId]
     if (!state) {
       state = { nodeId, kind, title, status: 'pending', visits: [] }
@@ -261,7 +290,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
     state.status = 'running'
     const visit = ensureVisit(state, data.visit)
     visit.status = 'running'
-    if (!visit.attempts.some(item => item.attempt === data.attempt)) {
+    if (data.kind !== 'loop' && !visit.attempts.some(item => item.attempt === data.attempt)) {
       visit.attempts.push({ attempt: data.attempt, status: 'running', startedAt: nowIso() })
     }
     nodeProgress.value = { ...nodeProgress.value, [data.nodeId]: { text: '', reasoning: '', tool: '' } }
@@ -283,6 +312,11 @@ export const useWorkflowStore = defineStore('workflow', () => {
     if (data.toolEvent) {
       next.tool = `${data.toolEvent.tool} ${data.toolEvent.phase === 'start' ? '执行中' : data.toolEvent.success === false ? '失败' : '完成'}`
     }
+    if (data.fileChange) {
+      next.fileChanges = [...(next.fileChanges ?? []), data.fileChange.filePath].slice(-20)
+    }
+    if (data.truncated) next.truncated = true
+    if (data.loop) next.loop = data.loop
     nodeProgress.value = { ...nodeProgress.value, [data.nodeId]: next }
   }
 
@@ -292,13 +326,15 @@ export const useWorkflowStore = defineStore('workflow', () => {
     const state = ensureNodeState(run, data.nodeId, data.kind, data.title)
     const visit = ensureVisit(state, data.visit)
     let attempt = visit.attempts.find(item => item.attempt === data.attempt)
-    if (!attempt) {
+    if (!attempt && data.kind !== 'loop') {
       attempt = { attempt: data.attempt, status: data.status, startedAt: nowIso() }
       visit.attempts.push(attempt)
     }
-    attempt.status = data.status
-    attempt.finishedAt = nowIso()
-    if (data.error) attempt.error = data.error
+    if (attempt) {
+      attempt.status = data.status
+      attempt.finishedAt = nowIso()
+      if (data.error) attempt.error = data.error
+    }
     if (data.status === 'completed') {
       visit.status = 'completed'
       visit.finishedAt = nowIso()
@@ -312,6 +348,11 @@ export const useWorkflowStore = defineStore('workflow', () => {
     } else {
       // 失败尝试：仍待下一次重试或最终收口，节点保持运行态等待后续事件/终态
       run.status = 'running'
+    }
+    if (nodeProgress.value[data.nodeId]) {
+      const remaining = { ...nodeProgress.value }
+      delete remaining[data.nodeId]
+      nodeProgress.value = remaining
     }
   }
 
@@ -330,6 +371,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
 
   function handleComplete(data: WorkflowCompletePayload): void {
     const run = currentRunForEvents(data.runId)
+    if (run && isTerminalWorkflowRunStatus(run.status)) return
     if (run) {
       run.status = data.status
       run.currentNodeId = undefined
@@ -348,9 +390,11 @@ export const useWorkflowStore = defineStore('workflow', () => {
         }
       }
     }
-    if (data.status === 'completed') void notify(C().app.name, C().workflow.ui.runCompleted)
-    else if (data.status === 'failed') void notify(C().app.name, C().workflow.ui.runFailed)
-    else if (data.status === 'aborted') void notify(C().app.name, C().workflow.ui.runAborted)
+    if (run) {
+      if (data.status === 'completed') void notify(C().app.name, C().workflow.ui.runCompleted)
+      else if (data.status === 'failed') void notify(C().app.name, C().workflow.ui.runFailed)
+      else if (data.status === 'aborted') void notify(C().app.name, C().workflow.ui.runAborted)
+    }
     aiMode.clear('workflow', data.runId)
     nodeProgress.value = {}
     if (currentNovelId) void loadRuns(currentNovelId)
@@ -397,7 +441,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
   }
 
   return {
-    workflows, runs, activeRun, liveRun, activeWorkflow, loading, error, panelOpen, nodeProgress,
+    workflows, runs, activeRun, liveRun, activeWorkflow, loading, error, runsError, panelOpen, nodeProgress,
     hasActiveRun, runProgress,
     selectNovel, loadWorkflows, loadRuns, createWorkflow, updateWorkflow, deleteWorkflow,
     runWorkflow, abortRun, loadAttemptDetail, subscribeWorkflowEvents, togglePanel, setPanelOpen,

@@ -21,6 +21,8 @@ function makeRecord(overrides: Partial<CustomAgentRecord> = {}): CustomAgentReco
     tools: [],
     skills: [],
     model: { id: null },
+    scope: 'novel',
+    domain: 'novel',
     metadata: { createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
     ...overrides,
   }
@@ -248,7 +250,7 @@ describe('custom-agents store', () => {
       setupInkmindMock({ delete: vi.fn().mockResolvedValue({ success: false, reason: '系统预设代理不可删除' }) })
       const store = useCustomAgentsStore()
 
-      expect(await store.remove('general')).toBe('系统预设代理不可删除')
+      expect(await store.remove('novel-general')).toBe('系统预设代理不可删除')
     })
 
     it('删除被拒且无原因：回落 notFound 文案', async () => {

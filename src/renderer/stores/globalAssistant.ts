@@ -439,7 +439,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       console.warn('[global-assistant] 代理清单加载失败，回退缺省全局代理:', e)
       const labels = C().agents.labels
       const fallbackId = C().globalAssistant.agentId
-      agents.value = [{ agentId: fallbackId, label: labels[fallbackId] ?? fallbackId, directory: null, trigger: 'manual' as const, kind: 'builtin' as const }]
+      agents.value = [{ agentId: fallbackId, label: labels[fallbackId] ?? fallbackId, directory: null, trigger: 'manual' as const, kind: 'builtin' as const, domain: 'global' as const }]
       if (!currentAgent.value) currentAgent.value = agents.value[0] ?? null
     }
     if (generation !== agentsLoadGeneration) return
@@ -879,11 +879,15 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     const index = messages.value.findIndex(m => m.id === message.id)
     const targetId = message.forkTargetId
     if (index === -1 || !targetId) return false
+    const sessionAtFork = sessionId.value
     if (!await invokeFork(targetId)) return false
+    if (sessionId.value !== sessionAtFork) return false
     const tail = messages.value.slice(index)
     settleAfterRewind(index)
+    const sessionAtResend = sessionId.value
     const accepted = await sendMessage(text, undefined, false, 'steer', true)
     if (!accepted) {
+      if (sessionId.value !== sessionAtResend) return false
       messages.value = [...messages.value, ...tail]
       persistTranscriptNow()
       return false

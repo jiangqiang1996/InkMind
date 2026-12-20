@@ -73,7 +73,7 @@ describe('agent-presets 数据源容错（出厂捆绑损坏）', () => {
     // 工作空间无 agent-presets.yml（ENOENT）且出厂捆绑不可读 → 读取链整体失败
     mockReadBundledAgentPresets.mockRejectedValue(new Error('捆绑文件缺失'))
 
-    const persona = await buildAgentPersona(agentDir, 'writer')
+    const persona = await buildAgentPersona(agentDir, 'novel-writer')
 
     // base 与人设全空 → 空壳 persona（官方缺省开关），不阻断会话装配
     expect(persona).toEqual({ prefix: '', suffix: '', complete: false, includeRuntimeContext: true })

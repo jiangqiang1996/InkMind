@@ -119,6 +119,8 @@ function handleWheel(event: WheelEvent): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
+  // Ctrl/Meta 组合键属于编辑器全局字号缩放，不拦截
+  if (event.ctrlKey || event.metaKey || event.altKey) return
   let action: (() => void) | null = null
   if (event.key === '+' || event.key === '=') action = () => zoomBy(zoomStep.value)
   else if (event.key === '-') action = () => zoomBy(1 / zoomStep.value)

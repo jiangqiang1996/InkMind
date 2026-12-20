@@ -101,7 +101,7 @@ beforeEach(async () => {
     bindings: {
       ...factoryBindings,
       worldview: ['read', 'write', 'get_selection'],
-      'outline': ['read', 'write', 'get_selection'],
+      'novel-outline': ['read', 'write', 'get_selection'],
     },
   }), 'utf-8')
   // 全量代理配置文件 agent-presets.yml：base 与 worldview 人设按用例覆盖，其余代理沿用出厂
@@ -172,7 +172,7 @@ describeReal('真实模型：世界观生成全流程', () => {
   it('W1: worldview 代理生成世界观设定并写入 设计/世界观/（chat 直写）', { timeout: 300_000, retry: 2 }, async (ctx) => {
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
-      agentId: 'worldview',
+      agentId: 'novel-worldview',
       text: '请为本小说生成基础世界观设定，写入 设计/世界观/核心设定.md，包含力量体系、地理格局、历史纪元三部分。',
       sessionId: 'wv-direct',
     })
@@ -197,7 +197,7 @@ describeReal('真实模型：世界观生成全流程', () => {
 
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
-      agentId: 'worldview',
+      agentId: 'novel-worldview',
       text: '改写世界观核心设定',
       sessionId: 'wv-floating',
       sourcePath: '设计/世界观/核心设定.md',
@@ -228,7 +228,7 @@ describeReal('真实模型：世界观生成全流程', () => {
 
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
-      agentId: 'outline',
+      agentId: 'novel-outline',
       text: '基于已有世界观生成小说总纲，写入 总纲/00-总纲.md，包含主题、三幕结构、主要冲突。',
       sessionId: 'outline-direct',
     })

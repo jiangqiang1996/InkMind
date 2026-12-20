@@ -483,7 +483,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
     await store.loadAgents()
     const sessionBefore = store.sessionId
 
-    await store.switchAgent(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
 
     expect(discreteMessage.warning).toHaveBeenCalledWith(C().uiMessages.aiMutexBusy)
     expect(store.sessionId).toBe(sessionBefore)
@@ -497,7 +497,7 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
     const store = useGlobalAssistantStore()
     await store.loadAgents()
 
-    await store.switchAgent(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
 
     expect(discreteMessage.error).toHaveBeenCalledWith(C().uiMessages.failureGenericPrefix)
     expect(store.currentAgent?.agentId).toBe(C().globalAssistant.agentId)
@@ -506,41 +506,41 @@ describe('globalAssistant store — 发送中止与代理切换补充', () => {
   it('switchAgent：过期成功响应不覆盖更新的切换结果', async () => {
     const staleSwitch = Promise.withResolvers<{ agentId: string; switched: boolean }>()
     const { globalAssistant } = setupInkmindMock({
-      listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.writerId)] }),
+      listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.novelWriterId)] }),
       switchAgent: vi.fn()
         .mockReturnValueOnce(staleSwitch.promise)
-        .mockResolvedValueOnce({ agentId: C().agents.writerId, switched: true }),
+        .mockResolvedValueOnce({ agentId: C().agents.novelWriterId, switched: true }),
     })
     const store = useGlobalAssistantStore()
     await store.loadAgents()
 
     const stale = store.switchAgent('consistency')
-    await store.switchAgent(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
     staleSwitch.resolve({ agentId: 'consistency', switched: true })
     await stale
 
     expect(globalAssistant.switchAgent).toHaveBeenCalledTimes(2)
-    expect(store.currentAgent?.agentId).toBe(C().agents.writerId)
+    expect(store.currentAgent?.agentId).toBe(C().agents.novelWriterId)
   })
 
   it('switchAgent：过期请求失败静默（更新的切换可能已成功，不误导提示）', async () => {
     const staleSwitch = Promise.withResolvers<{ switched: boolean }>()
     setupInkmindMock({
-      listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.writerId)] }),
+      listAgents: vi.fn().mockResolvedValue({ agents: [makeAgent(C().globalAssistant.agentId), makeAgent(C().agents.novelWriterId)] }),
       switchAgent: vi.fn()
         .mockReturnValueOnce(staleSwitch.promise)
-        .mockResolvedValueOnce({ agentId: C().agents.writerId, switched: true }),
+        .mockResolvedValueOnce({ agentId: C().agents.novelWriterId, switched: true }),
     })
     const store = useGlobalAssistantStore()
     await store.loadAgents()
 
     const stale = store.switchAgent('consistency')
-    await store.switchAgent(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
     staleSwitch.reject(new Error('切换通道失败'))
     await stale
 
     expect(discreteMessage.error).not.toHaveBeenCalled()
-    expect(store.currentAgent?.agentId).toBe(C().agents.writerId)
+    expect(store.currentAgent?.agentId).toBe(C().agents.novelWriterId)
   })
 
   it('switchAgent：清单未命中目标代理时保持现代理（不悬挂空身份）', async () => {

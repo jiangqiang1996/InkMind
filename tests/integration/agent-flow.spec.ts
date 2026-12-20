@@ -159,8 +159,8 @@ beforeEach(async () => {
     writeFile(join(root, '.inkmind', 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        writer: ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
-        worldview: ['read', 'write'],
+        'novel-writer': ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
+        'novel-worldview': ['read', 'write'],
       },
     }), 'utf-8'),
   ])
@@ -246,7 +246,7 @@ describe('待送达消息全链路（插话/排队双通道与管理面）', () 
   }
 
   const pushOf = (channel: string) => sent.filter(item => item.channel === channel)
-  const chat = (data: Record<string, unknown>) => handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'writer', sessionId: 's1', ...data }) as Promise<{ taskId: string; pending?: string }>
+  const chat = (data: Record<string, unknown>) => handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'novel-writer', sessionId: 's1', ...data }) as Promise<{ taskId: string; pending?: string }>
   const pendingUpdate = (pendingId: string, action: string) => handlers.get(IPC_CHANNELS.AGENT_PENDING_UPDATE)!(sender, { pendingId, action })
 
   it('运行中默认插话：回执标投递方式、投 next-step，认领后只清徽标不新起气泡', async () => {
@@ -451,7 +451,7 @@ describe('agent:chat 全链路', () => {
       emit => emit({ type: 'tool_start', tool: 'read', callId: 'call-1' }),
       emit => emit({ type: 'tool_end', tool: 'read', callId: 'call-1', success: true }),
     ])
-    const { taskId } = await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'writer', text: '你好', sessionId: 's1' }) as { taskId: string }
+    const { taskId } = await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'novel-writer', text: '你好', sessionId: 's1' }) as { taskId: string }
     await waitDone()
     const done = sent.find(s => s.channel === IPC_CHANNELS.AGENT_DONE)
     expect(done).toBeTruthy()
@@ -472,14 +472,14 @@ describe('agent:chat 全链路', () => {
       return makeSessionMock({
         prompt: async (text) => {
           promptText = text
-          await options.onWrite?.({ relPath: '伏笔/新章.md', content: '右侧对话生成的正文', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: '伏笔/新章.md', content: '右侧对话生成的正文', agentId: 'novel-writer', taskId: options.scope.taskId })
           return { text: '', interrupted: false }
         },
       })
     })
 
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '请生成第一章并写入 伏笔/新章.md',
       sessionId: 'right-chat-write',
     })
@@ -524,7 +524,7 @@ describe('agent:chat 全链路', () => {
     }))
 
     const { taskId } = await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '写第一章',
       sessionId: 'chapter-account',
     }) as { taskId: string }
@@ -544,7 +544,7 @@ describe('agent:chat 全链路', () => {
     mockSdk.createDshSession.mockImplementationOnce(async (options: MockSessionOptions) => makeSessionMock({
       prompt: async () => {
         try {
-          await options.onWrite?.({ relPath: '伏笔/已存在章.md', content: 'AI 覆写内容', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: '伏笔/已存在章.md', content: 'AI 覆写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         } catch (error) {
           writeError = error
         }
@@ -554,7 +554,7 @@ describe('agent:chat 全链路', () => {
     await mkdir(join(novelDir, '伏笔'), { recursive: true })
     await writeFile(join(novelDir, '伏笔', '已存在章.md'), '原始正文', 'utf-8')
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '把已存在章覆写为 AI 内容', sessionId: 'cas-undeclared',
+      agentId: 'novel-writer', text: '把已存在章覆写为 AI 内容', sessionId: 'cas-undeclared',
     })
     await waitDone()
     expect((writeError as Error | null)?.message).toBe(C().uiMessages.writeTargetNotObserved)
@@ -568,12 +568,12 @@ describe('agent:chat 全链路', () => {
     await writeFile(join(novelDir, '伏笔', '已存在章.md'), '原始正文', 'utf-8')
     mockSdk.createDshSession.mockImplementationOnce(async (options: MockSessionOptions) => makeSessionMock({
       prompt: async () => {
-        await options.onWrite?.({ relPath: '伏笔/已存在章.md', content: 'AI 改写内容', agentId: 'writer', taskId: options.scope.taskId })
+        await options.onWrite?.({ relPath: '伏笔/已存在章.md', content: 'AI 改写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         return { text: '', interrupted: false }
       },
     }))
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '改写已存在章', sessionId: 'cas-declared', sourcePath: '伏笔/已存在章.md',
+      agentId: 'novel-writer', text: '改写已存在章', sessionId: 'cas-declared', sourcePath: '伏笔/已存在章.md',
     })
     await waitDone()
     expect(await readFile(join(novelDir, '伏笔', '已存在章.md'), 'utf-8')).toBe('AI 改写内容')
@@ -588,12 +588,12 @@ describe('agent:chat 全链路', () => {
     mockSdk.createDshSession.mockImplementationOnce(async (options: MockSessionOptions) => makeSessionMock({
       prompt: async () => {
         options.onRead?.({ relPath: target, content: '原始正文' })
-        await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'writer', taskId: options.scope.taskId })
+        await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         return { text: '', interrupted: false }
       },
     }))
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '改写题材档', sessionId: 'cas-observed',
+      agentId: 'novel-writer', text: '改写题材档', sessionId: 'cas-observed',
     })
     await waitDone()
     expect(await readFile(join(novelDir, '资料库', '参考资料', '题材.md'), 'utf-8')).toBe('AI 改写内容')
@@ -612,18 +612,18 @@ describe('agent:chat 全链路', () => {
         // 用户在本轮任务期间改了同一文件
         await writeFile(join(novelDir, '资料库', '参考资料', '题材.md'), '用户改过的正文', 'utf-8')
         try {
-          await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         } catch (error) {
           writeError = error
         }
         // 模型按错误文案的指引重新读取：观察刷新为最新内容，写入恢复放行
         options.onRead?.({ relPath: target, content: '用户改过的正文' })
-        await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'writer', taskId: options.scope.taskId })
+        await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         return { text: '', interrupted: false }
       },
     }))
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '改写题材档', sessionId: 'cas-observed-drift',
+      agentId: 'novel-writer', text: '改写题材档', sessionId: 'cas-observed-drift',
     })
     await waitDone()
     expect((writeError as Error | null)?.message).toBe(C().uiMessages.writeConflictDetected)
@@ -632,7 +632,7 @@ describe('agent:chat 全链路', () => {
 
   it('空 delta 流时 prompt 返回文本兜底提取', async () => {
     scriptEvents([], '兜底文本')
-    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'writer', text: '问', sessionId: 's2' })
+    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'novel-writer', text: '问', sessionId: 's2' })
     await waitDone()
     const done = sent.find(s => s.channel === IPC_CHANNELS.AGENT_DONE)
     expect(done).toBeTruthy()
@@ -642,7 +642,7 @@ describe('agent:chat 全链路', () => {
 
   it('无任何文本 → AGENT_ERROR', async () => {
     scriptEvents([])
-    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'writer', text: '问', sessionId: 's3' })
+    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'novel-writer', text: '问', sessionId: 's3' })
     await waitDone()
     expect(sent.some(s => s.channel === IPC_CHANNELS.AGENT_ERROR)).toBe(true)
   })
@@ -655,7 +655,7 @@ describe('agent:chat 全链路', () => {
       sessionOptions = options
       return makeSessionMock({
         prompt: async () => {
-          await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: target, content: 'AI 改写内容', agentId: 'novel-writer', taskId: options.scope.taskId })
           return { text: '重写完成', interrupted: false }
         },
       })
@@ -663,7 +663,7 @@ describe('agent:chat 全链路', () => {
     await mkdir(join(novelDir, '伏笔'), { recursive: true })
     await writeFile(join(novelDir, '伏笔', '第一章.md'), '原始正文', 'utf-8')
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '重写第一章', sessionId: 's4',
+      agentId: 'novel-writer', text: '重写第一章', sessionId: 's4',
       sourcePath: target, actionType: 'rewrite',
     })
     await waitDone()
@@ -689,7 +689,7 @@ describe('agent:chat 全链路', () => {
       prompt: async () => {
         await writeFile(join(novelDir, '正文', '冲突章.txt'), '用户的新内容', 'utf-8')
         try {
-          await options.onWrite?.({ relPath: '正文/冲突章.txt', content: 'AI 过期内容', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: '正文/冲突章.txt', content: 'AI 过期内容', agentId: 'novel-writer', taskId: options.scope.taskId })
         } catch (e) {
           writeError = e
         }
@@ -698,7 +698,7 @@ describe('agent:chat 全链路', () => {
     }))
     await writeFile(join(novelDir, '正文', '冲突章.txt'), '初始内容', 'utf-8')
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '把冲突章写为 AI 内容',
       sessionId: 's4-conflict',
       sourcePath: '正文/冲突章.txt',
@@ -714,12 +714,12 @@ describe('agent:chat 全链路', () => {
     scriptEvents([emitText('ok')])
     // 浮窗实际走 agent:chat（floating:true）：原浮动助手专用通道已删除
     const result = await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'general', text: '润色', sourcePath: '正文/第一章.txt', floating: true,
+      agentId: 'novel-general', text: '润色', sourcePath: '正文/第一章.txt', floating: true,
     }) as { taskId: string }
     expect(result.taskId).toBeTruthy()
     await waitDone()
     // floating 模式按目录映射把 general 锁定为 writer
-    expect(mockSdk.createDshSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'writer' }))
+    expect(mockSdk.createDshSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'novel-writer' }))
   })
 
   it('材料层无预算截断：超量内容全量注入且不推送任何溢出事件', async () => {
@@ -735,7 +735,7 @@ describe('agent:chat 全链路', () => {
       },
     }))
     scriptEvents([emitText('ok')])
-    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'writer', text: '问', sessionId: 's6', sourcePath: '正文/0001-开端.txt' })
+    await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, { agentId: 'novel-writer', text: '问', sessionId: 's6', sourcePath: '正文/0001-开端.txt' })
     await waitDone()
     expect(promptText).toContain('【mainOutline｜总纲/大设定.md】')
     expect(promptText).toContain(big)
@@ -759,7 +759,7 @@ describe('agent:chat 全链路', () => {
       },
     }))
     await handlers.get(IPC_CHANNELS.AGENT_CHAT)!(sender, {
-      agentId: 'writer', text: '续写第三章', sessionId: 's-four', sourcePath: '正文/0003-转折.txt',
+      agentId: 'novel-writer', text: '续写第三章', sessionId: 's-four', sourcePath: '正文/0003-转折.txt',
     })
     await waitDone()
     // 前后两章：章号严格小于 / 严格大于本章的最近已写章
@@ -777,13 +777,13 @@ describe('batch / article-rewrite', () => {
     mockSdk.createDshSession.mockImplementationOnce(async (options: MockSessionOptions) => makeSessionMock({
       prompt: async (text) => {
         promptText = text
-        await options.onWrite?.({ relPath: '设计/世界观/新.md', content: '批量内容', agentId: 'worldview', taskId: options.scope.taskId })
+        await options.onWrite?.({ relPath: '设计/世界观/新.md', content: '批量内容', agentId: 'novel-worldview', taskId: options.scope.taskId })
         return { text: '批量完成', interrupted: false }
       },
     }))
     await mkdir(join(novelDir, '设计', '世界观'), { recursive: true })
     await handlers.get(IPC_CHANNELS.AGENT_BATCH_GENERATE)!(sender, {
-      agentId: 'worldview', instruction: '生成',
+      agentId: 'novel-worldview', instruction: '生成',
       targets: [{ path: '设计/世界观/新.md', description: '新设定' }],
     })
     await waitDone()
@@ -807,13 +807,13 @@ describe('batch / article-rewrite', () => {
         prompt: async (text) => {
           promptText = text
           // 模型只输出替换片段，write 工具拿它调 onWrite（宿主按 cwd 围栏与基线 CAS 落盘）
-          await options.onWrite?.({ relPath: source, content: '重写后的内容', agentId: 'writer', taskId: options.scope.taskId })
+          await options.onWrite?.({ relPath: source, content: '重写后的内容', agentId: 'novel-writer', taskId: options.scope.taskId })
           return { text: '', interrupted: false }
         },
       })
     })
     await handlers.get(IPC_CHANNELS.AGENT_ARTICLE_REWRITE)!(sender, {
-      agentId: 'writer', sourcePath: source,
+      agentId: 'novel-writer', sourcePath: source,
       options: { style: 'ornate', perspective: 'third-person', tense: 'past', lengthControl: 'expand' },
     })
     await waitDone()
@@ -835,7 +835,7 @@ describe('版本历史与配置', () => {
   it('version-list / version-rollback 集成', async () => {
     // 先用 fs 写入回滚期望的 beforeContent，repo.write 真实写盘生成版本节点
     await writeFile(join(novelDir, '正文', '第一章.txt'), '旧', 'utf-8')
-    const change = await new VersionRepository(novelDir, '小说A').write({ filePath: '正文/第一章.txt', content: '新', source: 'ai', agentId: 'writer', taskId: 't1' })
+    const change = await new VersionRepository(novelDir, '小说A').write({ filePath: '正文/第一章.txt', content: '新', source: 'ai', agentId: 'novel-writer', taskId: 't1' })
     const list = (await handlers.get(IPC_CHANNELS.AGENT_VERSION_LIST)!(sender, undefined) as { items: unknown[] }).items
     expect(Array.isArray(list)).toBe(true)
     expect(list.length).toBeGreaterThan(0)
@@ -846,12 +846,12 @@ describe('版本历史与配置', () => {
 
   it('resolve-by-path / list（代理清单数据驱动契约）', async () => {
     const resolved = await handlers.get(IPC_CHANNELS.AGENT_RESOLVE_BY_PATH)!(sender, { path: '正文/第一章.txt' }) as { agentId: string }
-    expect(resolved.agentId).toBe('writer')
+    expect(resolved.agentId).toBe('novel-writer')
     const agents = await handlers.get(IPC_CHANNELS.AGENT_LIST)!(sender, undefined) as { agents: Array<{ agentId: string; label: string }> }
-    expect(agents.agents.some((a) => a.agentId === 'general')).toBe(true)
+    expect(agents.agents.some((a) => a.agentId === 'novel-general')).toBe(true)
     // 代理清单与标签真源 defaults/constants.json agents.labels：大纲/写作代理均在场且带标签
-    expect(agents.agents.find(a => a.agentId === 'outline')!.label).toBeTruthy()
-    expect(agents.agents.find(a => a.agentId === 'writer')!.label).toBeTruthy()
+    expect(agents.agents.find(a => a.agentId === 'novel-outline')!.label).toBeTruthy()
+    expect(agents.agents.find(a => a.agentId === 'novel-writer')!.label).toBeTruthy()
   })
 
   it('abort 未运行的任务返回 aborted=false', async () => {

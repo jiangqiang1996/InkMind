@@ -107,7 +107,7 @@ function deriveSplitExamples(tree: CatalogTreeEntry[], projectKind?: 'novel' | '
  */
 export async function buildDirectoryGuide(
   cwd: string,
-  options: { allowedTools?: readonly string[]; surface?: 'novel' | 'list' } = {},
+  options: { allowedTools?: readonly string[]; surface?: 'novel' | 'list'; projectKind?: 'novel' | 'screenplay' } = {},
 ): Promise<string> {
   const allowed = new Set(options.allowedTools ?? [])
   // allowedTools 缺省（旧调用点/测试）按全量处理；显式空数组表示零工具会话
@@ -157,7 +157,7 @@ export async function buildDirectoryGuide(
     `读取前先确认目标存在：下面「文件域现有内容」清单只用于定位，不是阅读任务清单；清单可能因体积上限被截断，未列出不等于不存在。不要凭任务名、目录名或印象连续猜测文件名——${probeHint}。用户当前轮明确点名的路径即使不在清单里也按点名路径读取。${canWrite ? '需要新建文件直接 write；' : ''}${locateHint}`,
   ].join('\n')
 
-  const projectKind = listSurface ? undefined : detectProjectKind(cwd)
+  const projectKind = listSurface ? undefined : (options.projectKind ?? detectProjectKind(cwd))
   const tree = getCatalogTree(projectKind === 'screenplay' ? 'screenplay' : projectKind === 'novel' ? 'novel' : undefined)
   const catalogPaths = new Set(tree.map(entry => entry.path))
 
@@ -184,15 +184,13 @@ export async function buildDirectoryGuide(
   const guideBlock = listSurface
     ? [
         '【目录结构指南】',
-        `当前会话的文件域根是整个工作空间（作品列表页）。工作空间根下的每个目录是一部作品（小说项目或剧本项目，二者目录同构但顶层用途不同，创建后不可互换）；写入作品产物时路径必须带 \`<作品目录>/\` 前缀（例如 \`<作品目录>/正文/0001-开端.txt\` 或剧本 \`<作品目录>/正文/0001-开端.script\`、\`<作品目录>/集纲/0001-开端.md\`；顶层没有 剧本/ 这一层），不要在工作空间根直接创建作品内部目录。${canListNovels ? '跨书任务先用 list_novels 确定目标作品；' : ''}不确定目标时先询问用户，不要猜。`,
-        '各作品内部目录结构（相对该作品目录；均无顶层 剧本/：小说使用 设计/总纲/卷纲/章纲/正文/伏笔/资料库；剧本使用 设计（剧本设定/角色设计/视觉资产）、总纲/、集纲/、正文/、伏笔/、资料库/）：',
-        renderDirectoryTree(tree, customDirs),
+        `当前会话的文件域根是整个工作空间（作品列表页）。工作空间根下的每个目录是一部独立作品（作品创建时固化类型，创建后不可互换）；不要在作品目录内混用不同领域的目录、技能、工具或代理，也不要在工作空间根直接创建作品内部目录。进入具体作品后，以该作品目录下的项目指令 AGENTS.md 描述的目录结构为准。${canListNovels ? '跨作品任务先用 list_novels 确定目标作品；' : ''}不确定目标时先询问用户，不要猜。`,
       ].join('\n')
     : [
         '【目录结构指南】',
         projectKind === 'screenplay'
-          ? '当前是剧本项目：目录与小说同构（顶层没有 剧本/ 一层）——设计/ 下分 剧本设定/、角色设计/、视觉资产/；顶层为 总纲/（一季总纲）、集纲/（每 x 集大纲，每集一个文件）、正文/（分集 .script）、伏笔/（连续性台账）、资料库/。以下为目录结构（含预设目录与用户自建目录），用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行。生成内容时，必须按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：'
-          : '文件域根下的目录结构如下（含预设目录与用户自建目录）。它用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行。生成内容时，必须按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：',
+          ? '以下为当前剧本项目的目录结构（含预设目录与用户自建目录），用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行，格式与写入契约以项目 AGENTS.md 为准。生成内容时按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：'
+          : '以下为当前小说项目的目录结构（含预设目录与用户自建目录），用于写入归档与定位，不是默认读取范围；读取哪些文件按系统提示词【读取范围】执行，格式与写入契约以项目 AGENTS.md 为准。生成内容时按内容主题拆分到对应目录的独立文件，不要把多个主题堆在一个文件里：',
         renderDirectoryTree(tree, customDirs),
       ].join('\n')
 
@@ -216,7 +214,7 @@ export async function buildDirectoryGuide(
     // C().outlineFormats.*（图格式扩展名）：函数体内惰性读取，覆盖层改名后指南文案与实际执法口径不漂移。
     // 格式判据按「内容形态」写死，不绑目录：同一个目录里既可能有 .md 也可能有 .mind/.tl。
     listSurface
-      ? `4. 文件格式（作品内部相对路径）：小说 ${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；剧本 ${C().dirNames.screenplayBody}/ 下使用 ${C().dirNames.screenplayBodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图）。`
+      ? '4. 具体文件格式与写入契约以目标作品的项目指令 AGENTS.md 和该领域可用工具为准；全局助手不直接承担作品内部创作。'
       : projectKind === 'screenplay'
         ? `${splitExample ? 5 : 4}. 文件格式：${C().dirNames.screenplayBody}/ 下使用 ${C().dirNames.screenplayBodyFileExt}（由剧本编辑器读写）；${C().dirNames.screenplayOutline}/ 与 ${C().dirNames.mainOutline}/ 默认 ${C().dirNames.defaultFileExt}（可用 ${C().outlineFormats.mind.ext} 思维导图 / ${C().outlineFormats.timeline.ext} 时间轴）；设计/剧本设定/ 的设定文件为 ${C().dirNames.defaultFileExt}。`
         : `${splitExample ? 5 : 4}. 文件格式：${C().dirNames.mainText}/ 下使用 ${C().dirNames.bodyFileExt}；其余目录默认 ${C().dirNames.defaultFileExt}；内容要拆成分支层级用 ${C().outlineFormats.mind.ext}（思维导图）、要按时间先后记录事件用 ${C().outlineFormats.timeline.ext}（时间轴）、要看清人物之间的关系用 ${C().outlineFormats.characterGraph.ext}（角色关系图，它只是角色卡 front matter 的投影：关系写在角色卡的 relations，${C().outlineFormats.characterGraph.ext} 只记录取景与排除清单）——选哪种看内容形态，不看所在目录；文件名清晰体现内容主题。`,

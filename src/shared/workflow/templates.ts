@@ -1,0 +1,431 @@
+// 预制工作流模板：小说（短篇 / 中篇 / 长篇）与剧本创作全流程流水线
+// 模板只提供可编辑的初始流水线；所有节点、判断条件与循环项都归用户所有。
+import type { WorkKind } from '../work-kind.js'
+import { workflowDefaultAgentId } from './graph.js'
+import type {
+  WorkflowEdge,
+  WorkflowEdgeWhen,
+  WorkflowGraph,
+  WorkflowNode,
+  WorkflowNodeKind,
+} from '../types/workflow.js'
+
+export interface WorkflowTemplate {
+  id: string
+  name: string
+  description: string
+  projectKind: WorkKind
+  /** 概括模板流程的短标签 */
+  badge: string
+  buildGraph: () => WorkflowGraph
+}
+
+interface TemplateNodeSpec {
+  key: string
+  kind: WorkflowNodeKind
+  title: string
+  col: number
+  row: number
+  instruction?: string
+  agentId?: string
+  outputMode?: 'write' | 'readonly'
+  writes?: string[]
+  items?: string[]
+}
+
+interface TemplateLinkSpec {
+  from: string
+  to: string
+  when: WorkflowEdgeWhen
+}
+
+function nodeSpecId(spec: TemplateNodeSpec): string {
+  const prefix = spec.kind === 'prompt' ? 'p' : spec.kind === 'decision' ? 'd' : 'l'
+  return `${prefix}-${spec.key}`
+}
+
+function buildTemplateGraph(projectKind: WorkKind, entry: string, specs: readonly TemplateNodeSpec[], links: readonly TemplateLinkSpec[]): WorkflowGraph {
+  const defaultAgent = workflowDefaultAgentId(projectKind)
+  const nodes: WorkflowNode[] = specs.map(spec => {
+    const id = nodeSpecId(spec)
+    const position = { x: 80 + spec.col * 300, y: 80 + spec.row * 200 }
+    if (spec.kind === 'prompt') {
+      return {
+        id,
+        kind: 'prompt',
+        title: spec.title,
+        position,
+        instruction: spec.instruction ?? '',
+        agentId: spec.agentId ?? defaultAgent,
+        outputMode: spec.outputMode ?? 'readonly',
+        writes: spec.outputMode === 'write' ? [...(spec.writes ?? [])] : [],
+      }
+    }
+    if (spec.kind === 'decision') {
+      return {
+        id,
+        kind: 'decision',
+        title: spec.title,
+        position,
+        instruction: spec.instruction ?? '',
+        agentId: spec.agentId ?? defaultAgent,
+      }
+    }
+    return {
+      id,
+      kind: 'loop',
+      title: spec.title,
+      position,
+      items: [...(spec.items ?? [])],
+    }
+  })
+  const edges: WorkflowEdge[] = links.map(link => ({
+    id: `e-${link.from}-${link.to}-${link.when}`,
+    from: nodeSpecId(specs.find(spec => spec.key === link.from)!),
+    to: nodeSpecId(specs.find(spec => spec.key === link.to)!),
+    when: link.when,
+  }))
+  const entrySpec = specs.find(spec => spec.key === entry)
+  if (!entrySpec) throw new Error(`模板入口节点不存在：${entry}`)
+  return { entryNodeId: nodeSpecId(entrySpec), nodes, edges }
+}
+
+function chainBack(links: TemplateLinkSpec[], promptKey: string, decisionKey: string, nextPromptKey?: string): void {
+  links.push({ from: promptKey, to: decisionKey, when: 'always' })
+  if (nextPromptKey) links.push({ from: decisionKey, to: nextPromptKey, when: 'pass' })
+  links.push({ from: decisionKey, to: promptKey, when: 'fail' })
+}
+
+function chapterItem(title: string): string {
+  return title
+}
+
+const COMMON_DECISION_NOTE = '输出严格 JSON：pass 为 true 表示通过，false 表示未通过；未通过时必须在 defects 或 requiredFixes 中给出可执行的修复要求。'
+
+function shortNovelGraph(): WorkflowGraph {
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'premise', kind: 'prompt', title: '核心设定', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/核心设定.md'],
+      instruction: '结合本次任务输入与已有项目文件，写出短篇必需的核心设定：时代背景、关键场所、世界规则与不可违背的限制。只保留会被情节用到的设定，使用确定专名，不写百科式条目。若文件已存在，先读取后整合，不覆盖无关内容。使用 write 工具写入 设计/世界观/核心设定.md。',
+    },
+    {
+      key: 'premise-judge', kind: 'decision', title: '判断核心设定', col: 1, row: 0,
+      instruction: `检查 设计/世界观/核心设定.md 是否满足：1. 文件存在且内容具体可读；2. 包含故事发生所需的最小世界规则、时代/场所基线与明确限制；3. 使用确定专名，无占位词、空泛议论或明显自相矛盾；4. 设定足以支撑本次短篇任务。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'character', kind: 'prompt', title: '人物设计', col: 2, row: 0, agentId: 'novel-character', outputMode: 'write', writes: ['设计/角色设计/主要人物.md'],
+      instruction: '先读取 设计/世界观/核心设定.md，为短篇设计 2–5 名必要人物（主角、对抗力量与关键配角）。每人写清身份、当下目标、长期渴望、缺陷或秘密、说话方式与关键关系，确保人物能驱动冲突，不写模板化外貌清单与无功能人物。使用 write 工具写入 设计/角色设计/主要人物.md。',
+    },
+    {
+      key: 'character-judge', kind: 'decision', title: '判断人物设计', col: 3, row: 0,
+      instruction: `检查 设计/角色设计/主要人物.md 是否满足：1. 人物数量与故事体量匹配；2. 主角与对抗力量都有明确目标、阻碍和可被验证的选择；3. 人物声线可区分、关系清楚；4. 与核心设定不冲突。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline', kind: 'prompt', title: '短篇大纲', col: 0, row: 1, agentId: 'novel-outline', outputMode: 'write', writes: ['总纲/短篇大纲.md'],
+      instruction: '读取核心设定与人物设计，写出可直接执行的短篇大纲：核心冲突一句话、人物、起承转合四段（每段写清场景、触发事件、主角选择与代价）、主题一句话、结局落点与伏笔/钩子清单。保持单篇整体，不硬拆章节。使用 write 工具写入 总纲/短篇大纲.md。',
+    },
+    {
+      key: 'outline-judge', kind: 'decision', title: '判断短篇大纲', col: 1, row: 1,
+      instruction: `检查 总纲/短篇大纲.md 是否满足：1. 起承转合完整、因果连贯、结局收束；2. 主角在每段都有明确选择与代价；3. 与核心设定、人物档案一致；4. 可直接据此写成完整短篇正文。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'draft', kind: 'prompt', title: '短篇正文', col: 2, row: 1, agentId: 'novel-writer', outputMode: 'write', writes: ['正文/短篇正文.txt'],
+      instruction: '读取 总纲/短篇大纲.md、核心设定与人物设计，写出完整短篇正文。必须调用 chapter_write 工具写入 正文/短篇正文.txt（file_path 为 正文/短篇正文.txt；content 第 1 行只写作品标题，其后每行一个自然段，不要自行加缩进、空行或章节序号）。按大纲完成起承转合并收束结尾，不写助手说明、进度或大纲复述。完成后用 count_words 核对篇幅。',
+    },
+    {
+      key: 'draft-judge', kind: 'decision', title: '判断短篇成稿', col: 3, row: 1,
+      instruction: `检查 正文/短篇正文.txt 是否满足：1. 完整覆盖短篇大纲的起承转合与结局，无截断；2. 人物行为与设定、大纲一致，无事实冲突；3. 正文格式合规（标题行、唯一空行、段首全角缩进、无段间空行）；4. 无占位词、助手痕迹、复述大纲或明显语病。\n${COMMON_DECISION_NOTE}`,
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  chainBack(links, 'premise', 'premise-judge', 'character')
+  chainBack(links, 'character', 'character-judge', 'outline')
+  chainBack(links, 'outline', 'outline-judge', 'draft')
+  links.push({ from: 'draft', to: 'draft-judge', when: 'always' }, { from: 'draft-judge', to: 'draft', when: 'fail' })
+  return buildTemplateGraph('novel', 'premise', specs, links)
+}
+
+function mediumNovelGraph(): WorkflowGraph {
+  const items = [
+    chapterItem('0001-开篇'), chapterItem('0002-转折'), chapterItem('0003-发展'),
+    chapterItem('0004-危机'), chapterItem('0005-高潮'), chapterItem('0006-收束'),
+  ]
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'premise', kind: 'prompt', title: '核心设定', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/核心设定.md'],
+      instruction: '结合本次任务输入与已有项目文件，写出中篇必需的核心设定：世界规则、时代背景、关键场所、主要势力与不可违背的限制。只保留会支撑主线和关键冲突的设定，使用确定专名。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/核心设定.md。',
+    },
+    {
+      key: 'premise-judge', kind: 'decision', title: '判断核心设定', col: 1, row: 0,
+      instruction: `检查 设计/世界观/核心设定.md 是否满足：1. 核心规则与限制清晰且可被情节验证；2. 设定服务主线冲突而非百科罗列；3. 使用确定专名，无占位词与自相矛盾；4. 能支撑中篇体量的多阶段推进。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'character', kind: 'prompt', title: '人物设计', col: 2, row: 0, agentId: 'novel-character', outputMode: 'write', writes: ['设计/角色设计/主要人物.md'],
+      instruction: '先读取核心设定与已有项目文件，为中篇设计 3–7 名主要人物：主角、对抗力量、重要盟友或对照角色。每人写清身份、目标、缺陷或秘密、说话方式、关键关系与贯穿全篇的人物弧光，避免模板化外貌清单与无功能角色。使用 write 工具写入 设计/角色设计/主要人物.md。',
+    },
+    {
+      key: 'character-judge', kind: 'decision', title: '判断人物设计', col: 3, row: 0,
+      instruction: `检查 设计/角色设计/主要人物.md 是否满足：1. 角色目标与冲突关系形成可推进的网；2. 主角与反派/阻力都有合理动机；3. 角色声线可区分；4. 与核心设定不冲突。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline', kind: 'prompt', title: '全书总纲', col: 0, row: 1, agentId: 'novel-outline', outputMode: 'write', writes: ['总纲/总纲.md'],
+      instruction: '读取核心设定、人物设计与已有大纲，写出中篇全书总纲：核心主题、一句话故事、分阶段推进方向、核心伏笔方向与结局落点。中篇可省略卷纲，由总纲直接落到分章章纲；不预设固定章数，但需为后续逐章章纲与正文提供明确方向。使用 write 工具写入 总纲/总纲.md。',
+    },
+    {
+      key: 'outline-judge', kind: 'decision', title: '判断全书总纲', col: 1, row: 1,
+      instruction: `检查 总纲/总纲.md 是否满足：1. 主线、阶段推进与结局形成完整因果链；2. 主角成长与核心冲突呼应；3. 伏笔与回收方向清楚；4. 与设定、人物一致且能指导逐章章纲。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline-loop', kind: 'loop', title: '章纲循环', col: 2, row: 1, items,
+    },
+    {
+      key: 'chapter-outline', kind: 'prompt', title: '逐章章纲', col: 3, row: 1, agentId: 'novel-outline', outputMode: 'write', writes: ['章纲/{{item}}.md'],
+      instruction: '当前循环项：{{item}}。读取 总纲/总纲.md、核心设定、人物设计、已有章纲与上一章正文（若存在），为 {{item}} 编写可直接执行的章纲：本章目标、阻碍、转折、场景、人物行动、章末钩子与伏笔动作，并写明与前后章的承接关系。使用 write 工具写入 章纲/{{item}}.md，文件名必须与当前循环项一致。',
+    },
+    {
+      key: 'chapter-outline-judge', kind: 'decision', title: '判断逐章章纲', col: 4, row: 2,
+      instruction: `检查当前循环项 {{item}} 对应的 章纲/{{item}}.md 是否满足：1. 文件存在且与当前章节对应；2. 本章目标、阻碍、转折、章末钩子完整；3. 承接上一章并与总纲阶段方向一致；4. 能指导正文写作且不空泛。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'draft-loop', kind: 'loop', title: '正文循环', col: 2, row: 3, items,
+    },
+    {
+      key: 'chapter-draft', kind: 'prompt', title: '逐章正文', col: 3, row: 3, agentId: 'novel-writer', outputMode: 'write', writes: ['正文/{{item}}.txt'],
+      instruction: '当前循环项：{{item}}。读取 章纲/{{item}}.md、核心设定、人物设计、总纲与相邻章节正文，撰写 {{item}} 的完整正文。必须调用 chapter_write 工具写入 正文/{{item}}.txt（content 第 1 行只写本章标题本身，不带章节序号，其后每行一个自然段）。落实章纲的目标、阻碍、转折与章末钩子，保持人物声线与事实一致；完成后用 count_words 核对字数。',
+    },
+    {
+      key: 'chapter-draft-judge', kind: 'decision', title: '判断逐章正文', col: 4, row: 3,
+      instruction: `检查当前循环项 {{item}} 对应的 正文/{{item}}.txt 是否满足：1. 完整落实 章纲/{{item}}.md 的目标、阻碍、转折与章末钩子；2. 与设定、人物、总纲及前后章事实一致；3. 正文格式合规且无截断、占位、助手痕迹；4. 不是大纲复述或空洞概括。\n${COMMON_DECISION_NOTE}`,
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  chainBack(links, 'premise', 'premise-judge', 'character')
+  chainBack(links, 'character', 'character-judge', 'outline')
+  links.push({ from: 'outline', to: 'outline-judge', when: 'always' })
+  links.push({ from: 'outline-judge', to: 'outline-loop', when: 'pass' }, { from: 'outline-judge', to: 'outline', when: 'fail' })
+  links.push({ from: 'outline-loop', to: 'chapter-outline', when: 'always' })
+  links.push({ from: 'chapter-outline', to: 'chapter-outline-judge', when: 'always' })
+  links.push({ from: 'chapter-outline-judge', to: 'outline-loop', when: 'pass' }, { from: 'chapter-outline-judge', to: 'chapter-outline', when: 'fail' })
+  links.push({ from: 'outline-loop', to: 'draft-loop', when: 'pass' })
+  links.push({ from: 'draft-loop', to: 'chapter-draft', when: 'always' })
+  links.push({ from: 'chapter-draft', to: 'chapter-draft-judge', when: 'always' })
+  links.push({ from: 'chapter-draft-judge', to: 'draft-loop', when: 'pass' }, { from: 'chapter-draft-judge', to: 'chapter-draft', when: 'fail' })
+  return buildTemplateGraph('novel', 'premise', specs, links)
+}
+
+function longNovelGraph(): WorkflowGraph {
+  const items = [
+    '第一卷/0001-入局', '第一卷/0002-试探', '第一卷/0003-受挫', '第一卷/0004-转机',
+    '第二卷/0005-新局', '第二卷/0006-暗流', '第二卷/0007-危机', '第二卷/0008-破局',
+    '第三卷/0009-反攻', '第三卷/0010-代价', '第三卷/0011-决战', '第三卷/0012-收束',
+  ]
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'premise', kind: 'prompt', title: '世界观总览', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/世界观总览.md'],
+      instruction: '结合本次任务输入与已有项目文件，写出支撑长篇多卷推进的世界观总览：世界规则、时代背景、主要地域与势力、力量或制度体系、核心限制与冲突来源。设定要做到够用可执行，避免无关百科；所有专名保持唯一且确定。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/世界观总览.md。',
+    },
+    {
+      key: 'premise-judge', kind: 'decision', title: '判断世界观', col: 1, row: 0,
+      instruction: `检查 设计/世界观/世界观总览.md 是否满足：1. 核心规则、势力与限制清晰且可支撑多卷冲突；2. 设定够用可执行，不空泛堆砌；3. 使用确定专名，无占位词与明显矛盾；4. 为人物与主线留下真实选择空间。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'character', kind: 'prompt', title: '核心人物', col: 2, row: 0, agentId: 'novel-character', outputMode: 'write', writes: ['设计/角色设计/核心人物.md'],
+      instruction: '读取世界观总览与已有项目文件，为长篇设计核心人物群：主角、主要对抗力量、贯穿多卷的重要角色。每人写清身份、长期目标与阶段变化、缺陷或秘密、说话方式、关键关系与多卷人物弧光，让角色能持续制造冲突与选择。使用 write 工具写入 设计/角色设计/核心人物.md。',
+    },
+    {
+      key: 'character-judge', kind: 'decision', title: '判断核心人物', col: 3, row: 0,
+      instruction: `检查 设计/角色设计/核心人物.md 是否满足：1. 主角、核心对抗力量与关键配角都有可持续多卷的动机与弧光；2. 人物关系能产生冲突与选择；3. 声线可区分；4. 与世界观不冲突。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline', kind: 'prompt', title: '全书总纲', col: 0, row: 1, agentId: 'novel-outline', outputMode: 'write', writes: ['总纲/全书总纲.md'],
+      instruction: '读取世界观与核心人物，写出长篇全书总纲：核心主题、一句话故事、多阶段主线推进方向、核心伏笔方向与结局落点。总纲只给方向与阶段变化，不预写章节清单；长线伏笔需标明大致回收阶段。使用 write 工具写入 总纲/全书总纲.md。',
+    },
+    {
+      key: 'outline-judge', kind: 'decision', title: '判断全书总纲', col: 1, row: 1,
+      instruction: `检查 总纲/全书总纲.md 是否满足：1. 多阶段主线有递进、转折与收束；2. 主角成长与核心冲突一致；3. 关键伏笔有回收方向；4. 与世界观、人物不冲突，可拆分为多卷卷纲。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'volume-outline', kind: 'prompt', title: '分卷卷纲', col: 2, row: 1, agentId: 'novel-outline', outputMode: 'write',
+      writes: ['卷纲/第一卷.md', '卷纲/第二卷.md', '卷纲/第三卷.md'],
+      instruction: '读取 总纲/全书总纲.md、世界观与核心人物，分别写出三卷卷纲：每卷聚焦一个阶段的推进方向、核心事件、人物变化、卷末转折与承接下一卷的接口。卷纲只写阶段规划，不写固定章数；使用 write 工具分别写入 卷纲/第一卷.md、卷纲/第二卷.md、卷纲/第三卷.md。',
+    },
+    {
+      key: 'volume-outline-judge', kind: 'decision', title: '判断分卷卷纲', col: 3, row: 1,
+      instruction: `检查 卷纲/第一卷.md、卷纲/第二卷.md、卷纲/第三卷.md 是否满足：1. 三卷均存在且各自承担明确阶段任务；2. 卷与卷之间因果递进、卷末有承接；3. 人物变化与总纲一致；4. 能指导后续分卷章纲。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'foreshadow', kind: 'prompt', title: '伏笔台账', col: 0, row: 2, agentId: 'novel-outline', outputMode: 'write', writes: ['伏笔/伏笔台账.md'],
+      instruction: '读取总纲、分卷卷纲与已有 伏笔/伏笔台账.md（若存在），建立或更新长篇伏笔与章末钩子台账：列出核心伏笔的埋设位置方向、计划回收阶段、状态与备注，以及长篇钩子的规划。只写台账，不写正文；使用确定专名，不编造未规划内容。使用 write 工具写入 伏笔/伏笔台账.md。',
+    },
+    {
+      key: 'foreshadow-judge', kind: 'decision', title: '判断伏笔台账', col: 1, row: 2,
+      instruction: `检查 伏笔/伏笔台账.md 是否满足：1. 文件存在且条目字段完整；2. 核心伏笔有埋设与回收方向，与总纲/卷纲一致；3. 不把未规划内容写成既定事实；4. 可用于后续逐章写作核对。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline-loop', kind: 'loop', title: '章纲循环', col: 2, row: 2, items,
+    },
+    {
+      key: 'chapter-outline', kind: 'prompt', title: '逐章章纲', col: 3, row: 2, agentId: 'novel-outline', outputMode: 'write', writes: ['章纲/{{item}}.md'],
+      instruction: '当前循环项：{{item}}（含卷目录与章号标题）。先读取对应卷纲、总纲、世界观、核心人物、上一章正文与伏笔台账，为 {{item}} 编写可直接执行的章纲：本章目标、阻碍、转折、场景、人物行动、章末钩子与伏笔动作，并写明与前后章及卷末的承接。使用 write 工具写入 章纲/{{item}}.md，文件名与目录必须与当前循环项一致。',
+    },
+    {
+      key: 'chapter-outline-judge', kind: 'decision', title: '判断逐章章纲', col: 4, row: 2,
+      instruction: `检查当前循环项 {{item}} 对应的 章纲/{{item}}.md 是否满足：1. 文件位于对应卷目录且命名正确；2. 本章目标、阻碍、转折、钩子与伏笔动作完整；3. 与卷纲、总纲、伏笔台账及上一章承接一致；4. 可直接指导正文。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'draft-loop', kind: 'loop', title: '正文循环', col: 2, row: 3, items,
+    },
+    {
+      key: 'chapter-draft', kind: 'prompt', title: '逐章正文', col: 3, row: 3, agentId: 'novel-writer', outputMode: 'write', writes: ['正文/{{item}}.txt'],
+      instruction: '当前循环项：{{item}}（含卷目录与章号标题）。读取 章纲/{{item}}.md、世界观、核心人物、对应卷纲、伏笔台账与相邻章节正文，撰写 {{item}} 的完整正文。必须调用 chapter_write 工具写入 正文/{{item}}.txt（content 第 1 行只写本章标题本身，不带章节序号，其后每行一个自然段）。落实章纲目标、阻碍、转折、钩子与伏笔动作，保持人物声线与长线事实一致；完成后用 count_words 核对字数。',
+    },
+    {
+      key: 'chapter-draft-judge', kind: 'decision', title: '判断逐章正文', col: 4, row: 3,
+      instruction: `检查当前循环项 {{item}} 对应的 正文/{{item}}.txt 是否满足：1. 完整落实 章纲/{{item}}.md 的目标、阻碍、转折、钩子与伏笔动作；2. 与设定、人物、卷纲、伏笔台账及前后章一致；3. 正文格式合规，无截断、占位或助手痕迹；4. 场景与人物行动具体可感，不是大纲复述。\n${COMMON_DECISION_NOTE}`,
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  chainBack(links, 'premise', 'premise-judge', 'character')
+  chainBack(links, 'character', 'character-judge', 'outline')
+  chainBack(links, 'outline', 'outline-judge', 'volume-outline')
+  chainBack(links, 'volume-outline', 'volume-outline-judge', 'foreshadow')
+  chainBack(links, 'foreshadow', 'foreshadow-judge', 'outline-loop')
+  links.push({ from: 'outline-loop', to: 'chapter-outline', when: 'always' })
+  links.push({ from: 'chapter-outline', to: 'chapter-outline-judge', when: 'always' })
+  links.push({ from: 'chapter-outline-judge', to: 'outline-loop', when: 'pass' }, { from: 'chapter-outline-judge', to: 'chapter-outline', when: 'fail' })
+  links.push({ from: 'outline-loop', to: 'draft-loop', when: 'pass' })
+  links.push({ from: 'draft-loop', to: 'chapter-draft', when: 'always' })
+  links.push({ from: 'chapter-draft', to: 'chapter-draft-judge', when: 'always' })
+  links.push({ from: 'chapter-draft-judge', to: 'draft-loop', when: 'pass' }, { from: 'chapter-draft-judge', to: 'chapter-draft', when: 'fail' })
+  return buildTemplateGraph('novel', 'premise', specs, links)
+}
+
+function screenplayGraph(): WorkflowGraph {
+  const items = ['0001-开端', '0002-升级', '0003-反转', '0004-收束']
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'setting', kind: 'prompt', title: '剧本设定', col: 0, row: 0, agentId: 'screenplay-setting', outputMode: 'write', writes: ['设计/剧本设定/00-剧本设定.md'],
+      instruction: '根据本次任务输入与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、单场时长、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位；文件已存在时保留有效项并整合。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
+    },
+    {
+      key: 'setting-judge', kind: 'decision', title: '判断剧本设定', col: 1, row: 0,
+      instruction: `检查 设计/剧本设定/00-剧本设定.md 是否满足：1. 形态、季数、总集数、单集时长/字数/场数、单场时长与大纲分组均明确可执行；2. 不默认竖屏，参数彼此不矛盾；3. 题材与受众清楚，无空占位或待补；4. 能约束后续总纲、集纲与剧本正文。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'characters', kind: 'prompt', title: '角色表', col: 2, row: 0, agentId: 'screenplay-character', outputMode: 'write', writes: ['设计/角色设计/角色表.md'],
+      instruction: '读取 设计/剧本设定/00-剧本设定.md 与已有角色表，编写或补充 设计/角色设计/角色表.md：角色名、身份、核心目标、阻碍、人物弧光、声线特征与关键关系。全剧核心角色保持精简，确保每个角色都有明确功能与可演的欲望。使用 write 工具写入 设计/角色设计/角色表.md。',
+    },
+    {
+      key: 'characters-judge', kind: 'decision', title: '判断角色表', col: 3, row: 0,
+      instruction: `检查 设计/角色设计/角色表.md 是否满足：1. 主要角色目标、阻碍、弧光与声线明确；2. 角色数量与项目体量匹配，功能不重复；3. 关系能产生可演冲突；4. 与剧本设定不冲突。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'assets', kind: 'prompt', title: '视觉资产', col: 0, row: 1, agentId: 'screenplay-character', outputMode: 'write', writes: ['设计/视觉资产/00-资产索引.md'],
+      instruction: '读取剧本设定、角色表与已有资产文件，整理 设计/视觉资产/00-资产索引.md：角色、场景与关键道具的外形特征、音色描述与出现位置。只交付外形与音色文字描述，不写生图提示词，不添加无关资产。使用 write 工具写入 设计/视觉资产/00-资产索引.md。',
+    },
+    {
+      key: 'assets-judge', kind: 'decision', title: '判断视觉资产', col: 1, row: 1,
+      instruction: `检查 设计/视觉资产/00-资产索引.md 是否满足：1. 覆盖主要角色、核心场景与关键道具；2. 描述可视觉化且前后一致；3. 只含外形与音色文字，不含生图提示词；4. 与角色表、剧本设定一致。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline', kind: 'prompt', title: '一季总纲', col: 2, row: 1, agentId: 'screenplay-outline', outputMode: 'write', writes: ['总纲/00-总纲.md'],
+      instruction: '读取剧本设定、角色表与视觉资产，写出 总纲/00-总纲.md：主线一句话（谁要什么、谁在拦、最终付出什么代价）、阶段方向（每阶段一句，不写集数）、季终落点（主线收束与正向价值）与下季悬念（具体可长成新主线的新变量）。严格精简，不写分集清单、节拍表或场景表。使用 write 工具写入 总纲/00-总纲.md。',
+    },
+    {
+      key: 'outline-judge', kind: 'decision', title: '判断一季总纲', col: 3, row: 1,
+      instruction: `检查 总纲/00-总纲.md 是否满足：1. 主线、阶段方向、季终落点与下季悬念完整且每项精简；2. 冲突符合项目设定与内容合规要求；3. 结尾有正向价值落点并自然留下新变量；4. 不写分集清单、长节拍或场景表。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'outline-loop', kind: 'loop', title: '集纲循环', col: 0, row: 2, items,
+    },
+    {
+      key: 'episode-outline', kind: 'prompt', title: '逐集集纲', col: 1, row: 2, agentId: 'screenplay-outline', outputMode: 'write', writes: ['集纲/{{item}}.md'],
+      instruction: '当前循环项：{{item}}。读取 设计/剧本设定/00-剧本设定.md、总纲、角色表、已有集纲与连续性台账，为 {{item}} 写出极简集纲：一句话写清谁要什么、谁在拦、局面发生什么变化、结尾留下什么具体问题；最多按需补充目标/阻碍/反转/结尾钩子四项，每项一句。使用 write 工具写入 集纲/{{item}}.md，文件名与当前循环项一致。',
+    },
+    {
+      key: 'episode-outline-judge', kind: 'decision', title: '判断逐集集纲', col: 2, row: 2,
+      instruction: `检查当前循环项 {{item}} 对应的 集纲/{{item}}.md 是否满足：1. 文件存在且命名正确；2. 一句话或四项以内说清目标、阻碍、变化与结尾具体问题；3. 与总纲和前一集承接一致，不写长篇节拍或分场表；4. 兼具可拍性与内容合规。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'script-loop', kind: 'loop', title: '剧本循环', col: 0, row: 3, items,
+    },
+    {
+      key: 'script', kind: 'prompt', title: '逐集剧本', col: 1, row: 3, agentId: 'screenplay-writer', outputMode: 'write', writes: ['正文/{{item}}.script'],
+      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 正文/{{item}}.script（file_path 为 正文/{{item}}.script）；按设定交付完整剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说。写完后调用 script（action=inspect）复核场数、字数与时长范围并修正问题。',
+    },
+    {
+      key: 'script-judge', kind: 'decision', title: '判断逐集剧本', col: 2, row: 3,
+      instruction: `检查当前循环项 {{item}} 对应的 正文/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/时长落在项目设定区间；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，无助手痕迹与违规内容。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'continuity', kind: 'prompt', title: '连续性台账', col: 3, row: 3, agentId: 'screenplay-outline', outputMode: 'write', writes: ['伏笔/连续性台账.md'],
+      instruction: '读取本批所有 正文/*.script、集纲、总纲与已有 伏笔/连续性台账.md，更新连续性台账：记录跨集钩子、伏笔埋设与兑现、角色状态与关键事实变化，确保后续集数可核对。不要改写剧本正文。使用 write 工具写入 伏笔/连续性台账.md。',
+    },
+    {
+      key: 'continuity-judge', kind: 'decision', title: '判断连续性台账', col: 4, row: 3,
+      instruction: `检查 伏笔/连续性台账.md 是否满足：1. 覆盖本批剧本的跨集钩子、伏笔与角色状态变化；2. 与已落盘剧本事实一致，不编造未发生内容；3. 条目清楚可供后续集数核对；4. 与总纲季终落点方向一致。\n${COMMON_DECISION_NOTE}`,
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  chainBack(links, 'setting', 'setting-judge', 'characters')
+  chainBack(links, 'characters', 'characters-judge', 'assets')
+  chainBack(links, 'assets', 'assets-judge', 'outline')
+  chainBack(links, 'outline', 'outline-judge', 'outline-loop')
+  links.push({ from: 'outline-loop', to: 'episode-outline', when: 'always' })
+  links.push({ from: 'episode-outline', to: 'episode-outline-judge', when: 'always' })
+  links.push({ from: 'episode-outline-judge', to: 'outline-loop', when: 'pass' }, { from: 'episode-outline-judge', to: 'episode-outline', when: 'fail' })
+  links.push({ from: 'outline-loop', to: 'script-loop', when: 'pass' })
+  links.push({ from: 'script-loop', to: 'script', when: 'always' })
+  links.push({ from: 'script', to: 'script-judge', when: 'always' })
+  links.push({ from: 'script-judge', to: 'script-loop', when: 'pass' }, { from: 'script-judge', to: 'script', when: 'fail' })
+  links.push({ from: 'script-loop', to: 'continuity', when: 'pass' })
+  links.push({ from: 'continuity', to: 'continuity-judge', when: 'always' }, { from: 'continuity-judge', to: 'continuity', when: 'fail' })
+  return buildTemplateGraph('screenplay', 'setting', specs, links)
+}
+
+export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
+  {
+    id: 'novel-short',
+    name: '短篇小说 · 全流程',
+    description: '核心设定 → 人物设计 → 短篇大纲 → 短篇成稿，四步均带判断节点与失败回修，适合单篇短篇小说。',
+    projectKind: 'novel',
+    badge: '短篇 · 4 步',
+    buildGraph: shortNovelGraph,
+  },
+  {
+    id: 'novel-medium',
+    name: '中篇小说 · 全流程',
+    description: '核心设定、人物、总纲后，用「章纲循环」逐章产出章纲，再用「正文循环」逐章写作与判断；默认 6 章，可自由修改循环项扩展。',
+    projectKind: 'novel',
+    badge: '中篇 · 双循环',
+    buildGraph: mediumNovelGraph,
+  },
+  {
+    id: 'novel-long',
+    name: '长篇小说 · 全流程',
+    description: '世界观、核心人物、全书总纲、三卷卷纲、伏笔台账，再用双循环逐一生成 12 章章纲与正文；循环项可任意增删或扩展为更多卷章。',
+    projectKind: 'novel',
+    badge: '长篇 · 多卷双循环',
+    buildGraph: longNovelGraph,
+  },
+  {
+    id: 'screenplay-full',
+    name: '剧本创作 · 全流程',
+    description: '剧本设定 → 角色表 → 视觉资产 → 一季总纲 → 逐集集纲循环 → 逐集剧本循环 → 连续性台账，支持短剧、剧集、电影与舞台剧项目。',
+    projectKind: 'screenplay',
+    badge: '剧本 · 双循环',
+    buildGraph: screenplayGraph,
+  },
+]
+
+export function listWorkflowTemplates(kind?: WorkKind | null): readonly WorkflowTemplate[] {
+  return kind ? WORKFLOW_TEMPLATES.filter(template => template.projectKind === kind) : WORKFLOW_TEMPLATES
+}
+
+export function getWorkflowTemplate(id: string): WorkflowTemplate | undefined {
+  return WORKFLOW_TEMPLATES.find(template => template.id === id)
+}
+
+export function buildWorkflowTemplateGraph(template: WorkflowTemplate): WorkflowGraph {
+  return template.buildGraph()
+}

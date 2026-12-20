@@ -61,7 +61,7 @@ test('出厂作用域：列表页只见全局助手，小说窗只见小说域�
   await expect(panel).toBeVisible()
   const listOptions = await selectOptions(session.page, panel.locator('.chat-panel-agent'))
   expect(listOptions.some(option => option.startsWith('全局助手'))).toBe(true)
-  expect(listOptions.some(option => option.startsWith(AGENT.writer))).toBe(false)
+  expect(listOptions.some(option => option.startsWith(AGENT['novel-writer']))).toBe(false)
   await panel.getByRole('button', { name: '收起面板' }).click()
 
   // 小说窗右侧对话面板选择器（AGENT_LIST 裁决集）
@@ -70,21 +70,21 @@ test('出厂作用域：列表页只见全局助手，小说窗只见小说域�
   const workspace = await opened
   await expect(workspace.locator('.workspace-shell')).toBeVisible()
   const novelOptions = await selectOptions(workspace, workspace.locator('.agent-select').first())
-  expect(novelOptions.some(option => option.startsWith(AGENT.writer))).toBe(true)
+  expect(novelOptions.some(option => option.startsWith(AGENT['novel-writer']))).toBe(true)
   expect(novelOptions.some(option => option.startsWith('全局助手'))).toBe(false)
   // 收尾关窗：下一用例的「打开」需触发 window 事件（同小说重复打开仅聚焦既有窗，不产事件）
   await workspace.close()
 })
 
-test('设置页改 scope=both 后两侧选择器均反映', async () => {
+test('设置页改 scope=both 也不破坏领域隔离：列表页仍只含全局域、工作台仍只含本领域', async () => {
   // 全量覆盖语义：只提交变更行，其余代理保持现值（settings.ts SETTINGS_SCOPES_SAVE）
   // 入参经序列化传进浏览器上下文：闭包捕获的 Node 侧变量在 page.evaluate 里不可见
   const saved = await session.page.evaluate(async (agentName: string) => await window.inkmind.settings.scopesSave({
     rows: [
-      { agentId: 'writer', agentName, scope: 'both' },
+      { agentId: 'novel-writer', agentName, scope: 'both' },
       { agentId: 'global', agentName: '全局助手', scope: 'both' },
     ],
-  }), AGENT.writer)
+  }), AGENT['novel-writer'])
   expect(saved.success).toBe(true)
 
   // 选择器在窗口挂载时加载：重载两侧窗口触发重读矩阵
@@ -94,7 +94,7 @@ test('设置页改 scope=both 后两侧选择器均反映', async () => {
   const panel = session.page.locator('.ga-panel')
   await expect(panel).toBeVisible()
   const listOptions = await selectOptions(session.page, panel.locator('.chat-panel-agent'))
-  expect(listOptions.some(option => option.startsWith(AGENT.writer))).toBe(true)
+  expect(listOptions.some(option => option.startsWith(AGENT['novel-writer']))).toBe(false)
   await panel.getByRole('button', { name: '收起面板' }).click()
 
   // 列表页重载后小说窗句柄失效（窗口生命周期随列表窗重建）：重新打开取新句柄
@@ -103,5 +103,5 @@ test('设置页改 scope=both 后两侧选择器均反映', async () => {
   const workspace = await reopened
   await workspace.waitForSelector('.workspace-shell')
   const novelOptions = await selectOptions(workspace, workspace.locator('.agent-select').first())
-  expect(novelOptions.some(option => option.startsWith('全局助手'))).toBe(true)
+  expect(novelOptions.some(option => option.startsWith('全局助手'))).toBe(false)
 })

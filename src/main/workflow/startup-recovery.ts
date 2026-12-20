@@ -10,7 +10,8 @@ import { writeLog } from '../logger.js'
 import { isTerminalWorkflowRunStatus, type WorkflowRun } from '../../shared/types/workflow.js'
 import { listRuns, writeRun } from './run-store.js'
 import { hasActiveWorkflowRun } from './run-registry.js'
-import { resumeWorkflow } from './command-bus.js'
+import { resumeWorkflow, WorkflowStartBlockedError } from './command-bus.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 
 interface StartupInput {
   windowManager: WindowManager
@@ -58,13 +59,18 @@ export async function resumeIncompleteWorkflows(input: StartupInput): Promise<vo
     const target = incomplete[0]!
     if (current !== generation) return
     try {
+      const projectKind: WorkKind = novel.kind === 'screenplay' ? 'screenplay' : 'novel'
       const resumed = await resumeWorkflow(
-        { windowManager: input.windowManager, cwd: novel.path, novelId: novel.id, agentDir },
+        { windowManager: input.windowManager, cwd: novel.path, novelId: novel.id, projectKind, agentDir },
         target.runId,
       )
       if (resumed) writeLog('info', 'workflow', `startup_resume_started novel=${novel.id} run=${target.runId}`)
       else writeLog('info', 'workflow', `startup_resume_skipped novel=${novel.id} run=${target.runId}`)
     } catch (error) {
+      if (error instanceof WorkflowStartBlockedError) {
+        writeLog('info', 'workflow', `startup_resume_deferred novel=${novel.id} run=${target.runId} detail=${error.message}`)
+        continue
+      }
       const detail = describeError(error)
       // 恢复入口确定性失败（如代理已删除/定义损坏）必须落终态，避免每次启动重复扫描同一未完成运行
       try {

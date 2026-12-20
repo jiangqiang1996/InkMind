@@ -237,7 +237,7 @@ describe('writing store', () => {
     const store = useWritingStore()
     store.batchTargets = [{ path: `${C().dirNames.mainText}/ch1.md`, checked: true }]
     mockBatchGenerate.mockResolvedValue({ taskId: 'task-1', accepted: true })
-    expect(await store.startBatch('writer', 'go')).toBe('accepted')
+    expect(await store.startBatch('novel-writer', 'go')).toBe('accepted')
     expect(mockBatchGenerate).toHaveBeenCalled()
   })
 
@@ -253,7 +253,7 @@ describe('writing store', () => {
       accepted: true,
     })
 
-    await store.startBatch('writer', 'generate content')
+    await store.startBatch('novel-writer', 'generate content')
 
     expect(store.batchError).toBeNull()
     expect(store.isBatchRunning).toBe(true)
@@ -270,10 +270,10 @@ describe('writing store', () => {
       accepted: true,
     })
 
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     expect(mockBatchGenerate).toHaveBeenCalledWith({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       instruction: 'go',
       targets: [{ path: 'a.txt', description: 'desc' }],
     })
@@ -288,7 +288,7 @@ describe('writing store', () => {
     store.batchTargets = [{ path: 'a.txt', checked: true }]
     mockBatchGenerate.mockRejectedValue(new Error('network failure'))
 
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     expect(store.batchError).toBe('network failure')
     expect(store.isBatchRunning).toBe(false)
@@ -299,7 +299,7 @@ describe('writing store', () => {
     store.batchTargets = [{ path: 'a.txt', checked: true }]
     mockBatchGenerate.mockRejectedValue('string error')
 
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     // describeThrown 单一来源：非 Error 抛出物取 String(e)
     expect(store.batchError).toBe('string error')
@@ -313,7 +313,7 @@ describe('writing store', () => {
     const store = useWritingStore()
     store.batchTargets = [{ path: 'a.txt', checked: true }]
     mockBatchGenerate.mockResolvedValue({ taskId, accepted: true })
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
     return store
   }
 
@@ -394,7 +394,7 @@ describe('writing store', () => {
     const gate = Promise.withResolvers<{ taskId: string; accepted: boolean }>()
     mockBatchGenerate.mockImplementation(() => gate.promise)
 
-    const pending = store.startBatch('writer', 'go')
+    const pending = store.startBatch('novel-writer', 'go')
     // 订阅在 batchGenerate 前同步完成；此刻 batchTaskId 尚未写入、isBatchRunning=true → 早到帧按任务 ID 暂存并透传进度
     const payload = makeProgress({ taskId: 'first-task', completedFiles: 1, totalFiles: 5 })
     progressCallback!(payload)
@@ -423,7 +423,7 @@ describe('writing store', () => {
 
   it('startBatch 重复调用不重复订阅', async () => {
     const store = await subscribeViaStartBatch()
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     expect(mockOnBatchProgress).toHaveBeenCalledTimes(1)
   })
@@ -501,7 +501,7 @@ describe('writing store', () => {
     // abort 返回 aborted=false：任务可能仍在后台跑，不得当作已停
     mockAgentAbort.mockResolvedValue({ aborted: false })
 
-    const pending = store.startBatch('writer', '指令')
+    const pending = store.startBatch('novel-writer', '指令')
     await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
     await store.cancelBatch()
     resolveBatch({ taskId: 'late-task' })
@@ -512,7 +512,7 @@ describe('writing store', () => {
     expect(aiMode.activeMode).toBe('batch')
     // 阻断态下的重入不得覆盖中止原因
     mockBatchGenerate.mockResolvedValue({ taskId: 'again', accepted: true })
-    expect(await store.startBatch('writer', '指令')).toBe('rejected')
+    expect(await store.startBatch('novel-writer', '指令')).toBe('rejected')
     expect(store.batchError).toBe(C().uiMessages.batchAbortUnconfirmed)
   })
 
@@ -567,7 +567,7 @@ describe('writing store', () => {
     // 右侧对话占用全局槽位
     expect(aiMode.activate('chat')).toBe(true)
 
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     expect(mockBatchGenerate).not.toHaveBeenCalled()
     expect(store.isBatchRunning).toBe(false)
@@ -580,7 +580,7 @@ describe('writing store', () => {
     mockBatchGenerate.mockRejectedValue(new Error('network failure'))
     const aiMode = useAiModeStore()
 
-    await store.startBatch('writer', 'go')
+    await store.startBatch('novel-writer', 'go')
 
     expect(aiMode.activeMode).toBeNull()
     expect(aiMode.taskId).toBeNull()
@@ -645,11 +645,11 @@ describe('writing store', () => {
     }
     mockArticleRewrite.mockResolvedValue(undefined)
 
-    await store.submitArticleRewrite('/path/to/file.md', 'writer')
+    await store.submitArticleRewrite('/path/to/file.md', 'novel-writer')
 
     // 契约：请求只含 agentId/sourcePath/options（附加 instruction 字段主进程从不消费，已删除）
     expect(mockArticleRewrite).toHaveBeenCalledWith({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       sourcePath: '/path/to/file.md',
       options: {
         style: 'concise',
@@ -672,10 +672,10 @@ describe('writing store', () => {
     }
     mockArticleRewrite.mockResolvedValue(undefined)
 
-    await store.submitArticleRewrite('/path/file.md', 'writer')
+    await store.submitArticleRewrite('/path/file.md', 'novel-writer')
 
     expect(mockArticleRewrite).toHaveBeenCalledWith({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       sourcePath: '/path/file.md',
       options: {
         style: 'preserve',
@@ -698,7 +698,7 @@ describe('writing store', () => {
     }
     mockArticleRewrite.mockResolvedValue(undefined)
 
-    await store.submitArticleRewrite('/path/file.md', 'writer')
+    await store.submitArticleRewrite('/path/file.md', 'novel-writer')
 
     // 验证传递的是展开值而非引用 — 后续修改 options 不应影响已提交的请求
     const callArgs = mockArticleRewrite.mock.calls[0][0]

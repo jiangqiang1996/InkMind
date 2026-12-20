@@ -54,7 +54,6 @@ import { modelListEndpointPlan } from '../../shared/model-endpoint.js'
 import { normalizeDiscoveredModelEntry, type DiscoveredModelEntry } from '../../shared/model-discovery.js'
 import { normalizeAgentSuggestionsMap } from '../../shared/agent-suggestions.js'
 import { normalizeFontSizes } from '../../shared/font-sizes.js'
-import { assertToolsAllowedForScope } from '../../shared/tool-catalog.js'
 import { resolveAllowedTools } from '../agent/tool-binding.js'
 import { mcpServerOf, mcpWildcardOf, toolGroupOf, toolLabelOf } from '../../shared/tool-catalog.js'
 import { mkdir, rm } from 'node:fs/promises'
@@ -133,7 +132,7 @@ async function scopeSaveWarnings(inkmindDir: string, matrix: ScopeMatrix): Promi
   try {
     const labels = agentLabels()
     const mapping = await effectiveDirectoryMapping(inkmindDir)
-    const mapped = [...new Set(Object.values(mapping))]
+    const mapped = [...new Set([...Object.values(mapping.novel), ...Object.values(mapping.screenplay)])]
       .filter(agentId => (matrix[agentId] ?? defaultScopeFor(agentId)) === 'list')
       .map(agentId => labels[agentId as AgentId] ?? agentId)
     if (mapped.length > 0) warnings.push(replacePlaceholder(C().agents.scopeWarnings.directoryMapped, '{names}', mapped.join('、')))
@@ -918,11 +917,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       mcpServers,
       // 下发 id → 中文组名映射：面板与 store 均按 groups[id] 取标签（直接下发数组会恒回落到裸 id）
       groups: Object.fromEntries(C().agents.toolGroups.map(group => [group.id, group.label])),
-      // 列表页专用分组（小说域代理不可绑定）：面板据此整组隐藏并给说明
-      listOnlyGroups: [...C().agents.listOnlyToolGroups],
       bindingNote: C().agents.bindingNote,
       bindingNoteShell: C().agents.bindingNoteShell,
-      bindingNoteListOnly: C().agents.bindingNoteListOnly,
       agents,
     }
   })
@@ -948,10 +944,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         const server = mcpServerOf(name)
         if (server !== null) connectedServers.add(server)
       }
-      // 作用域硬闸（保存侧）：列表页专用工具组只能授予作用域含 list 的代理。
-      // 小说工作台内的代理拿不到这些工具（装配期按会话域再滤一遍），这里直接拒绝，
-      // 避免用户以为勾上就能用。裁决与对话执行器、对外 MCP 能力同一实现。
-      const scopes = await effectiveScopes(inkmindDir)
+      // 设置页展示并允许保存全部工具；实际会话装配时按代理领域与作用域过滤不可用工具。
       for (const row of rows) {
         if (!row || typeof row !== 'object' || typeof row.agentId !== 'string' || !agentIds().has(row.agentId)) throw invalidSettingsInput('工具绑定参数无效')
         const agentId = row.agentId
@@ -980,12 +973,6 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
           // 少了这道口径，设置页在引导完成前保存会把 read/write/chapter_* 全清掉（数据丢失）。
           registryUnavailable: registered.size === 0,
         })
-        // 归一之后再做作用域裁决（此前归一会先把非字符串条目拒掉，错误原因更准确）
-        try {
-          assertToolsAllowedForScope(scopes[agentId] ?? defaultScopeFor(agentId), normalized)
-        } catch (error) {
-          throw invalidSettingsInput(describeError(error))
-        }
         current[agentId] = normalized
       }
       await persistToolBindings(inkmindDir, current)

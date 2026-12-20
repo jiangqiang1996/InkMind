@@ -1,6 +1,5 @@
-// 大纲画布（.mind/.tl）共用的 CAS 落盘串行队列。
-// 此前 MindmapEditor 与 TimelineEditor 各持一份逐字重复的实现（~40 行）：串行排队、
-// 写后重读刷新版本戳、STALE 识别与保留模式重载——三件事任何一处调整都要双处同步。
+// 大纲画布（.mind/.tl）共用的 CAS 落盘串行队列：串行排队、写后重读刷新版本戳、
+// 冲突保护（保留本地编辑并展示错误，禁止用磁盘内容覆盖未保存草稿）。
 import type { Ref } from 'vue'
 import { C } from '@shared/app-config'
 import { describeThrown } from '../utils/errors'
@@ -25,27 +24,22 @@ interface OutlineCasPersistOptions {
   cancelSaveTimer: () => void
   /** 当前待保存内容的规范形（保存完成时判定是否又有新编辑，避免误报 saved） */
   getCurrentContent: () => string
-  /** STALE 后的保留模式重载：停在源码面就留在源码面，画布取景不被整块卸载重建 */
-  reloadKeepMode: () => Promise<void>
-  /** 非 STALE 失败的错误落点（编辑器错误条展示） */
+  /** 保存失败（含 STALE 冲突）的错误落点（编辑器错误条展示） */
   error: Ref<string>
 }
 
 export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
-  const { path, stamp, saving, saveState, cancelSaveTimer, getCurrentContent, reloadKeepMode, error } = options
+  const { path, stamp, saving, saveState, cancelSaveTimer, getCurrentContent, error } = options
 
   /** 落盘串行队列：并发写入（防抖保存 + 手动保存 + 卸载补落盘）排队执行——`saving` 直接拒绝
    *  会让在途窗口内的最后一次改动被静默丢弃；串行同时保证 CAS 版本戳（写入后重读刷新）先于下一笔写入就位 */
   let persistQueue: Promise<boolean> = Promise.resolve(true)
-  // STALE 冲突使基于旧基线的排队写入全部作废：递增世代后，已入队旧内容跳过落盘，
-  // 重载后的新保存捕获新世代照常执行，避免旧队列内容覆盖刚重载回来的磁盘内容
-  let persistGeneration = 0
 
-  async function doPersist(content: string, generation: number): Promise<boolean> {
-    if (generation !== persistGeneration) return false
+  async function doPersist(content: string): Promise<boolean> {
     if (!stamp.value) return false
     saving.value = true
     saveState.value = 'saving'
+    error.value = ''
     try {
       await window.inkmind.editor.applyOutline({
         filePath: path,
@@ -55,6 +49,7 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
       })
       const refreshed = await window.inkmind.editor.readOutline({ filePath: path })
       stamp.value = { mtimeMs: refreshed.mtimeMs, hash: refreshed.hash }
+      error.value = ''
       // 保存期间可能又有新编辑：内容仍一致才算 saved，否则保持 dirty 等待下一笔写入
       saveState.value = getCurrentContent() === content ? 'saved' : 'dirty'
       return true
@@ -62,9 +57,11 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
       // IPC 拒绝经 Electron 序列化后只剩 message/stack，自定义 code 不会保留：
       // 只认主进程错误文案（outline-store 的 STALE_OUTLINE 文案单源 uiMessages.outlineStaleConflict）
       if (describeThrown(cause).includes(C().uiMessages.outlineStaleConflict)) {
+        // 冲突时保留内存里的本地修改，禁止用磁盘内容覆盖用户未保存的编辑；
+        // 错误条给出明确提示，用户可继续查看/手动复制，或切换文件重新加载。
         discreteMessage.warning(C().uiMessages.outlineStaleConflict)
-        persistGeneration += 1
-        await reloadKeepMode()
+        error.value = C().uiMessages.outlineStaleConflict
+        saveState.value = 'dirty'
       } else {
         error.value = describeThrown(cause)
         saveState.value = 'dirty'
@@ -85,9 +82,8 @@ export function useOutlineCasPersist(options: OutlineCasPersistOptions) {
     } catch (error) {
       return Promise.reject(error)
     }
-    const generation = persistGeneration
-    // doPersist 全程守卫不 reject（失败落 error 条/STALE 重载），队列按构造恒 fulfilled
-    const run = persistQueue.then(() => doPersist(content, generation))
+    // doPersist 全程守卫不 reject（失败落 error 条），队列按构造恒 fulfilled
+    const run = persistQueue.then(() => doPersist(content))
     persistQueue = run
     return run
   }

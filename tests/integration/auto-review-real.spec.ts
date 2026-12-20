@@ -58,7 +58,7 @@ beforeAll(async () => {
   await mkdir(join(agentDir, 'local'), { recursive: true })
   await mkdir(join(novelDir, '资料库'), { recursive: true })
   await writeFile(join(novelDir, '资料库', '题材.md'), '原始素材', 'utf-8')
-  await seedTestModel(agentDir, target, identityCipher, { agentIds: ['general'] })
+  await seedTestModel(agentDir, target, identityCipher, { agentIds: ['novel-general'] })
   runtime = await getDshRuntime(agentDir)
 }, 180_000)
 
@@ -80,7 +80,7 @@ describe('auto 审查器（真实模型）', () => {
       toolName: 'write',
       paramsSummary: 'file_path=资料库/题材.md content=改写后的素材',
       workspaceRoot: novelDir,
-      agentId: 'general',
+      agentId: 'novel-general',
     })
     console.log(`[auto-review-real] 真实模型裁决=${verdict}`)
     // 审查链可用时只可能给出 allow/ask；这里断言「不是因请求形状/预算退化而恒 ask」：

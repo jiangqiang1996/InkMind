@@ -59,7 +59,7 @@
         <n-icon :size="18"><Photo /></n-icon>
         生成封面图
       </button>
-      <button type="button" class="toolbar-save" :disabled="disabled" aria-label="保存" :title="titleOf('保存（Ctrl+S）')" @click="handleSave">保存</button>
+      <button type="button" class="toolbar-save" :disabled="saveDisabled ?? disabled" aria-label="保存" :title="(saveDisabled ?? disabled) ? (saveDisabled ? disabledReason : '') || '保存不可用' : '保存（Ctrl+S）'" @click="handleSave">保存</button>
     </div>
 
     <TableSizePicker v-model:visible="tablePickerVisible" @select="handleTableSelect" />
@@ -89,6 +89,8 @@ const props = withDefaults(defineProps<{
   /** 激活标签的工作空间相对路径：封面入口门控与提示词预填来源同一真源 */
   path?: string
   disabled?: boolean
+  /** 保存按钮独立禁用态（预览模式下仅格式按钮禁用，保存仍可用）；缺省跟随 disabled */
+  saveDisabled?: boolean
   /** 禁用原因（预览模式/文件锁定）：禁用按钮的 title 由它接管，原因可悬停发现 */
   disabledReason?: string
   /** 请求的视图模式（宿主状态真源）；active 展示取 effectiveViewMode */

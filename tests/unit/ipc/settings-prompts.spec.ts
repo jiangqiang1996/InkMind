@@ -53,8 +53,8 @@ import { C } from '../../../src/shared/app-config.js'
 import type { WindowManager } from '../../../src/main/window-manager.js'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-const WRITER = C().agents.writerId
-const GENERAL = C().agents.generalId
+const WRITER = C().agents.novelWriterId
+const GENERAL = C().agents.novelGeneralId
 
 interface AgentPresetsGetResult {
   base: string

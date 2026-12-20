@@ -153,9 +153,9 @@ describe('repairWorkspaceConfig · 出厂配置文件', () => {
     await seedWorkspace()
     await writeFile(target(C().paths.modelsFile), '{"providers":"oops"}', 'utf-8')
     await writeFile(target(join(C().paths.agentDir, C().paths.toolBindingsFile)), '{"bindings":"oops"}', 'utf-8')
-    await writeFile(target(join(C().paths.agentDir, C().paths.skillBindingsFile)), '{"bindings":{"writer":"oops"}}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.skillBindingsFile)), '{"bindings":{"novel-writer":"oops"}}', 'utf-8')
     await writeFile(target(join(C().paths.agentDir, C().paths.directoryMappingFile)), '{"正文/":3}', 'utf-8')
-    await writeFile(target(join(C().paths.agentDir, C().paths.scopeMatrixFile)), '{"writer":"everywhere"}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.scopeMatrixFile)), '{"novel-writer":"everywhere"}', 'utf-8')
 
     const report = await repairWorkspaceConfig(inkmindDir)
 

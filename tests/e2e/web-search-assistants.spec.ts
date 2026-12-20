@@ -163,7 +163,7 @@ async function seedWorkspaceConfig(workspaceRoot: string, cipher: string): Promi
   // 两入口各钉一个代理身份：列表窗全局助手（global）与工作台默认代理（general）
   await writeFile(join(agentDir, 'model-bindings.json'), JSON.stringify({
     defaultModelId: 'mock:test',
-    bindings: [{ agentId: 'global', modelId: 'mock:test' }, { agentId: 'general', modelId: 'mock:test' }],
+    bindings: [{ agentId: 'global', modelId: 'mock:test' }, { agentId: 'novel-general', modelId: 'mock:test' }],
   }, null, 2), 'utf-8')
   // 唯一凭据 = 对话供应商（密文形态同 SafeStorageHelper.encrypt）：搜索后端零凭据，无搜索侧密钥
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify({ mock: cipher }, null, 2), 'utf-8')

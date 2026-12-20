@@ -201,11 +201,11 @@ describe('agentSuggestions store 缺失代理键兜底分支', () => {
 
     const store = useAgentSuggestionsStore()
     // 缺键回退出厂默认（内置取本表、自定义取通用代理种子），且保持冻结浅拷贝契约（消费方原地修改不回渗）
-    const list = store.suggestionsFor('writer')
-    expect(list).toEqual(C().defaultAgentSuggestions.writer)
+    const list = store.suggestionsFor('novel-writer')
+    expect(list).toEqual(C().defaultAgentSuggestions['novel-writer'])
     expect(Object.isFrozen(list)).toBe(true)
     expect(list[0]).toBeTypeOf('object')
     expect(Object.isFrozen(list[0])).toBe(true)
-    expect(store.suggestionsFor('my-custom-agent')).toEqual(C().defaultAgentSuggestions[C().agents.generalId])
+    expect(store.suggestionsFor('my-custom-agent')).toEqual(C().defaultAgentSuggestions[C().agents.novelGeneralId])
   })
 })

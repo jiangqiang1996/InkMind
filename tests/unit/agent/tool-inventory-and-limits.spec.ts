@@ -192,7 +192,7 @@ describe('「一次写完」真实规模跑得通（不限行数/段落数/区�
 
   it('chapter_write：500 段整章一次写入成功（旧 maxBlocksPerDraft=200 会整篇拒收）', async () => {
     const blocks = ['第1章 起风', ...Array.from({ length: 500 }, (_, i) => `第${i + 2}段内容。`)]
-    const written = await writeWholeChapter(owner(), BODY, blocks.join('\n'), { agentId: 'writer', taskId: 't1' })
+    const written = await writeWholeChapter(owner(), BODY, blocks.join('\n'), { agentId: 'novel-writer', taskId: 't1' })
     expect(written.ok).toBe(true)
     if (!written.ok) throw new Error(written.reason)
     expect(written.blocks).toBe(501)
@@ -218,7 +218,7 @@ describe('「一次写完」真实规模跑得通（不限行数/段落数/区�
       endLine: 3 + i,
       text: i === 0 ? '长'.repeat(20_000) : `改后第${i + 1}段。`,
     }))
-    const patched = await patchChapterBody(owner(), BODY, patches, { agentId: 'writer', taskId: 't1' })
+    const patched = await patchChapterBody(owner(), BODY, patches, { agentId: 'novel-writer', taskId: 't1' })
     expect(patched.ok).toBe(true)
     if (!patched.ok) throw new Error(patched.reason)
     expect(patched.patched).toBe(100)
@@ -230,7 +230,7 @@ describe('「一次写完」真实规模跑得通（不限行数/段落数/区�
     const written: Array<{ relPath: string; content: string }> = []
     const signal = new AbortController().signal
     rememberCallIdentity(signal, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd,
       agentDir: join(cwd, INKMIND_DIR),
       scope: { novelId: NOVEL, sessionId: 's', taskId: 't', hostSurface: 'novel' },

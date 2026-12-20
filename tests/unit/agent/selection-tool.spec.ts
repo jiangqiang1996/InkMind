@@ -9,7 +9,7 @@ function fakeAgent(): object {
 
 function identity(selection?: { text: string; range?: { startLine: number; endLine: number } }) {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd: '/ws/novel',
     agentDir: '/ws/novel/.inkmind',
     scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

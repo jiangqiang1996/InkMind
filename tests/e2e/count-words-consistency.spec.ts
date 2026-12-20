@@ -130,7 +130,7 @@ test.beforeAll(async () => {
   }, null, 2), 'utf-8')
   await writeFile(join(wsRoot, '.inkmind', 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, 'mock'), null, 2), 'utf-8')
   await writeFile(join(wsRoot, '.inkmind', 'model-bindings.json'), JSON.stringify({
-    defaultModelId: 'mock:test', bindings: [{ agentId: 'writer', modelId: 'mock:test' }],
+    defaultModelId: 'mock:test', bindings: [{ agentId: 'novel-writer', modelId: 'mock:test' }],
   }, null, 2), 'utf-8')
 
   const opening = session.app.waitForEvent('window')

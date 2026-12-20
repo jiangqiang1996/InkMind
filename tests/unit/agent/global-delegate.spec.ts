@@ -64,7 +64,7 @@ interface FakeSession {
 const holders = vi.hoisted(() => ({
   root: '',
   record: null as null | { id: string; name: string; path: string },
-  novelAgents: [] as Array<{ agentId: string }>,
+  novelAgents: [] as Array<{ agentId: string; domain: string }>,
   capturedOptions: null as null | Record<string, unknown>,
   promptImpl: null as null | ((text: string) => Promise<{ text: string; interrupted: boolean }>),
   /** 技能绑定桩（resolveSkillsForAgent 返回值）；skillsError 非空时绑定查询抛错 */
@@ -230,7 +230,7 @@ beforeEach(async () => {
   mkdirSync(novelDir, { recursive: true })
   holders.root = root
   holders.record = { id: 'nv-1', name: '委派书', path: novelDir }
-  holders.novelAgents = [{ agentId: 'writer' }]
+  holders.novelAgents = [{ agentId: 'novel-writer', domain: 'novel' }]
   holders.capturedOptions = null
   holders.skills = []
   holders.skillsError = null
@@ -265,20 +265,20 @@ function relayCollector(): { events: Array<{ subTaskId: string; agentId: string;
 describe('前置校验（fail-closed，会话层零触碰）', () => {
   it('工作空间未就绪拒绝', async () => {
     holders.root = ''
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })).rejects.toThrow(
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })).rejects.toThrow(
       C().uiMessages.workspaceNotReady,
     )
   })
 
   it('小说不存在拒绝', async () => {
     holders.record = null
-    await expect(runDelegatedNovelTask({ novelId: 'nv-x', agentId: 'writer', task: '写' })).rejects.toThrow('小说不存在: nv-x')
+    await expect(runDelegatedNovelTask({ novelId: 'nv-x', agentId: 'novel-writer', task: '写' })).rejects.toThrow('小说不存在: nv-x')
   })
 
   it('非小说域代理拒绝', async () => {
-    holders.novelAgents = [{ agentId: 'general' }]
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })).rejects.toThrow(
-      '代理「writer」不可在小说工作台使用',
+    holders.novelAgents = [{ agentId: 'novel-general', domain: 'novel' }]
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })).rejects.toThrow(
+      '代理「novel-writer」不可在工作台使用',
     )
   })
 
@@ -286,8 +286,8 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     const screenplayDir = join(root, 'nv-screenplay')
     await mkdir(join(screenplayDir, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
     holders.record = { id: 'nv-screenplay', name: '委派剧本', path: screenplayDir }
-    await expect(runDelegatedNovelTask({ novelId: 'nv-screenplay', agentId: 'writer', task: '写' }))
-      .rejects.toThrow('代理「writer」不适用于当前剧本项目')
+    await expect(runDelegatedNovelTask({ novelId: 'nv-screenplay', agentId: 'novel-writer', task: '写' }))
+      .rejects.toThrow('代理「novel-writer」不适用于当前剧本项目')
     expect(holders.capturedOptions).toBeNull()
   })
 
@@ -298,7 +298,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     holders.bindingsResolver = () => ['read', 'write', 'chapter_commit']
     await expect(runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerAgentId: 'custom-list-agent',
     })).rejects.toThrow('该代理未获得委派能力（在「设置 → 代理配置 → 工具绑定」里勾选后重试）')
@@ -313,7 +313,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     holders.promptImpl = promptWithDelta('完成')
     const result = await runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerAgentId: 'custom-list-agent',
     })
@@ -333,7 +333,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
       ? ['read', 'write', 'inspect_body', DELEGATE]
       : ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'subagent'])
     holders.promptImpl = promptWithDelta('完成')
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     // 章节事务四动词逐条保留——它们不在调用方绑定面里，取交集会把它们整体削掉（正文写不进去）
     expect(holders.capturedOptions?.allowedTools).toEqual([
       'read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort',
@@ -343,7 +343,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     expect(vi.mocked(writeLog)).toHaveBeenCalledWith(
       'info', 'agent',
       expect.stringContaining(
-        '[delegate-security] delegate_tool_face novel=nv-1 target=writer effectiveTools=["read","write","chapter_begin","chapter_append","chapter_commit","chapter_abort"]',
+        '[delegate-security] delegate_tool_face novel=nv-1 target=novel-writer effectiveTools=["read","write","chapter_begin","chapter_append","chapter_commit","chapter_abort"]',
       ),
     )
   })
@@ -357,7 +357,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
       ? ['read', 'write', DELEGATE]
       : ['read', 'write', ...transaction, 'subagent'])
     holders.promptImpl = promptWithDelta('完成')
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     // 事务四动词逐条保留，顺序即目标绑定面顺序
     expect(holders.capturedOptions?.allowedTools).toEqual(['read', 'write', ...transaction])
   })
@@ -369,7 +369,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     holders.promptImpl = promptWithDelta('完成')
     await runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerAgentId: C().globalAssistant.agentId,
       callerTools: ['read', 'inspect_body'],
@@ -391,7 +391,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     holders.promptImpl = promptWithDelta('完成')
     const result = await runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerTools: ['read'],
     })
@@ -401,7 +401,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
 
   // 目标小说裁决按调用方会话域分流：列表域（缺省）必须经 novelId 定位目标书
   it('列表域缺 novelId 拒绝（先用 list_novels 查询）', async () => {
-    await expect(runDelegatedNovelTask({ agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('缺少 novelId 参数（先用 list_novels 查询）')
     expect(holders.capturedOptions).toBeNull()
     expect(mockWindowManager.registerBackgroundCwd).not.toHaveBeenCalled()
@@ -412,7 +412,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
   it('小说域委派不得跨书：显式传 novelId 一律拒绝', async () => {
     await expect(runDelegatedNovelTask({
       novelId: 'nv-2',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerDomain: 'novel',
       callerNovelId: 'nv-1',
@@ -423,7 +423,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
 
   it('小说域委派缺 callerNovelId 拒绝（调用方小说上下文缺失）', async () => {
     await expect(runDelegatedNovelTask({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerDomain: 'novel',
     })).rejects.toThrow('调用方小说上下文缺失，无法委派')
@@ -434,7 +434,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
   it('小说域委派目标即当前书：会话 scope、后台 cwd 与回执 novelId 都取 callerNovelId', async () => {
     holders.promptImpl = promptWithDelta('完成')
     const result = await runDelegatedNovelTask({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       callerDomain: 'novel',
       callerNovelId: 'nv-1',
@@ -447,7 +447,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
 
   it('调用方绑定面读取失败时拒绝委派', async () => {
     holders.bindingsError = new Error('绑定表损坏')
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('委派调用者能力读取失败，已拒绝执行')
     expect(holders.capturedOptions).toBeNull()
   })
@@ -465,22 +465,22 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     const globalId = C().globalAssistant.agentId
     // 委派权真源：调用方绑定面含委派工具才放行（内置 global 与通用代理同表逐项维护）
     expect(bindings[globalId]).toContain(DELEGATE)
-    expect(bindings[C().agents.generalId]).toContain(DELEGATE)
+    expect(bindings[C().agents.novelGeneralId]).toContain(DELEGATE)
     // 通用代理与其余内置代理同表维护 general 行（绑定表是工具能力的唯一真源，无全集豁免旁路）
-    expect(C().agents.generalId in bindings).toBe(true)
+    expect(C().agents.novelGeneralId in bindings).toBe(true)
     // 目标写作代理自绑写入与正文事务：委派会话工具面取自它自己的绑定表
-    expect(bindings.writer).toContain('write')
-    expect(bindings.writer).toContain('chapter_commit')
+    expect(bindings['novel-writer']).toContain('write')
+    expect(bindings['novel-writer']).toContain('chapter_commit')
     // 列表页全局组工具只出现在 global 行，小说域代理不绑定建书/导入/清单能力
     expect(bindings[globalId]).toContain('create_novel')
     expect(bindings[globalId]).toContain('list_novels')
-    expect(bindings.writer).not.toContain('create_novel')
+    expect(bindings['novel-writer']).not.toContain('create_novel')
   })
 
   it('非流式回复（只有最终快照文本、无 text_delta）：按可见产出成功返回并回填中继', async () => {
     holders.promptImpl = async () => ({ text: '第一季概要设计包已交付', interrupted: false })
     const relay = relayCollector()
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: 'x', onSubSessionEvent: relay.fn })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: 'x', onSubSessionEvent: relay.fn })
     expect(result.text).toBe('第一季概要设计包已交付')
     expect(result.fileChanges).toEqual([])
     expect(relay.events.map(item => item.event.type)).toEqual(['start', 'text_delta', 'done'])
@@ -490,14 +490,14 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
   it('模型调用失败且无产出：透传真实失败原因而非泛化空产出', async () => {
     holders.promptImpl = async () => ({ text: '', interrupted: false })
     holders.runError = { message: 'Free usage limit reached', code: 'RATE_LIMIT' }
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('模型调用失败：Free usage limit reached')
   })
 
   it('max-tokens 截断续写仍无产出：上报截断而非泛化空产出', async () => {
     holders.promptImpl = async () => ({ text: '', interrupted: false })
     holders.turnEndReason = 'max-tokens'
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('模型输出达到长度上限被截断')
   })
 
@@ -505,7 +505,7 @@ describe('前置校验（fail-closed，会话层零触碰）', () => {
     // 调用方绑定面只留委派工具自身，目标绑定面只有 read（缺 write 时错误文案要能直接看出）
     holders.bindingsResolver = agentId => (agentId === C().globalAssistant.agentId ? [DELEGATE] : ['read'])
     holders.promptImpl = async () => ({ text: '   ', interrupted: false })
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('委派任务未产生任何输出（有效工具集: read；')
   })
 })
@@ -525,7 +525,7 @@ describe('直做链路', () => {
     const relay = relayCollector()
     const result = await runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '续写第一章',
       onSubSessionEvent: relay.fn,
     })
@@ -539,7 +539,7 @@ describe('直做链路', () => {
     // 会话装配：小说域 scope + 全局 feature（用量归全局助手）
     expect(holders.capturedOptions).toMatchObject({
       cwd: novelDir,
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'nv-1' },
       feature: 'global-assistant',
     })
@@ -556,7 +556,7 @@ describe('直做链路', () => {
       content: '正文内容',
       source: 'ai',
       operation: 'replace',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       expectMissing: true,
     })
     expect(holders.versionWriteCalls[0].expectedContent).toBeUndefined()
@@ -603,7 +603,7 @@ describe('直做链路', () => {
       expect(await options.getWriteBaseline('正文/001-开篇.txt')).toBe('新内容')
       return { text: '完成', interrupted: false }
     }
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(result.fileChanges).toContainEqual({ filePath: '正文/001-开篇.txt', operation: 'replace' })
     expect(sent.some(item => item.channel === C().ipcChannels.AGENT_FILE_CHANGE
       && (item.payload as { filePath?: string }).filePath === '正文/001-开篇.txt')).toBe(true)
@@ -630,7 +630,7 @@ describe('直做链路', () => {
       expect(holders.versionWriteCalls[0].expectMissing).toBeUndefined()
       return { text: '完成', interrupted: false }
     }
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(result.fileChanges).toEqual([{ filePath: '设计/总纲.md', operation: 'replace' }])
   })
 
@@ -647,7 +647,7 @@ describe('直做链路', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '完成' })
       return { text: '完成', interrupted: false }
     }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     // 委派任务终态即释放：不释放则该文件在进程内永久「有未提交草稿」
     expect(chapterDraftSnapshot(draftId)).toBeNull()
   })
@@ -663,7 +663,7 @@ describe('直做链路', () => {
     }
     const relay = relayCollector()
     await expect(
-      runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', onSubSessionEvent: relay.fn, abortKey: 'card-1' }),
+      runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', onSubSessionEvent: relay.fn, abortKey: 'card-1' }),
     ).rejects.toThrow()
     expect(relay.events.at(-1)?.event.type).toBe('error')
     // 终态摘除：再次中止返回 false
@@ -709,7 +709,7 @@ describe('中止登记生命周期', () => {
 
   it('执行器未接入窗口管理器：中文拒绝且不触达会话层', async () => {
     attachGlobalDelegateWindowManager(null as never)
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' }))
       .rejects.toThrow('委派执行器未就绪')
     expect(holders.capturedOptions).toBeNull()
   })
@@ -720,7 +720,7 @@ describe('中止登记生命周期', () => {
     const relay = relayCollector()
     await expect(runDelegatedNovelTask({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '写',
       signal: controller.signal,
       onSubSessionEvent: relay.fn,
@@ -734,7 +734,7 @@ describe('中止登记生命周期', () => {
     // 装配期 abort 对空闲代理 cancel 是 no-op：入口检查必须拦住（否则照常烧满一轮模型调用）
     holders.onCreate = () => { abortDelegatedRun('card-race') }
     holders.promptImpl = promptWithDelta('已中止')
-    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', abortKey: 'card-race' }))
+    await expect(runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', abortKey: 'card-race' }))
       .rejects.toThrow('任务已中止')
     expect(holders.abortCalls).toBe(1)
     expect(mockWindowManager.unregisterBackgroundCwd).toHaveBeenCalledWith('nv-1')
@@ -747,7 +747,7 @@ describe('中止登记生命周期', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '收尾' })
       return { text: '收尾', interrupted: true }
     }
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', signal: controller.signal })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', signal: controller.signal })
     expect(holders.abortCalls).toBe(1)
     expect(result.text).toBe('收尾')
   })
@@ -758,13 +758,13 @@ describe('技能手势前缀与写入契约', () => {
     holders.skills = [{ id: 'style', name: '文风', instruction: '  保持简洁  ' }]
     let promptText = ''
     holders.promptImpl = (text: string) => { promptText = text; return promptWithDelta('完成')(text) }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', skillIds: ['style', 'ghost', '   '] })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', skillIds: ['style', 'ghost', '   '] })
     // 技能正文注入归官方手势监听器：委派层只把绑定命中的 id 还原成手势 token 并入任务正文；
     // persona 必须与 buildAgentPersona 的整份结果一致——技能块不混入系统提示词面
     expect(promptText).toBe('/style\n写')
     expect(holders.capturedOptions?.persona).toEqual(PERSONA)
     expect(vi.mocked(writeLog)).toHaveBeenCalledWith(
-      'warn', 'agent', expect.stringContaining('delegate_skill_skipped agent=writer skill=ghost'),
+      'warn', 'agent', expect.stringContaining('delegate_skill_skipped agent=novel-writer skill=ghost'),
     )
   })
 
@@ -775,7 +775,7 @@ describe('技能手势前缀与写入契约', () => {
     ]
     let promptText = ''
     holders.promptImpl = (text: string) => { promptText = text; return promptWithDelta('完成')(text) }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', skillIds: ['style', 'plot'] })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', skillIds: ['style', 'plot'] })
     expect(promptText).toBe('/style /plot\n写')
   })
 
@@ -783,17 +783,17 @@ describe('技能手势前缀与写入契约', () => {
     holders.skillsError = new Error('绑定文件损坏')
     let promptText = ''
     holders.promptImpl = (text: string) => { promptText = text; return promptWithDelta('完成')(text) }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', skillIds: ['style'] })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', skillIds: ['style'] })
     expect(promptText).toBe('写')
     expect(vi.mocked(writeLog)).toHaveBeenCalledWith(
-      'warn', 'agent', expect.stringContaining('delegate_skill_failed agent=writer: 绑定文件损坏'),
+      'warn', 'agent', expect.stringContaining('delegate_skill_failed agent=novel-writer: 绑定文件损坏'),
     )
   })
 
   it('无 skillIds：任务正文逐字透传，不加任何手势', async () => {
     let promptText = ''
     holders.promptImpl = (text: string) => { promptText = text; return promptWithDelta('完成')(text) }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写第一章' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写第一章' })
     expect(promptText).toBe('写第一章')
   })
 
@@ -805,7 +805,7 @@ describe('技能手势前缀与写入契约', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '已拒绝' })
       return { text: '已拒绝', interrupted: false }
     }
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(rejected).toBe('写入目标路径无效')
     expect(result.fileChanges).toEqual([])
   })
@@ -819,7 +819,7 @@ describe('技能手势前缀与写入契约', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '写入失败' })
       return { text: '写入失败', interrupted: false }
     }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(rejected).toBe('版本写入未返回变更摘要')
   })
 
@@ -832,7 +832,7 @@ describe('技能手势前缀与写入契约', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '失败' })
       return { text: '失败', interrupted: false }
     }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(rejectedCode).toBe('EISDIR')
   })
 
@@ -846,14 +846,14 @@ describe('技能手势前缀与写入契约', () => {
       holders.session?.__emit({ type: 'text_delta', delta: '已拒绝' })
       return { text: '已拒绝', interrupted: false }
     }
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(rejected).toContain('路径父级不是目录')
   })
 
   it('会话销毁失败被吞：执行结果照常返回、后台 cwd 照常释放', async () => {
     holders.disposeError = new Error('句柄已释放')
     holders.promptImpl = promptWithDelta('完成')
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(result.text).toBe('完成')
     expect(mockWindowManager.unregisterBackgroundCwd).toHaveBeenCalledWith('nv-1')
   })
@@ -871,7 +871,7 @@ describe('事件中继与续写守卫', () => {
       return { text: '', interrupted: false }
     }
     const relay = relayCollector()
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写', onSubSessionEvent: relay.fn })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写', onSubSessionEvent: relay.fn })
     expect(relay.events.map(item => item.event.type)).toEqual(['start', 'text_delta', 'reasoning_delta', 'tool_start', 'tool_end', 'done'])
     expect(relay.events[1].event).toEqual({ type: 'text_delta', delta: '正文' })
     expect(relay.events[2].event).toEqual({ type: 'reasoning_delta', delta: '思考' })
@@ -894,7 +894,7 @@ describe('事件中继与续写守卫', () => {
       }
       return { text: '', interrupted: false }
     }
-    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    const result = await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(prompts).toHaveLength(2)
     expect(result.text).toBe('续写产出')
     expect(result.truncated).toBe(false)
@@ -902,7 +902,7 @@ describe('事件中继与续写守卫', () => {
 
   it('委派仅接受小说域代理，兜底工厂给出手动触发', async () => {
     holders.promptImpl = promptWithDelta('完成')
-    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'writer', task: '写' })
+    await runDelegatedNovelTask({ novelId: 'nv-1', agentId: 'novel-writer', task: '写' })
     expect(holders.scopeFilter!('novel')).toBe(true)
     expect(holders.scopeFilter!('both')).toBe(true)
     expect(holders.scopeFilter!('list')).toBe(false)

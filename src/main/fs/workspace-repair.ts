@@ -96,10 +96,15 @@ function validateSkillBindings(text: string): boolean {
   return validateBindingsMatrix(text, { allowDisabled: true })
 }
 
-/** directory-mapping.json：prefix → agentId 的扁平字符串映射 */
+/** directory-mapping.json：按领域分开的「prefix → agentId」字符串映射 */
 function validateDirectoryMapping(text: string): boolean {
   const parsed = parseJsonObject(text)
-  return parsed !== null && Object.values(parsed).every(value => typeof value === 'string')
+  if (!parsed) return false
+  return ['novel', 'screenplay'].every(kind => {
+    const section = parsed[kind]
+    if (!section || typeof section !== 'object' || Array.isArray(section)) return false
+    return Object.values(section as Record<string, unknown>).every(value => typeof value === 'string')
+  })
 }
 
 /** scope-matrix.json：agentId → list|novel|both 的扁平作用域矩阵 */

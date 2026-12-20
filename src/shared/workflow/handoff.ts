@@ -2,12 +2,14 @@
 import { C } from '../app-config.js'
 import { replacePlaceholder } from '../text-template.js'
 import type {
+  WorkflowDecisionNode,
+  WorkflowDecisionVerdict,
   WorkflowEdgeWhen,
   WorkflowHandoff,
+  WorkflowNodeKind,
   WorkflowPromptNode,
-  WorkflowReviewVerdict,
 } from '../types/workflow.js'
-import { formatReviewVerdict } from './review.js'
+import { formatDecisionVerdict } from './decision.js'
 
 export function truncateText(text: string, max: number, suffix = '\n…（内容过长已截断）'): string {
   if (text.length <= max) return text
@@ -25,9 +27,10 @@ export function renderHandoff(handoff: WorkflowHandoff, options: { includeExcerp
     `节点：${handoff.title}（第 ${handoff.visit} 次访问，尝试 ${handoff.attempt}）`,
     `状态：${handoff.status === 'completed' ? '完成' : '失败'}`,
   ]
+  if (handoff.loopItem) lines.push(`循环项：${handoff.loopItem}`)
   if (handoff.outputSummary) lines.push(`摘要：\n${handoff.outputSummary}`)
   if (handoff.error) lines.push(`错误：${handoff.error}`)
-  if (handoff.review) lines.push(`审查结论：\n${formatReviewVerdict(handoff.review)}`)
+  if (handoff.verdict) lines.push(`判断结论：\n${formatDecisionVerdict(handoff.verdict)}`)
   if (handoff.artifacts.length > 0) {
     lines.push('产物：')
     for (const artifact of handoff.artifacts) {
@@ -60,19 +63,26 @@ function fitSections(sections: Array<{ text: string; max?: number }>, maxChars: 
   return out.join('\n\n')
 }
 
-export interface PromptIncomingContext {
+export interface NodeIncomingContext {
   when: WorkflowEdgeWhen
-  reviewTitle?: string
-  verdict?: WorkflowReviewVerdict
-  reviewedNodeTitle?: string
-  reviewedHandoff?: WorkflowHandoff
+  sourceId?: string
+  sourceTitle?: string
+  sourceKind?: WorkflowNodeKind
+  verdict?: WorkflowDecisionVerdict
+  /** 上游节点最近一次完成的交接包 */
+  sourceHandoff?: WorkflowHandoff
+  /** 本节点上一次完成的交接包（重复访问/修复时提供） */
   targetLastHandoff?: WorkflowHandoff
+  /** 当前循环项（进入循环体时由调度器提供） */
+  loopItem?: string
+  loopIndex?: number
+  loopTotal?: number
 }
 
 export interface PromptNodePromptInput {
   node: WorkflowPromptNode
   runInput?: string
-  incoming?: PromptIncomingContext
+  incoming?: NodeIncomingContext
 }
 
 const UNATTENDED_PROMPT_RULES = [
@@ -82,74 +92,95 @@ const UNATTENDED_PROMPT_RULES = [
   '若因信息不足或环境限制确实无法完成，请如实说明原因并结束本轮。',
 ].join('\n')
 
+function describeEntrance(incoming: NodeIncomingContext): string {
+  const source = incoming.sourceTitle ? `「${incoming.sourceTitle}」` : '上游节点'
+  if (incoming.sourceKind === 'loop' && incoming.when === 'always') {
+    const index = incoming.loopIndex !== undefined && incoming.loopTotal !== undefined
+      ? `（第 ${incoming.loopIndex}/${incoming.loopTotal} 项：${incoming.loopItem ?? ''}）`
+      : ''
+    return `循环节点${source}开始新一项迭代${index}`
+  }
+  if (incoming.sourceKind === 'loop' && incoming.when === 'pass') return `循环节点${source}全部迭代完成，进入完成出口`
+  if (incoming.sourceKind === 'decision' && incoming.when === 'pass') return `判断节点${source}判定为真（进入真分支）`
+  if (incoming.sourceKind === 'decision' && incoming.when === 'fail') return `判断节点${source}判定为假（进入假分支/回退修复）`
+  return `上游节点${source}执行完成`
+}
+
+function buildContextSections(incoming: NodeIncomingContext | undefined, includeExcerpts: boolean, emptyText: string): string {
+  if (!incoming) return emptyText
+  const sections: Array<{ text: string }> = [
+    { text: `【进入本节点的方式】\n${describeEntrance(incoming)}` },
+  ]
+  if (incoming.loopItem && !(incoming.sourceKind === 'loop' && incoming.when === 'always')) {
+    const position = incoming.loopIndex !== undefined && incoming.loopTotal !== undefined
+      ? `（第 ${incoming.loopIndex}/${incoming.loopTotal} 项）`
+      : ''
+    sections.push({ text: `【当前循环项】\n${incoming.loopItem}${position}` })
+  }
+  if (incoming.verdict && !incoming.sourceHandoff?.verdict) {
+    sections.push({ text: `【上游判断结论】\n${formatDecisionVerdict(incoming.verdict)}` })
+  }
+  if (incoming.sourceHandoff) {
+    sections.push({ text: `【上游节点${incoming.sourceTitle ? `「${incoming.sourceTitle}」` : ''}交接】\n${renderHandoff(incoming.sourceHandoff, { includeExcerpts })}` })
+  }
+  if (incoming.targetLastHandoff) {
+    sections.push({ text: `【本节点上次交接（供继续修复参考）】\n${renderHandoff(incoming.targetLastHandoff, { includeExcerpts })}` })
+  }
+  return fitSections(sections, C().workflow.handoffContextMaxChars)
+}
+
 export function buildPromptNodePrompt(input: PromptNodePromptInput): string {
   const { node, incoming } = input
   const runInput = (input.runInput ?? '').trim()
   const instruction = replacePlaceholder(node.instruction, '{{input}}', runInput)
-
-  const handoffSections: Array<{ text: string; max?: number }> = []
-  if (incoming) {
-    const whenText = incoming.when === 'pass' ? '上一节点审查通过' : incoming.when === 'fail' ? '上一节点审查未通过（回退修复）' : '上游节点交接'
-    handoffSections.push({ text: `【进入本节点的方式】\n${whenText}${incoming.reviewTitle ? `（审查节点：${incoming.reviewTitle}）` : ''}` })
-    if (incoming.verdict) {
-      handoffSections.push({ text: `【审查结论】\n${formatReviewVerdict(incoming.verdict)}` })
-    }
-    if (incoming.reviewedHandoff) {
-      handoffSections.push({ text: `【${incoming.reviewedNodeTitle ? `被审查节点「${incoming.reviewedNodeTitle}」` : '上游节点'}交接】\n${renderHandoff(incoming.reviewedHandoff)}` })
-    }
-    if (incoming.targetLastHandoff) {
-      handoffSections.push({ text: `【本节点上次交接（供继续修复参考）】\n${renderHandoff(incoming.targetLastHandoff)}` })
-    }
-  }
-  const handoffText = handoffSections.length > 0
-    ? fitSections(handoffSections, C().workflow.handoffContextMaxChars)
-    : '（这是工作流的起点节点，没有上游交接内容）'
-
+  const contextText = buildContextSections(incoming, false, '（这是工作流的起点节点，没有上游交接内容。）')
   const outputRule = node.outputMode === 'write'
     ? `本节点为写入模式，允许写入的产物路径：${node.writes.join('、')}。必须按路径交付产物。`
     : '本节点为只读模式：只输出分析或结论，不修改工作区文件；你的最终回复将作为交接摘要。'
 
   return [
     UNATTENDED_PROMPT_RULES,
-    `【节点】${node.title}`,
+    `【节点：${node.title}】`,
     `【执行目标】\n${instruction || node.instruction}`,
     `【任务输入｜本次运行补充要求】\n${runInput || '（无）'}`,
-    `【交接上下文】\n${handoffText}`,
+    `【交接上下文】\n${contextText}`,
     `【交付要求】\n${outputRule}\n完成后用简洁文本给出交接摘要与遗留事项。`,
   ].join('\n\n')
 }
 
-export interface ReviewNodePromptInput {
-  reviewTitle: string
-  criteria: string
-  reviewedPrompt: WorkflowPromptNode
-  reviewedVisit: number
-  reviewedHandoff?: WorkflowHandoff
-  previousVerdicts?: WorkflowReviewVerdict[]
+export interface DecisionNodePromptInput {
+  node: WorkflowDecisionNode
+  runInput?: string
+  incoming?: NodeIncomingContext
+  previousVerdicts?: WorkflowDecisionVerdict[]
 }
 
-const UNATTENDED_REVIEW_RULES = [
-  '【无人值守审查规则】',
-  '你正在工作流审查节点的独立只读会话中执行；不得向用户提问、请求确认或等待补充信息。',
-  '你只判断被审查节点的产出是否满足审查标准，不修改任何文件。',
+/** 判断历史只保留最近若干条，避免无限重试撑爆上下文 */
+export function formatVerdictHistory(verdicts: readonly WorkflowDecisionVerdict[] | undefined, maxItems = 5): string {
+  if (!verdicts || verdicts.length === 0) return '（首次判断）'
+  return verdicts.slice(-maxItems).map((verdict, index) => `第 ${index + 1} 次判断：\n${formatDecisionVerdict(verdict)}`).join('\n\n')
+}
+
+const UNATTENDED_DECISION_RULES = [
+  '【无人值守判断规则】',
+  '你正在工作流判断节点的独立只读会话中执行；不得向用户提问、请求确认或等待补充信息。',
+  '你只依据判断提示词、上游交接与可读取的工作区文件作出真/假结论，不修改任何文件。',
 ].join('\n')
 
-export function buildReviewNodePrompt(input: ReviewNodePromptInput): string {
-  const { reviewedPrompt, reviewedHandoff } = input
-  const handoffText = reviewedHandoff
-    ? renderHandoff(reviewedHandoff, { includeExcerpts: true })
-    : '（被审查节点没有可用交接内容）'
-  const history = input.previousVerdicts && input.previousVerdicts.length > 0
-    ? input.previousVerdicts.map((verdict, index) => `第 ${index + 1} 次审查：\n${formatReviewVerdict(verdict)}`).join('\n\n')
-    : '（首次审查）'
-  const schemaExample = '{"pass":true,"summary":"一句话审查结论","defects":[{"subject":"缺陷主题","detail":"具体问题","suggestion":"修复建议"}],"requiredFixes":["必须修复项"]}'
+export function buildDecisionNodePrompt(input: DecisionNodePromptInput): string {
+  const { node, incoming } = input
+  const runInput = (input.runInput ?? '').trim()
+  const instruction = replacePlaceholder(node.instruction, '{{input}}', runInput)
+  const contextText = buildContextSections(incoming, true, '（这是工作流的起点节点，没有上游交接内容。）')
+  const history = truncateText(formatVerdictHistory(input.previousVerdicts), C().workflow.handoffContextMaxChars)
+  const schemaExample = '{"pass":true,"summary":"一句话判断结论","defects":[{"subject":"缺陷主题","detail":"具体问题","suggestion":"修复建议"}],"requiredFixes":["必须修复"]}'
   return [
-    UNATTENDED_REVIEW_RULES,
-    `【审查节点】${input.reviewTitle}`,
-    `【审查标准】\n${input.criteria}`,
-    `【被审查节点】${reviewedPrompt.title}（第 ${input.reviewedVisit} 次访问）\n目标：\n${reviewedPrompt.instruction}`,
-    `【被审查节点交接】\n${handoffText}`,
-    `【历史审查意见】\n${history}`,
-    `【输出格式】\n只输出一个 JSON 对象，不要输出 Markdown 代码块或任何其它文字。格式：${schemaExample}\n审查通过时 pass=true，defects 与 requiredFixes 可为空数组；审查未通过时 pass=false，必须在 defects 或 requiredFixes 中给出可执行的修复要求。`,
+    UNATTENDED_DECISION_RULES,
+    `【判断节点：${node.title}】`,
+    `【判断提示词】\n${instruction || node.instruction}`,
+    `【任务输入｜本次运行补充要求】\n${runInput || '（无）'}`,
+    `【上下游上下文】\n${contextText}`,
+    `【历史判断结论】\n${history}`,
+    `【输出格式】\n只输出一个 JSON 对象，不要输出 Markdown 代码块或任何其它文字。格式：${schemaExample}\n判定为真时 pass=true，defects 与 requiredFixes 可为空数组；判定为假时 pass=false，必须在 defects 或 requiredFixes 中给出可执行的修复要求。`,
   ].join('\n\n')
 }

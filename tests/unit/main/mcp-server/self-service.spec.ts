@@ -122,18 +122,19 @@ describe('自定义代理', () => {
       name: '叙事顾问',
       instructions: '你是叙事顾问。',
       tools: ['read', 'write'],
-      scope: 'novel',
+      domain: 'novel',
     })
     expect(payload(created).id).toBe('narrator')
     const listed = await call('list_custom_agents', {})
     expect(payload(listed)).toEqual([
-      expect.objectContaining({ id: 'narrator', name: '叙事顾问', tools: ['read', 'write'], scope: 'novel' }),
+      expect.objectContaining({ id: 'narrator', name: '叙事顾问', tools: ['read', 'write'], domain: 'novel' }),
     ])
 
     await call('save_custom_agent', {
       id: 'narrator2',
       name: '叙事顾问（新名）',
       instructions: '你是叙事顾问。',
+      domain: 'novel',
       originalId: 'narrator',
     })
     const after = await call('list_custom_agents', {})
@@ -142,7 +143,7 @@ describe('自定义代理', () => {
   })
 
   it('删除后清单为空；重复删除给中文原因', async () => {
-    await call('save_custom_agent', { id: 'temp', name: '临时', instructions: '临时代理' })
+    await call('save_custom_agent', { id: 'temp', name: '临时', instructions: '临时代理', domain: 'novel' })
     const removed = await call('delete_custom_agent', { id: 'temp' })
     expect(payload(removed).success).toBe(true)
     expect(await call('list_custom_agents', {})).toEqual({ content: [expect.objectContaining({ type: 'text', text: '[]' })] })
@@ -154,12 +155,13 @@ describe('技能自服务', () => {
   it('创建技能并同时绑定给代理：清单可见、绑定落盘', async () => {
     const created = await call('create_skill', {
       id: 'plot-doctor',
+      projectKind: 'novel',
       name: '情节体检',
       description: '检查情节漏洞',
       content: '# 情节体检\n\n逐章检查因果链。',
-      bindAgentIds: ['writer'],
+      bindAgentIds: ['novel-writer'],
     })
-    expect(payload(created)).toMatchObject({ id: 'plot-doctor', boundAgents: ['writer'] })
+    expect(payload(created)).toMatchObject({ id: 'plot-doctor', boundAgents: ['novel-writer'] })
 
     const listed = await call('list_skills', {})
     expect(payload(listed)).toEqual([
@@ -169,16 +171,16 @@ describe('技能自服务', () => {
     const bindings = JSON.parse(await readFileOrFail(join(workspace, '.inkmind', 'agents', 'skill-bindings.json'))) as {
       bindings: Record<string, string[]>
     }
-    expect(bindings.bindings.writer).toContain('plot-doctor')
+    expect(bindings.bindings['novel-writer']).toContain('plot-doctor')
   })
 
   it('同 id 重复创建即拒绝（不覆盖既有技能包）', async () => {
-    await call('create_skill', { id: 'dup-skill', description: '重复创建', content: '正文一' })
-    expect(rejection(await call('create_skill', { id: 'dup-skill', description: '重复创建', content: '正文二' }))).toContain('dup-skill')
+    await call('create_skill', { id: 'dup-skill', projectKind: 'novel', description: '重复创建', content: '正文一' })
+    expect(rejection(await call('create_skill', { id: 'dup-skill', projectKind: 'novel', description: '重复创建', content: '正文二' }))).toContain('dup-skill')
   })
 
   it('文件树列出技能包内部文件；只读读取拿回正文', async () => {
-    await call('create_skill', { id: 'readable', description: '文件树读取', content: '正文内容' })
+    await call('create_skill', { id: 'readable', projectKind: 'novel', description: '文件树读取', content: '正文内容' })
     const tree = await call('list_skills', { withTree: true })
     const snapshot = payload(tree) as unknown as { skills: Array<{ key: string; children?: Array<{ path: string }> }> }
     const paths = (snapshot.skills[0]?.children ?? []).map(child => child.path)
@@ -189,7 +191,7 @@ describe('技能自服务', () => {
   })
 
   it('越界路径与不存在的技能都拒绝（中文原因）', async () => {
-    await call('create_skill', { id: 'guarded', description: '越界路径', content: '正文' })
+    await call('create_skill', { id: 'guarded', projectKind: 'novel', description: '越界路径', content: '正文' })
     expect(rejection(await call('read_skill_file', { skillId: 'guarded', path: '../../settings.yaml' }))).toBeTruthy()
     expect(rejection(await call('read_skill_file', { skillId: 'missing', path: 'missing/SKILL.md' }))).toContain('不存在')
   })
@@ -249,11 +251,11 @@ describe('dsh 插件目录', () => {
     state.workspace = ''
     const cases: Array<[string, Record<string, unknown>]> = [
       ['list_custom_agents', {}],
-      ['save_custom_agent', { id: 'a', name: 'a', instructions: 'x' }],
+      ['save_custom_agent', { id: 'a', name: 'a', instructions: 'x', domain: 'novel' }],
       ['delete_custom_agent', { id: 'a' }],
       ['list_skills', {}],
       ['read_skill_file', { skillId: 'a', path: 'a/SKILL.md' }],
-      ['create_skill', { id: 'a', description: 'd', content: 'x' }],
+      ['create_skill', { id: 'a', projectKind: 'novel', description: 'd', content: 'x' }],
     ]
     for (const [name, args] of cases) {
       expect(rejection(await call(name, args)), name).toContain('工作空间')
@@ -280,10 +282,11 @@ describe('dsh 插件目录', () => {
       id: 'bound-editor',
       name: '外接绑定代理',
       instructions: '你是外接代理。',
-      scope: 'novel',
+      domain: 'novel',
     })
     const created = await call('create_skill', {
       id: 'custom-bound-skill',
+      projectKind: 'novel',
       description: '自定义代理绑定',
       content: '正文',
       bindAgentIds: ['bound-editor'],

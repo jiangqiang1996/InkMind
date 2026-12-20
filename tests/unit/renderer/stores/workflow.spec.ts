@@ -58,11 +58,11 @@ function emit<K extends keyof ListenerMap>(name: K, payload: PayloadMap[K]): voi
 
 function makeWorkflow(overrides: Partial<WorkflowDefinition> = {}): WorkflowDefinition {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: 'wf-1',
     novelId: 'nv-1',
     name: '测试工作流',
-    graph: starterWorkflowGraph(),
+    graph: starterWorkflowGraph('novel'),
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -72,7 +72,7 @@ function makeWorkflow(overrides: Partial<WorkflowDefinition> = {}): WorkflowDefi
 function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
   const workflow = makeWorkflow()
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId: 'run-1',
     workflowId: 'wf-1',
     novelId: 'nv-1',
@@ -87,6 +87,7 @@ function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
       },
     },
     transitions: [],
+    loopStack: [],
     stats: { nodeRuns: 0, attempts: 0 },
     ...overrides,
   }
@@ -151,7 +152,7 @@ describe('定义管理', () => {
     const store = useWorkflowStore()
     const created = makeWorkflow({ id: 'wf-new', name: '新流' })
     api.create.mockResolvedValueOnce({ workflow: created })
-    await expect(store.createWorkflow('nv-1', '新流', '描述')).resolves.toEqual(created)
+    await expect(store.createWorkflow('nv-1', '新流', { description: '描述' })).resolves.toEqual(created)
     expect(api.create).toHaveBeenCalledWith({ novelId: 'nv-1', name: '新流', description: '描述' })
     expect(store.workflows[0]).toEqual(created)
 
@@ -300,7 +301,9 @@ describe('运行历史与启动/中止', () => {
     aiMode.activate('workflow', 'run-1')
     api.abort.mockResolvedValueOnce({ aborted: false })
     await expect(store.abortRun('nv-1', 'run-1')).rejects.toThrow(C().workflow.ui.abortFinished)
+    expect(store.activeRun).toBeNull()
 
+    store.activeRun = makeRun({ runId: 'run-1' })
     api.abort.mockResolvedValueOnce({ aborted: true })
     api.runs.mockResolvedValueOnce({ runs: [makeRun({ runId: 'run-1', status: 'aborted' })] })
     await store.abortRun('nv-1', 'run-1')
@@ -308,6 +311,51 @@ describe('运行历史与启动/中止', () => {
     expect(store.activeRun!.status).toBe('aborted')
     expect(store.activeRun!.terminalReason).toBe(C().workflow.ui.runAborted)
     expect(store.runs[0]!.status).toBe('aborted')
+  })
+
+  it('createWorkflow 对同 ID 结果去重置顶；runWorkflow 无本地定义时回退加载运行历史', async () => {
+    const store = useWorkflowStore()
+    const aiMode = useAiModeStore()
+    store.selectNovel('nv-1')
+    store.workflows = [makeWorkflow({ id: 'wf-dup', name: '旧版' })]
+    api.create.mockResolvedValueOnce({ workflow: makeWorkflow({ id: 'wf-dup', name: '新版' }) })
+    await store.createWorkflow('nv-1', '新版')
+    expect(store.workflows).toHaveLength(1)
+    expect(store.workflows[0]!.name).toBe('新版')
+
+    api.run.mockResolvedValueOnce({ runId: 'run-fallback', accepted: true })
+    api.runs.mockResolvedValueOnce({ runs: [makeRun({ runId: 'run-fallback' })] })
+    aiMode.clear()
+    await expect(store.runWorkflow('nv-1', 'wf-missing')).resolves.toBe('run-fallback')
+    expect(api.runs).toHaveBeenCalledWith({ novelId: 'nv-1' })
+  })
+
+  it('nodeProgress 累积文件变更路径并记录截断与循环进度', async () => {
+    const store = useWorkflowStore()
+    await store.loadWorkflows('nv-1')
+    const promptId = makeWorkflow().graph.entryNodeId!
+    const cleanup = store.subscribeWorkflowEvents('nv-1')
+    store.activeRun = makeRun({ nodeStates: {}, currentNodeId: undefined })
+    store.runs = [store.activeRun]
+    try {
+      emit('nodeProgress', {
+        runId: 'run-1', nodeId: promptId, visit: 1, attempt: 1,
+        fileChange: { filePath: '正文/新章.txt' } as never,
+        truncated: true,
+        loop: { current: 1, total: 2, item: '0001-开端' },
+      })
+      emit('nodeProgress', {
+        runId: 'run-1', nodeId: promptId, visit: 1, attempt: 1,
+        fileChange: { filePath: '正文/第二章.txt' } as never,
+      })
+      expect(store.nodeProgress[promptId]).toMatchObject({
+        fileChanges: ['正文/新章.txt', '正文/第二章.txt'],
+        truncated: true,
+        loop: { current: 1, total: 2, item: '0001-开端' },
+      })
+    } finally {
+      cleanup()
+    }
   })
 
   it('loadAttemptDetail 返回 attempt 或 null', async () => {
@@ -329,7 +377,7 @@ describe('实时事件订阅与状态归约', () => {
     store.workflows = [makeWorkflow()]
     const graph = store.workflows[0]!.graph
     const promptId = graph.entryNodeId!
-    const reviewId = graph.nodes.find(n => n.kind === 'review')!.id
+    const reviewId = 'd-1'
     api.runs.mockResolvedValue({ runs: [makeRun({ nodeStates: {} })] })
     store.activeRun = makeRun({ nodeStates: {}, currentNodeId: undefined })
     store.runs = [store.activeRun!]
@@ -344,7 +392,7 @@ describe('实时事件订阅与状态归约', () => {
 
     emit('nodeStart', {
       runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1',
-      visit: 1, attempt: 1, agentId: 'writer',
+      visit: 1, attempt: 1, agentId: 'novel-writer',
     })
     expect(store.activeRun!.status).toBe('running')
     expect(store.activeRun!.currentNodeId).toBe(promptId)
@@ -374,7 +422,7 @@ describe('实时事件订阅与状态归约', () => {
     // 第二次尝试完成
     emit('nodeStart', {
       runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1',
-      visit: 1, attempt: 2, agentId: 'writer',
+      visit: 1, attempt: 2, agentId: 'novel-writer',
     })
     emit('nodeSettled', {
       runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1',
@@ -393,11 +441,11 @@ describe('实时事件订阅与状态归约', () => {
     })])
 
     emit('nodeStart', {
-      runId: 'run-1', workflowId: 'wf-1', nodeId: reviewId, kind: 'review', title: '审查节点 1',
-      visit: 1, attempt: 1, agentId: 'general',
+      runId: 'run-1', workflowId: 'wf-1', nodeId: reviewId, kind: 'decision', title: '审查节点 1',
+      visit: 1, attempt: 1, agentId: 'novel-general',
     })
     emit('nodeSettled', {
-      runId: 'run-1', workflowId: 'wf-1', nodeId: reviewId, kind: 'review', title: '审查节点 1',
+      runId: 'run-1', workflowId: 'wf-1', nodeId: reviewId, kind: 'decision', title: '审查节点 1',
       visit: 1, attempt: 1, status: 'completed', verdict: { pass: true, summary: '通过', defects: [], requiredFixes: [] },
     })
     expect(store.activeRun!.nodeStates[reviewId]).toMatchObject({ status: 'completed' })
@@ -420,7 +468,7 @@ describe('实时事件订阅与状态归约', () => {
     const before = JSON.stringify(store.activeRun)
     emit('nodeStart', {
       runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1',
-      visit: 2, attempt: 1, agentId: 'writer',
+      visit: 2, attempt: 1, agentId: 'novel-writer',
     })
     expect(JSON.stringify(store.activeRun)).toBe(before)
     emit('nodeProgress', { runId: 'run-1', nodeId: promptId, visit: 1, attempt: 1, textDelta: '迟到' })
@@ -446,7 +494,7 @@ describe('实时事件订阅与状态归约', () => {
     const promptId = makeWorkflow().graph.entryNodeId!
     api.runs.mockResolvedValue({ runs: [makeRun({ nodeStates: {} })] })
 
-    emit('nodeStart', { runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'writer' })
+    emit('nodeStart', { runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'novel-writer' })
     emit('nodeSettled', { runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行', visit: 1, attempt: 1, status: 'aborted', error: '中止' })
     expect(store.activeRun!.nodeStates[promptId]!.status).toBe('aborted')
     expect(store.activeRun!.nodeStates[promptId]!.visits[0]!.status).toBe('aborted')
@@ -509,7 +557,7 @@ describe('实时事件订阅与状态归约', () => {
     store.runs = [target, other]
     emit('nodeStart', {
       runId: 'run-in-history', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行',
-      visit: 1, attempt: 1, agentId: 'writer',
+      visit: 1, attempt: 1, agentId: 'novel-writer',
     })
     expect(store.activeRun?.runId).toBe('run-in-history')
     expect(store.activeRun?.currentNodeId).toBe('p-1')
@@ -520,7 +568,7 @@ describe('实时事件订阅与状态归约', () => {
     const before = JSON.stringify(store.activeRun)
     emit('nodeStart', {
       runId: 'run-not-found', workflowId: 'wf-1', nodeId: 'p-ignored', kind: 'prompt', title: '执行',
-      visit: 1, attempt: 1, agentId: 'writer',
+      visit: 1, attempt: 1, agentId: 'novel-writer',
     })
     expect(JSON.stringify(store.activeRun)).toBe(before)
     cleanup()
@@ -561,7 +609,7 @@ describe('实时事件订阅与状态归约', () => {
     const cleanup = store.subscribeWorkflowEvents('nv-1')
     // 通过 selectNovel 切换到另一本：store 中 currentNovelId 变 nv-2，旧 guarded 回调应忽略
     store.selectNovel('nv-2')
-    emit('nodeStart', { runId: 'run-1', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'writer' })
+    emit('nodeStart', { runId: 'run-1', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'novel-writer' })
     expect(store.activeRun).toBeNull()
     cleanup()
   })
@@ -581,7 +629,7 @@ describe('UI 状态辅助', () => {
       currentNodeId: 'p-2',
       nodeStates: {
         'p-1': { nodeId: 'p-1', kind: 'prompt', title: '一', status: 'completed', visits: [] },
-        'p-2': { nodeId: 'p-2', kind: 'review', title: '二', status: 'running', visits: [] },
+        'p-2': { nodeId: 'p-2', kind: 'decision', title: '二', status: 'running', visits: [] },
         'p-3': { nodeId: 'p-3', kind: 'prompt', title: '三', status: 'pending', visits: [] },
       },
     })
@@ -617,7 +665,7 @@ describe('UI 状态辅助', () => {
     const cleanup = store.subscribeWorkflowEvents('nv-1')
     store.activeRun = makeRun({ runId: 'run-long', nodeStates: {} })
     store.runs = [store.activeRun]
-    emit('nodeStart', { runId: 'run-long', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'writer' })
+    emit('nodeStart', { runId: 'run-long', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行', visit: 1, attempt: 1, agentId: 'novel-writer' })
     emit('nodeProgress', { runId: 'run-long', nodeId: 'p-1', visit: 1, attempt: 1, textDelta: 'x'.repeat(7000) })
     expect(store.nodeProgress['p-1']!.text.length).toBe(6000)
     emit('nodeProgress', { runId: 'run-long', nodeId: 'p-1', visit: 1, attempt: 1, reasoningDelta: 'y'.repeat(2500) })

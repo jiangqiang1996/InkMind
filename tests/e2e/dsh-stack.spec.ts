@@ -220,7 +220,7 @@ async function seedProviderConfig(workspaceRoot: string): Promise<void> {
   await writeFile(join(agentDir, 'models.json'), JSON.stringify({
     providers: [{ id: 'mock', name: 'Mock', baseUrl: `http://127.0.0.1:${mockPort}/v1`, api: 'openai-completions', models: [{ id: 'test', name: 'Mock Test' }] }],
   }, null, 2), 'utf-8')
-  await writeFile(join(agentDir, 'model-bindings.json'), JSON.stringify({ defaultModelId: 'mock:test', bindings: [{ agentId: 'general', modelId: 'mock:test' }] }, null, 2), 'utf-8')
+  await writeFile(join(agentDir, 'model-bindings.json'), JSON.stringify({ defaultModelId: 'mock:test', bindings: [{ agentId: 'novel-general', modelId: 'mock:test' }] }, null, 2), 'utf-8')
   // 凭据不在此落盘：密文须由主进程 safeStorage 生成（helpers/mock-credentials），
   // 而本函数先于 Electron 启动执行——改由启动后 seedAuthCredentials() 补写（凭据按请求现读盘）
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词' })
@@ -229,7 +229,7 @@ async function seedProviderConfig(workspaceRoot: string): Promise<void> {
   // mcp__probe__* 全部隐藏，S7 的直注用例收到 EAGENT_PERM（当前会话已隐藏工具）
   const factoryBindings = await readFactoryJson<{ bindings: Record<string, string[]> }>('agents/tool-bindings.json')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ general: [...factoryBindings.bindings.general, 'mcp__probe__*'] }),
+    await factoryToolBindingsWith({ 'novel-general': [...factoryBindings.bindings['novel-general'], 'mcp__probe__*'] }),
     null, 2), 'utf-8')
   // kebab 技能包：SKILL.md frontmatter（官方注册表候选校验口径）
   const skillDir = join(agentDir, 'skills', 'echo-probe')
@@ -243,7 +243,7 @@ async function seedProviderConfig(workspaceRoot: string): Promise<void> {
     '技能正文：ECHO-PROBE-BODY。收到本技能指令的回复必须以该标记开头。',
     '',
   ].join('\n'), 'utf-8')
-  await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { general: ['echo-probe'] } }, null, 2), 'utf-8')
+  await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-general': ['echo-probe'] } }, null, 2), 'utf-8')
   // 本用例刻意预置工作空间级技能绑定；写入种子标记避免启动首种子把测试配置覆盖为出厂值
   await writeFile(join(agentDir, '.seed-marker.json'), JSON.stringify({
     seededAt: new Date().toISOString(),

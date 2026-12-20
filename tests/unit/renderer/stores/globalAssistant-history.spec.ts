@@ -67,7 +67,7 @@ function setupInkmindMock() {
 const subCard: SubSessionCard = {
   subTaskId: 'sub-1',
   taskId: 'subagent:sub-1',
-  agentId: 'general',
+  agentId: 'novel-general',
   agentLabel: '通用代理',
   status: 'done',
   text: '导入汇总',

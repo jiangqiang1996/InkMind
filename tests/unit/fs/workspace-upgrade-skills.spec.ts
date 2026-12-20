@@ -124,14 +124,14 @@ describe('软件升级后的旧工作空间交付', () => {
     for (const [agentId, tools] of Object.entries(bundledBindings)) {
       oldLedger[agentId] = tools.map(tool => tool === 'script' ? 'chapter_write' : tool)
     }
-    oldLedger.general = [...(oldLedger.general ?? []).filter(tool => tool !== 'script'), 'script_write', 'edit_image']
+    oldLedger['novel-general'] = [...(oldLedger['novel-general'] ?? []).filter(tool => tool !== 'script'), 'script_write', 'edit_image']
     marker.seededTools = oldLedger
     await writeMarker(marker)
     // 工作空间旧工具副本：general 带退役旧名、缺新名 script
     const toolBindingsPath = join(inkmindDir, C().paths.agentDir, C().paths.toolBindingsFile)
     const workspaceMatrix = JSON.parse(await readFile(toolBindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    workspaceMatrix.bindings.general = [
-      ...workspaceMatrix.bindings.general.filter(tool => tool !== 'script'),
+    workspaceMatrix.bindings['novel-general'] = [
+      ...workspaceMatrix.bindings['novel-general'].filter(tool => tool !== 'script'),
       'script_write',
       'edit_image',
       'mcp__custom__keep_me',
@@ -140,7 +140,7 @@ describe('软件升级后的旧工作空间交付', () => {
     // 技能绑定里残留退役技能条目
     const skillBindingsPath = join(inkmindDir, C().paths.agentDir, C().paths.skillBindingsFile)
     const skillBindings = JSON.parse(await readFile(skillBindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    skillBindings.bindings.writer = [...(skillBindings.bindings.writer ?? []), retiredSkill]
+    skillBindings.bindings['novel-writer'] = [...(skillBindings.bindings['novel-writer'] ?? []), retiredSkill]
     await writeFile(skillBindingsPath, JSON.stringify(skillBindings, null, 2), 'utf-8')
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
@@ -151,19 +151,38 @@ describe('软件升级后的旧工作空间交付', () => {
     expect(Object.values(afterSkillBindings.bindings).flat()).not.toContain(retiredSkill)
     // 旧工具名从工作空间绑定摘除，新工具名按新出厂矩阵补齐；用户追加的 MCP 条目原样保留
     const afterMatrix = JSON.parse(await readFile(toolBindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    const general = afterMatrix.bindings.general!
+    const general = afterMatrix.bindings['novel-general']!
     expect(general).not.toContain('script_write')
     expect(general).not.toContain('edit_image')
-    expect(general).toContain('script')
+    expect(general).toEqual(expect.arrayContaining(bundledBindings['novel-general']!))
     expect(general).toContain('mcp__custom__keep_me')
-    expect(afterMatrix.bindings.screenwriter).toEqual(expect.arrayContaining(['script', 'generate_image']))
+    expect(afterMatrix.bindings['screenplay-writer']).toEqual(expect.arrayContaining(['script']))
     // 台账推进到新出厂快照
     const afterMarker = await readMarker()
     expect(afterMarker.seededTools).toEqual(bundledBindings)
     // 验证默认技能绑定特性仍可用：新交付/已有技能绑定文件未损坏
     const factorySkillBindings = await readBundledSkillBindings()
-    expect(factorySkillBindings.screenwriter).toContain('write-script')
-    expect(factorySkillBindings.writer).toContain('write-body')
+    expect(factorySkillBindings['screenplay-writer']).toContain('write-script')
+    expect(factorySkillBindings['novel-writer']).toContain('write-body')
+  })
+
+  it('退役技能回收时自定义代理引用清理失败：只留痕不阻断回收', async () => {
+    await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
+    const retiredSkill = 'legacy-custom-cleanup-fail'
+    const retiredDir = join(inkmindDir, C().paths.skillsDir, retiredSkill)
+    await mkdir(retiredDir, { recursive: true })
+    await writeFile(join(retiredDir, 'SKILL.md'), '# 旧技能', 'utf-8')
+    const marker = await readMarker()
+    marker.seededSkills = [...marker.seededSkills, retiredSkill]
+    marker.seededSkillDigests = { ...(marker.seededSkillDigests ?? {}), [retiredSkill]: 'deadbeef' }
+    await writeMarker(marker)
+    // 自定义代理注册表损坏 → 摘除技能引用时读取失败进入降级告警
+    await writeFile(join(inkmindDir, C().paths.agentDir, C().paths.customAgentsFile), '{bad', 'utf-8')
+
+    await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
+
+    expect(existsSync(retiredDir)).toBe(false)
+    expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('已下线技能的自定义代理引用摘除失败'))).toBe(true)
   })
 
   it('默认捆绑目录中已不再出现已退役的旧工具/技能名，避免新包再次带出老契约', async () => {

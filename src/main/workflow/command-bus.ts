@@ -5,6 +5,7 @@ import { C } from '../../shared/app-config.js'
 import { describeError } from '../../shared/error-text.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import type { WorkflowRun } from '../../shared/types/workflow.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
 import { isImportBusy } from '../agent/import-staging.js'
 import { writeLog } from '../logger.js'
@@ -22,9 +23,17 @@ import { WorkflowEngine, createFreshRun } from './engine.js'
 import { assertWorkflowAgentsRegistered, getWorkflow } from './definition-store.js'
 import { isTerminalWorkflowRunStatus } from '../../shared/types/workflow.js'
 
+/** 启动前置条件暂时不满足（导入中/同书已有运行/正在受理）：运行保持可恢复，启动恢复不得将其判为失败 */
+export class WorkflowStartBlockedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'WorkflowStartBlockedError'
+  }
+}
+
 // 同书启动/恢复受理锁：覆盖「检查 → 写快照 → 引擎登记」的异步窗口，防止并发启动或恢复两条运行
 async function withWorkflowStartLock<T>(novelId: string, task: () => Promise<T>): Promise<T> {
-  if (!tryBeginWorkflowStart(novelId)) throw new Error(C().workflow.ui.activeRunHint)
+  if (!tryBeginWorkflowStart(novelId)) throw new WorkflowStartBlockedError(C().workflow.ui.activeRunHint)
   try {
     return await task()
   } finally {
@@ -36,12 +45,13 @@ export interface WorkflowCommandContext {
   windowManager: WindowManager
   cwd: string
   novelId: string
+  projectKind: WorkKind
   agentDir: string
 }
 
 export async function ensureWorkflowStartAllowed(novelId: string): Promise<void> {
-  if (await isImportBusy(novelId)) throw new Error('该小说正在导入，导入完成后再启动工作流')
-  if (hasActiveWorkflowRun(novelId)) throw new Error(C().workflow.ui.activeRunHint)
+  if (await isImportBusy(novelId)) throw new WorkflowStartBlockedError('该小说正在导入，导入完成后再启动工作流')
+  if (hasActiveWorkflowRun(novelId)) throw new WorkflowStartBlockedError(C().workflow.ui.activeRunHint)
 }
 
 function validateRunInput(value: unknown): string | undefined {
@@ -63,7 +73,7 @@ export async function startWorkflow(
     if (!workflow) throw new Error(C().workflow.ui.notFound)
     const parsed = parseWorkflowGraph(workflow.graph)
     if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流图无效')
-    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
+    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph, context.projectKind)
     const runId = newWorkflowRunId()
     const run = createFreshRun({
       runId,
@@ -83,6 +93,7 @@ export async function startWorkflow(
       run,
       graph: parsed.graph,
       fresh: true,
+      projectKind: context.projectKind,
     })
     void pruneOldRuns(context.cwd).catch(error => writeLog('warn', 'workflow', `prune_old_runs_failed detail=${describeError(error)}`))
     writeLog('info', 'workflow', `workflow_started novel=${context.novelId} workflow=${workflowId} run=${runId}`)
@@ -128,11 +139,12 @@ export async function resumeWorkflow(context: WorkflowCommandContext, runId: str
       await writeRun(context.cwd, failed)
       return null
     }
-    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
+    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph, context.projectKind)
     const normalized: WorkflowRun = {
       ...run,
       status: 'running',
       ...(run.currentNodeId ? {} : { currentNodeId: parsed.graph.entryNodeId }),
+      ...(Array.isArray(run.loopStack) ? {} : { loopStack: [] }),
     }
     await writeRun(context.cwd, normalized)
     await appendWorkflowEvent(context.cwd, runId, { type: 'run-started', resumed: true })
@@ -144,6 +156,7 @@ export async function resumeWorkflow(context: WorkflowCommandContext, runId: str
       run: normalized,
       graph: parsed.graph,
       fresh: false,
+      projectKind: context.projectKind,
     })
   })
 }

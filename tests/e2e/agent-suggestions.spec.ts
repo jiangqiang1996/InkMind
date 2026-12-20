@@ -71,7 +71,7 @@ async function seedProviderConfig() {
   // 目录映射沿用种子副本（defaults/agents/directory-mapping.json 已含 正文/→writer），无需夹具。
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词' })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: ['read', 'write', 'get_selection'] }),
+    await factoryToolBindingsWith({ 'novel-writer': ['read', 'write', 'get_selection'] }),
     null, 2), 'utf-8')
 }
 
@@ -193,9 +193,9 @@ test.beforeAll(async () => {
   mockServer = await startMockServer()
   mockPort = (mockServer.address() as AddressInfo).port
   const factorySuggestions = await readFactoryAgentSuggestions()
-  GENERAL_SUGGESTIONS = factorySuggestions.general.map(entry => entry.text)
-  OUTLINE_SUGGESTIONS = factorySuggestions['outline'].map(entry => entry.text)
-  WRITER_SUGGESTIONS = factorySuggestions.writer.map(entry => entry.text)
+  GENERAL_SUGGESTIONS = factorySuggestions['novel-general'].map(entry => entry.text)
+  OUTLINE_SUGGESTIONS = factorySuggestions['novel-outline'].map(entry => entry.text)
+  WRITER_SUGGESTIONS = factorySuggestions['novel-writer'].map(entry => entry.text)
   session = await launchElectronSession('agent-suggestions')
   await seedProviderConfig()
   await openWorkspace()
@@ -226,9 +226,9 @@ test.describe('代理空态快捷建议', () => {
 
   test('A2: 切换代理后空态建议切换为该代理预设', async () => {
     const panel = workspace.locator('.workspace-panel.open')
-    await selectAgent(workspace, AGENT.outline)
+    await selectAgent(workspace, AGENT['novel-outline'])
     await expectSuggestions(panel, OUTLINE_SUGGESTIONS)
-    await selectAgent(workspace, '通用代理')
+    await selectAgent(workspace, AGENT['novel-general'])
     await expectSuggestions(panel, GENERAL_SUGGESTIONS)
   })
 
@@ -244,7 +244,7 @@ test.describe('代理空态快捷建议', () => {
 
     // 切换到写作代理编辑
     await panel.locator('#agent-suggestions-agent').click()
-    const option = settingsWin.locator('.n-base-select-option').filter({ hasText: AGENT.writer }).first()
+    const option = settingsWin.locator('.n-base-select-option').filter({ hasText: AGENT['novel-writer'] }).first()
     await expect(option).toBeVisible({ timeout: 5_000 })
     await option.click()
     // 条目数取出厂建议真源（建议表随需求增删，用例不写死条数）
@@ -258,8 +258,8 @@ test.describe('代理空态快捷建议', () => {
     const persisted = await readJson<Record<string, Array<{ id: string; text: string }>>>(
       join(session.workspaceRoot, '.inkmind', 'agent-suggestions.json'),
     )
-    expect(persisted.writer[0]).toMatchObject({ text: CUSTOM_WRITER_FIRST })
-    expect(persisted.general[0]).toMatchObject({ text: GENERAL_SUGGESTIONS[0] })
+    expect(persisted['novel-writer'][0]).toMatchObject({ text: CUSTOM_WRITER_FIRST })
+    expect(persisted['novel-general'][0]).toMatchObject({ text: GENERAL_SUGGESTIONS[0] })
 
     await settingsWin.close()
   })
@@ -279,7 +279,7 @@ test.describe('代理空态快捷建议', () => {
     const panel = workspace.locator('.workspace-panel.open')
     await expect(panel).toBeVisible({ timeout: 10_000 })
 
-    await selectAgent(workspace, AGENT.writer)
+    await selectAgent(workspace, AGENT['novel-writer'])
     await expectSuggestionsFirst(panel, CUSTOM_WRITER_FIRST)
 
     // 点击建议原文发送：用户消息即时上屏，mock 流式回复后发送按钮复位
@@ -295,7 +295,7 @@ test.describe('代理空态快捷建议', () => {
     await workspace.getByTitle('写作助手（绑定当前文件）').click()
     const dock = workspace.locator('.floating-assistant')
     await expect(dock).toBeVisible({ timeout: 10_000 })
-    await expect(dock.locator('.bound-agent')).toContainText(AGENT.writer)
+    await expect(dock.locator('.bound-agent')).toContainText(AGENT['novel-writer'])
     await expectSuggestionsContain(dock, CUSTOM_WRITER_FIRST)
     await dock.getByRole('button', { name: '关闭' }).click()
     await expect(dock).toBeHidden()

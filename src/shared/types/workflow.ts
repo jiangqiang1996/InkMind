@@ -1,15 +1,20 @@
 // 工作流领域模型（画布节点 + 独立会话执行）
 //
-// 节点模型：
-//   - prompt：通用提示词执行节点（独立会话写入/只读执行）
-//   - review：审查节点（独立只读会话，输出结构化结论）
-// 每个执行节点必须且只能配对一个审查节点；审查结论通过条件边决定去下一节点、回退或结束。
+// 节点模型（自由连线，不再绑定成对出现）：
+//   - prompt：执行节点（独立会话写入或只读执行），完成后沿唯一 always 出边进入下一节点；
+//   - decision：判断节点（独立只读会话输出结构化真/假结论），沿 pass/fail 出边进入任意节点；
+//   - loop：循环节点（按 items 列表逐项推进，沿 always 边进入循环体、pass 边离开循环）。
+// 判断节点的真/假出口与循环体的回边共同组成任意循环，不设循环次数上限。
 
 import type { FileChangeSummary, MessageRole, ReasoningCard, ToolEventSummary } from './index.js'
 
-export const WORKFLOW_SCHEMA_VERSION = 1
+export const WORKFLOW_SCHEMA_VERSION = 2
 
-export type WorkflowSessionProfile = 'prompt-write' | 'prompt-readonly' | 'review'
+export type WorkflowNodeKind = 'prompt' | 'decision' | 'loop'
+export type WorkflowSessionProfile = 'prompt-write' | 'prompt-readonly' | 'decision'
+
+/** 循环项占位符：节点指令与写入路径中用 {{item}} 引用当前循环项 */
+export const WORKFLOW_ITEM_PLACEHOLDER = '{{item}}'
 
 /** 工作流节点会话身份（主进程会话装配与工具守卫共用） */
 export interface WorkflowSessionBinding {
@@ -18,7 +23,7 @@ export interface WorkflowSessionBinding {
   visit: number
   attempt: number
   profile: WorkflowSessionProfile
-  /** 写入节点声明的产物相对路径白名单（只读/审查节点为空） */
+  /** 写入节点声明的产物相对路径白名单（只读/判断节点为空） */
   allowedWrites?: readonly string[]
 }
 
@@ -44,20 +49,32 @@ export interface WorkflowPromptNode extends WorkflowNodeBase {
   instruction: string
   agentId: string
   outputMode: 'write' | 'readonly'
+  /** 声明产物路径；写入模式至少一个，可包含 {{item}} 占位符 */
   writes: string[]
-  /** 节点累计访问次数上限；缺省取全局默认值 */
-  maxVisits?: number
 }
 
-export interface WorkflowReviewNode extends WorkflowNodeBase {
-  kind: 'review'
-  criteria: string
-  /** 审查代理；缺省取全局默认审查代理 */
+export interface WorkflowDecisionNode extends WorkflowNodeBase {
+  kind: 'decision'
+  /** 用户自行编写的判断提示词/标准；模型输出严格 JSON 真假结论 */
+  instruction: string
+  /** 判断代理；缺省取全局默认判断代理 */
   agentId?: string
 }
 
-export type WorkflowNode = WorkflowPromptNode | WorkflowReviewNode
+export interface WorkflowLoopNode extends WorkflowNodeBase {
+  kind: 'loop'
+  /** 依次执行的循环项列表（如章节文件名主干）；非空 */
+  items: string[]
+}
 
+export type WorkflowNode = WorkflowPromptNode | WorkflowDecisionNode | WorkflowLoopNode
+
+/**
+ * 边条件：
+ *   - always：执行节点的下一步边，或循环节点的循环体边；
+ *   - pass：判断节点的真分支，或循环节点的全部迭代完成出口；
+ *   - fail：判断节点的假分支。
+ */
 export type WorkflowEdgeWhen = 'always' | 'pass' | 'fail'
 
 export interface WorkflowEdge {
@@ -100,16 +117,16 @@ export function isTerminalWorkflowRunStatus(status: WorkflowRunStatus): boolean 
   return (TERMINAL_RUN_STATUSES as readonly WorkflowRunStatus[]).includes(status)
 }
 
-export interface WorkflowReviewDefect {
+export interface WorkflowDecisionDefect {
   subject: string
   detail: string
   suggestion: string
 }
 
-export interface WorkflowReviewVerdict {
+export interface WorkflowDecisionVerdict {
   pass: boolean
   summary: string
-  defects: WorkflowReviewDefect[]
+  defects: WorkflowDecisionDefect[]
   requiredFixes: string[]
 }
 
@@ -123,7 +140,7 @@ export interface WorkflowArtifactFact {
 
 export interface WorkflowHandoff {
   nodeId: string
-  nodeKind: 'prompt' | 'review'
+  nodeKind: 'prompt' | 'decision'
   title: string
   visit: number
   attempt: number
@@ -131,7 +148,8 @@ export interface WorkflowHandoff {
   status: 'completed' | 'failed'
   outputSummary: string
   artifacts: WorkflowArtifactFact[]
-  review?: WorkflowReviewVerdict
+  verdict?: WorkflowDecisionVerdict
+  loopItem?: string
   error?: string
 }
 
@@ -150,7 +168,7 @@ export interface WorkflowVisitSummary {
   finishedAt?: string
   attempts: WorkflowAttemptSummary[]
   error?: string
-  verdict?: WorkflowReviewVerdict
+  verdict?: WorkflowDecisionVerdict
   handoffSummary?: string
   handoff?: WorkflowHandoff
   /** 完成后的出边是否已处理（崩溃续跑检查点：避免已完成节点被误判为新访问） */
@@ -159,7 +177,7 @@ export interface WorkflowVisitSummary {
 
 export interface WorkflowNodeRunState {
   nodeId: string
-  kind: 'prompt' | 'review'
+  kind: WorkflowNodeKind
   title: string
   status: WorkflowNodeRunStatus
   visits: WorkflowVisitSummary[]
@@ -178,6 +196,15 @@ export interface WorkflowRunStats {
   attempts: number
 }
 
+/** 当前处于活动状态的循环帧（嵌套循环按栈保存，用于崩溃续跑） */
+export interface WorkflowLoopFrame {
+  nodeId: string
+  /** 当前循环项下标（0 起） */
+  index: number
+  /** 该循环本次进入时对应的 visit 序号 */
+  visit: number
+}
+
 export interface WorkflowRun {
   schemaVersion: typeof WORKFLOW_SCHEMA_VERSION
   runId: string
@@ -193,6 +220,7 @@ export interface WorkflowRun {
   entryNodeId: string
   nodeStates: Record<string, WorkflowNodeRunState>
   transitions: WorkflowTransition[]
+  loopStack: WorkflowLoopFrame[]
   stats: WorkflowRunStats
 }
 
@@ -212,7 +240,7 @@ export interface WorkflowConversationMessage {
 export interface WorkflowAttemptDetail {
   runId: string
   nodeId: string
-  kind: 'prompt' | 'review'
+  kind: 'prompt' | 'decision'
   title: string
   visit: number
   attempt: number
@@ -222,7 +250,7 @@ export interface WorkflowAttemptDetail {
   error?: string
   prompt: string
   conversation: WorkflowConversationMessage[]
-  verdict?: WorkflowReviewVerdict
+  verdict?: WorkflowDecisionVerdict
   handoff?: WorkflowHandoff
   fileChanges?: FileChangeSummary[]
   /** 本次尝试独占的会话键（每次尝试都不同） */
@@ -245,6 +273,8 @@ export interface WorkflowCreateRequest {
   novelId: string
   name: string
   description?: string
+  /** 可选：以预制模板创建 */
+  templateId?: string
 }
 
 export interface WorkflowCreateResponse {
@@ -330,11 +360,17 @@ export interface WorkflowNodeStartPayload {
   runId: string
   workflowId: string
   nodeId: string
-  kind: 'prompt' | 'review'
+  kind: WorkflowNodeKind
   title: string
   visit: number
   attempt: number
   agentId: string
+}
+
+export interface WorkflowLoopProgress {
+  current: number
+  total: number
+  item: string
 }
 
 export interface WorkflowNodeProgressPayload {
@@ -353,6 +389,7 @@ export interface WorkflowNodeProgressPayload {
     success?: boolean
   }
   fileChange?: FileChangeSummary
+  loop?: WorkflowLoopProgress
   truncated?: boolean
 }
 
@@ -360,12 +397,12 @@ export interface WorkflowNodeSettledPayload {
   runId: string
   workflowId: string
   nodeId: string
-  kind: 'prompt' | 'review'
+  kind: WorkflowNodeKind
   title: string
   visit: number
   attempt: number
   status: WorkflowAttemptStatus
-  verdict?: WorkflowReviewVerdict
+  verdict?: WorkflowDecisionVerdict
   error?: string
   handoffSummary?: string
 }

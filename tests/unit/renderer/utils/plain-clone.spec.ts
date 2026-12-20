@@ -27,7 +27,7 @@ describe('clonePlain', () => {
 
   it('嵌套代理可克隆：不可变更新把代理塞回新结构后仍能安全克隆', () => {
     // 复刻区块树编辑器的真实形状：props 为 reactive 时，未被 patch 的元素是原代理本身
-    const blocks = reactive([{ id: 'task-1', agentId: 'writer', nested: { deep: [{ v: 1 }] } }])
+    const blocks = reactive([{ id: 'task-1', agentId: 'novel-writer', nested: { deep: [{ v: 1 }] } }])
     const patched = [blocks[0], { ...blocks[0], id: 'task-2' }]
     const draft = reactive({ blocks: patched })
     expect(() => structuredClone(draft.blocks)).toThrow()

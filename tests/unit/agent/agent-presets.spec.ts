@@ -128,13 +128,13 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
       await writeFile(
         presetsPath(inkmindDir),
         handcraftedYaml('全局基础提示词', {
-          writer: { prefix: '写作代理身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false },
+          'novel-writer': { prefix: '写作代理身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false },
         }),
         'utf-8',
       )
       const config = await readAgentPresetsFile(inkmindDir)
       expect(config.base).toBe('全局基础提示词')
-      expect(config.agents.writer).toEqual({ prefix: '写作代理身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false })
+      expect(config.agents['novel-writer']).toEqual({ prefix: '写作代理身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false })
     })
 
     it('UTF-8 BOM 剥离后照常解析（手工编辑器保存形态）', async () => {
@@ -165,8 +165,8 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
     it.each<[string, string]>([
       ['顶层非列表', 'personaSuffix: x'],
       ['system-prompt 条目重复', `${handcraftedYaml('A')}\n${handcraftedYaml('B')}`],
-      ['persona.prefix 非字符串', handcraftedYaml('基础', { writer: { prefix: 123 as unknown as string } })],
-      ['persona.complete 非布尔', handcraftedYaml('基础', { writer: { prefix: '身份', complete: 1 as unknown as boolean } })],
+      ['persona.prefix 非字符串', handcraftedYaml('基础', { 'novel-writer': { prefix: 123 as unknown as string } })],
+      ['persona.complete 非布尔', handcraftedYaml('基础', { 'novel-writer': { prefix: '身份', complete: 1 as unknown as boolean } })],
     ])('结构非法（%s）整文件自动恢复出厂默认并留痕', async (_label, raw) => {
       await writeFile(presetsPath(inkmindDir), raw, 'utf-8')
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -190,13 +190,13 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
         presetsPath(inkmindDir),
         handcraftedYaml('基础', {
           '已废弃代理': { prefix: '旧人设' },
-          writer: { prefix: '写作身份' },
+          'novel-writer': { prefix: '写作身份' },
         }),
         'utf-8',
       )
       const config = await readAgentPresetsFile(inkmindDir)
       expect(config.base).toBe('基础')
-      expect(config.agents.writer?.prefix).toBe('写作身份')
+      expect(config.agents['novel-writer']?.prefix).toBe('写作身份')
       expect(config.agents['已废弃代理']).toBeUndefined()
       const logged = warnSpy.mock.calls.map(call => call.map(String).join(' ')).join('\n')
       expect(logged).toContain('已废弃代理')
@@ -215,8 +215,8 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
       const config = {
         base: '定制基础',
         agents: {
-          writer: { prefix: '写作定制', suffix: '收尾补充', complete: true, includeRuntimeContext: false },
-          worldview: { prefix: '', suffix: '', complete: false, includeRuntimeContext: true },
+          'novel-writer': { prefix: '写作定制', suffix: '收尾补充', complete: true, includeRuntimeContext: false },
+          'novel-worldview': { prefix: '', suffix: '', complete: false, includeRuntimeContext: true },
         },
       }
       await writeAgentPresetsFile(inkmindDir, config)
@@ -235,7 +235,7 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
       await writeFile(presetsPath(inkmindDir), broken, 'utf-8')
       await expect(writeAgentPresetsFile(inkmindDir, {
         base: '新基础',
-        agents: { writer: { prefix: '', suffix: '', complete: false, includeRuntimeContext: true } },
+        agents: { 'novel-writer': { prefix: '', suffix: '', complete: false, includeRuntimeContext: true } },
       })).rejects.toThrow('已保留备份并拒绝覆盖')
       expect(await readFile(presetsPath(inkmindDir), 'utf-8')).toBe(broken)
       expect(await readFile(`${presetsPath(inkmindDir)}.bak`, 'utf-8')).toBe(broken)
@@ -244,15 +244,15 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
     it('重复保存以最后一次全量为准（覆盖而非合并）', async () => {
       await writeAgentPresetsFile(inkmindDir, {
         base: '第一次',
-        agents: { writer: { prefix: 'A', suffix: '', complete: false, includeRuntimeContext: true } },
+        agents: { 'novel-writer': { prefix: 'A', suffix: '', complete: false, includeRuntimeContext: true } },
       })
       await writeAgentPresetsFile(inkmindDir, {
         base: '第二次',
-        agents: { worldview: { prefix: 'B', suffix: '', complete: false, includeRuntimeContext: true } },
+        agents: { 'novel-worldview': { prefix: 'B', suffix: '', complete: false, includeRuntimeContext: true } },
       })
       const config = await readAgentPresetsFile(inkmindDir)
       expect(config.base).toBe('第二次')
-      expect(config.agents).toEqual({ worldview: { prefix: 'B', suffix: '', complete: false, includeRuntimeContext: true } })
+      expect(config.agents).toEqual({ 'novel-worldview': { prefix: 'B', suffix: '', complete: false, includeRuntimeContext: true } })
     })
   })
 
@@ -261,11 +261,11 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
       await writeFile(
         presetsPath(inkmindDir),
         handcraftedYaml('全局基础提示词', {
-          writer: { prefix: '写作身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false },
+          'novel-writer': { prefix: '写作身份段', suffix: '写作收尾段', complete: true, includeRuntimeContext: false },
         }),
         'utf-8',
       )
-      const persona = await buildAgentPersona(inkmindDir, 'writer')
+      const persona = await buildAgentPersona(inkmindDir, 'novel-writer')
       expect(persona).toEqual({
         prefix: '写作身份段',
         suffix: ['全局基础提示词', '写作收尾段'].join('\n\n'),
@@ -277,10 +277,10 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
     it('persona.suffix 为空：suffix 仅全局基础（不产生多余空段）', async () => {
       await writeFile(
         presetsPath(inkmindDir),
-        handcraftedYaml('全局基础提示词', { writer: { prefix: '写作身份段', suffix: '' } }),
+        handcraftedYaml('全局基础提示词', { 'novel-writer': { prefix: '写作身份段', suffix: '' } }),
         'utf-8',
       )
-      const persona = await buildAgentPersona(inkmindDir, 'writer')
+      const persona = await buildAgentPersona(inkmindDir, 'novel-writer')
       expect(persona.prefix).toBe('写作身份段')
       expect(persona.suffix).toBe('全局基础提示词')
       // 未书写的开关字段取官方缺省值
@@ -291,25 +291,25 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
     it('全局基础为空：suffix 仅 persona.suffix（filter(Boolean) 丢弃空片段）', async () => {
       await writeFile(
         presetsPath(inkmindDir),
-        handcraftedYaml('', { writer: { prefix: '写作身份段', suffix: '写作收尾段' } }),
+        handcraftedYaml('', { 'novel-writer': { prefix: '写作身份段', suffix: '写作收尾段' } }),
         'utf-8',
       )
-      const persona = await buildAgentPersona(inkmindDir, 'writer')
+      const persona = await buildAgentPersona(inkmindDir, 'novel-writer')
       expect(persona.prefix).toBe('写作身份段')
       expect(persona.suffix).toBe('写作收尾段')
     })
 
     it('工作空间文件缺该代理条目：prefix 为空、suffix 仅全局基础（不回退出厂片段）', async () => {
       await writeFile(presetsPath(inkmindDir), handcraftedYaml('仅基础', {}), 'utf-8')
-      const persona = await buildAgentPersona(inkmindDir, 'writer')
+      const persona = await buildAgentPersona(inkmindDir, 'novel-writer')
       expect(persona).toEqual({ prefix: '', suffix: '仅基础', complete: false, includeRuntimeContext: true })
     })
 
     it('工作空间文件缺失时整体恢复出厂默认配置：writer 人设与全局基础均来自出厂真源', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
       const factory = await readFactoryAgentPresets()
-      const persona = await buildAgentPersona(inkmindDir, 'writer')
-      expect(persona.prefix).toBe(factory.agents.writer!.prefix)
+      const persona = await buildAgentPersona(inkmindDir, 'novel-writer')
+      expect(persona.prefix).toBe(factory.agents['novel-writer']!.prefix)
       expect(persona.suffix).toBe(factory.base)
     })
 

@@ -10,7 +10,7 @@ import { readBundledToolBindings } from '../../src/main/fs/builtin-defaults.js'
 import { readFactoryAgentPresets } from '../../src/main/agent/agent-presets.js'
 import { serializeAgentPresets } from '../../src/main/fs/agent-presets-format.js'
 import { C, setAppConstants } from '../../src/shared/app-config.js'
-import type { WorkflowGraph, WorkflowPromptNode, WorkflowReviewNode } from '../../src/shared/types/workflow.js'
+import type { WorkflowGraph, WorkflowPromptNode, WorkflowDecisionNode } from '../../src/shared/types/workflow.js'
 import type { WindowManager } from '../../src/main/window-manager.js'
 import { resetApprovalHostForTests } from '../../src/main/agent/approval-host.js'
 
@@ -69,8 +69,8 @@ beforeEach(async () => {
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      writer: ['read', 'write', 'chapter_write', 'count_words'],
-      general: ['read', 'write', 'count_words', 'inspect_body'],
+      'novel-writer': ['read', 'write', 'chapter_write', 'count_words'],
+      'novel-general': ['read', 'write', 'count_words', 'inspect_body'],
     },
   }), 'utf-8')
   await writeFile(join(agentDir, 'agent-presets.yml'), serializeAgentPresets({
@@ -95,14 +95,14 @@ function makeGraph(): WorkflowGraph {
       {
         id: 'p-1', kind: 'prompt', title: '写开头', position: { x: 0, y: 0 },
         instruction: '调用 write 工具写入 资料/片段.md，内容包含雨夜与剑客。',
-        agentId: 'writer', outputMode: 'write', writes: ['资料/片段.md'],
+        agentId: 'novel-writer', outputMode: 'write', writes: ['资料/片段.md'],
       },
       {
-        id: 'r-1', kind: 'review', title: '审查开头', position: { x: 400, y: 0 },
-        criteria: '检查 资料/片段.md 存在且内容包含雨夜与剑客。', agentId: 'general',
+        id: 'd-1', kind: 'decision', title: '判断开头', position: { x: 400, y: 0 },
+        instruction: '检查 资料/片段.md 存在且内容包含雨夜与剑客。', agentId: 'novel-general',
       },
     ],
-    edges: [{ id: 'e-pair', from: 'p-1', to: 'r-1', when: 'always' }],
+    edges: [{ id: 'e-pair', from: 'p-1', to: 'd-1', when: 'always' }],
   }
 }
 
@@ -111,7 +111,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
     let promptSessions = 0
     let reviewAttempts = 0
     const script: MockModelScript = (request) => {
-      const isReview = request.lastUserText.includes('【审查标准】')
+      const isReview = request.lastUserText.includes('【判断提示词】')
       if (isReview) {
         reviewAttempts += 1
         // 审查会话：不得出现 write/ask/delegate/workflow/MCP 等白名单外工具
@@ -146,7 +146,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
       return { toolCall: { name: 'write', args: { file_path: '资料/片段.md', content: '雨夜，剑客推门走进酒馆。' } } }
     }
     mockServer = await createScriptedModelServer(script)
-    await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['writer', 'general'] })
+    await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['novel-writer', 'novel-general'] })
 
     // 动态导入在模型/运行时装配前完成
     const { WorkflowEngine, createFreshRun } = await import('../../src/main/workflow/engine.js')
@@ -159,7 +159,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
       runId, workflowId: 'wf-1', novelId: NOVEL_ID, workflowName: '集成工作流', graph, input: '节奏紧凑',
     })
     const entry = WorkflowEngine.start({
-      windowManager, cwd: novelDir, novelId: NOVEL_ID, agentDir, run, graph, fresh: true,
+      windowManager, cwd: novelDir, novelId: NOVEL_ID, agentDir, run, graph, fresh: true, projectKind: 'novel',
     })
     await entry.settled
     const stored = (await readRun(novelDir, NOVEL_ID, runId))!
@@ -167,9 +167,9 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
     // 写入节点 2 次尝试（无产物失败→写入成功），审查节点 2 次尝试（非法 JSON→合法通过）
     expect(stored.nodeStates['p-1']!.visits[0]!.attempts.map(a => a.status)).toEqual(['failed', 'completed'])
     expect(stored.nodeStates['p-1']!.visits[0]!.attempts[0]!.error).toContain('未产出任何声明产物')
-    expect(stored.nodeStates['r-1']!.visits[0]!.attempts.map(a => a.status)).toEqual(['failed', 'completed'])
-    expect(stored.nodeStates['r-1']!.visits[0]!.attempts[0]!.error).toContain('审查结论无效')
-    expect(stored.nodeStates['r-1']!.visits[0]!.verdict).toMatchObject({ pass: true, summary: '产物合格' })
+    expect(stored.nodeStates['d-1']!.visits[0]!.attempts.map(a => a.status)).toEqual(['failed', 'completed'])
+    expect(stored.nodeStates['d-1']!.visits[0]!.attempts[0]!.error).toContain('判断结论无效')
+    expect(stored.nodeStates['d-1']!.visits[0]!.verdict).toMatchObject({ pass: true, summary: '产物合格' })
     expect(stored.stats).toEqual({ nodeRuns: 2, attempts: 4 })
 
     // 产物真实落盘
@@ -177,17 +177,17 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
 
     const promptFirst = await readAttemptDetail(novelDir, runId, 'p-1', 1, 1)
     const promptSecond = await readAttemptDetail(novelDir, runId, 'p-1', 1, 2)
-    const reviewFirst = await readAttemptDetail(novelDir, runId, 'r-1', 1, 1)
-    const reviewSecond = await readAttemptDetail(novelDir, runId, 'r-1', 1, 2)
+    const reviewFirst = await readAttemptDetail(novelDir, runId, 'd-1', 1, 1)
+    const reviewSecond = await readAttemptDetail(novelDir, runId, 'd-1', 1, 2)
     const keys = [promptFirst, promptSecond, reviewFirst, reviewSecond].map(detail => detail!.sessionKey)
     expect(new Set(keys).size).toBe(4)
     expect(keys.every(key => key.startsWith(`wf:${runId}:`))).toBe(true)
     // 第一次写入尝试失败、第二次成功且产物事实进入交接
     expect(promptSecond!.handoff!.artifacts[0]).toMatchObject({ path: '资料/片段.md', exists: true })
     // 审查会话提示词由宿主注入被审查节点交接（跨节点仅通过交接包）
-    expect(reviewSecond!.prompt).toContain('【被审查节点交接】')
+    expect(reviewSecond!.prompt).toContain('【上下游上下文】')
     expect(reviewSecond!.prompt).toContain('雨夜，剑客推门走进酒馆。')
-    expect(reviewSecond!.prompt).toContain('【历史审查意见】')
+    expect(reviewSecond!.prompt).toContain('【历史判断结论】')
 
     // 全程无审批/问答卡推送
     const interactive = sent.filter(item =>
@@ -197,7 +197,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
 
   it('正文产物经 chapter_write 落盘：白名单允许声明路径并进入交接事实', async () => {
     const script: MockModelScript = (request) => {
-      if (request.lastUserText.includes('【审查标准】')) {
+      if (request.lastUserText.includes('【判断提示词】')) {
         return { text: JSON.stringify({ pass: true, summary: '章节合格', defects: [], requiredFixes: [] }) }
       }
       const done = mockToolResults(request.messages).some(result => result.name === 'chapter_write')
@@ -205,7 +205,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
       return { toolCall: { name: 'chapter_write', args: { file_path: '正文/0001-雨夜.txt', content: '第一章 雨夜\n雨夜，剑客推门走进酒馆。' } } }
     }
     mockServer = await createScriptedModelServer(script)
-    await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['writer', 'general'] })
+    await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['novel-writer', 'novel-general'] })
     const { WorkflowEngine, createFreshRun } = await import('../../src/main/workflow/engine.js')
     const { readRun } = await import('../../src/main/workflow/run-store.js')
     const { getVersionRepository } = await import('../../src/main/agent/version-repository.js')
@@ -217,8 +217,8 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
       writes: ['正文/0001-雨夜.txt'],
     }
     graph.nodes[1] = {
-      ...(graph.nodes[1] as WorkflowReviewNode),
-      criteria: '检查 正文/0001-雨夜.txt 是否写入。',
+      ...(graph.nodes[1] as WorkflowDecisionNode),
+      instruction: '检查 正文/0001-雨夜.txt 是否写入。',
     }
     await getVersionRepository(novelDir, NOVEL_ID).initialize()
     const runId = 'run-mock-chapter'
@@ -226,7 +226,7 @@ describe('工作流集成：真实 dsh 会话 + 脚本化 mock 模型', () => {
       runId, workflowId: 'wf-1', novelId: NOVEL_ID, workflowName: '章节工作流', graph,
     })
     const entry = WorkflowEngine.start({
-      windowManager, cwd: novelDir, novelId: NOVEL_ID, agentDir, run, graph, fresh: true,
+      windowManager, cwd: novelDir, novelId: NOVEL_ID, agentDir, run, graph, fresh: true, projectKind: 'novel',
     })
     await entry.settled
     const stored = (await readRun(novelDir, NOVEL_ID, runId))!

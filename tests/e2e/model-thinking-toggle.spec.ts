@@ -186,7 +186,7 @@ test('C 绑定面板：默认模型行必选变体；代理未自选模型无变
   await expect(defaultThinking.locator('.thinking-tag').filter({ hasText: LEVEL_AUTO })).toHaveClass(/active/)
   await expect(defaultThinking.locator('.thinking-tag').filter({ hasText: LEVEL_HIGH })).toBeVisible()
   // 代理行未自选模型：不出现任何变体选项，只有一行「跟随默认模型的变体」说明
-  const generalRow = settings.locator('.binding-panel-item').filter({ hasText: '通用代理' })
+  const generalRow = settings.locator('.binding-panel-item').filter({ hasText: '小说通用代理' })
   await expect(generalRow).toHaveCount(1)
   await expect(generalRow.locator('.binding-panel-thinking')).toHaveCount(0)
   await expect(generalRow.locator('.binding-panel-thinking-follow')).toHaveText('跟随默认模型的变体')
@@ -218,7 +218,7 @@ test('C 绑定面板：默认模型行必选变体；代理未自选模型无变
   await expect.poll(async () => {
     try {
       const persisted = await readWorkspaceJson<{ bindings: Array<{ agentId: string; modelId: string | null; thinkingLevel?: string }> }>('model-bindings.json')
-      return persisted.bindings.find(b => b.agentId === 'general') ?? null
+      return persisted.bindings.find(b => b.agentId === 'novel-general') ?? null
     } catch {
       return null
     }
@@ -229,14 +229,14 @@ test('C 绑定面板：默认模型行必选变体；代理未自选模型无变
   await pickVariant(thinking, LEVEL_AUTO)
   await expect.poll(async () => {
     const persisted = await readWorkspaceJson<{ bindings: Array<{ agentId: string; thinkingLevel?: string }> }>('model-bindings.json')
-    const binding = persisted.bindings.find(b => b.agentId === 'general')
+    const binding = persisted.bindings.find(b => b.agentId === 'novel-general')
     return binding && 'thinkingLevel' in binding ? binding.thinkingLevel : null
   }, { timeout: 20_000 }).toBeNull()
   await shot(testInfo, 'thinking-binding-auto.png', settings)
 })
 
 test('D provider 模型绑定：变体选项来自显式能力声明并落盘', async ({}, testInfo) => {
-  const generalRow = settings.locator('.binding-panel-item').filter({ hasText: '通用代理' })
+  const generalRow = settings.locator('.binding-panel-item').filter({ hasText: '小说通用代理' })
   await expect(generalRow).toHaveCount(1)
   await pickModelOption(settings, generalRow, PROVIDER_MODEL_LABEL)
 
@@ -248,7 +248,7 @@ test('D provider 模型绑定：变体选项来自显式能力声明并落盘', 
   await expect.poll(async () => {
     try {
       const persisted = await readWorkspaceJson<{ bindings: Array<{ agentId: string; modelId: string | null; thinkingLevel?: string }> }>('model-bindings.json')
-      return persisted.bindings.find(b => b.agentId === 'general') ?? null
+      return persisted.bindings.find(b => b.agentId === 'novel-general') ?? null
     } catch {
       return null
     }
@@ -274,7 +274,7 @@ test('E 会话临时变体：对话输入区可选且不落盘；初始回显生
     bindings: Array<{ agentId: string; modelId: string | null; thinkingLevel?: string }>
   }>('model-bindings.json')
   expect(bindings.defaultThinkingLevel).toBe('high')
-  const generalBinding = bindings.bindings.find(b => b.agentId === 'general')
+  const generalBinding = bindings.bindings.find(b => b.agentId === 'novel-general')
   // 通用代理自选 provider 模型：档位取 D 段实际选中并落盘的档位。
   const expectedGeneralLevel = chosenProviderLevel || 'high'
   expect(generalBinding?.thinkingLevel).toBe(expectedGeneralLevel)

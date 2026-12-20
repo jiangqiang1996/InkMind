@@ -80,7 +80,7 @@ describe('update_app_settings', () => {
     await expect(updateAppSettingsOperation({ patch: { 'agents.readPolicy.rules': '改' } })).rejects.toThrow('受保护配置')
     for (const key of [
       'approval.autoReviewMaxTokens', 'security.maxPathLength', 'limits.readMaxBytes',
-      'files.maxOpenTabs', 'workflow.maxVisitsLimit', 'mcpServer.external.maxResults',
+      'files.maxOpenTabs', 'mcpServer.external.maxResults',
       'dsh.compaction.modelPolicies', 'agents.delegationToolNames',
       'builtinTools.defaultEnabled', 'imageGeneration.timeoutMs', 'shell.timeoutMs',
     ]) {
@@ -177,8 +177,8 @@ describe('manage_skills', () => {
     await expect(manageSkillsOperation({ operation: 'create', description: 'd', content: 'c' })).rejects.toThrow('缺少 id')
     await expect(manageSkillsOperation({ operation: 'create', id: 'a', content: 'c' })).rejects.toThrow('缺少 description')
     await expect(manageSkillsOperation({ operation: 'create', id: 'a', description: 'd' })).rejects.toThrow('缺少 content')
-    await expect(manageSkillsOperation({ operation: 'create', id: 'a', description: 'd', content: 'c', bindAgentIds: 'x' })).rejects.toThrow('bindAgentIds 必须是字符串数组')
-    await expect(manageSkillsOperation({ operation: 'create', id: 'a', description: 'd', content: 'c', bindAgentIds: [''] })).rejects.toThrow('bindAgentIds 必须是字符串数组')
+    await expect(manageSkillsOperation({ operation: 'create', id: 'a', projectKind: 'novel', description: 'd', content: 'c', bindAgentIds: 'x' })).rejects.toThrow('bindAgentIds 必须是字符串数组')
+    await expect(manageSkillsOperation({ operation: 'create', id: 'a', projectKind: 'novel', description: 'd', content: 'c', bindAgentIds: [''] })).rejects.toThrow('bindAgentIds 必须是字符串数组')
 
     await expect(manageSkillsOperation({ operation: 'install' })).rejects.toThrow('缺少 sourceDir')
     await expect(manageSkillsOperation({ operation: 'install', sourceDir: 'relative/dir' })).rejects.toThrow('绝对路径')
@@ -186,8 +186,8 @@ describe('manage_skills', () => {
     await expect(manageSkillsOperation({ operation: 'uninstall' })).rejects.toThrow('缺少 skillId')
 
     await expect(manageSkillsOperation({ operation: 'bind' })).rejects.toThrow('缺少 agentId')
-    await expect(manageSkillsOperation({ operation: 'bind', agentId: C().agents.generalId, skillIds: [] })).rejects.toThrow('通用代理的技能绑定不可配置')
-    await expect(manageSkillsOperation({ operation: 'bind', agentId: 'writer', skillIds: 'x' })).rejects.toThrow('skillIds 必须是字符串数组')
+    await expect(manageSkillsOperation({ operation: 'bind', agentId: C().agents.novelGeneralId, skillIds: [] })).rejects.toThrow('通用代理的技能绑定不可配置')
+    await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: 'x' })).rejects.toThrow('skillIds 必须是字符串数组')
     await expect(manageSkillsOperation({ operation: 'bind', agentId: 'ghost', skillIds: [] })).rejects.toThrow('代理 ID 无效')
   })
 
@@ -195,22 +195,23 @@ describe('manage_skills', () => {
     const created = await manageSkillsOperation({
       operation: 'create',
       id: 'custom-skill',
+      projectKind: 'novel' as const,
       name: '自定义技能',
       description: '测试自定义技能',
       content: '按步骤执行。',
       files: [{ path: 'references/note.md', content: '参考内容' }],
-      bindAgentIds: ['writer', 'writer'],
+      bindAgentIds: ['novel-writer', 'novel-writer'],
     }) as { id: string; path: string; boundAgents: string[] }
-    expect(created).toMatchObject({ id: 'custom-skill', path: join(C().paths.skillsDir, 'custom-skill'), boundAgents: ['writer'] })
+    expect(created).toMatchObject({ id: 'custom-skill', path: join(C().paths.skillsDir, 'custom-skill'), boundAgents: ['novel-writer'] })
     const skillDir = join(state.root, '.inkmind', C().paths.skillsDir, 'custom-skill')
-    expect(await readFile(join(skillDir, 'SKILL.md'), 'utf-8')).toContain('displayName: 自定义技能')
+    expect(await readFile(join(skillDir, 'SKILL.md'), 'utf-8')).toContain('displayName: "自定义技能"')
     expect(await readFile(join(skillDir, 'references', 'note.md'), 'utf-8')).toBe('参考内容')
     const bindings = JSON.parse(await readFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(bindings.bindings.writer).toContain('custom-skill')
+    expect(bindings.bindings['novel-writer']).toContain('custom-skill')
 
     // 不传 name/files/bindAgentIds 的默认分支
     const minimal = await manageSkillsOperation({
-      operation: 'create', id: 'plain-skill', description: '简短描述', content: '正文',
+      operation: 'create', id: 'plain-skill', projectKind: 'novel' as const, description: '简短描述', content: '正文',
     }) as { id: string; boundAgents: string[] }
     expect(minimal.boundAgents).toEqual([])
 
@@ -218,7 +219,7 @@ describe('manage_skills', () => {
     const savedRoot = state.root
     state.root = ''
     try {
-      await expect(manageSkillsOperation({ operation: 'create', id: 'no-root', description: 'd', content: 'c' })).rejects.toThrow(C().uiMessages.workspaceNotReady)
+      await expect(manageSkillsOperation({ operation: 'create', id: 'no-root', projectKind: 'novel' as const, description: 'd', content: 'c' })).rejects.toThrow(C().uiMessages.workspaceNotReady)
     } finally {
       state.root = savedRoot
     }
@@ -246,11 +247,11 @@ describe('manage_skills', () => {
     await expect(manageSkillsOperation({ operation: 'bind', agentId: 'c1', skillIds: [] })).rejects.toThrow('自定义代理「自定义甲」的技能集')
 
     const bound = await manageSkillsOperation({
-      operation: 'bind', agentId: 'writer', skillIds: ['  skill-a ', 'skill-b', 'skill-a'],
+      operation: 'bind', agentId: 'novel-writer', skillIds: ['  skill-a ', 'skill-b', 'skill-a'],
     }) as { success: boolean; agentId: string; skillIds: string[] }
-    expect(bound).toEqual({ success: true, agentId: 'writer', skillIds: ['skill-a', 'skill-b'] })
+    expect(bound).toEqual({ success: true, agentId: 'novel-writer', skillIds: ['skill-a', 'skill-b'] })
     const raw = JSON.parse(await readFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(raw.bindings.writer).toEqual(['skill-a', 'skill-b'])
+    expect(raw.bindings['novel-writer']).toEqual(['skill-a', 'skill-b'])
   })
 
   it('bind：已停用技能不进入绑定，其余可用技能正常保存', async () => {
@@ -263,34 +264,34 @@ describe('manage_skills', () => {
       bindings: {}, disabled: ['skill-b'],
     }), 'utf-8')
     const bound = await manageSkillsOperation({
-      operation: 'bind', agentId: 'writer', skillIds: ['skill-a', 'skill-b'],
+      operation: 'bind', agentId: 'novel-writer', skillIds: ['skill-a', 'skill-b'],
     }) as { success: boolean; skillIds: string[] }
-    expect(bound).toEqual({ success: true, agentId: 'writer', skillIds: ['skill-a'] })
+    expect(bound).toEqual({ success: true, agentId: 'novel-writer', skillIds: ['skill-a'] })
     const raw = JSON.parse(await readFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as {
       bindings: Record<string, string[]>
     }
-    expect(raw.bindings.writer).toEqual(['skill-a'])
+    expect(raw.bindings['novel-writer']).toEqual(['skill-a'])
   })
 
   it('bind：走 saveSkillBindings 在读改写锁内保留其它代理并通知技能目录失效，非法 ID/超量拒绝', async () => {
     const bindingsPath = join(state.root, '.inkmind', 'agents', 'skill-bindings.json')
-    await writeFile(bindingsPath, JSON.stringify({ bindings: { character: ['keep'] }, disabled: [] }), 'utf-8')
+    await writeFile(bindingsPath, JSON.stringify({ bindings: { 'novel-character': ['keep'] }, disabled: [] }), 'utf-8')
     const notifications: string[] = []
     const off = onSkillsChanged(agentDir => { notifications.push(agentDir) })
     try {
-      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'writer', skillIds: ['bad/id'] }))
+      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: ['bad/id'] }))
         .rejects.toThrow('技能绑定格式无效')
       const tooMany = Array.from({ length: C().validation.maxSkillIds + 1 }, (_, index) => `s${index}`)
-      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'writer', skillIds: tooMany }))
+      await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: tooMany }))
         .rejects.toThrow('技能绑定格式无效')
-      expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({ character: ['keep'] })
+      expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({ 'novel-character': ['keep'] })
 
       const bound = await manageSkillsOperation({
-        operation: 'bind', agentId: 'writer', skillIds: ['skill-a'],
+        operation: 'bind', agentId: 'novel-writer', skillIds: ['skill-a'],
       }) as { success: boolean; agentId: string; skillIds: string[] }
       expect(bound.success).toBe(true)
       expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({
-        character: ['keep'], writer: ['skill-a'],
+        'novel-character': ['keep'], 'novel-writer': ['skill-a'],
       })
       expect(notifications).toContain(join(state.root, '.inkmind'))
     } finally {

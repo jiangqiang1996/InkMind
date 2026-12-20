@@ -13,7 +13,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, lstat, writeFile } from 'node
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { assertCanonicalPathWithinRoot } from '../fs/workspace-path-guard.js'
 import { effectiveSkillBindings, effectiveDisabledSkills, persistDisabledSkills, persistSkillBindings } from '../fs/agent-config.js'
-import { findCustomAgent } from '../fs/custom-agent-store.js'
+import { findCustomAgent, removeSkillsFromCustomAgents } from '../fs/custom-agent-store.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { isRecord } from '../../shared/record.js'
 import type {
@@ -27,7 +27,7 @@ import type {
   SkillDisabledState,
 } from '../../shared/types/skills.js'
 import { parseSkillFrontmatter } from '../../shared/skill-frontmatter.js'
-import { agentMatchesKind, normalizeKindScope, scopeMatchesKind, skillScopeOf, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, domainMatchesKind, isGeneralAgentId, normalizeContentDomain, normalizeWorkDomain, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { loadAgentToolBindings } from '../agent/tool-binding.js'
@@ -143,6 +143,7 @@ function normalizeScriptPathSpec(value: unknown, field: string): SkillScriptPath
   if (value === true) return { positionals: true }
   if (typeof value === 'string' && value.trim()) return { positionals: true }
   if (Array.isArray(value)) {
+    if (value.length === 0) return {}
     if (value.every(item => isRecord(item) && (item.type === 'path' || item.kind === 'path' || item.path === true))) {
       const marked = value.flatMap((item, index) => item.type === 'path' || item.kind === 'path' || item.path === true ? [index] : [])
       return marked.length === value.length ? { positionals: true } : marked
@@ -396,7 +397,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       const id = entry.replace(/\.md$/, '')
       if (!isKebabSkillId(id)) return null
       const { fields, body } = parseSkillFrontmatter(await readFile(entryPath, 'utf-8'))
-      const declaredKind = fields.projectKind ? normalizeKindScope(fields.projectKind) : undefined
+      const declaredKind = fields.projectKind ? normalizeContentDomain(fields.projectKind) : undefined
       return {
         id,
         name: fields.displayName || fields.name || id,
@@ -415,7 +416,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
     assertCanonicalPathWithinRoot(root, skillMdPath, { kind: 'file', blockConfig: false })
     const { fields, body } = parseSkillFrontmatter(await readFile(skillMdPath, 'utf-8'))
     // 元数据优先级：skill.json 清单 > SKILL.md frontmatter > 目录名/空值兜底。
-    const declaredKind = fields.projectKind ? normalizeKindScope(fields.projectKind) : undefined
+    const declaredKind = fields.projectKind ? normalizeContentDomain(fields.projectKind) : undefined
     let manifest: SkillManifest = {
       id: entry,
       // SkillFile.name 是展示名（frontmatter displayName 中文名 > frontmatter name > 目录名）；
@@ -452,7 +453,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       // skill.json 的 projectKind 是受管声明值：非法值不得覆盖 frontmatter 的有效声明（忽略并回落）
       const manifestKind = parsed.projectKind === undefined
         ? declaredKind
-        : parsed.projectKind === 'novel' || parsed.projectKind === 'screenplay' || parsed.projectKind === 'shared'
+        : parsed.projectKind === 'novel' || parsed.projectKind === 'screenplay' || parsed.projectKind === 'global'
           ? parsed.projectKind
           : declaredKind
       manifest = {
@@ -551,7 +552,7 @@ export function saveSkillBindings(
       : bindingsOrUpdate
     const next = { ...bindings }
     // general 走全集豁免，文件里不接受该键：设置页提交含它也剥掉，避免与豁免口径双写漂移
-    delete next[C().agents.generalId]
+    for (const generalId of ['novel-general', 'screenplay-general', 'global']) delete next[generalId]
     await persistSkillBindings(agentDir, next)
   })).then(() => notifySkillsChanged(agentDir))
 }
@@ -636,23 +637,26 @@ export async function resolveSkillsForAgent(
 ): Promise<SkillFile[]> {
   const installed = await listSkillFiles(agentDir)
   if (installed.length === 0) return []
-  // 作品类型隔离：代理与技能都必须适用于当前项目类型（未传 projectKind = 列表/设置等全局视图，不过滤）
-  if (!agentMatchesKind(agentId, options.projectKind)) return []
-  const kindScoped = options.projectKind
-    ? installed.filter(skill => scopeMatchesKind(skillScopeOf(skill.projectKind), options.projectKind))
-    : installed
+  // 领域隔离：代理与技能必须同属一个领域（小说 / 剧本 / 全局），绝不跨域共享
+  const customRecord = agentDomainOf(agentId) ? undefined : await findCustomAgent(agentDir, agentId)
+  const agentDomain: WorkDomain | undefined = agentDomainOf(agentId) ?? customRecord?.domain
+  if (!agentDomain) return []
+  if (options.projectKind) {
+    if (agentDomain === 'global' || !domainMatchesKind(agentDomain, options.projectKind)) return []
+  }
+  const targetDomain: WorkDomain = agentDomain
+  const kindScoped = installed.filter(skill => (skill.projectKind ?? 'novel') === targetDomain)
   // 第一道：用户显式停用，全局生效，与代理绑定相互独立
   const disabled = new Set(await effectiveDisabledSkills(agentDir))
   const skills = disabled.size > 0 ? kindScoped.filter(skill => !disabled.has(skill.id)) : kindScoped
   if (skills.length === 0) return []
   let enabledIds: string[]
-  if (agentId === C().agents.generalId) {
-    // 通用代理豁免：已安装且未停用的技能全部可用，无需逐条维护绑定
+  if (isGeneralAgentId(agentId)) {
+    // 领域通用代理豁免：已安装且未停用的本领域技能全部可用，无需逐条维护绑定
     enabledIds = skills.map(skill => skill.id)
   } else {
-    const custom = await findCustomAgent(agentDir, agentId)
     // 自定义代理：技能集取注册记录内 skills（不读 skill-bindings.json，其键面为内置代理）
-    enabledIds = custom ? custom.skills : ((await loadSkillBindings(agentDir))[agentId] ?? [])
+    enabledIds = customRecord ? customRecord.skills : ((await loadSkillBindings(agentDir))[agentId] ?? [])
   }
   const enabled = new Set(enabledIds)
   // 工具依赖闸门：技能正文引用的宿主工具必须已授权给该代理（工具绑定清单）。
@@ -1107,6 +1111,8 @@ interface CreateSkillSpec {
   /** 技能包内附加文件：与 SKILL.md 一起落盘，支持多文件结构（references/、scripts/ 等）。
    *  scripts/ 下扩展名在 limits.skillScriptExtensions 内的文件自动登记为可执行脚本。 */
   files?: readonly CreateSkillFile[]
+  /** 技能分类：novel / screenplay / global（三类严格隔离） */
+  projectKind: WorkDomain
   /** 创建后并入这些代理的既有绑定（不清空既有项；general 由调用方过滤） */
   bindAgentIds?: string[]
 }
@@ -1198,25 +1204,30 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
     throw new Error(replacePlaceholder(C().skills.ui.idExists, '{id}', id))
   }
   await mkdir(skillsDir, { recursive: true })
-  const name = (spec.name?.trim() || id).replace(/\r?\n/g, ' ')
-  const description = (spec.description?.trim() || '').replace(/\r?\n/g, ' ')
+  const projectKind = normalizeWorkDomain(spec.projectKind)
+  if (!projectKind) throw new Error('技能分类无效（必须是 novel / screenplay / global）')
+  const name = (spec.name?.trim() || id).replace(/[\r\n\t]+/g, ' ')
+  const description = (spec.description?.trim() || '').replace(/[\r\n\t]+/g, ' ')
   // 描述是模型侧的触发条件：没有它，技能在官方目录里只剩名字，模型永远不知道何时该加载。
   if (!description) throw new Error('技能描述不能为空：写清什么情况下应使用该技能')
+  // YAML 双引号标量：复用 JSON 转义，名称/描述含冒号、引号、井号等也不会破坏 frontmatter。
+  const yamlScalar = (value: string): string => JSON.stringify(value)
   // 技能绑定矩阵的键面是内置代理；自定义代理的技能集在注册记录里维护，写进矩阵只会静默无效。
   const bindAgentIds = [...new Set((spec.bindAgentIds ?? []).map(agentId => agentId.trim()).filter(Boolean))]
   const builtinAgents = agentLabels()
   for (const agentId of bindAgentIds) {
-    if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
+    if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
     if (!Object.hasOwn(builtinAgents, agentId)) {
       throw new Error(`自定义代理「${agentId}」的技能集在「设置 → 自定义代理」中维护，创建技能时只能绑定内置代理`)
     }
   }
   const frontmatter = [
     '---',
-    `name: ${id}`,
-    ...(name !== id ? [`displayName: ${name}`] : []),
-    `description: ${description}`,
-    `version: ${C().skills.create.defaultVersion}`,
+    `name: ${yamlScalar(id)}`,
+    `projectKind: ${projectKind}`,
+    ...(name !== id ? [`displayName: ${yamlScalar(name)}`] : []),
+    `description: ${yamlScalar(description)}`,
+    `version: ${yamlScalar(C().skills.create.defaultVersion)}`,
     '---',
     '',
   ].join('\n')
@@ -1326,5 +1337,11 @@ async function uninstallSkillLocked(agentDir: string, skillId: string): Promise<
     // 否则「卸载不存在」契约被打破且半完成状态无日志（残留绑定引用已删除的技能 id 无害，
     // resolveSkillsForAgent 按目录枚举过滤不存在的 id）
     writeLog('warn', 'main', `[skills] 技能 ${skillId} 已卸载但绑定清理失败（绑定文件可能残留引用）: ${describeError(error)}`)
+  }
+  // 自定义代理的技能集保存在记录内（不读 skill-bindings.json），一并摘除失效引用
+  try {
+    await removeSkillsFromCustomAgents(agentDir, [skillId])
+  } catch (error) {
+    writeLog('warn', 'main', `[skills] 技能 ${skillId} 已卸载但自定义代理技能引用清理失败: ${describeError(error)}`)
   }
 }

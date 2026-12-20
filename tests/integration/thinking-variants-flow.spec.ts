@@ -67,7 +67,7 @@ async function listModels(): Promise<Array<Record<string, unknown>>> {
 async function saveBinding(thinkingLevel?: string) {
   return handler(CH.SETTINGS_BINDING_SAVE)({}, {
     defaultModelId: 'go:m1',
-    bindings: [{ agentId: 'general', modelId: 'go:m1', ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }],
+    bindings: [{ agentId: 'novel-general', modelId: 'go:m1', ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }],
   })
 }
 
@@ -106,17 +106,17 @@ describe('思考变体声明与选择链路', () => {
 
     await saveBinding('high')
     const readBack = await handler(CH.SETTINGS_BINDING_GET)() as { bindings: Array<{ agentId: string; thinkingLevel?: string }> }
-    expect(readBack.bindings.find(binding => binding.agentId === 'general')?.thinkingLevel).toBe('high')
+    expect(readBack.bindings.find(binding => binding.agentId === 'novel-general')?.thinkingLevel).toBe('high')
     const persisted = JSON.parse(await readFile(join(dir, '.inkmind', 'model-bindings.json'), 'utf-8')) as {
       bindings: Array<{ agentId: string; thinkingLevel?: string }>
     }
-    expect(persisted.bindings.find(binding => binding.agentId === 'general')?.thinkingLevel).toBe('high')
+    expect(persisted.bindings.find(binding => binding.agentId === 'novel-general')?.thinkingLevel).toBe('high')
 
     await saveBinding(undefined)
     const cleared = JSON.parse(await readFile(join(dir, '.inkmind', 'model-bindings.json'), 'utf-8')) as {
       bindings: Array<{ agentId: string; thinkingLevel?: string }>
     }
-    const binding = cleared.bindings.find(item => item.agentId === 'general')
+    const binding = cleared.bindings.find(item => item.agentId === 'novel-general')
     expect(binding && 'thinkingLevel' in binding ? binding.thinkingLevel : null).toBeNull()
   })
 
@@ -127,7 +127,7 @@ describe('思考变体声明与选择链路', () => {
     const persisted = JSON.parse(await readFile(join(dir, '.inkmind', 'model-bindings.json'), 'utf-8')) as {
       bindings?: Array<{ agentId: string; thinkingLevel?: string }>
     }
-    const general = (persisted.bindings ?? []).find(binding => binding.agentId === 'general')
+    const general = (persisted.bindings ?? []).find(binding => binding.agentId === 'novel-general')
     expect(general && 'thinkingLevel' in general ? general.thinkingLevel : null).toBeNull()
   })
 
@@ -139,6 +139,6 @@ describe('思考变体声明与选择链路', () => {
 
     await saveBinding('high')
     const readBack = await handler(CH.SETTINGS_BINDING_GET)() as { bindings: Array<{ agentId: string; thinkingLevel?: string }> }
-    expect(readBack.bindings.find(binding => binding.agentId === 'general')?.thinkingLevel).toBe('high')
+    expect(readBack.bindings.find(binding => binding.agentId === 'novel-general')?.thinkingLevel).toBe('high')
   })
 })

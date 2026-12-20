@@ -184,7 +184,7 @@ async function seedModelConfig(root: string) {
   if (!realModel) return
   const agentDir = join(root, '.inkmind')
   await writeRealModelBindings(agentDir, realModel, {
-    agentIds: ['general', 'worldview', 'character', 'outline', 'writer', 'research', 'publish'],
+    agentIds: ['novel-general', 'novel-worldview', 'novel-character', 'novel-outline', 'novel-writer', 'novel-research', 'novel-publish'],
   })
   await seedRealModelProvider(agentDir, realModel, plain => encryptTestSecret(app, plain))
 }
@@ -250,7 +250,7 @@ async function launchWorkspace(name: string) {
   }
   await expect(workspace.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
   await workspace.waitForFunction(
-    () => document.querySelector('.agent-select')?.textContent?.includes('通用代理'),
+    () => document.querySelector('.agent-select')?.textContent?.includes('小说通用代理'),
     { timeout: 20_000 },
   )
 }
@@ -345,7 +345,7 @@ test.describe('会话A：面板结构与错误-重试-多轮闭环', () => {
     }, { timeout: 10_000 }).toBe(true)
     await expect(workspace.locator('.workspace-panel.open')).toBeVisible()
     // 默认代理为通用代理
-    await expect(panel.locator('.agent-select')).toContainText('通用代理')
+    await expect(panel.locator('.agent-select')).toContainText('小说通用代理')
   })
 
   test('T2 未绑定模型：发送报错并展示重试入口', async () => {
@@ -499,7 +499,7 @@ test.describe('会话B：写入回滚/技能/上下文/中止/切换', () => {
     const refDir = join(resolveNovelDir({ workspaceRoot, configFile }, novelName), '参考')
     await mkdir(refDir, { recursive: true })
     await writeFile(join(refDir, '参考资料.md'), '# 测试参考资料', 'utf-8')
-    await selectAgent(workspace, AGENT.writer)
+    await selectAgent(workspace, AGENT['novel-writer'])
     // 切换代理 → 会话轮换（消息清空）。切换确认框异步弹出，点击与确认存在竞态：未确认时轮换不生效、
     // 旧消息仍在（全量套件里 T7 曾因此假红，单跑则通过）。按「写作代理已选中 + 空态已出现」为准轮询重试切换。
     const switchStates: string[] = []
@@ -512,11 +512,11 @@ test.describe('会话B：写入回滚/技能/上下文/中止/切换', () => {
       const empty = await workspace.locator('.chat-empty').isVisible().catch(() => false)
       const state = `shell=${shell ? 1 : 0} agent=${agentText.slice(0, 16) || '(无)'} empty=${empty ? 1 : 0}`
       switchStates.push(state)
-      if (shell && agentText.includes(AGENT.writer) && empty) return 'ready'
+      if (shell && agentText.includes(AGENT['novel-writer']) && empty) return 'ready'
       // 正文文件已把面板代理经目录映射定为写作代理——此时再「选」一次
       // 不构成代理变更、不会轮换会话，旧消息照旧（T7 曾因此假红）。空态前置改用「新建会话」显式达成；
       // 该动作是破坏性操作，有历史时弹二次确认（title/positiveText 均为「新建会话」），必须一并确认。
-      if (shell && agentText.includes(AGENT.writer)) {
+      if (shell && agentText.includes(AGENT['novel-writer'])) {
         await panel.locator('.panel-btn[title="新建会话"]').click().catch(() => undefined)
         const confirmDialog = workspace.locator('.n-dialog').filter({ hasText: '新建会话' })
         if (await confirmDialog.isVisible().catch(() => false)) {
@@ -524,7 +524,7 @@ test.describe('会话B：写入回滚/技能/上下文/中止/切换', () => {
           await confirmDialog.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined)
         }
       } else {
-        await selectAgent(workspace, AGENT.writer).catch(() => undefined)
+        await selectAgent(workspace, AGENT['novel-writer']).catch(() => undefined)
       }
       return state
     }, { timeout: 60_000, intervals: [2_000] }).toBe('ready')
@@ -564,8 +564,8 @@ test.describe('会话B：写入回滚/技能/上下文/中止/切换', () => {
     const panel = workspace.locator('.workspace-panel.open')
     expect(await workspace.locator('.chat-message').count()).toBeGreaterThan(0)
     // ① 代理切换本身生效：选中项落到目标代理（标签含目标代理名）
-    await selectAgent(workspace, AGENT.outline)
-    await expect.poll(async () => ((await panel.locator('.agent-select').textContent()) ?? '').includes(AGENT.outline), { timeout: 30_000, intervals: [1_000] }).toBe(true)
+    await selectAgent(workspace, AGENT['novel-outline'])
+    await expect.poll(async () => ((await panel.locator('.agent-select').textContent()) ?? '').includes(AGENT['novel-outline']), { timeout: 30_000, intervals: [1_000] }).toBe(true)
     // ② 会话轮换（消息清空）：切换代理与新建会话是同一条轮换通道（chat store 对二者统一清空消息列表）。
     // 已知形态：当前文件经目录映射钉住代理时（标签带「（类目）」后缀），再「选」同一代理不构成变更、
     // 不触发轮换——空态前置用「新建会话」显式达成（破坏性操作，有历史时需二次确认）。
@@ -624,7 +624,7 @@ test.describe('会话C：新建会话/一致性检查/报错审计', () => {
 
   test('T11 对话轮：占位消息转为完成文案', async () => {
     const panel = workspace.locator('.workspace-panel.open')
-    await selectAgent(workspace, '正文创作代理')
+    await selectAgent(workspace, AGENT['novel-writer'])
     // 上一用例在同一会话里发过消息（切代理按上下文接力保留消息）：先显式新建会话拿到空态，
     // 本用例只验证「占位 → 完成文案」，不依赖前序用例遗留的会话状态。
     // 有历史时新建会话按设计弹二次确认（破坏性操作），与 T9 同款轮询处理；

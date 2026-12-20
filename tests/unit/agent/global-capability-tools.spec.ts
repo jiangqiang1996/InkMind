@@ -83,7 +83,7 @@ describe('全局助手能力工具（界面适配层）', () => {
     await runTool('set_setting', { namespace: 'writing', section: { chapterWords: '2100-2500' } })
     expect(h.saved[0]?.preview.join('|')).toContain('设置段：writing')
 
-    await runTool('save_custom_agent', { id: 'c1', name: '自定义甲', instructions: '做点事', tools: ['read'], skills: [] })
+    await runTool('save_custom_agent', { id: 'c1', domain: 'novel', name: '自定义甲', instructions: '做点事', tools: ['read'], skills: [] })
     expect(h.saved[1]?.preview.join('|')).toContain('代理：自定义甲')
     expect(h.saved[1]?.preview.join('|')).toContain('绑定工具：read')
 
@@ -92,7 +92,7 @@ describe('全局助手能力工具（界面适配层）', () => {
   })
 
   it('更新既有自定义代理：预览行写明「更新既有代理」', async () => {
-    await runTool('save_custom_agent', { id: 'c1', originalId: 'c0', name: '自定义甲', instructions: '做点事' })
+    await runTool('save_custom_agent', { id: 'c1', originalId: 'c0', domain: 'novel', name: '自定义甲', instructions: '做点事' })
     expect(h.saved[0]?.preview.join('|')).toContain('更新既有代理：c0')
   })
 

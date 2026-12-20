@@ -131,7 +131,7 @@ describe('session-history 存储契约', () => {
 
   it('loadSessionMessages：流式残留归一为已中止终态，子会话卡片字段原样持久化', () => {
     const sub = {
-      subTaskId: 'sub-1', taskId: 'subagent:sub-1', agentId: 'general', agentLabel: '通用代理', status: 'done' as const,
+      subTaskId: 'sub-1', taskId: 'subagent:sub-1', agentId: 'novel-general', agentLabel: '通用代理', status: 'done' as const,
       text: '导入完成汇总', toolEvents: [{ id: 't1', tool: 'write', phase: 'end' as const, success: true, loading: false }],
     }
     saveSessionRecord(BASE, 's1', AGENT, [

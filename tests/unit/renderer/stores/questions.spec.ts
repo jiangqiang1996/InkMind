@@ -28,7 +28,7 @@ function payload(requestId: string, overrides: Partial<QuestionAskedPayload> = {
   return {
     requestId,
     taskId: 'task-1',
-    agentId: 'general',
+    agentId: 'novel-general',
     questions: [{ id: 'q1', question: '选哪个？' }],
     // 缺省按列表窗（全局助手）构造：跨书委派会话的文件域是目标小说而对话面是列表窗，
     // 绝大多数推送的 hostSurface 是 list；novel 面用例显式覆盖

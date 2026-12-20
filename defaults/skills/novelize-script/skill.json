@@ -5,7 +5,6 @@
     "edit",
     "chapter_write",
     "chapter_patch",
-    "script",
     "count_words",
     "inspect_body"
   ]

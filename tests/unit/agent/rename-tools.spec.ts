@@ -33,7 +33,7 @@ function run(tool: ToolDefinition, args: Record<string, unknown>, identity: Reco
 
 function identityOf(cwd: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    agentId: 'character',
+    agentId: 'novel-character',
     cwd,
     agentDir: cwd,
     scope: { novelId: NOVEL, sessionId: 's-rename', taskId: 't-rename', hostSurface: 'novel' },

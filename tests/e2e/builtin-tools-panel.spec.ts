@@ -183,7 +183,7 @@ test('T5 workflow 编排工具：独立开关退役，经代理工具绑定勾�
   // 代理配置 → 世界观设计代理 → 工具绑定勾选 workflow（出厂未预绑，勾选即得）
   await settings.locator('[data-testid="settings-nav-agents"]').click()
   const panel = settings.locator('.agents-prompt-panel')
-  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计代理' })
+  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计' })
   await expect(agentItem).toBeVisible({ timeout: 20_000 })
   await agentItem.getByRole('button', { name: '设置' }).click()
   const modal = settings.locator('.agent-config-modal')
@@ -201,7 +201,7 @@ test('T5 workflow 编排工具：独立开关退役，经代理工具绑定勾�
   const bindingsPath = join(workspaceRoot, '.inkmind', 'agents', 'tool-bindings.json')
   await expect.poll(async () => {
     const bindings = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    return bindings.bindings.worldview?.includes(workflowToolName) ?? false
+    return bindings.bindings['novel-worldview']?.includes(workflowToolName) ?? false
   }, { timeout: 15_000 }).toBe(true)
 
   // 复原：再次取消勾选并保存，保持工作空间干净（串行用例收尾）

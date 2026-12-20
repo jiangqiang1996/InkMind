@@ -29,7 +29,7 @@ let cwd: string
 function bindAgent(overrides: Partial<AgentIdentity> = {}): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'outline',
+    agentId: 'novel-outline',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: 'novel-title-check', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -135,9 +135,10 @@ describe('check_chapter_titles 可见性契约', () => {
       readFileSync(new URL('../../../defaults/agents/tool-bindings.json', import.meta.url), 'utf-8'),
     ) as { bindings: Record<string, string[]> }
     expect(tool.name).toBe('check_chapter_titles')
-    for (const agentId of ['general', 'writer', 'outline', 'global']) {
+    for (const agentId of ['novel-general', 'novel-writer', 'novel-outline']) {
       expect(bindings.bindings[agentId], `${agentId} 未绑定章节标题查重工具`).toContain(tool.name)
     }
+    expect(bindings.bindings.global, '全局助手不得持有小说专属工具').not.toContain(tool.name)
   })
 
   it('工具描述与中文标签来自 constants，并归入文件读写组', () => {

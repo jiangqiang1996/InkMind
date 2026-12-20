@@ -62,23 +62,23 @@ describe('normalizeAgentSuggestions', () => {
       { id: 'a', text: '重复' },
       { id: 'b', text: '' },
       { id: 'c', text: '三' },
-    ], 'writer')
+    ], 'novel-writer')
     expect(result.map(item => item.id)).toEqual(['a', 'c'])
   })
 
   it(`超过上限 ${AGENT_SUGGESTIONS_LIMIT} 截断`, () => {
     const many = Array.from({ length: AGENT_SUGGESTIONS_LIMIT + 3 }, (_, i) => ({ id: `s${i}`, text: `建议${i}` }))
-    expect(normalizeAgentSuggestions(many, 'writer')).toHaveLength(AGENT_SUGGESTIONS_LIMIT)
+    expect(normalizeAgentSuggestions(many, 'novel-writer')).toHaveLength(AGENT_SUGGESTIONS_LIMIT)
   })
 
   it('非数组或全空回退该代理默认（元素级拷贝，修改不污染源默认表）', () => {
-    const fallback = normalizeAgentSuggestions(undefined, 'writer')
-    expect(fallback).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    const fallback = normalizeAgentSuggestions(undefined, 'novel-writer')
+    expect(fallback).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
     fallback[0].text = '污染'
-    expect(DEFAULT_AGENT_SUGGESTIONS.writer[0].text).not.toBe('污染')
+    expect(DEFAULT_AGENT_SUGGESTIONS['novel-writer'][0].text).not.toBe('污染')
 
-    expect(normalizeAgentSuggestions([], 'writer')).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
-    expect(normalizeAgentSuggestions([null, { text: '' }], 'writer')).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    expect(normalizeAgentSuggestions([], 'novel-writer')).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
+    expect(normalizeAgentSuggestions([null, { text: '' }], 'novel-writer')).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
   })
 })
 
@@ -91,19 +91,19 @@ describe('normalizeAgentSuggestionsMap', () => {
   })
 
   it('单代理覆盖生效，其余代理保持默认', () => {
-    const map = normalizeAgentSuggestionsMap({ writer: [{ id: 'w1', text: '只写武侠' }] })
-    expect(map.writer).toEqual([{ id: 'w1', text: '只写武侠' }])
-    expect(map.general).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    const map = normalizeAgentSuggestionsMap({ 'novel-writer': [{ id: 'w1', text: '只写武侠' }] })
+    expect(map['novel-writer']).toEqual([{ id: 'w1', text: '只写武侠' }])
+    expect(map['novel-general']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
   })
 
   it('未知代理键：缺省透传（渲染层口径），传注册表集合时裁剪掉未注册键', () => {
-    const payload = { unknown: [{ id: 'x', text: 'x' }], writer: 'not-array' }
+    const payload = { unknown: [{ id: 'x', text: 'x' }], 'novel-writer': 'not-array' }
     // 渲染层无注册表视图：原样透传主进程已裁剪结果
     expect(normalizeAgentSuggestionsMap(payload).unknown).toEqual([{ id: 'x', text: 'x' }])
     // 主进程按注册表裁剪：未注册的自定义代理键丢弃，内置键缺省回退
     const pruned = normalizeAgentSuggestionsMap(payload, new Set(['other-agent']))
     expect('unknown' in pruned).toBe(false)
-    expect(pruned.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    expect(pruned['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
   })
 
   it('已注册自定义代理键归一保留，非法值回退通用代理种子', () => {
@@ -115,48 +115,48 @@ describe('normalizeAgentSuggestionsMap', () => {
     expect(map['my-agent']).toEqual([{ id: 'c1', text: '按我的规格改写' }])
     expect('ghost-agent' in map).toBe(false)
     // 非法值（非数组/全空）回退种子 = 内置通用代理表
-    expect(normalizeAgentSuggestionsMap({ 'my-agent': 'nope' }, custom)['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
-    expect(normalizeAgentSuggestionsMap({ 'my-agent': [] }, custom)['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(normalizeAgentSuggestionsMap({ 'my-agent': 'nope' }, custom)['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
+    expect(normalizeAgentSuggestionsMap({ 'my-agent': [] }, custom)['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
   })
 
   it('已注册自定义代理在盘面无表时按通用代理种子补齐（键集 = 内置 ∪ 注册表）', () => {
-    const map = normalizeAgentSuggestionsMap({ writer: [{ id: 'w1', text: '只写武侠' }] }, new Set(['fresh-agent']))
-    expect(map['fresh-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    const map = normalizeAgentSuggestionsMap({ 'novel-writer': [{ id: 'w1', text: '只写武侠' }] }, new Set(['fresh-agent']))
+    expect(map['fresh-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
     expect(Object.keys(map)).toHaveLength(ALL_AGENT_IDS.length + 1)
   })
 
   it('逐代理独立归一：一个代理全空不影响其他代理的自定义项', () => {
     const map = normalizeAgentSuggestionsMap({
-      writer: [],
-      general: [{ id: 'g1', text: '自定义通用建议' }],
+      'novel-writer': [],
+      'novel-general': [{ id: 'g1', text: '自定义通用建议' }],
     })
-    expect(map.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
-    expect(map.general).toEqual([{ id: 'g1', text: '自定义通用建议' }])
+    expect(map['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
+    expect(map['novel-general']).toEqual([{ id: 'g1', text: '自定义通用建议' }])
   })
 })
 
 describe('自定义代理出厂种子', () => {
   it('isBuiltinAgentId：内置 id 为真，自定义 id 为假', () => {
-    expect(isBuiltinAgentId('writer')).toBe(true)
+    expect(isBuiltinAgentId('novel-writer')).toBe(true)
     expect(isBuiltinAgentId('my-agent')).toBe(false)
   })
 
   it('自定义代理取通用代理默认（元素级拷贝，改动不污染源表）', () => {
     const seed = defaultAgentSuggestions('my-agent')
-    expect(seed).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(seed).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
     seed[0].text = '污染'
-    expect(DEFAULT_AGENT_SUGGESTIONS.general[0].text).not.toBe('污染')
+    expect(DEFAULT_AGENT_SUGGESTIONS['novel-general'][0].text).not.toBe('污染')
   })
 })
 
 describe('默认表隔离', () => {
   it('defaultAgentSuggestions / defaultAgentSuggestionsMap 均为元素级拷贝', () => {
-    const copy = defaultAgentSuggestions('general')
+    const copy = defaultAgentSuggestions('novel-general')
     copy[0].text = '污染'
-    expect(DEFAULT_AGENT_SUGGESTIONS.general[0].text).not.toBe('污染')
+    expect(DEFAULT_AGENT_SUGGESTIONS['novel-general'][0].text).not.toBe('污染')
 
     const map = defaultAgentSuggestionsMap()
-    map.writer[0].text = '污染'
-    expect(DEFAULT_AGENT_SUGGESTIONS.writer[0].text).not.toBe('污染')
+    map['novel-writer'][0].text = '污染'
+    expect(DEFAULT_AGENT_SUGGESTIONS['novel-writer'][0].text).not.toBe('污染')
   })
 })

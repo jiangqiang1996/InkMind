@@ -51,7 +51,7 @@ describe('task read grant 真实文件系统集成（InkMindFileSystem 读范围
   /** 每个调用面一个提供方实例 + 已登记身份的 signal（模拟 guard/execute 钩子写入的映射） */
   function providerFor(readGrant: ReturnType<typeof createTaskReadGrant>): { fs: InkMindFileSystem; signal: AbortSignal } {
     const identity: AgentIdentity = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd,
       agentDir: join(cwd, '.inkmind'),
       scope: { novelId: NOVEL_ID, sessionId: 'integration-session', taskId: 'integration-task', hostSurface: 'novel' },

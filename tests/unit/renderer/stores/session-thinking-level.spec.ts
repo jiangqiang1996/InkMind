@@ -31,8 +31,8 @@ function createStorageStub(): StorageStub {
   }
 }
 
-const GENERAL_ID = C().agents.generalId
-const WRITER_ID = C().agents.writerId
+const GENERAL_ID = C().agents.novelGeneralId
+const WRITER_ID = C().agents.novelWriterId
 
 function makeAgent(agentId: string) {
   return { agentId, name: agentId, description: '', kind: 'builtin' as const, scope: 'novel' as const, skills: [] }

@@ -1,0 +1,3 @@
+{
+  "tools": ["get_settings", "set_setting", "update_app_settings", "update_mcp_config", "manage_skills", "update_tool_bindings", "factory_reset", "list_custom_agents", "save_custom_agent", "delete_custom_agent", "list_agents", "list_skills", "read_skill_file", "list_plugins", "install_plugin", "remove_plugin"]
+}

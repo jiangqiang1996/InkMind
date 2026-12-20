@@ -172,7 +172,7 @@ beforeEach(async () => {
     defaultImageModelId: 'img1:gpt-image-2.6-r2'
   }, null, 2), 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'model-bindings.json'), JSON.stringify({
-    defaultModelId: 'p1:text-model', bindings: [{ agentId: 'publish', modelId: null }]
+    defaultModelId: 'p1:text-model', bindings: [{ agentId: 'novel-publish', modelId: null }]
   }, null, 2), 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'agent-presets.yml'), 'base: 你是写作助手\nagents:\n  publish:\n    persona: 出版封面代理\n', 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'settings.yaml'), 'inkmind-mcp:\n  apiKey: yaml-secret-value\n  enabled: true\n', 'utf-8')
@@ -195,7 +195,7 @@ beforeEach(async () => {
     JSON.stringify({ type: 'user_message', text: `请写封面，作者 ${AUTHOR_NAME}，书名 ${NOVEL_NAME}，key=${SECRET_KEY}` }),
     JSON.stringify({ type: 'assistant_message', text: SESSION_CREATIVE }),
     JSON.stringify({
-      type: 'tool_call', tool: 'generate_image', agentId: 'publish', model: 'img1:gpt-image-2.6-r2',
+      type: 'tool_call', tool: 'generate_image', agentId: 'novel-publish', model: 'img1:gpt-image-2.6-r2',
       args: { prompt: PROMPT_CREATIVE, size: '1024x1536' },
       error: { code: 'EAGENT_MODEL', message: '图片生成失败：Invalid JSON response' }
     })

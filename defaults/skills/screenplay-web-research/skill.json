@@ -1,0 +1,8 @@
+{
+  "tools": [
+    "read",
+    "write",
+    "web_search",
+    "web_fetch"
+  ]
+}

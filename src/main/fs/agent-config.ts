@@ -15,9 +15,10 @@ import { join } from 'node:path'
 import { copyFile, readFile } from 'node:fs/promises'
 import { readJson, writeJson } from './json-ops.js'
 import { describeError } from '../../shared/error-text.js'
-import { readBundledToolBindings, readBundledSkillBindings, readBundledDisabledSkills, readBundledDirectoryMapping, readBundledScopeMatrix } from './builtin-defaults.js'
+import { readBundledToolBindings, readBundledSkillBindings, readBundledDisabledSkills, readBundledDirectoryMapping, readBundledScopeMatrix, type DirectoryMapping } from './builtin-defaults.js'
 import { C } from '../../shared/app-config.js'
 import { agentIds, isAgentScope, type AgentId, type AgentScope } from '../../shared/types/agent.js'
+import { agentDomainOf, domainMatchesKind } from '../../shared/work-kind.js'
 import { writeLog } from '../logger.js'
 
 /** 工具绑定表：代理 id → 勾选的绑定项（精确工具名或 `mcp__<服务器>__*` 通配） */
@@ -72,7 +73,7 @@ async function readBindingsMatrix(
     return readBundled()
   }
   const normalized = normalizeStringArrayMap(bindings)
-  if (stripGeneralRow) delete normalized[C().agents.generalId]
+  if (stripGeneralRow) for (const generalId of ['novel-general', 'screenplay-general', 'global']) delete normalized[generalId]
   return normalized
 }
 
@@ -139,30 +140,44 @@ export async function effectiveDisabledSkills(inkmindDir: string): Promise<strin
   return toStringArray(file.disabled)
 }
 
-/** 生效目录映射 = 工作空间 directory-mapping.json（缺失/损坏自动恢复出厂默认；调用方各自有兜底路径） */
-export async function effectiveDirectoryMapping(inkmindDir: string): Promise<Record<string, AgentId>> {
-  const file = await readJson<unknown>(agentFilePath(inkmindDir, C().paths.directoryMappingFile), null)
-  if (file === null) {
-    console.warn('[agent-config] 工作空间目录映射缺失/损坏，自动恢复出厂默认:', C().paths.directoryMappingFile)
-    return readBundledDirectoryMapping()
-  }
-  if (typeof file !== 'object' || Array.isArray(file)) {
-    // 形状损坏（合法 JSON 但非对象）与缺失同口径：回退出厂并留痕，
-    // 静默返回空映射会让目录自动绑定代理功能无声失效且无从排查
+/** 目录映射解析：只接受 novel/screenplay 两段对象，条目按作品领域校验代理归属 */
+function parseDirectoryMappingByKind(raw: unknown, bundled: DirectoryMapping): DirectoryMapping {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     console.warn('[agent-config] 工作空间目录映射形状无效，自动恢复出厂默认:', C().paths.directoryMappingFile)
-    return readBundledDirectoryMapping()
+    return bundled
   }
-  const result: Record<string, AgentId> = {}
-  for (const [prefix, agentId] of Object.entries(file as Record<string, unknown>)) {
-    // 值必须是已知代理 ID：非字符串或废弃/未知 ID 一律丢弃并留痕——
-    // 手工改坏的文件不得把非法 agentId 注入目录自动绑定代理的消费方
-    if (typeof agentId !== 'string' || !agentIds().has(agentId)) {
-      console.warn('[agent-config] 目录映射含无效代理 ID，条目已丢弃:', prefix, agentId)
+  const result: DirectoryMapping = { novel: {}, screenplay: {} }
+  for (const kind of ['novel', 'screenplay'] as const) {
+    const section = (raw as Record<string, unknown>)[kind]
+    if (!section || typeof section !== 'object' || Array.isArray(section)) {
+      console.warn('[agent-config] 工作空间目录映射缺少有效领域段，回退出厂默认:', kind)
+      result[kind] = { ...bundled[kind] }
       continue
     }
-    result[prefix] = agentId as AgentId
+    for (const [prefix, agentId] of Object.entries(section as Record<string, unknown>)) {
+      if (typeof agentId !== 'string' || !agentIds().has(agentId)) {
+        console.warn('[agent-config] 目录映射含无效代理 ID，条目已丢弃:', kind, prefix, agentId)
+        continue
+      }
+      if (!domainMatchesKind(agentDomainOf(agentId), kind)) {
+        console.warn('[agent-config] 目录映射代理与作品领域不匹配，条目已丢弃:', kind, prefix, agentId)
+        continue
+      }
+      result[kind][prefix] = agentId as AgentId
+    }
   }
   return result
+}
+
+/** 生效目录映射 = 工作空间 directory-mapping.json（按领域分段；缺失/损坏自动恢复出厂默认） */
+export async function effectiveDirectoryMapping(inkmindDir: string): Promise<DirectoryMapping> {
+  const file = await readJson<unknown>(agentFilePath(inkmindDir, C().paths.directoryMappingFile), null)
+  const bundled = await readBundledDirectoryMapping()
+  if (file === null) {
+    console.warn('[agent-config] 工作空间目录映射缺失/损坏，自动恢复出厂默认:', C().paths.directoryMappingFile)
+    return bundled
+  }
+  return parseDirectoryMappingByKind(file, bundled)
 }
 
 export type ScopeMatrix = Record<string, AgentScope>

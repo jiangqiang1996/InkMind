@@ -482,12 +482,15 @@ async function commandRun(positional: string[], flags: Map<string, string | true
   const root = await requireRoot()
   const agentDir = join(root, INKMIND_DIR)
   const requestedAgent = requireStringFlag(flags, 'agent', '--agent')
-  const agentId = requestedAgent?.trim() ?? C().agents.generalId
-  if (!(await isKnownCliAgent(agentDir, agentId))) throw new Error(`代理无效：${agentId}`)
   const novels = await listNovelRecords(root, getAppConfigPath())
   const novelRaw = requireStringFlag(flags, 'novel', '--novel')
   const novel = typeof novelRaw === 'string' ? novels.find(item => item.id === novelRaw) : novels[0]
   if (typeof novelRaw === 'string' && !novel) throw new Error(`未找到小说：${novelRaw}`)
+  const defaultAgentId = novel
+    ? (novel.kind === 'screenplay' ? C().agents.screenplayGeneralId : C().agents.novelGeneralId)
+    : C().globalAssistant.agentId
+  const agentId = requestedAgent?.trim() ?? defaultAgentId
+  if (!(await isKnownCliAgent(agentDir, agentId))) throw new Error(`代理无效：${agentId}`)
   // 与 IPC 对话入口同口径的作用域/作品类型裁决：按实际落点（小说域或列表页）裁决代理可见性
   if (novel) await assertAgentScopeForNovel(agentId, novel.kind)
   else await assertAgentScopeForList(agentId)

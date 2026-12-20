@@ -271,7 +271,7 @@ describe('出厂工具绑定增量交付', () => {
     ))
     await writeMarker({
       ...(await readMarker()),
-      seededTools: { [globalId]: 'bad', [C().agents.writerId]: 'x', cover: [] },
+      seededTools: { [globalId]: 'bad', [C().agents.novelWriterId]: 'x', cover: [] },
     })
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
     expect((await readBindings())[globalId]).toEqual(factory[globalId])

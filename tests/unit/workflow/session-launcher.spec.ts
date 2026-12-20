@@ -67,7 +67,7 @@ function makeInput(overrides: Partial<OpenNodeSessionInput> = {}): OpenNodeSessi
     visit: 1,
     attempt: 1,
     profile: 'prompt-write',
-    agentId: 'writer',
+    agentId: 'novel-writer',
     declaredWrites: ['正文/001.txt'],
     sessionKey: 'wf:run-1:p-1:v1:a1:fixed',
     signal: new AbortController().signal,
@@ -119,7 +119,7 @@ describe('openWorkflowNodeSession', () => {
     expect(opts).toMatchObject({
       cwd,
       agentDir: join(cwd, '.inkmind'),
-      agentId: 'writer',
+      agentId: 'novel-writer',
       feature: 'workflow',
       workflow: { runId: 'run-1', nodeId: 'p-1', visit: 1, attempt: 1, profile: 'prompt-write', allowedWrites: ['正文/001.txt'] },
       scope: {
@@ -142,22 +142,22 @@ describe('openWorkflowNodeSession', () => {
     expect(typeof opts.onRead).toBe('undefined')
     const errors = opts.errors as { missingModel: string; missingProvider: (id: string) => string; missingApiKey: (id: string) => string }
     expect(errors.missingModel).toContain('执行节点')
-    expect(errors.missingModel).toContain('writer')
+    expect(errors.missingModel).toContain('novel-writer')
     expect(errors.missingProvider('p')).toContain('p')
     expect(errors.missingApiKey('p')).toContain('p')
-    expect(mocks.buildAgentPersona).toHaveBeenCalledWith(join(cwd, '.inkmind'), 'writer')
+    expect(mocks.buildAgentPersona).toHaveBeenCalledWith(join(cwd, '.inkmind'), 'novel-writer')
     expect(mocks.currentSessionSandboxMode).toHaveBeenCalledTimes(1)
   })
 
   it('只读/审查节点：readonlySession=true 且 onWrite 一律拒绝', async () => {
-    for (const profile of ['prompt-readonly', 'review'] as const) {
+    for (const profile of ['prompt-readonly', 'decision'] as const) {
       mocks.createDshSession.mockClear()
       const opened = await openWorkflowNodeSession(makeInput({ profile, declaredWrites: [] }))
       const opts = mocks.createDshSession.mock.calls[0]![0] as Record<string, unknown>
       expect(opts.readonlySession).toBe(true)
       expect(opts.workflow).toMatchObject({ profile, allowedWrites: [] })
       await expect((opts.onWrite as (p: Record<string, unknown>) => Promise<unknown>)({
-        relPath: '正文/001.txt', content: 'x', agentId: 'writer', taskId: opened.taskId,
+        relPath: '正文/001.txt', content: 'x', agentId: 'novel-writer', taskId: opened.taskId,
       })).rejects.toThrow('只读节点不得写入文件')
       expect(mocks.repoWrite).not.toHaveBeenCalled()
     }
@@ -169,7 +169,7 @@ describe('openWorkflowNodeSession', () => {
     const opts = mocks.createDshSession.mock.calls[0]![0] as {
       onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<{ filePath: string }>
     }
-    const result = await opts.onWrite({ relPath: '正文\\001.txt', content: '新内容', agentId: 'writer', taskId: opened.taskId })
+    const result = await opts.onWrite({ relPath: '正文\\001.txt', content: '新内容', agentId: 'novel-writer', taskId: opened.taskId })
     expect(result).toEqual({ filePath: '正文/001.txt' })
     expect(mocks.repoWrite).toHaveBeenCalledWith({
       filePath: '正文/001.txt',
@@ -177,7 +177,7 @@ describe('openWorkflowNodeSession', () => {
       expectedContent: '',
       expectMissing: true,
       source: 'ai',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: opened.taskId,
       operation: 'replace',
     })
@@ -185,9 +185,9 @@ describe('openWorkflowNodeSession', () => {
     expect(opened.fileChanges[0]).toMatchObject({ filePath: '正文/001.txt', operation: 'create' })
     expect(progress).toHaveBeenCalledWith({ fileChange: expect.objectContaining({ filePath: '正文/001.txt' }) })
     // 未声明路径拒绝
-    await expect(opts.onWrite({ relPath: '../escape.txt', content: 'x', agentId: 'writer', taskId: opened.taskId }))
+    await expect(opts.onWrite({ relPath: '../escape.txt', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
       .rejects.toThrow('不得写入未声明路径')
-    await expect(opts.onWrite({ relPath: '.inkmind/settings.yaml', content: 'x', agentId: 'writer', taskId: opened.taskId }))
+    await expect(opts.onWrite({ relPath: '.inkmind/settings.yaml', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
       .rejects.toThrow('不得写入未声明路径')
     expect(mocks.repoWrite).toHaveBeenCalledTimes(1)
   })
@@ -202,7 +202,7 @@ describe('openWorkflowNodeSession', () => {
       onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<{ filePath: string }>
       onFileCommitted: (notice: { fileChange: Record<string, unknown> }) => void
     }
-    await opts.onWrite({ relPath: '正文/001.txt', content: '新内容', agentId: 'writer', taskId: opened.taskId })
+    await opts.onWrite({ relPath: '正文/001.txt', content: '新内容', agentId: 'novel-writer', taskId: opened.taskId })
     expect(mocks.repoWrite).toHaveBeenCalledWith(expect.objectContaining({
       expectedContent: '旧内容',
       expectMissing: false,
@@ -211,7 +211,7 @@ describe('openWorkflowNodeSession', () => {
     expect(opened.fileChanges).toHaveLength(2)
     expect(progress).toHaveBeenCalledTimes(2)
     controller.abort()
-    await expect(opts.onWrite({ relPath: '正文/001.txt', content: 'x', agentId: 'writer', taskId: opened.taskId }))
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
       .rejects.toThrow('任务已中止')
   })
 
@@ -222,7 +222,7 @@ describe('openWorkflowNodeSession', () => {
     const opts = mocks.createDshSession.mock.calls[0]![0] as {
       onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>
     }
-    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'writer', taskId: opened.taskId }))
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'novel-writer', taskId: opened.taskId }))
       .rejects.toThrow(message)
     const dir = join(cwd, '.inkmind', C().paths.workflowRunsDir, 'run-1', 'write-recovery')
     const files = await readdir(dir)
@@ -242,7 +242,7 @@ describe('openWorkflowNodeSession', () => {
     const opts = mocks.createDshSession.mock.calls[0]![0] as {
       onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>
     }
-    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'writer', taskId: 'workflow-task-sync' }))
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'novel-writer', taskId: 'workflow-task-sync' }))
       .rejects.toThrow(message)
     const dir = join(cwd, '.inkmind', C().paths.workflowRunsDir, 'run-1', 'write-recovery')
     const files = await readdir(dir)
@@ -264,7 +264,7 @@ describe('openWorkflowNodeSession', () => {
     const opts = mocks.createDshSession.mock.calls[0]![0] as {
       onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>
     }
-    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'writer', taskId: 'workflow-task-fail' }))
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'novel-writer', taskId: 'workflow-task-fail' }))
       .rejects.toThrow(message)
     expect(mocks.writeLog).toHaveBeenCalledWith(
       'error', 'workflow', expect.stringContaining('write_recovery_failed path='),

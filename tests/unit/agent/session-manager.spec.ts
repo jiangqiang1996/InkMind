@@ -371,7 +371,7 @@ describe('SessionManager 直写车道接线', () => {
       captured = options.onWrite as unknown as DirectWrite
       return makeDshSession({ finalText: '已完成' })
     })
-    await manager.chat('novel1', { agentId: 'writer', text: '写一章', ...extra })
+    await manager.chat('novel1', { agentId: 'novel-writer', text: '写一章', ...extra })
     await vi.waitFor(() => expect(captured).toBeTypeOf('function'))
     return captured as DirectWrite
   }
@@ -398,14 +398,14 @@ describe('SessionManager 直写车道接线', () => {
     // onWrite 的宿主任务归属以任务开始登记的本轮 id 为准
     const taskId = (mockCreateDshSession.mock.calls.at(-1)![0] as { scope?: { taskId?: string } }).scope?.taskId ?? ''
     expect(taskId).toMatch(/^task-/)
-    await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'writer', taskId: 't1' }))
+    await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'novel-writer', taskId: 't1' }))
       .resolves.toEqual({ filePath: '伏笔/base.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({
       filePath: '伏笔/base.md',
       content: '新内容',
       expectedContent: 'OLD',
       source: 'ai',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId,
       operation: 'replace',
     }))
@@ -419,7 +419,7 @@ describe('SessionManager 直写车道接线', () => {
     // 模型自造路径未在任务开始登记：磁盘上确实不存在 → baseline 为 null → expectMissing
     stubWorkspaceFileContent('file content', {}, ['伏笔/新建.md'])
     const directWrite = await captureDirectWrite(manager)
-    await expect(directWrite({ relPath: '伏笔/新建.md', content: '全新内容', agentId: 'writer', taskId: 't2' }))
+    await expect(directWrite({ relPath: '伏笔/新建.md', content: '全新内容', agentId: 'novel-writer', taskId: 't2' }))
       .resolves.toEqual({ filePath: '伏笔/新建.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({
       filePath: '伏笔/新建.md',
@@ -435,7 +435,7 @@ describe('SessionManager 直写车道接线', () => {
     const directWrite = await captureDirectWrite(manager, { sourcePath: '伏笔/base.md', actionType: 'rewrite' })
     // 生成期间磁盘内容被外部改动：基线 CAS 拒绝，绝不覆盖用户的编辑
     stubWorkspaceFileContent('MODIFIED')
-    await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'writer', taskId: 't3' }))
+    await expect(directWrite({ relPath: '伏笔/base.md', content: '新内容', agentId: 'novel-writer', taskId: 't3' }))
       .rejects.toThrow(C().uiMessages.writeConflictDetected)
     expect(history.write).not.toHaveBeenCalled()
   })
@@ -457,7 +457,7 @@ describe('SessionManager 观察台账（读即观察）', () => {
       observe = options.onRead as unknown as Observe
       return makeDshSession({ finalText: '已完成' })
     })
-    await manager.chat('novel1', { agentId: 'writer', text: '写一章', ...extra })
+    await manager.chat('novel1', { agentId: 'novel-writer', text: '写一章', ...extra })
     await vi.waitFor(() => expect(captured).toBeTypeOf('function'))
     return { directWrite: captured as DirectWrite, observe: observe as Observe }
   }
@@ -468,7 +468,7 @@ describe('SessionManager 观察台账（读即观察）', () => {
     const { directWrite, observe } = await captureLane(manager)
     // 模型读了资料库里的既有文件（该文件既不是编辑器打开的文件，也不在批量目标里）
     observe({ relPath: '资料库/参考资料/题材.md', content: '原始正文' })
-    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'writer', taskId: 't-read' }))
+    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'novel-writer', taskId: 't-read' }))
       .resolves.toEqual({ filePath: '资料库/参考资料/题材.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({
       filePath: '资料库/参考资料/题材.md',
@@ -482,7 +482,7 @@ describe('SessionManager 观察台账（读即观察）', () => {
     const { manager } = setupManager()
     stubWorkspaceFileContent('原始正文')
     const { directWrite } = await captureLane(manager)
-    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'writer', taskId: 't-unread' }))
+    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'novel-writer', taskId: 't-unread' }))
       .rejects.toThrow(C().uiMessages.writeTargetNotObserved)
     expect(history.write).not.toHaveBeenCalled()
   })
@@ -494,12 +494,12 @@ describe('SessionManager 观察台账（读即观察）', () => {
     observe({ relPath: '资料库/参考资料/题材.md', content: '原始正文' })
     // 用户在本轮任务期间改了同一文件：观察失效，写入被拒
     stubWorkspaceFileContent('用户改过的正文')
-    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'writer', taskId: 't-drift' }))
+    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'novel-writer', taskId: 't-drift' }))
       .rejects.toThrow(C().uiMessages.writeConflictDetected)
     expect(history.write).not.toHaveBeenCalled()
     // 模型按错误文案的指引重新读取：观察刷新为最新内容，写入恢复放行
     observe({ relPath: '资料库/参考资料/题材.md', content: '用户改过的正文' })
-    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'writer', taskId: 't-retry' }))
+    await expect(directWrite({ relPath: '资料库/参考资料/题材.md', content: 'AI 改写稿', agentId: 'novel-writer', taskId: 't-retry' }))
       .resolves.toEqual({ filePath: '资料库/参考资料/题材.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({ expectedContent: '用户改过的正文' }))
   })
@@ -511,7 +511,7 @@ describe('SessionManager 观察台账（读即观察）', () => {
     // 模型读到的是更新后的内容（用户此前改过）：观察比任务开始快照新，应以观察为准
     stubWorkspaceFileContent('NEW')
     observe({ relPath: '伏笔/base.md', content: 'NEW' })
-    await expect(directWrite({ relPath: '伏笔/base.md', content: 'AI 改写', agentId: 'writer', taskId: 't-open' }))
+    await expect(directWrite({ relPath: '伏笔/base.md', content: 'AI 改写', agentId: 'novel-writer', taskId: 't-open' }))
       .resolves.toEqual({ filePath: '伏笔/base.md' })
     expect(history.write).toHaveBeenCalledWith(expect.objectContaining({ expectedContent: 'NEW' }))
   })
@@ -563,7 +563,7 @@ describe('SessionManager', () => {
       mockGetWorkspaceRoot.mockResolvedValue('/fake/workspace')
       mockCreateDshSession.mockResolvedValue(makeDshSession({ finalText: 'ok' }))
       mockSettleStagedImportsForTask.mockRejectedValueOnce(new Error('收尾炸裂'))
-      const result = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const result = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       await vi.waitFor(() => {
         expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: result.taskId }))
         expect(mockSettleStagedImportsForTask).toHaveBeenCalledWith(result.taskId)
@@ -574,14 +574,14 @@ describe('SessionManager', () => {
 
     it('小说窗口未打开时抛出错误', async () => {
       wm.getNovelCwd.mockReturnValue(null)
-      await expect(manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      await expect(manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
         .rejects.toThrow('小说窗口未打开')
     })
 
     it('小说域裸 userContextFiles 拒绝，不进入内容读取', async () => {
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       await expect(manager.chat('novel1', {
-        agentId: 'writer' as AgentId,
+        agentId: 'novel-writer' as AgentId,
         text: 'hello',
         userContextFiles: ['正文/裸路径.md'],
       })).rejects.toThrow('上下文文件必须通过选择票据提交')
@@ -591,7 +591,7 @@ describe('SessionManager', () => {
     it('正常发起对话返回 taskId', async () => {
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       mockCreateDshSession.mockResolvedValue(makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
-      const result = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const result = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       expect(result.taskId).toContain('task-')
       await vi.waitFor(() => {
         expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.anything())
@@ -604,7 +604,7 @@ describe('SessionManager', () => {
       // 模型解析在 dsh-runtime.createDshSession 内部完成（readJson 覆写在本套件不可达），
       // 以会话创建失败模拟「未配置默认模型」（会话创建即失败，无法进入模型调用）
       mockCreateDshSession.mockRejectedValue(new Error('未配置默认模型，请先在设置中选择模型'))
-      acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       await vi.waitFor(() => {
         expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_ERROR, expect.anything())
       }, { timeout: 5000 })
@@ -615,7 +615,7 @@ describe('SessionManager', () => {
     it('chat 传 floating=true 时按浮窗语义装配会话', async () => {
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       mockCreateDshSession.mockResolvedValue(makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
-      acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'fix this', sourcePath: '正文/a.txt', floating: true }))
+      acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'fix this', sourcePath: '正文/a.txt', floating: true }))
       // 浮窗语义钉住（session-manager.ts runChat）：allowedTargetPath 绑定 sourcePath、
       // feature=floating；写入一律直写故 onWrite 为函数（浮窗仅锁定单一目标文件）。
       // 会话创建发生在异步任务内，须先等 AGENT_DONE 再断言入参（同步断言会竞态）
@@ -632,13 +632,13 @@ describe('SessionManager', () => {
 
   describe('switchAgent', () => {
     it('无任务时切换代理成功', async () => {
-      const result = await manager.switchAgent('novel1', 'character' as AgentId)
+      const result = await manager.switchAgent('novel1', 'novel-character' as AgentId)
       expect(result.switched).toBe(true)
     })
 
     it('窗口已关且 state 已销毁：迟到的切换拒绝，不重建幽灵 state', async () => {
       wm.getNovelCwd.mockReturnValue(null)
-      await expect(manager.switchAgent('novel1', 'character' as AgentId)).rejects.toThrow('小说窗口未打开')
+      await expect(manager.switchAgent('novel1', 'novel-character' as AgentId)).rejects.toThrow('小说窗口未打开')
       await expect(manager.newSession('novel1')).rejects.toThrow('小说窗口未打开')
     })
 
@@ -647,11 +647,11 @@ describe('SessionManager', () => {
       // 兑现值须符合 prompt 契约（同上用例注释）
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       // 窗口关闭 → dispose 置 closing 并中止在途任务；任务收尾前 state 仍登记（closing=true）
       manager.dispose('novel1')
       wm.getNovelCwd.mockReturnValue(null)
-      await expect(manager.switchAgent('novel1', 'character' as AgentId)).rejects.toThrow('小说窗口未打开')
+      await expect(manager.switchAgent('novel1', 'novel-character' as AgentId)).rejects.toThrow('小说窗口未打开')
       await expect(manager.newSession('novel1')).rejects.toThrow('小说窗口未打开')
       promptResolve({ text: '', interrupted: true })
       await vi.waitFor(() => {
@@ -665,8 +665,8 @@ describe('SessionManager', () => {
       // 走 catch-all 兜底而非设计的「signal.aborted → 任务已中止」干净中止路径（session-manager.ts runChat 末尾的 signal.aborted 检查）
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
-      const result = await manager.switchAgent('novel1', 'character' as AgentId)
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
+      const result = await manager.switchAgent('novel1', 'novel-character' as AgentId)
       expect(result.switched).toBe(false)
       expect(result.reason).toBe('task_running')
       await manager.abort('novel1', chatResult.taskId)
@@ -690,7 +690,7 @@ describe('SessionManager', () => {
       // 兑现值须符合 prompt 契约（同上 switchAgent 用例注释）
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       const result = await manager.newSession('novel1')
       expect(result.rotated).toBe(false)
       expect(result.reason).toBe('task_running')
@@ -702,8 +702,8 @@ describe('SessionManager', () => {
     })
 
     it('轮换不删除任何 dsh 持久会话产物（旧会话沉淀为历史条目可切回续聊）', async () => {
-      await manager.switchAgent('novel1', 'writer' as AgentId)
-      const result = await manager.newSession('novel1', 'writer' as AgentId)
+      await manager.switchAgent('novel1', 'novel-writer' as AgentId)
+      const result = await manager.newSession('novel1', 'novel-writer' as AgentId)
       expect(result.rotated).toBe(true)
       expect(mockPrunePersistedSession).not.toHaveBeenCalled()
     })
@@ -736,17 +736,17 @@ describe('SessionManager', () => {
     })
 
     it('重启后按磁盘台账的生效键剪除（切代理/回退重铸键不得回落稳定键剪空）', async () => {
-      // 无内存登记（应用重启后）：wm 登记的 cwd 下有台账，'a' 的生效键已重铸为 ::writer
+      // 无内存登记（应用重启后）：wm 登记的 cwd 下有台账，'a' 的生效键已重铸为 ::novel-writer
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       const ledgerPath = join('/fake/cwd', '.inkmind', C().paths.sessionPersistLedgerFile).replaceAll(String.fromCharCode(92), '/')
       writtenFiles.set(ledgerPath, JSON.stringify({
-        a: { persistKey: 'inkmind:novel1::a::writer', agentId: 'writer' },
-        b: { persistKey: 'inkmind:novel1::b', agentId: 'writer' },
+        a: { persistKey: 'inkmind:novel1::a::novel-writer', agentId: 'novel-writer' },
+        b: { persistKey: 'inkmind:novel1::b', agentId: 'novel-writer' },
       }))
       const result = await manager.discardSessions('novel1', ['a', 'b'])
       expect(result.discarded).toEqual(['a', 'b'])
       // 剪产物按台账生效键；'b' 台账缺失回落稳定键
-      expect(mockPrunePersistedSession).toHaveBeenCalledWith('inkmind:novel1::a::writer', '/fake/cwd')
+      expect(mockPrunePersistedSession).toHaveBeenCalledWith('inkmind:novel1::a::novel-writer', '/fake/cwd')
       expect(mockPrunePersistedSession).toHaveBeenCalledWith('inkmind:novel1::b', '/fake/cwd')
       // 台账条目随销毁同步删除落盘（两条都被本次销毁，重写为空台账）
       const ledgerWrite = (writeJson as Mock).mock.calls.find(([p]) => String(p).replaceAll(String.fromCharCode(92), '/') === ledgerPath)
@@ -767,7 +767,7 @@ describe('SessionManager', () => {
       // 兑现值须符合 prompt 契约（同上 switchAgent 用例注释）
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 's1' }))
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sessionId: 's1' }))
       const result = await manager.discardSessions('novel1', ['s1'])
       // 产物在途时不能剪，但删除请求不得静默丢弃：受理并登记，任务收口后补剪；
       // 对调用方而言本次未销毁任何会话（discarded 为空），挂载授权不得提前释放
@@ -818,22 +818,22 @@ describe('SessionManager', () => {
       // （defaults/agents/directory-mapping.json 经 mockReadFile 直读真实磁盘）：正文/ → writer
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       const result = await manager.resolveByPath('novel1', '正文/chapter1.txt')
-      expect(result.agentId).toBe('writer')
+      expect(result.agentId).toBe('novel-writer')
       expect(result.matchedPrefix).toBe('正文/')
     })
 
     it('最长前缀匹配', async () => {
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
       stubWorkspaceFileContent('file content', {
-        'agents/directory-mapping.json': JSON.stringify({ '正文/': 'writer', '正文/卷1/': 'writer-v1' }),
+        'agents/directory-mapping.json': JSON.stringify({ novel: { '正文/': 'novel-character', '正文/卷1/': 'novel-writer' }, screenplay: {} }),
       })
       const result = await manager.resolveByPath('novel1', '正文/卷1/chapter.txt')
-      expect(result.agentId).toBe('writer-v1')
+      expect(result).toEqual({ agentId: 'novel-writer', matchedPrefix: '正文/卷1/' })
     })
 
     it('无匹配时返回 null', async () => {
       wm.getNovelCwd.mockReturnValue('/fake/cwd')
-      stubWorkspaceFileContent('file content', { 'agents/directory-mapping.json': '{}' })
+      stubWorkspaceFileContent('file content', { 'agents/directory-mapping.json': JSON.stringify({ novel: {}, screenplay: {} }) })
       const result = await manager.resolveByPath('novel1', '正文/chapter1.txt')
       expect(result.agentId).toBeNull()
     })
@@ -844,7 +844,7 @@ describe('SessionManager', () => {
       try {
         wm.getNovelCwd.mockReturnValue(projectDir)
         const result = await manager.resolveByPath('novel1', '正文/0001-夜雨.script')
-        expect(result).toEqual({ agentId: 'screenwriter', matchedPrefix: '正文/' })
+        expect(result).toEqual({ agentId: 'screenplay-writer', matchedPrefix: '正文/' })
       } finally {
         rmSync(projectDir, { recursive: true, force: true })
       }
@@ -856,15 +856,15 @@ describe('SessionManager', () => {
     it('返回代理列表（含通用代理）', async () => {
       const result = await manager.listAgents()
       expect(result.agents.length).toBeGreaterThan(0)
-      expect(result.agents.some(a => a.agentId === 'general')).toBe(true)
+      expect(result.agents.some(a => a.agentId === 'novel-general')).toBe(true)
     })
 
     it('目录映射的代理 directory 非空且 trigger=auto', async () => {
       stubWorkspaceFileContent('file content', {
-        'agents/directory-mapping.json': JSON.stringify({ '正文/': 'writer' }),
+        'agents/directory-mapping.json': JSON.stringify({ novel: { '正文/': 'novel-writer' }, screenplay: {} }),
       })
       const result = await manager.listAgents()
-      const writer = result.agents.find(a => a.agentId === 'writer')
+      const writer = result.agents.find(a => a.agentId === 'novel-writer')
       expect(writer!.directory).toBe('正文')
       expect(writer!.trigger).toBe('auto')
     })
@@ -872,7 +872,7 @@ describe('SessionManager', () => {
     it('手动触发代理 directory 为 null', async () => {
       const result = await manager.listAgents()
       // 通用代理不对应任何作品目录：手动触发（目录映射只覆盖领域代理）
-      const general = result.agents.find(a => a.agentId === 'general')
+      const general = result.agents.find(a => a.agentId === 'novel-general')
       expect(general!.directory).toBeNull()
       expect(general!.trigger).toBe('manual')
     })
@@ -880,10 +880,10 @@ describe('SessionManager', () => {
     it('剧本项目代理清单只保留剧本轨道，并把正文目录映射归属到 screenwriter', async () => {
       const result = await manager.listAgents('screenplay')
       const ids = result.agents.map(a => a.agentId)
-      expect(ids).toContain('screenwriter')
-      expect(ids).not.toContain('writer')
-      expect(ids).not.toContain('outline')
-      const screenwriter = result.agents.find(a => a.agentId === 'screenwriter')
+      expect(ids).toContain('screenplay-writer')
+      expect(ids).not.toContain('novel-writer')
+      expect(ids).not.toContain('novel-outline')
+      const screenwriter = result.agents.find(a => a.agentId === 'screenplay-writer')
       expect(screenwriter!.directory).toBe('正文')
       expect(screenwriter!.trigger).toBe('auto')
     })
@@ -895,7 +895,7 @@ describe('SessionManager', () => {
       // 兑现值须符合 prompt 契约（见 switchAgent 用例注释）：dispose 中止控制器后走干净的「任务已中止」路径
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       await vi.waitFor(() => {
         expect(mockCreateDshSession).toHaveBeenCalled()
       }, { timeout: 5000 })
@@ -919,7 +919,7 @@ describe('SessionManager', () => {
       // 挂起的 prompt 让任务停在在途态；兑现值须符合 prompt 契约（见 switchAgent 用例注释）
       const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
       mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' }))
+      const chatResult = acceptedChat(await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' }))
       // chat() 在 runChat 之前同步登记任务：受理返回即在途
       expect(manager.hasActiveTasks()).toBe(true)
       promptResolve({ text: '完成', interrupted: false })
@@ -976,7 +976,7 @@ describe('runChat (via chat)', () => {
         })
       })
       const { taskId } = (await manager.chat('novel1', {
-        agentId: 'writer', text: '生成初稿', actionType: 'generate',
+        agentId: 'novel-writer', text: '生成初稿', actionType: 'generate',
         batchTargets: [{ path: targetPath }],
       })) as AgentTurnResponse
       await vi.waitFor(() => {
@@ -1023,7 +1023,7 @@ describe('runChat (via chat)', () => {
       })
 
       const { taskId } = (await manager.chat('novel1', {
-        agentId: 'writer' as AgentId,
+        agentId: 'novel-writer' as AgentId,
         text: '读取选择内容',
         selection,
       })) as AgentTurnResponse
@@ -1051,7 +1051,7 @@ describe('runChat (via chat)', () => {
         capturedGrant = options.readGrant
         throw new Error('建会话失败')
       })
-      const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', selection })) as AgentTurnResponse
+      const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', selection })) as AgentTurnResponse
       await vi.waitFor(() => expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_ERROR, expect.objectContaining({ taskId })), { timeout: 5000 })
       expect(capturedGrant?.isActive()).toBe(false)
     } finally {
@@ -1065,7 +1065,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: ' world' },
     ] }))
 
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })) as AgentTurnResponse
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop' }))
@@ -1094,7 +1094,7 @@ describe('runChat (via chat)', () => {
       return session
     })
 
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sourcePath: '正文/0001-开端.txt' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sourcePath: '正文/0001-开端.txt' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1111,7 +1111,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: 'ok' },
     ] }))
 
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })) as AgentTurnResponse
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_CONTEXT_USAGE, expect.objectContaining({ taskId }))
@@ -1132,7 +1132,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: 'Answer' },
     ] }))
 
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'question' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'question' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1148,7 +1148,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: 'Done' },
     ] }))
 
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'read file' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'read file' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1161,7 +1161,7 @@ describe('runChat (via chat)', () => {
   it('无 text_delta 时 prompt 返回文本兜底', async () => {
     mockCreateDshSession.mockResolvedValue(makeDshSession({ finalText: 'Hello world' }))
 
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1177,14 +1177,14 @@ describe('runChat (via chat)', () => {
     // 以会话创建失败模拟「无模型配置」
     mockCreateDshSession.mockRejectedValue(new Error('未配置默认模型，请先在设置中选择模型'))
 
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })) as AgentTurnResponse
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_ERROR, expect.objectContaining({ taskId }))
     }, { timeout: 5000 })
 
     // 任务登记已摘除：同一会话可立即再次发送（提案树清理已随提案车道退役）
-    const retry = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: '再来一轮' })) as AgentTurnResponse
+    const retry = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: '再来一轮' })) as AgentTurnResponse
     expect(retry.taskId).not.toBe(taskId)
   })
 
@@ -1193,7 +1193,7 @@ describe('runChat (via chat)', () => {
     const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
     mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
 
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })) as AgentTurnResponse
 
     // 轮询确认 runChat 已启动（会话已创建），再执行中止
     await vi.waitFor(() => {
@@ -1213,7 +1213,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: 'ok' },
     ] }))
 
-    await manager.chat(C().globalAssistant.sessionId, { agentId: 'writer' as AgentId, text: 'hello', userContextFiles: ['正文/extra.md'] })
+    await manager.chat(C().globalAssistant.sessionId, { agentId: 'novel-writer' as AgentId, text: 'hello', userContextFiles: ['正文/extra.md'] })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1232,7 +1232,7 @@ describe('runChat (via chat)', () => {
     const charterPath = `${C().dirNames.design}/${C().dirNames.designCharterFile}`
 
     await manager.chat(C().globalAssistant.sessionId, {
-      agentId: 'writer' as AgentId,
+      agentId: 'novel-writer' as AgentId,
       text: 'hello',
       userContextFiles: ['AGENTS.md', charterPath.replace(/\//g, '\\')],
     })
@@ -1249,7 +1249,7 @@ describe('runChat (via chat)', () => {
     let promptText = ''
     mockCreateDshSession.mockImplementation(async () => makePromptCapturingSession(text => { promptText = text }))
 
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'improve', selectedText: 'selected portion' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'improve', selectedText: 'selected portion' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
@@ -1268,7 +1268,7 @@ describe('runChat (via chat)', () => {
       { type: 'text_delta', delta: 'Reply' },
     ] }))
 
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 'custom-session' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sessionId: 'custom-session' })) as AgentTurnResponse
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId }))
@@ -1297,17 +1297,17 @@ describe('dsh 持久会话接管模型上下文', () => {
     mockCreateDshSession.mockImplementation(async () => makePromptCapturingSession(text => prompts.push(text)))
 
     // 第一轮：writer 身份，稳定键
-    const first = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: '写第三章', sessionId: 'handoff-1' })) as AgentTurnResponse
+    const first = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: '写第三章', sessionId: 'handoff-1' })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: first.taskId }))
     }, { timeout: 5000 })
 
     // 同一会话键切到 general：身份变了 → 重铸持久键（旧键产物即弃即剪）
     const second = (await manager.chat('novel1', {
-      agentId: 'general' as AgentId,
+      agentId: 'novel-general' as AgentId,
       text: '按上面结论修',
       sessionId: 'handoff-1',
-      handoff: { fromAgentId: 'writer', text: '用户：写第三章\n\n助手：第三章的问题是时间线对不上。' },
+      handoff: { fromAgentId: 'novel-writer', text: '用户：写第三章\n\n助手：第三章的问题是时间线对不上。' },
     })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: second.taskId }))
@@ -1315,18 +1315,18 @@ describe('dsh 持久会话接管模型上下文', () => {
 
     const calls = mockCreateDshSession.mock.calls.map(c => (c[0] as { persistentId?: string }).persistentId)
     expect(calls[0]).toBe('inkmind:novel1::handoff-1')
-    expect(calls[1]).toBe('inkmind:novel1::handoff-1::general')
+    expect(calls[1]).toBe('inkmind:novel1::handoff-1::novel-general')
     // 交接块带双方展示名与上轮文字稿，注入本轮提示词（第一轮没有交接块）
     expect(prompts[0]).not.toContain('上下文交接')
     expect(prompts[1]).toContain('上下文交接')
-    expect(prompts[1]).toContain('正文创作代理')
-    expect(prompts[1]).toContain('通用代理')
+    expect(prompts[1]).toContain('小说正文')
+    expect(prompts[1]).toContain('小说通用代理')
     expect(prompts[1]).toContain('第三章的问题是时间线对不上')
 
     // 旋转不能只生效一轮：切代理后的第二条消息必须继续用同一把 `::general` 键。
     // 回落稳定键会 resume 已被剪掉的旧身份日志（上下文断链/工具面 400），
     const third = (await manager.chat('novel1', {
-      agentId: 'general' as AgentId,
+      agentId: 'novel-general' as AgentId,
       text: '继续补充',
       sessionId: 'handoff-1',
     })) as AgentTurnResponse
@@ -1334,22 +1334,22 @@ describe('dsh 持久会话接管模型上下文', () => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: third.taskId }))
     }, { timeout: 5000 })
     expect(mockCreateDshSession.mock.calls.at(-1)?.[0]).toMatchObject({
-      persistentId: 'inkmind:novel1::handoff-1::general',
+      persistentId: 'inkmind:novel1::handoff-1::novel-general',
     })
     // 命令面（/compact）读同一份当前生效键：切代理后不得再 resume 稳定键
-    expect(await manager.currentPersistKey('novel1', 'handoff-1')).toBe('inkmind:novel1::handoff-1::general')
+    expect(await manager.currentPersistKey('novel1', 'handoff-1')).toBe('inkmind:novel1::handoff-1::novel-general')
     // 同一身份继续对话不触发剪枝（被剪的只应是切换前的旧键）
-    expect(mockPrunePersistedSession).not.toHaveBeenCalledWith('inkmind:novel1::handoff-1::general', expect.anything())
+    expect(mockPrunePersistedSession).not.toHaveBeenCalledWith('inkmind:novel1::handoff-1::novel-general', expect.anything())
   })
 
   it('交接块按字面量注入：转录里的 $& / $\' 不被 String.replace 二次解释', async () => {
     const prompts: string[] = []
     mockCreateDshSession.mockImplementation(async () => makePromptCapturingSession(text => prompts.push(text)))
     const first = (await manager.chat('novel1', {
-      agentId: 'general' as AgentId,
+      agentId: 'novel-general' as AgentId,
       text: '接着修',
       sessionId: 'handoff-dollar',
-      handoff: { fromAgentId: 'writer', text: '用户：价格是 $& 与 $\' 两种写法' },
+      handoff: { fromAgentId: 'novel-writer', text: '用户：价格是 $& 与 $\' 两种写法' },
     })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: first.taskId }))
@@ -1362,12 +1362,12 @@ describe('dsh 持久会话接管模型上下文', () => {
     mockPrunePersistedSession.mockRejectedValueOnce(new Error('EBUSY: 文件被占用'))
     mockCreateDshSession.mockResolvedValue(makeDshSession({ events: basicStreamingEvents }))
     // 第一轮：writer 身份（铸稳定键）
-    const first = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 'prune-fail' })) as AgentTurnResponse
+    const first = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sessionId: 'prune-fail' })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: first.taskId }))
     }, { timeout: 5000 })
     // 第二轮切 general：重铸新键并尝试剪旧键（这里让它失败）
-    const second = (await manager.chat('novel1', { agentId: 'general' as AgentId, text: '接着修', sessionId: 'prune-fail' })) as AgentTurnResponse
+    const second = (await manager.chat('novel1', { agentId: 'novel-general' as AgentId, text: '接着修', sessionId: 'prune-fail' })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId: second.taskId }))
     }, { timeout: 5000 })
@@ -1377,11 +1377,11 @@ describe('dsh 持久会话接管模型上下文', () => {
 
   it('同会话键同代理多轮不重铸（persistentId 恒定）', async () => {
     mockCreateDshSession.mockResolvedValue(makeDshSession({ events: basicStreamingEvents }))
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q1', sessionId: 'stable-1' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q1', sessionId: 'stable-1' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
     }, { timeout: 5000 })
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q2', sessionId: 'stable-1' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q2', sessionId: 'stable-1' })
     await vi.waitFor(() => {
       const doneCalls = wm.send.mock.calls.filter(c => c[0] === IPC_CHANNELS.AGENT_DONE)
       expect(doneCalls.length).toBeGreaterThanOrEqual(2)
@@ -1392,11 +1392,11 @@ describe('dsh 持久会话接管模型上下文', () => {
 
   it('同会话键多轮对话复用同一 persistentId（上下文经 dsh 持久化 resume 延续）', async () => {
     mockCreateDshSession.mockResolvedValue(makeDshSession({ events: basicStreamingEvents }))
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q1', sessionId: 'panel-1' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q1', sessionId: 'panel-1' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
     }, { timeout: 5000 })
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q2', sessionId: 'panel-1' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q2', sessionId: 'panel-1' })
     await vi.waitFor(() => {
       const doneCalls = wm.send.mock.calls.filter(c => c[0] === IPC_CHANNELS.AGENT_DONE)
       expect(doneCalls.length).toBeGreaterThanOrEqual(2)
@@ -1412,11 +1412,11 @@ describe('dsh 持久会话接管模型上下文', () => {
   it('prompt 不再拼接历史回放块（历史回放已随持久会话接管删除）', async () => {
     let promptText = ''
     mockCreateDshSession.mockImplementation(async () => makePromptCapturingSession(text => { promptText = text }))
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q1', sessionId: 'panel-2' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q1', sessionId: 'panel-2' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
     }, { timeout: 5000 })
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'Q2', sessionId: 'panel-2' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'Q2', sessionId: 'panel-2' })
     await vi.waitFor(() => {
       const doneCalls = wm.send.mock.calls.filter(c => c[0] === IPC_CHANNELS.AGENT_DONE)
       expect(doneCalls.length).toBeGreaterThanOrEqual(2)
@@ -1431,7 +1431,7 @@ describe('dsh 持久会话接管模型上下文', () => {
     const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
     const session = makeDshSession({ promptImpl: async () => promptPromise })
     mockCreateDshSession.mockResolvedValue(session)
-    const { taskId } = (await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 'live-1' })) as AgentTurnResponse
+    const { taskId } = (await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sessionId: 'live-1' })) as AgentTurnResponse
     await vi.waitFor(() => {
       expect(manager.getLiveSession('novel1', 'live-1')).toBe(session)
     }, { timeout: 5000 })
@@ -1444,12 +1444,12 @@ describe('dsh 持久会话接管模型上下文', () => {
 
   it('newSession 只轮换会话标识：旧会话产物保留（切回即 resume 原上下文）', async () => {
     mockCreateDshSession.mockResolvedValue(makeDshSession({ events: basicStreamingEvents }))
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hello', sessionId: 'panel-3' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hello', sessionId: 'panel-3' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.any(Object))
     }, { timeout: 5000 })
-    const result = await manager.newSession('novel1', 'writer' as AgentId)
-    expect(result).toEqual({ agentId: 'writer', rotated: true })
+    const result = await manager.newSession('novel1', 'novel-writer' as AgentId)
+    expect(result).toEqual({ agentId: 'novel-writer', rotated: true })
     // 销毁只发生在历史条目删除/清空/容量淘汰（discardSessions），轮换不碰任何产物
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
     expect(sendPayloads(wm.send.mock.calls, IPC_CHANNELS.AGENT_SESSION_PRUNED)).toEqual([])

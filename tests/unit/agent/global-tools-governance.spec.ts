@@ -161,36 +161,36 @@ describe('update_tool_bindings（工具权限）', () => {
   })
 
   it('toolNames 非数组 → EAGENT_MODEL；含非字符串条目 → EAGENT_MODEL', async () => {
-    expect(parsed(await run(toolBindingsTool, { agentId: 'research' })).code).toBe('EAGENT_MODEL')
-    expect(parsed(await run(toolBindingsTool, { agentId: 'research', toolNames: ['read', 42] })).code).toBe('EAGENT_MODEL')
+    expect(parsed(await run(toolBindingsTool, { agentId: 'novel-research' })).code).toBe('EAGENT_MODEL')
+    expect(parsed(await run(toolBindingsTool, { agentId: 'novel-research', toolNames: ['read', 42] })).code).toBe('EAGENT_MODEL')
   })
 
   it('合法入参 → 建卡（卡种=工具权限）且工具清单取归一后的结果', async () => {
     holders.mockNormalize.mockResolvedValue(['read', 'write'])
-    const result = parsed(await run(toolBindingsTool, { agentId: 'research', toolNames: ['read', 'write'] }))
+    const result = parsed(await run(toolBindingsTool, { agentId: 'novel-research', toolNames: ['read', 'write'] }))
     expect(result.ok).toBe(true)
     const card = getGlobalAction(String(result.actionId))
     expect(card?.kind).toBe('updateToolBindings')
     expect(card?.status).toBe('pending')
-    expect(card?.params).toMatchObject({ agentId: 'research', toolNames: ['read', 'write'] })
+    expect(card?.params).toMatchObject({ agentId: 'novel-research', toolNames: ['read', 'write'] })
     // 预览必须写明代理与工具数量（用户确认前要看清改什么）
-    expect(card?.preview.join('\n')).toContain('research')
+    expect(card?.preview.join('\n')).toContain('novel-research')
     expect(card?.preview.join('\n')).toContain('工具权限：2 个')
   })
 
   it('预览的「将移除」取该代理的真实存量（自定义代理在注册表记录内，矩阵里没有它的行）', async () => {
     holders.mockNormalize.mockResolvedValue(['read'])
     holders.mockLoadBindings.mockResolvedValueOnce(['read', 'write'])
-    const result = parsed(await run(toolBindingsTool, { agentId: 'research', toolNames: ['read'] }))
+    const result = parsed(await run(toolBindingsTool, { agentId: 'novel-research', toolNames: ['read'] }))
     expect(result.ok).toBe(true)
     const card = getGlobalAction(String(result.actionId))
     expect(card?.preview.join('\n')).toContain('将移除：write')
-    expect(holders.mockLoadBindings).toHaveBeenCalledWith(agentDir, 'research')
+    expect(holders.mockLoadBindings).toHaveBeenCalledWith(agentDir, 'novel-research')
   })
 
   it('归一失败（工具名非法）→ EAGENT_MODEL，不建卡', async () => {
     holders.mockNormalize.mockRejectedValue(new Error('工具不存在或当前不可用: nope'))
-    const result = parsed(await run(toolBindingsTool, { agentId: 'research', toolNames: ['nope'] }))
+    const result = parsed(await run(toolBindingsTool, { agentId: 'novel-research', toolNames: ['nope'] }))
     expect(result.code).toBe('EAGENT_MODEL')
     expect(String(result.message)).toContain('工具不存在或当前不可用')
     expect(listGlobalActions()).toEqual([])

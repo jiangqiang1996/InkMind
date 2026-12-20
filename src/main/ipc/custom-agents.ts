@@ -51,7 +51,8 @@ export function registerCustomAgentsIpc(windowManager: WindowManager): void {
       const input = requireRecord(data, C().customAgent.messages.invalidInput)
       // 入口统一 trim：引用扫描与 store 删除使用同一规范化 ID（store 内部 trim 会让
       // 带空格入参旁路引用防护——扫描恒不命中、删除照成）；与 SAVE 的 originalId 同口径
-      const id = typeof input.id === 'string' ? input.id.trim() : ''
+      if (typeof input.id !== 'string' || !input.id.trim()) throw new Error(C().customAgent.messages.invalidId)
+      const id = input.id.trim()
       const root = await getWorkspaceRoot()
       await deleteCustomAgentChecked(root, inkmindDir, id)
       // 自定义代理记录携带技能集与工具面：删除后技能目录缓存必须失效。

@@ -82,7 +82,7 @@ function commitOptions(extra: Record<string, unknown> = {}): {
   range?: { min: number; max: number } | null
   owner: { novelId: string; cwd: string; ownerTaskId: string }
 } {
-  return { agentId: 'writer', taskId: 't1', owner: identity(), ...extra }
+  return { agentId: 'novel-writer', taskId: 't1', owner: identity(), ...extra }
 }
 
 /** 建一个已受理两个段落的草稿（标题 = 首段） */
@@ -99,13 +99,13 @@ describe('提交前的装配兜底闸门', () => {
     const issues = findingsOf(`含坏点${BROKEN}的段`)
     mockPrepareBodyText.mockReturnValue({ ok: false, findings: issues })
 
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))
     expect(committed.ok).toBe(false)
     expect(committed.reason).toBe(issues.map(textIntegrityMessage).join('；'))
     // 磁盘零触碰：草稿内容从未落盘过
     await expect(readFile(join(cwd, BODY), 'utf-8')).rejects.toThrow()
     // 草稿未销毁：模型可换策略重试（提交失败不吞掉在途暂存态）
-    const again = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))
+    const again = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))
     expect(again.ok).toBe(false)
   })
 
@@ -113,7 +113,7 @@ describe('提交前的装配兜底闸门', () => {
     const draftId = beginWithBlocks()
     mockPrepareBodyText.mockReturnValue({ ok: true, content: '   \n  ' })
 
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))
     expect(committed.ok).toBe(false)
     expect(committed.reason).toBe(C().uiMessages.chapterDraftEmpty)
     await expect(readFile(join(cwd, BODY), 'utf-8')).rejects.toThrow()
@@ -123,11 +123,11 @@ describe('提交前的装配兜底闸门', () => {
     const draftId = beginWithBlocks()
     useRealAssembler()
 
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))
     expect(committed.ok).toBe(true)
     expect(await readFile(join(cwd, BODY), 'utf-8')).toContain('　　第一段。')
     // 提交后草稿销毁（二次提交查无此草稿）
-    expect((await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))).reason)
+    expect((await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))).reason)
       .toBe(C().uiMessages.chapterDraftNotFound)
   })
 
@@ -137,7 +137,7 @@ describe('提交前的装配兜底闸门', () => {
     const draftId = beginWithBlocks()
     mockPrepareBodyText.mockReturnValue({ ok: false, findings: findingsOf(BROKEN) })
 
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 't'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 't'  }))
     expect(committed.ok).toBe(false)
     expect(await readFile(join(cwd, BODY), 'utf-8')).toBe(original)
   })

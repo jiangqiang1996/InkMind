@@ -17,17 +17,17 @@ import type { ScopeMatrixRow } from '@shared/types/skills'
 import type { ToolBindingAgentRow, ToolBindingsResponse } from '@shared/types/plan-features'
 
 function makeBinding(overrides: Partial<AgentModelBinding> = {}): AgentModelBinding {
-  return { agentId: C().agents.writerId, agentName: C().agents.labels[C().agents.writerId], modelId: 'p1:m1', ...overrides }
+  return { agentId: C().agents.novelWriterId, agentName: C().agents.labels[C().agents.novelWriterId], modelId: 'p1:m1', ...overrides }
 }
 
 function makeScopeRow(overrides: Partial<ScopeMatrixRow> = {}): ScopeMatrixRow {
-  return { agentId: C().agents.writerId, agentName: C().agents.labels[C().agents.writerId], scope: 'both', ...overrides }
+  return { agentId: C().agents.novelWriterId, agentName: C().agents.labels[C().agents.novelWriterId], scope: 'both', ...overrides }
 }
 
 function makeToolBindingRow(overrides: Partial<ToolBindingAgentRow> = {}): ToolBindingAgentRow {
   return {
-    agentId: C().agents.writerId,
-    agentName: C().agents.labels[C().agents.writerId],
+    agentId: C().agents.novelWriterId,
+    agentName: C().agents.labels[C().agents.novelWriterId],
     factoryBindings: ['read', 'write'],
     bindings: ['read', 'write'],
     allowedTools: ['read', 'write'],
@@ -41,15 +41,13 @@ function makeToolBindingsResponse(overrides: Partial<ToolBindingsResponse> = {})
     tools: [{ name: 'read', label: '读取文件', group: 'files', description: '', mcp: false }],
     mcpServers: [],
     groups: { files: '文件读写' },
-    listOnlyGroups: ['global'],
     bindingNote: '未勾选的工具对该代理完全不可见',
     bindingNoteShell: '系统命令工具可以让模型执行任意本机命令',
-    bindingNoteListOnly: '列表页专用工具组不向小说工作台内的代理展示',
     agents: [
       makeToolBindingRow(),
       makeToolBindingRow({
-        agentId: C().agents.generalId,
-        agentName: C().agents.labels[C().agents.generalId],
+        agentId: C().agents.novelGeneralId,
+        agentName: C().agents.labels[C().agents.novelGeneralId],
         factoryBindings: ['read', 'write', 'subagent', 'fork_subagent', 'delegate_task'],
         bindings: ['read', 'write', 'subagent', 'fork_subagent', 'delegate_task'],
         allowedTools: ['read', 'write', 'subagent', 'fork_subagent', 'delegate_task'],
@@ -109,7 +107,7 @@ describe('settings store — 矩阵面板补充', () => {
       const api = setupWindowMock()
       const store = useSettingsStore()
       await store.loadToolBindings()
-      const submitted = [{ agentId: C().agents.writerId, bindings: ['read'] }]
+      const submitted = [{ agentId: C().agents.novelWriterId, bindings: ['read'] }]
 
       const ok = await store.saveToolBindings(submitted)
 
@@ -117,7 +115,7 @@ describe('settings store — 矩阵面板补充', () => {
       expect(api.settings.toolBindingsSave).toHaveBeenCalledWith({ rows: submitted })
       expect(store.toolBindingAgents[0].bindings).toEqual(['read'])
       // 通用代理与其余内置代理同表逐项维护：未提交的代理行原样保留（绑定表是能力的唯一真源）
-      expect(store.toolBindingAgents[1].agentId).toBe(C().agents.generalId)
+      expect(store.toolBindingAgents[1].agentId).toBe(C().agents.novelGeneralId)
       expect(store.toolBindingAgents[1].bindings).toContain('delegate_task')
       submitted[0].bindings.push('shell')
       expect(store.toolBindingAgents[0].bindings).toEqual(['read'])
@@ -129,7 +127,7 @@ describe('settings store — 矩阵面板补充', () => {
       const store = useSettingsStore()
       await store.loadToolBindings()
 
-      expect(await store.saveToolBindings([{ agentId: C().agents.writerId, bindings: [] }])).toBe(false)
+      expect(await store.saveToolBindings([{ agentId: C().agents.novelWriterId, bindings: [] }])).toBe(false)
       expect(store.error).toBe('工具绑定写入失败')
       expect(store.toolBindingAgents[0].bindings).toEqual(['read', 'write'])
     })
@@ -353,10 +351,10 @@ describe('settings store — 矩阵面板补充', () => {
       api.skills.list.mockResolvedValue({ skills: [], bindings: {} })
       const store = useSettingsStore()
 
-      const result = await store.uninstallSkillById('outline')
+      const result = await store.uninstallSkillById('novel-outline')
 
-      expect(result).toEqual({ ok: true, message: '已卸载「outline」' })
-      expect(api.skills.uninstall).toHaveBeenCalledWith({ skillId: 'outline' })
+      expect(result).toEqual({ ok: true, message: '已卸载「novel-outline」' })
+      expect(api.skills.uninstall).toHaveBeenCalledWith({ skillId: 'novel-outline' })
       expect(api.skills.list).toHaveBeenCalled()
     })
 
@@ -365,7 +363,7 @@ describe('settings store — 矩阵面板补充', () => {
       api.skills.uninstall.mockRejectedValue(new Error('技能目录只读'))
       const store = useSettingsStore()
 
-      expect(await store.uninstallSkillById('outline')).toEqual({ ok: false, message: '技能目录只读' })
+      expect(await store.uninstallSkillById('novel-outline')).toEqual({ ok: false, message: '技能目录只读' })
       expect(api.skills.list).not.toHaveBeenCalled()
     })
 
@@ -374,7 +372,7 @@ describe('settings store — 矩阵面板补充', () => {
       api.skills.bindingsSave.mockRejectedValue(new Error('绑定写入失败'))
       const store = useSettingsStore()
 
-      expect(await store.saveSkillBindings({ [C().agents.writerId]: ['outline'] })).toBe(false)
+      expect(await store.saveSkillBindings({ [C().agents.novelWriterId]: ['novel-outline'] })).toBe(false)
       expect(store.error).toBe('绑定写入失败')
     })
   })

@@ -26,6 +26,10 @@ export function endWorkflowStart(novelId: string): void {
   starting.delete(novelId)
 }
 
+export function isWorkflowStartInProgress(novelId: string): boolean {
+  return starting.has(novelId)
+}
+
 export function registerWorkflowRun(entry: ActiveWorkflowEntry): void {
   active.set(key(entry.novelId, entry.runId), entry)
 }

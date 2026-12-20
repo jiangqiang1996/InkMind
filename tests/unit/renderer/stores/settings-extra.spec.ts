@@ -11,7 +11,7 @@ import type { ToolBindingAgentRow, ToolBindingsResponse } from '@shared/types/pl
 
 function makeToolBindingRow(overrides: Partial<ToolBindingAgentRow> = {}): ToolBindingAgentRow {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     agentName: '正文创作代理',
     factoryBindings: ['read'],
     bindings: ['read'],
@@ -26,10 +26,8 @@ function makeToolBindingsResponse(overrides: Partial<ToolBindingsResponse> = {})
     tools: [],
     mcpServers: [],
     groups: {},
-    listOnlyGroups: [],
     bindingNote: '',
     bindingNoteShell: '',
-    bindingNoteListOnly: '',
     agents: [makeToolBindingRow()],
     ...overrides,
   }
@@ -170,7 +168,7 @@ describe('loadToolBindings 行归一', () => {
     const w = setupWindowMock()
     w.inkmind.settings.toolBindingsGet.mockResolvedValue(makeToolBindingsResponse({
       agents: [makeToolBindingRow({
-        agentId: 'general',
+        agentId: 'novel-general',
         agentName: '通用代理',
         factoryBindings: ['read', 'subagent', 'fork_subagent', 'delegate_task'],
         bindings: ['read', 'subagent', 'fork_subagent', 'delegate_task'],

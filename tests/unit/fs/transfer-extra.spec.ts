@@ -319,7 +319,7 @@ describe('importSettingsArchive 安全 JSON 形态校验', () => {
       { name: 'bad-default', entry: { [bindingRel]: '{"defaultModelId":12}' }, accepted: false },
       { name: 'bad-bindings', entry: { [bindingRel]: '{"bindings":{}}' }, accepted: false },
       { name: 'bad-element', entry: { [bindingRel]: '{"bindings":[null]}' }, accepted: false },
-      { name: 'valid-bindings', entry: { [bindingRel]: '{"defaultModelId":null,"bindings":[{"agentId":"writer","modelId":null}]}' }, accepted: true },
+      { name: 'valid-bindings', entry: { [bindingRel]: '{"defaultModelId":null,"bindings":[{"agentId":"novel-writer","modelId":null}]}' }, accepted: true },
       { name: 'other-pref', entry: { [selectionRel]: '{"actions":[]}' }, accepted: true },
     ]
     for (const item of cases) {

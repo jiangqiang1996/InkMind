@@ -60,7 +60,7 @@ async function skillsForGeneral(): Promise<string[]> {
   expect(novel).not.toBeNull()
   if (!novel) return []
   return novel.evaluate(async () => {
-    const result = await window.inkmind.skills.forAgent({ agentId: 'general' })
+    const result = await window.inkmind.skills.forAgent({ agentId: 'novel-general' })
     return result.skills.map(skill => skill.id)
   })
 }

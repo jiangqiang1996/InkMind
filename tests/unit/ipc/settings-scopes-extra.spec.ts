@@ -119,12 +119,12 @@ function allListRows(): Array<{ agentId: string; scope: string }> {
 describe('settings:scopes:save 警示（warnings）', () => {
   it('目录映射引用 writer 且提交 writer=list：warnings 含 writer 中文名与目录映射文案', async () => {
     const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    const result = await handler({}, { rows: [{ agentId: C().agents.writerId, scope: 'list' }] })
+    const result = await handler({}, { rows: [{ agentId: C().agents.novelWriterId, scope: 'list' }] })
     expect(result.success).toBe(true)
     // 契约：warnings 为字符串数组（渲染层 store 直读 result.warnings ?? []）
     expect(Array.isArray(result.warnings)).toBe(true)
     expect(result.warnings).toHaveLength(1)
-    expect(result.warnings[0]).toContain(C().agents.labels[C().agents.writerId])
+    expect(result.warnings[0]).toContain(C().agents.labels[C().agents.novelWriterId])
     expect(result.warnings[0]).toContain('目录映射')
     // 作用域影响各窗口代理选择器：保存即广播（不依赖配置目录监听是否存活）
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'customAgents' })
@@ -140,7 +140,7 @@ describe('settings:scopes:save 警示（warnings）', () => {
 
   it('正常提交（writer 保持 novel 域）：warnings 为空', async () => {
     const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    const result = await handler({}, { rows: [{ agentId: C().agents.writerId, scope: 'novel' }] })
+    const result = await handler({}, { rows: [{ agentId: C().agents.novelWriterId, scope: 'novel' }] })
     expect(result.success).toBe(true)
     expect(Array.isArray(result.warnings)).toBe(true)
     expect(result.warnings).toEqual([])
@@ -148,7 +148,7 @@ describe('settings:scopes:save 警示（warnings）', () => {
 
   it('非法 scope 值拒绝且不落盘', async () => {
     const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    await expect(handler({}, { rows: [{ agentId: 'writer', scope: 'everywhere' }] }))
+    await expect(handler({}, { rows: [{ agentId: 'novel-writer', scope: 'everywhere' }] }))
       .rejects.toThrow('作用域必须是 list/novel/both')
     expect(mockWriteJson).not.toHaveBeenCalled()
   })

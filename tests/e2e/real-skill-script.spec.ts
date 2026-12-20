@@ -93,7 +93,7 @@ test.beforeAll(async () => {
   await mkdir(join(cwd, '正文'), { recursive: true })
   await writeFile(join(cwd, CHAPTER_REL), '夜色像墨汁一样浸透了整条街道。\n他独自走在回家的路上。\n', 'utf-8')
   // 真实模型夹具：绑定 + （provider 车道）models.json 供应商条目与 auth.json 真密文凭据
-  if (realModel) await seedRealModelConfig(session, realModel, { agentIds: ['writer'] })
+  if (realModel) await seedRealModelConfig(session, realModel, { agentIds: ['novel-writer'] })
 
   const opening = session.app.waitForEvent('window')
   await session.page.locator('.novel-card').filter({ hasText: NOVEL }).getByRole('button', { name: '打开' }).click()
@@ -104,8 +104,8 @@ test.beforeAll(async () => {
 test('SKILL-SCRIPT-01: 写作代理调用 run_skill_script 执行格式检查脚本——成功终态且输出含脚本 JSON', async () => {
   const panel = page.locator('.workspace-panel.open')
   await expect(panel).toBeVisible()
-  await selectAgent(page, AGENT.writer)
-  await expect(panel.locator('.agent-select')).toContainText(AGENT.writer)
+  await selectAgent(page, AGENT['novel-writer'])
+  await expect(panel.locator('.agent-select')).toContainText(AGENT['novel-writer'])
 
   await panel.locator('.chat-textarea textarea').fill(
     '请使用 run_skill_script 工具执行 plot-threads 技能包内的 scripts/ledger-check.mjs 脚本，参数为 正文/第一章.txt。执行完成后把工具返回的 JSON 原样贴给我，不要做其他事情。',

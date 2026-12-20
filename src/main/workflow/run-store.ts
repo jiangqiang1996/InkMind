@@ -38,8 +38,31 @@ function runJsonPath(cwd: string, runId: string): string {
   return join(runDir(cwd, runId), 'run.json')
 }
 
+const RUN_STATUSES: readonly WorkflowRun['status'][] = ['pending', 'running', 'completed', 'failed', 'aborted']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isLoopFrame(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return typeof value.nodeId === 'string' && Number.isInteger(value.index) && (value.index as number) >= 0
+    && Number.isInteger(value.visit) && (value.visit as number) >= 1
+}
+
+function isNodeState(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  return typeof value.nodeId === 'string'
+    && (value.kind === 'prompt' || value.kind === 'decision' || value.kind === 'loop')
+    && typeof value.title === 'string'
+    && typeof value.status === 'string'
+    && ['pending', 'running', 'completed', 'failed', 'aborted'].includes(value.status)
+    && Array.isArray(value.visits)
+    && value.visits.every(visit => isRecord(visit) && Number.isInteger(visit.visit) && Array.isArray(visit.attempts))
+}
+
 function isRun(value: unknown): value is WorkflowRun {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  if (!isRecord(value)) return false
   const run = value as Partial<WorkflowRun>
   return run.schemaVersion === WORKFLOW_SCHEMA_VERSION
     && typeof run.runId === 'string'
@@ -48,10 +71,16 @@ function isRun(value: unknown): value is WorkflowRun {
     && typeof run.entryNodeId === 'string'
     && typeof run.startedAt === 'string'
     && typeof run.status === 'string'
-    && ['pending', 'running', 'completed', 'failed', 'aborted'].includes(run.status)
-    && !!run.nodeStates && typeof run.nodeStates === 'object'
+    && RUN_STATUSES.includes(run.status)
+    && isRecord(run.nodeStates)
+    && Object.values(run.nodeStates).every(isNodeState)
     && Array.isArray(run.transitions)
-    && !!run.stats && typeof run.stats === 'object'
+    && run.transitions.every(item => isRecord(item) && typeof item.from === 'string' && typeof item.when === 'string')
+    && Array.isArray(run.loopStack)
+    && run.loopStack.every(isLoopFrame)
+    && isRecord(run.stats)
+    && typeof run.stats.nodeRuns === 'number'
+    && typeof run.stats.attempts === 'number'
 }
 
 export async function writeRun(cwd: string, run: WorkflowRun): Promise<void> {
@@ -133,7 +162,7 @@ export async function writeGraphSnapshot(cwd: string, runId: string, graph: Work
 export async function readGraphSnapshot(cwd: string, runId: string): Promise<WorkflowGraph | null> {
   try {
     const raw = JSON.parse(await readFile(join(runDir(cwd, runId), 'graph.json'), 'utf-8')) as unknown
-    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as WorkflowGraph : null
+    return isRecord(raw) ? raw as unknown as WorkflowGraph : null
   } catch {
     return null
   }
@@ -184,8 +213,12 @@ export async function readAttemptDetail(
 ): Promise<WorkflowAttemptDetail | null> {
   try {
     const raw = JSON.parse(await readFile(attemptDetailPath(cwd, runId, nodeId, visit, attempt), 'utf-8')) as unknown
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-    return raw as WorkflowAttemptDetail
+    if (!isRecord(raw)) return null
+    if (raw.runId !== runId || raw.nodeId !== nodeId || raw.visit !== visit || raw.attempt !== attempt) return null
+    if (raw.kind !== 'prompt' && raw.kind !== 'decision') return null
+    if (typeof raw.title !== 'string' || typeof raw.status !== 'string' || typeof raw.prompt !== 'string' || typeof raw.sessionKey !== 'string') return null
+    if (!Array.isArray(raw.conversation)) return null
+    return raw as unknown as WorkflowAttemptDetail
   } catch {
     return null
   }
@@ -209,7 +242,9 @@ export async function listRunStatuses(cwd: string): Promise<Array<{ runId: strin
   for (const runId of entries) {
     try {
       const raw = JSON.parse(await readFile(runJsonPath(cwd, runId), 'utf-8')) as Partial<WorkflowRun>
-      if (isSafeRunId(runId) && typeof raw.status === 'string') out.push({ runId, status: raw.status as WorkflowRunStatus })
+      if (isSafeRunId(runId) && typeof raw.status === 'string' && RUN_STATUSES.includes(raw.status as WorkflowRunStatus)) {
+        out.push({ runId, status: raw.status as WorkflowRunStatus })
+      }
     } catch { /* skip */ }
   }
   return out

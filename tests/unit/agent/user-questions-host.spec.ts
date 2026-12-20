@@ -122,7 +122,7 @@ describe('提问路由', () => {
       { approvalExempt: true },
     ]) {
       mockGetAgentIdentity.mockReturnValue({
-        agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' }, ...identity,
+        agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' }, ...identity,
       })
       await expect(ctx.handler(request())).rejects.toMatchObject({ code: 'ASK_ABORTED' })
     }
@@ -131,14 +131,14 @@ describe('提问路由', () => {
   })
 
   it('小说窗代理身份：ASKED 推送归属窗口且载荷剥离 intent', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     const pendingPromise = ctx.handler(request({ questions: [{ id: 'q1', question: '选哪个？', intent: 'plan-review', options: [{ label: '甲' }] }] }))
     await vi.waitFor(() => expect(novelWc.sent).toHaveLength(1))
     const payload = novelWc.sent[0].payload as QuestionAskedPayload
     expect(novelWc.sent[0].channel).toBe(ASKED)
     expect(payload.taskId).toBe('task-1')
-    expect(payload.agentId).toBe('writer')
+    expect(payload.agentId).toBe('novel-writer')
     expect(payload.questions[0]).toEqual({ id: 'q1', question: '选哪个？', options: [{ label: '甲' }] })
     expect(pendingNovelOf(payload.requestId)).toBe('nv-1')
     // 作答回填后 promise 解析为 { answers }
@@ -158,7 +158,7 @@ describe('提问路由', () => {
   })
 
   it('载荷携带 hostSurface 与 ownerNovelId：渲染层据此做归属断言', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-1', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     // 提问未作答是本用例的正常终态：挂 catch 免得后续收口的 reject 变成 unhandled rejection
     void ctx.handler(request()).catch(() => undefined)
@@ -171,7 +171,7 @@ describe('提问路由', () => {
   // 回归钉：跨书委派会话的文件域是目标小说、对话面是列表窗。按 novelId 路由会把列表窗
   // 发起的提问投到小说窗口——用户在列表窗既看不到也答不了，对话被劈成两半。
   it('跨书委派会话（hostSurface=list）：提问落列表窗而非目标小说窗口', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-delegate', hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-delegate', hostSurface: 'list' } })
     const ctx = fakeCtx()
     // 提问未作答是本用例的正常终态：挂 catch 免得后续收口的 reject 变成 unhandled rejection
     void ctx.handler(request()).catch(() => undefined)
@@ -185,11 +185,11 @@ describe('提问路由', () => {
 
   it('两个不同小说的委派会话互不判单飞（单飞键含 hostSurface）', async () => {
     const ctx = fakeCtx()
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-a', hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-a', hostSurface: 'list' } })
     const first = ctx.handler(request())
     await vi.waitFor(() => expect(listWc.sent).toHaveLength(1))
     // 同为列表窗对话面、但归属小说不同 + taskId 不同：两次提问都应被受理
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-2', taskId: 'task-b', hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-2', taskId: 'task-b', hostSurface: 'list' } })
     const second = ctx.handler(request())
     await vi.waitFor(() => expect(listWc.sent).toHaveLength(2))
     expect(resolveQuestion((listWc.sent[0].payload as QuestionAskedPayload).requestId, [{ id: 'q1', selected: ['甲'] }])).toBe(true)
@@ -199,7 +199,7 @@ describe('提问路由', () => {
   })
 
   it('同一委派会话的重复提问：单飞拒绝后一个', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 'task-a', hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 'task-a', hostSurface: 'list' } })
     const ctx = fakeCtx()
     // 提问未作答是本用例的正常终态：挂 catch 免得后续收口的 reject 变成 unhandled rejection
     void ctx.handler(request()).catch(() => undefined)
@@ -208,7 +208,7 @@ describe('提问路由', () => {
   })
 
   it('无归属窗口：fail-closed 拒绝 ASK_ABORTED 且不推送', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-missing', taskId: 'task-x', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-missing', taskId: 'task-x', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     await expect(ctx.handler(request())).rejects.toMatchObject({ name: 'UserQuestionError', code: 'ASK_ABORTED' })
     expect(novelWc.sent).toHaveLength(0)
@@ -227,7 +227,7 @@ describe('提问路由', () => {
 
 describe('作答与收口', () => {
   it('未知 requestId 与重复回填：幂等拒绝', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     // 提问未作答是本用例的正常终态：挂 catch 免得后续收口的 reject 变成 unhandled rejection
     void ctx.handler(request()).catch(() => undefined)
@@ -239,7 +239,7 @@ describe('作答与收口', () => {
   })
 
   it('用户放弃整组问题：SETTLED(cancelled) + 专属取消错误拒绝，且重复放弃返回 false', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     const pendingPromise = ctx.handler(request())
     await vi.waitFor(() => expect(novelWc.sent).toHaveLength(1))
@@ -253,7 +253,7 @@ describe('作答与收口', () => {
   })
 
   it('signal abort：SETTLED(cancelled) + ASK_ABORTED 拒绝', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     const controller = new AbortController()
     const pendingPromise = ctx.handler(request({ signal: controller.signal }))
@@ -266,12 +266,12 @@ describe('作答与收口', () => {
   })
 
   it('关窗收口：该小说在途问答全部 cancelled，他小说不受影响', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     const first = ctx.handler(request())
     await vi.waitFor(() => expect(novelWc.sent).toHaveLength(1))
     const firstId = (novelWc.sent[0].payload as QuestionAskedPayload).requestId
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-2', taskId: 't2', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-2', taskId: 't2', hostSurface: 'novel' } })
     const otherWc = fakeWebContents()
     attachWindowManager((novelId: string) => (novelId === 'nv-1' ? novelWc : novelId === 'nv-2' ? otherWc : null))
     const second = ctx.handler(request())
@@ -288,7 +288,7 @@ describe('作答与收口', () => {
   })
 
   it('列表窗宿主的跨书提问不因目标小说窗口关闭被取消', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't-list', hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't-list', hostSurface: 'list' } })
     const ctx = fakeCtx()
     const pendingPromise = ctx.handler(request())
     await vi.waitFor(() => expect(listWc.sent).toHaveLength(1))
@@ -300,7 +300,7 @@ describe('作答与收口', () => {
   })
 
   it('结算时窗口已销毁：跳过终态推送但作答仍回填', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const ctx = fakeCtx()
     const pendingPromise = ctx.handler(request())
     await vi.waitFor(() => expect(novelWc.sent).toHaveLength(1))
@@ -313,7 +313,7 @@ describe('作答与收口', () => {
   })
 
   it('提问推送抛错（销毁窗口期）：条目立即收口并以 ASK_ABORTED 拒绝', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const failingWc = throwingWebContents(ASKED)
     attachWindowManager(() => failingWc)
     const ctx = fakeCtx()
@@ -325,7 +325,7 @@ describe('作答与收口', () => {
   })
 
   it('终态推送抛错（销毁窗口期）：作答回填与条目清理不受影响', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const failingWc = throwingWebContents(SETTLED)
     attachWindowManager(() => failingWc)
     const ctx = fakeCtx()
@@ -339,7 +339,7 @@ describe('作答与收口', () => {
   })
 
   it('终态推送前窗口探活抛错：作答回填与条目清理不受影响（终态推送失败被吞掉并留痕）', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const dyingWc = probingWindowThenDeadWebContents()
     attachWindowManager(() => dyingWc)
     const ctx = fakeCtx()
@@ -354,7 +354,7 @@ describe('作答与收口', () => {
   })
 
   it('signal 在注册监听前已 aborted：浏览器不补发事件，宿主显式收口并释放单飞名额', async () => {
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'nv-1', taskId: 't', hostSurface: 'novel' } })
     const controller = new AbortController()
     controller.abort()
     const ctx = fakeCtx()

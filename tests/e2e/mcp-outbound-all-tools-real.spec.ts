@@ -45,7 +45,7 @@ test.beforeAll(async () => {
   await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
   session = await launchElectronSession('mcp-outbound-all-tools-real', { workspaceRoot })
   // 对话面与通用能力/工作流节点各用一个代理（general 供工作流节点与全局能力复用）
-  await seedRealModelConfig(session, target, { agentIds: ['writer', 'general'] })
+  await seedRealModelConfig(session, target, { agentIds: ['novel-writer', 'novel-general'] })
 })
 
 test.afterAll(async () => {

@@ -4,14 +4,16 @@ import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { agentLabels, type AgentId } from '../../shared/types/agent.js'
+import { agentLabels } from '../../shared/types/agent.js'
 import {
   WORKFLOW_SCHEMA_VERSION,
   type WorkflowDefinition,
   type WorkflowGraph,
   type WorkflowViewport,
 } from '../../shared/types/workflow.js'
-import { normalizeWorkflowViewport, parseWorkflowGraph, starterWorkflowGraph } from '../../shared/workflow/graph.js'
+import { agentDomainOf, type WorkKind } from '../../shared/work-kind.js'
+import { normalizeWorkflowViewport, parseWorkflowGraph, starterWorkflowGraph, workflowDefaultAgentId } from '../../shared/workflow/graph.js'
+import { getWorkflowTemplate } from '../../shared/workflow/templates.js'
 import { writeJson } from '../fs/json-ops.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { defaultScopeFor, effectiveScopes } from '../fs/agent-config.js'
@@ -121,19 +123,32 @@ function withUpdateLock<T>(key: string, task: () => Promise<T>): Promise<T> {
 
 export async function createWorkflow(
   cwd: string,
-  input: { novelId: string; name: string; description?: string },
+  input: { novelId: string; name: string; description?: string; templateId?: string; projectKind: WorkKind; agentDir: string },
 ): Promise<WorkflowDefinition> {
   const dir = workflowsDir(cwd)
   await mkdir(dir, { recursive: true })
   const now = new Date().toISOString()
+  let graph = starterWorkflowGraph(input.projectKind)
+  let description = input.description === undefined ? undefined : validateDescription(input.description)
+  if (input.templateId !== undefined) {
+    const template = getWorkflowTemplate(input.templateId)
+    if (!template) throw new Error('工作流模板不存在')
+    if (template.projectKind !== input.projectKind) {
+      throw new Error(`模板「${template.name}」不适用于当前${input.projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+    }
+    const parsed = parseWorkflowGraph(template.buildGraph())
+    if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流模板图无效')
+    graph = parsed.graph
+    if (description === undefined) description = template.description
+  }
+  await assertWorkflowAgentsRegistered(input.agentDir, graph, input.projectKind)
   const definition: WorkflowDefinition = {
     schemaVersion: WORKFLOW_SCHEMA_VERSION,
     id: randomUUID(),
     novelId: input.novelId,
     name: validateName(input.name),
-    ...(input.description !== undefined ? { description: validateDescription(input.description) } : {}),
-    graph: starterWorkflowGraph(),
-    viewport: { x: 0, y: 0, zoom: 1 },
+    ...(description !== undefined ? { description } : {}),
+    graph,
     createdAt: now,
     updatedAt: now,
   }
@@ -194,25 +209,33 @@ export async function deleteWorkflow(cwd: string, novelId: string, workflowId: s
   })
 }
 
-/** 代理成员资格与作用域裁决（内置或自定义代理，作用域须 novel/both） */
-export async function assertWorkflowAgentsRegistered(inkmindDir: string, graph: WorkflowGraph): Promise<void> {
+/** 代理成员资格、领域与作用域裁决（工作流内只允许当前作品领域的代理，不跨领域） */
+export async function assertWorkflowAgentsRegistered(inkmindDir: string, graph: WorkflowGraph, projectKind: WorkKind): Promise<void> {
   const labels = agentLabels()
-  const [customAgents, builtinScopes] = await Promise.all([listCustomAgents(inkmindDir), effectiveScopes(inkmindDir)])
+  const [customAgents, scopes] = await Promise.all([listCustomAgents(inkmindDir), effectiveScopes(inkmindDir)])
   const customById = new Map(customAgents.map(agent => [agent.id, agent]))
   for (const node of graph.nodes) {
-    const agentId = node.kind === 'prompt' ? node.agentId : (node.agentId ?? C().workflow.defaultReviewerAgentId)
-    let scope = builtinScopes[agentId as AgentId] ?? defaultScopeFor(agentId)
-    if (!Object.hasOwn(labels, agentId)) {
-      const custom = customById.get(agentId)
-      if (!custom) {
-        writeLog('warn', 'workflow', `node_agent_rejected reason=unregistered agent=${agentId} node=${node.id}`)
-        throw new Error(`节点「${node.title}」的代理无效：${agentId}`)
+    if (node.kind === 'loop') continue
+    const agentId = node.kind === 'prompt'
+      ? node.agentId
+      : (node.agentId ?? workflowDefaultAgentId(projectKind))
+    if (Object.hasOwn(labels, agentId)) {
+      const domain = agentDomainOf(agentId)
+      const scope = scopes[agentId] ?? defaultScopeFor(agentId)
+      if (domain !== projectKind || (scope !== 'novel' && scope !== 'both')) {
+        writeLog('warn', 'workflow', `node_agent_rejected reason=domain agent=${agentId} domain=${domain ?? ''} scope=${scope} node=${node.id}`)
+        throw new Error(`节点「${node.title}」的代理不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目：${agentId}`)
       }
-      scope = custom.scope ?? 'novel'
+      continue
     }
-    if (scope !== 'novel' && scope !== 'both') {
-      writeLog('warn', 'workflow', `node_agent_rejected reason=scope agent=${agentId} scope=${scope} node=${node.id}`)
-      throw new Error(`节点「${node.title}」的代理不可用于工作流：${agentId}`)
+    const custom = customById.get(agentId)
+    if (!custom) {
+      writeLog('warn', 'workflow', `node_agent_rejected reason=unregistered agent=${agentId} node=${node.id}`)
+      throw new Error(`节点「${node.title}」的代理无效：${agentId}`)
+    }
+    if (custom.domain !== projectKind) {
+      writeLog('warn', 'workflow', `node_agent_rejected reason=domain agent=${agentId} domain=${custom.domain} node=${node.id}`)
+      throw new Error(`节点「${node.title}」的代理不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目：${agentId}`)
     }
   }
 }

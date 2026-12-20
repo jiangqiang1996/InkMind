@@ -929,7 +929,7 @@ async function openSession(options: Record<string, unknown> = {}) {
   const session = await createDshSession({
     agentDir: dir,
     cwd: '/ws/novel',
-    agentId: 'writer',
+    agentId: 'novel-writer',
     scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
     ...options,
   } as Parameters<typeof createDshSession>[0])
@@ -1275,7 +1275,7 @@ describe('bootstrapRuntime 引导', () => {
     await getDshRuntime(dir)
     setBindings({
       defaultModelId: 'prov-new:model-new',
-      bindings: [{ agentId: 'writer', modelId: 'prov-writer:model-writer' }],
+      bindings: [{ agentId: 'novel-writer', modelId: 'prov-writer:model-writer' }],
     })
     const captured: Array<{ provider: string; model: string }> = []
     const fakeLlm = {
@@ -1290,13 +1290,13 @@ describe('bootstrapRuntime 引导', () => {
     await expect(reviewToolCall(ctx, {
       toolName: 'write',
       workspaceRoot: dir,
-      agentId: 'writer',
+      agentId: 'novel-writer',
     })).resolves.toBe('allow')
     // 自选模型优先；未自选的代理回落默认模型（与建会话同源）
     await expect(reviewToolCall(ctx, {
       toolName: 'write',
       workspaceRoot: dir,
-      agentId: 'general',
+      agentId: 'novel-general',
     })).resolves.toBe('allow')
     expect(captured).toEqual([
       { provider: 'prov-writer', model: 'model-writer' },
@@ -1496,7 +1496,7 @@ describe('web 工具栈重挂（reloadWebTools）', () => {
     const ctx = h.state.contexts[0] as unknown as { emit: (name: string, ...args: unknown[]) => void }
     const agent = {}
     const identity = {
-      agentId: 'writer', cwd: '/ws', agentDir: '/ws/.inkmind',
+      agentId: 'novel-writer', cwd: '/ws', agentDir: '/ws/.inkmind',
       scope: { novelId: 'n', sessionId: 's', taskId: 't', hostSurface: 'novel' }, allowedTools: ['read'],
     }
     setAgentIdentity(agent as never, identity as never)
@@ -1723,10 +1723,10 @@ describe('模型引用解析', () => {
     setModels([providerEntry(), providerEntry({ id: 'moonshot', name: '月之暗面', models: [{ id: 'kimi' }] })])
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
-      bindings: [null, { agentId: 'writer', modelId: 'moonshot:kimi', thinkingLevel: 'off' }],
+      bindings: [null, { agentId: 'novel-writer', modelId: 'moonshot:kimi', thinkingLevel: 'off' }],
     })
     setApiKeys({ deepseek: 'k1', moonshot: 'k2' })
-    await openSession({ agentId: 'writer' })
+    await openSession({ agentId: 'novel-writer' })
     // writer 绑定 moonshot:kimi；绑定级档位 'off' → 有能力模型注入 off 档
     expect(lastCore().agents.create.mock.calls[0][0]).toMatchObject({
       agentOptions: { provider: 'moonshot', model: 'kimi', reasoningEffort: 'off' },
@@ -1741,10 +1741,10 @@ describe('模型引用解析', () => {
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
       defaultThinkingLevel: 'off',
-      bindings: [{ agentId: 'writer', modelId: null, thinkingLevel: 'high' }],
+      bindings: [{ agentId: 'novel-writer', modelId: null, thinkingLevel: 'high' }],
     })
     setApiKeys({ deepseek: 'k1' })
-    await openSession({ agentId: 'writer' })
+    await openSession({ agentId: 'novel-writer' })
     expect(lastCore().agents.create.mock.calls.at(-1)![0]).toMatchObject({
       agentOptions: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'off' },
     })
@@ -1753,9 +1753,9 @@ describe('模型引用解析', () => {
   it('绑定条目 modelId 非字符串时回退全局默认', async () => {
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
-      bindings: [{ agentId: 'writer', modelId: null }],
+      bindings: [{ agentId: 'novel-writer', modelId: null }],
     })
-    await openSession({ agentId: 'writer' })
+    await openSession({ agentId: 'novel-writer' })
     expect(lastCore().agents.create.mock.calls[0][0]).toMatchObject({
       agentOptions: { provider: 'deepseek', model: 'deepseek-chat' },
     })
@@ -1796,7 +1796,7 @@ describe('createDshSession modelOverride 临时覆盖', () => {
     setModels([providerEntry(), providerEntry({ id: 'moonshot', name: '月之暗面', models: [{ id: 'kimi' }] })])
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
-      bindings: [{ agentId: 'writer', modelId: 'deepseek:deepseek-chat', thinkingLevel: 'off' }],
+      bindings: [{ agentId: 'novel-writer', modelId: 'deepseek:deepseek-chat', thinkingLevel: 'off' }],
     })
     setApiKeys({ deepseek: 'k1', moonshot: 'k2' })
     await openSession({ modelOverride: 'moonshot:kimi' })
@@ -1823,13 +1823,13 @@ describe('describeEffectiveModel 临时覆盖预览', () => {
     setModels([providerEntry(), providerEntry({ id: 'moonshot', name: '月之暗面', models: [{ id: 'kimi' }] })])
     setBindings({ defaultModelId: 'deepseek:deepseek-chat', bindings: [] })
     const dir = nextDir()
-    const info = await describeEffectiveModel(dir, 'writer', 'moonshot:kimi')
+    const info = await describeEffectiveModel(dir, 'novel-writer', 'moonshot:kimi')
     expect(info).toMatchObject({ providerId: 'moonshot', providerName: '月之暗面', modelId: 'kimi' })
   })
 
   it('覆盖值形态非法时按未绑定处理返回 null', async () => {
     const dir = nextDir()
-    await expect(describeEffectiveModel(dir, 'writer', 'nocolon')).resolves.toBeNull()
+    await expect(describeEffectiveModel(dir, 'novel-writer', 'nocolon')).resolves.toBeNull()
   })
 })
 
@@ -1902,17 +1902,17 @@ describe('describeEffectiveModel 生效模型元数据', () => {
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
       defaultThinkingLevel: 'high',
-      bindings: [{ agentId: 'writer', modelId: 'deepseek:deepseek-chat', thinkingLevel: 'low' }],
+      bindings: [{ agentId: 'novel-writer', modelId: 'deepseek:deepseek-chat', thinkingLevel: 'low' }],
     })
-    await expect(describeEffectiveModel(dir, 'writer')).resolves.toMatchObject({ thinkingLevel: 'low' })
+    await expect(describeEffectiveModel(dir, 'novel-writer')).resolves.toMatchObject({ thinkingLevel: 'low' })
 
     // 代理未自选模型（modelId 为空）：代理级悬空档位不生效，回落默认模型级 off
     setBindings({
       defaultModelId: 'deepseek:deepseek-chat',
       defaultThinkingLevel: 'off',
-      bindings: [{ agentId: 'writer', modelId: null, thinkingLevel: 'high' }],
+      bindings: [{ agentId: 'novel-writer', modelId: null, thinkingLevel: 'high' }],
     })
-    await expect(describeEffectiveModel(dir, 'writer')).resolves.toMatchObject({ thinkingLevel: 'off' })
+    await expect(describeEffectiveModel(dir, 'novel-writer')).resolves.toMatchObject({ thinkingLevel: 'off' })
   })
 
   it('生效思考档位：能力不可知/无关闭档时不产出档位键，界面回显「默认」', async () => {
@@ -2117,7 +2117,7 @@ describe('createDshSession 装配', () => {
     // 身份注册：scope/绑定面/选区/目标约束/目录指南
     const identity = h.state.identities.get(agent)!
     expect(identity).toMatchObject({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd: '/ws/novel',
       agentDir: dir,
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -2130,13 +2130,13 @@ describe('createDshSession 装配', () => {
     // 读取范围段先于目录指南注入（系统提示词硬边界；工具权限不变）
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(
       agentCtx.systemPrompt,
-      expect.stringContaining('【默认读取域｜正文创作代理】'),
+      expect.stringContaining('【默认读取域｜小说正文】'),
     )
     expect(identity.readPolicyText).toContain('正文/')
     // 目录指南与字数政策注入（setup 内）
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(agentCtx.systemPrompt, '目录指南文本')
     // buildWordCountPolicy 已是静态文案（区间由 count_words 等具体工具在调用时读取；是否注入由工具面裁决）
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith(null)
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, mockBuildWordCountPolicy.mock.results[0].value)
     // 书名/作者名块（order 来自配置）
     const novelMeta = agentCtx.contextCalls.find(c => c.name === 'inkmind:novel-meta')
@@ -2147,7 +2147,7 @@ describe('createDshSession 装配', () => {
     })
     // 绑定面现算：agentId 会话走 resolveAgentAllowedTools（绑定表 × 本次运行注册表），
     // 并按会话域传作用域（hostSurface=novel → 小说域，列表页专用工具组在此被剔除）
-    expect(mockResolveAgentAllowedTools).toHaveBeenCalledWith(dir, 'writer', expect.any(Array), 'novel')
+    expect(mockResolveAgentAllowedTools).toHaveBeenCalledWith(dir, 'novel-writer', expect.any(Array), 'novel', null)
     await session.dispose()
   })
 
@@ -2173,7 +2173,7 @@ describe('createDshSession 装配', () => {
     // 列表窗对话面但显式小说工具域（跨书委派 / 外部 MCP 小说会话）：
     // 仍按小说域滤列表专用工具，目录指南也必须是小说域指南（不再被 hostSurface 误带成 list）
     const listHostNovelDomain = await openSession({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       domain: 'novel',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'list' },
       allowedTools: ['read', 'create_novel', 'list_novels'],
@@ -2185,7 +2185,7 @@ describe('createDshSession 装配', () => {
     // ② agentId 现算：绑定表 × 本次运行注册表，并按会话域传作用域（小说域剔除列表页专用组）
     const resolved = await openSession()
     expect(mockResolveAgentAllowedTools).toHaveBeenCalledTimes(1)
-    expect(mockResolveAgentAllowedTools).toHaveBeenCalledWith(resolved.dir, 'writer', expect.any(Array), 'novel')
+    expect(mockResolveAgentAllowedTools).toHaveBeenCalledWith(resolved.dir, 'novel-writer', expect.any(Array), 'novel', null)
     expect(h.state.identities.get(resolved.agent)!.allowedTools).toEqual(['read', 'write', 'generate_image'])
     await resolved.session.dispose()
 
@@ -2242,17 +2242,17 @@ describe('createDshSession 装配', () => {
   })
 
   it('读取范围按代理默认域注入：世界观代理只读世界观，正文代理读正文域', async () => {
-    const worldview = await openSession({ agentId: 'worldview' })
+    const worldview = await openSession({ agentId: 'novel-worldview' })
     const worldviewIdentity = h.state.identities.get(worldview.agent)!
-    expect(worldviewIdentity.readPolicyText).toContain('【默认读取域｜世界观设计代理】')
+    expect(worldviewIdentity.readPolicyText).toContain('【默认读取域｜世界观设计】')
     expect(worldviewIdentity.readPolicyText).toContain('设计/世界观/')
-    expect(worldviewIdentity.readPolicyText).not.toContain('【默认读取域｜正文创作代理】')
+    expect(worldviewIdentity.readPolicyText).not.toContain('【默认读取域｜小说正文】')
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(worldview.agentCtx.systemPrompt, worldviewIdentity.readPolicyText)
     await worldview.session.dispose()
 
-    const writer = await openSession({ agentId: 'writer' })
+    const writer = await openSession({ agentId: 'novel-writer' })
     const writerIdentity = h.state.identities.get(writer.agent)!
-    expect(writerIdentity.readPolicyText).toContain('【默认读取域｜正文创作代理】')
+    expect(writerIdentity.readPolicyText).toContain('【默认读取域｜小说正文】')
     expect(writerIdentity.readPolicyText).toContain('正文/ 当前章及前后章')
     await writer.session.dispose()
   })
@@ -2303,7 +2303,7 @@ describe('createDshSession 装配', () => {
 
     // review profile 用独立更窄白名单（不含 web_search/web_fetch/skill/run_skill_script）
     mockResolveAgentAllowedTools.mockResolvedValue(['read', 'web_search', 'skill', 'run_skill_script', 'inspect_body', 'write'])
-    const reviewBinding = { runId: 'run-1', nodeId: 'r-1', visit: 1, attempt: 1, profile: 'review' as const }
+    const reviewBinding = { runId: 'run-1', nodeId: 'r-1', visit: 1, attempt: 1, profile: 'decision' as const }
     const reviewOpened = await openSession({
       workflow: reviewBinding, approvalExempt: true, readonlySession: true, denyTools: ['ask_user_question'],
     })
@@ -2343,7 +2343,7 @@ describe('createDshSession 装配', () => {
     expect(agentCtx.contextCalls).toHaveLength(0)
     expect(mockInjectReadPolicy).not.toHaveBeenCalledWith(agentCtx.systemPrompt, expect.any(String))
     // 无 agentId → 无身份故不发生字数政策注入；区间照常组装（buildWordCountPolicy 只收 range，与代理身份无关）
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith(null)
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, null)
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(agentCtx.systemPrompt, '目录指南文本')
     expect(mockGetEffectiveNovelMeta).not.toHaveBeenCalled()
@@ -2510,7 +2510,7 @@ describe('会话沙箱档位（applySandboxMode / currentSandboxMode）', () => 
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       ...(sandboxMode !== undefined ? { sandboxMode } : {}),
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
     } as Parameters<typeof createDshSession>[0])
@@ -2587,11 +2587,26 @@ describe('会话沙箱档位（applySandboxMode / currentSandboxMode）', () => 
 })
 
 describe('createDshSession 失败路径', () => {
+  it('代理领域与作品类型不匹配：内置代理与自定义代理均在建立会话前拒绝', async () => {
+    const dir = nextDir()
+    const screenplayCwd = join(dir, '..', 'screenplay-project')
+    await mkdir(join(screenplayCwd, C().dirNames.screenplayOutline), { recursive: true })
+    const scope = { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' as const }
+    mockFindCustomAgent.mockResolvedValueOnce(null)
+    await expect(createDshSession({
+      agentDir: dir, cwd: screenplayCwd, agentId: 'novel-writer', scope,
+    } as Parameters<typeof createDshSession>[0])).rejects.toThrow('代理「novel-writer」不适用于当前剧本项目')
+    mockFindCustomAgent.mockResolvedValueOnce({ id: 'custom-novel', domain: 'novel' })
+    await expect(createDshSession({
+      agentDir: dir, cwd: screenplayCwd, agentId: 'custom-novel', scope,
+    } as Parameters<typeof createDshSession>[0])).rejects.toThrow('代理「custom-novel」不适用于当前剧本项目')
+  })
+
   it('agents.create 失败：透出错误', async () => {
     h.state.failCreate = new Error('代理创建失败')
     const dir = nextDir()
     await expect(createDshSession({
-      agentDir: dir, cwd: '/ws/novel', agentId: 'writer',
+      agentDir: dir, cwd: '/ws/novel', agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
     } as Parameters<typeof createDshSession>[0])).rejects.toThrow('代理创建失败')
   })
@@ -2600,7 +2615,7 @@ describe('createDshSession 失败路径', () => {
     h.state.failWhenIdle = new Error('空闲等待失败')
     const dir = nextDir()
     await expect(createDshSession({
-      agentDir: dir, cwd: '/ws/novel', agentId: 'writer',
+      agentDir: dir, cwd: '/ws/novel', agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
     } as Parameters<typeof createDshSession>[0])).rejects.toThrow('空闲等待失败')
     expect(lastCreated().handle.dispose).toHaveBeenCalled()
@@ -2854,7 +2869,7 @@ describe('createDshSession 子会话事件桥', () => {
   it('subagent/start 建卡键与身份桥同格式；end 摘要剥离 think', async () => {
     const { agentCtx, session, events } = await openSession()
     agentCtx.fire('subagent/start', { id: 'sub-1' })
-    expect(events[0]).toEqual({ type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'start', depth: 1 })
+    expect(events[0]).toEqual({ type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'start', depth: 1 })
 
     agentCtx.fire('subagent/end', {
       id: 'sub-1',
@@ -2865,7 +2880,7 @@ describe('createDshSession 子会话事件桥', () => {
     expect(events[1]).toEqual({
       type: 'sub_session',
       subTaskId: 'subagent:sub-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       phase: 'done',
       summary: '前文完成',
     })
@@ -2892,7 +2907,7 @@ describe('createDshSession 子会话事件桥', () => {
     const { agentCtx, session, events } = await openSession()
     agentCtx.fire('subagent/end', { id: 's1', stopReason: 'max-tokens' })
     expect(events[0]).toEqual({
-      type: 'sub_session', subTaskId: 'subagent:s1', agentId: 'writer',
+      type: 'sub_session', subTaskId: 'subagent:s1', agentId: 'novel-writer',
       phase: 'error', error: '子代理输出达到 token 上限，产出可能被截断',
     })
     agentCtx.fire('subagent/end', { id: 's2', stopReason: 'aborted' })
@@ -2904,20 +2919,20 @@ describe('createDshSession 子会话事件桥', () => {
     const { agent, session, events } = await openSession()
     const relay = h.state.identities.get(agent)!.onSubSessionEvent as
       (subTaskId: string, subAgentId: string, event: Record<string, unknown>) => void
-    relay('subagent:sub-1', 'writer', { type: 'text_delta', delta: '子正文' })
-    relay('subagent:sub-1', 'writer', { type: 'reasoning_delta', delta: '子思考' })
-    relay('subagent:sub-1', 'writer', { type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'file_path: a.md' })
-    relay('subagent:sub-1', 'writer', { type: 'tool_start', tool: 'read' }) // 无 callId/摘要：字段省略
-    relay('subagent:sub-1', 'writer', { type: 'tool_end', tool: 'read', callId: 'c1', resultSummary: '内容', success: true })
-    relay('subagent:sub-1', 'writer', { type: 'tool_end', tool: 'read' }) // 无摘要/成功位：字段省略
-    relay('subagent:sub-1', 'writer', { type: 'turn_end', reason: 'completed' }) // 非内部事件：忽略
+    relay('subagent:sub-1', 'novel-writer', { type: 'text_delta', delta: '子正文' })
+    relay('subagent:sub-1', 'novel-writer', { type: 'reasoning_delta', delta: '子思考' })
+    relay('subagent:sub-1', 'novel-writer', { type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'file_path: a.md' })
+    relay('subagent:sub-1', 'novel-writer', { type: 'tool_start', tool: 'read' }) // 无 callId/摘要：字段省略
+    relay('subagent:sub-1', 'novel-writer', { type: 'tool_end', tool: 'read', callId: 'c1', resultSummary: '内容', success: true })
+    relay('subagent:sub-1', 'novel-writer', { type: 'tool_end', tool: 'read' }) // 无摘要/成功位：字段省略
+    relay('subagent:sub-1', 'novel-writer', { type: 'turn_end', reason: 'completed' }) // 非内部事件：忽略
     expect(events).toEqual([
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'delta', delta: '子正文' },
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'reasoning', delta: '子思考' },
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'file_path: a.md' },
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' },
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'c1', resultSummary: '内容', success: true },
-      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end' },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'delta', delta: '子正文' },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: '子思考' },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'file_path: a.md' },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'c1', resultSummary: '内容', success: true },
+      { type: 'sub_session', subTaskId: 'subagent:sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end' },
     ])
     await session.dispose()
   })
@@ -2963,8 +2978,8 @@ describe('createDshSession 直写车道', () => {
     const onWrite = vi.fn(async (_params: { relPath: string; content: string; agentId: string; taskId: string }) => ({ filePath: _params.relPath }))
     const { agent, session, agentCtx } = await openSession({ onWrite })
     expect(h.state.identities.get(agent)!.onWrite).toBe(onWrite)
-    await onWrite({ relPath: '资料库/笔记.md', content: '内容', agentId: 'writer', taskId: 't1' })
-    expect(onWrite).toHaveBeenCalledWith({ relPath: '资料库/笔记.md', content: '内容', agentId: 'writer', taskId: 't1' })
+    await onWrite({ relPath: '资料库/笔记.md', content: '内容', agentId: 'novel-writer', taskId: 't1' })
+    expect(onWrite).toHaveBeenCalledWith({ relPath: '资料库/笔记.md', content: '内容', agentId: 'novel-writer', taskId: 't1' })
     // 会话门面不再订阅任何提案存储：事件流里没有提案相关帧
     expect(agentCtx.handlers.has('subagent/end')).toBe(true)
     await session.dispose()
@@ -3040,7 +3055,7 @@ describe('官方子代理身份桥', () => {
 
     const childIdentity = h.state.identities.get(child)!
     expect(childIdentity).toMatchObject({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd: '/ws/novel', // header.cwd 缺失 → 继承父工作目录
       agentDir: dir,
       scope: { novelId: 'n1', sessionId: 's1', taskId: 'subagent:child-1', hostSurface: 'novel' },
@@ -3056,24 +3071,24 @@ describe('官方子代理身份桥', () => {
     const childWrite = childIdentity.onWrite as ((params: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>) | undefined
     expect(typeof childWrite).toBe('function')
     expect(childIdentity.onRead).toBe(onRead)
-    await childWrite!({ relPath: '卷纲/新卷.md', content: '新卷', agentId: 'writer', taskId: 'subagent:child-1' })
+    await childWrite!({ relPath: '卷纲/新卷.md', content: '新卷', agentId: 'novel-writer', taskId: 'subagent:child-1' })
     expect(onWrite).toHaveBeenCalledWith(expect.objectContaining({
       relPath: '卷纲/新卷.md',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: 't1',
     }))
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(childCtx.systemPrompt, '目录指南文本')
     // 读取范围随父身份继承（同一 agentId 的委派会话同一边界）
-    expect(childIdentity.readPolicyText).toContain('【默认读取域｜正文创作代理】')
+    expect(childIdentity.readPolicyText).toContain('【默认读取域｜小说正文】')
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(childCtx.systemPrompt, childIdentity.readPolicyText)
     // 子代理字数口径随父代理（同一份已组装文本，不再二次读写作参数设置）
-    expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(childCtx.systemPrompt, expect.stringContaining('章节字数硬约束'))
+    expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(childCtx.systemPrompt, null)
     // 文件产出规则同款继承（父面含 write/chapter_write 时非空，子会话避免二次生成）
     expect(childCtx.contextCalls.some(c => c.name === 'inkmind:file-output')).toBe(true)
 
     // relay 已挂：子流帧/会话事件转发为 sub_session
     childCtx.fire('agent/assistant-stream', { frame: { type: 'chunk', chunk: { type: 'text-delta', text: '子输出' } } })
-    expect(events[0]).toEqual({ type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'writer', phase: 'delta', delta: '子输出' })
+    expect(events[0]).toEqual({ type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'novel-writer', phase: 'delta', delta: '子输出' })
     childCtx.fire('agent/assistant-stream', { frame: { type: 'step' } })
     expect(events).toHaveLength(1)
     childCtx.fire('session/event', { id: 'other' }, { type: 'tool/call', data: { callId: 'c1', name: 'read', arguments: '{}' } })
@@ -3083,7 +3098,7 @@ describe('官方子代理身份桥', () => {
       data: { callId: 'c1', name: 'read', arguments: '{"file_path":"b.md"}' },
     })
     expect(events[1]).toEqual({
-      type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'writer',
+      type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'novel-writer',
       phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'file_path: b.md',
     })
     // 子代理 turn/end：冲刷扣留残留（与父会话同口径）
@@ -3609,15 +3624,15 @@ describe('身份桥补边：问答工具门控与孙代理收尾', () => {
     })
     childCtx.fire('subagent/end', { id: 'g-2', stopReason: 'aborted' })
     expect(events).toEqual([
-      { type: 'sub_session', subTaskId: 'subagent:g-1', agentId: 'writer', phase: 'done', summary: '完成' },
-      { type: 'sub_session', subTaskId: 'subagent:g-2', agentId: 'writer', phase: 'error', error: '子会话结束：aborted' },
+      { type: 'sub_session', subTaskId: 'subagent:g-1', agentId: 'novel-writer', phase: 'done', summary: '完成' },
+      { type: 'sub_session', subTaskId: 'subagent:g-2', agentId: 'novel-writer', phase: 'error', error: '子会话结束：aborted' },
     ])
     // 孙代理自身事件经子身份上抛：补直接父级 subTaskId（渲染端卡片归属链）
     const nested = h.state.identities.get(child)!.onSubSessionEvent as
       (subTaskId: string, agentId: string, event: Record<string, unknown>) => void
-    nested('grand-1', 'writer', { type: 'text_delta', delta: '孙输出' })
+    nested('grand-1', 'novel-writer', { type: 'text_delta', delta: '孙输出' })
     expect(events.at(-1)).toEqual({
-      type: 'sub_session', subTaskId: 'grand-1', agentId: 'writer',
+      type: 'sub_session', subTaskId: 'grand-1', agentId: 'novel-writer',
       phase: 'delta', delta: '孙输出', parentSubTaskId: 'subagent:child-g',
     })
     await session.dispose()
@@ -3627,13 +3642,13 @@ describe('身份桥补边：问答工具门控与孙代理收尾', () => {
     const { agent, session, events } = await openSession()
     const relay = h.state.identities.get(agent)!.onSubSessionEvent as
       (subTaskId: string, agentId: string, event: Record<string, unknown>) => void
-    relay('sub-1', 'writer', { type: 'start', depth: 1 })
-    relay('sub-1', 'writer', { type: 'done', summary: '完成', depth: 1 })
-    relay('sub-1', 'writer', { type: 'error', error: '子会话结束：aborted', depth: 1 })
+    relay('sub-1', 'novel-writer', { type: 'start', depth: 1 })
+    relay('sub-1', 'novel-writer', { type: 'done', summary: '完成', depth: 1 })
+    relay('sub-1', 'novel-writer', { type: 'error', error: '子会话结束：aborted', depth: 1 })
     expect(events).toEqual([
-      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'start', depth: 1 },
-      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: '完成', depth: 1 },
-      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'error', error: '子会话结束：aborted', depth: 1 },
+      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start', depth: 1 },
+      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: '完成', depth: 1 },
+      { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'error', error: '子会话结束：aborted', depth: 1 },
     ])
     await session.dispose()
   })
@@ -3648,7 +3663,7 @@ describe('会话门面补边', () => {
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
       persistentId: 'inkmind:n1::s1',
     } as Parameters<typeof createDshSession>[0])
@@ -3678,7 +3693,7 @@ describe('会话门面补边', () => {
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
       persistentId: 'inkmind:n1::s1-resumed',
     } as Parameters<typeof createDshSession>[0])
@@ -3706,7 +3721,7 @@ describe('会话门面补边', () => {
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
       persistentId: 'inkmind:n1::s1::fork-x',
       seed,
@@ -3728,7 +3743,7 @@ describe('会话门面补边', () => {
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
       persistentId: 'inkmind:n1::s1::fork-empty',
       seed: [],
@@ -3743,21 +3758,21 @@ describe('会话门面补边', () => {
     const dir = nextDir()
     setBindings({
       defaultModelId: 'prov-default:model-default',
-      bindings: [{ agentId: 'writer', modelId: 'prov-writer:model-writer' }],
+      bindings: [{ agentId: 'novel-writer', modelId: 'prov-writer:model-writer' }],
     })
-    expect(await resolveReviewRouteForAgent(dir, 'writer')).toEqual({ provider: 'prov-writer', model: 'model-writer' })
+    expect(await resolveReviewRouteForAgent(dir, 'novel-writer')).toEqual({ provider: 'prov-writer', model: 'model-writer' })
     // 未自选模型的代理回落全局默认（与建会话的回落同源）
-    expect(await resolveReviewRouteForAgent(dir, 'general')).toEqual({ provider: 'prov-default', model: 'model-default' })
+    expect(await resolveReviewRouteForAgent(dir, 'novel-general')).toEqual({ provider: 'prov-default', model: 'model-default' })
     // 运行期改绑：下一次审查立刻跟随，不吃引导期快照
     setBindings({ defaultModelId: 'prov-new:model-new', bindings: [] })
-    expect(await resolveReviewRouteForAgent(dir, 'writer')).toEqual({ provider: 'prov-new', model: 'model-new' })
+    expect(await resolveReviewRouteForAgent(dir, 'novel-writer')).toEqual({ provider: 'prov-new', model: 'model-new' })
     // 代理记录损坏（自定义代理缺 model）时回落默认模型：不让一条坏记录废掉整档审查
     setBindings({ defaultModelId: 'prov-default:model-default', bindings: [] })
     mockFindCustomAgent.mockResolvedValueOnce({})
     expect(await resolveReviewRouteForAgent(dir, 'broken-custom')).toEqual({ provider: 'prov-default', model: 'model-default' })
     // 绑定与默认模型都没有：返回 undefined，审查器 fail-closed 转人工
     setBindings({ defaultModelId: null, bindings: [] })
-    expect(await resolveReviewRouteForAgent(dir, 'writer')).toBeUndefined()
+    expect(await resolveReviewRouteForAgent(dir, 'novel-writer')).toBeUndefined()
   })
 
   it('runCommand：命令面缺挂拒绝，成功/未知/失败三态回执', async () => {
@@ -3767,7 +3782,7 @@ describe('会话门面补边', () => {
     const session = await createDshSession({
       agentDir: dir,
       cwd: '/ws/novel',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
     } as Parameters<typeof createDshSession>[0])
     await expect(session.runCommand('compact')).rejects.toThrow('命令面未装配（dsh-commands 未挂载）')
@@ -4211,7 +4226,7 @@ describe('章节字数政策不再读设置（零变量）', () => {
     const { agentCtx, session } = await openSession()
 
     expect(mockGetChapterWordsSetting).not.toHaveBeenCalled()
-    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith()
+    expect(mockBuildWordCountPolicy).toHaveBeenCalledWith(null)
     expect(mockInjectWordCountPolicy).toHaveBeenCalledWith(agentCtx.systemPrompt, mockBuildWordCountPolicy.mock.results[0]?.value)
     await session.dispose()
   })

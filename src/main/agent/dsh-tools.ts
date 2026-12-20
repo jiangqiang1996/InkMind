@@ -40,7 +40,7 @@ import { effectiveChapterWords } from '../../shared/writing-range.js'
 import { effectiveScriptRanges, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
 import { loadScreenplayProjectSettings } from './screenplay-settings.js'
 import { mergeScreenplayRanges } from '../../shared/screenplay-settings.js'
-import { isImageToolName, mcpServerOf } from '../../shared/tool-catalog.js'
+import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
 import { agentMatchesKind } from '../../shared/work-kind.js'
 import { getChapterWordsSetting, getScreenplayRangesSetting } from '../settings/runtime-settings.js'
 import { writeWholeScript, patchScript } from './script-write.js'
@@ -347,6 +347,9 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   if (identity.projectKind && !agentMatchesKind(identity.agentId, identity.projectKind)) {
     return `EAGENT_PERM: 代理 ${identity.agentId} 不适用于当前作品类型`
   }
+  if (identity.projectKind && !toolAllowedForDomain(exec.name, identity.projectKind)) {
+    return `EAGENT_PERM: 工具 ${exec.name} 不适用于当前作品类型`
+  }
   if (identity.denyTools?.includes(exec.name) || identity.sessionDeniedTools?.includes(exec.name)) {
     return `EAGENT_PERM: 当前会话已隐藏工具 ${exec.name}`
   }
@@ -354,8 +357,8 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   // （含问答/委派/嵌套 workflow/MCP/全局 UI 工具）一律拒绝，绑定表与其它门控不能架空
   if (identity.workflowScope) {
     const tools = C().workflow.tools
-    const allow = identity.workflowScope.profile === 'review'
-      ? tools.review
+    const allow = identity.workflowScope.profile === 'decision'
+      ? tools.decision
       : identity.workflowScope.profile === 'prompt-readonly'
         ? tools.promptReadonly
         : tools.promptWrite

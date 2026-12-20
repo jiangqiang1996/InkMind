@@ -41,7 +41,7 @@
           <div v-for="agentId in agentIds" :key="agentId" class="agent-list-item">
             <div class="agent-item-main">
               <span class="agent-item-name">{{ agentLabels[agentId] }}</span>
-              <n-tag v-if="agentId === GENERAL_AGENT_ID" size="small" :bordered="false">通用代理</n-tag>
+              <n-tag v-if="isGeneralAgentId(agentId)" size="small" :bordered="false">领域通用代理</n-tag>
             </div>
             <span class="agent-item-summary" :title="agentSummary(agentId)">{{ agentSummary(agentId) }}</span>
             <n-button size="small" secondary :disabled="busy" @click="openAgentConfig(agentId)">设置</n-button>
@@ -149,19 +149,12 @@
               <p class="fixed-note">关闭后该代理的请求不再携带动态上下文（目录指南、字数约束、书名信息等）。</p>
             </div>
 
-            <!-- 作用域：代理可被调用的端（列表页全局助手 / 小说工作台 / 双端） -->
+            <!-- 领域归属固定，不可在设置页更改；跨领域代理只在对应领域运行时加载 -->
             <div class="field">
               <div class="field-head">
-                <label class="field-title">作用域</label>
+                <label class="field-title">领域</label>
               </div>
-              <n-select
-                :value="scopeRowFor(agentId)?.scope ?? null"
-                size="small"
-                :options="scopeOptions"
-                :disabled="busy"
-                @update:value="handleScopeChange(agentId, $event)"
-              />
-              <p class="fixed-note">列表页 = 仅全局助手可调用；小说工作台 = 仅小说内对话可调用；双端 = 两侧均可。</p>
+              <p class="fixed-note">{{ domainLabel(agentId) }}：{{ domainDescription(agentId) }}</p>
             </div>
             <!-- 技能：通用代理走已启用全集豁免（无编辑面）；其余代理多选，
                  已停用与缺密钥的技能置灰不可选并标出原因（运行时不发布它们） -->
@@ -169,8 +162,8 @@
               <div class="field-head">
                 <label class="field-title">启用技能</label>
               </div>
-              <p v-if="agentId === GENERAL_AGENT_ID" class="fixed-note">
-                通用代理自动使用全部已启用技能，无需配置。
+              <p v-if="isGeneralAgentId(agentId)" class="fixed-note">
+                领域通用代理自动使用本领域全部已启用技能，无需配置。
               </p>
               <template v-else>
                 <p v-if="store.skills.length === 0" class="fixed-note">尚未安装技能，可前往「技能管理」安装。</p>
@@ -189,13 +182,12 @@
             </div>
 
             <!-- 工具绑定：未勾选的工具对该代理完全不可见（不出目录、不可调用）。
-                 全部内置代理逐项可勾选，出厂绑定项可手动取消——绑定表是能力的唯一真源；
-                 列表页专用分组对小说域代理整组隐藏（作用域硬闸，保存侧亦拒绝） -->
+                 设置页展示全部工具并逐项可勾选，运行时按代理领域与作用域过滤实际可用工具 -->
             <div class="field">
               <div class="field-head">
                 <label class="field-title">工具绑定</label>
               </div>
-              <div v-for="group in visibleToolGroups" :key="group.id" class="tool-group">
+              <div v-for="group in store.toolBindingToolsByGroup" :key="group.id" class="tool-group">
                 <span class="tools-label">{{ group.label }}</span>
                 <n-checkbox-group
                   :value="toolBindingRowFor(agentId)?.bindings ?? []"
@@ -225,7 +217,7 @@
                   />
                 </n-checkbox-group>
               </div>
-              <p v-if="hiddenListOnlyLabels" class="fixed-note">{{ listOnlyNote }}</p>
+              <p class="fixed-note">设置页展示全部工具；实际会话按代理所属领域与作用域自动过滤不可用工具。</p>
               <p class="fixed-note">{{ store.toolBindingNote }}</p>
               <p class="fixed-note">{{ store.toolBindingNoteShell }}</p>
             </div>
@@ -248,22 +240,19 @@ import { describeThrown } from '../../utils/errors'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { C } from '@shared/app-config'
-import { replacePlaceholder } from '@shared/text-template'
 import { INKMIND_DIR } from '@shared/protocol'
-import { isAgentScope, agentLabels as agentLabelTable, type AgentId, type AgentPersonaConfig, type AgentScope } from '@shared/types/agent'
+import { agentLabels as agentLabelTable, type AgentId, type AgentPersonaConfig } from '@shared/types/agent'
 import { createDefaultPersona } from '@shared/agent-persona'
-import type { ScopeMatrixRow } from '@shared/types/skills'
+import { agentDomainOf, isGeneralAgentId, type WorkDomain } from '@shared/work-kind'
 import type { ToolBindingAgentRow, ToolBindingMcpRow } from '@shared/types/plan-features'
 import { useSettingsStore } from '../../stores/settings'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { skillSelectOptions } from '../../utils/skill-option'
-import { pruneToolBindingsForScope } from '../../utils/tool-scope'
 
 const store = useSettingsStore()
 const message = useMessage()
 const { confirm } = useConfirmDialog()
 
-const GENERAL_AGENT_ID = C().agents.generalId
 const agentLabels = agentLabelTable()
 const agentIds = Object.keys(agentLabels) as AgentId[]
 /** MCP 分组名：分组 id 真源 constants agents.groupOf 的推导结果（mcp 组），回落内置兜底文案 */
@@ -282,7 +271,6 @@ const resetting = ref(false)
 const base = ref('')
 const agentPersonas = ref<Record<string, AgentPersonaConfig>>({})
 const toolBindingRows = ref<ToolBindingAgentRow[]>([])
-const scopeRows = ref<ScopeMatrixRow[]>([])
 const skillBindings = ref<Record<string, string[]>>({})
 const loading = ref(true)
 const loadError = ref('')
@@ -298,7 +286,7 @@ const busy = computed(() => saving.value || resetting.value)
 // ── 草稿脏状态（供 SettingsLayout 导航切换守卫拦截）──
 // 快照口径：syncFromStore 后草稿与 store 一致时序列化相等；任一草稿改动即视为未保存
 function draftsSnapshot(): string {
-  return JSON.stringify({ base: base.value, agentPersonas: agentPersonas.value, toolBindingRows: toolBindingRows.value, scopeRows: scopeRows.value, skillBindings: skillBindings.value })
+  return JSON.stringify({ base: base.value, agentPersonas: agentPersonas.value, toolBindingRows: toolBindingRows.value, skillBindings: skillBindings.value })
 }
 const savedSnapshot = ref(draftsSnapshot())
 const panelDirty = computed(() => draftsSnapshot() !== savedSnapshot.value)
@@ -312,36 +300,16 @@ const promptMaxLength = computed(() => store.promptMaxLength || undefined)
  *  与自定义代理面板共用 renderer/utils/skill-option.ts 的同一实现 */
 const skillOptions = computed(() => skillSelectOptions(store.skills))
 
-// ── 作用域硬闸（列表页专用分组）：小说域代理整组不可见、不可绑定 ──
-function scopeOf(agentId: AgentId): string {
-  return scopeRows.value.find(row => row.agentId === agentId)?.scope ?? 'novel'
+// ── 领域归属（固定不可改）：设置页只展示，运行时严格按领域过滤 ──
+function domainOf(agentId: string): WorkDomain {
+  return agentDomainOf(agentId) ?? 'novel'
 }
-const configAgentId = computed<AgentId | null>(() => {
-  const target = configTarget.value
-  return target && target !== 'base' ? target : null
-})
-/** 当前代理可见的工具分组：列表页专用分组仅对作用域含 list 的代理出现 */
-const visibleToolGroups = computed(() => {
-  const scope = configAgentId.value ? scopeOf(configAgentId.value) : 'novel'
-  const listOk = scope === 'list' || scope === 'both'
-  const listOnly = new Set(store.toolBindingListOnlyGroups)
-  return store.toolBindingToolsByGroup.filter(group => listOk || !listOnly.has(group.id))
-})
-/** 被整组隐藏的分组中文名（用于就地说明为何看不到） */
-const hiddenListOnlyLabels = computed(() => {
-  const agentId = configAgentId.value
-  if (!agentId) return ''
-  const scope = scopeOf(agentId)
-  if (scope === 'list' || scope === 'both') return ''
-  const listOnly = new Set(store.toolBindingListOnlyGroups)
-  return store.toolBindingToolsByGroup
-    .filter(group => listOnly.has(group.id))
-    .map(group => group.label)
-    .join('、')
-})
-const listOnlyNote = computed(() =>
-  replacePlaceholder(store.toolBindingNoteListOnly, '{group}', hiddenListOnlyLabels.value)
-)
+function domainLabel(agentId: string): string {
+  return C().agents.domainLabels[domainOf(agentId)]
+}
+function domainDescription(agentId: string): string {
+  return C().agents.domainDescriptions[domainOf(agentId)]
+}
 
 // ── 设置弹窗（base 或单个代理）：页面只读，编辑一律在弹窗内进行 ──
 type ConfigTarget = AgentId | 'base'
@@ -376,12 +344,12 @@ function agentSummary(agentId: AgentId): string {
   parts.push(prefix ? `人设 ${prefix.length} 字` : '未填人设')
   if (persona.complete) parts.push('完整接管')
   if (!persona.includeRuntimeContext) parts.push('不注入上下文')
-  if (agentId === GENERAL_AGENT_ID) {
-    // 通用代理的技能面是已安装全集（即装即用），工具面仍按绑定表逐项统计
+  if (isGeneralAgentId(agentId)) {
+    // 领域通用代理的技能面是本领域已安装全集（即装即用），工具面仍按绑定表逐项统计
     parts.push('全部技能')
     const toolRow = toolBindingRowFor(agentId)
     if (toolRow) parts.push(`工具 ${toolRow.bindings.length} 项`)
-    parts.push(`作用域 ${scopeLabel(agentId)}`)
+    parts.push(`领域 ${domainLabel(agentId)}`)
     return parts.join(' · ')
   }
   const skillIds = skillBindings.value[agentId] ?? []
@@ -393,7 +361,7 @@ function agentSummary(agentId: AgentId): string {
     const factoryOnly = toolRow.factoryBindings.length - toolRow.bindings.filter(entry => toolRow.factoryBindings.includes(entry)).length
     parts.push(factoryOnly > 0 ? `工具 ${toolRow.bindings.length} 项（已取消出厂 ${factoryOnly} 项）` : `工具 ${toolRow.bindings.length} 项`)
   }
-  parts.push(`作用域 ${scopeLabel(agentId)}`)
+  parts.push(`领域 ${domainLabel(agentId)}`)
   return parts.join(' · ')
 }
 
@@ -426,26 +394,6 @@ function serverLabel(server: ToolBindingMcpRow): string {
   return server.connected ? `${server.name}（${server.tools.length} 个工具）` : `${server.name}（未连接）`
 }
 
-function scopeRowFor(agentId: AgentId): ScopeMatrixRow | undefined {
-  return scopeRows.value.find(r => r.agentId === agentId)
-}
-
-// 作用域选项文案真源 C().agents.scopeLabels（list/novel/both 三态，与 AgentScope 联合穷尽）
-const scopeOptions = computed(() =>
-  (Object.entries(C().agents.scopeLabels) as Array<[string, string]>).map(([value, label]) => ({ label, value }))
-)
-
-function scopeLabel(agentId: AgentId): string {
-  const scope = scopeRowFor(agentId)?.scope
-  return scope ? (C().agents.scopeLabels[scope] ?? scope) : '未配置'
-}
-
-function handleScopeChange(agentId: AgentId, value: unknown) {
-  const row = scopeRowFor(agentId)
-  if (!row || !isAgentScope(value)) return
-  row.scope = value
-}
-
 function syncFromStore() {
   base.value = store.agentPresetsBase
   const next: Record<string, AgentPersonaConfig> = {}
@@ -457,7 +405,6 @@ function syncFromStore() {
     bindings: [...row.bindings],
     allowedTools: row.allowedTools === null ? null : [...row.allowedTools],
   }))
-  scopeRows.value = store.scopeRows.map(row => ({ ...row }))
   skillBindings.value = Object.fromEntries(Object.entries(store.skillBindings).map(([agentId, ids]) => [agentId, [...ids]]))
   savedSnapshot.value = draftsSnapshot()
 }
@@ -467,14 +414,13 @@ async function reloadAndSync(): Promise<string> {
   // store.error 是全局共享错误槽且 loadAgentPresets 失败不写入：先经 store.clearError() 清空（统一收口，
   // 禁止组件直接赋值 error=''），避免展示与本次加载无关的陈旧错误
   store.clearError()
-  await Promise.all([store.loadAgentPresets(), store.loadToolBindings(), store.loadScopes(), store.loadSkills()])
-  if (store.agentPresetsState === 'error' || store.toolBindingsState === 'error' || store.scopesState === 'error' || store.skillsState === 'error') {
-    // 按域拼装失败清单：工具绑定/作用域无专属错误槽（load* 失败只写共享 error），
+  await Promise.all([store.loadAgentPresets(), store.loadToolBindings(), store.loadSkills()])
+  if (store.agentPresetsState === 'error' || store.toolBindingsState === 'error' || store.skillsState === 'error') {
+    // 按域拼装失败清单：工具绑定无专属错误槽（load* 失败只写共享 error），
     // 共享 error 被并发清空时逐域回退到固定中文文案，保证失败必有具体指向而非泛化提示
     const failed: string[] = []
     if (store.agentPresetsState === 'error') failed.push(store.agentPresetsError || '代理配置加载失败')
     if (store.toolBindingsState === 'error') failed.push('工具绑定加载失败')
-    if (store.scopesState === 'error') failed.push('代理作用域加载失败')
     if (store.skillsState === 'error') failed.push(store.skillsError || '技能加载失败')
     // store.error 为单值共享槽：多域并发失败时只剩最后写入者的消息——多域失败以逐域清单优先，
     // 单域失败才回退共享槽（其可能携带更具体的 IPC 错误原因）
@@ -533,17 +479,13 @@ async function persistAll(): Promise<boolean> {
   try {
     const personasPayload: Record<string, AgentPersonaConfig> = {}
     for (const agentId of agentIds) personasPayload[agentId] = { ...personaValue(agentId) }
-    // 提交的作用域表（本批草稿）：工具绑定必须按它裁剪，且作用域先落盘——
-    // 主进程的工具绑定保存按磁盘上的作用域裁决，顺序反了会拿旧 scope 判新勾选（双向都失败，见 util 注释）
-    const submittedScopes = new Map<string, AgentScope>(scopeRows.value.map(row => [row.agentId, row.scope]))
     const steps: Array<{ label: string; run: () => Promise<boolean> }> = [
       { label: '代理配置', run: () => store.saveAgentPresets({ base: base.value, agents: personasPayload }) },
-      { label: '代理作用域', run: () => store.saveScopes(scopeRows.value.map(row => ({ ...row }))) },
       {
         label: '工具绑定',
         run: () => store.saveToolBindings(toolBindingRows.value.map(row => ({
           agentId: row.agentId,
-          bindings: pruneToolBindingsForScope(row.bindings, submittedScopes.get(row.agentId)),
+          bindings: [...row.bindings],
         }))),
       },
       { label: '技能绑定', run: () => store.saveSkillBindings(Object.fromEntries(Object.entries(skillBindings.value).map(([agentId, ids]) => [agentId, [...ids]]))) }
@@ -552,8 +494,6 @@ async function persistAll(): Promise<boolean> {
       const ok = await step.run()
       if (!ok) {
         const reason = store.error || `保存${step.label}失败`
-        // 部分落盘 = 磁盘处于混合态（如代理配置已写、权限未写）：明确告知并重试引导，
-        // 与 handleResetDefaults 防范「混合磁盘终态」的口径一致
         message.error(savedParts.length
           ? `${reason}（已保存：${savedParts.join('、')}；未保存：${steps.slice(steps.indexOf(step)).map(s => s.label).join('、')}。磁盘配置处于部分保存状态，请重试保存全部配置）`
           : reason)
@@ -563,10 +503,7 @@ async function persistAll(): Promise<boolean> {
     }
 
     syncFromStore()
-    // 本次保存已覆盖外部改动：陈旧警示必须清掉（否则用户以为仍有冲突，可能误点「重新加载」丢弃刚保存的草稿）
     externalChangeNotice.value = false
-    // 作用域保存警示（目录映射引用/小说窗无可用代理）：保存已生效，警示逐条提示不阻断成功回执
-    for (const warning of store.scopeSaveWarnings) message.warning(warning)
     message.success('代理配置已保存，下次对话生效')
     return true
   } finally {

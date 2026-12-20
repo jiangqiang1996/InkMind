@@ -155,7 +155,7 @@ test.beforeAll(async () => {
   // 播种到当前工作空间：绑定 + mock 供应商条目与主进程真 safeStorage 密文凭据
   const agentDir = join(session.workspaceRoot, '.inkmind')
   await mkdir(agentDir, { recursive: true })
-  await seedTestModel(agentDir, target, plain => encryptTestSecret(appSession().app, plain), { agentIds: ['general'] })
+  await seedTestModel(agentDir, target, plain => encryptTestSecret(appSession().app, plain), { agentIds: ['novel-general'] })
   workspace = await openWorkspace()
 })
 

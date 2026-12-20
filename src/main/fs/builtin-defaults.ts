@@ -10,6 +10,7 @@ import { DEFAULTS_DIR_NAME, CONSTANTS_FILE } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { writeLog } from '../logger.js'
 import { isAgentScope, type AgentId, type AgentScope } from '../../shared/types/agent.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 
 import { describeError } from '../../shared/error-text.js'
 import { pathContains } from './path-fence.js'
@@ -210,8 +211,8 @@ export async function readBundledSkillBindings(): Promise<Record<string, string[
   const result: Record<string, string[]> = {}
   for (const [agentId, value] of Object.entries(bindings as Record<string, unknown>)) {
     assertSafeEntryKey(agentId, relPath)
-    if (agentId === C().agents.generalId) {
-      throw new Error(`内置默认值文件无效（${relPath}）：通用代理走技能全集豁免，不接受 general 行`)
+    if (agentId === 'novel-general' || agentId === 'screenplay-general' || agentId === 'global') {
+      throw new Error(`内置默认值文件无效（${relPath}）：领域通用代理走技能全集豁免，不接受通用代理行`)
     }
     result[agentId] = assertScopeArray(value, relPath, `bindings.${agentId}`)
   }
@@ -230,17 +231,30 @@ export async function readBundledDisabledSkills(): Promise<string[]> {
   return disabled.filter((item): item is string => typeof item === 'string')
 }
 
-/** 出厂目录映射（defaults/agents/directory-mapping.json）：路径前缀 → 代理 */
-export async function readBundledDirectoryMapping(): Promise<Record<string, AgentId>> {
-  const relPath = directoryMappingJson()
-  const parsed = await readBundleJsonObject(relPath)
+export type DirectoryMapping = Record<WorkKind, Record<string, AgentId>>
+
+function parseDirectoryMappingKind(parsed: Record<string, unknown>, relPath: string, kind: WorkKind): Record<string, AgentId> {
+  const section = parsed[kind]
+  if (!section || typeof section !== 'object' || Array.isArray(section)) {
+    throw new Error(`内置默认值文件无效（${relPath}）：缺少 ${kind} 映射对象`)
+  }
   const result: Record<string, AgentId> = {}
-  for (const [prefix, agentId] of Object.entries(parsed)) {
+  for (const [prefix, agentId] of Object.entries(section as Record<string, unknown>)) {
     assertSafeEntryKey(prefix, relPath)
-    if (typeof agentId !== 'string') throw new Error(`内置默认值文件无效（${relPath}）：${prefix} 的代理 ID 必须是字符串`)
+    if (typeof agentId !== 'string') throw new Error(`内置默认值文件无效（${relPath}）：${kind}.${prefix} 的代理 ID 必须是字符串`)
     result[prefix] = agentId as AgentId
   }
   return result
+}
+
+/** 出厂目录映射（defaults/agents/directory-mapping.json）：按作品领域分开的「路径前缀 → 代理」 */
+export async function readBundledDirectoryMapping(): Promise<DirectoryMapping> {
+  const relPath = directoryMappingJson()
+  const parsed = await readBundleJsonObject(relPath)
+  return {
+    novel: parseDirectoryMappingKind(parsed, relPath, 'novel'),
+    screenplay: parseDirectoryMappingKind(parsed, relPath, 'screenplay'),
+  }
 }
 
 /** 出厂作用域矩阵（defaults/agents/scope-matrix.json）：代理 ID → list/novel/both；

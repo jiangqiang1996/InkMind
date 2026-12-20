@@ -113,11 +113,13 @@ describe('跨技能命名禁令', () => {
         }
       }
       for (const [label, text] of surfaces) {
+        // 本技能自身的 id 与展示名可能以另一技能名为前缀/后缀（如 screenplay-web-research 含 web-research）
+        const ownCleared = text.replaceAll(skill.id, '').replaceAll(skill.displayName, '')
         for (const other of skills) {
           if (other.id === skill.id) continue
           for (const name of [other.id, other.displayName]) {
             if (HOST_GATE_ALLOWLIST.has(name)) continue
-            if (text.includes(name)) violations.push(`${skill.id} 的 ${label} 指名了 ${other.id}（${name}）`)
+            if (ownCleared.includes(name)) violations.push(`${skill.id} 的 ${label} 指名了 ${other.id}（${name}）`)
           }
         }
       }

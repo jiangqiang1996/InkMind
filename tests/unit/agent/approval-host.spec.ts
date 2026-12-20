@@ -122,7 +122,7 @@ function installHost(windowAvailable = true): void {
 
 function identity(overrides: Partial<AgentIdentity> = {}): AgentIdentity {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd: NOVEL,
     agentDir: resolve(NOVEL, '.inkmind'),
     scope: { novelId: 'nv-1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -291,7 +291,7 @@ describe('approval host', () => {
       await vi.waitFor(() => expect(askedCalls()).toHaveLength(1))
       expect(askPayload()).toMatchObject({
         toolName: 'write',
-        agentId: 'writer',
+        agentId: 'novel-writer',
         ownerNovelId: 'nv-1',
         hostSurface: 'novel',
         taskId: 't1',

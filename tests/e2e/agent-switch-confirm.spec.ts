@@ -112,15 +112,15 @@ test.describe('切换代理与新建会话二次确认', () => {
     const before = await sendUnboundMessage(ws, '切换确认探针甲')
     expect(before).toBeGreaterThan(0)
 
-    await selectAgent(ws, AGENT.writer)
+    await selectAgent(ws, AGENT['novel-writer'])
     const dialog = ws.locator('.n-dialog').filter({ hasText: '切换代理' })
     await expect(dialog).toBeVisible({ timeout: 10_000 })
-    await expect(dialog).toContainText(AGENT.writer)
+    await expect(dialog).toContainText(AGENT['novel-writer'])
     await ws.screenshot({ path: join(e2eResultsRoot, 'agent-switch-confirm', '切换确认框.png') })
 
     await dialog.getByRole('button', { name: '取消' }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })
-    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText('通用代理')
+    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText('小说通用代理')
     expect(await ws.locator('.chat-message').count()).toBe(before)
   })
 
@@ -128,12 +128,12 @@ test.describe('切换代理与新建会话二次确认', () => {
     const ws = await openWorkspace()
     const before = await sendUnboundMessage(ws, '切换保留探针甲')
     expect(before).toBeGreaterThan(0)
-    await selectAgent(ws, AGENT.writer)
+    await selectAgent(ws, AGENT['novel-writer'])
     const dialog = ws.locator('.n-dialog').filter({ hasText: '切换代理' })
     await expect(dialog).toBeVisible({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '切换代理', exact: true }).click()
     await expect(dialog).toBeHidden({ timeout: 10_000 })
-    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText(AGENT.writer)
+    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText(AGENT['novel-writer'])
     // 切换不再清消息：会话标识延续、消息流原样保留，上一身份的可见对话被压成 handoff
     // 注入新身份首轮（旧工具调用块直接 resume 到新工具面会让 anthropic-messages 400）
     expect(await ws.locator('.chat-message').count()).toBe(before)
@@ -148,11 +148,11 @@ test.describe('切换代理与新建会话二次确认', () => {
 
   test('SW-03: 无历史时切换代理 → 不弹确认框直接切换', async () => {
     const ws = await openWorkspace()
-    await selectAgent(ws, AGENT.outline)
+    await selectAgent(ws, AGENT['novel-outline'])
     // 缺席证明：等待一帧确认框可能出现的窗口后断言仍隐藏，且代理已切换
     await ws.waitForTimeout(2000)
     await expect(ws.locator('.n-dialog').filter({ hasText: '切换代理' })).toBeHidden()
-    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText(AGENT.outline)
+    await expect(ws.locator('.workspace-panel.open .agent-select')).toContainText(AGENT['novel-outline'])
   })
 
   test('SW-04: 有历史时新建会话 → 取消保留消息，确认清空', async () => {

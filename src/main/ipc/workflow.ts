@@ -2,8 +2,11 @@
 import { ipcMain } from 'electron'
 import { C } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
-import { getWorkspaceRoot } from '../fs/workspace-init.js'
+import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
+import { getNovelRecord } from '../fs/novel-ops.js'
+import { resolveProjectKind } from '../fs/project-kind.js'
 import { requireInkmindDir } from './workspace-dir.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { requireRecord, requireSafeId } from './validation.js'
 import { writeLog } from '../logger.js'
 import {
@@ -15,7 +18,7 @@ import {
   updateWorkflow,
 } from '../workflow/definition-store.js'
 import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
-import { hasActiveWorkflowRun, hasActiveWorkflowRunForWorkflow } from '../workflow/run-registry.js'
+import { hasActiveWorkflowRun, hasActiveWorkflowRunForWorkflow, isWorkflowStartInProgress } from '../workflow/run-registry.js'
 import {
   abortWorkflow,
   ensureWorkflowStartAllowed,
@@ -40,7 +43,7 @@ async function requireNovelContext(
   windowManager: WindowManager,
   event: Electron.IpcMainInvokeEvent | null | undefined,
   requestedNovelId: unknown,
-): Promise<{ novelId: string; cwd: string }> {
+): Promise<{ novelId: string; cwd: string; projectKind: WorkKind }> {
   let novelId: string | null = null
   if (requestedNovelId !== undefined && requestedNovelId !== null) {
     if (typeof requestedNovelId !== 'string' || !requestedNovelId || !windowManager.getNovelCwd(requestedNovelId)) {
@@ -58,7 +61,8 @@ async function requireNovelContext(
   if (!root) throw new Error(C().uiMessages.workspaceNotReady)
   const cwd = windowManager.getNovelCwd(novelId)
   if (!cwd) throw new Error('小说窗口未打开')
-  return { novelId, cwd }
+  const record = await getNovelRecord(root, novelId, getAppConfigPath())
+  return { novelId, cwd, projectKind: resolveProjectKind(record, cwd) }
 }
 
 function optionalName(value: unknown, required = false): string | undefined {
@@ -89,30 +93,40 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
 
   ipcMain.handle(C().ipcChannels.WORKFLOW_CREATE, async (event, data: unknown): Promise<WorkflowCreateResponse> => {
     const input = requireRecord(data, '工作流创建参数无效')
-    const { novelId, cwd } = await requireNovelContext(windowManager, event, input.novelId)
+    const { novelId, cwd, projectKind } = await requireNovelContext(windowManager, event, input.novelId)
     const name = optionalName(input.name, true)!
     const description = optionalDescription(input.description)
+    let templateId: string | undefined
+    if (input.templateId !== undefined) {
+      if (typeof input.templateId !== 'string' || !input.templateId.trim() || input.templateId.includes('\0')) {
+        throw new Error('工作流模板无效')
+      }
+      templateId = input.templateId.trim()
+    }
     const workflow = await createWorkflow(cwd, {
       novelId,
       name,
+      projectKind,
+      agentDir: await requireInkmindDir(),
       ...(description !== undefined ? { description } : {}),
+      ...(templateId !== undefined ? { templateId } : {}),
     })
     return { workflow }
   })
 
   ipcMain.handle(C().ipcChannels.WORKFLOW_UPDATE, async (event, data: unknown): Promise<WorkflowUpdateResponse> => {
     const input = requireRecord(data, '工作流更新参数无效')
-    const { novelId, cwd } = await requireNovelContext(windowManager, event, input.novelId)
+    const { novelId, cwd, projectKind } = await requireNovelContext(windowManager, event, input.novelId)
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
     const name = optionalName(input.name)
     const description = optionalDescription(input.description)
+    if (hasActiveWorkflowRunForWorkflow(novelId, workflowId) || isWorkflowStartInProgress(novelId)) {
+      throw new Error('该工作流正在运行，请先中止运行再修改工作流定义')
+    }
     if (input.graph !== undefined) {
-      if (hasActiveWorkflowRunForWorkflow(novelId, workflowId)) {
-        throw new Error('该工作流正在运行，请先中止运行再修改工作流定义')
-      }
       const parsed = parseWorkflowGraph(input.graph)
       if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流图无效')
-      await assertWorkflowAgentsRegistered(await requireInkmindDir(), parsed.graph)
+      await assertWorkflowAgentsRegistered(await requireInkmindDir(), parsed.graph, projectKind)
     }
     const workflow = await updateWorkflow(cwd, {
       novelId,
@@ -129,7 +143,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
     const input = requireRecord(data, '工作流删除参数无效')
     const { novelId, cwd } = await requireNovelContext(windowManager, event, input.novelId)
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
-    if (hasActiveWorkflowRunForWorkflow(novelId, workflowId)) throw new Error('该工作流正在运行，请先中止运行再删除')
+    if (hasActiveWorkflowRunForWorkflow(novelId, workflowId) || isWorkflowStartInProgress(novelId)) throw new Error('该工作流正在运行，请先中止运行再删除')
     const deleted = await deleteWorkflow(cwd, novelId, workflowId)
     if (deleted) writeLog('info', 'workflow', `workflow_deleted novel=${novelId} workflow=${workflowId}`)
     return { deleted }
@@ -137,7 +151,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
 
   ipcMain.handle(C().ipcChannels.WORKFLOW_RUN, async (event, data: unknown): Promise<WorkflowRunResponse> => {
     const input = requireRecord(data, '工作流运行参数无效')
-    const { novelId, cwd } = await requireNovelContext(windowManager, event, input.novelId)
+    const { novelId, cwd, projectKind } = await requireNovelContext(windowManager, event, input.novelId)
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
     if (input.input !== undefined && typeof input.input !== 'string') throw new Error('任务输入无效')
     if (typeof input.input === 'string' && (input.input.length > C().workflow.inputMaxLength || input.input.includes('\0'))) {
@@ -148,7 +162,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
     const workflow = await getWorkflow(cwd, novelId, workflowId)
     if (!workflow) throw new Error(C().workflow.ui.notFound)
     const { runId } = await startWorkflow(
-      { windowManager, cwd, novelId, agentDir: await requireInkmindDir() },
+      { windowManager, cwd, novelId, projectKind, agentDir: await requireInkmindDir() },
       { workflowId, ...(input.input !== undefined ? { input: input.input } : {}) },
     )
     return { runId, accepted: true }

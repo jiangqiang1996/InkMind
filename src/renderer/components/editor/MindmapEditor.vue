@@ -1201,11 +1201,12 @@ function validateSource(value: string): void {
 }
 function onSourceInput(value: string): void {
   validateSource(value)
+  window.clearTimeout(saveTimer)
+  saveTimer = undefined
   if (sourceErrors.value.length === 0 && value !== sourceBaseline.value) {
     // 合法即自动落盘（与画布面同款防抖）；非法停在草稿态并显式报错
     saveState.value = 'dirty'
-    window.clearTimeout(saveTimer)
-    saveTimer = window.setTimeout(() => { void saveSource() }, C().editor.saveDebounceMs)
+    saveTimer = window.setTimeout(() => { saveTimer = undefined; void saveSource() }, C().editor.saveDebounceMs)
   }
 }
 async function saveSource(): Promise<boolean> {
@@ -1256,8 +1257,11 @@ async function applySourceAndReturn(): Promise<void> {
   void nextTick(() => renderMap(true, false))
 }
 function discardSource(): void {
+  window.clearTimeout(saveTimer)
+  saveTimer = undefined
   sourceDraft.value = sourceBaseline.value
   validateSource(sourceDraft.value)
+  sourceErrors.value = []
   saveState.value = 'clean'
 }
 function switchToMap(): void {
@@ -1329,7 +1333,6 @@ const { persist, waitIdle } = useOutlineCasPersist({
     }
     return serializeMindmap(doc.value)
   },
-  reloadKeepMode: () => load(true),
   error,
 })
 async function saveActive(): Promise<void> {

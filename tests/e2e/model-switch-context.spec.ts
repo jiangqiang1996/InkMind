@@ -110,7 +110,7 @@ test.beforeAll(async () => {
   await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
   session = await launchElectronSession('model-switch-context', { workspaceRoot })
   await seedRealModelConfig(session, modelB!)
-  await seedRealModelConfig(session, modelA!, { agentIds: ['general'] })
+  await seedRealModelConfig(session, modelA!, { agentIds: ['novel-general'] })
 })
 
 test.afterAll(async () => {

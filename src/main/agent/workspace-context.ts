@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { C } from '../../shared/app-config.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { getAppConfigDir, getWorkspaceRoot } from '../fs/workspace-init.js'
 
 /** 在上下文边界统一归一化路径，使等价写法共享同一个键。
@@ -82,8 +83,11 @@ export function injectReadPolicy(
  * 区间是运行期事实，由 count_words、章节写入/提交回执与 script（action=inspect）自动核对；宿主只负责讲清口径与工具用法。
  * 文案为空返回 null（宁可不注入，也不注入没有可执行内容的空段）。
  */
-export function buildWordCountPolicy(): string | null {
-  const text = C().writing.wordCountInstruction
+export function buildWordCountPolicy(projectKind: WorkKind | null): string | null {
+  if (!projectKind) return null
+  const text = projectKind === 'screenplay'
+    ? C().writing.screenplayWordCountInstruction
+    : C().writing.wordCountInstruction
   return text ? text : null
 }
 
@@ -97,8 +101,11 @@ export function injectWordCountPolicy(
 
 /** 正文格式与产物冲突优先级硬规则：以 systemPrompt.section 注入，不依赖可被作者改写的
  *  工作空间 AGENTS.md（存量工作空间不会随安装包更新该文件），保证新旧工作空间同口径。 */
-export function injectWritingPolicy(systemPrompt: SystemPromptSectionSink): void {
-  const text = C().writing.writingPolicyInstruction
+export function injectWritingPolicy(systemPrompt: SystemPromptSectionSink, projectKind: WorkKind | null): void {
+  if (!projectKind) return
+  const text = projectKind === 'screenplay'
+    ? C().writing.screenplayWritingPolicyInstruction
+    : C().writing.writingPolicyInstruction
   if (!text) return
   systemPrompt.section({ name: 'inkmind:writing-policy', order: C().limits.writingPolicyOrder, text })
 }

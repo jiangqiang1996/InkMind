@@ -106,7 +106,8 @@ describe('小说导出导入全链路', () => {
     // 真实版本历史（git 提交）与工作流定义
     const repository = new VersionRepository(novel.path, novel.id)
     await repository.write({ filePath: '伏笔/伏笔台账.md', content: '伏笔原文', source: 'user' })
-    await createWorkflow(novel.path, { novelId: novel.id, name: '写章' })
+    await mkdir(join(workspaceRoot, INKMIND_DIR), { recursive: true })
+    await createWorkflow(novel.path, { novelId: novel.id, name: '写章', projectKind: 'novel', agentDir: join(workspaceRoot, INKMIND_DIR) })
 
     const zipPath = join(workspaceTmpRoot, 'history.zip')
     await exportNovelArchive(novel.path, zipPath, { name: novel.name, createdAt: novel.createdAt }, '0.1.0')

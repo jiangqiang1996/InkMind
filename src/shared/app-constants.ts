@@ -94,7 +94,9 @@ interface SkillCreateConfig {
 
 /** 技能可见性段（技能管理面板文案单源；装法/停用/密钥补齐/冲突提示/空态） */
 interface SkillsUiConfig {
-  ui: Record<string, string>
+  ui: Record<string, string> & {
+    categories: Record<'novel' | 'screenplay' | 'global', string>
+  }
   /** 目录树与只读编辑器的体量闸门（真源 skills.browser） */
   browser: SkillBrowserConfig
   /** 对话创建技能段（真源 skills.create） */
@@ -1038,10 +1040,14 @@ interface AgentReadPolicyConfig {
 }
 
 interface AgentRegistryConfig {
-  /** 通用代理 ID（技能全集豁免与目录映射兜底） */
-  generalId: AgentId
-  /** 写作代理 ID（正文事务车道的默认执笔身份） */
-  writerId: AgentId
+  /** 小说通用代理 ID（小说领域技能全集豁免） */
+  novelGeneralId: AgentId
+  /** 剧本通用代理 ID（剧本领域技能全集豁免） */
+  screenplayGeneralId: AgentId
+  /** 小说正文代理 ID */
+  novelWriterId: AgentId
+  /** 剧本正文代理 ID */
+  screenplayWriterId: AgentId
   /** 委派工具名（delegate_task）：小说域与列表域共用，可用性由绑定表裁决；只读会话硬拒绝同一键（dsh-tools readonlyDeniedTool） */
   delegationToolName: string
   /** 代理 ID → 中文标签（AgentId 真源派生自本表键集） */
@@ -1054,6 +1060,8 @@ interface AgentRegistryConfig {
   auditDenyToolNames: string[]
   /** 代理作用域 → 中文标签（设置页作用域选择器；AgentScope 三态 list/novel/both） */
   scopeLabels: Record<AgentScope, string>
+  domainLabels: Record<'novel' | 'screenplay' | 'global', string>
+  domainDescriptions: Record<'novel' | 'screenplay' | 'global', string>
   /** 作用域保存警示文案模板（{names} 为被目录映射引用的代理名列表；设置页保存前提示） */
   scopeWarnings: { directoryMapped: string; noNovelAgent: string }
   /** 工具 id → 中文展示标签（聊天工具卡片与代理配置面板共用） */
@@ -1085,10 +1093,6 @@ interface AgentRegistryConfig {
   bindingNote: string
   /** 系统命令工具的风险提示文案 */
   bindingNoteShell: string
-  /** 列表页专用分组被隐藏时的说明文案（{group} 为分组中文名） */
-  bindingNoteListOnly: string
-  /** 列表页专用工具被授予小说域代理时的拒绝文案（{tool} 为工具名） */
-  bindingRejectListOnly: string
   /** 跨代理上下文交接块的文案模板（{from}/{to} 为代理中文名，{text} 为上轮对话文字稿） */
   handoffBlockTemplate: string
   /** 代理温度取值域（代理温度的唯一真源：设置页输入框与 main 请求装配同读） */
@@ -1103,8 +1107,8 @@ interface AgentRegistryConfig {
 }
 
 interface PathConfig {
-  /** 工作空间 AGENTS.md 种子正文模板（{name} 占位） */
-  workspaceInstructionsSeedTemplate: string
+  /** 项目级 AGENTS.md 种子正文模板（按作品领域隔离；{name} 占位） */
+  workspaceInstructionsSeedTemplates: { novel: string; screenplay: string }
   /** 工作空间根指令文件名（注入代理上下文的项目根基线） */
   workspaceInstructionsFile: string
   /** 出厂已删除的产物路径（小说级收敛：目录删整棵、文件删单个；启动/打开时物理清理） */
@@ -1451,15 +1455,14 @@ interface WorkflowConfig {
   inputMaxLength: number
   titleMaxLength: number
   instructionMaxLength: number
-  criteriaMaxLength: number
   agentIdMaxLength: number
   pathMaxLength: number
   nodeIdMaxLength: number
   nodesMaxLength: number
   edgesMaxLength: number
   writesMaxLength: number
-  defaultMaxVisits: number
-  maxVisitsLimit: number
+  loopItemsMaxLength: number
+  loopItemMaxLength: number
   attemptLimit: number
   retryBackoffMs: number[]
   runRetentionLimit: number
@@ -1468,10 +1471,8 @@ interface WorkflowConfig {
   handoffContextMaxChars: number
   artifactExcerptMaxChars: number
   artifactReadMaxBytes: number
-  defaultAgentId: string
-  defaultReviewerAgentId: string
   promptStall: { idleMs: number; checkIntervalMs: number; reason: string }
-  tools: { promptWrite: string[]; promptReadonly: string[]; review: string[] }
+  tools: { promptWrite: string[]; promptReadonly: string[]; decision: string[] }
   ui: Record<string, string>
 }
 
@@ -2021,10 +2022,14 @@ interface WritingConfig {
   rangeSeparator: string
   /** 区间上限的合法最大值（防误填撑爆体检与工具回执语义） */
   rangeMaxValue: number
-  /** 字数硬约束注入文案（静态政策；区间由 count_words 与写入回执自动核对） */
+  /** 小说章节字数硬约束注入文案（静态政策；区间由 count_words 与写入回执自动核对） */
   wordCountInstruction: string
-  /** 正文格式与产物冲突优先级硬规则文案（全代理系统提示段） */
+  /** 剧本区间硬约束注入文案（静态政策；区间由 script action=inspect 自动核对） */
+  screenplayWordCountInstruction: string
+  /** 小说正文格式与产物冲突优先级硬规则文案 */
   writingPolicyInstruction: string
+  /** 剧本格式与产物冲突优先级硬规则文案 */
+  screenplayWritingPolicyInstruction: string
   /** 章节段落缩进（两个全角空格 U+3000；装配器施加，正文体检的缩进相关判定同此口径） */
   bodyIndent: string
   /** 章节标题行装配（序号取自文件名的章号，标题取自文件名标题段或模型首行） */

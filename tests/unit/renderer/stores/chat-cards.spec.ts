@@ -25,7 +25,7 @@ function seedStreamingTask(store: ReturnType<typeof useChatStore>): void {
 }
 
 function subEvent(phase: SubSessionEventPayload['phase'], extra: Partial<SubSessionEventPayload> = {}): SubSessionEventPayload {
-  return { taskId: 'task-1', subTaskId: 'sub-1', agentId: 'writer', phase, ...extra }
+  return { taskId: 'task-1', subTaskId: 'sub-1', agentId: 'novel-writer', phase, ...extra }
 }
 
 describe('会话卡片 store：子代理内部会话数据流', () => {

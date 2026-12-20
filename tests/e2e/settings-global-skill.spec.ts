@@ -247,7 +247,7 @@ test('代理配置：工具绑定取消勾选并保存落盘 tool-bindings.json'
   await gotoPanel('代理配置')
   const panel = settings.locator('.agents-prompt-panel')
   // loadAll 完成后配置列表可见（加载中为骨架屏，失败为错误 alert）
-  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计代理' })
+  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计' })
   await expect(agentItem).toBeVisible({ timeout: 20_000 })
 
   // 编辑一律经「设置」弹窗：打开世界观代理的弹窗
@@ -278,8 +278,8 @@ test('代理配置：工具绑定取消勾选并保存落盘 tool-bindings.json'
   // 磁盘为独立信息源：worldview 移除 write，委派族恒不在条目内
   const bindingsPath = join(session.workspaceRoot, '.inkmind', 'agents', 'tool-bindings.json')
   const bindings = await readJson<{ bindings: Record<string, string[]> }>(bindingsPath)
-  expect(bindings.bindings.worldview, 'tool-bindings.json 应包含 worldview 条目').toBeDefined()
-  expect(bindings.bindings.worldview).not.toContain('write')
-  expect(bindings.bindings.worldview).toEqual(expect.arrayContaining(['read']))
-  expect(bindings.bindings.worldview).not.toEqual(expect.arrayContaining(['subagent', 'fork_subagent']))
+  expect(bindings.bindings['novel-worldview'], 'tool-bindings.json 应包含 novel-worldview 条目').toBeDefined()
+  expect(bindings.bindings['novel-worldview']).not.toContain('write')
+  expect(bindings.bindings['novel-worldview']).toEqual(expect.arrayContaining(['read']))
+  expect(bindings.bindings['novel-worldview']).not.toEqual(expect.arrayContaining(['subagent', 'fork_subagent']))
 })

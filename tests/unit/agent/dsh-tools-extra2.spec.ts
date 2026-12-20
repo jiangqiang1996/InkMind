@@ -100,7 +100,7 @@ afterEach(() => {
 function bindAgent(cwd: string, overrides: Partial<AgentIdentity> = {}): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: 'n-dsh2', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

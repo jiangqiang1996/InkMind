@@ -81,13 +81,13 @@ beforeAll(async () => {
     mkdir(join(agentDir, 'agents'), { recursive: true }),
     mkdir(join(agentDir, 'skills'), { recursive: true }),
   ])
-  await writeRealModelBindings(agentDir, target!, { agentIds: ['writer', 'general'] })
+  await writeRealModelBindings(agentDir, target!, { agentIds: ['novel-writer', 'novel-general'] })
   await seedRealModelProvider(agentDir, target!, identityCipher)
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      writer: ['read', 'write', 'count_words'],
-      general: ['read', 'write', 'count_words', 'inspect_body'],
+      'novel-writer': ['read', 'write', 'count_words'],
+      'novel-general': ['read', 'write', 'count_words', 'inspect_body'],
     },
   }), 'utf-8')
   await writeFile(join(agentDir, 'agent-presets.yml'), serializeAgentPresets({
@@ -108,9 +108,9 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
     const { readRun, readAttemptDetail, writeGraphSnapshot, writeRun } = await import('../../src/main/workflow/run-store.js')
     const { getVersionRepository } = await import('../../src/main/agent/version-repository.js')
 
-    const base = await createWorkflow(novelDir, { novelId: NOVEL_ID, name: '真模型工作流' })
+    const base = await createWorkflow(novelDir, { novelId: NOVEL_ID, name: '真模型工作流', projectKind: 'novel', agentDir })
     const promptId = base.graph.nodes.find(node => node.kind === 'prompt')!.id
-    const reviewId = base.graph.nodes.find(node => node.kind === 'review')!.id
+    const reviewId = 'd-1'
     const graph: WorkflowGraph = {
       entryNodeId: promptId,
       nodes: [
@@ -120,17 +120,17 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
           title: '写雨夜开头',
           position: { x: 80, y: 160 },
           instruction: '请调用 write 工具，把一段约 80 字的中文小说开头写入文件 资料/雨夜开头.md，内容必须包含雨夜、剑客、酒馆三个元素。写完后用一句话总结你写了什么。',
-          agentId: 'writer',
+          agentId: 'novel-writer',
           outputMode: 'write',
           writes: ['资料/雨夜开头.md'],
         },
         {
           id: reviewId,
-          kind: 'review',
-          title: '审查开头文件',
+          kind: 'decision',
+          title: '判断开头文件',
           position: { x: 460, y: 160 },
-          criteria: '检查 资料/雨夜开头.md 是否已写入且内容是一段包含雨夜、剑客/酒馆元素的中文小说开头。只要文件存在且内容相关就判定 pass=true；仅当内容明显缺失或完全无关时 pass=false 并给出 defects 与 requiredFixes。',
-          agentId: 'general',
+          instruction: '检查 资料/雨夜开头.md 是否已写入且内容是一段包含雨夜、剑客/酒馆元素的中文小说开头。只要文件存在且内容相关就判定 pass=true；仅当内容明显缺失或完全无关时 pass=false 并给出 defects 与 requiredFixes。',
+          agentId: 'novel-general',
         },
       ],
       edges: [
@@ -164,6 +164,7 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
       run,
       graph,
       fresh: true,
+      projectKind: 'novel',
     })
     await entry.settled
 
@@ -191,8 +192,8 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
     expect(reviewDetail!.sessionKey).toMatch(new RegExp(`^wf:${runId}:${reviewId}:v1:a1:`))
     expect(promptDetail!.sessionKey).not.toBe(reviewDetail!.sessionKey)
     expect(promptDetail!.prompt).toContain('【无人值守执行规则】')
-    expect(reviewDetail!.prompt).toContain('【无人值守审查规则】')
-    expect(reviewDetail!.prompt).toContain('【被审查节点交接】')
+    expect(reviewDetail!.prompt).toContain('【无人值守判断规则】')
+    expect(reviewDetail!.prompt).toContain('【上下游上下文】')
     expect(reviewDetail!.verdict).toMatchObject({ pass: true })
 
     // 产物已写入且交接/审查落盘

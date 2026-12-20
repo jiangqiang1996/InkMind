@@ -13,20 +13,16 @@ import type { ToolBindingMcpRow, ToolBindingToolRow } from '@shared/types/plan-f
 /**
  * 内置工具选项：按分组 id 归拢，选项 label 展示名、value 为工具名（写回绑定清单的形态）。
  * MCP 工具不进内建选项（其可见性由整台通配项裁决，见 mcpOptions）。
- * `listOnlyGroups` 真源 constants.agents.listOnlyToolGroups：小说作用域的代理不出现这些分组
- * （作用域硬闸的展示侧；保存侧与装配侧各有一道，见 main/ipc/settings.ts、main/agent/tool-binding.ts）。
+ * 设置页展示全部工具，运行时按代理领域过滤实际可用工具。
  */
 export function toolSelectOptions(
   tools: readonly ToolBindingToolRow[],
   mcpServers: readonly ToolBindingMcpRow[],
   groups: Record<string, string>,
-  listOnlyGroups: readonly string[] = [],
 ): SelectGroupOption[] {
-  const blocked = new Set(listOnlyGroups)
   const byGroup = new Map<string, SelectOption[]>()
   for (const tool of tools) {
     if (tool.mcp) continue
-    if (blocked.has(tool.group)) continue
     const bucket = byGroup.get(tool.group)
     const option: SelectOption = { label: tool.label && tool.label !== tool.name ? `${tool.name}（${tool.label}）` : tool.name, value: tool.name }
     if (bucket) bucket.push(option)

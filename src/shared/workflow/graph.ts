@@ -1,15 +1,20 @@
-// 工作流图校验与节点/边构造（主进程与渲染层共用的纯函数真源）
+// 工作流图校验、节点/边构造与布局（主进程与渲染层共用的纯函数真源）
 import { C, compiledRegex } from '../app-config.js'
 import { INKMIND_DIR } from '../protocol.js'
 import { isSafeRelativePath, normalizePathSegmentForCompare } from '../rel-path.js'
 import { agentIds } from '../types/agent.js'
+import type { WorkKind } from '../work-kind.js'
+import { WORKFLOW_ITEM_PLACEHOLDER } from '../types/workflow.js'
 import type {
+  WorkflowDecisionNode,
   WorkflowEdge,
   WorkflowEdgeWhen,
   WorkflowGraph,
+  WorkflowLoopNode,
   WorkflowNode,
+  WorkflowNodeKind,
+  WorkflowPoint,
   WorkflowPromptNode,
-  WorkflowReviewNode,
   WorkflowViewport,
 } from '../types/workflow.js'
 
@@ -38,7 +43,7 @@ function isSafeId(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max && compiledRegex(C().validation.safeIdPattern).test(value)
 }
 
-export function newWorkflowUid(prefix: 'p' | 'r' | 'e'): string {
+export function newWorkflowUid(prefix: 'p' | 'd' | 'l' | 'e'): string {
   const raw = typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID().replace(/-/g, '')
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
@@ -50,7 +55,7 @@ export function isWorkflowNodeId(value: unknown): value is string {
 }
 
 /** 校验位置对象（节点与视口共用） */
-export function normalizeWorkflowPoint(raw: unknown): { x: number; y: number } | null {
+export function normalizeWorkflowPoint(raw: unknown): WorkflowPoint | null {
   if (!isRecord(raw) || !isFiniteNumber(raw.x) || !isFiniteNumber(raw.y)) return null
   return { x: raw.x, y: raw.y }
 }
@@ -59,6 +64,50 @@ export function normalizeWorkflowViewport(raw: unknown): WorkflowViewport | null
   if (!isRecord(raw) || !isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) || !isFiniteNumber(raw.zoom)) return null
   if (raw.zoom <= 0) return null
   return { x: raw.x, y: raw.y, zoom: raw.zoom }
+}
+
+export function hasWorkflowItemPlaceholder(text: string): boolean {
+  return text.includes(WORKFLOW_ITEM_PLACEHOLDER)
+}
+
+/** 将 {{item}} 占位符替换为当前循环项（函数式替换防 $ 序列注入） */
+export function resolveWorkflowItemTemplate(template: string, item: string): string {
+  return template.replaceAll(WORKFLOW_ITEM_PLACEHOLDER, () => item)
+}
+
+/** 写入路径模板校验：允许 {{item}}，替换为占位段后必须仍是合法的工作空间相对路径 */
+export function normalizeArtifactTemplatePath(raw: unknown): { path: string } | { error: string } {
+  if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) return { error: '路径为空或非法' }
+  const normalized = raw.trim().replaceAll('\\', '/')
+  if (normalized.length > C().workflow.pathMaxLength) return { error: '路径过长' }
+  const probe = normalized.replaceAll(WORKFLOW_ITEM_PLACEHOLDER, 'item')
+  if (!isSafeRelativePath(probe)) return { error: '路径越界或形态非法' }
+  if (probe.split('/').some(segment => normalizePathSegmentForCompare(segment) === normalizePathSegmentForCompare(INKMIND_DIR))) {
+    return { error: '不得写入配置目录' }
+  }
+  return { path: normalized }
+}
+
+function normalizeLoopItems(raw: unknown, label: string, errors: string[]): string[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > C().workflow.loopItemsMaxLength) {
+    errors.push(`${label}循环项列表无效（需要 1–${C().workflow.loopItemsMaxLength} 项）`)
+    return []
+  }
+  const items: string[] = []
+  for (const [index, value] of raw.entries()) {
+    if (typeof value !== 'string') {
+      errors.push(`${label}循环项[${index + 1}]无效`)
+      continue
+    }
+    const trimmed = value.trim()
+    if (!trimmed || trimmed.length > C().workflow.loopItemMaxLength || trimmed.includes('\0') || /[\r\n]/.test(trimmed)
+      || trimmed.includes('{{') || trimmed.includes('}}')) {
+      errors.push(`${label}循环项[${index + 1}]无效`)
+      continue
+    }
+    items.push(trimmed)
+  }
+  return items
 }
 
 /** 解析并严格校验图形态，错误聚合返回（不抛异常，供编辑器与主进程共用） */
@@ -71,7 +120,7 @@ export function parseWorkflowGraph(raw: unknown): ParsedWorkflowGraph {
   if (!Array.isArray(rawEdges)) errors.push('连边列表无效')
   if (!Array.isArray(rawNodes) || !Array.isArray(rawEdges)) return { graph: null, errors }
 
-  if (rawNodes.length === 0) errors.push('工作流至少需要一个执行节点')
+  if (rawNodes.length === 0) errors.push('工作流至少需要一个节点')
   if (rawNodes.length > C().workflow.nodesMaxLength) errors.push(`节点数量不能超过 ${C().workflow.nodesMaxLength}`)
   if (rawEdges.length > C().workflow.edgesMaxLength) errors.push(`连边数量不能超过 ${C().workflow.edgesMaxLength}`)
 
@@ -91,11 +140,11 @@ export function parseWorkflowGraph(raw: unknown): ParsedWorkflowGraph {
 
     if (item.kind === 'prompt') {
       const instruction = item.instruction
-      if (!nonEmptyString(instruction, C().workflow.instructionMaxLength)) { errors.push(`${label}指令无效`) }
+      if (!nonEmptyString(instruction, C().workflow.instructionMaxLength)) errors.push(`${label}指令无效`)
       const agentId = item.agentId
-      if (!isAgentId(agentId)) { errors.push(`${label}执行代理无效`) }
+      if (!isAgentId(agentId)) errors.push(`${label}执行代理无效`)
       const outputMode = item.outputMode
-      if (outputMode !== 'write' && outputMode !== 'readonly') { errors.push(`${label}输出模式无效`) }
+      if (outputMode !== 'write' && outputMode !== 'readonly') errors.push(`${label}输出模式无效`)
       let writes: string[] = []
       if (outputMode === 'write') {
         const rawWrites = item.writes
@@ -104,58 +153,56 @@ export function parseWorkflowGraph(raw: unknown): ParsedWorkflowGraph {
         } else {
           const normalizedWrites: string[] = []
           for (const path of rawWrites) {
-            const normalized = isSafeRelativePath(path) ? path.replaceAll('\\', '/') : null
-            if (
-              normalized === null
-              || normalized.length > C().workflow.pathMaxLength
-              || normalized.split('/').some(segment => normalizePathSegmentForCompare(segment) === normalizePathSegmentForCompare(INKMIND_DIR))
-            ) {
+            const normalized = normalizeArtifactTemplatePath(path)
+            if ('error' in normalized) {
               errors.push(`${label}产出文件路径无效：${String(path)}`)
               continue
             }
-            normalizedWrites.push(normalized)
+            normalizedWrites.push(normalized.path)
           }
           writes = [...new Set(normalizedWrites)]
         }
       } else if (item.writes !== undefined && (!Array.isArray(item.writes) || item.writes.length > 0)) {
         errors.push(`${label}只读节点不得声明产出文件`)
       }
-      let maxVisits: number | undefined
-      if (item.maxVisits !== undefined) {
-        if (!Number.isInteger(item.maxVisits) || (item.maxVisits as number) < 1 || (item.maxVisits as number) > C().workflow.maxVisitsLimit) {
-          errors.push(`${label}访问次数上限无效`)
-        } else {
-          maxVisits = item.maxVisits as number
-        }
-      }
-      if (typeof instruction !== 'string' || typeof agentId !== 'string' || (outputMode !== 'write' && outputMode !== 'readonly')) continue
+      if (typeof instruction !== 'string' || !isAgentId(agentId) || (outputMode !== 'write' && outputMode !== 'readonly')) continue
       const node: WorkflowPromptNode = {
         id,
         kind: 'prompt',
         title: title.trim(),
         position,
-        instruction: typeof instruction === 'string' ? instruction.trim() : '',
-        agentId: typeof agentId === 'string' ? agentId.trim() : '',
-        outputMode: outputMode === 'write' ? 'write' : 'readonly',
+        instruction: instruction.trim(),
+        agentId: agentId.trim(),
+        outputMode,
         writes,
-        ...(maxVisits === undefined ? {} : { maxVisits }),
       }
       nodes.push(node)
-    } else if (item.kind === 'review') {
-      const criteria = item.criteria
-      if (!nonEmptyString(criteria, C().workflow.criteriaMaxLength)) errors.push(`${label}审查标准无效`)
+    } else if (item.kind === 'decision') {
+      const instruction = item.instruction
+      if (!nonEmptyString(instruction, C().workflow.instructionMaxLength)) errors.push(`${label}判断提示词无效`)
       let agentId: string | undefined
       if (item.agentId !== undefined && item.agentId !== null) {
-        if (!isAgentId(item.agentId)) errors.push(`${label}审查代理无效`)
+        if (!isAgentId(item.agentId)) errors.push(`${label}判断代理无效`)
         else agentId = item.agentId.trim()
       }
-      const node: WorkflowReviewNode = {
+      if (typeof instruction !== 'string') continue
+      const node: WorkflowDecisionNode = {
         id,
-        kind: 'review',
+        kind: 'decision',
         title: title.trim(),
         position,
-        criteria: typeof criteria === 'string' ? criteria.trim() : '',
+        instruction: instruction.trim(),
         ...(agentId === undefined ? {} : { agentId }),
+      }
+      nodes.push(node)
+    } else if (item.kind === 'loop') {
+      const items = normalizeLoopItems(item.items, label, errors)
+      const node: WorkflowLoopNode = {
+        id,
+        kind: 'loop',
+        title: title.trim(),
+        position,
+        items,
       }
       nodes.push(node)
     } else {
@@ -187,18 +234,17 @@ export function parseWorkflowGraph(raw: unknown): ParsedWorkflowGraph {
   return { graph: errors.length === 0 ? graph : null, errors }
 }
 
-/** 结构校验：配对、连边规则、可达性与成功终点（允许成环） */
+/** 结构校验：入口、自由连线规则、可达性与成功终点（允许任意循环，不限制访问次数） */
 export function validateWorkflowGraph(graph: WorkflowGraph): string[] {
   const errors: string[] = []
   const byId = new Map(graph.nodes.map(node => [node.id, node]))
-  if (graph.nodes.length === 0) return ['工作流至少需要一个执行节点']
-  const entry = byId.get(graph.entryNodeId)
-  if (!entry || entry.kind !== 'prompt') errors.push('入口节点必须是执行节点')
+  if (graph.nodes.length === 0) return ['工作流至少需要一个节点']
+  if (!byId.has(graph.entryNodeId)) errors.push('入口节点无效')
 
   // 内置代理成员资格（自定义代理由主进程在保存/运行时叠加校验）
   const knownAgents = agentIds()
   for (const node of graph.nodes) {
-    const agentId = node.kind === 'prompt' ? node.agentId : node.agentId
+    const agentId = node.kind === 'prompt' ? node.agentId : node.kind === 'decision' ? node.agentId : undefined
     if (agentId && knownAgents.size > 0 && !knownAgents.has(agentId) && !compiledRegex(C().customAgent.idPattern).test(agentId)) {
       errors.push(`节点「${node.title}」的代理无效：${agentId}`)
     }
@@ -208,55 +254,34 @@ export function validateWorkflowGraph(graph: WorkflowGraph): string[] {
   const outgoing = new Map<string, WorkflowEdge[]>(graph.nodes.map(node => [node.id, []]))
   for (const edge of graph.edges) {
     if (!byId.has(edge.from) || !byId.has(edge.to)) { errors.push('连边指向不存在的节点'); continue }
+    if (edge.from === edge.to) errors.push(`节点「${byId.get(edge.from)!.title}」不能连接到自身`)
     incoming.get(edge.to)!.push(edge)
     outgoing.get(edge.from)!.push(edge)
   }
 
   for (const node of graph.nodes) {
     const outs = outgoing.get(node.id)!
-    const ins = incoming.get(node.id)!
     if (node.kind === 'prompt') {
-      if (outs.length !== 1) {
-        errors.push(`执行节点「${node.title}」必须且只能连接一个审查节点`)
-      } else {
-        const edge = outs[0]!
-        const target = byId.get(edge.to)
-        if (edge.when !== 'always' || !target || target.kind !== 'review') {
-          errors.push(`执行节点「${node.title}」只能以无条件边连到审查节点`)
-        }
-      }
-      for (const edge of ins) {
-        const source = byId.get(edge.from)
-        if (!source || source.kind !== 'review' || edge.when === 'always') {
-          errors.push(`执行节点「${node.title}」只能由审查节点的通过/未通过边进入`)
-          break
-        }
-      }
+      if (outs.length > 1) errors.push(`执行节点「${node.title}」最多只能有一条出边`)
+      if (outs.some(edge => edge.when !== 'always')) errors.push(`执行节点「${node.title}」的出边必须是无条件边`)
+    } else if (node.kind === 'decision') {
+      const passCount = outs.filter(edge => edge.when === 'pass').length
+      const failCount = outs.filter(edge => edge.when === 'fail').length
+      if (outs.some(edge => edge.when === 'always')) errors.push(`判断节点「${node.title}」不能使用无条件边`)
+      if (passCount > 1) errors.push(`判断节点「${node.title}」最多只能有一条真分支`)
+      if (failCount > 1) errors.push(`判断节点「${node.title}」最多只能有一条假分支`)
     } else {
-      if (ins.length !== 1) {
-        errors.push(`审查节点「${node.title}」必须且只能审查一个执行节点`)
-      } else {
-        const source = byId.get(ins[0]!.from)
-        if (!source || source.kind !== 'prompt' || ins[0]!.when !== 'always') {
-          errors.push(`审查节点「${node.title}」必须只接收配套执行节点的无条件边`)
-        }
-      }
-      let passCount = 0
-      let failCount = 0
-      for (const edge of outs) {
-        if (edge.when === 'pass') passCount += 1
-        else if (edge.when === 'fail') failCount += 1
-        else { errors.push(`审查节点「${node.title}」只能使用通过/未通过条件边`); continue }
-        const target = byId.get(edge.to)
-        if (!target || target.kind !== 'prompt') errors.push(`审查节点「${node.title}」的条件边只能指向执行节点`)
-      }
-      if (passCount > 1) errors.push(`审查节点「${node.title}」最多只能有一条通过边`)
-      if (failCount > 1) errors.push(`审查节点「${node.title}」最多只能有一条未通过边`)
+      const bodyCount = outs.filter(edge => edge.when === 'always').length
+      const exitCount = outs.filter(edge => edge.when === 'pass').length
+      if (outs.some(edge => edge.when === 'fail')) errors.push(`循环节点「${node.title}」不能使用假分支边`)
+      if (bodyCount !== 1) errors.push(`循环节点「${node.title}」必须且只能连接一条循环体边`)
+      if (exitCount > 1) errors.push(`循环节点「${node.title}」最多只能有一条完成出口`)
     }
   }
 
   // 可达性 + 成功终点
-  if (entry && entry.kind === 'prompt') {
+  const entry = byId.get(graph.entryNodeId)
+  if (entry) {
     const reached = new Set<string>()
     const stack = [entry.id]
     while (stack.length > 0) {
@@ -270,10 +295,13 @@ export function validateWorkflowGraph(graph: WorkflowGraph): string[] {
     }
     let hasSuccessExit = false
     for (const node of graph.nodes) {
-      if (node.kind !== 'review' || !reached.has(node.id)) continue
-      if (!(outgoing.get(node.id) ?? []).some(edge => edge.when === 'pass')) hasSuccessExit = true
+      if (!reached.has(node.id)) continue
+      const outs = outgoing.get(node.id) ?? []
+      if (node.kind === 'prompt' && outs.length === 0) hasSuccessExit = true
+      else if (node.kind === 'decision' && !outs.some(edge => edge.when === 'pass')) hasSuccessExit = true
+      else if (node.kind === 'loop' && !outs.some(edge => edge.when === 'pass')) hasSuccessExit = true
     }
-    if (!hasSuccessExit) errors.push('工作流没有可达的成功终点（至少需要一个不连通过边的审查节点）')
+    if (!hasSuccessExit) errors.push('工作流没有可达的成功终点（需要至少一个无出边的执行节点、无真分支的判断节点或无完成出口的循环节点）')
   }
   return errors
 }
@@ -284,31 +312,26 @@ export function normalizeWorkflowGraph(raw: unknown): WorkflowGraph {
   return parsed.graph
 }
 
-/** 配套审查节点（每个执行节点的唯一 always 出边终点） */
-export function pairedReviewNode(graph: WorkflowGraph, promptId: string): WorkflowReviewNode | undefined {
-  const edge = graph.edges.find(item => item.from === promptId && item.when === 'always')
-  if (!edge) return undefined
-  const target = graph.nodes.find(node => node.id === edge.to)
-  return target?.kind === 'review' ? target : undefined
+export function outgoingEdges(graph: WorkflowGraph, nodeId: string): WorkflowEdge[] {
+  return graph.edges.filter(edge => edge.from === nodeId)
 }
 
-export function reviewedPromptNode(graph: WorkflowGraph, reviewId: string): WorkflowPromptNode | undefined {
-  const edge = graph.edges.find(item => item.to === reviewId && item.when === 'always')
-  if (!edge) return undefined
-  const source = graph.nodes.find(node => node.id === edge.from)
-  return source?.kind === 'prompt' ? source : undefined
+export function incomingEdges(graph: WorkflowGraph, nodeId: string): WorkflowEdge[] {
+  return graph.edges.filter(edge => edge.to === nodeId)
 }
 
-export function reviewOutgoingEdge(graph: WorkflowGraph, reviewId: string, when: 'pass' | 'fail'): WorkflowEdge | undefined {
-  return graph.edges.find(edge => edge.from === reviewId && edge.when === when)
+export function outgoingEdge(graph: WorkflowGraph, nodeId: string, when: WorkflowEdgeWhen): WorkflowEdge | undefined {
+  return graph.edges.find(edge => edge.from === nodeId && edge.when === when)
 }
 
-/** 新建工作流的初始图：一个执行节点 + 配套审查节点（未通过自动回到执行节点） */
-export function starterWorkflowGraph(agentId = C().workflow.defaultAgentId): WorkflowGraph {
+/** 指定作品领域的默认工作流代理（执行/判断缺省代理的唯一来源） */
+export function workflowDefaultAgentId(kind: WorkKind): string {
+  return kind === 'screenplay' ? C().agents.screenplayGeneralId : C().agents.novelGeneralId
+}
+
+/** 新建空白工作流的初始图：单个只读执行节点（无出边即成功终点） */
+export function starterWorkflowGraph(projectKind: WorkKind = 'novel'): WorkflowGraph {
   const promptId = newWorkflowUid('p')
-  const reviewId = newWorkflowUid('r')
-  const pairEdge = newWorkflowUid('e')
-  const failEdge = newWorkflowUid('e')
   const ui = C().workflow.ui
   return {
     entryNodeId: promptId,
@@ -319,100 +342,85 @@ export function starterWorkflowGraph(agentId = C().workflow.defaultAgentId): Wor
         title: ui.defaultPromptTitle,
         position: { x: 80, y: 160 },
         instruction: ui.defaultPromptInstruction,
-        agentId,
+        agentId: workflowDefaultAgentId(projectKind),
         outputMode: 'readonly',
         writes: [],
       } satisfies WorkflowPromptNode,
-      {
-        id: reviewId,
-        kind: 'review',
-        title: ui.defaultReviewTitle,
-        position: { x: 460, y: 160 },
-        criteria: ui.defaultReviewCriteria,
-        agentId: C().workflow.defaultReviewerAgentId,
-      } satisfies WorkflowReviewNode,
     ],
-    edges: [
-      { id: pairEdge, from: promptId, to: reviewId, when: 'always' },
-      { id: failEdge, from: reviewId, to: promptId, when: 'fail' },
-    ],
+    edges: [],
   }
 }
 
-/** 在现有图末尾追加一对执行+审查节点，并自动接到当前末端（若提供 tailReviewId） */
-export function appendPromptPair(
-  graph: WorkflowGraph,
-  options: { title: string; instruction: string; agentId: string; criteria: string; reviewerAgentId?: string; position: { x: number; y: number }; tailReviewId?: string },
-): { graph: WorkflowGraph; promptId: string; reviewId: string } {
-  const promptId = newWorkflowUid('p')
-  const reviewId = newWorkflowUid('r')
-  const newNodes: WorkflowNode[] = [
-    {
-      id: promptId,
-      kind: 'prompt',
-      title: options.title,
-      position: options.position,
-      instruction: options.instruction,
-      agentId: options.agentId,
-      outputMode: 'readonly',
-      writes: [],
-    },
-    {
-      id: reviewId,
-      kind: 'review',
-      title: options.title ? `${options.title} · 审查` : C().workflow.ui.defaultReviewTitle,
-      position: { x: options.position.x + 380, y: options.position.y },
-      criteria: options.criteria,
-      ...(options.reviewerAgentId ? { agentId: options.reviewerAgentId } : {}),
-    },
-  ]
-  const newEdges: WorkflowEdge[] = [
-    { id: newWorkflowUid('e'), from: promptId, to: reviewId, when: 'always' },
-    { id: newWorkflowUid('e'), from: reviewId, to: promptId, when: 'fail' },
-  ]
-  const edges = [...graph.edges]
-  if (options.tailReviewId) {
-    const existingPass = edges.find(edge => edge.from === options.tailReviewId && edge.when === 'pass')
-    if (existingPass) {
-      // 选中的审查节点已在链中：把新节点插入其后（原通过边改指向新执行节点，新审查节点再指回原后继）
-      edges[edges.indexOf(existingPass)] = { ...existingPass, to: promptId }
-      edges.push({ id: newWorkflowUid('e'), from: reviewId, to: existingPass.to, when: 'pass' })
-    } else {
-      edges.push({ id: newWorkflowUid('e'), from: options.tailReviewId, to: promptId, when: 'pass' })
-    }
-  }
-  // 新建工作流时若还没有 tail，第一对自动成为入口；调用方对空图负责另行处理
-  return {
-    graph: { entryNodeId: graph.entryNodeId || promptId, nodes: [...graph.nodes, ...newNodes], edges: [...edges, ...newEdges] },
-    promptId,
-    reviewId,
-  }
+/** 删除任意节点集合及其全部连边；入口被删时改选剩余第一个节点 */
+export function removeWorkflowNodes(graph: WorkflowGraph, nodeIds: readonly string[]): WorkflowGraph {
+  const removeIds = new Set(nodeIds)
+  const nodes = graph.nodes.filter(node => !removeIds.has(node.id))
+  const edges = graph.edges.filter(edge => !removeIds.has(edge.from) && !removeIds.has(edge.to))
+  const entryNodeId = removeIds.has(graph.entryNodeId) ? (nodes[0]?.id ?? '') : graph.entryNodeId
+  return { entryNodeId, nodes, edges }
 }
 
-/** 删除一对执行+审查节点及其全部连边；外部指向被删执行节点的条件边改接到其原通过后继，入口被删时改选剩余执行节点 */
-export function removePromptPair(graph: WorkflowGraph, promptId: string): WorkflowGraph {
-  const review = pairedReviewNode(graph, promptId)
-  const reviewId = review?.id
-  const removeIds = new Set([promptId, ...(reviewId ? [reviewId] : [])])
-  const successor = reviewId
-    ? graph.edges.find(edge => edge.from === reviewId && edge.when === 'pass')?.to
-    : undefined
-  const edges: WorkflowEdge[] = []
-  for (const edge of graph.edges) {
-    if (removeIds.has(edge.from)) continue
-    if (removeIds.has(edge.to)) {
-      if (successor && !removeIds.has(successor)) edges.push({ ...edge, to: successor })
-      continue
+export function removeWorkflowEdges(graph: WorkflowGraph, edgeIds: readonly string[]): WorkflowGraph {
+  const removeIds = new Set(edgeIds)
+  return { ...graph, edges: graph.edges.filter(edge => !removeIds.has(edge.id)) }
+}
+
+/** 复制节点（生成新 ID，保留全部配置与位置偏移） */
+export function cloneWorkflowNode(node: WorkflowNode, offset: WorkflowPoint = { x: 40, y: 40 }): WorkflowNode {
+  const prefix = node.kind === 'prompt' ? 'p' : node.kind === 'decision' ? 'd' : 'l'
+  const id = newWorkflowUid(prefix)
+  const position = { x: node.position.x + offset.x, y: node.position.y + offset.y }
+  if (node.kind === 'prompt') return { ...node, id, position, writes: [...node.writes] }
+  if (node.kind === 'decision') return { ...node, id, position }
+  return { ...node, id, position, items: [...node.items] }
+}
+
+/** 自动布局：按最小层深（考虑循环出口在循环体之后）分层排布，返回新图 */
+export function autoLayoutWorkflowGraph(graph: WorkflowGraph): WorkflowGraph {
+  const byId = new Map(graph.nodes.map(node => [node.id, node]))
+  const distances = new Map<string, number>()
+  if (byId.has(graph.entryNodeId)) {
+    const queue: Array<{ id: string; depth: number }> = [{ id: graph.entryNodeId, depth: 0 }]
+    while (queue.length > 0) {
+      const current = queue.shift()!
+      const previous = distances.get(current.id)
+      if (previous !== undefined && previous <= current.depth) continue
+      distances.set(current.id, current.depth)
+      const source = byId.get(current.id)
+      for (const edge of graph.edges) {
+        if (edge.from !== current.id) continue
+        const weight = source?.kind === 'loop' && edge.when === 'pass' ? 2 : 1
+        queue.push({ id: edge.to, depth: current.depth + weight })
+      }
     }
-    edges.push(edge)
+  }
+  const maxKnown = Math.max(0, ...distances.values())
+  for (const node of graph.nodes) if (!distances.has(node.id)) distances.set(node.id, maxKnown + 1)
+  const layers = new Map<number, string[]>()
+  for (const node of graph.nodes) {
+    const layer = distances.get(node.id) ?? 0
+    const bucket = layers.get(layer) ?? []
+    bucket.push(node.id)
+    layers.set(layer, bucket)
+  }
+  const positions = new Map<string, WorkflowPoint>()
+  for (const [layer, ids] of layers) {
+    ids.forEach((id, row) => {
+      positions.set(id, { x: 80 + layer * 320, y: 80 + row * 190 })
+    })
   }
   return {
-    entryNodeId: graph.entryNodeId === promptId ? (graph.nodes.find(node => node.kind === 'prompt' && !removeIds.has(node.id))?.id ?? '') : graph.entryNodeId,
-    nodes: graph.nodes.filter(node => !removeIds.has(node.id)),
-    edges,
+    ...graph,
+    nodes: graph.nodes.map(node => ({ ...node, position: positions.get(node.id) ?? node.position })),
   }
 }
 
 export function isConditionalEdge(when: WorkflowEdgeWhen): boolean {
   return when === 'pass' || when === 'fail'
+}
+
+export function nodeKindLabel(kind: WorkflowNodeKind): string {
+  if (kind === 'prompt') return '执行'
+  if (kind === 'decision') return '判断'
+  return '循环'
 }

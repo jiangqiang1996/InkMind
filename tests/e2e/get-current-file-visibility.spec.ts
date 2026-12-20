@@ -116,7 +116,7 @@ async function seedWorkspaceConfig(workspaceRoot: string, cipher: string): Promi
   }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'model-bindings.json'), JSON.stringify({
     defaultModelId: 'mock:test',
-    bindings: [{ agentId: 'general', modelId: 'mock:test' }, { agentId: 'writer', modelId: 'mock:test' }],
+    bindings: [{ agentId: 'novel-general', modelId: 'mock:test' }, { agentId: 'novel-writer', modelId: 'mock:test' }],
   }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify({ mock: cipher }, null, 2), 'utf-8')
   await writeAgentPresetsFixture(agentDir, { base: '当前选中文件可见面测试基座提示词' })
@@ -126,12 +126,12 @@ async function seedWorkspaceConfig(workspaceRoot: string, cipher: string): Promi
   const factory = JSON.parse(readFileSync(join(process.cwd(), 'defaults', 'agents', 'tool-bindings.json'), 'utf-8')) as {
     bindings: Record<string, string[]>
   }
-  const factoryWriter = factory.bindings.writer ?? []
+  const factoryWriter = factory.bindings['novel-writer'] ?? []
   const staleWriter = factoryWriter.filter(name => name !== TARGET_TOOL)
   expect(staleWriter.length, `出厂绑定表应含 ${TARGET_TOOL}，否则本组不成立`).toBe(factoryWriter.length - 1)
   // 种子标记刻意不给 seededTools 台账：以工作空间现状为基线一次性补齐升级差额
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
-    bindings: { ...factory.bindings, writer: staleWriter },
+    bindings: { ...factory.bindings, 'novel-writer': staleWriter },
   }, null, 2), 'utf-8')
 }
 
@@ -192,10 +192,10 @@ test('绑定表增量交付：既有工作空间的旧绑定快照遮蔽不了�
   // 对照组必须在「非豁免代理」上取：通用代理走注册表全集豁免（可见面 = 全集），
   // 拿它做对照恒真。写作代理按绑定表逐项裁剪，才是可见面门控的观测点。
   await panel.locator('.agent-select').click()
-  const writerOption = workspace.locator('.n-base-select-option').filter({ hasText: AGENT.writer }).first()
+  const writerOption = workspace.locator('.n-base-select-option').filter({ hasText: AGENT['novel-writer'] }).first()
   await expect(writerOption).toBeVisible({ timeout: 10_000 })
   await writerOption.click()
-  await expect(panel.locator('.agent-select')).toContainText(AGENT.writer, { timeout: 10_000 })
+  await expect(panel.locator('.agent-select')).toContainText(AGENT['novel-writer'], { timeout: 10_000 })
 
   requestMarks.length = 0
   visibleToolSets.length = 0

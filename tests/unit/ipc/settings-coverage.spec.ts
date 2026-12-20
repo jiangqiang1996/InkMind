@@ -299,7 +299,7 @@ describe('供应商删除：自定义代理悬空绑定联动', () => {
   it('删除供应商时把引用它的自定义代理 modelId 置 null，并留痕 + 广播 customAgents', async () => {
     seedFiles({
       [modelsSuffix()]: { providers: [{ id: 'p1', models: [{ id: 'm1' }] }] },
-      [bindingsSuffix()]: { defaultModelId: 'p1:m1', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }] }
+      [bindingsSuffix()]: { defaultModelId: 'p1:m1', bindings: [{ agentId: 'novel-writer', modelId: 'p1:m1' }] }
     })
     mockListCustomAgents.mockResolvedValue([
       { id: 'a1', name: '自写代理', description: '用典故', instructions: '你是…', tools: ['read'], skills: ['outline-main'], model: { id: 'p1:m1' }, scope: 'novel' },
@@ -416,7 +416,7 @@ describe('模型保存：删模型联动清理自定义代理悬空绑定与热�
   it('replace 掉的模型被自定义代理引用时置空其 modelId，并留痕 + 广播 customAgents', async () => {
     seedFiles({
       [modelsSuffix()]: { providers: [{ id: 'p1', api: 'openai-completions', models: [{ id: 'm1' }, { id: 'm2' }] }] },
-      [bindingsSuffix()]: { defaultModelId: 'p1:m1', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }] }
+      [bindingsSuffix()]: { defaultModelId: 'p1:m1', bindings: [{ agentId: 'novel-writer', modelId: 'p1:m1' }] }
     })
     mockListCustomAgents.mockResolvedValue([
       { id: 'a1', name: '自写代理', description: 'd', instructions: 'i', tools: ['read'], skills: [], model: { id: 'p1:m2' }, scope: 'novel' },

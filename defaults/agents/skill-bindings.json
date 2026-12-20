@@ -1,74 +1,17 @@
 {
   "bindings": {
-    "worldview": [
-      "build-worldview"
-    ],
-    "character": [
-      "build-character"
-    ],
-    "outline": [
-      "build-outline",
-      "webnovel-style",
-      "plot-threads",
-      "golden-three-chapters",
-      "consistency-guard"
-    ],
-    "writer": [
-      "write-body",
-      "novelize-script",
-      "webnovel-style",
-      "golden-three-chapters",
-      "de-ai-flavor",
-      "plot-threads",
-      "consistency-guard"
-    ],
-    "screenwriter": [
-      "build-script-setting",
-      "build-script-outline",
-      "write-script",
-      "adapt-to-script",
-      "script-doctor",
-      "script-de-ai-flavor",
-      "extract-visual-assets"
-    ],
-    "research": [
-      "research-notes",
-      "web-research",
-      "reference-analysis",
-      "brainstorm-ideas"
-    ],
-    "publish": [
-      "build-cover",
-      "build-publish",
-      "fanqie-chapter-upload"
-    ],
-    "global": [
-      "import-novel",
-      "build-worldview",
-      "build-character",
-      "build-outline",
-      "write-body",
-      "build-script-setting",
-      "build-script-outline",
-      "write-script",
-      "adapt-to-script",
-      "novelize-script",
-      "script-doctor",
-      "script-de-ai-flavor",
-      "webnovel-style",
-      "golden-three-chapters",
-      "de-ai-flavor",
-      "plot-threads",
-      "consistency-guard",
-      "research-notes",
-      "web-research",
-      "reference-analysis",
-      "brainstorm-ideas",
-      "build-cover",
-      "build-publish",
-      "fanqie-chapter-upload",
-      "extract-visual-assets"
-    ]
+    "novel-worldview": ["build-worldview"],
+    "novel-character": ["build-character"],
+    "novel-outline": ["build-outline", "webnovel-style", "plot-threads", "golden-three-chapters", "consistency-guard"],
+    "novel-writer": ["write-body", "novelize-script", "webnovel-style", "golden-three-chapters", "de-ai-flavor", "plot-threads", "consistency-guard"],
+    "novel-research": ["research-notes", "web-research", "reference-analysis", "brainstorm-ideas"],
+    "novel-publish": ["build-cover", "build-publish", "fanqie-chapter-upload"],
+    "screenplay-setting": ["build-script-setting"],
+    "screenplay-character": ["build-script-character", "extract-visual-assets"],
+    "screenplay-outline": ["build-script-outline"],
+    "screenplay-writer": ["write-script", "adapt-to-script", "script-doctor", "script-de-ai-flavor"],
+    "screenplay-research": ["screenplay-research-notes", "screenplay-web-research", "screenplay-reference-analysis", "screenplay-brainstorm-ideas"],
+    "screenplay-publish": ["screenplay-build-cover", "screenplay-build-publish"]
   },
   "disabled": []
 }

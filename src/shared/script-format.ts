@@ -244,14 +244,14 @@ export function isScriptPath(relPath: string): boolean {
 }
 
 /** 路径是否位于某层 正文/ 下且为 .script（含工作空间列表页的 `<作品目录>/正文/x.script` 与
- *  `资料库/来源剧本/正文/x.script`）。注意写入闸门仍需顶层 `正文/`：使用 isScriptPath。 */
+ *  `资料库/来源参考/正文/x.script`）。注意写入闸门仍需顶层 `正文/`：使用 isScriptPath。 */
 export function isScriptBodyPath(relPath: string): boolean {
   if (!isScriptFileName(relPath)) return false
   const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
   if (segments.length < 2) return false
   const body = normalizePathSegmentForCompare(dirs().screenplayBody)
   const outline = normalizePathSegmentForCompare(dirs().screenplayOutline)
-  // 顶层 正文/、工作空间相对路径 <作品目录>/正文/ 与 来源剧本副本 资料库/来源剧本/正文/ 均识
+  // 顶层 正文/、工作空间相对路径 <作品目录>/正文/ 与 来源剧本副本 资料库/来源参考/正文/ 均识
   return segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === body)
     && !segments.slice(0, -1).some(segment => normalizePathSegmentForCompare(segment) === outline)
 }

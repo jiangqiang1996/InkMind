@@ -1,0 +1,262 @@
+// 工作流节点库：按作品类型隔离的预置节点，可拖拽到画布或点击添加
+import type { WorkKind } from '../work-kind.js'
+import type { WorkflowNode, WorkflowNodeKind, WorkflowPoint } from '../types/workflow.js'
+import { newWorkflowUid, workflowDefaultAgentId } from './graph.js'
+
+export interface WorkflowNodePreset {
+  id: string
+  kind: WorkflowNodeKind
+  label: string
+  description: string
+  projectKind: WorkKind
+  title: string
+  instruction?: string
+  agentId?: string
+  outputMode?: 'write' | 'readonly'
+  writes?: string[]
+  items?: string[]
+}
+
+export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
+  // ── 小说项目节点 ─────────────────────────────────────────────
+  {
+    id: 'novel-prompt-analyze',
+    kind: 'prompt',
+    label: '分析节点',
+    description: '只读读取资料、规划或正文，输出结论与下一步建议。',
+    projectKind: 'novel',
+    title: '分析节点',
+    agentId: 'novel-general',
+    outputMode: 'readonly',
+    writes: [],
+    instruction: '读取相关文件，结合上游交接与本次任务补充要求完成分析：给出结论、依据、风险清单与可直接执行的下一步建议。只读分析，不修改任何文件。',
+  },
+  {
+    id: 'novel-prompt-write',
+    kind: 'prompt',
+    label: '写入节点',
+    description: '按声明的产物路径写入文件；可在属性面板修改路径与代理。',
+    projectKind: 'novel',
+    title: '写入节点',
+    agentId: 'novel-general',
+    outputMode: 'write',
+    writes: ['资料库/产出.md'],
+    instruction: '根据上游交接与任务要求整理完整产出，使用 write 工具写入 资料库/产出.md，完成后给出简短交接摘要与遗留事项。',
+  },
+  {
+    id: 'novel-decision-judge',
+    kind: 'decision',
+    label: '判断节点',
+    description: '编写自然语言判断条件；真/假出口可自由连到任意节点形成循环。',
+    projectKind: 'novel',
+    title: '判断节点',
+    agentId: 'novel-general',
+    instruction: '判断上游节点产出是否满足以下要求：\n1. 产物完整、可读且符合任务目标；\n2. 事实与已读取的设定、大纲、上下文一致；\n3. 没有占位符、截断、格式错误或明显遗漏。\n（请在此继续编写具体判断标准）',
+  },
+  {
+    id: 'novel-loop-chapter',
+    kind: 'loop',
+    label: '章节循环',
+    description: '按章节列表逐一执行循环体，节点指令与写入路径可用 {{item}} 引用当前章节。',
+    projectKind: 'novel',
+    title: '章节循环',
+    items: ['0001-开端', '0002-发展', '0003-转折'],
+  },
+  {
+    id: 'novel-prompt-worldview',
+    kind: 'prompt',
+    label: '世界观节点',
+    description: '编写或更新 Worldview 核心设定。',
+    projectKind: 'novel',
+    title: '世界观节点',
+    agentId: 'novel-worldview',
+    outputMode: 'write',
+    writes: ['设计/世界观/核心设定.md'],
+    instruction: '围绕本次任务要求编写或更新作品必需的核心世界观设定：世界规则、时代背景、关键场所与限制条件。只保留会被故事用到的设定，使用确定专名；先读取已有设定并在此基础上整合。写入 设计/世界观/核心设定.md。',
+  },
+  {
+    id: 'novel-prompt-character',
+    kind: 'prompt',
+    label: '角色节点',
+    description: '设计或更新小说人物档案。',
+    projectKind: 'novel',
+    title: '角色节点',
+    agentId: 'novel-character',
+    outputMode: 'write',
+    writes: ['设计/角色设计/主要人物.md'],
+    instruction: '先读取 设计/世界观/核心设定.md 与相关大纲，为核心人物编写可直接驱动冲突的人物档案：身份、当下目标、长期渴望、缺陷或秘密、说话方式、关键关系与人物弧光。写入 设计/角色设计/主要人物.md。',
+  },
+  {
+    id: 'novel-prompt-outline',
+    kind: 'prompt',
+    label: '大纲节点',
+    description: '编写或更新小说总纲、卷纲或章纲。',
+    projectKind: 'novel',
+    title: '大纲节点',
+    agentId: 'novel-outline',
+    outputMode: 'write',
+    writes: ['总纲/总纲.md'],
+    instruction: '读取已有设定、人物与当前大纲，编写或更新故事总纲：核心主题、一句话故事、阶段方向、核心伏笔方向与结局方向。保持精简可执行，不照搬设定原文。写入 总纲/总纲.md。',
+  },
+  {
+    id: 'novel-prompt-writer-chapter',
+    kind: 'prompt',
+    label: '章节写作节点',
+    description: '逐章写作小说正文，写入路径支持 {{item}} 占位符。',
+    projectKind: 'novel',
+    title: '章节写作节点',
+    agentId: 'novel-writer',
+    outputMode: 'write',
+    writes: ['正文/{{item}}.txt'],
+    instruction: '读取当前章纲、相关设定、人物与相邻章节正文，撰写本章正文。必须调用 chapter_write 工具写入 正文/{{item}}.txt（file_path 为 正文/{{item}}.txt；content 第 1 行只写本章标题本身，其后每行一个自然段，不要自行添加缩进、空行或章节序号）。完成后用 count_words 核对字数并给出简短交接摘要。',
+  },
+
+  // ── 剧本项目节点 ─────────────────────────────────────────────
+  {
+    id: 'screenplay-prompt-analyze',
+    kind: 'prompt',
+    label: '分析节点',
+    description: '只读读取设定、纲目或剧本，输出结论与下一步建议。',
+    projectKind: 'screenplay',
+    title: '分析节点',
+    agentId: 'screenplay-general',
+    outputMode: 'readonly',
+    writes: [],
+    instruction: '读取相关文件，结合上游交接与本次任务补充要求完成分析：给出结论、依据、风险清单与可直接执行的下一步建议。只读分析，不修改任何文件。',
+  },
+  {
+    id: 'screenplay-prompt-write',
+    kind: 'prompt',
+    label: '写入节点',
+    description: '按声明的产物路径写入文件；可在属性面板修改路径与代理。',
+    projectKind: 'screenplay',
+    title: '写入节点',
+    agentId: 'screenplay-general',
+    outputMode: 'write',
+    writes: ['资料库/产出.md'],
+    instruction: '根据上游交接与任务要求整理完整产出，使用 write 工具写入 资料库/产出.md，完成后给出简短交接摘要与遗留事项。',
+  },
+  {
+    id: 'screenplay-decision-judge',
+    kind: 'decision',
+    label: '判断节点',
+    description: '编写自然语言判断条件；真/假出口可自由连到任意节点形成循环。',
+    projectKind: 'screenplay',
+    title: '判断节点',
+    agentId: 'screenplay-general',
+    instruction: '判断上游节点产出是否满足以下要求：\n1. 产物完整、可读且符合任务目标；\n2. 事实与剧本设定、角色表、总纲、集纲与上下文一致；\n3. 没有占位符、截断、格式错误或明显遗漏。\n（请在此继续编写具体判断标准）',
+  },
+  {
+    id: 'screenplay-loop-episode',
+    kind: 'loop',
+    label: '分集循环',
+    description: '按集号列表逐一执行循环体，节点指令与写入路径可用 {{item}} 引用当前集。',
+    projectKind: 'screenplay',
+    title: '分集循环',
+    items: ['0001-开端', '0002-升级', '0003-反转', '0004-收束'],
+  },
+  {
+    id: 'screenplay-prompt-setting',
+    kind: 'prompt',
+    label: '剧本设定节点',
+    description: '填写或更新剧本项目设定文件。',
+    projectKind: 'screenplay',
+    title: '剧本设定节点',
+    agentId: 'screenplay-setting',
+    outputMode: 'write',
+    writes: ['设计/剧本设定/00-剧本设定.md'],
+    instruction: '根据本次任务要求与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、单场时长、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位。',
+  },
+  {
+    id: 'screenplay-prompt-character',
+    kind: 'prompt',
+    label: '角色表节点',
+    description: '编写或更新剧本角色表。',
+    projectKind: 'screenplay',
+    title: '角色表节点',
+    agentId: 'screenplay-character',
+    outputMode: 'write',
+    writes: ['设计/角色设计/角色表.md'],
+    instruction: '读取 设计/剧本设定/00-剧本设定.md 与 设计/角色设计/角色表.md，按项目设定编写或补充剧本角色表：角色名、身份、目标、阻碍、人物弧光、声线与关键关系。写入 设计/角色设计/角色表.md。',
+  },
+  {
+    id: 'screenplay-prompt-assets',
+    kind: 'prompt',
+    label: '视觉资产节点',
+    description: '整理角色、场景与关键道具的视觉资产索引。',
+    projectKind: 'screenplay',
+    title: '视觉资产节点',
+    agentId: 'screenplay-character',
+    outputMode: 'write',
+    writes: ['设计/视觉资产/00-资产索引.md'],
+    instruction: '读取剧本设定、角色表与总纲，整理当前项目必需的视觉资产索引：角色、场景与关键道具的外形特征、音色描述和出现位置，只交付文字描述，不写生图提示词。写入 设计/视觉资产/00-资产索引.md。',
+  },
+  {
+    id: 'screenplay-prompt-outline',
+    kind: 'prompt',
+    label: '剧本大纲节点',
+    description: '编写或更新一季总纲与分集集纲。',
+    projectKind: 'screenplay',
+    title: '剧本大纲节点',
+    agentId: 'screenplay-outline',
+    outputMode: 'write',
+    writes: ['总纲/00-总纲.md'],
+    instruction: '读取剧本设定、角色表与已有纲目，编写或更新一季总纲：主线一句话、阶段方向、季终落点与下季悬念；需要分集时按每 x 集滚动写入 集纲/NNNN-标题.md。写入 总纲/00-总纲.md。',
+  },
+  {
+    id: 'screenplay-prompt-writer',
+    kind: 'prompt',
+    label: '剧本写作节点',
+    description: '逐集编写剧本正文，写入路径支持 {{item}} 占位符。',
+    projectKind: 'screenplay',
+    title: '剧本写作节点',
+    agentId: 'screenplay-writer',
+    outputMode: 'write',
+    writes: ['正文/{{item}}.script'],
+    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 正文/{{item}}.script（file_path 为 正文/{{item}}.script），按项目设定与剧本格式交付完整单元；完成后调用 script（action=inspect）复核格式、场数与时长范围并给出交接摘要。',
+  },
+]
+
+export function listWorkflowNodePresets(kind?: WorkKind | null): readonly WorkflowNodePreset[] {
+  return kind ? WORKFLOW_NODE_PRESETS.filter(preset => preset.projectKind === kind) : WORKFLOW_NODE_PRESETS
+}
+
+export function getWorkflowNodePreset(id: string): WorkflowNodePreset | undefined {
+  return WORKFLOW_NODE_PRESETS.find(preset => preset.id === id)
+}
+
+export function createWorkflowNodeFromPreset(
+  preset: WorkflowNodePreset,
+  position: WorkflowPoint,
+  uid: (prefix: 'p' | 'd' | 'l' | 'e') => string = newWorkflowUid,
+): WorkflowNode {
+  if (preset.kind === 'prompt') {
+    return {
+      id: uid('p'),
+      kind: 'prompt',
+      title: preset.title,
+      position,
+      instruction: preset.instruction ?? '',
+      agentId: preset.agentId ?? workflowDefaultAgentId(preset.projectKind),
+      outputMode: preset.outputMode ?? 'readonly',
+      writes: preset.outputMode === 'write' ? [...(preset.writes ?? [])] : [],
+    }
+  }
+  if (preset.kind === 'decision') {
+    return {
+      id: uid('d'),
+      kind: 'decision',
+      title: preset.title,
+      position,
+      instruction: preset.instruction ?? '',
+      agentId: preset.agentId ?? workflowDefaultAgentId(preset.projectKind),
+    }
+  }
+  return {
+    id: uid('l'),
+    kind: 'loop',
+    title: preset.title,
+    position,
+    items: [...(preset.items ?? [])],
+  }
+}

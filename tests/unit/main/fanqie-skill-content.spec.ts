@@ -32,8 +32,9 @@ describe('fanqie-chapter-upload 技能移植与书名冲突流程', () => {
     const bindings = JSON.parse(
       await readFile(join(repoRoot, 'defaults', 'agents', 'skill-bindings.json'), 'utf-8'),
     ) as { bindings: Record<string, string[]> }
-    expect(bindings.bindings.publish).toContain('fanqie-chapter-upload')
-    expect(bindings.bindings.global).toContain('fanqie-chapter-upload')
+    expect(bindings.bindings['novel-publish']).toContain('fanqie-chapter-upload')
+    expect(bindings.bindings.global ?? []).not.toContain('fanqie-chapter-upload')
+    expect(bindings.bindings['screenplay-publish']).not.toContain('fanqie-chapter-upload')
     for (const rel of ['references/api-notes.md', 'references/preflight-checklist.md', 'references/short-story-notes.md', 'scripts/cdp.mjs']) {
       expect((await stat(join(skillDir, rel))).isFile(), `${rel} 应存在`).toBe(true)
     }

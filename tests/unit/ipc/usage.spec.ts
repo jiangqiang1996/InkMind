@@ -137,7 +137,7 @@ describe('usage:query 入口约束', () => {
 
 describe('usage:query 展示名翻译', () => {
   it('组合键逐段翻译：供应商/模型/小说走名称源，代理/功能走常量，日期维度原样', async () => {
-    const generalId = C().agents.generalId
+    const generalId = C().agents.novelGeneralId
     const key = keyOf('p1', 'm2', 'n1', generalId, 'chat', '2026-09-24', '2026-09')
     mockQueryUsage.mockResolvedValue([summary(key)])
 

@@ -209,7 +209,7 @@ describe('transcript 流式残留的时间线内部收口', () => {
   }
 
   function sub(overrides: Partial<SubSessionCard> = {}): SubSessionCard {
-    return { subTaskId: 'sub-1', taskId: 'subagent:sub-1', agentId: 'general', status: 'done', text: '', toolEvents: [], ...overrides }
+    return { subTaskId: 'sub-1', taskId: 'subagent:sub-1', agentId: 'novel-general', status: 'done', text: '', toolEvents: [], ...overrides }
   }
 
   async function restore(message: ChatMessage): Promise<ChatMessage> {

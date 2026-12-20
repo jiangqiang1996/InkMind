@@ -1,0 +1,3 @@
+{
+  "tools": ["create_novel", "create_screenplay", "list_novels", "delegate_task", "read"]
+}

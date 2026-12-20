@@ -1,6 +1,7 @@
 // 内置服务、写作参数、自定义代理与工具绑定共享类型（纯类型，无 Electron 依赖；preload/渲染层/主进程共用）
 import type { AgentScope } from './agent.js'
 import type { McpServerMode } from './mcp.js'
+import type { WorkDomain } from '../work-kind.js'
 
 // ── 内置工具（降得快 / 朱雀检测 / 写作参数；settings:builtin-tools:get/save）──
 
@@ -72,8 +73,10 @@ export interface CustomAgentRecord {
    *  与思考变体是并列的第二维度——不随 model.id 变化，换模型/清空绑定都不清除它。
    *  取值合法性真源 @shared/model-temperature normalizeAgentTemperature */
   temperature?: number
-  /** 作用域（缺省 'novel'）：list=仅列表页全局助手，novel=仅小说工作台，both=两侧均可 */
+  /** 作用域（缺省 'novel'）：list=仅列表页全局助手，novel=仅作品工作台，both=两侧均可 */
   scope?: AgentScope
+  /** 领域归属：novel / screenplay / global（与内置代理同样严格隔离） */
+  domain: WorkDomain
   metadata: { createdAt: string; updatedAt: string }
 }
 
@@ -89,6 +92,8 @@ export interface CustomAgentDraft {
   /** 采样温度（缺省/undefined = 不注入）：取值域与合法性见 @shared/model-temperature */
   temperature?: number
   scope?: AgentScope
+  /** 领域归属：novel / screenplay / global */
+  domain?: WorkDomain
 }
 
 export interface CustomAgentListResponse {
@@ -156,11 +161,8 @@ export interface ToolBindingsResponse {
   mcpServers: ToolBindingMcpRow[]
   /** 分组 id → 中文组名（真源 constants.agents.toolGroups） */
   groups: Record<string, string>
-  /** 列表页专用分组 id（真源 constants.agents.listOnlyToolGroups）：小说域代理整组不可绑定 */
-  listOnlyGroups: string[]
   bindingNote: string
   bindingNoteShell: string
-  bindingNoteListOnly: string
   agents: ToolBindingAgentRow[]
 }
 

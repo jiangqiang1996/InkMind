@@ -57,7 +57,7 @@ describe('createSessionWriteLane', () => {
     h.readTextIfExists.mockResolvedValue('磁盘装配后内容')
     const { lane, observations, recorded } = makeLane()
 
-    const result = await lane.onWrite({ relPath: '正文/001.md', content: '请求内容', agentId: 'writer' } as AgentWriteRequest)
+    const result = await lane.onWrite({ relPath: '正文/001.md', content: '请求内容', agentId: 'novel-writer' } as AgentWriteRequest)
     expect(result).toEqual({ filePath: '正文/001.md' })
     expect(observations.get('正文/001.md')).toBe('磁盘装配后内容')
     expect(await lane.getWriteBaseline('正文/001.md')).toBe('磁盘装配后内容')
@@ -76,7 +76,7 @@ describe('createSessionWriteLane', () => {
     h.readTextIfExists.mockRejectedValue(new Error('EACCES'))
     const { lane, observations, recorded } = makeLane()
 
-    await expect(lane.onWrite({ relPath: '角色/a.md', content: '角色外形', agentId: 'writer' } as AgentWriteRequest))
+    await expect(lane.onWrite({ relPath: '角色/a.md', content: '角色外形', agentId: 'novel-writer' } as AgentWriteRequest))
       .resolves.toEqual({ filePath: '角色/a.md' })
     expect(observations.get('角色/a.md')).toBe('角色外形')
     expect(recorded[0]!.notice.content).toBe('角色外形')
@@ -93,9 +93,9 @@ describe('createSessionWriteLane', () => {
       aborted: () => true,
       onRecorded: vi.fn(),
     })
-    await expect(lane.onWrite({ relPath: '正文/001.md', content: 'x', agentId: 'writer' } as AgentWriteRequest))
+    await expect(lane.onWrite({ relPath: '正文/001.md', content: 'x', agentId: 'novel-writer' } as AgentWriteRequest))
       .rejects.toThrow('任务已中止')
-    expect(() => lane.onWrite({ relPath: '../escape.md', content: 'x', agentId: 'writer' } as AgentWriteRequest))
+    expect(() => lane.onWrite({ relPath: '../escape.md', content: 'x', agentId: 'novel-writer' } as AgentWriteRequest))
       .toThrow('写入目标路径无效')
     expect(h.writeAgentFile).not.toHaveBeenCalled()
   })

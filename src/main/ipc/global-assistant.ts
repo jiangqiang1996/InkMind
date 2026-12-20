@@ -14,6 +14,7 @@ import { pathContains } from '../fs/path-fence.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { agentLabels } from '../../shared/types/agent.js'
+import { isGeneralAgentId, normalizeWorkDomain } from '../../shared/work-kind.js'
 import type { SubSessionEventPayload, DonePayload } from '../../shared/types/agent.js'
 import type { SubSessionInternalEvent } from '../agent/dsh-tools.js'
 import type {
@@ -398,10 +399,10 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     // 列表页代理清单（作用域裁决后的可见集）：渲染层 globalAssistant store 的唯一数据源；
     // 内置 ∪ 自定义合并与作用域过滤经 agent-scope 单一实现，列表页无目录映射语义
     return {
-      agents: await listScopedAgents(
+      agents: (await listScopedAgents(
         scope => scope === 'list' || scope === 'both',
         () => ({ directory: null, trigger: 'manual' }),
-      ),
+      )).filter(agent => agent.domain === 'global'),
     }
   })
 
@@ -492,7 +493,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       const root = await requireWorkspaceRoot()
       const agentDir = join(root, INKMIND_DIR)
       // 书名允许重复（书号解耦：目录名=随机 ID 天然隔离），无唯一性终检
-      // sourceNovelId：跨类型参考来源，createNovel 只读源项目并把必要产物复制到新项目 资料库/来源小说|来源剧本
+      // sourceNovelId：跨类型参考来源，createNovel 只读源项目并把必要产物复制到新项目 资料库/来源参考
       const novel = await createNovel(root, {
         ...(params.name ? { name: params.name } : {}),
         ...(params.author ? { author: params.author } : {}),
@@ -511,7 +512,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       }
       writeLog('info', 'main', `[global-assistant] 对话${actionWord}完成 id=${novel.id} 草稿复制=${copied}${novel.derivedFrom ? ` 来源=${novel.derivedFrom.id}` : ''}`)
       const sourceNote = novel.derivedFrom
-        ? `，来源${novel.derivedFrom.kind === 'novel' ? '小说' : '剧本'}《${novel.derivedFrom.name}》参考已复制到 资料库/${novel.derivedFrom.kind === 'novel' ? '来源小说' : '来源剧本'}/`
+        ? `，来源${novel.derivedFrom.kind === 'novel' ? '小说' : '剧本'}《${novel.derivedFrom.name}》参考已复制到 资料库/来源参考/`
         : ''
       const createdMessage = `${kindLabel}「${novel.name}」已创建${sourceNote}${copied > 0 ? `，${copied} 个草稿文件已就位` : ''}；请在${listLabel}中点击进入`
       if (!params.initialTask) {
@@ -721,7 +722,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       const root = await requireWorkspaceRoot()
       const agentDir = join(root, INKMIND_DIR)
       const agentId = params.agentId as string
-      if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
+      if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
       const agentLabel = await resolveSkillAgentLabel(agentDir, agentId)
       const rawSkillIds = params.skillIds as string[]
       if (rawSkillIds.some(id => typeof id !== 'string')) throw new Error('技能绑定格式无效')
@@ -747,12 +748,15 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       // 确认时刻复核代理清单（内置 + 自定义）：建卡到确认之间自定义代理可被增删
       const boundLabels: string[] = []
       for (const agentId of bindAgentIds) {
-        if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
+        if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
         boundLabels.push(await resolveSkillAgentLabel(agentDir, agentId))
       }
       // 创建与绑定在同一把 skill 写锁内完成（skill→settings 锁序，与 saveSkillBindings 同序）
+      const projectKind = normalizeWorkDomain(params.projectKind)
+      if (!projectKind) throw new Error('技能分类无效（必须是 novel / screenplay / global）')
       const created = await createSkill(agentDir, {
         id: params.id as string,
+        projectKind,
         ...(params.name !== undefined ? { name: params.name } : {}),
         ...(params.description !== undefined ? { description: params.description } : {}),
         content: params.content as string,
