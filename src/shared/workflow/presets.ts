@@ -84,7 +84,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'novel-character',
     outputMode: 'write',
     writes: ['设计/角色设计/主要人物.md'],
-    instruction: '先读取 设计/世界观/核心设定.md 与相关大纲，为核心人物编写可直接驱动冲突的人物档案：身份、当下目标、长期渴望、缺陷或秘密、说话方式、关键关系与人物弧光。写入 设计/角色设计/主要人物.md。',
+    instruction: '先读取 设计/世界观/核心设定.md 与相关大纲，为核心人物编写可直接驱动冲突的人物档案：年龄、性别、身份、当下目标、长期渴望、缺陷或秘密、说话方式与声线（男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化）、关键关系与人物弧光。写入 设计/角色设计/主要人物.md。',
   },
   {
     id: 'novel-prompt-outline',
@@ -177,7 +177,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'screenplay-character',
     outputMode: 'write',
     writes: ['设计/角色设计/角色表.md'],
-    instruction: '读取 设计/剧本设定/00-剧本设定.md 与 设计/角色设计/角色表.md，按项目设定编写或补充剧本角色表：角色名、身份、目标、阻碍、人物弧光、声线与关键关系。写入 设计/角色设计/角色表.md。',
+    instruction: '读取 设计/剧本设定/00-剧本设定.md 与 设计/角色设计/角色表.md，按项目设定编写或补充剧本角色表：角色名、年龄、性别、身份、目标、阻碍、人物弧光、声线（男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、口癖、情绪变化）与关键关系。写入 设计/角色设计/角色表.md。',
   },
   {
     id: 'screenplay-prompt-assets',
@@ -189,7 +189,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'screenplay-character',
     outputMode: 'write',
     writes: ['设计/视觉资产/00-资产索引.md'],
-    instruction: '读取剧本设定、角色表与总纲，整理当前项目必需的视觉资产索引：角色、场景与关键道具的外形特征、音色描述和出现位置，只交付文字描述，不写生图提示词。写入 设计/视觉资产/00-资产索引.md。',
+    instruction: '读取剧本设定、角色表与总纲，整理当前项目必需的视觉资产索引：角色（年龄、性别、外形特征与音色描述：男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化）、场景与关键道具的外形特征、音色描述和出现位置，只交付文字描述，不写生图提示词。写入 设计/视觉资产/00-资产索引.md。',
   },
   {
     id: 'screenplay-prompt-outline',
@@ -213,7 +213,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'screenplay-writer',
     outputMode: 'write',
     writes: ['剧本/{{item}}.script'],
-    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script），按项目设定与剧本格式交付完整单元；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；完成后调用 script（action=inspect）复核格式、场数与单集时长范围并给出交接摘要。',
+    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script），按项目设定与剧本格式交付完整单元；本集首次出场角色写 `造型：`（年龄、性别、外形服装、状态与声线：男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化）；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；完成后调用 script（action=inspect）复核格式、场数与单集时长范围并给出交接摘要。',
   },
 ]
 
