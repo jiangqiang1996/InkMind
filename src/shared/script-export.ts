@@ -67,7 +67,11 @@ export function scriptToHtml(doc: ScriptDocument, options: ScriptExportOptions =
       if (block.type === 'parenthetical') return `<p class="parenthetical">（${escapeHtml(block.text)}）</p>`
       if (block.type === 'transition') return `<p class="transition">${escapeHtml(block.text)}</p>`
       if (block.type === 'note') return `<p class="note">〔注〕${escapeHtml(block.text)}</p>`
-      if (block.type === 'narration' || block.type === 'subtitle' || block.type === 'sfx' || block.type === 'music' || block.type === 'shot') {
+      if (
+        block.type === 'narration' || block.type === 'subtitle' || block.type === 'sfx'
+        || block.type === 'music' || block.type === 'shot'
+        || block.type === 'art' || block.type === 'styling' || block.type === 'prop' || block.type === 'vfx'
+      ) {
         return `<p class="${block.type}">${escapeHtml(formatScriptBlock(block))}</p>`
       }
       return `<p class="action">${escapeHtml(block.text)}</p>`
@@ -96,7 +100,7 @@ ${sources.length > 0 ? `<p class="sources">改编自：${sources.map(escapeHtml)
 <style>
 @page { size: A4; margin: 22mm 18mm 20mm; }
 * { box-sizing: border-box; }
-body { margin: 0; color: #111; background: #fff; font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif; font-size: 12pt; line-height: 1.75; }
+body { width: 100%; max-width: 210mm; margin: 0 auto; padding: 22mm 18mm 20mm; color: #111; background: #fff; font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif; font-size: 12pt; line-height: 1.75; }
 .title-page { display: flex; min-height: 235mm; flex-direction: column; align-items: center; justify-content: center; text-align: center; page-break-after: always; }
 .title-page h1 { margin: 0 0 18mm; font-size: 28pt; letter-spacing: 0.08em; }
 .title-page .author { margin: 0 0 8mm; font-size: 14pt; }
@@ -115,8 +119,9 @@ body { margin: 0; color: #111; background: #fff; font-family: "Noto Serif SC", "
 .subtitle { margin: 0 0 2.5mm; font-weight: 700; }
 .sfx, .music { margin: 0 0 2.5mm; color: #555; }
 .shot { margin: 0 0 2.5mm; color: #333; font-weight: 600; letter-spacing: 0.04em; }
+.art, .styling, .prop, .vfx { margin: 0 0 2.5mm; padding-left: 2.5mm; border-left: 2px solid #d8d8d8; color: #444; font-size: 10.5pt; }
 .note { margin: 0 0 2.5mm; color: #777; font-size: 9.5pt; }
-@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+@media print { body { max-width: none; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>
 </head>
 <body>

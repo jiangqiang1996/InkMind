@@ -351,11 +351,11 @@ function screenplayGraph(): WorkflowGraph {
     },
     {
       key: 'script', kind: 'prompt', title: '逐集剧本', col: 1, row: 3, agentId: 'screenplay-writer', outputMode: 'write', writes: ['正文/{{item}}.script'],
-      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 正文/{{item}}.script（file_path 为 正文/{{item}}.script）；按设定交付完整剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说。写完后调用 script（action=inspect）复核场数、字数与时长范围并修正问题。',
+      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 正文/{{item}}.script（file_path 为 正文/{{item}}.script）；按设定交付完整制作级剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说；每场写清 美术：与 镜头：，本集首次出场角色写 造型：（含外形服装/状态/声线），核心道具写 道具：，关键声音与 特效：写清，正文不得引用视觉资产等外部资料，导出后仅凭正文即可拍摄或动漫制作。写完后调用 script（action=inspect）复核场数、字数与时长范围并修正问题。',
     },
     {
       key: 'script-judge', kind: 'decision', title: '判断逐集剧本', col: 2, row: 3,
-      instruction: `检查当前循环项 {{item}} 对应的 正文/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/时长落在项目设定区间；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，无助手痕迹与违规内容。\n${COMMON_DECISION_NOTE}`,
+      instruction: `检查当前循环项 {{item}} 对应的 正文/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/时长落在项目设定区间；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，无助手痕迹与违规内容；5. 制作级正文自包含：每场有 美术：与 镜头：，本集首次出场角色有含声线的 造型：，核心道具的状态变化已写清，关键音效/音乐/特效齐全，不出现「见视觉资产/角色表/设定」等外部引用，导出后仅凭正文可完成拍摄或动漫制作。\n${COMMON_DECISION_NOTE}`,
     },
     {
       key: 'continuity', kind: 'prompt', title: '连续性台账', col: 3, row: 3, agentId: 'screenplay-outline', outputMode: 'write', writes: ['伏笔/连续性台账.md'],

@@ -1272,14 +1272,21 @@ function scriptBlockTypeLabel(type: ScriptBlock['type']): string {
   if (type === 'sfx') return '音效'
   if (type === 'music') return '音乐'
   if (type === 'shot') return '镜头'
+  if (type === 'art') return '美术'
+  if (type === 'styling') return '造型'
+  if (type === 'prop') return '道具'
+  if (type === 'vfx') return '特效'
   return '备注'
 }
 
 function scriptBlockPreview(block: ScriptBlock): string {
+  const labeled = block.type === 'narration' || block.type === 'subtitle' || block.type === 'sfx'
+    || block.type === 'music' || block.type === 'shot'
+    || block.type === 'art' || block.type === 'styling' || block.type === 'prop' || block.type === 'vfx'
   const text = block.type === 'dialogue'
     ? `${block.character ?? ''}${block.parenthetical ? `（${block.parenthetical}）` : ''}：${block.text}`
-    : block.type === 'narration'
-      ? `${block.label ?? '旁白'}：${block.text}`
+    : labeled
+      ? `${block.label ?? ''}：${block.text}`
       : block.text
   return text.length > 60 ? `${text.slice(0, 60)}…` : text
 }

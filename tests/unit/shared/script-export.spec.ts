@@ -50,36 +50,49 @@ describe('script-export / HTML', () => {
     expect(html).toContain('第1集 夜雨')
   })
 
-  it('完整元素（场次修饰/旁白/字幕/音效/音乐/镜头）在 TXT 与 HTML 中按各自版式输出', () => {
+  it('完整元素（场次修饰/旁白/字幕/音效/音乐/镜头/美术/造型/道具/特效）在 TXT 与 HTML 中按各自版式输出', () => {
     const doc = parseScript(`〔集〕第1集 夜雨
 
 场1 闪回 内景 老宅书房 夜
 人物：沈砚
+美术：民国书房，煤油灯暖黄侧光，雨夜冷灰窗影
+造型：沈砚，二十多岁，深灰长衫，声线低沉克制
+道具：煤油灯，铜座玻璃罩，灯芯半干
+镜头：特写 掌心断木屑
 > 雨点砸在窗棂上。
 旁白：三年前，他还住在这里。
 （停顿）
 字幕：三年后
 音效：雷声
 音乐：低沉钢琴
-镜头：特写 掌心断木屑
+特效：灯焰骤亮，火星四散
 -> 外景 老宅院 夜
 `)
     const text = scriptToText(doc)
     expect(text).toContain('场1 闪回 内景 老宅书房 夜')
+    expect(text).toContain('美术：民国书房，煤油灯暖黄侧光，雨夜冷灰窗影')
+    expect(text).toContain('造型：沈砚，二十多岁，深灰长衫，声线低沉克制')
+    expect(text).toContain('道具：煤油灯，铜座玻璃罩，灯芯半干')
     expect(text).toContain('旁白：三年前，他还住在这里。')
     expect(text).toContain('字幕：三年后')
     expect(text).toContain('音效：雷声')
     expect(text).toContain('音乐：低沉钢琴')
     expect(text).toContain('镜头：特写 掌心断木屑')
+    expect(text).toContain('特效：灯焰骤亮，火星四散')
     expect(text).toContain('> 雨点砸在窗棂上。')
     expect(text).toContain('-> 外景 老宅院 夜')
 
     const html = scriptToHtml(doc, { titlePage: false })
+    expect(html).toContain('<p class="art">美术：民国书房，煤油灯暖黄侧光，雨夜冷灰窗影</p>')
+    expect(html).toContain('<p class="styling">造型：沈砚，二十多岁，深灰长衫，声线低沉克制</p>')
+    expect(html).toContain('<p class="prop">道具：煤油灯，铜座玻璃罩，灯芯半干</p>')
     expect(html).toContain('<p class="narration">旁白：三年前，他还住在这里。</p>')
     expect(html).toContain('<p class="subtitle">字幕：三年后</p>')
     expect(html).toContain('<p class="sfx">音效：雷声</p>')
     expect(html).toContain('<p class="music">音乐：低沉钢琴</p>')
     expect(html).toContain('<p class="shot">镜头：特写 掌心断木屑</p>')
+    expect(html).toContain('<p class="vfx">特效：灯焰骤亮，火星四散</p>')
+    expect(html).toContain('.art, .styling, .prop, .vfx {')
     expect(html).toContain('场1 闪回 内景 老宅书房 夜')
   })
 
@@ -88,5 +101,11 @@ describe('script-export / HTML', () => {
     const html = scriptToHtml(doc, { titlePage: false })
     expect(html).not.toContain('class="title-page"')
     expect(html).toContain('class="scene"')
+  })
+
+  it('屏幕预览/导出 HTML 按 A4 版心居中，打印时交还 @page 边距', () => {
+    const html = scriptToHtml(parseScript(SAMPLE))
+    expect(html).toMatch(/body \{ width: 100%; max-width: 210mm; margin: 0 auto; padding: 22mm 18mm 20mm;/)
+    expect(html).toMatch(/@media print \{ body \{ max-width: none; margin: 0; padding: 0;/)
   })
 })
