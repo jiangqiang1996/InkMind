@@ -15,9 +15,9 @@
 //   读取时自动恢复出厂默认（各读取模块只读回退，不落盘）；「恢复默认」按钮 = reseedAgentConfig 重种子；
 // - 内容包（.inkmind/skills 技能包、工作空间根 AGENTS.md）：删除即消失，重启不复活；
 // - 删除整个 .inkmind 目录：种子标记随之消失，下次启动全量重种子 = 恢复出厂设置。
-import { dirname, join, relative, sep } from 'node:path'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, rename } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, rename } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { C } from '../../shared/app-config.js'
@@ -139,6 +139,42 @@ function digestSkillBundle(digests: Record<string, string>): string {
   return hash.digest('hex')
 }
 
+/** 自愈技能包替换崩溃窗口：rename(target→backup) 后、rename(temp→target) 前进程被强杀时，
+ *  目标目录缺失且留下内部备份；恢复最新备份后再由后续替换/交付流程继续，避免技能永久消失。
+ *  同时清理已成功提交后残留的内部临时/备份目录（精确匹配 UUID 后缀，不碰用户手工备份）。 */
+async function recoverInterruptedSkillReplacement(inkmindDir: string, target: string): Promise<void> {
+  const skillsDir = dirname(target)
+  if (!existsSync(skillsDir)) return
+  const entries = await readdir(skillsDir).catch(() => [] as string[])
+  const base = basename(target)
+  const tempPrefix = `${base}.tmp-`
+  const backupPrefix = `${base}.bak-`
+  const uuidTail = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const temps: string[] = []
+  const backups: string[] = []
+  for (const name of entries) {
+    if (name.startsWith(tempPrefix) && uuidTail.test(name.slice(tempPrefix.length))) temps.push(name)
+    else if (name.startsWith(backupPrefix) && uuidTail.test(name.slice(backupPrefix.length))) backups.push(name)
+  }
+  if (temps.length === 0 && backups.length === 0) return
+  if (!existsSync(target) && backups.length > 0) {
+    const restore = join(skillsDir, backups[0]!)
+    assertCanonicalPathWithinRoot(inkmindDir, restore, { kind: 'directory', blockConfig: false })
+    await rename(restore, target)
+    console.warn(`[workspace-seed] 已恢复被中断替换的技能包: ${target}`)
+  }
+  // 目标已就位后，内部临时目录与旧备份均为可丢弃中间产物
+  const stale = [...temps, ...backups].map(name => join(skillsDir, name)).filter(path => path !== target && existsSync(path))
+  for (const path of stale) {
+    try {
+      assertCanonicalPathWithinRoot(inkmindDir, path, { allowMissing: true, blockConfig: false })
+      await rm(path, { recursive: true, force: true })
+    } catch (error) {
+      console.warn(`[workspace-seed] 技能内部残留清理失败: ${path}`, error)
+    }
+  }
+}
+
 /**
  * 同盘临时目录校验 + 原子替换：任一提交失败都恢复旧技能包，绝不留下半包。
  * 源可以是 app.asar 内的捆绑目录——复制走 tree-copy 的 asar 安全实现
@@ -146,6 +182,7 @@ function digestSkillBundle(digests: Record<string, string>): string {
  * 工作空间配置修复（workspace-repair）与出厂种子共用本函数。
  */
 export async function replaceSkillPackage(rootPath: string, source: string, target: string): Promise<void> {
+  await recoverInterruptedSkillReplacement(rootPath, target)
   const targetState = assertCanonicalPathWithinRoot(rootPath, target, { allowMissing: true, kind: 'directory', blockConfig: false })
   const temp = `${target}.tmp-${randomUUID()}`
   const backup = `${target}.bak-${randomUUID()}`
@@ -196,19 +233,19 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
     return { delivered: [], digests: {}, skillBundleDigests: {}, skillBundleDigest: digestSkillBundle({}) }
   }
   const bundleDigests: Record<string, string> = {}
-  const results = await Promise.all(bundled.map(async (skill): Promise<{ id: string; digest: string | null } | null> => {
+  const results = await Promise.all(bundled.map(async (skill): Promise<{ id: string; digest: string | null; delivered: boolean } | null> => {
     const bundledDigest = digestSkillPackage(skill.dir)
     if (bundledDigest !== null) bundleDigests[skill.id] = bundledDigest
     const target = join(skillsDir, skill.id)
     try {
       if (existsSync(target)) {
         assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
-        // 已在盘的遗留目录按用户所有：记录其当前摘要，让后续出厂更新把它视为「内容一致」而跳过。
-        // 旧口径记 null 会在下一次启动被当成待更新包整体替换，静默删除用户对同名技能的修改。
-        return { id: skill.id, digest: digestSkillPackage(target) }
+        // 首次种子前已在盘的同名目录属于用户自装技能：原样保留且不登记为出厂交付，
+        // 否则后续出厂更新/下线回收会把用户技能当作托管包覆盖或删除。
+        return { id: skill.id, digest: null, delivered: false }
       }
       await replaceSkillPackage(inkmindDir, skill.dir, target)
-      return { id: skill.id, digest: bundledDigest }
+      return { id: skill.id, digest: bundledDigest, delivered: true }
     } catch (err) {
       console.warn(`[workspace-seed] 出厂技能复制失败（跳过）: ${skill.id}`, err)
       return null
@@ -217,7 +254,7 @@ async function seedSkills(inkmindDir: string): Promise<{ delivered: string[]; di
   const delivered: string[] = []
   const digests: Record<string, string> = {}
   for (const result of results) {
-    if (!result) continue
+    if (!result || !result.delivered) continue
     delivered.push(result.id)
     if (result.digest) digests[result.id] = result.digest
   }
@@ -279,39 +316,41 @@ async function retireFactorySkills(
  * 非数组值原样保留（尊重用户现状，不做猜测性重建）。
  */
 async function pruneBindingsForRetiredSkills(inkmindDir: string, retiredIds: readonly string[]): Promise<void> {
-  const bindingsPath = join(inkmindDir, C().paths.agentDir, C().paths.skillBindingsFile)
-  assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { allowMissing: true, blockConfig: false })
-  if (!existsSync(bindingsPath)) return
-  const current = await readJson<{ bindings?: unknown; disabled?: unknown } | null>(bindingsPath, null)
-  if (!current || typeof current !== 'object') return
-  const retired = new Set(retiredIds)
-  const raw = current.bindings
-  let changed = false
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const [agentId, ids] of Object.entries(raw as Record<string, unknown>)) {
-      if (!Array.isArray(ids)) continue
-      const kept = ids.filter(id => typeof id === 'string' && !retired.has(id))
-      if (kept.length !== ids.length) {
-        ;(raw as Record<string, unknown>)[agentId] = kept
+  await withSettingsFileLock(async () => {
+    const bindingsPath = join(inkmindDir, C().paths.agentDir, C().paths.skillBindingsFile)
+    assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { allowMissing: true, blockConfig: false })
+    if (!existsSync(bindingsPath)) return
+    const current = await readJson<{ bindings?: unknown; disabled?: unknown } | null>(bindingsPath, null)
+    if (!current || typeof current !== 'object') return
+    const retired = new Set(retiredIds)
+    const raw = current.bindings
+    let changed = false
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [agentId, ids] of Object.entries(raw as Record<string, unknown>)) {
+        if (!Array.isArray(ids)) continue
+        const kept = ids.filter(id => typeof id === 'string' && !retired.has(id))
+        if (kept.length !== ids.length) {
+          ;(raw as Record<string, unknown>)[agentId] = kept
+          changed = true
+        }
+      }
+    }
+    if (Array.isArray(current.disabled)) {
+      const keptDisabled = current.disabled.filter(id => typeof id === 'string' && !retired.has(id))
+      if (keptDisabled.length !== current.disabled.length) {
+        current.disabled = keptDisabled
         changed = true
       }
     }
-  }
-  if (Array.isArray(current.disabled)) {
-    const keptDisabled = current.disabled.filter(id => typeof id === 'string' && !retired.has(id))
-    if (keptDisabled.length !== current.disabled.length) {
-      current.disabled = keptDisabled
-      changed = true
+    if (!changed) return
+    try {
+      assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { kind: 'file', blockConfig: false })
+      await writeJson(bindingsPath, current)
+      console.info('[workspace-seed] 已下线技能的绑定条目已摘除:', retiredIds.join(', '))
+    } catch (err) {
+      console.warn('[workspace-seed] 已下线技能绑定摘除失败（技能目录已删，下次启动重试）:', err)
     }
-  }
-  if (!changed) return
-  try {
-    assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { kind: 'file', blockConfig: false })
-    await writeJson(bindingsPath, current)
-    console.info('[workspace-seed] 已下线技能的绑定条目已摘除:', retiredIds.join(', '))
-  } catch (err) {
-    console.warn('[workspace-seed] 已下线技能绑定摘除失败（技能目录已删，下次启动重试）:', err)
-  }
+  })
 }
 
 /**
@@ -356,6 +395,7 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
   let digestsChanged = false
   for (const skill of bundled) {
     const target = join(skillsDir, skill.id)
+    if (existsSync(skillsDir)) await recoverInterruptedSkillReplacement(inkmindDir, target)
     const bundledDigest = cachedBundleDigests[skill.id] ?? digestSkillPackage(skill.dir)
     if (bundledDigest === null || bundledDigest === undefined) {
       // 捆绑包读不全时不产出摘要、也不覆盖工作空间：缺项摘要会被当成「包内容已变化」，
@@ -378,12 +418,28 @@ async function syncFactorySkillPackages(inkmindDir: string): Promise<void> {
     }
     if (existsSync(target)) {
       assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'directory', blockConfig: false })
-      // 标记缺失但技能已在盘：视作上次交付未完成，继续尝试合并出厂绑定。
-      if (!known.has(skill.id)) delivered.push(skill.id)
-      known.add(skill.id)
       // 判定基线是**在盘包内容**与捆绑包内容，而不是旧标记台账：工作空间副本被改写/损坏
       // 后即整包恢复，不能靠台账摘要一致跳过恢复。
       const onDiskDigest = digestSkillPackage(target)
+      const factoryOwned = known.has(skill.id) || Object.hasOwn(digests, skill.id)
+      if (!factoryOwned) {
+        // 未登记为出厂交付（清单与摘要台账均无记录）的同名目录属于用户自装技能：绝不覆盖、不纳入出厂托管。
+        // 仅当内容与出厂包完全一致（如上次交付后标记写盘前中断）才认领交付并补合并绑定。
+        if (onDiskDigest !== bundledDigest) {
+          console.info(`[workspace-seed] 跳过用户自装同名技能: ${skill.id}`)
+          continue
+        }
+        known.add(skill.id)
+        delivered.push(skill.id)
+        digests[skill.id] = bundledDigest
+        digestsChanged = true
+        continue
+      }
+      if (!known.has(skill.id)) {
+        // 摘要台账有交付记录但旧标记缺 seededSkills 条目（旧版本台账形态）：补记并合并出厂绑定
+        known.add(skill.id)
+        delivered.push(skill.id)
+      }
       if (onDiskDigest !== bundledDigest) {
         try {
           await replaceSkillPackage(inkmindDir, skill.dir, target)

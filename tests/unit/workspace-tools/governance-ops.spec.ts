@@ -253,6 +253,25 @@ describe('manage_skills', () => {
     expect(raw.bindings.writer).toEqual(['skill-a', 'skill-b'])
   })
 
+  it('bind：已停用技能不进入绑定，其余可用技能正常保存', async () => {
+    const skillsDir = join(state.root, '.inkmind', C().paths.skillsDir)
+    await mkdir(skillsDir, { recursive: true })
+    for (const id of ['skill-a', 'skill-b']) {
+      await writeFile(join(skillsDir, `${id}.md`), `---\nname: ${id}\ndescription: ${id} 描述\n---\n正文`, 'utf-8')
+    }
+    await writeFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), JSON.stringify({
+      bindings: {}, disabled: ['skill-b'],
+    }), 'utf-8')
+    const bound = await manageSkillsOperation({
+      operation: 'bind', agentId: 'writer', skillIds: ['skill-a', 'skill-b'],
+    }) as { success: boolean; skillIds: string[] }
+    expect(bound).toEqual({ success: true, agentId: 'writer', skillIds: ['skill-a'] })
+    const raw = JSON.parse(await readFile(join(state.root, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as {
+      bindings: Record<string, string[]>
+    }
+    expect(raw.bindings.writer).toEqual(['skill-a'])
+  })
+
   it('bind：走 saveSkillBindings 在读改写锁内保留其它代理并通知技能目录失效，非法 ID/超量拒绝', async () => {
     const bindingsPath = join(state.root, '.inkmind', 'agents', 'skill-bindings.json')
     await writeFile(bindingsPath, JSON.stringify({ bindings: { character: ['keep'] }, disabled: [] }), 'utf-8')

@@ -1165,8 +1165,10 @@ function createScriptInspectAction() {
       const paths = raw.paths.split(',').map(item => item.trim()).filter(item => item !== '')
       if (paths.length === 0) return errorText('EAGENT_MODEL', 'paths 为空')
       if (paths.length > 20) return errorText('EAGENT_MODEL', '单次最多检查 20 个剧本文件')
-      const ranges = await readScriptRanges(identity.cwd)
-      const projectSettings = await loadScreenplayProjectSettings(identity.cwd)
+      let ranges = await readScriptRanges(identity.cwd)
+      let projectSettings = await loadScreenplayProjectSettings(identity.cwd)
+      let summaryFromProject = false
+      let summaryProjectCwd = identity.cwd
       const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
       const files: Array<Record<string, unknown>> = []
       for (const rawPath of paths) {
@@ -1175,6 +1177,18 @@ function createScriptInspectAction() {
         if (!isScriptPath(scriptRel)) {
           files.push({ path: rawPath, error: '只接受 正文/ 目录下的 .script 路径' })
           continue
+        }
+        const projectCwd = resolvedNovel?.cwd ?? identity.cwd
+        if (projectCwd !== summaryProjectCwd) {
+          summaryProjectCwd = projectCwd
+          summaryFromProject = false
+        }
+        const targetRanges = await readScriptRanges(projectCwd)
+        const targetProjectSettings = await loadScreenplayProjectSettings(projectCwd)
+        if (!summaryFromProject) {
+          ranges = targetRanges
+          projectSettings = targetProjectSettings
+          summaryFromProject = true
         }
         let target: Awaited<ReturnType<typeof resolveReadableTarget>>
         try {
@@ -1196,7 +1210,7 @@ function createScriptInspectAction() {
           continue
         }
         const doc = parseScript(read.content, { fileName: scriptRel })
-        const range = checkScriptRanges(doc.stats, ranges)
+        const range = checkScriptRanges(doc.stats, targetRanges)
         files.push({
           path: rawPath,
           scenes: doc.stats.scenes,
@@ -1217,8 +1231,8 @@ function createScriptInspectAction() {
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
-            ...(ranges.sceneSeconds
-              ? { withinSceneSeconds: scene.estimatedSeconds >= ranges.sceneSeconds.min && scene.estimatedSeconds <= ranges.sceneSeconds.max }
+            ...(targetRanges.sceneSeconds
+              ? { withinSceneSeconds: scene.estimatedSeconds >= targetRanges.sceneSeconds.min && scene.estimatedSeconds <= targetRanges.sceneSeconds.max }
               : {}),
             startLine: scene.startLine,
             endLine: scene.endLine,

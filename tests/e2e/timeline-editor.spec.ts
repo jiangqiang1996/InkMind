@@ -20,6 +20,13 @@ import { createNovelViaUI, NOVEL_SETUP_TIMEOUT_MS, novelDir } from './helpers/wo
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(NOVEL_SETUP_TIMEOUT_MS)
 
+async function confirmDeleteEvent(page: Page): Promise<void> {
+  const dialog = page.locator('.n-dialog').filter({ hasText: '删除事件' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '删除' }).click()
+  await expect(dialog).toBeHidden()
+}
+
 const NOVEL = '时间轴验证'
 const TL_REL = '资料库/主线.tl'
 const TIME_TL_REL = '资料库/编年.tl'
@@ -254,6 +261,7 @@ test('TL-05: 「＋ 事件」落未定位并出停靠条；拖停靠条入画布
   await expect(page.locator('.tl-dock')).toHaveCount(0)
   // 删除该事件（检查器）恢复
   await page.locator('.timeline-inspector').getByRole('button', { name: '删除事件' }).click()
+  await confirmDeleteEvent(page)
   await expect.poll(async () => (await readTimeline(TL_REL)).items.length, { timeout: 10_000 }).toBe(before)
 })
 
@@ -270,6 +278,7 @@ test('TL-06: 双击空白新增定位条目；双击条目就地改名；右键�
     if (created?.chapter === 6) break
     await page.locator(`.tl-item[data-item-id="${created?.id}"]`).click({ button: 'right' })
     await page.locator('.timeline-menu-item').filter({ hasText: '删除事件' }).click()
+    await confirmDeleteEvent(page)
     await expect.poll(async () => (await readTimeline(TL_REL)).items.length, { timeout: 10_000 }).toBe(before)
   }
   expect(created?.chapter).toBe(6)
@@ -291,6 +300,7 @@ test('TL-06: 双击空白新增定位条目；双击条目就地改名；右键�
   // 右键菜单删除
   await item('双击新增事件').click({ button: 'right' })
   await page.locator('.timeline-menu-item').filter({ hasText: '删除事件' }).click()
+  await confirmDeleteEvent(page)
   await expect.poll(async () => (await readTimeline(TL_REL)).items.length, { timeout: 10_000 }).toBe(before)
 })
 

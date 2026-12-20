@@ -142,7 +142,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 import { SessionManager, toAgentError } from '../../../src/main/agent/session-manager'
 import type { DshSessionEvent } from '../../../src/main/agent/dsh-stream'
 
-import type { Stats } from 'node:fs'
+import { mkdirSync, rmSync, type Stats } from 'node:fs'
 import type * as FsPromises from 'node:fs/promises'
 import type { WindowManager } from '../../../src/main/window-manager'
 import { writeJson } from '../../../src/main/fs/json-ops.js'
@@ -837,6 +837,18 @@ describe('SessionManager', () => {
       const result = await manager.resolveByPath('novel1', '正文/chapter1.txt')
       expect(result.agentId).toBeNull()
     })
+
+    it('剧本项目把小说专属目录映射改派为 screenwriter', async () => {
+      const projectDir = join(tmpdir(), `inkmind-session-kind-${process.pid}-${Date.now()}`)
+      mkdirSync(join(projectDir, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
+      try {
+        wm.getNovelCwd.mockReturnValue(projectDir)
+        const result = await manager.resolveByPath('novel1', '正文/0001-夜雨.script')
+        expect(result).toEqual({ agentId: 'screenwriter', matchedPrefix: '正文/' })
+      } finally {
+        rmSync(projectDir, { recursive: true, force: true })
+      }
+    })
   })
 
 
@@ -863,6 +875,17 @@ describe('SessionManager', () => {
       const general = result.agents.find(a => a.agentId === 'general')
       expect(general!.directory).toBeNull()
       expect(general!.trigger).toBe('manual')
+    })
+
+    it('剧本项目代理清单只保留剧本轨道，并把正文目录映射归属到 screenwriter', async () => {
+      const result = await manager.listAgents('screenplay')
+      const ids = result.agents.map(a => a.agentId)
+      expect(ids).toContain('screenwriter')
+      expect(ids).not.toContain('writer')
+      expect(ids).not.toContain('outline')
+      const screenwriter = result.agents.find(a => a.agentId === 'screenwriter')
+      expect(screenwriter!.directory).toBe('正文')
+      expect(screenwriter!.trigger).toBe('auto')
     })
   })
 

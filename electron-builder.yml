@@ -58,7 +58,7 @@ npmRebuild: false
 
 # Electron fuses（纪律出处：仓库 AGENTS.md §0 硬性约束 与 §3.2 应用常量单一真源）：打包产物上翻转，node_modules 的 Electron 不受影响。
 # runAsNode 必须为 true：技能脚本与导入置备由 skill-script-runner 以
-# spawn(process.execPath) + ELECTRON_RUN_AS_NODE=1 执行（Electron 43/Windows 实测 utilityProcess
+# spawn(process.execPath) + ELECTRON_RUN_AS_NODE=1 执行（Electron/Windows 实测 utilityProcess
 # 管道 end 事件缺失，详见该文件头注释），关闭会让出厂脚本在打包态全部无法执行。
 # asar 完整性 + onlyLoadAppFromAsar 使解包改代码即崩（未签名时可被重算资源绕过，挡初级破解）。
 # enableCookieEncryption 为单向转换（开启后再关会损坏 cookie 库），本应用 cookie 面极小，开启无实际风险。
@@ -124,7 +124,7 @@ win:
 # macOS 目标（dmg/zip）与签名公证一律依赖 macOS 宿主：electron-builder v26 在非 darwin 宿主直接
 # 拒绝任何 mac 构建（"Build for macOS is supported only on macOS"）；dist.mjs 异宿主整平台跳过并记日志
 mac:
-  icon: resources/icons/icon-1024.png
+  icon: resources/icons/1024x1024.png
   category: public.app-category.productivity
   # 正式分发要求 hardened runtime（默认值，显式声明防止未来默认变化）；
   # entitlements 使用 electron-builder 内置模板（含 allow-jit / allow-unsigned-executable-memory）。

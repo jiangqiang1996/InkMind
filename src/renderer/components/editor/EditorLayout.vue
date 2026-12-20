@@ -946,7 +946,7 @@ import { useWritingStore } from '../../stores/writing'
 import { useChatStore } from '../../stores/chat'
 import { useQuestionsStore } from '../../stores/questions'
 import { useApprovalStore } from '../../stores/approval'
-import { flushPendingSaves, hasPendingSaves } from '../../utils/pending-saves'
+import { flushPendingSaveForPath, flushPendingSaves, hasPendingSaveForPath, hasPendingSaves } from '../../utils/pending-saves'
 import { remapEditorSessionState } from '../../utils/editor-view-session'
 import { baseName } from '../../utils/editor-paths'
 import { useFloatingAssistantStore } from '../../stores/floatingAssistant'
@@ -1116,7 +1116,7 @@ const activeTabHasDiskDivergence = computed(() => {
   return !!tab && !isVisualKind(tab) && diskDivergencePaths.has(tab.path)
 })
 
-/** §一-34：重新加载磁盘版本（丢弃用户未保存修改） */
+/** §一-34：重新加载磁盘版本（丢弃用户未保存修改）——破坏性操作，先确认 */
 async function reloadDiskVersion() {
   const tab = activeTab.value
   if (!tab || isVisualKind(tab)) return
@@ -1125,6 +1125,13 @@ async function reloadDiskVersion() {
     message.warning(saveBusyMessage('重新加载'))
     return
   }
+  const ok = await confirm({
+    title: '重新加载磁盘版本',
+    content: `将丢弃「${tab.name}」中尚未保存的修改并载入磁盘内容，确定继续吗？`,
+    positiveText: '丢弃并重新加载',
+    negativeText: '取消',
+  })
+  if (!ok) return
   try {
     const result = await window.inkmind.editor.readFile(tab.path)
     // 重载即丢弃本地未保存版本：在途防抖排程必须一并取消，否则它会在重载后把旧缓冲写回磁盘
@@ -2606,12 +2613,26 @@ const contextMenuEntryLocked = computed(() => {
   return node !== null && status.isLocked(node.path)
 })
 
+/** 画布标签切换/卸载前先收口其防抖落盘与源码草稿；失败则阻止切换，避免销毁组件丢修改 */
+async function flushActiveCanvasTab(): Promise<boolean> {
+  const tab = activeTab.value
+  if (!tab || tab.kind || !hasPendingSaveForPath(tab.path)) return true
+  const ok = await flushPendingSaveForPath(tab.path)
+  if (!ok) {
+    const failedTab = activeTab.value?.id === tab.id ? tab : editor.tabs.find(item => item.path === tab.path)
+    if (failedTab) editor.activeTabId = failedTab.id
+    message.warning(`文件「${tab.path}」保存失败，已取消切换`)
+  }
+  return ok
+}
+
 async function selectNode(node: FileTreeNodeData) {
   selection.value = null
   if (node.type !== 'file') {
     editor.selectedPath = node.path
     return
   }
+  if (activeTab.value?.id !== node.path && !(await flushActiveCanvasTab())) return
   // 图片文件走只读预览标签（不建文本缓冲、不读文本）：必须先于 text===false 分支——
   // 图片节点 text 同样为 false，落在下方会被误判为「不可预览的二进制」
   if (node.image) {
@@ -2663,6 +2684,7 @@ function toggleNode(node: FileTreeNodeData) {
 async function selectTab(tabId: string) {
   try {
     const target = editor.tabs.find(tab => tab.id === tabId)
+    if (tabId !== editor.activeTabId && !(await flushActiveCanvasTab())) return
     const isCanvasTab = Boolean(target && isVisualKind(target) && target.kind !== 'diff')
     if (isCanvasTab) {
       if (!await editor.activateVisualTab(tabId)) return
@@ -2889,6 +2911,15 @@ async function prepareCloseTabs(ids: string[]): Promise<boolean> {
         }
       }
     }
+    // 画布标签（.mind/.tl/.rel）的脏态与源码草稿在组件本地：先 flush，失败则保留标签不销毁组件
+    for (const tab of tabs) {
+      if (!hasPendingSaveForPath(tab.path)) continue
+      if (!(await flushPendingSaveForPath(tab.path))) {
+        editor.activeTabId = tab.id
+        message.warning(`文件「${tab.path}」保存失败，已取消关闭`)
+        return false
+      }
+    }
     saveTimers.clearMany(ids)
     return true
   } finally { closingBuffers = false }
@@ -2951,6 +2982,7 @@ async function handleCustomAssist(action: SelectionActionConfig, selected: Edito
  *  missingAsEmpty=true 时磁盘文件不存在（已被删除/移动）按空内容接管——版本时间线「查看当前版本」语义：
  *  版本记录仍在、磁盘文件已删，当前版本 = 空内容；返回本次是否已读盘，调用方可据此跳过重复读取 */
 async function ensureTabForPath(path: string, options?: { missingAsEmpty?: boolean }): Promise<boolean> {
+  if (activeTab.value && activeTab.value.id !== path && !(await flushActiveCanvasTab())) return false
   let node = findTreeNode(path, editor.fileTree)
   if (node && node.type !== 'file') node = null
   const existingTab = fileTabForPath(path)
@@ -4217,6 +4249,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   }
   // Ctrl+Shift+B: 切换侧栏（VS Code 键位；Ctrl+B 让位给编辑器内加粗，见 EditorCanvas inkFormatKeymap）
   if (modifier && event.shiftKey && key === 'b') {
+    if (isTextEntryTarget(event.target)) return
     event.preventDefault()
     sidebarOpen.value = !sidebarOpen.value
     return

@@ -9,6 +9,8 @@ interface PendingSaveProbe {
   hasPending: () => boolean
   /** 立即落盘并等待收口；返回 false 表示保存失败或仍有未落盘内容 */
   flush: () => boolean | void | Promise<boolean | void>
+  /** 所属标签路径（可选）：支持按标签单独查询/收口（关闭/切换画布标签） */
+  path?: () => string
 }
 
 const probes = new Set<PendingSaveProbe>()
@@ -19,26 +21,59 @@ export function registerPendingSave(probe: PendingSaveProbe): () => void {
   return () => { probes.delete(probe) }
 }
 
+function probeHasPending(probe: PendingSaveProbe): boolean {
+  try {
+    return probe.hasPending()
+  } catch {
+    // 探针自身异常按「无待落盘」处理：不能让一次状态读取故障拦住用户关窗
+    return false
+  }
+}
+
+function probesForPath(path: string): PendingSaveProbe[] {
+  return [...probes].filter(probe => {
+    try {
+      return probe.path?.() === path
+    } catch {
+      return false
+    }
+  })
+}
+
 /** 是否存在任何待落盘的编辑器内容（宿主据此决定是否需要拦截关窗）。 */
 export function hasPendingSaves(): boolean {
   for (const probe of probes) {
-    try {
-      if (probe.hasPending()) return true
-    } catch {
-      // 探针自身异常按「无待落盘」处理：不能让一次状态读取故障拦住用户关窗
-    }
+    if (probeHasPending(probe)) return true
   }
   return false
+}
+
+/** 指定标签路径的编辑器是否仍有待落盘内容（关闭/切换画布标签前局部检查）。 */
+export function hasPendingSaveForPath(path: string): boolean {
+  return probesForPath(path).some(probeHasPending)
+}
+
+async function flushProbes(list: PendingSaveProbe[]): Promise<boolean> {
+  const results = await Promise.allSettled(list.map(async probe => {
+    if (!probeHasPending(probe)) return true
+    try {
+      const flushed = await probe.flush()
+      if (flushed === false) return false
+      return !probeHasPending(probe)
+    } catch {
+      return false
+    }
+  }))
+  return results.every(result => result.status === 'fulfilled' && result.value === true)
 }
 
 /** 收口全部待落盘内容（并行、逐项隔离；失败不阻断其余编辑器）。
  *  返回是否全部成功且已无待落盘内容：false 时宿主必须中止关窗/路由离开，不能静默丢弃。 */
 export async function flushPendingSaves(): Promise<boolean> {
-  const results = await Promise.allSettled([...probes].map(async probe => {
-    if (!probe.hasPending()) return true
-    const flushed = await probe.flush()
-    if (flushed === false) return false
-    return !probe.hasPending()
-  }))
-  return results.every(result => result.status === 'fulfilled' && result.value === true)
+  return flushProbes([...probes])
+}
+
+/** 收口指定标签路径的编辑器探针；无探针或已干净返回 true。 */
+export async function flushPendingSaveForPath(path: string): Promise<boolean> {
+  return flushProbes(probesForPath(path))
 }

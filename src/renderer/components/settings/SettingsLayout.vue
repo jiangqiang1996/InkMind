@@ -204,8 +204,7 @@ const UI = C().settings.ui
 const store = useSettingsStore()
 const message = useMessage()
 const { confirm } = useConfirmDialog()
-/** 可选择的模型（含供应商展示名）：按逐通道「只显示测试通过的模型」过滤开关裁剪
- *  （口径单源 shared/model-visibility；供应商卡仍展示全量模型——那里是看实测结果的地方） */
+/** 可选择的模型（含供应商展示名，口径单源 store.selectableModelOptions；供应商卡仍展示全量模型） */
 const availableModels = computed(() => store.selectableModelOptions)
 /** 模型加载失败的本地态：loadModels 失败只写共享 error 槽、无专属终态（stores/settings.ts 不在本组件修改范围），
  *  经 loadModelsTracked 串行归因记录，供 model-binding 面板错误分支消费——区分「加载失败」与「尚未添加任何模型」空态 */
@@ -620,15 +619,16 @@ async function handleDefaultThinkingLevelChange(level: string) {
 async function handleSaveBindings(bindings: AgentModelBinding[]) {
   const snapshot = store.agentBindings.map(binding => ({ ...binding }))
   const snapshotDefaultModelId = store.defaultModelId
+  const snapshotDefaultThinkingLevel = store.defaultThinkingLevel
   try {
     const saved = await store.saveBindings(bindings)
     if (!saved) {
       message.error(UI.bindingsSaveSkipped)
-      store.rollbackBindings(snapshot, snapshotDefaultModelId)
+      store.rollbackBindings(snapshot, snapshotDefaultModelId, snapshotDefaultThinkingLevel)
     }
   } catch (error) {
     message.error(describeThrown(error, UI.bindingsSaveFailed))
-    store.rollbackBindings(snapshot, snapshotDefaultModelId)
+    store.rollbackBindings(snapshot, snapshotDefaultModelId, snapshotDefaultThinkingLevel)
   }
 }
 </script>

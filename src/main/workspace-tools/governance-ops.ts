@@ -7,13 +7,14 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { parseMcpConfigStrict, saveMcpConfigText } from '../mcp/mcp-config.js'
-import { createSkill, installSkillsFromDirectory, saveSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
+import { createSkill, installSkillsFromDirectory, resolveSkillEnableStates, saveSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { broadcastConfigChanged } from '../mcp-server/broadcast.js'
 import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { writeLog } from '../logger.js'
+import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 
 async function workspaceRoot(): Promise<string> {
   const root = await getWorkspaceRoot()
@@ -32,9 +33,12 @@ export async function updateMcpConfigOperation(args: Record<string, unknown>): P
   if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('content 不能为空')
   const raw = args.content.trim()
   parseMcpConfigStrict(raw)
-  const accepted = await saveMcpConfigText(raw)
-  writeLog('info', 'mcp-server', `update_mcp_config servers=${Object.keys(accepted).join(',') || '（空）'}`)
-  return { success: true, servers: Object.keys(accepted) }
+  // 与设置页保存/迁移/恢复出厂共用 settings 写锁，避免把旧根或并发快照写活
+  return withSettingsFileLock(async () => {
+    const accepted = await saveMcpConfigText(raw)
+    writeLog('info', 'mcp-server', `update_mcp_config servers=${Object.keys(accepted).join(',') || '（空）'}`)
+    return { success: true, servers: Object.keys(accepted) }
+  })
 }
 
 function stringArrayArg(value: unknown, label: string): string[] {
@@ -109,9 +113,13 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     if (custom) throw new Error(`自定义代理「${custom.name}」的技能集在「设置 → 自定义代理」中维护`)
     throw new Error(`代理 ID 无效: ${agentId}`)
   }
+  // 与设置页同口径：已停用技能不进绑定，避免运行时永远不可见却占着绑定行。
+  const states = await resolveSkillEnableStates(agentDir)
+  const unavailable = new Set([...states].filter(([, state]) => !state.enabled).map(([id]) => id))
+  const usable = [...new Set(skillIds)].filter(id => !unavailable.has(id))
   // 绑定写入收敛到 skills-manager.saveSkillBindings：skill→settings 锁内读改写（与安装/卸载/重种子串行）
   // 并触发 onSkillsChanged，失效官方技能目录缓存；不能绕过该入口直写持久层。
-  await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: skillIds }))
+  await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: usable }))
   broadcastConfigChanged('skillBindings')
-  return { success: true, agentId, skillIds }
+  return { success: true, agentId, skillIds: usable }
 }

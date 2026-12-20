@@ -705,7 +705,16 @@ export async function importExternalEntries(
   const destinationDir = assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, allowMissing: true, kind: 'directory' })
   if (!destinationDir.exists) throw new Error(DEST_DIR_MISSING)
 
-  return withOptionalChapterTitleLock(cwd, destCanonical, () => withWorkspaceMutationLocks(cwd, [destDirAbs], async () => {
+  const mayTargetOutline = isUnderChapterOutline(destCanonical) || sourcePaths.some(rawSource => {
+    try {
+      const base = basename(normalizeExternalSourcePath(rawSource))
+      const candidate = destCanonical === '' ? base : `${destCanonical}/${base}`
+      return isUnderChapterOutline(candidate)
+    } catch {
+      return false
+    }
+  })
+  const runImport = () => withWorkspaceMutationLocks(cwd, [destDirAbs], async () => {
     const destinationViolation = await lockViolation(cwd, destCanonical, 'paste')
     if (destinationViolation) throw new Error(destinationViolation)
     assertCanonicalWorkspacePath(cwd, destDirAbs, { allowRoot: true, kind: 'directory' })
@@ -740,17 +749,19 @@ export async function importExternalEntries(
         const destAbs = join(destDirAbs, finalName)
         assertInsideCwd(cwd, destAbs)
         assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
+        const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
+        await assertUniqueChapterOutlineTransfer(cwd, sourceAbs, finalPath, 'copy', sourceAbs)
         await cp(sourceAbs, destAbs, { recursive: info.isDirectory(), errorOnExist: true, dereference: false })
           .catch((e: NodeJS.ErrnoException) => { throw normalizeEntryOpError(e) })
         assertCanonicalWorkspacePath(cwd, destAbs, { kind: info.isDirectory() ? 'directory' : 'file' })
-        const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
         entries.push({ sourcePath: sourceAbs, finalPath, kind: info.isDirectory() ? 'directory' : 'file' })
       } catch (error) {
         errors.push({ sourcePath: sourceAbs ?? rawSource, reason: describeError(error) })
       }
     }
     return { entries, errors }
-  }))
+  })
+  return mayTargetOutline ? withChapterTitleMutationLock(cwd, runImport) : runImport()
 }
 
 /** 解析条目的工作空间绝对路径（「复制路径」菜单的唯一数据源）：
@@ -772,7 +783,7 @@ export function watchTree(
   cwd: string,
   onChange: (event: 'change', relPath: string) => void
 ): FSWatcher {
-  // recursive: true 递归监听子目录（Node 20+ 原生支持 Windows/macOS/Linux 全平台，Electron 43 对应 Node ≥ 20）
+  // recursive: true 递归监听子目录（Node 20+ 原生支持 Windows/macOS/Linux 全平台）
   // 监听根取长路径归一（watch-path 单一真源）：Windows 8.3 短名根会让 libuv 首个事件批次直接
   // 崩进程、或 rel 残留监听根叶名尾部（历史症状 'tAp2/正文/第1章.txt'），归一后两侧同形即消亡
   const watcher = watch(longWatchPath(cwd), { recursive: true }, (_eventType, filename) => {

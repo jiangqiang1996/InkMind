@@ -36,7 +36,8 @@ import { detectProjectKind } from '../fs/project-kind.js'
 import { agentMatchesKind } from '../../shared/work-kind.js'
 import { sendRendererEvent } from '../renderer-events.js'
 import { PUBLIC_SETTINGS_SECTION_NAMES, getPublicSettingsSection, savePublicSettingsSection } from '../settings/runtime-settings.js'
-import { listCustomAgents, saveCustomAgent, deleteCustomAgent } from '../fs/custom-agent-store.js'
+import { listCustomAgents, saveCustomAgent } from '../fs/custom-agent-store.js'
+import { deleteCustomAgentChecked } from '../fs/custom-agent-delete.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
 import {
   createSkill,
@@ -470,7 +471,10 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     run: async (args) => {
       const task = getWorkspaceChatTask(String(args.taskId))
       if (!task) throw new Error(`任务不存在或已过期：${String(args.taskId)}`)
-      return task
+      // 对外返回白名单投影：sessionKey 是内部持久会话簿记键，不进入工具回执
+      const visible = { ...task }
+      delete visible.sessionKey
+      return visible
     },
   },
   {
@@ -533,7 +537,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'get_settings',
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
-      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
+      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount/sceneSeconds，内置工具段含 enabled，MCP 段含 servers）。'
       + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
     parameters: {
       namespace: {
@@ -558,7 +562,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'set_setting',
     title: '修改软件设置',
-    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds / episodeWords / sceneCount（均为「下限-上限」区间，如 2000-3000，缺省不改）；'
+    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds / episodeWords / sceneCount / sceneSeconds（均为「下限-上限」区间，如 2000-3000，缺省不改）；'
       + 'builtin-tools 段接受 enabled（工具 id → 布尔开关）；websearch 段接受 provider / bingMarket / lang / searxngInstances；'
       + 'mcp 段接受 servers（与设置页同源的条目校验，非法条目整单拒绝）。未知键与非法值一律拒绝，不静默落盘。',
     parameters: {
@@ -632,8 +636,10 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     parameters: { ...req('id', '自定义代理 ID') },
     mutation: 'confirm',
     run: async (args) => {
-      const { agentDir } = await requireWorkspace()
-      await deleteCustomAgent(agentDir, String(args.id))
+      const { root, agentDir } = await requireWorkspace()
+      await deleteCustomAgentChecked(root, agentDir, String(args.id))
+      const { invalidateSkillCatalog } = await import('../skills/skill-provider.js')
+      invalidateSkillCatalog()
       broadcastConfigChanged('customAgents')
       return { success: true, id: String(args.id) }
     },

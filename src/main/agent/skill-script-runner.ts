@@ -2,7 +2,7 @@
 // ELECTRON_RUN_AS_NODE 语义）执行技能包自带脚本。
 // 打包部署到新环境时客户端无需安装任何脚本环境：spawn 直接复用应用自带的 Electron 二进制
 // 作为 Node 运行时，仅支持纯 Node ESM/CJS 脚本（.mjs/.js/.cjs），不依赖系统 node/npx/python。
-// 不用 electron utilityProcess：实测（Electron 43 / Windows）utility 子进程的 stdout/stderr
+// 不用 electron utilityProcess：实测（Electron / Windows）utility 子进程的 stdout/stderr
 // 管道在子进程退出后仍不发射 end 事件（settle 三条件永不齐备 → 恒触发 60s 超时），且注入
 // ELECTRON_RUN_AS_NODE 后 utility 启动参数（--type=utility）被 Node CLI 解析器拒绝（exit 9）；
 // child_process.spawn(process.execPath) 的子进程生命周期与管道 end 语义正常（真实回归见 skill-script-runner-real.spec）。

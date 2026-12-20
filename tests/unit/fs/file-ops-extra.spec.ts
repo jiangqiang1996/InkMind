@@ -31,6 +31,7 @@ import {
   deleteEntry,
   moveEntry,
   copyEntry,
+  importExternalEntries,
   watchTree,
 } from '../../../src/main/fs/file-ops.js'
 import { rmWithRetry } from '../../helpers/cleanup'
@@ -817,5 +818,41 @@ describe('竞态窗口下的身份复核', () => {
     expect(tree.map(node => node.name)).toEqual(['资料', '保留.md'])
     const dir = tree[0]!
     expect(dir.children?.map(node => node.name)).toEqual(['章纲.md'])
+  })
+
+  it('importExternalEntries：目标目录 lstat 拒绝时归一为「目标目录不存在」', async () => {
+    const destName = '导入目标丢失'
+    await mkdir(join(cwd, destName), { recursive: true })
+    const external = await mkdtemp(join(tmpdir(), 'file-ops-import-lstat-'))
+    try {
+      const source = join(external, '条目.md')
+      await writeFile(source, '外部内容', 'utf-8')
+      // existsSync 预检通过后，异步 lstat 身份复核遇到拒绝（权限/占用）→ catch 归一为目标目录不存在
+      ctl.lstatRule = { suffix: posixOf(join(cwd, destName)), nth: 1, mode: 'denied', count: 0 }
+      await expect(importExternalEntries(cwd, destName, [source])).rejects.toThrow('目标目录不存在')
+    } finally {
+      resetCtl()
+      await rmWithRetry(external)
+    }
+  })
+
+  it('importExternalEntries：cp 失败按 entryOpErrors 归一中文原因并记入 errors', async () => {
+    const destName = '导入目标'
+    await mkdir(join(cwd, destName), { recursive: true })
+    const external = await mkdtemp(join(tmpdir(), 'file-ops-import-cp-'))
+    try {
+      const source = join(external, '条目.md')
+      await writeFile(source, '外部内容', 'utf-8')
+      ctl.failCpOnce = errno('EEXIST')
+      const result = await importExternalEntries(cwd, destName, [source])
+      expect(result.entries).toEqual([])
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]!.sourcePath).toBe(source)
+      expect(result.errors[0]!.reason).toBe(C().uiMessages.entryOpErrors.EEXIST)
+      expect(existsSync(join(cwd, destName, '条目.md'))).toBe(false)
+    } finally {
+      resetCtl()
+      await rmWithRetry(external)
+    }
   })
 })

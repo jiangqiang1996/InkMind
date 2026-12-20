@@ -58,4 +58,14 @@ describe('useLocalHistory 撤销重做本地栈', () => {
     history.record('Y')
     expect(history.undo()).toBe('Z')
   })
+
+  it('amend 原地更新当前快照：连续输入只占一个撤销步，undo/redo 保留完整终态', () => {
+    const history = useLocalHistory('原文', 10)
+    history.record('A')
+    history.amend('AB')
+    history.amend('ABC')
+    expect(history.undo()).toBe('原文')
+    expect(history.redo()).toBe('ABC')
+    expect(history.canRedo.value).toBe(false)
+  })
 })

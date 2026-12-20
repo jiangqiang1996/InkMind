@@ -102,10 +102,16 @@ export const useWorkflowStore = defineStore('workflow', () => {
       if (version !== runsVersion || currentNovelId !== novelId) return
       runs.value = Array.isArray(result?.runs) ? result.runs : []
       const current = activeRun.value
-      if (current && current.novelId === novelId && !isTerminalWorkflowRunStatus(current.status)) {
+      if (current && current.novelId === novelId) {
         const updated = runs.value.find(run => run.runId === current.runId)
-        if (updated && isTerminalWorkflowRunStatus(updated.status)) activeRun.value = updated
-      } else if (!current || (current.novelId === novelId && isTerminalWorkflowRunStatus(current.status))) {
+        if (updated) {
+          activeRun.value = updated.terminalReason === undefined && current.terminalReason !== undefined
+            ? { ...updated, terminalReason: current.terminalReason }
+            : updated
+          return
+        }
+      }
+      if (!current || current.novelId === novelId) {
         const nextLive = runs.value.find(run => !isTerminalWorkflowRunStatus(run.status)) ?? null
         if (nextLive) {
           activeRun.value = nextLive
@@ -263,7 +269,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
 
   function handleNodeProgress(data: WorkflowNodeProgressPayload): void {
     const run = activeRun.value
-    if (!run || run.runId !== data.runId) return
+    if (!run || run.runId !== data.runId || isTerminalWorkflowRunStatus(run.status)) return
     const previous = nodeProgress.value[data.nodeId] ?? { text: '', reasoning: '', tool: '' }
     const next = { ...previous }
     if (data.textDelta) {
@@ -282,7 +288,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
 
   function handleNodeSettled(data: WorkflowNodeSettledPayload): void {
     const run = currentRunForEvents(data.runId)
-    if (!run) return
+    if (!run || isTerminalWorkflowRunStatus(run.status)) return
     const state = ensureNodeState(run, data.nodeId, data.kind, data.title)
     const visit = ensureVisit(state, data.visit)
     let attempt = visit.attempts.find(item => item.attempt === data.attempt)
@@ -311,7 +317,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
 
   function handleTransition(data: WorkflowTransitionPayload): void {
     const run = currentRunForEvents(data.runId)
-    if (!run) return
+    if (!run || isTerminalWorkflowRunStatus(run.status)) return
     run.currentNodeId = data.toNodeId
     run.transitions.push({
       at: nowIso(),
@@ -329,13 +335,25 @@ export const useWorkflowStore = defineStore('workflow', () => {
       run.currentNodeId = undefined
       if (data.finishedAt) run.finishedAt = data.finishedAt
       if (data.terminalReason) run.terminalReason = data.terminalReason
+      if (data.status !== 'completed') {
+        const terminalNodeStatus = data.status === 'aborted' ? 'aborted' : 'failed'
+        for (const state of Object.values(run.nodeStates)) {
+          if (state.status === 'running') state.status = terminalNodeStatus
+          for (const visit of state.visits) {
+            if (visit.status === 'running') visit.status = terminalNodeStatus
+            for (const attempt of visit.attempts) {
+              if (attempt.status === 'running') attempt.status = terminalNodeStatus
+            }
+          }
+        }
+      }
     }
     if (data.status === 'completed') void notify(C().app.name, C().workflow.ui.runCompleted)
     else if (data.status === 'failed') void notify(C().app.name, C().workflow.ui.runFailed)
     else if (data.status === 'aborted') void notify(C().app.name, C().workflow.ui.runAborted)
     aiMode.clear('workflow', data.runId)
     nodeProgress.value = {}
-    if (currentNovelId === run?.novelId || currentNovelId) void loadRuns(currentNovelId)
+    if (currentNovelId) void loadRuns(currentNovelId)
   }
 
   function subscribeWorkflowEvents(novelId: string): () => void {

@@ -12,7 +12,7 @@
  * 全部依赖模块 mock 化（不落真实磁盘）；常量断言一律经 C() 读取真源
  */
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 // handler 返回类型不统一（各 IPC 结构不同），测试中按需断言，故保留 any
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => any>())
@@ -488,7 +488,7 @@ describe('settings:workspace:migrate', () => {
     })
     expect(wm.waitForWindowClosed).toHaveBeenCalledWith(win, C().misc.migrationWindowCloseTimeoutMs)
     expect(win.close).toHaveBeenCalledTimes(1)
-    expect(mockMigrateWorkspace).toHaveBeenCalledWith('/old-root', TARGET)
+    expect(mockMigrateWorkspace).toHaveBeenCalledWith('/old-root', resolve(TARGET))
     expect(mockReloadAppConstants).toHaveBeenCalledTimes(1)
     expect(mockReinitFileLogging).toHaveBeenCalledTimes(1)
     // 工作空间级运行时随根切换释放，避免旧根上下文继续存活。
@@ -547,7 +547,7 @@ describe('settings:workspace:migrate', () => {
 
     await expect(getHandler(CH.SETTINGS_WORKSPACE_MIGRATE)({}, { toPath: TARGET })).resolves.toEqual({ success: true })
     expect(wm.closeNovelWindow.mock.calls).toEqual([['n1'], ['n2']])
-    expect(mockMigrateWorkspace).toHaveBeenCalledWith('/old-root', TARGET)
+    expect(mockMigrateWorkspace).toHaveBeenCalledWith('/old-root', resolve(TARGET))
   })
 
   it('列表窗口不存在且发起窗口缺失时跳过全部推送但迁移成功', async () => {

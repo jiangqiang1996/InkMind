@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { flushPendingSaves, hasPendingSaves, registerPendingSave } from '../../../../src/renderer/utils/pending-saves.js'
+import { flushPendingSaveForPath, flushPendingSaves, hasPendingSaveForPath, hasPendingSaves, registerPendingSave } from '../../../../src/renderer/utils/pending-saves.js'
 
 describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
   it('无登记或无待落盘时不报待落盘、flush 不调用任何探针', async () => {
@@ -72,5 +72,44 @@ describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
     const off = registerPendingSave({ hasPending: () => true, flush: vi.fn() })
     off()
     expect(hasPendingSaves()).toBe(false)
+  })
+
+  it('按路径查询与收口只命中对应探针；path 读取或 flush 抛错按失败隔离', async () => {
+    let pending = true
+    const flush = vi.fn(async () => { pending = false })
+    const offA = registerPendingSave({ hasPending: () => pending, flush, path: () => '正文/a.mind' })
+    const offB = registerPendingSave({ hasPending: () => true, flush: vi.fn(), path: () => '正文/b.mind' })
+    const offNoPath = registerPendingSave({ hasPending: () => true, flush: vi.fn() })
+    const offThrows = registerPendingSave({ hasPending: () => true, flush: vi.fn(), path: () => { throw new Error('路径失效') } })
+    const offFlushThrows = registerPendingSave({ hasPending: () => true, flush: () => { throw new Error('保存失败') }, path: () => '正文/a.mind' })
+    try {
+      expect(hasPendingSaveForPath('正文/a.mind')).toBe(true)
+      expect(hasPendingSaveForPath('正文/missing.mind')).toBe(false)
+      expect(hasPendingSaveForPath('正文/a.mind')).toBe(true)
+      expect(await flushPendingSaveForPath('正文/a.mind')).toBe(false)
+      expect(flush).toHaveBeenCalledTimes(1)
+      expect(hasPendingSaveForPath('正文/missing.mind')).toBe(false)
+    } finally {
+      offA()
+      offB()
+      offNoPath()
+      offThrows()
+      offFlushThrows()
+    }
+  })
+
+  it('按路径收口成功且干净后返回 true', async () => {
+    let pending = true
+    const off = registerPendingSave({
+      hasPending: () => pending,
+      flush: async () => { pending = false },
+      path: () => '正文/ok.tl',
+    })
+    try {
+      expect(await flushPendingSaveForPath('正文/ok.tl')).toBe(true)
+      expect(hasPendingSaveForPath('正文/ok.tl')).toBe(false)
+    } finally {
+      off()
+    }
   })
 })

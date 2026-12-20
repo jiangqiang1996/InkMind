@@ -16,6 +16,7 @@ import { INKMIND_DIR } from '../../../shared/protocol.js'
 import { pathIsWithin } from '../../fs/path-fence.js'
 import { isInkmindPathSegment } from '../../fs/workspace-path-guard.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
+import { scopeMatchesKind, skillScopeOf, type WorkKind } from '../../../shared/work-kind.js'
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
 import { countWords } from '../../../shared/word-count.js'
@@ -502,9 +503,9 @@ async function readCharacterGraphTool(args: Record<string, unknown>): Promise<un
   }
 }
 
-type ValidateKind = 'mindmap' | 'timeline' | 'character-card' | 'character-graph' | 'chapter-body' | 'text'
+type ValidateKind = 'mindmap' | 'timeline' | 'character-card' | 'character-graph' | 'chapter-body' | 'script' | 'text'
 
-const VALIDATE_KINDS = new Set<ValidateKind>(['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'text'])
+const VALIDATE_KINDS = new Set<ValidateKind>(['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'script', 'text'])
 
 function inferKind(path: string): ValidateKind {
   const ext = extname(path).toLowerCase()
@@ -519,6 +520,7 @@ function inferKind(path: string): ValidateKind {
   if (ext === C().dirNames.bodyFileExt.toLowerCase()) {
     return bodyRelPathOf(path) ? 'chapter-body' : 'text'
   }
+  if (isScriptFileName(basename(path)) && scriptPathOf(path)) return 'script'
   return 'text'
 }
 
@@ -565,6 +567,23 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
     if (parsed.state === 'invalid') errors.push(...parsed.errors)
     else if (parsed.state === 'unregistered') errors.push('缺少受管 front matter（--- 包围的 YAML）；至少写 id/name 并建议写 relations')
     else warnings.push(...parsed.warnings)
+  } else if (kind === 'script') {
+    const doc = parseScript(content, { fileName: basename(path) })
+    for (const issue of doc.issues) {
+      const message = `第 ${issue.line} 行：${issue.message}`
+      if (issue.severity === 'error') errors.push(message)
+      else warnings.push(message)
+    }
+    for (const finding of inspectText(content)) errors.push(`第 ${finding.line} 行：${textIntegrityMessage(finding)}`)
+    words = doc.stats.words
+    const script = scriptPathOf(path)
+    format = {
+      scenes: doc.stats.scenes,
+      dialogueWords: doc.stats.dialogueWords,
+      actionWords: doc.stats.actionWords,
+      estimatedSeconds: doc.stats.estimatedSeconds,
+      ...(script ? { range: checkScriptRanges(doc.stats, await externalScriptRanges(script.cwd)) } : {}),
+    }
   } else {
     for (const finding of inspectText(content)) errors.push(`第 ${finding.line} 行：${textIntegrityMessage(finding)}`)
     words = countWords(content)
@@ -884,17 +903,32 @@ async function getWorkflowTool(args: Record<string, unknown>): Promise<unknown> 
   return { workflow, text }
 }
 
+async function projectKindFromArgs(args: Record<string, unknown>): Promise<WorkKind | null> {
+  const raw = args.novelId
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw !== 'string' || !raw.trim()) throw new Error('novelId 必须是作品 ID 字符串')
+  const context = await resolveNovelContext(raw.trim())
+  return context.novel.kind === 'screenplay' ? 'screenplay' : 'novel'
+}
+
 /** 技能启用态单点裁决（list/read/run 共用）：停用 = 全局完全不可见，与代理绑定相互独立 */
-async function assertSkillUsable(agentDir: string, skillId: string): Promise<void> {
+async function assertSkillUsable(agentDir: string, skillId: string, projectKind?: WorkKind | null): Promise<void> {
   if (!skillId) throw new Error('skillId 不能为空')
   const state = await resolveSkillEnableState(agentDir, skillId)
   if (!state) throw new Error(`技能不存在或未安装：${skillId}（可用 list_skills 查看全部可用技能）`)
   if (!state.enabled) throw new Error(`技能已被停用：${skillId}（设置 → 技能管理 可恢复）`)
+  if (projectKind) {
+    const skill = (await listSkillFiles(agentDir)).find(item => item.id === skillId)
+    if (!scopeMatchesKind(skillScopeOf(skill?.projectKind), projectKind)) {
+      throw new Error(`技能 ${skillId} 不适用于当前作品类型（${projectKind === 'screenplay' ? '剧本' : '小说'}项目）`)
+    }
+  }
 }
 
 /** 列出全部启用的软件内技能（停用技能不出列：与运行时技能可见性同一裁决） */
-async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> {
+async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
   const { agentDir } = await requireWorkspace()
+  const projectKind = await projectKindFromArgs(args)
   const skillsDir = join(agentDir, C().paths.skillsDir)
   const [files, states] = await Promise.all([
     listSkillFiles(agentDir),
@@ -903,6 +937,8 @@ async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> 
   const skills: Array<Record<string, unknown>> = []
   for (const skill of files) {
     if (states.get(skill.id)?.enabled === false) continue
+    const scope = skillScopeOf(skill.projectKind)
+    if (projectKind && !scopeMatchesKind(scope, projectKind)) continue
     // 目录形态按清单 id 经权威定位器解析（目录名可与清单 id 不同），单文件形态为 <id>.md
     const dir = await resolveSkillDir(agentDir, skill.id)
     skills.push({
@@ -911,6 +947,7 @@ async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> 
       description: skill.description,
       version: skill.version ?? null,
       author: skill.author ?? null,
+      projectKind: scope,
       form: dir ? 'dir' : 'single-file',
       packagePath: dir ?? join(skillsDir, `${skill.id}.md`),
       scripts: (skill.scripts ?? []).map(item => ({
@@ -926,17 +963,18 @@ async function listSkillsTool(_args: Record<string, unknown>): Promise<unknown> 
     skillsDir,
     count: skills.length,
     skills,
-    note: 'internalTools 是技能正文引用的墨灵内置会话工具（外部模式没有这些工具）：按你自己的文件/校验工具改编对应步骤。scripts 是技能包自带的 Node 脚本，可用 run_skill_script 执行（只允许清单内声明的脚本）。停用的技能不在此列。',
+    note: 'internalTools 是技能正文引用的墨灵内置会话工具（外部模式没有这些工具）：按你自己的文件/校验工具改编对应步骤。scripts 是技能包自带的 Node 脚本，可用 run_skill_script 执行（只允许清单内声明的脚本）。停用的技能不在此列；提供 novelId 时按作品类型过滤适用技能。',
   }
 }
 
 /** 读取技能包内文本文件（复用 skills-manager 的越界/链接/非文本/超限守卫；单文件技能只允许读它自己） */
 async function readSkillFileTool(args: Record<string, unknown>): Promise<unknown> {
   const { agentDir } = await requireWorkspace()
+  const projectKind = await projectKindFromArgs(args)
   const skillId = typeof args.skillId === 'string' ? args.skillId.trim() : ''
   const relPath = typeof args.path === 'string' ? args.path.trim() : ''
   if (!relPath) throw new Error('path 不能为空（技能包内相对路径，如 SKILL.md）')
-  await assertSkillUsable(agentDir, skillId)
+  await assertSkillUsable(agentDir, skillId, projectKind)
   const content = await readSkillFileText(agentDir, skillId, relPath)
   return { ok: true, skillId, path: relPath, content }
 }
@@ -944,11 +982,12 @@ async function readSkillFileTool(args: Record<string, unknown>): Promise<unknown
 /** 执行技能包内声明的脚本（cwd = 工作空间根；与内置 run_skill_script 同一运行器与全部门闸） */
 async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknown> {
   const { root, agentDir } = await requireWorkspace()
+  const projectKind = await projectKindFromArgs(args)
   const skillId = typeof args.skillId === 'string' ? args.skillId.trim() : ''
   const script = typeof args.script === 'string' ? args.script.trim() : ''
   if (!script) throw new Error('script 不能为空（技能包内相对路径，如 scripts/ledger-check.mjs）')
   const scriptArgs = Array.isArray(args.args) ? args.args.filter((item): item is string => typeof item === 'string') : []
-  await assertSkillUsable(agentDir, skillId)
+  await assertSkillUsable(agentDir, skillId, projectKind)
   const skillDir = await resolveSkillDir(agentDir, skillId)
   if (!skillDir) throw new Error(`技能 ${skillId} 不是目录形态（单文件技能没有可执行脚本）`)
   // 脚本必须留在被授权的技能包内：runSkillScript 会按 scriptPath 反推技能上下文，
@@ -1129,7 +1168,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'get_format_spec',
     title: '读取格式规范',
-    description: '返回思维导图/时间轴/角色卡/关系图/章节正文/大纲的 JSON Schema 风格规范、示例、目标目录、文件名规则、约束与 validate_file 调用方式。不写文件。',
+    description: '返回思维导图/时间轴/角色卡/关系图/章节正文/大纲/剧本单集的 JSON Schema 风格规范、示例、目标目录、文件名规则、约束与 validate_file 调用方式。不写文件。',
     parameters: {
       kind: { type: 'string', enum: [...formatSpecKinds], required: true, description: '格式种类' },
       novelId: { type: 'string', description: '小说 ID（提供时返回绝对目标目录）' },
@@ -1153,10 +1192,10 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'validate_file',
     title: '校验文件格式',
-    description: '按扩展名/kind 校验正文格式（标题行、标题后唯一空行、段落间无空白行、缩进、字数区间）、完整性、思维导图、时间轴、角色卡 front matter 与关系图 .rel。只读，不修改文件。',
+    description: '按扩展名/kind 校验正文格式（标题行、标题后唯一空行、段落间无空白行、缩进、字数区间）、剧本 .script（场次结构、格式问题与单集区间）、完整性、思维导图、时间轴、角色卡 front matter 与关系图 .rel。只读，不修改文件。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
-      kind: { type: 'string', enum: ['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'text'], description: '显式格式（缺省按扩展名推断）' },
+      kind: { type: 'string', enum: ['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'script', 'text'], description: '显式格式（缺省按扩展名推断）' },
     },
     mutation: 'direct',
     run: validateFileTool,
@@ -1208,7 +1247,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'get_instructions',
     title: '读取指令文件',
-    description: '返回全局/项目 AGENTS.md 的绝对路径、存在性、大小与内容（缺省附带内容，超上限只给大小；includeContent=false 只取路径）。流程提示词不再自动内联指令内容，开始任何流程前调用本工具读取全文。',
+    description: '返回全局/项目 AGENTS.md 的绝对路径、存在性、大小与内容（缺省附带内容，超上限只给大小；includeContent=false 只取路径）。布局回执会内联有界指令摘要；需要最新全文或超出摘要上限时调用本工具读取。',
     parameters: {
       novelId: { type: 'string', description: '小说 ID（可选；提供时返回项目 AGENTS.md）' },
       includeContent: { type: 'boolean', description: '是否附带文件内容（缺省附带；传 false 只给路径与大小）' },
@@ -1229,18 +1268,21 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'list_skills',
     title: '列出软件技能',
-    description: '列出全部启用的软件内技能（id、名称、描述、包路径、可执行脚本声明、内部工具依赖）。停用的技能不出列。',
-    parameters: {},
+    description: '列出启用的软件内技能（id、名称、描述、适用项目类型、包路径、可执行脚本声明、内部工具依赖）。停用的技能不出列；提供 novelId 时按作品类型（小说/剧本）过滤。',
+    parameters: {
+      novelId: { type: 'string', description: '作品 ID（可选；提供时只列适用于该作品类型的技能）' },
+    },
     mutation: 'direct',
     run: listSkillsTool,
   },
   {
     name: 'read_skill_file',
     title: '读取技能文件',
-    description: '读取技能包内文本文件全文（SKILL.md、references/、scripts/ 等；越界/链接/非文本/超限拒绝）。',
+    description: '读取技能包内文本文件全文（SKILL.md、references/、scripts/ 等；越界/链接/非文本/超限拒绝）。可选 novelId 用于校验项目类型适用性。',
     parameters: {
       skillId: { type: 'string', required: true, description: '技能 ID（来自 list_skills）' },
       path: { type: 'string', required: true, description: '技能包内相对路径（如 SKILL.md、references/词库.md）' },
+      novelId: { type: 'string', description: '作品 ID（可选；提供时校验技能适用于该作品类型）' },
     },
     mutation: 'direct',
     run: readSkillFileTool,
@@ -1248,11 +1290,12 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'run_skill_script',
     title: '执行技能脚本',
-    description: '执行技能包内自带 Node 脚本（只能执行 skill.json 清单内声明的条目）。工作目录 = 工作空间根；返回 { exitCode, stdout, stderr }。',
+    description: '执行技能包内自带 Node 脚本（只能执行 skill.json 清单内声明的条目）。工作目录 = 工作空间根；可选 novelId 用于校验项目类型适用性；返回 { exitCode, stdout, stderr }。',
     parameters: {
       skillId: { type: 'string', required: true, description: '技能 ID（来自 list_skills）' },
       script: { type: 'string', required: true, description: '脚本在技能包内的相对路径（如 scripts/ledger-check.mjs）' },
       args: { type: 'array', items: { type: 'string' }, description: '传给脚本的命令行参数（声明为路径的参数请传工作空间相对路径）' },
+      novelId: { type: 'string', description: '作品 ID（可选；提供时校验技能适用于该作品类型）' },
     },
     mutation: 'direct',
     run: runSkillScriptTool,

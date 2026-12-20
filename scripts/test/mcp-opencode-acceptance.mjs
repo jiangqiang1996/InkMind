@@ -302,7 +302,8 @@ try {
   })
   const screenplayId = screenplay?.id ?? ''
   if (screenplayId) {
-    const scriptRel = '剧本/正文/0001-完整元素.script'
+    // 剧本项目目录与小说同构，没有顶层 剧本/ 目录
+    const scriptRel = '正文/0001-完整元素.script'
     const scriptContent = `〔集〕第1集 完整元素
 
 场1 闪回 内景 老宅书房 夜
@@ -358,13 +359,25 @@ try {
   }
 
   // ── 四、版本历史面 ────────────────────────────────────────────────────────
-  const versions = await call('list_versions', { novelId }, (payload) => {
-    if (!Array.isArray(payload)) throw new Error('list_versions 未回执数组')
-  })
-  const versionId = versions?.[0]?.id ?? versions?.[0]?.versionId ?? ''
-  if (versionId) {
-    await call('read_version_diff', { novelId, versionId }, () => undefined)
-    await call('rollback_version', { novelId, versionId, content: fixtureContent }, () => undefined)
+  if (novelId) {
+    // 每本书初始没有任何版本：先在该书内写入一份文件产生提交，再验证查看与回滚
+    const versionedPath = `${novelId}/资料库/mcp-acceptance-${RUN_TAG}.md`
+    const versionedContent = `# MCP 验收版本文件\n\n${new Date().toISOString()}\n`
+    await call('write_file', { path: versionedPath, content: versionedContent }, (payload) => {
+      if (!payload?.versionId) throw new Error(`版本文件写入未回执 versionId：${JSON.stringify(payload)}`)
+    })
+    const versions = await call('list_versions', { novelId }, (payload) => {
+      if (!Array.isArray(payload)) throw new Error('list_versions 未回执数组')
+      if (payload.length === 0) throw new Error('list_versions 未返回刚产生的版本')
+    })
+    const versionId = versions?.[0]?.id ?? versions?.[0]?.versionId ?? ''
+    if (!versionId) throw new Error('list_versions 条目缺少 versionId')
+    await call('read_version_diff', { novelId, versionId }, (payload) => {
+      if (typeof payload?.afterContent !== 'string') throw new Error('read_version_diff 未回执 afterContent')
+    })
+    await call('rollback_version', { novelId, versionId, content: versionedContent }, (payload) => {
+      if (payload?.success !== true) throw new Error(`rollback_version 未回执 success：${JSON.stringify(payload)}`)
+    })
   }
 
   // ── 五、自服务面（设置 / 代理 / 技能 / 插件 / 工具权限）────────────────────

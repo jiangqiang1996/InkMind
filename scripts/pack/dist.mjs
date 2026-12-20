@@ -6,7 +6,7 @@
 //   合法值校验在昂贵构建之前完成；--dir 按宿主架构产出单架构目录，与 --arch 互斥。
 //   --fresh 跳过构建缓存（src/defaults/resources/scripts/pack/构建配置/锁文件/.env.pack 未变时，
 //   默认复用 out/ 与 .pack-staging/，只重跑 electron-builder；vendor 经 node_modules 收集、不参与指纹）。
-// 宿主限制降级：mac 的 dmg 依赖 macOS 原生工具链，异宿主自动剔除该目标并记日志（zip 照常交叉构建）。
+// 宿主限制降级：mac 的 dmg/zip 均依赖 macOS 宿主（pack.config.json hosts 限定 darwin），异宿主整平台跳过并记日志。
 // 全程输出 tee 到 logs/dist-<时间戳>.log（硬性约束：日志落盘，出问题凭日志定位）。
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, readFileSync } from 'node:fs'

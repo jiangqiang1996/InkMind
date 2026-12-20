@@ -1,6 +1,7 @@
 // 工作流图校验与节点/边构造（主进程与渲染层共用的纯函数真源）
 import { C, compiledRegex } from '../app-config.js'
-import { isSafeRelativePath } from '../rel-path.js'
+import { INKMIND_DIR } from '../protocol.js'
+import { isSafeRelativePath, normalizePathSegmentForCompare } from '../rel-path.js'
 import { agentIds } from '../types/agent.js'
 import type {
   WorkflowEdge,
@@ -101,12 +102,20 @@ export function parseWorkflowGraph(raw: unknown): ParsedWorkflowGraph {
         if (!Array.isArray(rawWrites) || rawWrites.length === 0 || rawWrites.length > C().workflow.writesMaxLength) {
           errors.push(`${label}产出文件路径无效`)
         } else {
+          const normalizedWrites: string[] = []
           for (const path of rawWrites) {
-            if (!isSafeRelativePath(path) || path.length > C().workflow.pathMaxLength || path.split('/').some(segment => segment === '.inkmind')) {
+            const normalized = isSafeRelativePath(path) ? path.replaceAll('\\', '/') : null
+            if (
+              normalized === null
+              || normalized.length > C().workflow.pathMaxLength
+              || normalized.split('/').some(segment => normalizePathSegmentForCompare(segment) === normalizePathSegmentForCompare(INKMIND_DIR))
+            ) {
               errors.push(`${label}产出文件路径无效：${String(path)}`)
+              continue
             }
+            normalizedWrites.push(normalized)
           }
-          writes = [...new Set(rawWrites as string[])]
+          writes = [...new Set(normalizedWrites)]
         }
       } else if (item.writes !== undefined && (!Array.isArray(item.writes) || item.writes.length > 0)) {
         errors.push(`${label}只读节点不得声明产出文件`)
@@ -362,8 +371,15 @@ export function appendPromptPair(
     { id: newWorkflowUid('e'), from: reviewId, to: promptId, when: 'fail' },
   ]
   const edges = [...graph.edges]
-  if (options.tailReviewId && !edges.some(edge => edge.from === options.tailReviewId && edge.when === 'pass')) {
-    edges.push({ id: newWorkflowUid('e'), from: options.tailReviewId, to: promptId, when: 'pass' })
+  if (options.tailReviewId) {
+    const existingPass = edges.find(edge => edge.from === options.tailReviewId && edge.when === 'pass')
+    if (existingPass) {
+      // 选中的审查节点已在链中：把新节点插入其后（原通过边改指向新执行节点，新审查节点再指回原后继）
+      edges[edges.indexOf(existingPass)] = { ...existingPass, to: promptId }
+      edges.push({ id: newWorkflowUid('e'), from: reviewId, to: existingPass.to, when: 'pass' })
+    } else {
+      edges.push({ id: newWorkflowUid('e'), from: options.tailReviewId, to: promptId, when: 'pass' })
+    }
   }
   // 新建工作流时若还没有 tail，第一对自动成为入口；调用方对空图负责另行处理
   return {
@@ -373,15 +389,27 @@ export function appendPromptPair(
   }
 }
 
-/** 删除一对执行+审查节点及其全部连边；入口被删时由调用方重新指定 */
+/** 删除一对执行+审查节点及其全部连边；外部指向被删执行节点的条件边改接到其原通过后继，入口被删时改选剩余执行节点 */
 export function removePromptPair(graph: WorkflowGraph, promptId: string): WorkflowGraph {
   const review = pairedReviewNode(graph, promptId)
   const reviewId = review?.id
   const removeIds = new Set([promptId, ...(reviewId ? [reviewId] : [])])
+  const successor = reviewId
+    ? graph.edges.find(edge => edge.from === reviewId && edge.when === 'pass')?.to
+    : undefined
+  const edges: WorkflowEdge[] = []
+  for (const edge of graph.edges) {
+    if (removeIds.has(edge.from)) continue
+    if (removeIds.has(edge.to)) {
+      if (successor && !removeIds.has(successor)) edges.push({ ...edge, to: successor })
+      continue
+    }
+    edges.push(edge)
+  }
   return {
     entryNodeId: graph.entryNodeId === promptId ? (graph.nodes.find(node => node.kind === 'prompt' && !removeIds.has(node.id))?.id ?? '') : graph.entryNodeId,
     nodes: graph.nodes.filter(node => !removeIds.has(node.id)),
-    edges: graph.edges.filter(edge => !removeIds.has(edge.from) && !removeIds.has(edge.to)),
+    edges,
   }
 }
 

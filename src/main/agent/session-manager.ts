@@ -4,7 +4,8 @@
 import type { WindowManager } from '../window-manager.js'
 import { type AgentId, agentLabels, type AgentPersonaConfig, type AgentTurnResponse, type AgentListResponse, type AgentPendingAction, type PendingCancelCause, type AgentSwitchResponse, type AgentSessionPrunedPayload } from '../../shared/types/agent.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
-import { agentMatchesKind, SOURCE_REFERENCE_DIRS } from '../../shared/work-kind.js'
+import { agentMatchesKind, SOURCE_REFERENCE_DIRS, type WorkKind } from '../../shared/work-kind.js'
+import { detectProjectKind } from '../fs/project-kind.js'
 import type { BatchProgressPayload } from '../../shared/types/writing.js'
 import type { FileChangeSummary, PendingDelivery } from '../../shared/types/index.js'
 import type { VersionListRequest } from '../../shared/types/version.js'
@@ -1047,12 +1048,21 @@ export class SessionManager {
     return state?.activePersistKeys.get(sessionId) ?? persistentSessionId(novelId, sessionId)
   }
 
+  /** 目录映射按作品类型纠偏：映射副本可能仍是通用出厂表（正文/→writer、伏笔/→outline），
+   *  剧本项目里这些小说专属代理不在可选清单中，统一改派本轨道对应代理，避免浮窗自动绑定失效。 */
+  private mapAgentForProjectKind(agentId: string, projectKind: WorkKind | null | undefined): string {
+    if (!projectKind || agentMatchesKind(agentId, projectKind)) return agentId
+    return projectKind === 'screenplay' ? 'screenwriter' : 'writer'
+  }
+
   async resolveByPath(novelId: string, path: string): Promise<{ agentId: string | null; matchedPrefix: string | null }> {
     // 守卫语义：要求小说窗口已打开（目录映射读工作空间副本，与工作空间路径无关）
-    if (!this.windowManager.getNovelCwd(novelId)) throw new Error('小说窗口未打开')
+    const cwd = this.windowManager.getNovelCwd(novelId)
+    if (!cwd) throw new Error('小说窗口未打开')
     if (!isSafeRelativePath(path)) throw new Error('路径必须是工作空间内的相对路径')
     path = path.replace(/\\/g, '/')
     const mapping = await this.directoryMapping()
+    const projectKind = detectProjectKind(cwd)
     // 最长前缀匹配（03 api.md §2.2）
     let matchedPrefix: string | null = null
     let matchedAgent: string | null = null
@@ -1067,7 +1077,10 @@ export class SessionManager {
         }
       }
     }
-    return { agentId: matchedAgent, matchedPrefix }
+    return {
+      agentId: matchedAgent === null ? null : this.mapAgentForProjectKind(matchedAgent, projectKind),
+      matchedPrefix,
+    }
   }
 
   /** 目录映射读取（工作空间副本真源，缺失/损坏回退出厂；失败留痕按空处理，调用方各自有兜底路径）。
@@ -1095,7 +1108,10 @@ export class SessionManager {
   async listAgents(projectKind?: 'novel' | 'screenplay' | null): Promise<AgentListResponse> {
     const mapping = await this.directoryMapping()
     const mappedDirs = new Map<string, string>()
-    for (const [prefix, agentId] of Object.entries(mapping)) mappedDirs.set(agentId, prefix.replace(/\/$/, ''))
+    for (const [prefix, rawAgentId] of Object.entries(mapping)) {
+      const agentId = this.mapAgentForProjectKind(rawAgentId, projectKind)
+      mappedDirs.set(agentId, prefix.replace(/\/$/, ''))
+    }
     // 作用域过滤与内置/自定义合并经 agent-scope 单一实现：作品窗口选择器只收 scope ∈ {novel, both}，
     // 目录映射命中的内置代理 trigger=auto；自定义代理无目录映射语义（trigger 恒 manual）
     const agents = await listScopedAgents(

@@ -1465,7 +1465,8 @@ function onPanelInput(): void {
 async function flushPanel(): Promise<boolean> {
   window.clearTimeout(panelTimer)
   if (!panelPending.value) return true
-  const owner = panelOwnerPath.value ? nodes.value.find(node => node.path === panelOwnerPath.value) : null
+  const ownerPath = panelOwnerPath.value
+  const owner = ownerPath ? nodes.value.find(node => node.path === ownerPath) : null
   if (!owner) {
     panelPending.value = false
     return true
@@ -1473,8 +1474,11 @@ async function flushPanel(): Promise<boolean> {
   panelPending.value = false
   panelSaveLabel.value = '保存中…'
   const ok = await writeCard(owner)
-  if (!ok) panelPending.value = true
-  panelSaveLabel.value = ok ? '已保存' : '写入失败'
+  // 写入期间可能已切到新选中节点：失败态与文案只回写给原 owner，不能错挂到新节点
+  if (panelOwnerPath.value === ownerPath) {
+    if (!ok) panelPending.value = true
+    panelSaveLabel.value = ok ? '已保存' : '写入失败'
+  }
   return ok
 }
 function closePanel(): void {
@@ -1641,6 +1645,7 @@ const unregisterPendingSave = registerPendingSave({
     if (ok) ok = await flushPanel()
     return ok && !sourceDirty.value && !panelPending.value
   },
+  path: () => props.path,
 })
 
 // ── 生命周期 ──

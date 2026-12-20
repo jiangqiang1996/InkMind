@@ -42,10 +42,10 @@ function safeTaskId(taskId: string): string {
 
 function leaseAlive(lease: BackgroundTaskLease): boolean {
   if (!Number.isInteger(lease.pid) || lease.pid <= 0) return false
-  if (typeof lease.at === 'string' && lease.at) {
-    const at = Date.parse(lease.at)
-    if (Number.isFinite(at) && Date.now() - at > C().misc.backgroundLeaseTtlMs) return false
-  }
+  // 心跳字段缺失/非法同样按死租约处理：否则损坏残留会凭 PID 复用永久驻留，删除守卫一直拒绝
+  if (typeof lease.at !== 'string' || !lease.at) return false
+  const at = Date.parse(lease.at)
+  if (!Number.isFinite(at) || Date.now() - at > C().misc.backgroundLeaseTtlMs) return false
   try {
     process.kill(lease.pid, 0)
     return true
@@ -129,7 +129,12 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
       try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
       continue
     }
-    if (lease.pid === process.pid) continue
+    if (lease.pid === process.pid) {
+      // 仅本进程仍在心跳表内的活跃租约跳过；同 PID 但无心跳的是崩溃残留/PID 复用，按死租约清理
+      if (heartbeats.has(path)) continue
+      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      continue
+    }
     if (leaseAlive({ pid: lease.pid, at: typeof lease.at === 'string' ? lease.at : '' })) return true
     try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
   }

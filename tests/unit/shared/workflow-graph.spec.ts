@@ -132,12 +132,18 @@ describe('starterWorkflowGraph 与配对辅助', () => {
       position: { x: 980, y: 40 },
     })
     expect(validateWorkflowGraph(appended.graph)).toEqual([])
-    // 已存在通过边时不重复追加
+    // 选中已有通过边的审查节点：新节点插入其后，原后继不被孤立
     const second = appendPromptPair(appended.graph, {
       title: '执行节点 3', instruction: '三', agentId: 'writer', criteria: '三审',
       position: { x: 1200, y: 200 }, tailReviewId: tailReview,
     })
-    expect(second.graph.edges.filter(edge => edge.from === tailReview && edge.when === 'pass')).toHaveLength(1)
+    const passEdgesFromTail = second.graph.edges.filter(edge => edge.from === tailReview && edge.when === 'pass')
+    expect(passEdgesFromTail).toHaveLength(1)
+    expect(passEdgesFromTail[0]!.to).toBe(second.promptId)
+    expect(second.graph.edges).toContainEqual(expect.objectContaining({
+      from: second.reviewId, to: appended.promptId, when: 'pass',
+    }))
+    expect(validateWorkflowGraph(second.graph)).toEqual([])
   })
 
   it('appendPromptPair 对空入口图设置入口；无审查代理时不写 agentId', () => {
@@ -163,6 +169,17 @@ describe('starterWorkflowGraph 与配对辅助', () => {
     expect(all.nodes).toEqual([])
     expect(all.edges).toEqual([])
     expect(all.entryNodeId).toBe('')
+    // 删除链中间一对：上游条件边改接原通过后继，图保持可达可运行
+    const middle = chainGraph()
+    middle.nodes.push(prompt('p-3'), review('r-3'))
+    middle.edges.push(
+      { id: 'e-4', from: 'r-2', to: 'p-3', when: 'pass' },
+      { id: 'e-5', from: 'p-3', to: 'r-3', when: 'always' },
+    )
+    const stitched = removePromptPair(middle, 'p-2')
+    expect(stitched.nodes.map(node => node.id)).toEqual(['p-1', 'r-1', 'p-3', 'r-3'])
+    expect(stitched.edges).toContainEqual({ id: 'e-2', from: 'r-1', to: 'p-3', when: 'pass' })
+    expect(validateWorkflowGraph(stitched)).toEqual([])
   })
 })
 
@@ -171,7 +188,7 @@ describe('parseWorkflowGraph：形态校验', () => {
     const raw = {
       entryNodeId: 'p-1',
       nodes: [
-        { ...prompt('p-1', { title: '  写作  ', instruction: '  写一章  ', outputMode: 'write', writes: ['正文/1.txt', '正文/1.txt'] }), extra: true },
+        { ...prompt('p-1', { title: '  写作  ', instruction: '  写一章  ', outputMode: 'write', writes: ['正文/1.txt', '正文\\1.txt'] }), extra: true },
         review('r-1', { criteria: '  检查  ' }),
       ],
       edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
@@ -181,6 +198,19 @@ describe('parseWorkflowGraph：形态校验', () => {
     expect(parsed.graph?.nodes[0]).toMatchObject({ title: '写作', instruction: '写一章', writes: ['正文/1.txt'] })
     expect(parsed.graph?.nodes[1]).toMatchObject({ criteria: '检查' })
     expect('extra' in (parsed.graph!.nodes[0] as unknown as Record<string, unknown>)).toBe(false)
+  })
+
+  it('合法 maxVisits（边界 1 与上限）被解析并保留在执行节点上', () => {
+    for (const maxVisits of [1, C().workflow.maxVisitsLimit]) {
+      const parsed = parseWorkflowGraph({
+        entryNodeId: 'p-1',
+        nodes: [prompt('p-1', { maxVisits }), review('r-1')],
+        edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+      })
+      expect(parsed.errors).toEqual([])
+      expect(parsed.graph?.nodes[0]).toMatchObject({ maxVisits })
+      expect(parsed.graph?.nodes[0]).toHaveProperty('maxVisits', maxVisits)
+    }
   })
 
   it('非对象/缺数组/空图/超过上限均报错且不返回图', () => {
@@ -232,6 +262,16 @@ describe('parseWorkflowGraph：形态校验', () => {
     ]) {
       expect(joined, expected).toContain(expected)
     }
+  })
+
+  it('写入路径按 POSIX 归一，反斜杠/大小写变体的配置目录仍被拒绝', () => {
+    const node = prompt('p-1', { outputMode: 'write', writes: ['.inkmind\\x.json', '.INKMIND/y.json'] })
+    const parsed = parseWorkflowGraph({
+      entryNodeId: 'p-1', nodes: [node, review('r-1')], edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+    })
+    expect(parsed.graph).toBeNull()
+    expect(parsed.errors.join('\n')).toContain('.inkmind\\x.json')
+    expect(parsed.errors.join('\n')).toContain('.INKMIND/y.json')
   })
 
   it('连边与入口校验：重复/未知端点/条件无效/入口不存在', () => {

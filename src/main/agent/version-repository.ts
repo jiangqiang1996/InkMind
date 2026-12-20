@@ -466,8 +466,9 @@ export class VersionRepository {
     const path = parts[0]
     const previous = tree.find(entry => entry.path === path)
     const nested = parts.length > 1
-    if (nested && previous && previous.type !== 'tree') throw new Error('历史文件目录冲突')
-    const nextOid = nested ? await this.updateTree(previous?.oid, parts.slice(1), blob) : blob
+    // 同名文件被替换为目录（或反向）时允许树节点换型：旧路径在最新树中已不存在，
+    // 保留旧 blob 作为父节点会令后续所有历史提交永久失败。
+    const nextOid = nested ? await this.updateTree(previous?.type === 'tree' ? previous.oid : undefined, parts.slice(1), blob) : blob
     return git.writeTree({ ...this.options, tree: [
       ...tree.filter(entry => entry.path !== path),
       { path, oid: nextOid, type: nested ? 'tree' : 'blob', mode: nested ? '040000' : '100644' },

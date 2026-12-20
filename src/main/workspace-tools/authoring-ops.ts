@@ -3,7 +3,8 @@
 // 能力直接暴露给外部 AI 软件（MCP），不依赖内置模型或代理会话身份。
 // 所有写操作仍复用既有事务实现（格式装配、字符完整性闸门、版本历史），不另写一套落盘口径。
 import { realpathSync } from 'node:fs'
-import { readFile, readdir, stat, writeFile, mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { readFile, readdir, stat, mkdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { validateImageRequestOptions } from '../../shared/image-options.js'
@@ -41,12 +42,16 @@ import { writeWholeScript, patchScript, inspectScriptFile, type ScriptPatchRange
 import { resolveNovelTarget } from '../agent/novel-path.js'
 import { getNovelRecord, listNovelRecords } from '../fs/novel-ops.js'
 import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
-import { assertCanonicalWorkspacePath, filesystemPathKey } from '../fs/workspace-path-guard.js'
+import { assertCanonicalPathWithinRoot, assertCanonicalWorkspacePath, filesystemPathKey } from '../fs/workspace-path-guard.js'
 import { draftsRootDir } from '../agent/global-mount-registry.js'
 import { pathIsWithin, validatePath } from '../fs/path-fence.js'
 import { isConfigPath } from '../agent/fs-access.js'
+import { readTextIfExists } from '../fs/read-text.js'
+import { lockViolation } from '../fs/lock-guard.js'
+import { writeTextAtomically } from '../fs/json-ops.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { emitGeneratedImages, generateImages, getEffectiveNovelMeta, hasImageModelConfigured } from '../image/image-service.js'
-import { renameOperations } from '../fs/rename-ops.js'
+import { RenameOperations } from '../fs/rename-ops.js'
 import { writeLog } from '../logger.js'
 
 export const MCP_AGENT_ID = 'mcp'
@@ -61,6 +66,23 @@ interface ResolvedAuthoringTarget {
   novelId: string
   cwd: string
   relPath: string
+  kind: WorkKind
+}
+
+function projectKindOf(record: { kind?: unknown } | null | undefined): WorkKind {
+  return record?.kind === 'screenplay' ? 'screenplay' : 'novel'
+}
+
+function requireProjectKind(target: ResolvedAuthoringTarget, expected: WorkKind, action: string): void {
+  if (target.kind === expected) return
+  const actualLabel = target.kind === 'screenplay' ? '剧本' : '小说'
+  const expectedLabel = expected === 'screenplay' ? '剧本' : '小说'
+  throw new Error(`${action}仅适用于${expectedLabel}项目（当前作品为${actualLabel}项目）`)
+}
+
+async function assertAuthoringWriteUnlocked(cwd: string, relPath: string): Promise<void> {
+  const reason = await lockViolation(cwd, relPath, 'write')
+  if (reason) throw new Error(reason)
 }
 
 function normalizeRelInput(value: string): string {
@@ -93,7 +115,7 @@ export async function resolveAuthoringTarget(novelIdRaw: unknown, pathRaw: unkno
       }
     }
     if (!relPath || !isSafeRelativePath(relPath)) throw new Error(`${label} 不是合法的作品内相对路径：${rawPath}`)
-    return { novelId: record.id, cwd: record.path, relPath }
+    return { novelId: record.id, cwd: record.path, relPath, kind: projectKindOf(record) }
   }
   if (isAbsolute(rawPath)) {
     const records = await listNovelRecords(root, getAppConfigPath())
@@ -101,7 +123,7 @@ export async function resolveAuthoringTarget(novelIdRaw: unknown, pathRaw: unkno
     if (!record) throw new Error(`${label} 不在任何作品目录内：${rawPath}`)
     const relPath = normalizeRelInput(relative(record.path, resolve(rawPath)))
     if (!relPath || !isSafeRelativePath(relPath)) throw new Error(`${label} 不是合法的作品内相对路径：${rawPath}`)
-    return { novelId: record.id, cwd: record.path, relPath }
+    return { novelId: record.id, cwd: record.path, relPath, kind: projectKindOf(record) }
   }
   const rel = normalizeRelInput(rawPath)
   const resolved = await resolveNovelTarget(root, rel, null)
@@ -110,7 +132,8 @@ export async function resolveAuthoringTarget(novelIdRaw: unknown, pathRaw: unkno
     throw new Error(`${label} 必须带作品目录前缀（<作品目录>/...）或同时提供 novelId：${rawPath}`)
   }
   if (!resolved.relPath || !isSafeRelativePath(resolved.relPath)) throw new Error(`${label} 不是合法的作品内相对路径：${rawPath}`)
-  return { novelId: resolved.novelId, cwd: resolved.cwd, relPath: resolved.relPath }
+  const record = await getNovelRecord(root, resolved.novelId, getAppConfigPath())
+  return { novelId: resolved.novelId, cwd: resolved.cwd, relPath: resolved.relPath, kind: projectKindOf(record) }
 }
 
 /** 解析工作空间内可读路径（支持绝对路径、工作空间相对路径；novelId 存在时按作品内相对路径补全）。
@@ -212,18 +235,28 @@ function parseChapterPatches(raw: unknown): ChapterPatchRange[] {
   })
 }
 
-const TASK_ID = 'mcp-capability'
+function mcpTaskId(): string {
+  return `mcp:${randomUUID()}`
+}
+
+function targetAbsPath(target: ResolvedAuthoringTarget): string {
+  return join(target.cwd, ...target.relPath.split('/'))
+}
 
 export async function scriptOperation(args: Record<string, unknown>): Promise<unknown> {
   const action = typeof args.action === 'string' ? args.action.trim() : ''
   if (action === 'write') {
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
+    requireProjectKind(target, 'screenplay', '剧本写入')
     if (!isScriptPath(target.relPath)) throw new Error('只接受 正文/ 目录下的 .script 路径')
     if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('缺少 content 参数（整集剧本）')
+    await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
+    const baseline = await readTextIfExists(targetAbsPath(target))
     const ranges = await readScriptRanges(target.cwd)
     const written = await writeWholeScript({ novelId: target.novelId, cwd: target.cwd }, target.relPath, args.content, {
       agentId: MCP_AGENT_ID,
-      taskId: TASK_ID,
+      taskId: mcpTaskId(),
+      baseline,
       ranges,
     })
     if (!written.ok) throw new Error(written.reason ?? '剧本写入失败')
@@ -232,12 +265,14 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
   }
   if (action === 'patch') {
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
+    requireProjectKind(target, 'screenplay', '剧本修补')
     if (!isScriptPath(target.relPath)) throw new Error('只接受 正文/ 目录下的 .script 路径')
     const patches = parseScriptPatches(args.patches)
+    await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
     const ranges = await readScriptRanges(target.cwd)
     const patched = await patchScript({ novelId: target.novelId, cwd: target.cwd }, target.relPath, patches, {
       agentId: MCP_AGENT_ID,
-      taskId: TASK_ID,
+      taskId: mcpTaskId(),
       ranges,
     })
     if (!patched.ok) throw new Error(patched.reason ?? '剧本修补失败')
@@ -253,16 +288,22 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
         : []
     if (paths.length === 0) throw new Error('缺少 paths 参数（剧本文件路径，多个用逗号分隔）')
     if (paths.length > 20) throw new Error('单次最多检查 20 个剧本文件')
-    const ranges = await readScriptRanges()
+    let summaryRanges = await readScriptRanges()
+    let summaryInitialized = false
     const files: Array<Record<string, unknown>> = []
     for (const rawPath of paths) {
       try {
         const target = await resolveAuthoringTarget(args.novelId, rawPath, 'paths')
+        requireProjectKind(target, 'screenplay', '剧本体检')
         if (!isScriptPath(target.relPath)) {
           files.push({ path: rawPath, error: '只接受 正文/ 目录下的 .script 路径' })
           continue
         }
         const targetRanges = await readScriptRanges(target.cwd)
+        if (!summaryInitialized) {
+          summaryRanges = targetRanges
+          summaryInitialized = true
+        }
         const inspected = await inspectScriptFile({ novelId: target.novelId, cwd: target.cwd }, target.relPath, targetRanges)
         if (!inspected.ok) {
           files.push({ path: rawPath, error: inspected.reason })
@@ -300,18 +341,22 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
         files.push({ path: rawPath, error: describeError(error) })
       }
     }
-    return { files, range: ranges }
+    return { files, range: summaryRanges }
   }
   throw new Error('action 必须是 write / patch / inspect')
 }
 
 export async function chapterWriteOperation(args: Record<string, unknown>): Promise<unknown> {
   const target = await resolveAuthoringTarget(args.novelId, args.file_path)
+  requireProjectKind(target, 'novel', '章节写入')
   if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('缺少 content 参数（整章文本）')
+  await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
+  const baseline = await readTextIfExists(targetAbsPath(target))
   const range = await readChapterWordsRange()
   const written = await writeWholeChapter({ novelId: target.novelId, cwd: target.cwd }, target.relPath, args.content, {
     agentId: MCP_AGENT_ID,
-    taskId: TASK_ID,
+    taskId: mcpTaskId(),
+    baseline,
     range,
   })
   if (!written.ok) throw new Error(written.reason ?? '整章写入失败')
@@ -332,10 +377,12 @@ export async function chapterWriteOperation(args: Record<string, unknown>): Prom
 
 export async function chapterPatchOperation(args: Record<string, unknown>): Promise<unknown> {
   const target = await resolveAuthoringTarget(args.novelId, args.file_path)
+  requireProjectKind(target, 'novel', '章节修补')
   const patches = parseChapterPatches(args.patches)
+  await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
   const patched = await patchChapterBody({ novelId: target.novelId, cwd: target.cwd }, target.relPath, patches, {
     agentId: MCP_AGENT_ID,
-    taskId: TASK_ID,
+    taskId: mcpTaskId(),
   })
   if (!patched.ok) throw new Error(patched.reason ?? '修补失败')
   writeLog('info', 'mcp-server', `[mcp-chapter] patched novel=${target.novelId} file=${target.relPath} patches=${patches.length}`)
@@ -349,19 +396,47 @@ export async function chapterPatchOperation(args: Record<string, unknown>): Prom
   }
 }
 
-/** MCP 草稿归属直接取自草稿自身的写入域（不另维护旁路表）：草稿在宿主表被重置/收口后
- *  不会残留孤儿元数据，小说 ID 也不靠目录名反推。 */
+/** 每次 chapter_begin 生成独立归属并登记在草稿句柄表：不同外部客户端互不覆盖，空闲超时自动放弃，
+ *  提交/放弃后随草稿生命周期摘除，避免占位永久残留。 */
+const mcpDraftOwners = new Map<string, { ownerTaskId: string; lastTouchedAt: number }>()
+
+function pruneExpiredMcpDrafts(now = Date.now()): void {
+  const ttl = C().mcpServer.authoringDraftTtlMs
+  for (const [draftId, entry] of mcpDraftOwners) {
+    if (now - entry.lastTouchedAt <= ttl) continue
+    const target = chapterDraftWriteTarget(draftId)
+    if (!target) {
+      mcpDraftOwners.delete(draftId)
+      continue
+    }
+    const owner: ChapterDraftOwner = { novelId: target.novelId, cwd: target.cwd, ownerTaskId: entry.ownerTaskId }
+    if (discardChapterDraft(draftId, owner)) mcpDraftOwners.delete(draftId)
+  }
+}
+
 function chapterDraftOwner(draftId: string): ChapterDraftOwner | null {
+  pruneExpiredMcpDrafts()
+  const entry = mcpDraftOwners.get(draftId)
+  if (!entry) return null
   const target = chapterDraftWriteTarget(draftId)
-  if (!target) return null
-  return { novelId: target.novelId, cwd: target.cwd, ownerTaskId: TASK_ID }
+  if (!target) {
+    mcpDraftOwners.delete(draftId)
+    return null
+  }
+  entry.lastTouchedAt = Date.now()
+  return { novelId: target.novelId, cwd: target.cwd, ownerTaskId: entry.ownerTaskId }
 }
 
 export async function chapterBeginOperation(args: Record<string, unknown>): Promise<unknown> {
+  pruneExpiredMcpDrafts()
   const target = await resolveAuthoringTarget(args.novelId, args.file_path)
-  const owner: ChapterDraftOwner = { novelId: target.novelId, cwd: target.cwd, ownerTaskId: TASK_ID }
+  requireProjectKind(target, 'novel', '章节草稿')
+  await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
+  const ownerTaskId = mcpTaskId()
+  const owner: ChapterDraftOwner = { novelId: target.novelId, cwd: target.cwd, ownerTaskId }
   const begun = beginChapterDraft(owner, { novelId: target.novelId, cwd: target.cwd }, target.relPath)
   if (!begun.ok) throw new Error(begun.reason)
+  mcpDraftOwners.set(begun.draftId, { ownerTaskId, lastTouchedAt: Date.now() })
   return { draftId: begun.draftId, filePath: target.relPath }
 }
 
@@ -389,8 +464,9 @@ export async function chapterCommitOperation(args: Record<string, unknown>): Pro
   const owner = chapterDraftOwner(draftId)
   if (!owner) throw new Error(C().uiMessages.chapterDraftNotFound)
   const range = await readChapterWordsRange()
-  const committed = await commitChapterDraft(draftId, { agentId: MCP_AGENT_ID, taskId: TASK_ID, range, owner })
+  const committed = await commitChapterDraft(draftId, { agentId: MCP_AGENT_ID, taskId: owner.ownerTaskId, range, owner })
   if (!committed.ok) throw new Error(committed.reason ?? '提交草稿失败')
+  if (!chapterDraftSnapshot(draftId)) mcpDraftOwners.delete(draftId)
   const notes: string[] = []
   if (committed.historyWarning) notes.push(committed.historyWarning)
   if (committed.range && !committed.range.within) notes.push(`字数 ${committed.words ?? 0} 不在 ${committed.range.min}-${committed.range.max} 区间`)
@@ -413,6 +489,7 @@ export async function chapterAbortOperation(args: Record<string, unknown>): Prom
   const owner = chapterDraftOwner(draftId)
   if (!owner) throw new Error(C().uiMessages.chapterDraftNotFound)
   if (!discardChapterDraft(draftId, owner)) throw new Error(C().uiMessages.chapterDraftNotOwned)
+  mcpDraftOwners.delete(draftId)
   return { aborted: true, draftId }
 }
 
@@ -496,6 +573,9 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
   return { files: outcome.files, model: outcome.model, warnings: outcome.warnings }
 }
 
+/** MCP 只读扫描独立快照池：不外溢桌面端确认对话框的共享快照表，避免外部轮询挤掉用户待确认快照 */
+const externalRenameScans = new RenameOperations()
+
 export async function renameScanOperation(args: Record<string, unknown>): Promise<unknown> {
   const root = await workspaceRoot()
   const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
@@ -504,7 +584,7 @@ export async function renameScanOperation(args: Record<string, unknown>): Promis
   if (!record) throw new Error(`小说不存在：${novelId}`)
   const oldName = typeof args.oldName === 'string' ? args.oldName.trim() : ''
   if (!oldName) throw new Error('缺少 oldName 参数')
-  const response = await renameOperations.scan(
+  const response = await externalRenameScans.scan(
     { cwd: record.path, novelId: record.id, senderId: -1 },
     { oldName },
   )
@@ -678,9 +758,15 @@ export async function saveDraftOperation(args: Record<string, unknown>): Promise
     if (!isSafePathSegment(value)) throw new Error(`${label} 含非法字符: ${value}`)
   }
   if (!isTextFileName(fileName)) throw new Error(`草稿文件仅支持文本扩展名: ${fileName}`)
+  const maxBytes = C().limits.readMaxBytes
+  if (Buffer.byteLength(args.content, 'utf8') > maxBytes) {
+    throw new Error(`草稿内容过大（上限 ${maxBytes} 字节）`)
+  }
   const target = join(draftsRootDir(join(root, '.inkmind')), draftName, fileName)
+  assertCanonicalPathWithinRoot(root, target, { allowMissing: true, blockConfig: false })
   await mkdir(dirname(target), { recursive: true })
-  await writeFile(target, args.content, 'utf-8')
+  assertCanonicalPathWithinRoot(root, target, { allowMissing: true, blockConfig: false })
+  await writeTextAtomically(target, args.content)
   return { ok: true, draftName, fileName, chars: args.content.length }
 }
 

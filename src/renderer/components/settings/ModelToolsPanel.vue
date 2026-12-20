@@ -120,11 +120,11 @@
               />
               <n-input
                 v-else
-                v-model:value="textDrafts[tool.id]![spec.key]"
+                :value="textDrafts[tool.id]?.[spec.key] ?? ''"
                 :disabled="builtinBusyId !== null"
                 :placeholder="spec.default"
                 :data-testid="`builtin-var-${tool.id}-${spec.key}`"
-                @update:value="onVariableInput(tool.id)"
+                @update:value="(value: string) => setTextDraft(tool.id, spec.key, value)"
               />
             </div>
             <div v-if="variableErrors[tool.id]" class="mt-error-text" :data-testid="`builtin-var-error-${tool.id}`">
@@ -224,6 +224,11 @@ function rangeDraft(toolId: string, key: string): { min: number | null; max: num
 
 function boolDraft(toolId: string, key: string): boolean {
   return boolDrafts[toolId]?.[key] ?? false
+}
+
+function setTextDraft(toolId: string, key: string, value: string): void {
+  ;(textDrafts[toolId] ??= {})[key] = value
+  onVariableInput(toolId)
 }
 
 function setBoolDraft(toolId: string, key: string, value: boolean): void {
@@ -377,6 +382,11 @@ async function saveBuiltin(id: string, payload: { enabled?: boolean; apiKey?: st
     if (payload.variables !== undefined) {
       const saved = tools.find((tool: BuiltinToolStatus) => tool.id === id)
       if (saved) applyToolDrafts(saved)
+    } else {
+      // 非变量保存（开关/密钥）后仅补建尚无草稿的新工具，已有草稿（含未保存输入）原样保留
+      for (const tool of tools) {
+        if (textDrafts[tool.id] === undefined) applyToolDrafts(tool)
+      }
     }
     return true
   } catch (error) {

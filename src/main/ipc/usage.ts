@@ -65,17 +65,21 @@ async function resolveLabels(groupBy: UsageQuery['groupBy']): Promise<UsageLabel
  *  splitUsageKey，段值含分隔符/百分号也已转义还原）。
  *  回退口径统一为 `标签 || 原始键`（空串标签视同缺失）；novel/agent 另有空键文案兜底（ui.fallbacks），
  *  此前 ??/||/三级混用在「标签为空串」时行为分裂 */
+function ownLabel(map: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined
+}
+
 function labelKey(key: string, groupBy: UsageQuery['groupBy'], labels: UsageLabels): string {
   if (key === 'all' || groupBy.length === 0) return key
   const ui = C().usage.ui
   const parts = splitUsageKey(key)
   return groupBy.map((dim, index) => {
     const raw = parts[index] ?? ''
-    if (dim === 'provider') return labels.providers[raw] || raw
-    if (dim === 'model') return labels.models[raw] || raw
-    if (dim === 'novel') return labels.novels[raw] || raw || ui.fallbacks.novel
-    if (dim === 'agent') return ((C().agents.labels as Record<string, string>)[raw] || raw) || ui.fallbacks.agent
-    if (dim === 'feature') return ui.features[raw] || raw
+    if (dim === 'provider') return ownLabel(labels.providers, raw) || raw
+    if (dim === 'model') return ownLabel(labels.models, raw) || raw
+    if (dim === 'novel') return ownLabel(labels.novels, raw) || raw || ui.fallbacks.novel
+    if (dim === 'agent') return (ownLabel(C().agents.labels as Record<string, string>, raw) || raw) || ui.fallbacks.agent
+    if (dim === 'feature') return ownLabel(ui.features, raw) || raw
     return raw
   }).join(USAGE_KEY_SEPARATOR)
 }

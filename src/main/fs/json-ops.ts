@@ -61,7 +61,7 @@ export async function writeTextAtomically(filePath: string, content: string): Pr
         return
       } catch (error) {
         if (attempt === retries - 1) throw error
-        // Promise.withResolvers：Electron 43（Node 22+）原生支持
+        // Promise.withResolvers：Electron 内置 Node 版本原生支持
         const { promise, resolve } = Promise.withResolvers<void>()
         setTimeout(resolve, C().limits.atomicWriteRetryBackoffMs * (attempt + 1))
         await promise

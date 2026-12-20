@@ -2,7 +2,7 @@
 // 配置架构：出厂捆绑 defaults/ 在选择工作空间时一次性种子进工作空间（workspace-seed.ts），
 // 此后工作空间副本即运行时真源——技能、代理配置、提示词、模板均可自由修改删除；
 // 删除整个工作空间目录 = 恢复出厂设置，下次启动重新引导选择目录并再次种子。
-import { join, parse, resolve, relative, sep, dirname } from 'node:path'
+import { join, normalize, parse, resolve, relative, sep, dirname } from 'node:path'
 import { readFile, mkdir, cp, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
@@ -369,6 +369,9 @@ async function ensureMigrateTargetRoot(newRoot: string): Promise<boolean> {
 export async function migrateWorkspace(oldRoot: string | null, newRoot: string): Promise<void> {
   // typeof 校验先行：非字符串（IPC 载荷损坏）不得以英文 TypeError 穿透渲染端
   if (typeof newRoot !== 'string' || !newRoot.trim()) throw new Error('工作空间路径不能为空')
+  // 目标/旧根统一规范化为绝对路径：相对路径落进 config.workspaceRoot 会在下次启动随 cwd 漂移
+  newRoot = normalize(resolve(newRoot))
+  if (oldRoot) oldRoot = normalize(resolve(oldRoot))
   // 双配置分离：configBefore 为不可变回滚快照；迁移循环只突变 configNext，
   // 失败回滚写回 configBefore（原始路径），成功写回 configNext（新路径）。
   // 严格读取：本函数是读-改-写路径（下方 writeAppConfig 落盘），瞬时 EBUSY/损坏必须抛错中止迁移，

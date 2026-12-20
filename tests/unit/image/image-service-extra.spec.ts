@@ -1089,6 +1089,37 @@ describe('generateImages SDK 结果与错误处理', () => {
     expect(mockMkdir).not.toHaveBeenCalled()
     expect(mockWriteFile).not.toHaveBeenCalled()
   })
+
+  it('错误诊断日志：合法 URL 脱敏凭据与查询串，空串/非法 URL 返回 undefined，非字符串不输出字段', async () => {
+    const errorSpy = vi.mocked(console.error)
+    const cases: Array<{ url: unknown; expected: string | undefined; hasKey: boolean }> = [
+      { url: 'https://user:secret@api.example.com:8443/v1/images?key=secret#frag', expected: 'https://api.example.com:8443/v1/images', hasKey: true },
+      { url: 'not a valid url', expected: undefined, hasKey: true },
+      { url: '', expected: undefined, hasKey: true },
+      { url: 42, expected: undefined, hasKey: false },
+    ]
+    for (const item of cases) {
+      errorSpy.mockClear()
+      const failure = Object.assign(new Error('upstream error'), {
+        name: 'APICallError',
+        statusCode: 502,
+        url: item.url,
+        responseBody: 'x'.repeat(1100),
+        cause: 'socket closed',
+      })
+      mockGenerateImage.mockRejectedValueOnce(failure)
+      await expect(generateImages({ novelId: 'n1', prompt: '一幅封面' })).rejects.toThrow('图片生成失败：upstream error')
+      const logCall = errorSpy.mock.calls.find(call => String(call[0]).includes('[image-service] 生成失败'))
+      expect(logCall).toBeTruthy()
+      const detail = logCall![1] as Record<string, unknown>
+      expect(detail.errorName).toBe('APICallError')
+      expect(detail.statusCode).toBe(502)
+      expect('requestUrl' in detail).toBe(item.hasKey)
+      if (item.hasKey) expect(detail.requestUrl).toBe(item.expected)
+      expect(detail.responseBodyPreview).toBe('x'.repeat(1000))
+      expect(detail.cause).toBe('socket closed')
+    }
+  })
 })
 
 describe('resolveImageOperation：文生图 / 图生图 / 图片编辑模式裁决', () => {

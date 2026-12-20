@@ -229,6 +229,18 @@ describe('agent-presets（工作空间 agent-presets.yml 真源 + 缺失自动�
       expect(await readAgentPresetsFile(inkmindDir)).toEqual(config)
     })
 
+    it('原文件语法损坏时保留备份并拒绝覆盖（不静默改写成固定 YAML）', async () => {
+      await mkdir(inkmindDir, { recursive: true })
+      const broken = 'base: [unterminated\n  - bad'
+      await writeFile(presetsPath(inkmindDir), broken, 'utf-8')
+      await expect(writeAgentPresetsFile(inkmindDir, {
+        base: '新基础',
+        agents: { writer: { prefix: '', suffix: '', complete: false, includeRuntimeContext: true } },
+      })).rejects.toThrow('已保留备份并拒绝覆盖')
+      expect(await readFile(presetsPath(inkmindDir), 'utf-8')).toBe(broken)
+      expect(await readFile(`${presetsPath(inkmindDir)}.bak`, 'utf-8')).toBe(broken)
+    })
+
     it('重复保存以最后一次全量为准（覆盖而非合并）', async () => {
       await writeAgentPresetsFile(inkmindDir, {
         base: '第一次',

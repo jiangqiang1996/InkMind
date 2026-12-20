@@ -15,18 +15,61 @@ vi.mock('../../../../src/main/fs/workspace-init', () => ({
   getAppConfigPath: () => `${workspaceState.root}/.inkmind/app.json`,
 }))
 
-const rangeState = vi.hoisted(() => ({ fail: false }))
+const fsEdgeState = vi.hoisted(() => ({
+  failReaddirSuffix: '',
+  failLstatSuffix: '',
+  nonFileSuffix: '',
+  failReadFileSuffix: '',
+}))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('node:fs/promises')>()
+  const normalized = (target: unknown): string => {
+    const text = typeof target === 'string' ? target : target instanceof URL ? target.pathname : String(target)
+    return text.replace(/\\/g, '/')
+  }
+  const matches = (target: unknown, suffix: string): boolean => suffix !== '' && normalized(target).endsWith(suffix)
+  const originalReaddir = mod.readdir as unknown as (...args: unknown[]) => Promise<unknown>
+  const originalLstat = mod.lstat as unknown as (...args: unknown[]) => Promise<unknown>
+  const originalStat = mod.stat as unknown as (...args: unknown[]) => Promise<unknown>
+  const originalReadFile = mod.readFile as unknown as (...args: unknown[]) => Promise<unknown>
+  return {
+    ...mod,
+    readdir: (async (...args: unknown[]) => {
+      if (matches(args[0], fsEdgeState.failReaddirSuffix)) throw new Error('模拟目录不可读')
+      return originalReaddir(...args)
+    }) as unknown as typeof mod.readdir,
+    lstat: (async (...args: unknown[]) => {
+      if (matches(args[0], fsEdgeState.failLstatSuffix)) throw new Error('模拟 lstat 失败')
+      return originalLstat(...args)
+    }) as unknown as typeof mod.lstat,
+    stat: (async (...args: unknown[]) => {
+      if (matches(args[0], fsEdgeState.nonFileSuffix)) {
+        return { isFile: () => false, isDirectory: () => false, size: 0 } as unknown as Awaited<ReturnType<typeof mod.stat>>
+      }
+      return originalStat(...args)
+    }) as unknown as typeof mod.stat,
+    readFile: (async (...args: unknown[]) => {
+      if (matches(args[0], fsEdgeState.failReadFileSuffix)) throw new Error('模拟读取章节失败')
+      return originalReadFile(...args)
+    }) as unknown as typeof mod.readFile,
+  }
+})
+
+const rangeState = vi.hoisted(() => ({ fail: false, screenplayFail: false }))
 vi.mock('../../../../src/main/settings/runtime-settings', () => ({
   getChapterWordsSetting: vi.fn(async () => {
     if (rangeState.fail) throw new Error('settings read failed')
     return '1-100'
   }),
-  getScreenplayRangesSetting: vi.fn(async () => ({
-    seconds: '60-120',
-    words: '300-600',
-    scenes: '3-6',
-    sceneSeconds: '1-15',
-  })),
+  getScreenplayRangesSetting: vi.fn(async () => {
+    if (rangeState.screenplayFail) throw new Error('screenplay settings read failed')
+    return {
+      seconds: '60-120',
+      words: '300-600',
+      scenes: '3-6',
+      sceneSeconds: '1-15',
+    }
+  }),
 }))
 
 const flavorState = vi.hoisted(() => ({ available: true }))
@@ -52,6 +95,7 @@ const { parseMindmap } = await import('../../../../src/shared/mindmap-format.js'
 const { countWords } = await import('../../../../src/shared/word-count.js')
 const { parseTimeline } = await import('../../../../src/shared/timeline-format.js')
 const { readCharacterCard } = await import('../../../../src/shared/character-card-format.js')
+const { effectiveScriptRanges } = await import('../../../../src/shared/script-format.js')
 
 let root = ''
 const baseConstants = C()
@@ -243,6 +287,16 @@ describe('外部驱动模式能力集', () => {
     expect(format.inspection.script.scenes).toBe(1)
     expect(format.inspection.script.sceneDurations).toHaveLength(1)
     expect(format.screenplay.range.ok).toBe(true)
+
+    const validatedScript = await tool('validate_file').run({ path: scriptPath }) as {
+      kind: string
+      ok: boolean
+      format?: { scenes?: number; range?: { ok: boolean } }
+    }
+    expect(validatedScript.kind).toBe('script')
+    expect(validatedScript.ok, JSON.stringify(validatedScript)).toBe(true)
+    expect(validatedScript.format?.scenes).toBe(1)
+    expect(validatedScript.format?.range?.ok).toBe(true)
 
     const flavor = await tool('inspect_body').run({ path: scriptPath, mode: 'flavor' }) as {
       inspection?: { mode: string }
@@ -863,6 +917,20 @@ describe('外部驱动模式能力集', () => {
     expect(ran.stdout).toContain('ECHO_TOKEN:外部模式')
     // 外部模式与内置 run_skill_script 同一权限裁决：配置目录不得被脚本读取
     await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/echo.mjs', args: ['.inkmind/settings.yaml'] })).rejects.toThrow('配置目录')
+    // 非边界类错误（脚本超时）由外层 catch 原样抛出
+    await writeFile(join(skillDir, 'scripts', 'hang.mjs'), 'setInterval(() => {}, 1000)\n', 'utf-8')
+    await writeFile(join(skillDir, 'skill.json'), JSON.stringify({
+      id: 'external-skill',
+      scripts: [{ path: 'scripts/echo.mjs', pathArgs: { positionals: true } }, { path: 'scripts/hang.mjs' }],
+      tools: ['read'],
+    }), 'utf-8')
+    const prevScriptTimeout = C().skillScript.timeoutMs
+    C().skillScript.timeoutMs = 30
+    try {
+      await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/hang.mjs' })).rejects.toThrow('超时')
+    } finally {
+      C().skillScript.timeoutMs = prevScriptTimeout
+    }
 
     await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/undeclared.mjs' })).rejects.toThrow('声明')
     await expect(tool('read_skill_file').run({ skillId: 'hidden-skill', path: 'SKILL.md' })).rejects.toThrow('停用')
@@ -875,5 +943,116 @@ describe('外部驱动模式能力集', () => {
     await writeFile(join(skillsDir, 'single-skill.md'), '---\nname: 单文件技能\ndescription: 单文件形态。\n---\n\n正文。\n', 'utf-8')
     await expect(tool('run_skill_script').run({ skillId: 'single-skill', script: 'echo.mjs' })).rejects.toThrow('不是目录形态')
     await expect(tool('read_skill_file').run({ skillId: 'not-installed', path: 'SKILL.md' })).rejects.toThrow('不存在或未安装')
+  }, 60000)
+
+  it('边界分支：遍历/统计异常兜底、剧本校验错误与告警、剧本区间回退', async () => {
+    // 有界树遍历：子目录 readdir 失败返回 false（不抛错、不截断）；lstat 失败字节记 0
+    const walkNovel = await tool('create_novel').run({ name: '遍历异常书' }) as { novelId: string; novelPath: string }
+    await mkdir(join(walkNovel.novelPath, '私有目录'), { recursive: true })
+    await writeFile(join(walkNovel.novelPath, '私有目录', '隐藏.txt'), '内容', 'utf-8')
+    await mkdir(join(walkNovel.novelPath, C().dirNames.material), { recursive: true })
+    await writeFile(join(walkNovel.novelPath, C().dirNames.material, '幽灵字节.bin'), 'abc', 'utf-8')
+    fsEdgeState.failReaddirSuffix = '/私有目录'
+    try {
+      const unreadable = await tool('list_novel_files').run({ novelId: walkNovel.novelId, dir: '私有目录' }) as {
+        ok: boolean; fileCount: number; truncated: boolean; files: unknown[]
+      }
+      expect(unreadable).toMatchObject({ ok: true, fileCount: 0, truncated: false, files: [] })
+    } finally {
+      fsEdgeState.failReaddirSuffix = ''
+    }
+    fsEdgeState.failLstatSuffix = '幽灵字节.bin'
+    try {
+      const withGhost = await tool('list_novel_files').run({ novelId: walkNovel.novelId }) as {
+        files: Array<{ relPath: string; bytes: number }>
+      }
+      const ghost = withGhost.files.find(file => file.relPath.endsWith('幽灵字节.bin'))
+      expect(ghost).toBeDefined()
+      expect(ghost?.bytes).toBe(0)
+    } finally {
+      fsEdgeState.failLstatSuffix = ''
+    }
+
+    // book_stats：stat 判定非普通文件与读取异常均进 skipped；写作参数读取失败回退默认
+    const statsNovel = await tool('create_novel').run({ name: '统计异常书' }) as { novelId: string; novelPath: string }
+    const statsBody = join(statsNovel.novelPath, C().dirNames.mainText)
+    await mkdir(statsBody, { recursive: true })
+    await writeFile(join(statsBody, '0001-正常.txt'), '第1章 正常\n\n　　正文。', 'utf-8')
+    await writeFile(join(statsBody, '0091-非文件.txt'), '不会被当普通文件。', 'utf-8')
+    await writeFile(join(statsBody, '0092-读失败.txt'), '读取会失败。', 'utf-8')
+    fsEdgeState.nonFileSuffix = '0091-非文件.txt'
+    fsEdgeState.failReadFileSuffix = '0092-读失败.txt'
+    try {
+      const skippedStats = await tool('book_stats').run({ novelId: statsNovel.novelId }) as {
+        chapterCount: number
+        skipped: Array<{ relPath: string; reason: string }>
+      }
+      expect(skippedStats.chapterCount).toBe(1)
+      expect(skippedStats.skipped.some(item => item.relPath.includes('0091-非文件') && item.reason === '不是普通文件')).toBe(true)
+      expect(skippedStats.skipped.some(item => item.relPath.includes('0092-读失败') && item.reason.includes('模拟读取章节失败'))).toBe(true)
+    } finally {
+      fsEdgeState.nonFileSuffix = ''
+      fsEdgeState.failReadFileSuffix = ''
+    }
+    rangeState.fail = true
+    try {
+      const fallbackStats = await tool('book_stats').run({ novelId: statsNovel.novelId }) as { chapterWords: { text: string } }
+      expect(fallbackStats.chapterWords.text).toBe(C().writing.defaultChapterWords)
+    } finally {
+      rangeState.fail = false
+    }
+
+    // validate_file 对剧本：error 进 errors，warning 进 warnings
+    const badScriptNovel = await tool('create_screenplay').run({ name: '剧本校验书' }) as { novelId: string; novelPath: string }
+    const badScriptBody = join(badScriptNovel.novelPath, C().dirNames.screenplayBody)
+    await mkdir(badScriptBody, { recursive: true })
+    const badScriptPath = join(badScriptBody, '0001-问题.script')
+    await writeFile(badScriptPath, [
+      '〔集〕第1集 问题',
+      '',
+      '场1 内景 房间 夜',
+      '',
+      '场1 内景 房间 日',
+      '',
+    ].join('\n'), 'utf-8')
+    const validatedBad = await tool('validate_file').run({ path: badScriptPath }) as {
+      kind: string; ok: boolean; errors: string[]; warnings: string[]
+    }
+    expect(validatedBad.kind).toBe('script')
+    expect(validatedBad.ok).toBe(false)
+    expect(validatedBad.errors.join('\n')).toContain('场号 1 重复')
+    expect(validatedBad.warnings.join('\n')).toContain('没有动作或对白')
+
+    // 剧本区间设置读取失败：布局与 validate_file/count_words 均按默认区间回退
+    const rangeScreenplay = await tool('create_screenplay').run({ name: '剧本回退书' }) as { novelId: string; novelPath: string }
+    const rangeBody = join(rangeScreenplay.novelPath, C().dirNames.screenplayBody)
+    await mkdir(rangeBody, { recursive: true })
+    const rangeScriptPath = join(rangeBody, '0001-回退.script')
+    await writeFile(rangeScriptPath, '〔集〕第1集 回退\n\n场1 内景 房间 夜\n人物：甲\n> 灯亮。\n甲：谁？\n', 'utf-8')
+    const expectedRanges = effectiveScriptRanges(null, null, null, null)
+    rangeState.screenplayFail = true
+    try {
+      const fallbackLayout = await tool('get_novel_layout').run({ novelId: rangeScreenplay.novelId }) as {
+        screenplay?: { ranges: unknown }
+      }
+      expect(fallbackLayout.screenplay?.ranges).toEqual(expectedRanges)
+
+      const fallbackValidation = await tool('validate_file').run({ path: rangeScriptPath }) as {
+        kind: string
+        format?: { range?: { words: { min: number | null; max: number | null } } }
+      }
+      expect(fallbackValidation.kind).toBe('script')
+      expect(fallbackValidation.format?.range?.words).toMatchObject({
+        min: expectedRanges.words?.min ?? null,
+        max: expectedRanges.words?.max ?? null,
+      })
+
+      const fallbackCount = await tool('count_words').run({ path: rangeScriptPath }) as {
+        screenplay?: { range: { ok: boolean } }
+      }
+      expect(typeof fallbackCount.screenplay?.range.ok).toBe('boolean')
+    } finally {
+      rangeState.screenplayFail = false
+    }
   }, 60000)
 })

@@ -19,7 +19,18 @@ const state = vi.hoisted(() => ({
   imageGenerate: null as null | ((req: Record<string, unknown>) => Promise<Record<string, unknown>>),
   imageEmit: vi.fn(),
   failReadFile: false,
+  hideDraftTargets: new Set<string>(),
 }))
+
+vi.mock('../../../src/main/agent/chapter-draft.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../src/main/agent/chapter-draft.js')>()
+  return {
+    ...mod,
+    chapterDraftWriteTarget: (draftId: string) => state.hideDraftTargets.has(draftId)
+      ? null
+      : mod.chapterDraftWriteTarget(draftId),
+  }
+})
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const mod = await importOriginal<typeof import('node:fs/promises')>()
@@ -153,6 +164,7 @@ beforeEach(async () => {
   state.imageGenerate = null
   state.imageEmit.mockReset()
   state.failReadFile = false
+  state.hideDraftTargets.clear()
   await mkdir(join(state.root, '.inkmind'), { recursive: true })
   await writeFile(join(state.root, '.inkmind/app.json'), '{"novels":[]}', 'utf-8')
   novel = await createNovel(state.root, { name: '小说甲', kind: 'novel' }, `${state.root}/.inkmind/app.json`)
@@ -451,6 +463,96 @@ describe('authoring-ops 错误分支与补充路径', () => {
     discardChapterDraft(foreign.draftId, foreignOwner)
   })
 
+  it('章节草稿：多客户端独立归属互不覆盖，空闲超时回收后释放占位', async () => {
+    const rel = `${C().dirNames.mainText}/0010-独立.txt`
+    const first = await chapterBeginOperation({ novelId: novel.id, file_path: rel }) as { draftId: string }
+    // 第二个客户端对同一文件发起 begin 不会被当成同一任务重置草稿
+    await expect(chapterBeginOperation({ novelId: novel.id, file_path: rel })).rejects.toThrow()
+    expect(chapterDraftSnapshot(first.draftId)).not.toBeNull()
+
+    const base = Date.now()
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(base + C().mcpServer.authoringDraftTtlMs + 1)
+    try {
+      const next = await chapterBeginOperation({ novelId: novel.id, file_path: rel }) as { draftId: string }
+      expect(chapterDraftSnapshot(first.draftId)).toBeNull()
+      expect(next.draftId).not.toBe(first.draftId)
+      await expect(chapterAbortOperation({ draftId: first.draftId })).rejects.toThrow('不存在')
+      await expect(chapterAbortOperation({ draftId: next.draftId })).resolves.toEqual({ aborted: true, draftId: next.draftId })
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('章节草稿：宿主草稿目标失联时清理 MCP 归属（立即清理与过期回收）', async () => {
+    const stale = await chapterBeginOperation({
+      novelId: novel.id,
+      file_path: `${C().dirNames.mainText}/0020-失联.txt`,
+    }) as { draftId: string }
+    state.hideDraftTargets.add(stale.draftId)
+    // 归属存在但宿主草稿目标已消失（未过期）：删除归属并返回 null
+    await expect(chapterAppendOperation({ draftId: stale.draftId, blocks: ['标题'] }))
+      .rejects.toThrow(C().uiMessages.chapterDraftNotFound)
+
+    // 过期回收路径：草稿目标已失联的过期条目直接删除并继续，不中断后续 begin
+    const expired = await chapterBeginOperation({
+      novelId: novel.id,
+      file_path: `${C().dirNames.mainText}/0021-过期失联.txt`,
+    }) as { draftId: string }
+    state.hideDraftTargets.add(expired.draftId)
+    const base = Date.now()
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(base + C().mcpServer.authoringDraftTtlMs + 1)
+    let nextDraftId = ''
+    try {
+      const next = await chapterBeginOperation({
+        novelId: novel.id,
+        file_path: `${C().dirNames.mainText}/0022-续开.txt`,
+      }) as { draftId: string }
+      nextDraftId = next.draftId
+      expect(nextDraftId).not.toBe(expired.draftId)
+    } finally {
+      nowSpy.mockRestore()
+    }
+    state.hideDraftTargets.delete(expired.draftId)
+    // 过期清理已移除归属：即使宿主目标重新可见也不放行
+    await expect(chapterAppendOperation({ draftId: expired.draftId, blocks: ['标题'] }))
+      .rejects.toThrow(C().uiMessages.chapterDraftNotFound)
+    state.hideDraftTargets.delete(stale.draftId)
+    if (nextDraftId) await chapterAbortOperation({ draftId: nextDraftId })
+  })
+
+  it('作品类型隔离与锁定拒绝：剧本事务仅限剧本项目，章节事务仅限小说项目，锁定目标提前拒绝', async () => {
+    const scriptRel = `${C().dirNames.screenplayBody}/0099-类型.script`
+    const chapterRel = `${C().dirNames.mainText}/0099-类型.txt`
+    await expect(scriptOperation({ action: 'write', novelId: novel.id, file_path: scriptRel, content: SCRIPT_SAMPLE }))
+      .rejects.toThrow('仅适用于剧本项目')
+    await expect(chapterWriteOperation({ novelId: screenplay.id, file_path: chapterRel, content: '标题\n正文。' }))
+      .rejects.toThrow('仅适用于小说项目')
+    await expect(chapterBeginOperation({ novelId: screenplay.id, file_path: chapterRel }))
+      .rejects.toThrow('仅适用于小说项目')
+    await expect(chapterPatchOperation({ novelId: screenplay.id, file_path: chapterRel, patches: [] }))
+      .rejects.toThrow('仅适用于小说项目')
+    await expect(scriptOperation({ action: 'patch', novelId: novel.id, file_path: scriptRel, patches: [] }))
+      .rejects.toThrow('仅适用于剧本项目')
+
+    const { StatusStore } = await import('../../../src/main/fs/status-store.js')
+    const lockedRel = `${C().dirNames.mainText}/0098-锁定.txt`
+    const store = await StatusStore.load(novel.path)
+    store.setStatus(lockedRel, 'file', 'locked')
+    await store.save(novel.path)
+    await expect(chapterWriteOperation({ novelId: novel.id, file_path: lockedRel, content: '标题\n正文。' }))
+      .rejects.toThrow(C().uiMessages.entryLocked)
+    await expect(chapterBeginOperation({ novelId: novel.id, file_path: lockedRel }))
+      .rejects.toThrow(C().uiMessages.entryLocked)
+    const lockedScript = `${C().dirNames.screenplayBody}/0098-锁定.script`
+    const screenplayStore = await StatusStore.load(screenplay.path)
+    screenplayStore.setStatus(lockedScript, 'file', 'locked')
+    await screenplayStore.save(screenplay.path)
+    await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: lockedScript, content: SCRIPT_SAMPLE }))
+      .rejects.toThrow(C().uiMessages.entryLocked)
+    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: lockedScript, patches: [] }))
+      .rejects.toThrow(C().uiMessages.entryLocked)
+  })
+
   it('generate_image：参数校验、未配置/元信息/路径错误与成功请求透传', async () => {
     await expect(generateImageOperation({ prompt: 'x' })).rejects.toThrow('novelId')
     await expect(generateImageOperation({ novelId: novel.id })).rejects.toThrow('prompt')
@@ -632,6 +734,15 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(saveDraftOperation({ draftName: 'g', fileName: '..', content: 'x' })).rejects.toThrow('fileName 含非法字符')
     await expect(saveDraftOperation({ draftName: '尾随点.', fileName: 'a.md', content: 'x' })).rejects.toThrow('draftName 含非法字符')
     await expect(saveDraftOperation({ draftName: 'g', fileName: 'CON.md', content: 'x' })).rejects.toThrow('fileName 含非法字符')
+    // 内容字节数超过 limits.readMaxBytes：保存前拒绝
+    const prevReadMaxBytes = C().limits.readMaxBytes
+    C().limits.readMaxBytes = 4
+    try {
+      await expect(saveDraftOperation({ draftName: 'g', fileName: 'a.md', content: '超过上限' }))
+        .rejects.toThrow('草稿内容过大（上限 4 字节）')
+    } finally {
+      C().limits.readMaxBytes = prevReadMaxBytes
+    }
   })
 
   it('run_skill_script：安装/停用/单文件/缺失/越界/边界参数与真实执行', async () => {

@@ -1,6 +1,6 @@
 // 截图贴图 IPC 接线：参数形态校验 + 调用 SnipManager；业务状态与窗口生命周期全在 manager 内。
-// 授权：SNIP_START/SNIP_CONFIRM 走全局门禁；已存在会话的渲染/取消与贴图关闭/保存频道在
-// 截图贴图频道在专用窗口（snip/pin）不可被业务门禁误伤，避免全屏选择层或置顶贴图被锁死。
+// 授权：SNIP_START/SNIP_CONFIRM 走全局门禁；已存在会话的渲染/取消与贴图关闭/保存频道仅在
+// 专用窗口（snip/pin）放行，避免全屏选择层或置顶贴图被业务门禁误伤。
 
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { C } from '../../shared/app-config.js'

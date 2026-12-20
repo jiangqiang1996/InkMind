@@ -529,14 +529,16 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
       if (save.canceled || !save.filePath) return { canceled: true }
       // 进度节流：逐文件事件对 12k 目录是渲染层洪峰；按时间窗合并（窗口收口补发最终值）
       let lastSent = 0
-      let lastPayload = { done: 0, total: 1 }
+      let lastSentPayload: { done: number; total: number } | null = null
       const sendProgress = (done: number, total: number, force = false): void => {
-        if (force && done === lastPayload.done && total === lastPayload.total) return
-        lastPayload = { done, total }
+        // 只在最终值与「已发送值」相同才跳过：被节流丢弃的中间值不能当作已发送值吞掉最终帧
+        if (force && lastSentPayload && done === lastSentPayload.done && total === lastSentPayload.total) return
+        const payload = { done, total }
         const now = Date.now()
         if (!force && now - lastSent < C().transfer.exportProgressThrottleMs) return
         lastSent = now
-        if (!event.sender.isDestroyed()) event.sender.send(C().ipcChannels.WORKSPACE_EXPORT_PROGRESS, { novelId, ...lastPayload })
+        lastSentPayload = payload
+        if (!event.sender.isDestroyed()) event.sender.send(C().ipcChannels.WORKSPACE_EXPORT_PROGRESS, { novelId, ...payload })
       }
       const result = await exportNovelArchive(
         novel.path, save.filePath,

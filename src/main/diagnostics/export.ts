@@ -364,7 +364,7 @@ async function collectConfigSnapshots(
       }
       const raw = await readFile(abs, 'utf-8')
       let output: string
-      if (rel.endsWith('.json') || rel === 'models.json') {
+      if (rel.endsWith('.json')) {
         const parsed = safeJsonParse(raw)
         if (parsed !== null && parsed !== undefined) {
           const sanitized = sanitizeConfigValue(parsed)
@@ -372,7 +372,7 @@ async function collectConfigSnapshots(
         } else {
           output = redactPatterns(raw, knownSecrets)
         }
-      } else if (rel.endsWith('.yml') || rel.endsWith('.yaml')) {
+      } else {
         try {
           const parsed = parseYaml(raw) as unknown
           const sanitized = sanitizeConfigValue(parsed)
@@ -380,8 +380,6 @@ async function collectConfigSnapshots(
         } catch {
           output = redactPatterns(raw, knownSecrets)
         }
-      } else {
-        output = mode === 'full' ? raw : redactPatterns(raw, knownSecrets)
       }
       output = mode === 'full' ? redactConfigText(output, knownSecrets) : redactLiterals(redactPatterns(output, knownSecrets), literals)
       const name = `config/${rel}`

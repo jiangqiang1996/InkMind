@@ -83,7 +83,11 @@ export async function startWorkspaceConfigWatch(nextHooks: WorkspaceConfigWatchH
   hooks = nextHooks
   if (!C().workspaceWatch.enabled) return
   const root = await getWorkspaceRoot()
-  if (!root) return
+  if (!root) {
+    // 工作空间未初始化/被清空时必须停掉旧根监听，否则残留 watcher 继续接收旧根事件
+    stopWatcher()
+    return
+  }
   if (watchedRoot !== root) stopWatcher()
   const onEvent = (kind: 'skills' | 'agents'): void => {
     pending.add(kind)

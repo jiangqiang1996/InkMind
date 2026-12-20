@@ -28,12 +28,13 @@ export async function resumeIncompleteWorkflows(input: StartupInput): Promise<vo
   const current = generation
   const agentDir = input.agentDir ?? join(input.workspaceRoot, INKMIND_DIR)
   const novels = await listNovelRecords(input.workspaceRoot, getAppConfigPath())
+  if (current !== generation) return
   for (const novel of novels) {
     if (current !== generation) return
-    if (hasActiveWorkflowRun(novel.id)) continue
+    if (hasActiveWorkflowRun(novel.id, true)) continue
     let runs: WorkflowRun[]
     try {
-      runs = await listRuns(novel.path, novel.id)
+      runs = await listRuns(novel.path, novel.id, Number.POSITIVE_INFINITY)
     } catch (error) {
       writeLog('warn', 'workflow', `startup_scan_failed novel=${novel.id} detail=${describeError(error)}`)
       continue
@@ -57,11 +58,12 @@ export async function resumeIncompleteWorkflows(input: StartupInput): Promise<vo
     const target = incomplete[0]!
     if (current !== generation) return
     try {
-      await resumeWorkflow(
+      const resumed = await resumeWorkflow(
         { windowManager: input.windowManager, cwd: novel.path, novelId: novel.id, agentDir },
         target.runId,
       )
-      writeLog('info', 'workflow', `startup_resume_started novel=${novel.id} run=${target.runId}`)
+      if (resumed) writeLog('info', 'workflow', `startup_resume_started novel=${novel.id} run=${target.runId}`)
+      else writeLog('info', 'workflow', `startup_resume_skipped novel=${novel.id} run=${target.runId}`)
     } catch (error) {
       const detail = describeError(error)
       // 恢复入口确定性失败（如代理已删除/定义损坏）必须落终态，避免每次启动重复扫描同一未完成运行

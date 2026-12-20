@@ -12,6 +12,7 @@ import { collectSources } from './import-collect.js'
 import { buildCandidateTable, type CandidateTable } from './import-candidates.js'
 import { createNovel, deleteNovel, getNovelRecord, updateNovelImportState } from '../fs/novel-ops.js'
 import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
+import { acquireBackgroundTaskLease, releaseBackgroundTaskLease } from '../fs/background-lease.js'
 import { writeLog } from '../logger.js'
 import { sha256Hex } from '../fs/content-hash.js'
 import type { WindowManager } from '../window-manager.js'
@@ -37,6 +38,8 @@ const activeImports = new Map<string, ActiveImport>()
 interface ActiveImport {
   ownerTaskId: string
   timer: ReturnType<typeof setTimeout> | null
+  novelDir: string
+  leaseTaskId: string
 }
 
 /** 本次导入是否仍在途（开窗守卫：记录态为 importing 且本进程持有在途登记才拦） */
@@ -64,24 +67,28 @@ export async function isImportBusy(novelId: string): Promise<boolean> {
   return record?.importState === 'importing'
 }
 
-/** 在途登记（置备成功后登记；收口、任务结束或租约超时摘除） */
-function markImportActive(novelId: string, ownerTaskId: string): void {
+/** 在途登记（置备成功后登记；收口、任务结束或租约超时摘除）。
+ *  同时写跨进程后台租约：GUI 启动自愈与其它进程的删除守卫据存活租约识别 CLI/外部导入仍在进行。 */
+function markImportActive(novelId: string, novelDir: string, ownerTaskId: string): void {
   const timeoutMs = C().novelImport.stagingTimeoutMs
+  const leaseTaskId = `import-${ownerTaskId}`
+  acquireBackgroundTaskLease(novelDir, leaseTaskId)
   let timer: ReturnType<typeof setTimeout> | null = null
   if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
     timer = setTimeout(() => { void expireStagedImport(novelId, ownerTaskId) }, timeoutMs)
     // 租约定时器不阻止进程退出
     timer.unref?.()
   }
-  activeImports.set(novelId, { ownerTaskId, timer })
+  activeImports.set(novelId, { ownerTaskId, timer, novelDir, leaseTaskId })
 }
 
-/** 摘除在途登记并清理租约定时器 */
+/** 摘除在途登记并清理租约定时器与跨进程租约 */
 function clearActiveImport(novelId: string): ActiveImport | undefined {
   const entry = activeImports.get(novelId)
   if (!entry) return undefined
   if (entry.timer) clearTimeout(entry.timer)
   activeImports.delete(novelId)
+  releaseBackgroundTaskLease(entry.novelDir, entry.leaseTaskId)
   return entry
 }
 
@@ -158,7 +165,7 @@ export async function stageImport(sources: readonly string[], options: { signal?
     await mkdir(sourceDirAbs, { recursive: true })
     // 建书即置导入态：镜像大目录可达分钟级，期间占位书必须以「导入中」出现在列表并被打开守卫拒绝，
     // 否则用户可以进入空书并发写入，甚至删除正在被导入方持续写入的目录。
-    markImportActive(novel.id, options.ownerTaskId)
+    markImportActive(novel.id, novel.path, options.ownerTaskId)
     await updateNovelImportState(root, novel.id, 'importing', getAppConfigPath())
     windowManager?.broadcastNovelsChanged()
     const collected = await collectSources(novel.path, novel.id, sources, options.signal)

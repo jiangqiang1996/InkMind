@@ -15,6 +15,7 @@ import {
   type FlavorLexicon,
 } from '../../../src/shared/body-inspect.js'
 import { C } from '../../../src/shared/app-config.js'
+import { assembleBody } from '../../../src/shared/body-format.js'
 import { countWords } from '../../../src/shared/word-count.js'
 
 const LEXICON_FILE = resolve('defaults', ...C().bodyInspect.aiFlavorLexiconPath.split('/'))
@@ -311,6 +312,31 @@ describe('格式判定', () => {
     const out = inspectBody(text, 'format', { traditionalChars: new Set(['這', '個', '談']) })
     expect(rules(out.candidates).length).toBeGreaterThan(0)
     expect(rules(out.blockers)).not.toContain('traditional-ratio')
+  })
+
+  it('剧本正文（.script）字符完整性坏点阻断：rule=character-integrity，带行号与摘录', () => {
+    const scriptPath = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+    const broken = `〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n人物：甲\n\n> 坏\uFFFD字。\n`
+    const out = inspectBody(broken, 'format', { path: scriptPath })
+    const hit = out.blockers.find(item => item.rule === 'character-integrity')
+    expect(hit).toBeTruthy()
+    expect(hit!.line).toBe(6)
+    expect(hit!.excerpt).toContain('\uFFFD')
+    expect(hit!.message).toContain('字符完整性问题')
+  })
+
+  it('正文与规范装配仅换行符差异（CRLF）：命中 body-canonical-line-ending 而非逐行 body-canonical', () => {
+    const bodyPath = `${C().dirNames.mainText}/0001-夜雨.txt`
+    const canonical = assembleBody(bodyPath, '第一章 夜谈\n\n　　他把杯子推到桌子对面。\n')
+    const crlf = canonical.replace(/\n/g, '\r\n')
+    expect(crlf).not.toBe(canonical)
+
+    const out = inspectBody(crlf, 'format', { path: bodyPath })
+    expect(rules(out.blockers)).toContain('body-canonical-line-ending')
+    expect(rules(out.blockers)).not.toContain('body-canonical')
+    const hit = out.blockers.find(item => item.rule === 'body-canonical-line-ending')!
+    expect(hit.line).toBe(1)
+    expect(hit.message).toContain('LF')
   })
 })
 

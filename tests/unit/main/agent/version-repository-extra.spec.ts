@@ -360,15 +360,16 @@ describe('写入守卫与部分成功口径', () => {
     expect(await readFile(join(cwd, '正文', '二.txt'), 'utf-8')).toBe('第2章 新章\n\n')
   })
 
-  it('历史树中同名 blob 阻止嵌套路径写入', async () => {
+  it('同名文件改为目录后嵌套路径写入成功（历史树允许 blob→tree 换型）', async () => {
     await repository.write({ filePath: 'a.txt', content: '文件', source: 'ai' })
-    // 磁盘换成目录让写盘成功，历史树里 a.txt 仍是 blob → updateTree 目录冲突，文件保留（部分成功）
     await rm(join(cwd, 'a.txt'))
     await mkdir(join(cwd, 'a.txt'))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    await expect(repository.write({ filePath: 'a.txt/b.txt', content: '嵌套', source: 'ai' }))
-      .rejects.toThrow(`${WRITE_OK_HISTORY_FAILED}：历史文件目录冲突`)
+    const change = await repository.write({ filePath: 'a.txt/b.txt', content: '嵌套', source: 'ai' })
+    expect(change?.filePath).toBe('a.txt/b.txt')
     expect(await readFile(join(cwd, 'a.txt', 'b.txt'), 'utf-8')).toBe('嵌套')
+    // 旧文件历史仍可查询，最新树不再包含旧 blob 路径
+    const versions = await repository.listVersions({ filePath: 'a.txt/b.txt' })
+    expect(versions.items.some(item => item.versionId === change?.versionId)).toBe(true)
   })
 
   it('提交抛出非 Error 时哨兵消息以字符串形态包装', async () => {

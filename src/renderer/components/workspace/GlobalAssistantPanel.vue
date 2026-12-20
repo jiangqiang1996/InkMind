@@ -39,7 +39,7 @@
         >
           <template #actions>
             <n-button size="tiny" quaternary data-testid="ga-history-btn" @click="handleToggleHistory">{{ historyUi.buttonLabel }}</n-button>
-            <button type="button" class="ga-panel-btn" :title="sessionUi.newSessionLabel" :aria-label="sessionUi.newSessionLabel" @click="handleNewSession">
+            <button type="button" class="ga-panel-btn" :title="sessionUi.newSessionLabel" :aria-label="sessionUi.newSessionLabel" :disabled="newSessionBusy" @click="handleNewSession">
               <n-icon :size="16"><Plus /></n-icon>
             </button>
           </template>
@@ -375,11 +375,11 @@ async function handleSwitchHistory(id: string): Promise<void> {
   await store.switchHistorySession(id)
 }
 
-let newSessionBusy = false
+const newSessionBusy = ref(false)
 async function handleNewSession(): Promise<void> {
   // 连点/确认弹窗期间重入保护：避免并发两次 newSession 与重复确认
-  if (newSessionBusy) return
-  newSessionBusy = true
+  if (newSessionBusy.value) return
+  newSessionBusy.value = true
   try {
     if (store.hasActiveChat || store.messages.length > 0) {
       const ok = await confirm({
@@ -392,7 +392,7 @@ async function handleNewSession(): Promise<void> {
     }
     await store.newSession()
   } finally {
-    newSessionBusy = false
+    newSessionBusy.value = false
   }
 }
 

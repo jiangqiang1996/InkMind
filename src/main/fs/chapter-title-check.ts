@@ -138,9 +138,10 @@ export async function assertUniqueChapterOutlineTransfer(
   sourceRelPath: string,
   targetRelPath: string,
   mode: 'move' | 'copy',
+  sourceAbsOverride?: string,
 ): Promise<void> {
   if (!isUnderChapterOutline(targetRelPath)) return
-  const sourceAbs = join(cwd, sourceRelPath)
+  const sourceAbs = sourceAbsOverride ?? join(cwd, sourceRelPath)
   const info = await lstat(sourceAbs)
   const suffixes: string[] = []
   if (info.isDirectory()) await walkTransferFiles(sourceAbs, '', suffixes)

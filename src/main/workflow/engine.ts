@@ -61,9 +61,15 @@ function nodeAgentId(node: WorkflowNode): string {
   return node.kind === 'prompt' ? node.agentId : (node.agentId ?? C().workflow.defaultReviewerAgentId)
 }
 
-function nodeVisitLimit(node: WorkflowNode): number {
-  if (node.kind === 'prompt' && node.maxVisits !== undefined) return node.maxVisits
-  return C().workflow.defaultMaxVisits
+const CRASH_INTERRUPTED_ERROR = '进程中断，本次尝试作废'
+
+function countedAttempts(visit: WorkflowVisitSummary): number {
+  return visit.attempts.filter(attempt => attempt.error !== CRASH_INTERRUPTED_ERROR).length
+}
+
+function nodeVisitLimit(graph: WorkflowGraph, node: WorkflowNode): number {
+  if (node.kind === 'prompt') return node.maxVisits ?? C().workflow.defaultMaxVisits
+  return reviewedPromptNode(graph, node.id)?.maxVisits ?? C().workflow.defaultMaxVisits
 }
 
 function latestCompletedHandoff(run: WorkflowRun, nodeId: string): WorkflowHandoff | undefined {
@@ -217,7 +223,7 @@ export class WorkflowEngine {
       }
       // 新进入节点（首访、条件边回退或完成后的再次访问）：一律创建全新访问记录
       if (!visit || visit.status !== 'running') {
-        const limit = nodeVisitLimit(node)
+        const limit = nodeVisitLimit(this.graph, node)
         if (state.visits.length >= limit) {
           state.status = 'failed'
           await this.persist()
@@ -238,7 +244,7 @@ export class WorkflowEngine {
         if (attempt.status === 'running') {
           attempt.status = 'failed'
           attempt.finishedAt = now()
-          attempt.error = '进程中断，本次尝试作废'
+          attempt.error = CRASH_INTERRUPTED_ERROR
           hadRunningAttempt = true
         }
       }
@@ -282,17 +288,17 @@ export class WorkflowEngine {
         await this.finalize('aborted', '工作流已中止')
         return false
       }
-      const attemptNo = visit.attempts.length + 1
-      if (attemptNo > limit) {
-        const lastError = visit.attempts[visit.attempts.length - 1]?.error ?? '未知错误'
+      if (countedAttempts(visit) >= limit) {
+        const lastError = visit.attempts.filter(attempt => attempt.error !== CRASH_INTERRUPTED_ERROR).at(-1)?.error ?? '未知错误'
         visit.status = 'failed'
         visit.finishedAt = now()
-        visit.error = `节点「${node.title}」执行失败（已尝试 ${visit.attempts.length} 次）：${lastError}`
+        visit.error = `节点「${node.title}」执行失败（已尝试 ${countedAttempts(visit)} 次）：${lastError}`
         state.status = 'failed'
         await this.persist()
         await this.finalize('failed', visit.error)
         return false
       }
+      const attemptNo = visit.attempts.length + 1
       const startedAt = now()
       const attemptSummary: WorkflowAttemptSummary = { attempt: attemptNo, status: 'running' as WorkflowAttemptStatus, startedAt }
       visit.attempts.push(attemptSummary)
@@ -416,19 +422,21 @@ export class WorkflowEngine {
       this.send(C().ipcChannels.WORKFLOW_NODE_SETTLED, { ...payloadBase, status: 'failed', error: outcome.error ?? '执行失败' })
       await this.event({ type: 'attempt-settled', nodeId: node.id, visit: visit.visit, attempt: attemptNo, status: 'failed', error: outcome.error })
 
-      if (outcome.infraKind === 'auth') {
+      if (outcome.infraKind === 'auth' || outcome.infraKind === 'config') {
         visit.status = 'failed'
         visit.finishedAt = now()
-        visit.error = `节点「${node.title}」鉴权失败：${outcome.error ?? '凭据无效'}`
+        visit.error = outcome.infraKind === 'auth'
+          ? `节点「${node.title}」鉴权失败：${outcome.error ?? '凭据无效'}`
+          : `节点「${node.title}」配置错误：${outcome.error ?? '模型或供应商未配置'}`
         state.status = 'failed'
         await this.persist()
         await this.finalize('failed', visit.error)
         return false
       }
-      if (attemptNo >= limit) {
+      if (countedAttempts(visit) >= limit) {
         visit.status = 'failed'
         visit.finishedAt = now()
-        visit.error = `节点「${node.title}」执行失败（已尝试 ${attemptNo} 次）：${outcome.error ?? '未知错误'}`
+        visit.error = `节点「${node.title}」执行失败（已尝试 ${countedAttempts(visit)} 次）：${outcome.error ?? '未知错误'}`
         state.status = 'failed'
         await this.persist()
         await this.finalize('failed', visit.error)

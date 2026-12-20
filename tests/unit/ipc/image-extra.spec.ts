@@ -509,10 +509,14 @@ describe('SETTINGS_IMAGE_TEST', () => {
     await expect(test({ id: 'p1' })).resolves.toEqual({ success: false, reason: '供应商不存在' })
   })
 
-  it('未配置 API Key 时引导先填写', async () => {
+  it('未配置 API Key 时按匿名请求测试本机免密服务', async () => {
     setupProviders([openaiProvider], {})
-    await expect(test({ id: 'p1' })).resolves.toEqual({ success: false, reason: '请先填写 API Key 后再测试连接' })
-    expect(mockFetch).not.toHaveBeenCalled()
+    mockFetch.mockResolvedValue(jsonResponse({ data: [{ id: 'local-model' }] }))
+    await expect(test({ id: 'p1' })).resolves.toEqual({ success: true, models: [{ id: 'local-model', name: 'local-model' }] })
+    const [url, init] = mockFetch.mock.calls[0]
+    expect(url).toBe('https://a.example/v1/models')
+    expect(init.headers).toEqual({ Accept: 'application/json' })
+    expect(mockSafeStorageHelper.decrypt).not.toHaveBeenCalled()
   })
 
   it('工作空间未初始化返回失败原因', async () => {

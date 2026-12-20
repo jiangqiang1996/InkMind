@@ -14,6 +14,7 @@ vi.mock('../../../src/main/fs/workspace-init', () => ({
 const { externalCapabilities } = await import('../../../src/main/mcp-server/external/capabilities.js')
 const { registerExternalResources } = await import('../../../src/main/mcp-server/external/resources.js')
 const { C } = await import('../../../src/shared/app-config.js')
+const { createNovel } = await import('../../../src/main/fs/novel-ops.js')
 
 const tool = (name: string) => {
   const found = externalCapabilities.find(item => item.name === name)
@@ -61,6 +62,25 @@ describe('外部模式 list_skills', () => {
     expect(listed.skills.find(skill => skill.id === 'single-skill')).toMatchObject({
       form: 'single-file', packagePath: join(skillsDir, 'single-skill.md'),
     })
+  })
+
+  it('提供 novelId 时按项目类型过滤技能，读写/执行也拒绝跨类型技能', async () => {
+    await makeWorkspace()
+    const skillsDir = join(root, '.inkmind', C().paths.skillsDir)
+    await writeFile(join(skillsDir, 'novel-skill.md'), '---\nname: 小说技能\ndescription: 仅小说\nprojectKind: novel\n---\n正文', 'utf-8')
+    await writeFile(join(skillsDir, 'screenplay-skill.md'), '---\nname: 剧本技能\ndescription: 仅剧本\nprojectKind: screenplay\n---\n正文', 'utf-8')
+    await writeFile(join(skillsDir, 'shared-skill.md'), '---\nname: 共用技能\ndescription: 共用\n---\n正文', 'utf-8')
+    const recordsPath = join(root, '.inkmind', 'app.json')
+    await writeFile(recordsPath, '{"novels":[]}', 'utf-8')
+    const novel = await createNovel(root, { name: '小说项目', kind: 'novel' }, recordsPath)
+    const screenplay = await createNovel(root, { name: '剧本项目', kind: 'screenplay' }, recordsPath)
+    const novelIds = (await tool('list_skills').run({ novelId: novel.id }) as { skills: Array<{ id: string; projectKind: string }> }).skills
+    expect(novelIds.map(item => item.id).sort()).toEqual(['novel-skill', 'shared-skill'])
+    expect(novelIds.find(item => item.id === 'novel-skill')?.projectKind).toBe('novel')
+    const screenplayIds = (await tool('list_skills').run({ novelId: screenplay.id }) as { skills: Array<{ id: string }> }).skills.map(item => item.id)
+    expect(screenplayIds.sort()).toEqual(['screenplay-skill', 'shared-skill'])
+    await expect(tool('read_skill_file').run({ skillId: 'novel-skill', path: 'SKILL.md', novelId: screenplay.id })).rejects.toThrow('不适用于当前作品类型')
+    await expect(tool('run_skill_script').run({ skillId: 'novel-skill', script: 'scripts/x.mjs', novelId: screenplay.id })).rejects.toThrow('不适用于当前作品类型')
   })
 })
 

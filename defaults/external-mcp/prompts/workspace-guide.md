@@ -1,6 +1,6 @@
 # 工作空间与指令总览
 
-先调用 `get_workspace_layout` 取工作空间根与全局 AGENTS.md 路径；确认小说后再调用 `get_novel_layout({ novelId: novelId })` 取小说目录、项目 AGENTS.md 路径与写作参数。需要最新全文时调用 `get_instructions`，再用你自己的文件工具读。
+先调用 `get_workspace_layout` 取工作空间根与全局 AGENTS.md 路径；确认作品后再调用 `get_novel_layout({ novelId: novelId })` 取作品目录、类型（小说/剧本）、项目 AGENTS.md 路径、写作参数与有界内联的指令摘要。需要最新全文或摘要被截断时调用 `get_instructions`，再用你自己的文件工具读。
 
 - 全局指令：`get_instructions` 返回的 global 路径与内容
 - 项目指令：`get_instructions` 返回的 project 路径与内容
@@ -9,7 +9,8 @@
 
 ## 目录与格式
 
-- 正文：`正文/` 下的 `.txt`，文件名 `NNNN-标题`，第 1 行是「第N章 标题」。
+- 小说正文：`正文/` 下的 `.txt`，文件名 `NNNN-标题`，第 1 行是「第N章 标题」。
+- 剧本正文：`正文/` 下的 `.script`，文件名 `NNNN-标题.script`；剧本项目另有 `设计/剧本设定/00-剧本设定.md`、`设计/视觉资产/`、`集纲/`，没有顶层 `剧本/` 目录。
 - 总纲 / 卷纲 / 章纲：`总纲/`、`卷纲/`、`章纲/`；章纲与正文同 stem、同卷子目录。
 - 世界观 / 角色 / 封面 / 发版：`设计/世界观/`、`设计/角色设计/`、`设计/封面设计/`、`设计/发版介绍/`。
 - 伏笔台账：`伏笔/伏笔台账.md`。

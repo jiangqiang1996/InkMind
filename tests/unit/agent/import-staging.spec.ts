@@ -160,6 +160,16 @@ describe('import-staging / 置备', () => {
     expect(isImportRunning('nv-abc')).toBe(false)
   })
 
+  it('isImportBusy：本进程在途登记为忙；无登记且记录非 importing/工作空间缺失为不忙', async () => {
+    const { isImportBusy } = await import('../../../src/main/agent/import-staging.js')
+    await stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })
+    expect(await isImportBusy('nv-abc')).toBe(true)
+    abandonStagedImport('nv-abc')
+    expect(await isImportBusy('nv-abc')).toBe(false)
+    holders.workspaceRoot = null
+    expect(await isImportBusy('nv-abc')).toBe(false)
+  })
+
   it('置备失败：占位书连同已镜像的原件整体清理，不留空壳书', async () => {
     holders.collectSources.mockRejectedValueOnce(new Error('磁盘炸了'))
     await expect(stageImport(['C:/稿'], { ownerTaskId: 'task-staging' })).rejects.toThrow('磁盘炸了')

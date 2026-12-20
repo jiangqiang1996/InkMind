@@ -1,0 +1,201 @@
+/**
+ * script 工具覆盖补充（dsh-tools.ts）：
+ * - write 回执逐场时长越界 notes 拼接（range.sceneSeconds.violations 明细）；
+ * - inspect 在全局会话下跨两个项目 cwd 时重置并刷新项目汇总（ranges/project 跟随最后一个项目）。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+
+const { mockScript, mockNovelTargets } = vi.hoisted(() => ({
+  mockScript: {
+    ranges: { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-1000' } as {
+      words: string
+      seconds: string
+      scenes: string
+      sceneSeconds: string
+    },
+  },
+  mockNovelTargets: new Map<string, { cwd: string; relPath: string; novelId: string }>(),
+}))
+
+vi.mock('electron', () => ({
+  app: { getPath: vi.fn(() => '/fake/userData'), getAppPath: () => process.cwd() },
+  ipcMain: { handle: vi.fn() },
+  safeStorage: { isEncryptionAvailable: () => false },
+  utilityProcess: { fork: vi.fn() },
+  webContents: { getAllWebContents: () => [] },
+}))
+
+vi.mock('../../../src/main/settings/runtime-settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
+  return {
+    ...actual,
+    getScreenplayRangesSetting: async () => mockScript.ranges,
+  }
+})
+
+vi.mock('../../../src/main/agent/novel-path.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/agent/novel-path.js')>()
+  return {
+    ...actual,
+    resolveNovelTarget: vi.fn(async (
+      _cwd: string,
+      relPath: string,
+      sessionNovelId?: string | null,
+    ) => {
+      if (sessionNovelId) return null
+      const first = relPath.replace(/\\/g, '/').split('/')[0] ?? ''
+      return mockNovelTargets.get(first) ?? null
+    }),
+  }
+})
+
+import { createScriptTool, setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/dsh-tools'
+import { releaseVersionRepository } from '../../../src/main/agent/version-repository'
+import { C } from '../../../src/shared/app-config'
+import { screenplaySettingsPath } from '../../../src/shared/screenplay-settings'
+import { rmWithRetry } from '../../helpers/cleanup'
+
+const NOVEL_ID = 'n-script-boundaries'
+const SCRIPT_REL = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+const SAMPLE = `〔集〕第1集 夜雨
+
+场1 内景 老宅书房 夜
+人物：沈砚、管家
+
+> 雨点密密麻麻地砸在窗棂上，屋里的灯影摇晃不定，沈砚站在门口望着院中积水，许久没有出声。
+> 管家提着灯笼从廊下快步走来，低声禀报说门外来了一群不速之客。
+
+沈砚（低声）：把灯点上。
+管家：是。
+`
+
+let cwd = ''
+
+function makeIdentity(overrides: Partial<AgentIdentity> = {}): AgentIdentity {
+  return {
+    agentId: 'screenwriter',
+    cwd,
+    agentDir: join(cwd, '.inkmind'),
+    scope: { novelId: NOVEL_ID, sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
+    allowedTools: ['script'],
+    skillToolsVisible: true,
+    ...overrides,
+  }
+}
+
+function bindAgent(overrides: Partial<AgentIdentity> = {}): Agent {
+  const agent = { session: { id: 'sandbox-session-stub' } } as unknown as Agent
+  setAgentIdentity(agent, makeIdentity(overrides))
+  return agent
+}
+
+function execWith(agent: Agent): ToolRunContext {
+  return { agent, signal: new AbortController().signal } as unknown as ToolRunContext
+}
+
+async function writeProjectSettings(projectDir: string, markdown: string): Promise<void> {
+  const rel = screenplaySettingsPath()
+  const file = join(projectDir, ...rel.split('/'))
+  await mkdir(join(file, '..'), { recursive: true })
+  await writeFile(file, markdown, 'utf-8')
+}
+
+beforeEach(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-1000' }
+  mockNovelTargets.clear()
+  cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-boundaries-'))
+  await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
+})
+
+afterEach(async () => {
+  vi.restoreAllMocks()
+  releaseVersionRepository(cwd, NOVEL_ID)
+  await rmWithRetry(cwd)
+})
+
+describe('script write：逐场时长越界回执', () => {
+  it('单场预计时长越界时回执 notes 列出逐场明细与区间', async () => {
+    mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-2' }
+    const tool = createScriptTool()
+    const out = JSON.parse(await tool.execute(
+      { action: 'write', file_path: SCRIPT_REL, content: SAMPLE } as never,
+      execWith(bindAgent()),
+    ) as string) as {
+      range: { ok: boolean; sceneSeconds: { ok: boolean; min: number | null; max: number | null; violations: Array<{ number: number; seconds: number }> } }
+      notes?: string[]
+    }
+    expect(out.range.ok).toBe(false)
+    expect(out.range.sceneSeconds.ok).toBe(false)
+    expect(out.range.sceneSeconds.min).toBe(1)
+    expect(out.range.sceneSeconds.max).toBe(2)
+    expect(out.range.sceneSeconds.violations).toHaveLength(1)
+    expect(out.range.sceneSeconds.violations[0]!.number).toBe(1)
+    expect(out.notes).toEqual(expect.arrayContaining([
+      expect.stringContaining('逐场时长越界（1–2 秒）：场1='),
+    ]))
+    expect(out.notes!.some(note => /逐场时长越界（1–2 秒）：场1=\d+秒/.test(note))).toBe(true)
+  })
+})
+
+describe('script inspect：跨项目 cwd 切换重置并刷新项目汇总', () => {
+  it('全局会话依次检查两个项目的剧本：逐文件区间各取所属项目，顶层汇总取最后一个项目', async () => {
+    const projectA = join(cwd, 'projects', 'a')
+    const projectB = join(cwd, 'projects', 'b')
+    await writeProjectSettings(projectA, [
+      '- 形态：剧集',
+      '- 总集数：10',
+      '- 单集时长：1-5 秒',
+      '- 大纲分组：每 2 集一纲',
+    ].join('\n'))
+    await writeProjectSettings(projectB, [
+      '- 形态：短剧',
+      '- 总集数：24',
+      '- 单集时长：100-200 秒',
+      '- 大纲分组：每 3 集一纲',
+    ].join('\n'))
+
+    const bookA = join(cwd, '书甲')
+    const bookB = join(cwd, '书乙')
+    await mkdir(join(bookA, C().dirNames.screenplayBody), { recursive: true })
+    await mkdir(join(bookB, C().dirNames.screenplayBody), { recursive: true })
+    await writeFile(join(bookA, ...SCRIPT_REL.split('/')), SAMPLE, 'utf-8')
+    await writeFile(join(bookB, ...SCRIPT_REL.split('/')), SAMPLE, 'utf-8')
+    mockNovelTargets.set('书甲', { cwd: projectA, relPath: SCRIPT_REL, novelId: 'n-book-a' })
+    mockNovelTargets.set('书乙', { cwd: projectB, relPath: SCRIPT_REL, novelId: 'n-book-b' })
+
+    const tool = createScriptTool()
+    const globalAgent = bindAgent({
+      scope: {
+        novelId: C().globalAssistant.sessionId,
+        sessionId: 's-global',
+        taskId: 't-global',
+        hostSurface: 'list',
+      },
+    })
+    const raw = await tool.execute({
+      action: 'inspect',
+      paths: `书甲/${SCRIPT_REL},书乙/${SCRIPT_REL}`,
+    } as never, execWith(globalAgent)) as string
+    const out = JSON.parse(raw) as {
+      files: Array<{ error?: string; range: { seconds: { min: number | null; max: number | null } } }>
+      range: { seconds: { min: number | null; max: number | null } }
+      project?: { form: string; episodeCount: string; outlineBatch: number }
+    }
+
+    expect(out.files).toHaveLength(2)
+    expect(out.files.map(file => file.error)).toEqual([undefined, undefined])
+    // 每个文件按各自项目 cwd 核对区间（不串用上一个项目的设定）
+    expect(out.files[0]!.range.seconds).toMatchObject({ min: 1, max: 5 })
+    expect(out.files[1]!.range.seconds).toMatchObject({ min: 100, max: 200 })
+    // 第二次 cwd 切换重置 summaryFromProject 后顶层汇总刷新为项目 B
+    expect(out.range.seconds).toMatchObject({ min: 100, max: 200 })
+    expect(out.project).toMatchObject({ form: '短剧', episodeCount: '24', outlineBatch: 3 })
+  })
+})

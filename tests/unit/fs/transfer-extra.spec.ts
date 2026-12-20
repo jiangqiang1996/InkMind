@@ -309,6 +309,30 @@ describe('importSettingsArchive 结构与排除防线', () => {
   })
 })
 
+describe('importSettingsArchive 安全 JSON 形态校验', () => {
+  it('拒绝损坏 JSON、非对象与形状非法的模型绑定，合法绑定与其它偏好文件正常写入', async () => {
+    const bindingRel = `workspace/${INKMIND_DIR}/${C().paths.modelBindingsFile}`
+    const selectionRel = `workspace/${INKMIND_DIR}/${C().paths.selectionActionsFile}`
+    const cases: Array<{ name: string; entry: Record<string, string>; accepted: boolean }> = [
+      { name: 'bad-json', entry: { [bindingRel]: '{broken' }, accepted: false },
+      { name: 'scalar', entry: { [bindingRel]: '"scalar"' }, accepted: false },
+      { name: 'bad-default', entry: { [bindingRel]: '{"defaultModelId":12}' }, accepted: false },
+      { name: 'bad-bindings', entry: { [bindingRel]: '{"bindings":{}}' }, accepted: false },
+      { name: 'bad-element', entry: { [bindingRel]: '{"bindings":[null]}' }, accepted: false },
+      { name: 'valid-bindings', entry: { [bindingRel]: '{"defaultModelId":null,"bindings":[{"agentId":"writer","modelId":null}]}' }, accepted: true },
+      { name: 'other-pref', entry: { [selectionRel]: '{"actions":[]}' }, accepted: true },
+    ]
+    for (const item of cases) {
+      const zipPath = await makeSettingsZip(`shape-${item.name}.zip`, item.entry)
+      const target = join(root, `target-${item.name}`)
+      await mkdir(target, { recursive: true })
+      const result = await importSettingsArchive(zipPath, target)
+      expect(result.fileCount, item.name).toBe(item.accepted ? 1 : 0)
+      if (!item.accepted) expect(result.skippedUnsafeCount, item.name).toBe(1)
+    }
+  })
+})
+
 describe('exportSettingsArchive 边界', () => {
   it('.inkmind 缺失时只打包清单（根 AGENTS.md 不再随包迁移）', async () => {
     const ws = join(root, 'ws')
@@ -351,7 +375,7 @@ describe('createArchive 数据源形态', () => {
     expect(result.skippedFiles).toBe(1)
   })
 
-  it('导出超限跳过：单文件超 maxExportFileBytes / 累计超 maxArchiveFileBytes 都不计入包且计数上报', async () => {
+  it('导出超限跳过：单文件超 maxExportFileBytes / 累计超 maxTotalUncompressedBytes 都不计入包且计数上报', async () => {
     const small = join(root, 'small.txt')
     const big = join(root, 'big.txt')
     await writeFile(small, '小文件', 'utf-8') // 9 字节
@@ -376,7 +400,7 @@ describe('createArchive 数据源形态', () => {
       // 累计恰达上限，第二个 small 超限被跳过。读包校验前恢复出厂上限——readArchive 对包
       // 文件本身按同一常量做导入闸，小上限会拦住自己的测试包
       const manifestBytes = Buffer.byteLength(JSON.stringify(manifest, null, 2), 'utf8')
-      setAppConstants({ ...original, transfer: { ...original.transfer, maxExportFileBytes: 1024, maxArchiveFileBytes: manifestBytes + 9 } })
+      setAppConstants({ ...original, transfer: { ...original.transfer, maxExportFileBytes: 1024, maxTotalUncompressedBytes: manifestBytes + 9 } })
       const zipPath2 = join(root, 'skip-total.zip')
       const total = await createArchive(zipPath2, manifest, [
         { name: 'novel/a.txt', abs: small },

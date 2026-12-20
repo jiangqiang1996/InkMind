@@ -161,6 +161,28 @@ describe('出厂技能增量交付：清单外但已在盘的技能', () => {
     const bundledMd = await readFile(join(bundled.real.resolveBundledDefaultsDir(), 'skills', adopted!, 'SKILL.md'), 'utf-8')
     expect(await readFile(skillPath(adopted!), 'utf-8')).toBe(bundledMd)
   }, 60_000)
+
+  it('清单与摘要台账均未登记但同名目录内容与出厂包一致：认领交付并补记摘要台账', async () => {
+    await seedOnce()
+    const marker = await readMarker()
+    const ids = marker.seededSkills as string[]
+    const digests = marker.seededSkillDigests as Record<string, string>
+    const [adopted] = ids
+    const originalDigest = digests[adopted!]!
+    // 模拟上次交付后标记写盘前中断：目录已与出厂包完全一致，但清单与摘要台账均无该技能记录
+    const nextDigests = { ...digests }
+    delete nextDigests[adopted!]
+    await writeMarker({ ...marker, seededSkills: ids.slice(1), seededSkillDigests: nextDigests })
+    const beforeContent = await readFile(skillPath(adopted!), 'utf-8')
+
+    await seedOnce()
+
+    const after = await readMarker()
+    expect((after.seededSkills as string[]).sort()).toEqual([...ids].sort())
+    expect((after.seededSkillDigests as Record<string, string>)[adopted!]).toBe(originalDigest)
+    // 内容一致：认领不触发覆盖复制，原样保留
+    expect(await readFile(skillPath(adopted!), 'utf-8')).toBe(beforeContent)
+  }, 60_000)
 })
 
 describe('出厂工具绑定增量交付降级路径', () => {

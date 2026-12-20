@@ -35,7 +35,8 @@ function normalizeStringArrayMap(section: Record<string, unknown>): Record<strin
   const result: Record<string, string[]> = {}
   for (const [agentId, value] of Object.entries(section)) {
     if (!Array.isArray(value)) continue
-    result[agentId] = toStringArray(value)
+    // defineProperty 兼容 __proto__/constructor 等键，避免原型改写或静默丢条目
+    Object.defineProperty(result, agentId, { value: toStringArray(value), enumerable: true, writable: true, configurable: true })
   }
   return result
 }

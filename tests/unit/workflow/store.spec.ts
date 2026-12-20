@@ -7,8 +7,25 @@ import { rmWithRetry } from '../../helpers/cleanup.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
 import type { WorkflowGraph, WorkflowPromptNode, WorkflowReviewNode, WorkflowRun } from '../../../src/shared/types/workflow.js'
 
-const mocks = vi.hoisted(() => ({ writeLog: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  writeLog: vi.fn(),
+  failNextRm: null as Error | null,
+}))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mocks.writeLog }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    rm: async (...args: unknown[]) => {
+      if (mocks.failNextRm) {
+        const error = mocks.failNextRm
+        mocks.failNextRm = null
+        throw error
+      }
+      return (actual.rm as (...a: unknown[]) => Promise<void>)(...args)
+    },
+  }
+})
 
 import {
   appendWorkflowEvent,
@@ -62,6 +79,7 @@ function makeRun(runId: string, startedAt: string, extra: Partial<WorkflowRun> =
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  mocks.failNextRm = null
   root = await mkdtemp(join(tmpdir(), 'inkmind-wf-store-'))
   cwd = join(root, 'novel')
   await mkdir(join(cwd, '.inkmind'), { recursive: true })
@@ -69,6 +87,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  mocks.failNextRm = null
   setAppConstants(original)
   await rmWithRetry(root)
 })
@@ -116,25 +135,32 @@ describe('run-store：路径与运行记录', () => {
     expect(statuses.find(item => item.runId === 'run-broken')).toBeUndefined()
   })
 
-  it('listRuns 尊重 runRetentionLimit；pruneOldRuns 保留最新并清理旧目录', async () => {
+  it('listRuns 尊重 runRetentionLimit；pruneOldRuns 保留最新并清理旧目录，不删除未终态运行', async () => {
     for (const [id, at] of [
       ['run-1', '2026-01-01T00:00:00.000Z'],
       ['run-2', '2026-01-02T00:00:00.000Z'],
       ['run-3', '2026-01-03T00:00:00.000Z'],
     ]) {
-      await writeRun(cwd, makeRun(id, at))
+      await writeRun(cwd, makeRun(id, at, { status: 'completed' }))
     }
     setAppConstants({
       ...original,
       workflow: { ...original.workflow, runRetentionLimit: 2 },
     })
     expect((await listRuns(cwd, 'nv-1')).map(r => r.runId)).toEqual(['run-3', 'run-2'])
+    expect((await listRuns(cwd, 'nv-1', Number.POSITIVE_INFINITY)).map(r => r.runId)).toEqual(['run-3', 'run-2', 'run-1'])
     await pruneOldRuns(cwd, 1)
     const dirs = (await readdir(workflowRunsRoot(cwd), { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name)
     expect(dirs).toEqual(['run-3'])
+    // 未终态运行即使最旧也不被裁剪删除
+    await writeRun(cwd, makeRun('run-active-old', '2025-01-01T00:00:00.000Z', { status: 'running' }))
+    await writeRun(cwd, makeRun('run-newer', '2026-01-04T00:00:00.000Z', { status: 'completed' }))
+    await pruneOldRuns(cwd, 1)
+    const kept = (await readdir(workflowRunsRoot(cwd), { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name).sort()
+    expect(kept).toEqual(['run-active-old', 'run-newer'])
     // 不足数量时无动作
     await pruneOldRuns(cwd, 5)
-    expect((await readdir(workflowRunsRoot(cwd))).length).toBe(1)
+    expect((await readdir(workflowRunsRoot(cwd), { withFileTypes: true })).filter(e => e.isDirectory())).toHaveLength(2)
   })
 
   it('图快照/尝试详情/交接包读写与缺失兜底', async () => {
@@ -185,6 +211,50 @@ describe('run-store：路径与运行记录', () => {
       expect(typeof item.at).toBe('string')
     }
     expect(lines.slice(0, -1).every(line => line.length > 0)).toBe(true)
+  })
+
+  it('readdir 非 ENOENT 失败：listRuns 记日志并返回空，listRunStatuses/pruneOldRuns 安全兜底', async () => {
+    await writeFile(workflowRunsRoot(cwd), 'not a directory', 'utf-8')
+    expect(await listRuns(cwd, 'nv-1')).toEqual([])
+    expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('run_list_failed'))
+    mocks.writeLog.mockClear()
+    expect(await listRunStatuses(cwd)).toEqual([])
+    await expect(pruneOldRuns(cwd, 1)).resolves.toBeUndefined()
+    expect(mocks.writeLog).not.toHaveBeenCalled()
+  })
+
+  it('listRuns 在单条运行读取异常拒绝时跳过该条目', async () => {
+    await writeRun(cwd, makeRun('run-corrupt', '2026-01-01T00:00:00.000Z'))
+    await writeFile(join(runDir(cwd, 'run-corrupt'), 'run.json'), '{bad', 'utf-8')
+    mocks.writeLog.mockImplementationOnce(() => { throw new Error('日志写入异常') })
+    expect(await listRuns(cwd, 'nv-1')).toEqual([])
+    expect(mocks.writeLog).toHaveBeenCalledTimes(1)
+    expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('run_read_failed'))
+  })
+
+  it('pruneOldRuns 跳过损坏记录并在单条删除失败时继续清理其余旧目录', async () => {
+    await writeRun(cwd, makeRun('run-new', '2026-01-03T00:00:00.000Z', { status: 'completed' }))
+    await writeRun(cwd, makeRun('run-old', '2026-01-02T00:00:00.000Z', { status: 'completed' }))
+    await mkdir(join(workflowRunsRoot(cwd), 'run-broken'), { recursive: true })
+    await writeFile(join(workflowRunsRoot(cwd), 'run-broken', 'run.json'), '{bad', 'utf-8')
+    mocks.failNextRm = new Error('rm denied')
+    await expect(pruneOldRuns(cwd, 1)).resolves.toBeUndefined()
+    expect(mocks.failNextRm).toBeNull()
+    const dirs = (await readdir(workflowRunsRoot(cwd), { withFileTypes: true }))
+      .filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
+    expect(dirs).toEqual(['run-new', 'run-old'])
+  })
+
+  it('appendWorkflowEvent 追加失败记录警告且不使后续事件队列失败', async () => {
+    await mkdir(workflowRunsRoot(cwd), { recursive: true })
+    await writeFile(runDir(cwd, 'run-blocked'), 'blocked', 'utf-8')
+    await expect(appendWorkflowEvent(cwd, 'run-blocked', { type: 'x' })).resolves.toBeUndefined()
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'warn', 'workflow', expect.stringContaining('event_append_failed run=run-blocked'),
+    )
+    await appendWorkflowEvent(cwd, 'run-ok', { type: 'ok' })
+    const raw = await readFile(join(runDir(cwd, 'run-ok'), 'events.jsonl'), 'utf-8')
+    expect(raw).toContain('"type":"ok"')
   })
 })
 
@@ -241,6 +311,24 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
     expect(await getWorkflow(cwd, 'nv-1', 'broken')).toBeNull()
   })
 
+  it('listWorkflows：记录字段校验抛错（非法名称/描述）记录警告并忽略', async () => {
+    const base = await createWorkflow(cwd, { novelId: 'nv-1', name: '基准' })
+    const dir = workflowsDir(cwd)
+    await writeFile(join(dir, 'bad-name.json'), JSON.stringify({ ...base, id: 'bad-name', name: '   ' }), 'utf-8')
+    await writeFile(join(dir, 'bad-desc.json'), JSON.stringify({ ...base, id: 'bad-desc', description: 123 }), 'utf-8')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const list = await listWorkflows(cwd, 'nv-1')
+      expect(list.map(item => item.id)).toEqual([base.id])
+      const messages = warn.mock.calls.map(call => String(call[0]))
+      expect(messages.filter(message => message.includes('工作流记录校验失败'))).toHaveLength(2)
+      expect(messages.some(message => message.includes('bad-name.json'))).toBe(true)
+      expect(messages.some(message => message.includes('bad-desc.json'))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('updateWorkflow：名称/描述/图/视口更新与非法输入拒绝；缺失定义拒绝', async () => {
     const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '原名' })
     const nextGraph: WorkflowGraph = { ...created.graph }
@@ -278,6 +366,20 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
     expect(await deleteWorkflow(cwd, 'nv-1', created.id)).toBe(false)
     expect(await getWorkflow(cwd, 'nv-1', created.id)).toBeNull()
     await expect(deleteWorkflow(cwd, 'nv-1', '../bad')).rejects.toThrow('工作流 ID 无效')
+  })
+
+  it('deleteWorkflow：删除文件失败时记录警告并返回 false，文件保留', async () => {
+    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '删除失败' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      mocks.failNextRm = new Error('删除被占用')
+      expect(await deleteWorkflow(cwd, 'nv-1', created.id)).toBe(false)
+      expect(warn).toHaveBeenCalledWith('[workflow-definition-store] 工作流删除失败:', expect.anything())
+      expect(await getWorkflow(cwd, 'nv-1', created.id)).not.toBeNull()
+      expect(await deleteWorkflow(cwd, 'nv-1', created.id)).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

@@ -448,8 +448,8 @@ export function registerImageIpc(windowManager: WindowManager): void {
       if (!provider) throw invalidImageInput('供应商不存在')
       const auth = await loadAuthMap(inkmindDir)
       const encryptedKey = auth[imageAuthKey(providerId)]
-      if (!encryptedKey) throw invalidImageInput('请先填写 API Key 后再测试连接')
-      const apiKey = SafeStorageHelper.decrypt(encryptedKey)
+      // 无 Key 同样允许匿名探测本机免密服务（与 SETTINGS_IMAGE_DISCOVER 同口径）
+      const apiKey = encryptedKey ? SafeStorageHelper.decrypt(encryptedKey) : ''
       return { success: true as const, models: await testImageProvider(provider, apiKey) }
     } catch (err) {
       return { success: false as const, reason: toReason(err) }

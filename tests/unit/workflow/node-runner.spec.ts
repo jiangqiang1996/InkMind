@@ -48,6 +48,7 @@ function makeSession(options: {
   run?: (text: string, emit: (event: DshSessionEvent) => void, session: FakeSession) => Promise<PromptResult> | PromptResult
   lastError?: { message: string }
   onAbort?: (session: FakeSession) => void
+  endReason?: () => string
 } = {}): FakeSession {
   const listeners = new Set<(event: DshSessionEvent) => void>()
   let lastError = options.lastError
@@ -63,7 +64,7 @@ function makeSession(options: {
       const result = await options.run?.(text, session.emit, session)
       return result ?? { text: '完成', interrupted: false }
     }),
-    lastTurnEndReason: () => 'completed',
+    lastTurnEndReason: () => options.endReason?.() ?? 'completed',
     lastRunError: () => lastError,
     abort: vi.fn(() => options.onAbort?.(session)),
     dispose: vi.fn(async () => undefined),
@@ -140,7 +141,8 @@ describe('classifyInfraError', () => {
     expect(classifyInfraError(new Error('请求超时'))).toBe('network')
     expect(classifyInfraError(new Error('429 rate limit'))).toBe('provider')
     expect(classifyInfraError(new Error('502 Bad Gateway'))).toBe('provider')
-    expect(classifyInfraError(new Error('供应商配置缺失'))).toBeUndefined()
+    expect(classifyInfraError(new Error('供应商配置缺失'))).toBe('config')
+    expect(classifyInfraError(new Error('代理 writer 未绑定模型'))).toBe('config')
     expect(classifyInfraError(new Error('任意本地错误'))).toBeUndefined()
     expect(classifyInfraError('字符串错误')).toBeUndefined()
   })
@@ -208,6 +210,135 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(mocks.disposeWorkflowNodeSession).toHaveBeenCalledWith(session, { cwd, taskId: 'workflow-task-x' })
   })
 
+  it('会话打开阶段通过 onProgress 包装转发的进度会送达外部回调', async () => {
+    const progress = vi.fn()
+    const readonlyNode: WorkflowPromptNode = { ...promptWriteNode, outputMode: 'readonly', writes: [] }
+    mocks.openWorkflowNodeSession.mockImplementationOnce(async (input: any) => {
+      input.onProgress({ fileChange: { filePath: '正文/001.txt', operation: 'create', source: 'ai' } })
+      return {
+        session: makeSession({ run: () => ({ text: '完成' }) }),
+        sessionKey: input.sessionKey,
+        taskId: 'workflow-task-progress',
+        fileChanges: [],
+      }
+    })
+    const outcome = await executeNodeAttempt(makeInput(readonlyNode, { onProgress: progress }))
+    expect(outcome.status).toBe('completed')
+    expect(progress).toHaveBeenCalledWith({
+      fileChange: { filePath: '正文/001.txt', operation: 'create', source: 'ai' },
+    })
+  })
+
+  it('并行同名工具按 callId 精确配对结束事件；缺少 callId 时回退最近未结束项', async () => {
+    const session = makeSession({
+      run: async (_text, emit) => {
+        emit({ type: 'tool_start', tool: 'read', callId: 'a' })
+        emit({ type: 'tool_start', tool: 'read', callId: 'b' })
+        emit({ type: 'tool_end', tool: 'read', callId: 'a', resultSummary: 'first', success: true })
+        emit({ type: 'tool_end', tool: 'read', callId: 'b', resultSummary: 'second', success: false })
+        emit({ type: 'tool_start', tool: 'read', callId: 'no-end-id' })
+        emit({ type: 'tool_end', tool: 'read', resultSummary: 'fallback', success: true })
+        return { text: '并行完成' }
+      },
+    })
+    installSession(session)
+    const outcome = await executeNodeAttempt(makeInput({ ...promptWriteNode, outputMode: 'readonly', writes: [] }))
+    expect(outcome.status).toBe('completed')
+    const tools = outcome.conversation[1]!.toolEvents!
+    expect(tools).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'a', tool: 'read', phase: 'end', loading: false, resultSummary: 'first', success: true }),
+      expect.objectContaining({ id: 'b', tool: 'read', phase: 'end', loading: false, resultSummary: 'second', success: false }),
+      expect.objectContaining({ id: 'no-end-id', tool: 'read', phase: 'end', loading: false, resultSummary: 'fallback', success: true }),
+    ]))
+  })
+
+  it('max-tokens 无产出时同会话续写；只读截断不完整交付判失败；中断回合判失败', async () => {
+    let continuationTurns = 0
+    const continuationSession = makeSession({
+      run: async (text) => {
+        continuationTurns += 1
+        return text === '续写指令'
+          ? { text: '续写完成' }
+          : { text: '' }
+      },
+      endReason: () => continuationTurns === 1 ? 'max-tokens' : 'completed',
+    })
+    // 不真实读取配置常量，直接用默认续写提示词文本匹配
+    setAppConstants({ ...original, limits: { ...original.limits, outputContinuationPrompt: '续写指令' } })
+    installSession(continuationSession)
+    const readonlyNode: WorkflowPromptNode = { ...promptWriteNode, outputMode: 'readonly', writes: [] }
+    const completed = await executeNodeAttempt(makeInput(readonlyNode))
+    expect(completed.status).toBe('completed')
+    expect(completed.handoff!.outputSummary).toBe('续写完成')
+    expect(continuationSession.prompt).toHaveBeenCalledTimes(2)
+    expect(continuationSession.prompt).toHaveBeenNthCalledWith(2, '续写指令')
+
+    installSession(makeSession({
+      run: () => ({ text: '半截结论' }),
+      endReason: () => 'max-tokens',
+    }))
+    const truncated = await executeNodeAttempt(makeInput(readonlyNode))
+    expect(truncated.status).toBe('failed')
+    expect(truncated.error).toContain('被截断')
+    expect(truncated.conversation[1]).toMatchObject({ truncated: true, failureReason: expect.stringContaining('被截断') })
+
+    installSession(makeSession({
+      run: () => ({ text: '被打断的部分', interrupted: true }),
+    }))
+    const interrupted = await executeNodeAttempt(makeInput(readonlyNode))
+    expect(interrupted.status).toBe('failed')
+    expect(interrupted.error).toContain('被中断')
+  })
+
+  it('写入节点必须完整交付全部声明产物：旧文件未更新或只写部分产物均判失败', async () => {
+    await writeFile(join(cwd, '正文', '001.txt'), '旧文件内容', 'utf-8')
+    installSession(makeSession({ run: () => ({ text: '本轮只回复了文字' }) }))
+    const stale = await executeNodeAttempt(makeInput(promptWriteNode))
+    expect(stale.status).toBe('failed')
+    expect(stale.error).toContain('未完整产出声明产物')
+    expect(stale.error).toContain('正文/001.txt')
+
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    const twoWrites: WorkflowPromptNode = { ...promptWriteNode, writes: ['正文/001.txt', '正文/002.txt'] }
+    installSession(makeSession({
+      run: async () => {
+        await writeFile(join(cwd, '正文', '002.txt'), '新文件', 'utf-8')
+        return { text: '完成' }
+      },
+    }))
+    const partial = await executeNodeAttempt(makeInput(twoWrites))
+    expect(partial.status).toBe('failed')
+    expect(partial.error).toContain('正文/001.txt')
+    expect(partial.error).not.toContain('正文/002.txt')
+
+    // 旧文件被同名契约记录为已提交（内容未变）也视为已交付
+    await writeFile(join(cwd, '正文', '002.txt'), '已存在', 'utf-8')
+    mocks.openWorkflowNodeSession.mockImplementationOnce(async (input: { sessionKey: string }) => ({
+      session: makeSession({ run: () => ({ text: '覆盖同内容' }) }),
+      sessionKey: input.sessionKey,
+      taskId: 'workflow-task-same',
+      fileChanges: [{ filePath: '正文/002.txt', operation: 'replace', source: 'ai' }],
+    }))
+    const same = await executeNodeAttempt(makeInput({ ...promptWriteNode, writes: ['正文/002.txt'] }))
+    expect(same.status).toBe('completed')
+  })
+
+  it('写入节点输出为空但声明产物已交付：存在产物时不判定空产出', async () => {
+    await writeFile(join(cwd, '正文', '001.txt'), '已有正文', 'utf-8')
+    mocks.openWorkflowNodeSession.mockImplementationOnce(async (input: any) => ({
+      session: makeSession({ run: () => ({ text: '   ' }) }),
+      sessionKey: input.sessionKey,
+      taskId: 'workflow-task-empty-output',
+      fileChanges: [{ filePath: '正文/001.txt', operation: 'replace', source: 'ai' }],
+    }))
+    const outcome = await executeNodeAttempt(makeInput(promptWriteNode))
+    expect(outcome.status).toBe('completed')
+    expect(outcome.output).toBe('')
+    expect(outcome.handoff!.artifacts).toEqual([
+      expect.objectContaining({ path: '正文/001.txt', exists: true }),
+    ])
+  })
+
   it('只读节点凭文本产出交接；空文本且无产物记为失败', async () => {
     const readonlyNode: WorkflowPromptNode = { ...promptWriteNode, outputMode: 'readonly', writes: [] }
     installSession(makeSession({ run: () => ({ text: '分析完成' }) }))
@@ -226,7 +357,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(mocks.disposeWorkflowNodeSession).toHaveBeenCalledTimes(2)
   })
 
-  it('模型错误（含已有部分文本）失败并按消息分类；未绑定模型按配置错误不分类', async () => {
+  it('模型错误（含已有部分文本）失败并按消息分类；未绑定模型按配置错误分类', async () => {
     installSession(makeSession({
       run: async (_t, emit) => { emit({ type: 'text_delta', delta: '部分' }); return { text: '部分' } },
       lastError: { message: '401 invalid api key' },
@@ -249,7 +380,7 @@ describe('executeNodeAttempt · 执行节点', () => {
     }))
     const config = await executeNodeAttempt(makeInput(promptWriteNode))
     expect(config.status).toBe('failed')
-    expect(config.infraKind).toBeUndefined()
+    expect(config.infraKind).toBe('config')
     expect(config.error).toContain('未绑定模型')
   })
 
@@ -296,6 +427,26 @@ describe('executeNodeAttempt · 执行节点', () => {
     const session = makeSession({
       run: () => new Promise<PromptResult>((_resolve, reject) => { rejectPrompt = reject }),
       onAbort: () => rejectPrompt(new Error('aborted')),
+    })
+    installSession(session)
+    const outcome = await executeNodeAttempt(makeInput(promptWriteNode))
+    expect(outcome.status).toBe('failed')
+    expect(outcome.error).toBe('节点停滞超过 1 分钟')
+    expect(outcome.infraKind).toBeUndefined()
+    expect(session.abort).toHaveBeenCalled()
+    expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('workflow_node_stalled'))
+  })
+
+  it('看门狗：会话 abort 后模型仍挂起，1000ms 超时回调拒绝任务', async () => {
+    setAppConstants({
+      ...original,
+      workflow: {
+        ...original.workflow,
+        promptStall: { idleMs: 20, checkIntervalMs: 5, reason: '节点停滞超过 {minutes} 分钟' },
+      },
+    })
+    const session = makeSession({
+      run: () => new Promise<PromptResult>(() => undefined),
     })
     installSession(session)
     const outcome = await executeNodeAttempt(makeInput(promptWriteNode))

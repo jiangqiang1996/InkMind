@@ -13,7 +13,7 @@
  * 一并删除，本文件不再有对应分支；路径台账登记只落版本仓库，不再改写提案目标路径。
  */
 import { join } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir as fsMkdir, mkdtemp, rm as fsRm, writeFile as fsWriteFileReal } from 'node:fs/promises'
 import { hashString } from '../../../src/shared/hash.js'
 import { tmpdir } from 'node:os'
@@ -156,11 +156,20 @@ vi.mock('../../../src/main/agent/version-paths.js', async importOriginal => ({
 
 // ── node 内置 fs 部分 mock：read-image（fs/promises stat/readFile）、catalog-children（readdir）；
 //    其余导出转发真实实现 ──
-const { mockStatSync, mockFsStat, mockFsReadFile, mockReaddir } = vi.hoisted(() => ({
+const { mockStatSync, mockFsStat, mockFsReadFile, mockReaddir, mockFsWriteFile, mockFsRename, mockFsRm } = vi.hoisted(() => ({
   mockStatSync: vi.fn(),
   mockFsStat: vi.fn(),
   mockFsReadFile: vi.fn(),
-  mockReaddir: vi.fn()
+  mockReaddir: vi.fn(),
+  mockFsWriteFile: vi.fn(),
+  mockFsRename: vi.fn(),
+  mockFsRm: vi.fn()
+}))
+
+const fspReal = vi.hoisted(() => ({
+  writeFile: null as unknown as (...args: unknown[]) => unknown,
+  rename: null as unknown as (...args: unknown[]) => unknown,
+  rm: null as unknown as (...args: unknown[]) => unknown
 }))
 
 vi.mock('node:fs', async (importOriginal) => ({
@@ -168,12 +177,24 @@ vi.mock('node:fs', async (importOriginal) => ({
   statSync: mockStatSync
 }))
 
-vi.mock('node:fs/promises', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  stat: mockFsStat,
-  readFile: mockFsReadFile,
-  readdir: mockReaddir
-}))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  fspReal.writeFile = actual.writeFile as (...args: unknown[]) => unknown
+  fspReal.rename = actual.rename as (...args: unknown[]) => unknown
+  fspReal.rm = actual.rm as (...args: unknown[]) => unknown
+  mockFsWriteFile.mockImplementation((...args: unknown[]) => fspReal.writeFile(...args))
+  mockFsRename.mockImplementation((...args: unknown[]) => fspReal.rename(...args))
+  mockFsRm.mockImplementation((...args: unknown[]) => fspReal.rm(...args))
+  return {
+    ...actual,
+    stat: mockFsStat,
+    readFile: mockFsReadFile,
+    readdir: mockReaddir,
+    writeFile: mockFsWriteFile,
+    rename: mockFsRename,
+    rm: mockFsRm
+  }
+})
 
 import { registerEditorIpc } from '../../../src/main/ipc/editor.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
@@ -217,6 +238,12 @@ describe('registerEditorIpc 补充覆盖', () => {
   beforeEach(() => {
     handlers.clear()
     vi.clearAllMocks()
+    mockFsWriteFile.mockReset()
+    mockFsWriteFile.mockImplementation((...args: unknown[]) => fspReal.writeFile(...args))
+    mockFsRename.mockReset()
+    mockFsRename.mockImplementation((...args: unknown[]) => fspReal.rename(...args))
+    mockFsRm.mockReset()
+    mockFsRm.mockImplementation((...args: unknown[]) => fspReal.rm(...args))
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     mockWindowManager.getNovelCwd.mockReturnValue('/mock/cwd')
@@ -1094,6 +1121,35 @@ describe('registerEditorIpc 补充覆盖', () => {
       }
     })
 
+    it('PDF 导出临时文件写入失败：清理临时文件并上抛原始错误', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      const out = join(dir, 'out-pdf-write-fail.pdf')
+      mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
+      mockFsWriteFile.mockRejectedValueOnce(new Error('磁盘已满'))
+
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('磁盘已满')
+
+      const [tempPath, options] = mockFsRm.mock.calls[0] as [string, { force?: boolean }]
+      expect(tempPath).toContain(`${out}.tmp-`)
+      expect(options).toEqual({ force: true })
+      expect(existsSync(out)).toBe(false)
+    })
+
+    it('PDF 导出 rename 失败且临时文件清理也拒绝：吞掉清理错误并保留原始失败', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      const out = join(dir, 'out-pdf-rename-fail.pdf')
+      mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
+      mockFsRename.mockRejectedValueOnce(new Error('重命名失败'))
+      mockFsRm.mockRejectedValueOnce(new Error('临时文件清理失败'))
+
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('重命名失败')
+
+      const [tempPath, options] = mockFsRm.mock.calls[0] as [string, { force?: boolean }]
+      expect(tempPath).toContain(`${out}.tmp-`)
+      expect(options).toEqual({ force: true })
+      expect(existsSync(out)).toBe(false)
+    })
+
     it('守卫：窗口/路径/格式/空场/工作空间/记录/取消', async () => {
       const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
       mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
@@ -1134,6 +1190,8 @@ describe('registerEditorIpc 补充覆盖', () => {
       const fromDisk = await handler({ sender: {} }, { path: SCRIPT_REL }) as { sources: Array<{ state: string }> }
       expect(fromDisk.sources[0].state).toBe('in-sync')
       await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('正文')
+      const huge = 'x'.repeat(C().limits.readMaxBytes + 1)
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, content: huge })).rejects.toThrow('剧本内容过大，无法检查血缘')
     })
   })
 

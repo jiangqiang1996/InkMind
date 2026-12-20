@@ -6,7 +6,8 @@
 // 文件即官方 dsh 组合条目形态（解析/序列化真源 fs/agent-presets-format.ts）：
 // system-prompt 条目的 personaSuffix = 全局基础，agent-preset 条目内的 persona 行 = 各代理身份。
 // 会话装配时经官方 @deepseek-ai/dsh-persona 行挂到会话作用域（dsh-runtime.mountAgentPersona）。
-import { readFile } from 'node:fs/promises'
+import { copyFile, readFile } from 'node:fs/promises'
+import { describeError } from '../../shared/error-text.js'
 import { join } from 'node:path'
 import type { AgentPersonaConfig } from '../../shared/types/agent.js'
 import { findCustomAgent } from '../fs/custom-agent-store.js'
@@ -54,6 +55,15 @@ export async function writeAgentPresetsFile(inkmindDir: string, config: AgentPre
   } catch (error) {
     // 缺失 = 首次写入，按固定序列化创建；其它读故障不得静默覆盖（可能是权限/句柄问题）
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  if (raw !== null) {
+    try {
+      parseAgentPresetsText(raw)
+    } catch (error) {
+      // 语法损坏不得静默落成仅含受管字段的固定 YAML：保留备份并拒绝覆盖，避免丢失可修复原文
+      await copyFile(path, `${path}.bak`).catch(() => undefined)
+      throw new Error(`代理配置文件损坏，已保留备份并拒绝覆盖：${describeError(error)}`)
+    }
   }
   await writeTextAtomically(path, raw === null ? serializeAgentPresets(config) : updateAgentPresetsText(raw, config))
 }

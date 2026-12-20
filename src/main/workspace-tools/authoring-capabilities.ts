@@ -25,7 +25,7 @@ const reqStr = (description: string) => ({ type: 'string' as const, required: tr
 export const scriptCapability: ToolCapability = {
   name: 'script',
   title: '剧本事务（写入/修补/体检）',
-  description: '剧本事务工具（只接受 正文/ 目录下的 .script 路径），用 action 选择动作：'
+  description: '剧本事务工具（仅适用于剧本项目，只接受 正文/ 目录下的 .script 路径），用 action 选择动作：'
     + 'write = 首场写入或整集重写（file_path + content；默认推荐先写〔集〕头与场1落盘，后续场次逐场追加，不一口气写完整集）；patch = 按行区间定向修补，或把文件末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；'
     + 'inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。'
     + '格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/画外音「旁白：内容」；字幕「字幕：内容」；音效「音效：内容」；音乐「音乐：内容」；镜头「镜头：内容」；转场写「-> 内容」（也认 切至：）。'
@@ -59,7 +59,7 @@ export const scriptCapability: ToolCapability = {
 export const chapterWriteCapability: ToolCapability = {
   name: 'chapter_write',
   title: '整章写入正文',
-  description: '整章正文一次写入（只接受 正文/ 目录下的 .txt 路径）。file_path 按 章号-标题 命名（如 正文/0004-二十六.txt），content 给整章全文：'
+  description: '整章正文一次写入（仅适用于小说项目，只接受 正文/ 目录下的 .txt 路径）。file_path 按 章号-标题 命名（如 正文/0004-二十六.txt），content 给整章全文：'
     + '第 1 行只写标题本身（不要写序号），其后每行一个自然段；宿主按文件名装配「第N章 标题」、标题后唯一空行与段首缩进，'
     + '逐段过字符完整性闸门，任一段有问题则整篇不落盘；一次原子写并留版本快照。局部修改请用 chapter_patch。'
     + 'novelId 可选（提供时为作品内相对路径；缺省时 file_path 用 <作品目录>/正文/... 形式）。'
@@ -77,7 +77,7 @@ export const chapterWriteCapability: ToolCapability = {
 export const chapterPatchCapability: ToolCapability = {
   name: 'chapter_patch',
   title: '定向修补正文',
-  description: '按行区间定向修补已落盘正文的自然段（只改 正文/ 目录下的 .txt，一次原子写并留版本快照）。'
+  description: '按行区间定向修补已落盘正文的自然段（仅适用于小说项目，只改 正文/ 目录下的 .txt，一次原子写并留版本快照）。'
     + '行号从 1 起、含端点：第 1 行是章节标题、第 2 行是空行、其后每行一个自然段，补丁只能落在第 3 行及之后的自然段行上；'
     + '多个补丁区间必须互不相交。替换文本不要带缩进、空行与标题行，宿主会装配格式并做字符完整性校验。'
     + 'novelId 可选。返回 { filePath, patched, words, addedLines, removedLines }。',
@@ -107,7 +107,7 @@ export const chapterPatchCapability: ToolCapability = {
 export const chapterBeginCapability: ToolCapability = {
   name: 'chapter_begin',
   title: '开始章节草稿',
-  description: '开始一章正文的段落级写作事务（只接受 正文/ 目录下的 .txt 路径，file_path 按 章号-标题 命名，如 正文/0004-二十六.txt）。'
+  description: '开始一章正文的段落级写作事务（仅适用于小说项目，只接受 正文/ 目录下的 .txt 路径，file_path 按 章号-标题 命名，如 正文/0004-二十六.txt）。'
     + '返回 draftId，后续用 chapter_append 追加段落、chapter_commit 提交落盘、chapter_abort 放弃。提交前磁盘上的文件保持原样。'
     + 'novelId 可选。',
   parameters: {

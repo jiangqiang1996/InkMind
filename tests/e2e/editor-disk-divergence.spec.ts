@@ -120,9 +120,18 @@ test.describe('磁盘分叉横幅与保存拦截', () => {
     expect(await readFile(filePath, 'utf-8')).toBe(EXTERNAL_1)
   })
 
-  test('DD-03: 重新加载磁盘版本 → 编辑器同步磁盘且横幅消失', async () => {
+  test('DD-03: 重新加载磁盘版本 → 先确认可取消，确认后编辑器同步磁盘且横幅消失', async () => {
     const ws = await openWorkspace()
     await banner(ws).getByRole('button', { name: '重新加载磁盘版本' }).click()
+    const confirmDialog = ws.locator('.n-dialog').filter({ hasText: '丢弃并重新加载' })
+    await expect(confirmDialog).toBeVisible({ timeout: 10_000 })
+    await confirmDialog.getByRole('button', { name: '取消' }).click()
+    await expect(confirmDialog).toBeHidden({ timeout: 10_000 })
+    await expect(banner(ws)).toBeVisible()
+    expect(await readFile(filePath, 'utf-8')).toBe(EXTERNAL_1)
+    await banner(ws).getByRole('button', { name: '重新加载磁盘版本' }).click()
+    await expect(confirmDialog).toBeVisible({ timeout: 10_000 })
+    await confirmDialog.getByRole('button', { name: '丢弃并重新加载' }).click()
     await expect(banner(ws)).toBeHidden({ timeout: 10_000 })
     // 横幅退场后编辑区重新挂载为磁盘内容
     await expect(editorOf(ws)).toBeVisible({ timeout: 15_000 })
@@ -195,6 +204,9 @@ test.describe('磁盘分叉横幅与保存拦截', () => {
     // DD-07 以分叉横幅收尾：先按产品路径裁决（重新加载磁盘版本）再验证干净态自动同步
     if (await banner(ws).isVisible()) {
       await banner(ws).getByRole('button', { name: '重新加载磁盘版本' }).click()
+      const confirmDialog = ws.locator('.n-dialog').filter({ hasText: '丢弃并重新加载' })
+      await expect(confirmDialog).toBeVisible({ timeout: 10_000 })
+      await confirmDialog.getByRole('button', { name: '丢弃并重新加载' }).click()
     }
     await expect(banner(ws)).toBeHidden({ timeout: 10_000 })
     // 先把当前缓冲保存成干净态（未保存圆点消失）——DD-07 之后磁盘仍是 EXTERNAL_3

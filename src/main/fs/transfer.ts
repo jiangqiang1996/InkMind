@@ -187,7 +187,7 @@ export async function createArchive(
       console.warn(`[transfer] 导出跳过不可读文件：${source.name}`, statError)
       continue
     }
-    if (info.size > C().transfer.maxExportFileBytes || cumulative + info.size > C().transfer.maxArchiveFileBytes) {
+    if (info.size > C().transfer.maxExportFileBytes || cumulative + info.size > C().transfer.maxTotalUncompressedBytes) {
       skippedFiles++
       console.warn(`[transfer] 导出跳过超限文件 (${info.size} 字节)：${source.name}`)
       continue
@@ -722,13 +722,24 @@ function isAllowedSettingsRelative(relPath: string, allowed: readonly string[]):
   return safe.has(normalized) && allowed.some(item => item.replace(/\\/g, '/').toLowerCase() === normalized)
 }
 
-function isSafeSettingsJson(data: Uint8Array): boolean {
+function isSafeSettingsJson(relPath: string, data: Uint8Array): boolean {
+  let parsed: unknown
   try {
-    JSON.parse(strFromU8(data))
-    return true
+    parsed = JSON.parse(strFromU8(data))
   } catch {
     return false
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
+  if (relPath.replace(/\\/g, '/').toLowerCase() !== C().paths.modelBindingsFile.toLowerCase()) return true
+  // 模型绑定表写侧按严格结构读取：合法 JSON 但形状错误的文件不得导入，
+  // 否则后续 BINDING_SAVE 严格读取拒绝覆盖，用户被锁死在坏文件上。
+  const record = parsed as Record<string, unknown>
+  if (record.defaultModelId !== undefined && record.defaultModelId !== null && typeof record.defaultModelId !== 'string') return false
+  if (record.bindings !== undefined) {
+    if (!Array.isArray(record.bindings)) return false
+    if (record.bindings.some(binding => !binding || typeof binding !== 'object' || Array.isArray(binding))) return false
+  }
+  return true
 }
 
 /** 设置导出：只收集 transfer.settingsExportAllowedRelative 白名单内的安全数据。
@@ -801,7 +812,7 @@ export async function importSettingsArchive(archivePath: string, workspaceRoot: 
       skippedExcludedCount += 1
       continue
     }
-    if (!isAllowedSettingsRelative(rel, allowedList) || !isSafeSettingsJson(data)) {
+    if (!isAllowedSettingsRelative(rel, allowedList) || !isSafeSettingsJson(rel, data)) {
       skippedUnsafeCount += 1
       continue
     }

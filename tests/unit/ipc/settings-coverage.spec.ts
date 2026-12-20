@@ -33,6 +33,11 @@ import {
 // handler 返回类型各通道不同：调用点按通道自报结构（测试 seam 的窄化断言）
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 
+const { mockShowSaveDialog, mockFromWebContents } = vi.hoisted(() => ({
+  mockShowSaveDialog: vi.fn(),
+  mockFromWebContents: vi.fn((_event: unknown): unknown => null)
+}))
+
 vi.mock('electron', () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -40,8 +45,8 @@ vi.mock('electron', () => ({
     })
   },
   app: { getVersion: vi.fn(() => '0.0.0-test'), getPath: vi.fn(() => '/mock') },
-  BrowserWindow: { fromWebContents: vi.fn(() => null) },
-  dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
+  BrowserWindow: { fromWebContents: mockFromWebContents },
+  dialog: { showSaveDialog: mockShowSaveDialog, showOpenDialog: vi.fn() },
   shell: { openPath: vi.fn(async () => '') }
 }))
 
@@ -138,6 +143,11 @@ vi.mock('../../../src/main/fs/transfer.js', () => ({
   importSettingsArchive: vi.fn()
 }))
 
+const { mockBuildDiagnosticsArchive } = vi.hoisted(() => ({ mockBuildDiagnosticsArchive: vi.fn() }))
+vi.mock('../../../src/main/diagnostics/export.js', () => ({
+  buildDiagnosticsArchive: mockBuildDiagnosticsArchive
+}))
+
 const { mockWriteLog, mockReinitFileLogging } = vi.hoisted(() => ({
   mockWriteLog: vi.fn(),
   mockReinitFileLogging: vi.fn()
@@ -210,6 +220,14 @@ function providerInput(extra: Record<string, unknown>): Record<string, unknown> 
 beforeEach(() => {
   handlers.clear()
   vi.clearAllMocks()
+  mockShowSaveDialog.mockReset()
+  mockShowSaveDialog.mockResolvedValue({ canceled: true })
+  mockFromWebContents.mockReset()
+  mockFromWebContents.mockReturnValue(null)
+  mockBuildDiagnosticsArchive.mockReset()
+  mockBuildDiagnosticsArchive.mockResolvedValue({
+    fileCount: 5, totalBytes: 1000, skippedFiles: 0, totalEntriesBytes: 500, mode: 'full'
+  })
   mockReadJson.mockResolvedValue({})
   mockWriteJson.mockResolvedValue(undefined)
   mockWriteTextAtomically.mockResolvedValue(undefined)
@@ -843,4 +861,111 @@ describe('三区域字号配置（settings:font-sizes:get / save）', () => {
     expect(writtenTo(fontSizesSuffix())).toEqual(result.fontSizes)
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'fontSizes' })
   })
+})
+
+describe('导出诊断包 IPC（settings:export-diagnostics）', () => {
+  type ExportResponse = {
+    canceled: boolean
+    success?: true
+    path?: string
+    mode?: 'full' | 'minimal'
+    fileCount?: number
+    totalBytes?: number
+    skippedFiles?: number
+  }
+  const sender = { id: 1 }
+  const invoke = (data?: unknown, event: unknown = { sender }) => {
+    const handler = getHandler<ExportResponse>(CH().SETTINGS_EXPORT_DIAGNOSTICS)
+    return data === undefined ? handler(event) : handler(event, data)
+  }
+  const optionsMatcher = () => expect.objectContaining({
+    title: '导出诊断包',
+    defaultPath: expect.stringMatching(/^InkMind-诊断包-\d{8}-\d{6}\.zip$/),
+    filters: [{ name: '墨灵诊断包', extensions: ['zip'] }]
+  })
+
+  it('data 缺省或 null 时默认 full；无 parent 走 showSaveDialog(options)，成功返回字段并写日志', async () => {
+    mockShowSaveDialog
+      .mockResolvedValueOnce({ canceled: false, filePath: '/mock/out/full.zip' })
+      .mockResolvedValueOnce({ canceled: false, filePath: '/mock/out/null.zip' })
+    mockBuildDiagnosticsArchive.mockResolvedValue({
+      fileCount: 9, totalBytes: 9000, skippedFiles: 1, totalEntriesBytes: 700, mode: 'full'
+    })
+
+    const omitted = await invoke()
+    const nullData = await invoke(null)
+
+    expect(omitted).toEqual({
+      canceled: false, success: true, path: '/mock/out/full.zip', mode: 'full', fileCount: 9, totalBytes: 9000, skippedFiles: 1
+    })
+    expect(nullData).toEqual({
+      canceled: false, success: true, path: '/mock/out/null.zip', mode: 'full', fileCount: 9, totalBytes: 9000, skippedFiles: 1
+    })
+    expect(mockFromWebContents).toHaveBeenCalledWith(sender)
+    // 无 parent：dialog.showSaveDialog(options) 单参数重载
+    expect(mockShowSaveDialog).toHaveBeenNthCalledWith(1, optionsMatcher())
+    expect(mockShowSaveDialog).toHaveBeenNthCalledWith(2, optionsMatcher())
+    expect(mockBuildDiagnosticsArchive).toHaveBeenNthCalledWith(1, '/mock/out/full.zip', { mode: 'full' })
+    expect(mockBuildDiagnosticsArchive).toHaveBeenNthCalledWith(2, '/mock/out/null.zip', { mode: 'full' })
+    expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('诊断包已导出 mode=full files=9 bytes=9000 skipped=1'))
+    expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('path=/mock/out/full.zip'))
+  }, 60_000)
+
+  it('显式 mode minimal 透传；非法 mode 与非对象 data 抛出校验错误且不弹保存框', async () => {
+    mockShowSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: '/mock/out/minimal.zip' })
+    mockBuildDiagnosticsArchive.mockResolvedValueOnce({
+      fileCount: 3, totalBytes: 300, skippedFiles: 2, totalEntriesBytes: 100, mode: 'minimal'
+    })
+
+    const result = await invoke({ mode: 'minimal' })
+
+    expect(result).toEqual({
+      canceled: false, success: true, path: '/mock/out/minimal.zip', mode: 'minimal', fileCount: 3, totalBytes: 300, skippedFiles: 2
+    })
+    expect(mockBuildDiagnosticsArchive).toHaveBeenCalledWith('/mock/out/minimal.zip', { mode: 'minimal' })
+    expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('mode=minimal files=3 bytes=300 skipped=2'))
+
+    await expect(invoke({ mode: 'invalid' })).rejects.toMatchObject({ message: '诊断导出参数无效', code: 'EAGENT_CONFIG' })
+    await expect(invoke('not-an-object')).rejects.toMatchObject({ message: '诊断导出参数无效', code: 'EAGENT_CONFIG' })
+    await expect(invoke([1, 2])).rejects.toMatchObject({ message: '诊断导出参数无效', code: 'EAGENT_CONFIG' })
+
+    // 对象但未携带 mode：回退 full，且前面三次非法入参不得触发保存框/构建
+    mockShowSaveDialog.mockResolvedValueOnce({ canceled: true })
+    await expect(invoke({})).resolves.toEqual({ canceled: true })
+    expect(mockShowSaveDialog).toHaveBeenCalledTimes(2)
+    expect(mockBuildDiagnosticsArchive).toHaveBeenCalledTimes(1)
+  }, 60_000)
+
+  it('有 parent 且未销毁时带 parent 调用 showSaveDialog；已销毁窗口回退无 parent 重载', async () => {
+    const activeParent = { isDestroyed: vi.fn(() => false) }
+    const destroyedParent = { isDestroyed: vi.fn(() => true) }
+    mockFromWebContents
+      .mockReturnValueOnce(activeParent)
+      .mockReturnValueOnce(destroyedParent)
+    mockShowSaveDialog
+      .mockResolvedValueOnce({ canceled: true })
+      .mockResolvedValueOnce({ canceled: true })
+
+    await expect(invoke({ mode: 'full' })).resolves.toEqual({ canceled: true })
+    await expect(invoke({ mode: 'minimal' })).resolves.toEqual({ canceled: true })
+
+    expect(mockFromWebContents).toHaveBeenNthCalledWith(1, sender)
+    expect(mockFromWebContents).toHaveBeenNthCalledWith(2, sender)
+    expect(activeParent.isDestroyed).toHaveBeenCalledTimes(1)
+    expect(destroyedParent.isDestroyed).toHaveBeenCalledTimes(1)
+    expect(mockShowSaveDialog).toHaveBeenNthCalledWith(1, activeParent, optionsMatcher())
+    expect(mockShowSaveDialog).toHaveBeenNthCalledWith(2, optionsMatcher())
+    expect(mockBuildDiagnosticsArchive).not.toHaveBeenCalled()
+  }, 60_000)
+
+  it('用户取消或未选择路径时返回 { canceled: true } 且不构建归档', async () => {
+    mockShowSaveDialog
+      .mockResolvedValueOnce({ canceled: true })
+      .mockResolvedValueOnce({ canceled: false, filePath: '' })
+
+    await expect(invoke({ mode: 'minimal' })).resolves.toEqual({ canceled: true })
+    await expect(invoke({ mode: 'minimal' })).resolves.toEqual({ canceled: true })
+    expect(mockBuildDiagnosticsArchive).not.toHaveBeenCalled()
+    expect(mockWriteLog).not.toHaveBeenCalled()
+  }, 60_000)
 })

@@ -1425,6 +1425,7 @@
     "chatTimeoutMs": 600000,
     "maxOutputChars": 20000,
     "chatTaskRetentionLimit": 64,
+    "authoringDraftTtlMs": 1800000,
     "versionListDefaultLimit": 50,
     "external": {
       "promptsDir": "external-mcp/prompts",

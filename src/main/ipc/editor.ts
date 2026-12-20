@@ -1,7 +1,8 @@
 // 02-editor 文件系统 IPC 处理器
 import { ipcMain, BrowserWindow } from 'electron'
 import { join, basename, extname, posix } from 'node:path'
-import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat, rename as fsRename, rm as fsRm } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, importExternalEntries, resolveEntryAbsPath } from '../fs/file-ops.js'
@@ -30,6 +31,9 @@ import type { SearchInFilesInput, ReplaceInFilesInput, ReplaceExclude, SearchMat
 import { isImageFileName } from '../../shared/text-files.js'
 import { writeLog } from '../logger.js'
 import { sendRendererEvent } from '../renderer-events.js'
+import { writeTextAtomically } from '../fs/json-ops.js'
+import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
+import { canUseVirtualCwd } from '../fs/path-fence.js'
 
 import { describeError } from '../../shared/error-text.js'
 // 校验小说工作空间相对路径：单一来源 validation.ts requireRelativePath，editor 口径——
@@ -224,8 +228,8 @@ function lockEntryIndex(entries: Record<string, LockStatusEntry>): Map<string, L
  *  登记失败只留痕不回滚磁盘操作（磁盘重命名已完成，回滚危害大于台账缺失）；
  *  novelId 解析不到（窗口已关）跳过 */
 async function recordEntryPathChange(windowManager: WindowManager, event: Electron.IpcMainInvokeEvent, cwd: string, oldPath: string, newPath: string): Promise<void> {
-  // 全函数体入 try：调用方一律 void 挂起（登记失败不回滚磁盘操作），任何同步抛错
-  // （getNovelIdByWebContents 对未注册 sender 抛错等）都会变成未处理 Promise 拒绝
+  // 全函数体入 try：调用方在返回成功后等待登记（失败只留痕不回滚磁盘操作），任何同步抛错
+  // （getNovelIdByWebContents 对未注册 sender 抛错等）都在函数内收口
   try {
     const novelId = windowManager.getNovelIdByWebContents(event.sender)
     if (!novelId) return
@@ -268,8 +272,10 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!isImageFileName(basename(entryPath))) return { success: false as const, reason: '仅支持预览图片文件' }
     let absPath: string
     try {
-      // resolveEntryAbsPath：assertValidEntryPath 归一 + assertNotConfigPath 拒绝 .inkmind + assertInsideCwd 拒绝越界
-      absPath = resolveEntryAbsPath(cwd, entryPath).absPath
+      // 读取前按真实路径复核（拒绝 .inkmind 与符号链接逃逸，缩窄枚举→读取窗口内的 TOCTOU）
+      absPath = canUseVirtualCwd(cwd)
+        ? resolveEntryAbsPath(cwd, entryPath).absPath
+        : assertCanonicalWorkspacePath(cwd, entryPath, { kind: 'file', allowMissing: true, blockConfig: true }).absPath
     } catch (err) {
       return { success: false as const, reason: err instanceof Error && err.message ? err.message : '图片路径无效' }
     }
@@ -389,9 +395,9 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     })
     if (save.canceled || !save.filePath) return { canceled: true }
     if (format === 'txt') {
-      await fsWriteFile(save.filePath, scriptToText(doc, { title: doc.header.title, author }), 'utf-8')
+      await writeTextAtomically(save.filePath, scriptToText(doc, { title: doc.header.title, author }))
     } else if (format === 'html') {
-      await fsWriteFile(save.filePath, scriptToHtml(doc, { title: doc.header.title, author }), 'utf-8')
+      await writeTextAtomically(save.filePath, scriptToHtml(doc, { title: doc.header.title, author }))
     } else {
       const html = scriptToHtml(doc, { title: doc.header.title, author })
       const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } })
@@ -403,7 +409,15 @@ export function registerEditorIpc(windowManager: WindowManager): void {
           pageSize: 'A4',
           margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
         })
-        await fsWriteFile(save.filePath, pdf)
+        // 二进制 PDF 同样走临时文件 + rename：生成/落盘中失败不截断既有导出文件
+        const tempPdf = `${save.filePath}.tmp-${randomUUID()}`
+        try {
+          await fsWriteFile(tempPdf, pdf)
+          await fsRename(tempPdf, save.filePath)
+        } catch (error) {
+          await fsRm(tempPdf, { force: true }).catch(() => undefined)
+          throw error
+        }
       } finally {
         if (!win.isDestroyed()) win.destroy()
       }
@@ -418,6 +432,9 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const input = requireRecord(data, '读取剧本血缘参数无效')
     const scriptPath = requireRelativePath(input.path, '剧本路径无效')
     if (!isScriptPath(scriptPath)) throw new Error('只能检查 正文/ 下的 .script 文件')
+    if (typeof input.content === 'string' && Buffer.byteLength(input.content, 'utf8') > C().limits.readMaxBytes) {
+      throw new Error('剧本内容过大，无法检查血缘')
+    }
     const content = typeof input.content === 'string'
       ? input.content
       : await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
@@ -511,7 +528,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const canonicalOld = canonicalRelativePath(oldPath)
     const oldDir = canonicalOld.includes('/') ? canonicalOld.slice(0, canonicalOld.lastIndexOf('/')) : ''
     const canonicalNew = oldDir ? `${oldDir}/${finalName}` : finalName
-    void recordEntryPathChange(windowManager, event, cwd, canonicalOld, canonicalNew)
+    await recordEntryPathChange(windowManager, event, cwd, canonicalOld, canonicalNew)
     return { success: true, finalName }
   })
 
@@ -535,7 +552,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const canonicalDestDir = canonicalRelativePath(destDirPath)
     await moveEntry(cwd, srcPath, destDirPath)
     const finalPath = canonicalDestDir ? `${canonicalDestDir}/${basename(canonicalSrc)}` : basename(canonicalSrc)
-    void recordEntryPathChange(windowManager, event, cwd, canonicalSrc, finalPath)
+    await recordEntryPathChange(windowManager, event, cwd, canonicalSrc, finalPath)
     return { success: true, finalPath }
   })
 
@@ -652,9 +669,16 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const options = getCatalogChildren(parentPath, projectKind)
     // 已存在的同名兄弟目录从快捷方式中隐藏：createEntry 对重名一律拒绝，留着即死入口；
     // 父目录自身不存在（被删除）时 readdir 失败 → 空集 → 全部预设可选（写入侧 mkdir 自愈）
+    const parentAbs = canUseVirtualCwd(cwd)
+      ? join(cwd, parentPath)
+      : assertCanonicalWorkspacePath(cwd, parentPath === '' ? '.' : parentPath, {
+          allowRoot: true,
+          allowMissing: true,
+          blockConfig: true,
+        }).absPath
     let existing: Set<string>
     try {
-      existing = new Set((await readdir(join(cwd, parentPath), { withFileTypes: true })).map(entry => entry.name))
+      existing = new Set((await readdir(parentAbs, { withFileTypes: true })).map(entry => entry.name))
     } catch (error) {
       // 父目录缺失（被删除）或路径被同名文件占据是预期降级：全部预设可选（写入侧 mkdir 自愈）；
       // 其余 errno（EACCES/EIO 等）留痕后再降级，不把真实故障静默降成「无可选目录」

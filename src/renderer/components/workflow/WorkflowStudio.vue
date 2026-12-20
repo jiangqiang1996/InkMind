@@ -52,6 +52,7 @@ import {
 } from '@shared/workflow/graph'
 import { useWorkflowStore } from '../../stores/workflow'
 import { registerEscapeLayer } from '../../utils/escape-layers'
+import { registerPendingSave } from '../../utils/pending-saves'
 import { describeThrown } from '../../utils/errors'
 import WorkflowNodeCard, { type WorkflowNodeCardData } from './WorkflowNodeCard.vue'
 import WorkflowAttemptDialog from './WorkflowAttemptDialog.vue'
@@ -71,6 +72,7 @@ const draftName = ref('')
 const draftDescription = ref('')
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
+const writesDraft = ref('')
 const saveState = ref<'saved' | 'saving' | 'error'>('saved')
 const saveError = ref('')
 const runInput = ref('')
@@ -88,7 +90,14 @@ const nodeTypes = { workflow: WorkflowNodeCard } as unknown as NodeTypesObject
 
 let saveTimer: number | undefined
 let viewportTimer: number | undefined
+let editRevision = 0
+let lastSavedRevision = 0
+let saveChain: Promise<boolean> = Promise.resolve(true)
+let pendingViewport: { workflowId: string; viewport: { x: number; y: number; zoom: number } } | null = null
 let unregisterEscape: (() => void) | null = null
+let unregisterPendingSave: (() => void) | null = null
+let attemptRequestVersion = 0
+let runDialogRequestVersion = 0
 
 const selectedWorkflow = computed<WorkflowDefinition | null>(() =>
   workflows.value.find(item => item.id === selectedWorkflowId.value) ?? null)
@@ -232,13 +241,22 @@ function nodeStatusText(status: string): string {
 
 async function handleSelectWorkflow(workflowId: string): Promise<void> {
   if (workflowId === selectedWorkflowId.value) return
-  await flushSave()
+  if (!(await flushSave())) {
+    message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
+    return
+  }
+  await flushViewportSave()
   selectWorkflow(workflowId)
 }
 
 function selectWorkflow(workflowId: string): void {
   const workflow = workflows.value.find(item => item.id === workflowId)
   if (!workflow) return
+  if (saveTimer !== undefined) { window.clearTimeout(saveTimer); saveTimer = undefined }
+  if (viewportTimer !== undefined) { window.clearTimeout(viewportTimer); viewportTimer = undefined }
+  pendingViewport = null
+  editRevision = 0
+  lastSavedRevision = 0
   selectedWorkflowId.value = workflow.id
   draftWorkflowId.value = workflow.id
   draftGraph.value = cloneGraph(workflow.graph)
@@ -258,51 +276,85 @@ function selectWorkflow(workflowId: string): void {
 
 function scheduleSave(): void {
   if (!draftGraph.value || editingLocked.value) return
+  editRevision += 1
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   saveState.value = 'saving'
+  saveError.value = ''
   saveTimer = window.setTimeout(() => { void flushSave() }, config.saveDebounceMs)
 }
 
-async function flushSave(): Promise<void> {
+async function flushSave(): Promise<boolean> {
   if (saveTimer !== undefined) {
     window.clearTimeout(saveTimer)
     saveTimer = undefined
   }
-  const workflowId = draftWorkflowId.value
-  const graph = draftGraph.value
-  if (!workflowId || !graph || editingLocked.value) return
-  if (validationErrors.value.length > 0) {
-    saveState.value = 'error'
-    saveError.value = validationErrors.value[0] ?? ''
-    return
-  }
-  try {
-    saveState.value = 'saving'
-    const updated = await store.updateWorkflow(props.novelId, workflowId, {
+  if (!draftWorkflowId.value || !draftGraph.value) return true
+  if (editingLocked.value) return true
+  for (;;) {
+    const revision = editRevision
+    if (revision <= lastSavedRevision) return true
+    if (validationErrors.value.length > 0) {
+      saveState.value = 'error'
+      saveError.value = validationErrors.value[0] ?? ''
+      return false
+    }
+    const workflowId = draftWorkflowId.value
+    const graph = draftGraph.value
+    if (!workflowId || !graph) return true
+    const payload = {
       name: draftName.value.trim(),
       description: draftDescription.value,
       graph: cloneGraph(graph),
+    }
+    saveState.value = 'saving'
+    const task = saveChain.then(async (): Promise<boolean> => {
+      if (revision <= lastSavedRevision) return true
+      try {
+        await store.updateWorkflow(props.novelId, workflowId, payload)
+        if (draftWorkflowId.value === workflowId) lastSavedRevision = Math.max(lastSavedRevision, revision)
+        if (revision === editRevision && draftWorkflowId.value === workflowId) {
+          saveState.value = 'saved'
+          saveError.value = ''
+        }
+        return true
+      } catch (err) {
+        if (revision === editRevision) {
+          saveState.value = 'error'
+          saveError.value = describeThrown(err, ui.saveFailed)
+        }
+        return false
+      }
     })
-    draftWorkflowId.value = updated.id
-    saveState.value = 'saved'
-    saveError.value = ''
-  } catch (err) {
-    saveState.value = 'error'
-    saveError.value = describeThrown(err, ui.saveFailed)
+    saveChain = task.catch(() => false)
+    if (!(await task)) return false
   }
 }
 
 function scheduleViewportSave(): void {
+  const workflowId = draftWorkflowId.value
+  const viewport = flow.viewport?.value
+  if (!workflowId || !viewport) return
+  pendingViewport = { workflowId, viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom } }
   if (viewportTimer !== undefined) window.clearTimeout(viewportTimer)
-  viewportTimer = window.setTimeout(async () => {
+  viewportTimer = window.setTimeout(() => {
     viewportTimer = undefined
-    const id = draftWorkflowId.value
-    const viewport = flow.viewport?.value
-    if (!id || !viewport) return
-    try {
-      await store.updateWorkflow(props.novelId, id, { viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom } })
-    } catch { /* 视口保存失败不打扰编辑 */ }
+    void flushViewportSave()
   }, config.saveDebounceMs)
+}
+
+async function flushViewportSave(): Promise<void> {
+  if (viewportTimer !== undefined) {
+    window.clearTimeout(viewportTimer)
+    viewportTimer = undefined
+  }
+  const pending = pendingViewport
+  pendingViewport = null
+  if (!pending) return
+  try {
+    await store.updateWorkflow(props.novelId, pending.workflowId, { viewport: pending.viewport })
+  } catch (err) {
+    console.warn('[workflow] 视口保存失败，保留当前编辑内容:', err)
+  }
 }
 
 function handleMoveEnd(): void {
@@ -447,10 +499,17 @@ function updatePromptAgent(agentId: string): void {
 function updatePromptOutputMode(mode: 'write' | 'readonly'): void {
   const node = selectedNode.value
   if (!node || node.kind !== 'prompt') return
-  if (mode === 'readonly') patchNode({ outputMode: 'readonly', writes: [] })
-  else patchNode({ outputMode: 'write', writes: node.writes.length > 0 ? node.writes : [] })
+  if (mode === 'readonly') {
+    writesDraft.value = ''
+    patchNode({ outputMode: 'readonly', writes: [] })
+  } else {
+    writesDraft.value = node.writes.join('\n')
+    patchNode({ outputMode: 'write', writes: node.writes.length > 0 ? node.writes : [] })
+  }
 }
 function updatePromptWrites(text: string): void {
+  // 保留输入框原始文本（含末尾换行与空行），只在落盘字段里裁剪为有效路径行
+  writesDraft.value = text
   const writes = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   patchNode({ writes })
 }
@@ -462,10 +521,6 @@ function updateReviewCriteria(criteria: string): void {
 }
 function updateReviewAgent(value: string | null): void {
   patchNode({ agentId: value === null || value === '__default__' ? undefined : value })
-}
-
-function writesTextOf(node: WorkflowPromptNode): string {
-  return node.writes.join('\n')
 }
 
 function autoLayout(): void {
@@ -495,6 +550,11 @@ function autoLayout(): void {
 }
 
 async function handleCreateWorkflow(): Promise<void> {
+  if (!(await flushSave())) {
+    message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
+    return
+  }
+  await flushViewportSave()
   try {
     const workflow = await store.createWorkflow(props.novelId, ui.newWorkflowName)
     selectWorkflow(workflow.id)
@@ -507,9 +567,15 @@ async function handleCreateWorkflow(): Promise<void> {
 async function handleDeleteWorkflow(): Promise<void> {
   const workflow = selectedWorkflow.value
   if (!workflow) return
+  if (saveTimer !== undefined) { window.clearTimeout(saveTimer); saveTimer = undefined }
+  if (viewportTimer !== undefined) { window.clearTimeout(viewportTimer); viewportTimer = undefined }
+  pendingViewport = null
+  await saveChain
   try {
     await store.deleteWorkflow(props.novelId, workflow.id)
     message.success(ui.workflowDeleted)
+    editRevision = 0
+    lastSavedRevision = 0
     selectedWorkflowId.value = null
     draftWorkflowId.value = null
     draftGraph.value = null
@@ -526,7 +592,11 @@ async function handleDeleteWorkflowConfirm(): Promise<void> {
 async function handleRun(): Promise<void> {
   if (!selectedWorkflowId.value || runDisabled.value) return
   try {
-    await flushSave()
+    if (!(await flushSave())) {
+      message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
+      return
+    }
+    await flushViewportSave()
     if (validationErrors.value.length > 0) return
     const runId = await store.runWorkflow(props.novelId, selectedWorkflowId.value, runInput.value)
     message.success(`已启动工作流运行（${runId}）`)
@@ -546,29 +616,34 @@ async function handleAbort(): Promise<void> {
 }
 
 async function openAttempt(runId: string, nodeId: string, visit: number, attempt: number): Promise<void> {
+  const version = ++attemptRequestVersion
   attemptDialogShow.value = true
   attemptDialogLoading.value = true
   attemptDetail.value = null
   try {
-    attemptDetail.value = await store.loadAttemptDetail(props.novelId, runId, nodeId, visit, attempt)
+    const detail = await store.loadAttemptDetail(props.novelId, runId, nodeId, visit, attempt)
+    if (version !== attemptRequestVersion) return
+    attemptDetail.value = detail
   } catch (err) {
-    message.error(describeThrown(err, '尝试详情加载失败'))
+    if (version === attemptRequestVersion) message.error(describeThrown(err, '尝试详情加载失败'))
   } finally {
-    attemptDialogLoading.value = false
+    if (version === attemptRequestVersion) attemptDialogLoading.value = false
   }
 }
 
 async function openRunDialog(runId: string): Promise<void> {
+  const version = ++runDialogRequestVersion
   showRunDialog.value = true
   runDialogLoading.value = true
   viewedRun.value = store.findRun(runId)
   try {
     const result = await window.inkmind.workflow.runDetail({ novelId: props.novelId, runId })
+    if (version !== runDialogRequestVersion) return
     if (result.run) viewedRun.value = result.run
   } catch (err) {
-    message.error(describeThrown(err, '运行详情加载失败'))
+    if (version === runDialogRequestVersion) message.error(describeThrown(err, '运行详情加载失败'))
   } finally {
-    runDialogLoading.value = false
+    if (version === runDialogRequestVersion) runDialogLoading.value = false
   }
 }
 
@@ -605,13 +680,20 @@ function openHistory(): void {
 
 watch(panelOpen, open => {
   if (open) {
-    if (!selectedWorkflowId.value && workflows.value.length > 0) selectWorkflow(workflows.value[0]!.id)
-    else if (selectedWorkflowId.value && draftWorkflowId.value !== selectedWorkflowId.value) selectWorkflow(selectedWorkflowId.value)
+    if (workflows.value.length > 0 && (!selectedWorkflowId.value || !workflows.value.some(item => item.id === selectedWorkflowId.value))) {
+      selectWorkflow(workflows.value[0]!.id)
+    } else if (selectedWorkflowId.value && draftWorkflowId.value !== selectedWorkflowId.value) {
+      selectWorkflow(selectedWorkflowId.value)
+    }
     void loadAgents()
-  } else if (draftGraph.value) {
+  } else {
     void flushSave()
-    if (saveTimer !== undefined) { window.clearTimeout(saveTimer); saveTimer = undefined }
+    void flushViewportSave()
   }
+})
+
+watch(() => selectedNode.value, node => {
+  writesDraft.value = node?.kind === 'prompt' ? node.writes.join('\n') : ''
 })
 
 watch(() => workflows.value, list => {
@@ -635,14 +717,29 @@ onMounted(() => {
     if (!panelOpen.value) return false
     if (attemptDialogShow.value || showRunDialog.value) return false
     void flushSave()
+    void flushViewportSave()
     store.setPanelOpen(false)
     return true
+  })
+  unregisterPendingSave = registerPendingSave({
+    hasPending: () => saveTimer !== undefined
+      || editRevision > lastSavedRevision
+      || saveState.value === 'saving'
+      || viewportTimer !== undefined
+      || pendingViewport !== null,
+    flush: async () => {
+      const saved = await flushSave()
+      await flushViewportSave()
+      return saved
+    },
   })
 })
 
 onUnmounted(() => {
-  if (saveTimer !== undefined) window.clearTimeout(saveTimer)
-  if (viewportTimer !== undefined) window.clearTimeout(viewportTimer)
+  unregisterPendingSave?.()
+  unregisterPendingSave = null
+  void flushSave()
+  void flushViewportSave()
   unregisterEscape?.()
 })
 </script>
@@ -735,7 +832,12 @@ onUnmounted(() => {
                 style="max-width: 280px"
               />
               <NButton size="tiny" type="primary" data-testid="workflow-run" :disabled="runDisabled" @click="handleRun">{{ ui.runButton }}</NButton>
-              <NButton v-if="hasActiveRun" size="tiny" type="error" secondary data-testid="workflow-abort" @click="handleAbort">{{ ui.abortButton }}</NButton>
+              <NPopconfirm v-if="hasActiveRun" @positive-click="handleAbort">
+                <template #trigger>
+                  <NButton size="tiny" type="error" secondary data-testid="workflow-abort">{{ ui.abortButton }}</NButton>
+                </template>
+                确定中止当前工作流运行吗？已完成的节点结果不会回滚。
+              </NPopconfirm>
               <span v-if="hasActiveRun" class="wf-running-hint">{{ ui.runningBadge }}</span>
             </div>
           </div>
@@ -862,7 +964,7 @@ onUnmounted(() => {
                   <label v-if="(selectedNode as WorkflowPromptNode).outputMode === 'write'" class="wf-field">
                     <span>{{ ui.writesLabel }}</span>
                     <NInput
-                      :value="writesTextOf(selectedNode as WorkflowPromptNode)"
+                      :value="writesDraft"
                       type="textarea"
                       size="small"
                       :autosize="{ minRows: 3, maxRows: 8 }"
@@ -886,7 +988,12 @@ onUnmounted(() => {
                   </label>
                   <div class="wf-node-actions">
                     <NButton v-if="draftGraph.entryNodeId !== selectedNode.id" size="tiny" secondary :disabled="editingLocked" @click="setEntry">{{ ui.entryBadge }}</NButton>
-                    <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked" @click="deleteSelectedNode">{{ ui.deleteNode }}</NButton>
+                    <NPopconfirm @positive-click="deleteSelectedNode">
+                      <template #trigger>
+                        <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
+                      </template>
+                      删除该执行节点及其配对的审查节点？删除后可重新保存工作流恢复。
+                    </NPopconfirm>
                   </div>
                 </template>
                 <template v-else>
@@ -914,13 +1021,23 @@ onUnmounted(() => {
                     />
                   </label>
                   <div class="wf-node-actions">
-                    <NButton size="tiny" type="error" secondary :disabled="editingLocked" @click="deleteSelectedNode">{{ ui.deleteNode }}</NButton>
+                    <NPopconfirm @positive-click="deleteSelectedNode">
+                      <template #trigger>
+                        <NButton size="tiny" type="error" secondary :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
+                      </template>
+                      删除该审查节点后，关联的执行节点可重新连接其它审查节点。确定删除吗？
+                    </NPopconfirm>
                   </div>
                 </template>
               </template>
               <template v-else-if="selectedEdge">
                 <p class="wf-hint">{{ selectedEdgeLabel }}：{{ selectedEdgeFromTitle }} → {{ selectedEdgeToTitle }}</p>
-                <NButton size="tiny" type="error" secondary :disabled="editingLocked" @click="deleteSelectedEdge">{{ ui.deleteNode }}</NButton>
+                <NPopconfirm @positive-click="deleteSelectedEdge">
+                  <template #trigger>
+                    <NButton size="tiny" type="error" secondary :disabled="editingLocked">删除连线</NButton>
+                  </template>
+                  确定删除这条连线吗？
+                </NPopconfirm>
               </template>
             </section>
 

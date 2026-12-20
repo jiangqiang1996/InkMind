@@ -19,6 +19,7 @@ import {
   listNovels,
   updateNovelImportState,
 } from '../../../src/main/fs/novel-ops.js'
+import { C } from '../../../src/shared/app-config.js'
 
 let workspaceRoot: string
 let recordsPath: string
@@ -94,5 +95,19 @@ describe('novel-ops / 启动自愈', () => {
     expect(records.novels.map(item => item.importState)).toEqual(['unfinished', 'unfinished', undefined])
     // 幂等：第二次没有可自愈项
     expect(await healStalledImportStates(recordsPath)).toBe(0)
+  })
+
+  it('他进程仍持有存活后台租约的 importing 记录不被启动自愈清掉（CLI 导入与 GUI 启动并发）', async () => {
+    await seedRecords([
+      { id: 'nv-a', name: '甲', path: novelDir, createdAt: '', lastOpenedAt: null, chapterCount: 0, importState: 'importing' },
+    ])
+    const leaseDir = join(novelDir, '.inkmind', C().paths.backgroundTasksDir)
+    await mkdir(leaseDir, { recursive: true })
+    await writeFile(join(leaseDir, 'foreign-import.json'), JSON.stringify({
+      pid: process.ppid,
+      at: new Date().toISOString(),
+    }), 'utf-8')
+    expect(await healStalledImportStates(recordsPath)).toBe(0)
+    expect((await readRecords()).novels[0]!.importState).toBe('importing')
   })
 })

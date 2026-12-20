@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   discardDraftsForTask: vi.fn(),
   writeLog: vi.fn(),
   getVersionRepository: vi.fn(),
+  asyncWriteJsonError: null as Error | null,
+  syncWriteJsonError: null as Error | null,
 }))
 
 vi.mock('../../../src/main/agent/dsh-runtime.js', () => ({ createDshSession: mocks.createDshSession }))
@@ -21,6 +23,28 @@ vi.mock('../../../src/main/agent/sandbox-enforcement.js', () => ({ currentSessio
 vi.mock('../../../src/main/agent/version-repository.js', () => ({ getVersionRepository: mocks.getVersionRepository }))
 vi.mock('../../../src/main/agent/chapter-draft.js', () => ({ discardDraftsForTask: mocks.discardDraftsForTask }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mocks.writeLog }))
+vi.mock('../../../src/main/fs/json-ops.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/fs/json-ops.js')>()
+  return {
+    ...actual,
+    writeJson: async (filePath: string, data: unknown) => {
+      if (mocks.asyncWriteJsonError) {
+        const error = mocks.asyncWriteJsonError
+        mocks.asyncWriteJsonError = null
+        throw error
+      }
+      return actual.writeJson(filePath, data)
+    },
+    writeJsonSync: (filePath: string, data: unknown) => {
+      if (mocks.syncWriteJsonError) {
+        const error = mocks.syncWriteJsonError
+        mocks.syncWriteJsonError = null
+        throw error
+      }
+      actual.writeJsonSync(filePath, data)
+    },
+  }
+})
 
 import { C } from '../../../src/shared/app-config.js'
 import {
@@ -58,6 +82,8 @@ function fakeSession() {
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  mocks.asyncWriteJsonError = null
+  mocks.syncWriteJsonError = null
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-wf-launcher-'))
   mocks.currentSessionSandboxMode.mockResolvedValue('workspace-write')
   mocks.repoWrite.mockImplementation(async (input: { filePath: string; expectMissing?: boolean }) => ({
@@ -208,6 +234,48 @@ describe('openWorkflowNodeSession', () => {
     })
   })
 
+  it('write-recovery 异步落盘失败时同步兜底写入恢复文件', async () => {
+    mocks.asyncWriteJsonError = new Error('async write boom')
+    const message = `${C().uiMessages.writeOkHistoryFailed} 细节`
+    mocks.repoWrite.mockRejectedValueOnce(new Error(message))
+    await openWorkflowNodeSession(makeInput())
+    const opts = mocks.createDshSession.mock.calls[0]![0] as {
+      onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>
+    }
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'writer', taskId: 'workflow-task-sync' }))
+      .rejects.toThrow(message)
+    const dir = join(cwd, '.inkmind', C().paths.workflowRunsDir, 'run-1', 'write-recovery')
+    const files = await readdir(dir)
+    expect(files).toHaveLength(1)
+    const saved = JSON.parse(await readFile(join(dir, files[0]!), 'utf-8')) as Record<string, unknown>
+    expect(saved).toMatchObject({
+      runId: 'run-1', nodeId: 'p-1', visit: 1, attempt: 1, filePath: '正文/001.txt',
+      operation: 'create', attemptedContent: '待恢复',
+    })
+    expect(mocks.writeLog).not.toHaveBeenCalledWith('error', 'workflow', expect.stringContaining('write_recovery_failed'))
+  })
+
+  it('write-recovery 异步与同步落盘均失败时记录错误日志并继续抛出原错误', async () => {
+    mocks.asyncWriteJsonError = new Error('async write boom')
+    mocks.syncWriteJsonError = new Error('sync write boom')
+    const message = `${C().uiMessages.writeOkHistoryFailed} 细节`
+    mocks.repoWrite.mockRejectedValueOnce(new Error(message))
+    await openWorkflowNodeSession(makeInput())
+    const opts = mocks.createDshSession.mock.calls[0]![0] as {
+      onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<unknown>
+    }
+    await expect(opts.onWrite({ relPath: '正文/001.txt', content: '待恢复', agentId: 'writer', taskId: 'workflow-task-fail' }))
+      .rejects.toThrow(message)
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'error', 'workflow', expect.stringContaining('write_recovery_failed path='),
+    )
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'error', 'workflow', expect.stringContaining('sync write boom'),
+    )
+    const dir = join(cwd, '.inkmind', C().paths.workflowRunsDir, 'run-1', 'write-recovery')
+    expect(await readdir(dir)).toEqual([])
+  })
+
   it('getWriteBaseline：存在文件返回原文，缺失/.inkmind 路径返回 null', async () => {
     await mkdir(join(cwd, '正文'), { recursive: true })
     await writeFile(join(cwd, '正文', '001.txt'), '基线', 'utf-8')
@@ -235,5 +303,13 @@ describe('disposeWorkflowNodeSession', () => {
     const session = { dispose: vi.fn(async () => { throw new Error('dispose boom') }) }
     await expect(disposeWorkflowNodeSession(session as never, { cwd })).resolves.toBeUndefined()
     expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('node_session_dispose_failed'))
+  })
+
+  it('清理草稿抛错时只留痕不阻断销毁', async () => {
+    const session = { dispose: vi.fn(async () => undefined) }
+    mocks.discardDraftsForTask.mockImplementationOnce(() => { throw new Error('draft boom') })
+    await expect(disposeWorkflowNodeSession(session as never, { cwd, taskId: 'task-fail' })).resolves.toBeUndefined()
+    expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('node_draft_discard_failed'))
+    expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('draft boom'))
   })
 })

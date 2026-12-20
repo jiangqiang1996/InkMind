@@ -738,6 +738,10 @@ test('EA-05: 时间轴全按钮走查（视图切换/刻度面板/检查器/菜�
   // 「删除事件」→ 磁盘中移除（dock 选中项）
   const itemCount = await page.locator('.tl-item').count()
   await inspector.getByRole('button', { name: '删除事件' }).click()
+  const deleteEventDialog = page.locator('.n-dialog').filter({ hasText: '删除事件' })
+  await expect(deleteEventDialog).toBeVisible()
+  await deleteEventDialog.getByRole('button', { name: '删除' }).click()
+  await expect(deleteEventDialog).toBeHidden()
   await expect(page.locator('.tl-dock-chip').filter({ hasText: '早朝改' })).toHaveCount(0, { timeout: 10_000 })
   expect(await page.locator('.tl-item').count()).toBe(itemCount)
 

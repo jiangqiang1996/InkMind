@@ -347,7 +347,10 @@ function stubReadFile(routes: ReadRoute[] = [], defaultsOverrides: Record<string
         return result
       }
     }
-    return writtenFiles.get(normalized) ?? 'file content'
+    if (writtenFiles.has(normalized)) return writtenFiles.get(normalized)!
+    return isStatusFilePath(normalized)
+      ? JSON.stringify({ schemaVersion: 3, files: {}, directories: {} })
+      : 'file content'
   })
 }
 

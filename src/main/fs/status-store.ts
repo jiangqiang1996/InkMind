@@ -258,10 +258,11 @@ export class StatusStore {
       parsed = JSON.parse(snapshot.raw) as Record<string, unknown>
     } catch (error) {
       writeLog('warn', 'main', `status_corrupt_json path=${statusPath} detail=${describeErrorDetail(error)}`)
+      if (options.noCreate) throw new Error('状态文件损坏，无法确认文件锁定状态，已拒绝写入')
       return StatusStore.backupAndRebuild(cwd, statusPath, snapshot, '状态文件 JSON 损坏', generation)
     }
 
-    return StatusStore.rebuild(cwd, statusPath, snapshot, parsed, generation)
+    return StatusStore.rebuild(cwd, statusPath, snapshot, parsed, generation, options.noCreate)
   }
 
   private static async cacheAndReturn(
@@ -389,6 +390,7 @@ export class StatusStore {
     snapshot: StatusSnapshot,
     data: Record<string, unknown>,
     generation: number,
+    readOnly: boolean,
   ): Promise<StatusStore> {
     const schemaVersion = data.schemaVersion
     // 两张表缺省即空表（v3 初始形态允许只写一张表）；出现非法形态才按 schema 无效处理
@@ -401,6 +403,7 @@ export class StatusStore {
       if (!normalized.changed && !directories.changed) {
         return StatusStore.cacheAndReturn(cwd, normalizedData, snapshot.revision, generation)
       }
+      if (readOnly) throw new Error('状态文件损坏或形态无效，无法确认文件锁定状态，已拒绝写入')
       const rebuilt = await StatusStore.backupAndReplace(
         cwd,
         statusPath,
@@ -412,6 +415,7 @@ export class StatusStore {
       return StatusStore.cacheAndReturn(cwd, rebuilt.data, rebuilt.revision, generation)
     }
 
+    if (readOnly) throw new Error('状态文件损坏或形态无效，无法确认文件锁定状态，已拒绝写入')
     return StatusStore.backupAndRebuild(cwd, statusPath, snapshot, '状态文件 schema 无效', generation)
   }
 

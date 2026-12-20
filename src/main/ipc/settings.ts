@@ -514,7 +514,7 @@ function describeModelServiceStatus(status: number): string {
 // currentRoot 非空时另做双向嵌套守卫（目标在旧根内 / 旧根在目标内都拒绝）：
 // 前者会把整个工作空间嵌进旧根遗留的目录壳——迁移「成功」但旧根目录仍是数据唯一副本的
 // 父目录，用户事后清理「旧目录」会整份删掉工作空间；后者会在新根里残留旧根整层陌生目录。
-function validateMigrationPath(toPath: string, currentRoot?: string | null): void {
+function validateMigrationPath(toPath: string, currentRoot?: string | null): string {
   // 空值/空白串/内嵌 NUL 已由 SETTINGS_WORKSPACE_MIGRATE handler 入口的 requireString 拒绝
   // （validation.ts requireString 与共享实现同口径），此处不重复校验
   // 拒绝路径遍历：任意 .. 段都可能逃出预期边界
@@ -523,13 +523,15 @@ function validateMigrationPath(toPath: string, currentRoot?: string | null): voi
   const resolved = normalize(resolve(toPath))
   if (parse(resolved).root === resolved) throw invalidSettingsInput('工作空间迁移路径不得指向根目录')
   if (currentRoot) {
-    if (pathContains(currentRoot, toPath)) {
+    const normalizedCurrent = resolve(currentRoot)
+    if (pathContains(normalizedCurrent, resolved)) {
       throw invalidSettingsInput('工作空间迁移目标不能位于当前工作空间内部：迁移会把数据嵌进旧目录，请选择旧工作空间之外的目录')
     }
-    if (pathContains(toPath, currentRoot)) {
+    if (pathContains(resolved, normalizedCurrent)) {
       throw invalidSettingsInput('工作空间迁移目标不能是当前工作空间的上级目录：迁移后旧目录会残留成新工作空间内的一层陌生目录，请选择与旧工作空间无包含关系的目录')
     }
   }
+  return resolved
 }
 
 export function registerSettingsIpc(windowManager: WindowManager): void {
@@ -1548,9 +1550,10 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
   })
 
   ipcMain.handle(C().ipcChannels.SETTINGS_WORKSPACE_MIGRATE, async (event, data) => {
-    const toPath = requireString(requireRecord(data, '工作空间迁移参数无效'), 'toPath', '工作空间迁移参数无效')
-    // fail-fast：窗口关闭与搬迁编排之前先按当前工作空间根做全量校验（含双向嵌套守卫）
-    validateMigrationPath(toPath, await getWorkspaceRoot())
+    const rawToPath = requireString(requireRecord(data, '工作空间迁移参数无效'), 'toPath', '工作空间迁移参数无效')
+    // fail-fast：窗口关闭与搬迁编排之前先按当前工作空间根做全量校验（含双向嵌套守卫）；
+    // 校验返回规范化绝对路径，后续存在性检查与落盘统一使用它，避免相对路径按进程 cwd 固化
+    const toPath = validateMigrationPath(rawToPath, await getWorkspaceRoot())
     if (!existsSync(toPath)) throw invalidSettingsInput('工作空间迁移目标目录不存在')
     let isDirectory = false
     try { isDirectory = statSync(toPath).isDirectory() } catch { /* handled below */ }
@@ -1819,6 +1822,14 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const root = await requireWorkspaceRoot()
       await reseedAgentConfig(join(root, INKMIND_DIR))
     })
+    // 重种子会覆盖工具/技能绑定、目录映射、作用域与代理 preset：技能目录与词库缓存必须失效，
+    // 并向已打开窗口广播两类消费面同步刷新（运行中会话下次装配直读新文件）。
+    const { invalidateSkillCatalog } = await import('../skills/skill-provider.js')
+    invalidateSkillCatalog()
+    const { invalidateFlavorLexiconCache } = await import('../skills/body-inspect-context.js')
+    invalidateFlavorLexiconCache()
+    windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
+    windowManager.broadcastRendererConfigChanged({ kind: 'customAgents' })
     return { success: true }
   })
 

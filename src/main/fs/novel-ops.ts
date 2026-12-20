@@ -18,6 +18,7 @@ import { writeLog } from '../logger.js'
 import { convergeNovelStructure } from './novel-structure-converge.js'
 import { findNovelCover } from './novel-cover.js'
 import { normalizePathSegmentForCompare } from '../../shared/rel-path.js'
+import { hasForeignLiveTaskLease } from './background-lease.js'
 
 import { describeError } from '../../shared/error-text.js'
 // AGENTS.md 种子正文模板（写入用户文件的出厂文案；{name} 为展示名占位符）：
@@ -430,13 +431,16 @@ export async function updateNovelImportState(
 /** 启动自愈：把上一进程遗留的 importing 记录归一为 unfinished。
  *  在途导入只存在于内存登记里，进程重启后没有任何导入还在跑；不归一会让这些书永远打不开。 */
 export async function healStalledImportStates(recordsPath: string): Promise<number> {
+  const isLiveImport = (novel: NovelItem): boolean => (
+    typeof novel.path === 'string' && novel.path !== '' && hasForeignLiveTaskLease(novel.path)
+  )
   const config = await readLocalRecords(recordsPath)
-  const stalled = config.novels.filter(novel => novel.importState === 'importing')
+  const stalled = config.novels.filter(novel => novel.importState === 'importing' && !isLiveImport(novel))
   if (stalled.length === 0) return 0
   await withConfigWriteLock(async () => {
     const fresh = await readLocalRecords(recordsPath)
     for (const novel of fresh.novels) {
-      if (novel.importState === 'importing') novel.importState = 'unfinished'
+      if (novel.importState === 'importing' && !isLiveImport(novel)) novel.importState = 'unfinished'
     }
     await writeJson(recordsPath, fresh)
   })
@@ -736,9 +740,14 @@ async function readLocalRecords(path: string): Promise<{ novels: NovelItem[] }> 
   } catch (err) {
     throw new Error(`小说列表记录损坏：${path}`, { cause: err })
   }
-  // 结构校验：novels 必须是数组，否则视为记录损坏
+  // 结构校验：novels 必须是数组，否则视为记录损坏；元素级剔除 null/标量/数组，
+  // 避免单条坏记录把列表、删除、自愈等整条链路打成英文 TypeError
   if (!Array.isArray(parsed?.novels)) throw new Error(`小说列表记录损坏：${path}`)
-  return parsed as { novels: NovelItem[] }
+  const novels = parsed.novels.filter((entry): entry is NovelItem => (
+    entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+  ))
+  // 保留 workspaceRoot/uiPreferences 等其余配置字段：读-改-写入口以此对象整档回写 config.json
+  return { ...parsed, novels }
 }
 
 export function assertNovelPath(workspaceRoot: string, novelPath: unknown, novelId?: string): void {

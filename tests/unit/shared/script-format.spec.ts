@@ -344,6 +344,37 @@ describe('script-format / 路径与区间', () => {
 `)
     expect(doc.scenes[0].blocks.map(block => block.type)).toEqual(['action', 'action', 'action', 'dialogue'])
     expect(doc.scenes[0].blocks[3]).toMatchObject({ character: '正常角色', text: '是对白' })
+    expect(doc.issues.some(item => item.code === 'scene-heading-invalid')).toBe(false)
+  })
+
+  it('普通「场」字头动作不产生阻断错误；多词时间与相对路径文件名归一正确', () => {
+    const doc = parseScript(`〔集〕第1集 测试
+
+场1 内景 客厅 夜 雨
+场内灯光骤暗。
+场景一转，众人来到院中。
+场记：不是对白
+场长：也不是对白
+`, { fileName: '正文/0001-夜雨.script' })
+    expect(doc.scenes[0].heading).toMatchObject({ location: '客厅', time: '夜 雨' })
+    expect(doc.scenes[0].blocks.map(block => block.type)).toEqual(['action', 'action', 'action', 'action'])
+    expect(doc.issues.some(item => item.severity === 'error')).toBe(false)
+    expect(doc.header.title).toBe('第1集 测试')
+    const untitled = parseScript('场1 内景 客厅 夜\n> 无标题。\n', { fileName: '正文/0006-转折.script' })
+    expect(untitled.header.title).toBe('转折')
+  })
+
+  it('对白前缀括号只剥离首个表演提示，保留台词末尾括号；独立括号行不被贪婪吞并', () => {
+    const doc = parseScript(`〔集〕第1集 测试
+
+场1 内景 客厅 夜
+沈砚：（低声）你来了（笑）
+（甲）乙（丙）
+`, { fileName: '0001-测试.script' })
+    expect(doc.scenes[0].blocks[0]).toMatchObject({ type: 'dialogue', character: '沈砚', parenthetical: '低声', text: '你来了（笑）' })
+    expect(doc.scenes[0].blocks[1]).toMatchObject({ type: 'action', text: '（甲）乙（丙）' })
+    const normalized = normalizeScriptContent(serializeScript(doc), { fileName: '0001-测试.script' })
+    expect(normalized).toContain('沈砚（低声）：你来了（笑）')
   })
 
   it('支持完整剧本元素：场次修饰、旁白/画外音、字幕、音效、音乐、镜头、动作与转场', () => {

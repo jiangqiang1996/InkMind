@@ -462,6 +462,12 @@ watch(() => props.path, path => { orientation.value = loadOrientation(path) }, {
 // ── 停靠条（未定位事件；拖入画布落位）──
 const dockGhost = ref<{ x: number; y: number; text: string } | null>(null)
 let dockDrag: { itemId: string; startX: number; startY: number; moved: boolean } | null = null
+function detachChipDragListeners(): void {
+  window.removeEventListener('pointermove', onChipPointerMove)
+  window.removeEventListener('pointerup', onChipPointerUp)
+  window.removeEventListener('pointercancel', onChipPointerCancel)
+  window.removeEventListener('blur', onChipPointerCancel)
+}
 function onChipPointerDown(event: PointerEvent, item: TimelineItem): void {
   if (event.button !== 0) return
   selectedId.value = item.id
@@ -469,6 +475,8 @@ function onChipPointerDown(event: PointerEvent, item: TimelineItem): void {
   ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
   window.addEventListener('pointermove', onChipPointerMove)
   window.addEventListener('pointerup', onChipPointerUp)
+  window.addEventListener('pointercancel', onChipPointerCancel)
+  window.addEventListener('blur', onChipPointerCancel)
 }
 function onChipPointerMove(event: PointerEvent): void {
   if (!dockDrag) return
@@ -481,9 +489,13 @@ function onChipPointerMove(event: PointerEvent): void {
   const item = doc.value.items.find(candidate => candidate.id === dockDrag?.itemId)
   dockGhost.value = { x: event.clientX - rect.left + 8, y: event.clientY - rect.top + 8, text: item && item.title !== '' ? item.title : '（未命名）' }
 }
+function onChipPointerCancel(): void {
+  detachChipDragListeners()
+  dockDrag = null
+  dockGhost.value = null
+}
 function onChipPointerUp(event: PointerEvent): void {
-  window.removeEventListener('pointermove', onChipPointerMove)
-  window.removeEventListener('pointerup', onChipPointerUp)
+  detachChipDragListeners()
   const current = dockDrag
   dockDrag = null
   dockGhost.value = null
@@ -623,7 +635,7 @@ const menuEntries = computed<MenuEntry[]>(() => {
     { id: 'open-chapter', label: '定位到章纲', disabled: !entry, action: () => { if (entry) emit('open-chapter', entry.path) } },
     { id: 'clear-anchor', label: '移入未定位', disabled: !model || !isPositioned(model, view.value, doc.value.marks), action: () => { selectedId.value = current.itemId; clearSelectedAnchor() } },
     { id: 'ask-ai', label: '对 AI 下指令', action: () => { selectedId.value = current.itemId; askAiSelected() } },
-    { id: 'remove', label: '删除事件', danger: true, action: () => { selectedId.value = current.itemId; removeSelected() } },
+    { id: 'remove', label: '删除事件', danger: true, action: () => { selectedId.value = current.itemId; void removeSelected() } },
   ]
 })
 /** 菜单钳制在画布容器内（容器 overflow:hidden，靠边时不做钳制会让末项被裁掉） */
@@ -651,9 +663,12 @@ function onDocumentPointerDown(event: PointerEvent): void {
 // ── 检查器 ──
 function onInspectorInput(): void {
   saveState.value = 'dirty'
+  const snapshot = serializeTimeline(doc.value)
   if (!inspectorEditing) {
-    history.record(serializeTimeline(doc.value))
+    history.record(snapshot)
     inspectorEditing = true
+  } else {
+    history.amend(snapshot)
   }
   schedulePersist()
 }
@@ -778,9 +793,16 @@ function clearSelectedAnchor(): void {
   else clearTimeAnchor(item)
   afterModelMutation()
 }
-function removeSelected(): void {
+async function removeSelected(): Promise<void> {
   const item = selectedItem.value
   if (!item) return
+  const ok = await confirm({
+    title: '删除事件',
+    content: `确定删除事件「${item.title || '（未命名）'}」吗？删除后可从版本历史恢复。`,
+    positiveText: '删除',
+    negativeText: '取消',
+  })
+  if (!ok) return
   onItemRemove(item.id)
 }
 function askAiSelected(): void {
@@ -796,6 +818,7 @@ function undo(): void {
   const parsed = parseTimeline(snapshot)
   if (!parsed.ok) return
   editingMark = null
+  inspectorEditing = false
   doc.value = parsed.doc
   selectedId.value = null
   saveState.value = 'dirty'
@@ -807,6 +830,7 @@ function redo(): void {
   const parsed = parseTimeline(snapshot)
   if (!parsed.ok) return
   editingMark = null
+  inspectorEditing = false
   doc.value = parsed.doc
   selectedId.value = null
   saveState.value = 'dirty'
@@ -1014,6 +1038,7 @@ async function flushOutlineNow(): Promise<boolean> {
 const unregisterPendingSave = registerPendingSave({
   hasPending: hasUnsavedOutline,
   flush: flushOutlineNow,
+  path: () => props.path,
 })
 
 // ── 键盘（画布加速；源码面交给 CodeMirror；条目键盘交互归画布）──
@@ -1098,8 +1123,9 @@ onBeforeUnmount(() => {
   unregisterEscape?.()
   unregisterEscape = null
   window.removeEventListener('pointerdown', onDocumentPointerDown)
-  window.removeEventListener('pointermove', onChipPointerMove)
-  window.removeEventListener('pointerup', onChipPointerUp)
+  detachChipDragListeners()
+  dockDrag = null
+  dockGhost.value = null
   unsubscribeFileChange?.()
   unsubscribeFileChange = null
   unsubscribeTreeChange?.()

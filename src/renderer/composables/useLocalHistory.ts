@@ -12,6 +12,8 @@ interface LocalHistoryController<T> {
   canRedo: ComputedRef<boolean>
   /** 记录一次新状态（变更后调用）；与当前状态相同的快照不入栈 */
   record(next: T): void
+  /** 原地修订当前快照（同一次连续输入的后继字符），不新增撤销步也不清空重做栈 */
+  amend(next: T): void
   /** 清空历史并把当前状态设为 next（如读盘完成、外部热刷新重载） */
   reset(next: T): void
   /** 撤销：返回应恢复的快照；无可撤销返回 null */
@@ -35,6 +37,10 @@ export function useLocalHistory<T>(initial: T, limit: number): LocalHistoryContr
     past.value = [...past.value, present.value].slice(-limit)
     present.value = next
     future.value = []
+  }
+
+  function amend(next: T): void {
+    present.value = next
   }
 
   function reset(next: T): void {
@@ -62,5 +68,5 @@ export function useLocalHistory<T>(initial: T, limit: number): LocalHistoryContr
     return next
   }
 
-  return { canUndo, canRedo, record, reset, undo, redo }
+  return { canUndo, canRedo, record, amend, reset, undo, redo }
 }

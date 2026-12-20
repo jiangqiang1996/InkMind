@@ -182,7 +182,8 @@ const INTERIOR_TOKEN_RE = /^(内景|外景|内外景|内\/外|外\/内|内外|�
 const NUMBERED_SCENE_HEADING_RE = /^(\d+)\s*[.、．]\s*(内景|外景|内外景|内\/外|外\/内|内外|内|外)\s*(.*)$/
 // 对白：角色[（表演提示）]：台词。角色名排除括号与冒号，避免把「（低声）」当角色。
 const DIALOGUE_RE = /^([^：:（(\s][^：:（(]{0,23})(?:[（(]([^）)]*)[）)])?\s*[：:]\s*(.*)$/
-const PARENTHETICAL_RE = /^[（(](.*)[）)]$/
+const PARENTHETICAL_LINE_RE = /^[（(]([^（）()]*)[）)]$/
+const LEADING_PARENTHETICAL_RE = /^[（(]([^（）()]*)[）)]\s*/
 // 非对白的独立元素行：前缀标签 + 冒号 + 内容（标签原件保留在 block.label）。
 const ELEMENT_CUES: ReadonlyArray<{ type: ScriptBlockType; pattern: RegExp }> = [
   { type: 'narration', pattern: /^(旁白|画外音|内心独白|独白|内心|画外|O\.S\.|OS|V\.O\.|VO)[：:]\s*(.*)$/i },
@@ -393,10 +394,17 @@ function parseHeadingFields(raw: string): ScriptSceneHeading {
       time = tokens[0] ?? ''
     }
   } else if (tokens.length >= 2) {
-    // 格式契约是「地点 时间」；地点/时间都允许自由文本，右侧最后一个 token 归时间，
-    // 保证任意时间的结构编辑往返不把时间并入地点（旧实现仅在命中 TIME_WORDS 时才拆）。
-    location = tokens.slice(0, -1).join(' ')
-    time = tokens[tokens.length - 1] ?? ''
+    // 格式契约是「地点 时间」：右侧连续的时间词（如「夜 雨」/「日/夜」）整体归时间；
+    // 末 token 不是已知时间词时仍按自由文本时间兜底（保持任意时间文本往返不并入地点）
+    let splitIndex = tokens.length
+    while (splitIndex > 0 && isTimeToken(tokens[splitIndex - 1] ?? '')) splitIndex -= 1
+    if (splitIndex === tokens.length) {
+      location = tokens.slice(0, -1).join(' ')
+      time = tokens[tokens.length - 1] ?? ''
+    } else {
+      location = tokens.slice(0, splitIndex).join(' ')
+      time = tokens.slice(splitIndex).join(' ')
+    }
   }
   return { modifier, interior, location, time, raw: raw.trim() }
 }
@@ -506,8 +514,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       finaliseCurrent(index)
       inHeader = false
       const explicit = sceneMatch.offset >= 0
-      let number = explicit ? sceneMatch.offset : lastNumber + 1
-      if (!explicit) number = lastNumber + 1
+      const number = explicit ? sceneMatch.offset : lastNumber + 1
       if (seenNumbers.has(number)) {
         issue(issues, 'error', 'scene-number-duplicate', `场号 ${number} 重复`, lineNo)
       }
@@ -526,8 +533,8 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       continue
     }
 
-    // 以「场」开头但解析失败：给出明确错误，按动作兜底，不静默吞内容
-    if (/^场(?:景)?\s*\S/.test(line)) {
+    // 以「场」开头且带内外景结构的畸形场次头给明确错误；普通动作/角色行（场记：/场内…/场景一转…）按内容解析
+    if (/^场(?:景)?[^\s\d：:、.．]\S*\s+(?:内景|外景|内外景|内\/外|外\/内|内外|内|外)(?:\s|$)/.test(line)) {
       issue(issues, 'error', 'scene-heading-invalid', '场次头格式无效，应为「场N 内景/外景 地点 时间」', lineNo)
     }
 
@@ -559,7 +566,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       continue
     }
 
-    const parenthetical = line.match(PARENTHETICAL_RE)
+    const parenthetical = line.match(PARENTHETICAL_LINE_RE)
     if (parenthetical) {
       current.blocks.push({ type: 'parenthetical', text: parenthetical[1]?.trim() ?? '', line: lineNo })
       continue
@@ -607,7 +614,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
       const character = dialogue[1].trim()
       const cueParenthetical = dialogue[2]?.trim() ?? ''
       const speech = dialogue[3] ?? ''
-      const innerParenthetical = speech.match(PARENTHETICAL_RE)
+      const innerParenthetical = speech.match(LEADING_PARENTHETICAL_RE)
       const block: ScriptBlock = {
         type: 'dialogue',
         character,
@@ -633,8 +640,9 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
   finaliseCurrent(lines.length)
 
   if (!header.title) {
+    const baseFileName = options.fileName?.replace(/\\/g, '/').split('/').pop() ?? ''
     const fallback = options.defaultTitle?.trim()
-      || (options.fileName ? splitChapterFileName(options.fileName).title : '')
+      || (baseFileName ? splitChapterFileName(baseFileName).title : '')
     if (fallback) header.title = fallback
     else issue(issues, 'warning', 'missing-title', '缺少剧本标题（在文件首行写「〔集〕第N集 标题」）', 1)
   }

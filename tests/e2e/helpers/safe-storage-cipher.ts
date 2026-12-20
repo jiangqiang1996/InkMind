@@ -5,7 +5,7 @@
  * 读取侧不识别任何明文前缀（`plain:xxx` 形态一律判「密文格式无效」）。Playwright 测试进程是纯
  * Node，拿不到 Electron safeStorage，故起一个一次性 Electron 主进程把明文加密成同形态密文回传。
  *
- * 密文与 profile 绑定（Electron 43 的 safeStorage 按 userData 目录的 Local State 派生密钥）：
+ * 密文与 profile 绑定（Electron 的 safeStorage 按 userData 目录的 Local State 派生密钥）：
  * 同一台机器同一用户下，换一个 --user-data-dir 加密的密文在目标目录解不开（实测 DPAPI 密文
  * 头部同为 v10 但解密报「密文不像是加密过的」）。故 userDataDir 必填，且必须是待测会话的同一
  * userData 目录（launchElectronSession 的 configBase/.inkmind），由调用方先建目录再加密。

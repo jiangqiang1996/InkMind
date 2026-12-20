@@ -56,7 +56,7 @@ describe('resumeIncompleteWorkflows', () => {
       : [run('run-x', 'running', '2026-01-01T00:00:00Z')])
     await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
     expect(mocks.listRuns).toHaveBeenCalledTimes(1)
-    expect(mocks.listRuns).toHaveBeenCalledWith('/ws/nv-1', 'nv-1')
+    expect(mocks.listRuns).toHaveBeenCalledWith('/ws/nv-1', 'nv-1', Number.POSITIVE_INFINITY)
     expect(mocks.resumeWorkflow).toHaveBeenCalledTimes(1)
     expect(mocks.resumeWorkflow).toHaveBeenCalledWith(
       { windowManager, cwd: '/ws/nv-1', novelId: 'nv-1', agentDir: join('/ws', '.inkmind') },
@@ -126,6 +126,14 @@ describe('resumeIncompleteWorkflows', () => {
     mocks.writeRun.mockRejectedValueOnce(new Error('磁盘只读'))
     await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
     expect(mocks.resumeWorkflow).toHaveBeenCalledWith(expect.anything(), 'run-new')
+  })
+
+  it('恢复入口返回 null（已终态/快照缺失被收口）时不记录已启动', async () => {
+    mocks.listRuns.mockResolvedValue([run('run-skip', 'running', '2026-01-01T00:00:00Z')])
+    mocks.resumeWorkflow.mockResolvedValue(null as never)
+    await resumeIncompleteWorkflows({ windowManager, workspaceRoot: '/ws' })
+    expect(mocks.writeLog).toHaveBeenCalledWith('info', 'workflow', expect.stringContaining('startup_resume_skipped novel=nv-1 run=run-skip'))
+    expect(mocks.writeLog).not.toHaveBeenCalledWith('info', 'workflow', expect.stringContaining('startup_resume_started'))
   })
 
   it('workflowActiveHint 取自常量文案', () => {

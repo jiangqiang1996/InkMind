@@ -14,7 +14,7 @@ import type { NovelItem } from '../../shared/types/index.js'
 /** 本进程内在途判定（三个内存登记表）：工作流活动运行 / 在途导入 / 无窗后台会话（委派与工作流引擎）。
  *  CLI 进程没有 windowManager 与任务登记，传 null 即只作内存表空判（无窗车道在 CLI 内不可并发）。 */
 function isNovelBusyInProcess(novelId: string, windowManager: WindowManager | null | undefined): boolean {
-  return hasActiveWorkflowRun(novelId) || isImportRunning(novelId) || (windowManager?.hasBackgroundCwd?.(novelId) ?? false)
+  return hasActiveWorkflowRun(novelId, true) || isImportRunning(novelId) || (windowManager?.hasBackgroundCwd?.(novelId) ?? false)
 }
 
 /** 单本在途判定（本进程内存登记 + 跨进程磁盘租约/导入态）：删除守卫与工作空间迁移/恢复出厂

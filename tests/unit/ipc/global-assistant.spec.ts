@@ -55,13 +55,15 @@ const { mockSessionManager, mockGetSessionManager } = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/main/ipc/agent.js', () => ({ getSessionManager: mockGetSessionManager }))
 
-const { mockGetWorkspaceRoot, mockGetAppConfigPath } = vi.hoisted(() => ({
+const { mockGetWorkspaceRoot, mockGetAppConfigPath, mockReadAppConfigStrict } = vi.hoisted(() => ({
   mockGetWorkspaceRoot: vi.fn(),
   mockGetAppConfigPath: vi.fn(() => '/cfg/app.json'),
+  mockReadAppConfigStrict: vi.fn(),
 }))
 vi.mock('../../../src/main/fs/workspace-init.js', () => ({
   getWorkspaceRoot: mockGetWorkspaceRoot,
   getAppConfigPath: mockGetAppConfigPath,
+  readAppConfigStrict: mockReadAppConfigStrict,
 }))
 
 const { mockCreateNovel } = vi.hoisted(() => ({
@@ -129,10 +131,17 @@ vi.mock('../../../src/main/mcp/mcp-config.js', () => ({
   saveMcpConfigText: mockSaveMcpConfigText,
 }))
 
-const { mockInstallSkills, mockUninstallSkill, mockLoadSkillBindings, mockCreateSkill } = vi.hoisted(() => ({
+const {
+  mockInstallSkills,
+  mockUninstallSkill,
+  mockResolveSkillEnableStates,
+  mockSaveSkillBindings,
+  mockCreateSkill,
+} = vi.hoisted(() => ({
   mockInstallSkills: vi.fn(),
   mockUninstallSkill: vi.fn(),
-  mockLoadSkillBindings: vi.fn(),
+  mockResolveSkillEnableStates: vi.fn(async () => new Map<string, { enabled: boolean; state: string }>()),
+  mockSaveSkillBindings: vi.fn(async (_agentDir: string, _updater: unknown) => undefined),
   mockCreateSkill: vi.fn(async (agentDir: string, spec: { id: string; bindAgentIds?: string[] }) => ({
     id: spec.id,
     path: `${agentDir}/skills/${spec.id}`,
@@ -142,14 +151,9 @@ const { mockInstallSkills, mockUninstallSkill, mockLoadSkillBindings, mockCreate
 vi.mock('../../../src/main/skills/skills-manager.js', () => ({
   installSkillsFromDirectory: mockInstallSkills,
   uninstallSkill: mockUninstallSkill,
-  loadSkillBindings: mockLoadSkillBindings,
+  resolveSkillEnableStates: mockResolveSkillEnableStates,
+  saveSkillBindings: mockSaveSkillBindings,
   createSkill: mockCreateSkill,
-}))
-// 绑定落盘改走 agent-config.persistSkillBindings（settings 队列内直写，不再调 skills-manager.saveSkillBindings）
-const { mockPersistSkillBindings } = vi.hoisted(() => ({ mockPersistSkillBindings: vi.fn() }))
-vi.mock('../../../src/main/fs/agent-config.js', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../../src/main/fs/agent-config.js')>()),
-  persistSkillBindings: mockPersistSkillBindings,
 }))
 const { mockWriteLog } = vi.hoisted(() => ({ mockWriteLog: vi.fn() }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mockWriteLog }))
@@ -310,6 +314,8 @@ beforeEach(() => {
   fsFault.lstat = null
   mockGetSessionManager.mockReturnValue(mockSessionManager)
   mockGetWorkspaceRoot.mockResolvedValue('/root')
+  mockReadAppConfigStrict.mockReset()
+  mockReadAppConfigStrict.mockResolvedValue({ workspaceRoot: '/root', novels: [] })
   mockWindowManager.getNovelIdByWebContents.mockReturnValue(null)
   mockWindowManager.getListWebContents.mockReturnValue(LIST_SENDER)
   mockIsSafeRelativePath.mockImplementation((v: unknown): v is string => typeof v === 'string' && !!v && !v.includes('..'))
@@ -1201,20 +1207,34 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
   })
 
   it('绑定：全量设置单代理绑定，trim + 去重 + 滤空，保留其他代理条目', async () => {
-    mockLoadSkillBindings.mockResolvedValue({ other: ['keep'] })
+    mockResolveSkillEnableStates.mockResolvedValue(new Map())
     const params: ManageSkillsActionParams = { operation: 'bind', agentId: BINDABLE_AGENT as ManageSkillsActionParams['agentId'], skillIds: [' s1 ', 's1', '  ', 's2'] }
     const result = await confirmCard(propose('manageSkills', params).id)
     expect(result.status).toBe('executed')
     const labels = agentLabels()
     expect(result.result?.message).toBe(`代理「${labels[BINDABLE_AGENT as keyof typeof labels]}」的技能绑定已更新`)
-    expect(mockPersistSkillBindings).toHaveBeenCalledWith(agentDir, { other: ['keep'], [BINDABLE_AGENT]: ['s1', 's2'] })
+    expect(mockSaveSkillBindings).toHaveBeenCalledWith(agentDir, expect.any(Function))
+    const updater = mockSaveSkillBindings.mock.calls.at(-1)![1] as (current: Record<string, string[]>) => Record<string, string[]>
+    expect(updater({ other: ['keep'] })).toEqual({ other: ['keep'], [BINDABLE_AGENT]: ['s1', 's2'] })
+  })
+
+  it('绑定过滤停用技能：已停用技能不进入绑定并触发缓存失效入口', async () => {
+    mockResolveSkillEnableStates.mockResolvedValue(new Map([
+      ['s1', { enabled: false, state: 'off' }],
+      ['s2', { enabled: true, state: 'on' }],
+    ]))
+    const result = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['s1', 's2'] }).id)
+    expect(result.status).toBe('executed')
+    const updater = mockSaveSkillBindings.mock.calls.at(-1)![1] as (current: Record<string, string[]>) => Record<string, string[]>
+    expect(updater({})).toEqual({ [BINDABLE_AGENT]: ['s2'] })
   })
 
   it('绑定清空（全空白技能列表）：落空数组，日志展示「（空）」', async () => {
-    mockLoadSkillBindings.mockResolvedValue({})
+    mockResolveSkillEnableStates.mockResolvedValue(new Map())
     const result = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['  '] }).id)
     expect(result.status).toBe('executed')
-    expect(mockPersistSkillBindings).toHaveBeenCalledWith(agentDir, { [BINDABLE_AGENT]: [] })
+    const updater = mockSaveSkillBindings.mock.calls.at(-1)![1] as (current: Record<string, string[]>) => Record<string, string[]>
+    expect(updater({})).toEqual({ [BINDABLE_AGENT]: [] })
     expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('skills=（空）'))
   })
 
@@ -1228,7 +1248,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
     expect(result.result?.message).toBe('技能管理操作无效')
     expect(mockInstallSkills).not.toHaveBeenCalled()
     expect(mockUninstallSkill).not.toHaveBeenCalled()
-    expect(mockPersistSkillBindings).not.toHaveBeenCalled()
+    expect(mockSaveSkillBindings).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -1239,7 +1259,18 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
     const result = await confirmCard(propose('manageSkills', params).id)
     expect(result.status).toBe('failed')
     expect(result.result?.message).toBe(message)
-    expect(mockPersistSkillBindings).not.toHaveBeenCalled()
+    expect(mockSaveSkillBindings).not.toHaveBeenCalled()
+  })
+
+  it('绑定拒绝：技能 ID 非字符串或格式非法时拒绝执行（不落盘）', async () => {
+    for (const skillIds of [[42], ['bad/id']]) {
+      const result = await confirmCard(propose('manageSkills', {
+        operation: 'bind', agentId: BINDABLE_AGENT, skillIds,
+      } as unknown as ManageSkillsActionParams).id)
+      expect(result.status).toBe('failed')
+      expect(result.result?.message).toBe('技能绑定格式无效')
+    }
+    expect(mockSaveSkillBindings).not.toHaveBeenCalled()
   })
 
   it('绑定拒绝：未知代理（真实工作空间下注册表查无此人）', async () => {
@@ -1250,7 +1281,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
       const result = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: 'ghost', skillIds: ['s1'] }).id)
       expect(result.status).toBe('failed')
       expect(result.result?.message).toBe('代理 ID 无效: ghost')
-      expect(mockPersistSkillBindings).not.toHaveBeenCalled()
+      expect(mockSaveSkillBindings).not.toHaveBeenCalled()
     } finally {
       await rm(root, { recursive: true, force: true })
       mockGetWorkspaceRoot.mockResolvedValue('/root')
@@ -1540,5 +1571,38 @@ describe('global:list-agents 代理清单与技能参数上限', () => {
 
     await expect(chat()({ sender: LIST_SENDER } as never, { text: 'hi', agentId: 'custom-novel' }))
       .rejects.toThrow('不可在列表页使用')
+  })
+})
+
+describe('执行器：factoryReset 忙判定', () => {
+  it('会话存在活动任务时拒绝恢复出厂并返回忙碌原因', async () => {
+    mockGetSessionManager.mockReturnValue({
+      ...mockSessionManager,
+      hasActiveTasks: vi.fn(() => true),
+    })
+    const card = propose('factoryReset', {})
+
+    const result = await confirmCard(card.id)
+
+    expect(result.status).toBe('failed')
+    expect(result.result?.message).toBe(C().factoryReset.ui.busy)
+    expect(mockReadAppConfigStrict).toHaveBeenCalled()
+  })
+
+  it('小说处于在途导入时同样拒绝恢复出厂', async () => {
+    mockGetSessionManager.mockReturnValue({
+      ...mockSessionManager,
+      hasActiveTasks: vi.fn(() => false),
+    })
+    mockReadAppConfigStrict.mockResolvedValueOnce({
+      workspaceRoot: '/root',
+      novels: [{ id: 'nv-1', name: '书甲', path: join('/root', 'nv-1'), importState: 'importing' }],
+    })
+    const card = propose('factoryReset', {})
+
+    const result = await confirmCard(card.id)
+
+    expect(result.status).toBe('failed')
+    expect(result.result?.message).toBe(C().factoryReset.ui.busy)
   })
 })

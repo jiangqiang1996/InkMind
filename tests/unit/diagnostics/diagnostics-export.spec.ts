@@ -1,12 +1,85 @@
 /** 诊断包导出：完整/精简模式、zstd 会话解码原文保留、密钥/ auth 排除与配置现场收集。 */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { unzipSync, strFromU8 } from 'fflate'
 
 const state = vi.hoisted(() => ({ userData: '' }))
+
+// 选择性故障注入：默认全部透传真实 fs/logger/fflate，仅命中标记路径/开关时制造边界分支。
+const fsFaults = vi.hoisted(() => ({
+  readFileFail: null as ((path: string) => boolean) | null,
+  readFileOverride: null as ((path: string) => string | undefined) | null,
+  statFail: null as ((path: string) => boolean) | null,
+  renameFail: null as ((from: string, to: string) => boolean) | null,
+  rmFail: null as ((path: string) => boolean) | null,
+  rmCalls: [] as Array<{ path: string; force: unknown }>
+}))
+const loggerFaults = vi.hoisted(() => ({ failFlush: false }))
+const fflateFaults = vi.hoisted(() => ({ manifestOnly: false }))
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    readFile: (async (...args: unknown[]) => {
+      const filePath = String(args[0])
+      if (fsFaults.readFileFail?.(filePath)) {
+        throw Object.assign(new Error(`mock readFile failure: ${filePath}`), { code: 'EIO' })
+      }
+      const override = fsFaults.readFileOverride?.(filePath)
+      if (override !== undefined) return override
+      return (actual.readFile as (...a: unknown[]) => Promise<unknown>)(...args)
+    }) as unknown as typeof actual.readFile,
+    stat: (async (...args: unknown[]) => {
+      const filePath = String(args[0])
+      if (fsFaults.statFail?.(filePath)) {
+        throw Object.assign(new Error(`mock stat failure: ${filePath}`), { code: 'EIO' })
+      }
+      return (actual.stat as (...a: unknown[]) => Promise<unknown>)(...args)
+    }) as unknown as typeof actual.stat,
+    rename: (async (...args: unknown[]) => {
+      if (fsFaults.renameFail?.(String(args[0]), String(args[1]))) {
+        throw new Error('mock rename failure')
+      }
+      return (actual.rename as (...a: unknown[]) => Promise<void>)(...args)
+    }) as unknown as typeof actual.rename,
+    rm: (async (...args: unknown[]) => {
+      const targetPath = String(args[0])
+      const options = (args[1] ?? {}) as { force?: unknown }
+      fsFaults.rmCalls.push({ path: targetPath, force: options.force })
+      if (fsFaults.rmFail?.(targetPath)) {
+        await (actual.rm as (...a: unknown[]) => Promise<void>)(...args).catch(() => undefined)
+        throw new Error('mock rm failure')
+      }
+      return (actual.rm as (...a: unknown[]) => Promise<void>)(...args)
+    }) as unknown as typeof actual.rm
+  }
+})
+
+vi.mock('../../../src/main/logger.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/logger.js')>()
+  return {
+    ...actual,
+    flushLogs: async () => {
+      if (loggerFaults.failFlush) throw new Error('mock flush failure')
+      return actual.flushLogs()
+    }
+  }
+})
+
+vi.mock('fflate', async importOriginal => {
+  const actual = await importOriginal<typeof import('fflate')>()
+  return {
+    ...actual,
+    zipSync: ((data: Record<string, Uint8Array>, options?: unknown) => {
+      if (fflateFaults.manifestOnly) return actual.zipSync({ 'manifest.json': data['manifest.json'] }, options as never)
+      return actual.zipSync(data, options as never)
+    }) as typeof actual.zipSync
+  }
+})
 
 vi.mock('electron', () => ({
   app: {
@@ -42,7 +115,19 @@ function fflateEntries(zipBytes: Uint8Array): Record<string, string> {
   return Object.fromEntries(Object.entries(unzipped).map(([name, data]) => [name, strFromU8(data)]))
 }
 
+function resetFaults(): void {
+  fsFaults.readFileFail = null
+  fsFaults.readFileOverride = null
+  fsFaults.statFail = null
+  fsFaults.renameFail = null
+  fsFaults.rmFail = null
+  fsFaults.rmCalls = []
+  loggerFaults.failFlush = false
+  fflateFaults.manifestOnly = false
+}
+
 beforeEach(async () => {
+  resetFaults()
   resetLoggerForTest()
   root = await mkdtemp(join(tmpdir(), 'inkmind-diag-test-'))
   state.userData = join(root, 'user-data')
@@ -123,6 +208,7 @@ beforeEach(async () => {
 }, 60_000)
 
 afterEach(async () => {
+  resetFaults()
   resetLoggerForTest()
   if (root) await rm(root, { recursive: true, force: true })
 })
@@ -240,5 +326,238 @@ describe('buildDiagnosticsArchive', () => {
     } finally {
       await rm(emptyRoot, { recursive: true, force: true })
     }
+  }, 60_000)
+})
+
+describe('buildDiagnosticsArchive 边界与容错', () => {
+  it('重复条目跳过并留痕：同 id 多作品 AGENTS.md 只导出首份', async () => {
+    const novelA = join(workspaceRoot, 'novel-dup-a')
+    const novelB = join(workspaceRoot, 'novel-dup-b')
+    await mkdir(novelA, { recursive: true })
+    await mkdir(novelB, { recursive: true })
+    await writeFile(join(novelA, 'AGENTS.md'), 'AGENTS_DUP_FIRST', 'utf-8')
+    await writeFile(join(novelB, 'AGENTS.md'), 'AGENTS_DUP_SECOND', 'utf-8')
+    await writeFile(join(state.userData, 'config.json'), JSON.stringify({
+      workspaceRoot,
+      novels: [
+        { id: 'dup-novel', name: '甲', path: novelA, author: '作者甲', createdAt: '2026-12-19T00:00:00.000Z', lastOpenedAt: null, chapterCount: 1 },
+        { id: 'dup-novel', name: '乙', path: novelB, author: '作者乙', createdAt: '2026-12-19T00:00:00.000Z', lastOpenedAt: null, chapterCount: 1 }
+      ],
+      uiPreferences: {},
+      defaultAuthorName: '作者甲'
+    }), 'utf-8')
+
+    const zipPath = join(root, 'diag-dup.zip')
+    await buildDiagnosticsArchive(zipPath, { mode: 'full' })
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+
+    expect(manifest.skipped).toContain('重复条目已跳过: config/novels/dup-novel/AGENTS.md')
+    expect(entries['config/novels/dup-novel/AGENTS.md']).toContain('AGENTS_DUP_FIRST')
+    expect(entries['config/novels/dup-novel/AGENTS.md']).not.toContain('AGENTS_DUP_SECOND')
+    expect(entries['summary/diagnostics-summary.md']).toContain('- 重复条目已跳过: config/novels/dup-novel/AGENTS.md')
+  }, 60_000)
+
+  it('单文件超限与诊断包总上限跳过；会话因容量上限标记 decodeError', async () => {
+    const MAX = 32 * 1024 * 1024
+    const logsDir = join(workspaceRoot, 'logs')
+    await rm(join(logsDir, 'inkmind-2026-12-19.log'), { force: true })
+    const names = [
+      'inkmind-2026-12-20.log',
+      'inkmind-2026-12-21.log',
+      'inkmind-2026-12-22.log',
+      'inkmind-2026-12-23.log',
+      'inkmind-2026-12-24.log'
+    ]
+    for (const name of names) await writeFile(join(logsDir, name), 'placeholder', 'utf-8')
+
+    const big = 'a'.repeat(MAX)
+    const tooBig = 'a'.repeat(MAX + 1)
+    fflateFaults.manifestOnly = true
+    fsFaults.readFileOverride = (filePath) => {
+      const normalized = filePath.replace(/\\/g, '/')
+      if (names.slice(0, 4).some(name => normalized.endsWith(`/logs/${name}`))) return big
+      if (normalized.endsWith(`/logs/${names[4]}`)) return tooBig
+      return undefined
+    }
+
+    const zipPath = join(root, 'diag-over-limit.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'full' })
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+
+    expect(manifest.skipped).toEqual(expect.arrayContaining([
+      `超过单文件上限已跳过: logs/${names[4]} (${tooBig.length} bytes)`,
+      expect.stringContaining('超过诊断包总上限已跳过:'),
+      '会话 session-001 因容量上限跳过'
+    ]))
+    expect(manifest.files).toEqual(expect.arrayContaining(names.slice(0, 4).map(name => `logs/${name}`)))
+    expect(manifest.files).not.toContain(`logs/${names[4]}`)
+    expect(manifest.skippedFiles).toBeGreaterThanOrEqual(3)
+    expect(result.fileCount).toBe(5)
+    expect(result.totalBytes).toBeGreaterThan(MAX * 4)
+  }, 120_000)
+
+  it('应用配置损坏：readAppConfigStrict 失败不阻断导出，缺失日志目录读取失败忽略', async () => {
+    const configPath = join(state.userData, 'config.json')
+    await writeFile(configPath, '{broken', 'utf-8')
+    await utimes(configPath, new Date('2030-01-01T00:00:00.000Z'), new Date('2030-01-01T00:00:00.000Z'))
+
+    const zipPath = join(root, 'diag-corrupt-config.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'full' })
+    expect(result.mode).toBe('full')
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+    expect(manifest.files).not.toContain('logs/inkmind-2026-12-19.log')
+    expect(Object.keys(entries).some(name => name.startsWith('logs/'))).toBe(false)
+    const summary = JSON.parse(entries['config/workspace-summary.json']) as any
+    expect(summary.workspaceInitialized).toBe(false)
+    expect(summary.workspaceRoot).toBeNull()
+  }, 60_000)
+
+  it('日志冲刷失败与模型/设置配置读取失败均软失败，不阻断基础诊断包', async () => {
+    loggerFaults.failFlush = true
+    fsFaults.readFileFail = (filePath) => {
+      const normalized = filePath.replace(/\\/g, '/')
+      return normalized.endsWith('/.inkmind/models.json') || normalized.endsWith('/.inkmind/settings.yaml')
+    }
+
+    const zipPath = join(root, 'diag-read-fail.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'full' })
+    expect(result.mode).toBe('full')
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+    expect(manifest.files).not.toContain('config/models.json')
+    expect(manifest.files).not.toContain('config/settings.yaml')
+    expect(manifest.files).toContain('config/agent-presets.yml')
+    expect(manifest.files).toContain('environment.json')
+  }, 60_000)
+
+  it('配置快照边界：过大跳过、非法 JSON/YAML 原文回退、读取失败日志跳过、工作流运行排序与文件树 stat 回退', async () => {
+    const inkmind = join(workspaceRoot, '.inkmind')
+    await writeFile(join(inkmind, 'custom-agents.json'), 'a'.repeat(4 * 1024 * 1024 + 1), 'utf-8')
+    await writeFile(join(inkmind, 'font-sizes.json'), '{ "broken": [1,', 'utf-8')
+    await writeFile(join(inkmind, 'agent-presets.yml'), 'broken: [unclosed', 'utf-8')
+    const run2 = join(inkmind, 'workflow-runs', 'run-2')
+    await mkdir(run2, { recursive: true })
+    await writeFile(join(run2, 'notes.txt'), 'RUN_TWO_MARKER', 'utf-8')
+    const marker = join(workspaceRoot, 'stat-fail-marker.txt')
+    await writeFile(marker, 'marker', 'utf-8')
+
+    fsFaults.statFail = (filePath) => filePath.replace(/\\/g, '/').endsWith('/stat-fail-marker.txt')
+    fsFaults.readFileFail = (filePath) => filePath.replace(/\\/g, '/').endsWith('/logs/inkmind-2026-12-19.log')
+
+    const zipPath = join(root, 'diag-config-edge.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'full' })
+    expect(result.mode).toBe('full')
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+
+    expect(manifest.files).not.toContain('config/custom-agents.json')
+    expect(manifest.files).not.toContain('logs/inkmind-2026-12-19.log')
+    expect(manifest.files).toEqual(expect.arrayContaining([
+      'config/font-sizes.json',
+      'config/agent-presets.yml',
+      'config/workflow-runs/run-1/events.jsonl',
+      'config/workflow-runs/run-2/notes.txt'
+    ]))
+    expect(manifest.skipped).toEqual(expect.arrayContaining([
+      '配置快照过大已跳过: custom-agents.json',
+      expect.stringContaining('日志读取失败: inkmind-2026-12-19.log')
+    ]))
+    expect(entries['config/font-sizes.json']).toContain('{ "broken": [1,')
+    expect(entries['config/agent-presets.yml']).toContain('broken: [unclosed')
+    const workspaceSummary = JSON.parse(entries['config/workspace-summary.json']) as any
+    expect(workspaceSummary.fileTree).toContainEqual({ path: 'stat-fail-marker.txt', type: 'file' })
+  }, 60_000)
+
+  it('会话收集边界：stat 失败过滤、按 mtime 排序、异常 zstd 解码跳过，精简事件不解析/字符串 error/未知类型', async () => {
+    const sessionsDir = join(workspaceRoot, '.inkmind', 'sessions')
+    const sess1 = join(sessionsDir, '--nv--', 'sess-1', 'session.v4.jsonl.zstd')
+    const sess2Dir = join(sessionsDir, '--nv--', 'sess-2')
+    await mkdir(sess2Dir, { recursive: true })
+    const sess2 = join(sess2Dir, 'session.v4.jsonl.zstd')
+    const craftedLines = [
+      JSON.stringify({ foo: 'bar' }),
+      JSON.stringify('plain string'),
+      JSON.stringify({ type: 'error', error: `fail key=${SECRET_KEY}` }),
+      'not valid json'
+    ].join('\n') + '\n'
+    await writeFile(sess2, zstdCompressSync(Buffer.from(craftedLines, 'utf-8')))
+
+    const sessFailDir = join(sessionsDir, '--nv--', 'sess-fail')
+    await mkdir(sessFailDir, { recursive: true })
+    await writeFile(
+      join(sessFailDir, 'session.v4.jsonl.zstd'),
+      zstdCompressSync(Buffer.from('{"type":"session"}\n', 'utf-8'))
+    )
+
+    const sessBadDir = join(sessionsDir, '--nv--', 'sess-bad')
+    await mkdir(sessBadDir, { recursive: true })
+    const sessBad = join(sessBadDir, 'session.v4.jsonl.zstd')
+    await writeFile(sessBad, Buffer.from('not-a-zstd-stream', 'utf-8'))
+
+    await utimes(sess1, new Date('2026-12-18T00:00:00.000Z'), new Date('2026-12-18T00:00:00.000Z'))
+    await utimes(sess2, new Date('2026-12-19T00:00:00.000Z'), new Date('2026-12-19T00:00:00.000Z'))
+    await utimes(sessBad, new Date('2026-12-17T00:00:00.000Z'), new Date('2026-12-17T00:00:00.000Z'))
+
+    fsFaults.statFail = (filePath) => filePath.replace(/\\/g, '/').endsWith('/sess-fail/session.v4.jsonl.zstd')
+
+    const zipPath = join(root, 'diag-sessions-edge.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'minimal' })
+    expect(result.mode).toBe('minimal')
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+
+    const index = JSON.parse(entries['sessions/index.json']) as any[]
+    expect(index).toHaveLength(3)
+    expect(index.map(item => item.originalPath)).toEqual([
+      '--nv--/sess-2/session.v4.jsonl.zstd',
+      '--nv--/sess-1/session.v4.jsonl.zstd',
+      '--nv--/sess-bad/session.v4.jsonl.zstd'
+    ])
+    expect(index[0].alias).toBe('session-001')
+    expect(index[2].decodeError).toEqual(expect.any(String))
+    expect(index[2].exported).toBeUndefined()
+    expect(manifest.skipped.some((item: string) => item.startsWith('会话解码失败已跳过 session-003:'))).toBe(true)
+
+    const diagLines = entries['sessions/diagnostics/session-001.jsonl']
+      .trimEnd()
+      .split('\n')
+      .map(line => JSON.parse(line) as any)
+    expect(diagLines).toHaveLength(4)
+    expect(diagLines[0]).toMatchObject({ line: 1, type: 'unknown', keys: ['foo'] })
+    expect(diagLines[1]).toMatchObject({ line: 2, type: 'unparsed' })
+    expect(diagLines[2].type).toBe('error')
+    expect(diagLines[2].error).toContain('***')
+    expect(diagLines[2].error).not.toContain(SECRET_KEY)
+    expect(diagLines[3]).toMatchObject({ line: 4, type: 'unparsed' })
+  }, 60_000)
+
+  it('原子写 rename 失败时回滚清理临时文件并抛出原错误（rm 清理失败也不掩盖）', async () => {
+    const zipPath = join(root, 'diag-rename-fail.zip')
+    fsFaults.renameFail = () => true
+    fsFaults.rmFail = (target) => target.replace(/\\/g, '/').includes('/.tmp-')
+
+    await expect(buildDiagnosticsArchive(zipPath, { mode: 'minimal' })).rejects.toThrow('mock rename failure')
+    const tmpCalls = fsFaults.rmCalls.filter(call => call.path.replace(/\\/g, '/').includes('/.tmp-'))
+    expect(tmpCalls.length).toBeGreaterThan(0)
+    expect(tmpCalls[0].force).toBe(true)
+    const names = await readdir(root)
+    expect(names.some(name => name.startsWith('.tmp-'))).toBe(false)
+  }, 60_000)
+
+  it('walkFiles readdir 失败时忽略该目录（sessions 路径被文件占据仍可导出）', async () => {
+    const sessionsDir = join(workspaceRoot, '.inkmind', 'sessions')
+    await rm(sessionsDir, { recursive: true, force: true })
+    await writeFile(sessionsDir, 'not-a-directory', 'utf-8')
+
+    const zipPath = join(root, 'diag-sessions-path-file.zip')
+    const result = await buildDiagnosticsArchive(zipPath, { mode: 'minimal' })
+    expect(result.mode).toBe('minimal')
+    const entries = fflateEntries(await readFile(zipPath))
+    const manifest = JSON.parse(entries['manifest.json']) as any
+    expect(Object.keys(entries).some(name => name.startsWith('sessions/'))).toBe(false)
+    expect(manifest.files).not.toContain('sessions/index.json')
   }, 60_000)
 })

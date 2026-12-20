@@ -341,5 +341,32 @@ describe('StatusStore', () => {
       }
       await expect(readStatusFile(statusPath, 'utf-8')).resolves.toBe('{}')
     })
+
+    it('台账 JSON 损坏时 fail-closed 拒绝装载且不重写/备份', async () => {
+      await mkdir(join(tmpDir, '.inkmind'), { recursive: true })
+      const statusPath = join(tmpDir, '.inkmind', 'status.json')
+      await writeFile(statusPath, '{broken', 'utf-8')
+      await expect(StatusStore.loadForRead(tmpDir)).rejects.toThrow('状态文件损坏')
+      await expect(readStatusFile(statusPath, 'utf-8')).resolves.toBe('{broken')
+      expect(existsSync(`${statusPath}.bak`)).toBe(false)
+    })
+
+    it('台账 schema 非法时 fail-closed 拒绝装载且不重写', async () => {
+      await mkdir(join(tmpDir, '.inkmind'), { recursive: true })
+      const statusPath = join(tmpDir, '.inkmind', 'status.json')
+      const legacy = JSON.stringify({ schemaVersion: 2, files: {} })
+      await writeFile(statusPath, legacy, 'utf-8')
+      await expect(StatusStore.loadForRead(tmpDir)).rejects.toThrow('状态文件损坏或形态无效')
+      await expect(readStatusFile(statusPath, 'utf-8')).resolves.toBe(legacy)
+    })
+
+    it('台账条目形态需规范化时 fail-closed 拒绝装载且不重写', async () => {
+      await mkdir(join(tmpDir, '.inkmind'), { recursive: true })
+      const statusPath = join(tmpDir, '.inkmind', 'status.json')
+      const dirty = JSON.stringify({ schemaVersion: 3, files: { '正文/a.txt': { status: 'locked' } }, directories: {} })
+      await writeFile(statusPath, dirty, 'utf-8')
+      await expect(StatusStore.loadForRead(tmpDir)).rejects.toThrow('状态文件损坏或形态无效')
+      await expect(readStatusFile(statusPath, 'utf-8')).resolves.toBe(dirty)
+    })
   })
 })

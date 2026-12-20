@@ -110,12 +110,37 @@ function normalizeFieldKey(raw: string): string {
     .trim()
 }
 
+function unwrapOuterParentheses(value: string): string | null {
+  const open = value[0]
+  const close = open === '（' ? '）' : open === '(' ? ')' : ''
+  if (!close || value[value.length - 1] !== close) return null
+  let depth = 0
+  for (let index = 0; index < value.length; index++) {
+    if (value[index] === open) depth += 1
+    else if (value[index] === close) {
+      depth -= 1
+      if (depth === 0 && index < value.length - 1) return null
+    }
+  }
+  return depth === 0 ? value.slice(1, -1).trim() : null
+}
+
 function stripValueDecorations(raw: string): string {
-  return normalizeDigits(raw)
-    .replace(/[（(][^）)]*[)）]/g, '')
+  let value = normalizeDigits(raw)
     .replace(/\*\*/g, '')
     .replace(/^[：:\s]+/, '')
     .trim()
+  // 整个值被一对括号包住（如「（60-120 秒）」）先脱外层，再清除其余注释性括号组
+  for (;;) {
+    const unwrapped = unwrapOuterParentheses(value)
+    if (
+      unwrapped === null || unwrapped === '' || unwrapped === value
+      || !/\d/.test(unwrapped)
+      || !/^[\d\s.~～\-–—至到秒分钟小时minsecs]+$/i.test(unwrapped)
+    ) break
+    value = unwrapped
+  }
+  return value.replace(/[（(][^）)]*[)）]/g, '').replace(/^[：:\s]+/, '').trim()
 }
 
 /** 解析非负整数区间：支持「a-b」「a–b」「a~b」「a 至 b」，以及单值（单值按 min=max） */
@@ -130,30 +155,24 @@ export function parseFlexibleRange(raw: string, maxAllowed = Number.MAX_SAFE_INT
   return { min, max }
 }
 
-/** 解析时长区间（返回秒）：支持秒与分钟单位（如 60-120 秒 / 1-2 分钟 / 90秒 / 40-45 分钟） */
+/** 解析时长区间（返回秒）：支持秒与分钟单位（如 60-120 秒 / 60秒-120秒 / 1-2 分钟 /
+ *  45分钟-60分钟 / 1分30秒-2分 / 1.5分钟 / 90秒） */
 export function parseDurationSecondsRange(raw: string): WordRange | null {
-  const cleaned = stripValueDecorations(raw).replace(/\s+/g, '')
+  const cleaned = stripValueDecorations(raw).replace(/\s+/g, '').toLowerCase()
   if (!cleaned) return null
-  const isMinute = /分|min/i.test(cleaned)
-  const secondsPart = /秒/.test(cleaned) && isMinute
-  // 复合写法：1分30秒-2分 / 1分30秒 等简单换算
-  if (secondsPart) {
-    const toSeconds = (token: string): number | null => {
-      const matched = /^(?:(\d+)(?:分(?:钟)?|min))?(?:(\d+)(?:秒|s))?$/i.exec(token)
-      if (!matched || (!matched[1] && !matched[2])) return null
-      return (Number(matched[1] ?? 0) * 60) + Number(matched[2] ?? 0)
-    }
-    const parts = cleaned.split(/[-–—~～至到]/)
-    if (parts.length > 2) return null
-    const min = toSeconds(parts[0])
-    const max = parts.length === 2 ? toSeconds(parts[1]) : min
-    if (min === null || max === null || min > max) return null
-    return { min, max }
+  const defaultUnitSeconds = /分|min/.test(cleaned) ? 60 : 1
+  const parts = cleaned.split(/[-–—~～至到]/)
+  if (parts.length === 0 || parts.length > 2 || parts.some(part => part === '')) return null
+  const toSeconds = (token: string): number | null => {
+    if (/^\d+(?:\.\d+)?$/.test(token)) return Number(token) * defaultUnitSeconds
+    const matched = /^(?:(\d+(?:\.\d+)?)(?:分钟|分|min))?(?:(\d+(?:\.\d+)?)(?:秒钟|秒|s))?$/.exec(token)
+    if (!matched || (!matched[1] && !matched[2])) return null
+    return Number(matched[1] ?? 0) * 60 + Number(matched[2] ?? 0)
   }
-  const range = parseFlexibleRange(cleaned, Number.MAX_SAFE_INTEGER)
-  if (!range) return null
-  if (isMinute) return { min: range.min * 60, max: range.max * 60 }
-  return range
+  const min = toSeconds(parts[0] ?? '')
+  const max = parts.length === 2 ? toSeconds(parts[1] ?? '') : min
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max) || min > max) return null
+  return { min, max }
 }
 
 function parseOutlineBatch(value: string): number | null {

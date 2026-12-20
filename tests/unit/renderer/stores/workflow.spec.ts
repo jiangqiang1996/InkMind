@@ -213,6 +213,12 @@ describe('运行历史与启动/中止', () => {
     expect(aiMode.activeMode).toBe('workflow')
     expect(aiMode.taskId).toBe('run-1')
 
+    // 活动运行仍在进行时，历史刷新用磁盘/实时快照更新 activeRun
+    const liveFresh = makeRun({ stats: { nodeRuns: 2, attempts: 3 } })
+    api.runs.mockResolvedValueOnce({ runs: [liveFresh] })
+    await store.loadRuns('nv-1')
+    expect(store.activeRun).toEqual(liveFresh)
+
     // 已忙（其他模式）时不抢占 aiMode
     store.activeRun = null
     aiMode.clear()
@@ -417,6 +423,11 @@ describe('实时事件订阅与状态归约', () => {
       visit: 2, attempt: 1, agentId: 'writer',
     })
     expect(JSON.stringify(store.activeRun)).toBe(before)
+    emit('nodeProgress', { runId: 'run-1', nodeId: promptId, visit: 1, attempt: 1, textDelta: '迟到' })
+    emit('nodeSettled', { runId: 'run-1', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1', visit: 2, attempt: 1, status: 'failed', error: '迟到' })
+    emit('transition', { runId: 'run-1', workflowId: 'wf-1', fromNodeId: promptId, toNodeId: reviewId, when: 'always' })
+    expect(JSON.stringify(store.activeRun)).toBe(before)
+    expect(store.nodeProgress).toEqual({})
 
     cleanup()
     expect(unsubscribed.sort()).toEqual(['complete', 'nodeProgress', 'nodeSettled', 'nodeStart', 'transition'])
@@ -454,6 +465,93 @@ describe('实时事件订阅与状态归约', () => {
     cleanup()
   })
 
+  it('complete 失败/中止收口：在途节点、访问与尝试状态同步落终态', async () => {
+    const store = useWorkflowStore()
+    await store.loadWorkflows('nv-1')
+    const cleanup = store.subscribeWorkflowEvents('nv-1')
+    api.runs.mockResolvedValue({ runs: [] })
+    const promptId = makeWorkflow().graph.entryNodeId!
+    const makeRunningRun = (runId: string): WorkflowRun => makeRun({
+      runId,
+      nodeStates: {
+        [promptId]: {
+          nodeId: promptId, kind: 'prompt', title: '执行', status: 'running',
+          visits: [{ visit: 1, status: 'running', startedAt: 't', attempts: [{ attempt: 1, status: 'running', startedAt: 't' }] }],
+        },
+      },
+    })
+    const failedRun = makeRunningRun('run-fail')
+    store.activeRun = failedRun
+    store.runs = [failedRun]
+    emit('complete', { runId: 'run-fail', workflowId: 'wf-1', status: 'failed', terminalReason: '失败' })
+    expect(store.activeRun!.nodeStates[promptId]!.status).toBe('failed')
+    expect(store.activeRun!.nodeStates[promptId]!.visits[0]!.status).toBe('failed')
+    expect(store.activeRun!.nodeStates[promptId]!.visits[0]!.attempts[0]!.status).toBe('failed')
+
+    const abortedRun = makeRunningRun('run-abort')
+    store.activeRun = abortedRun
+    store.runs = [abortedRun]
+    emit('complete', { runId: 'run-abort', workflowId: 'wf-1', status: 'aborted', terminalReason: '中止' })
+    expect(store.activeRun!.nodeStates[promptId]!.status).toBe('aborted')
+    expect(store.activeRun!.nodeStates[promptId]!.visits[0]!.status).toBe('aborted')
+    expect(store.activeRun!.nodeStates[promptId]!.visits[0]!.attempts[0]!.status).toBe('aborted')
+    await flush()
+    cleanup()
+  })
+
+  it('currentRunForEvents：从 runs 定位事件对应运行并接管 activeRun，未命中时忽略', async () => {
+    const store = useWorkflowStore()
+    await store.loadWorkflows('nv-1')
+    const cleanup = store.subscribeWorkflowEvents('nv-1')
+    const target = makeRun({ runId: 'run-in-history', nodeStates: {}, currentNodeId: undefined })
+    const other = makeRun({ runId: 'run-other' })
+    store.activeRun = other
+    store.runs = [target, other]
+    emit('nodeStart', {
+      runId: 'run-in-history', workflowId: 'wf-1', nodeId: 'p-1', kind: 'prompt', title: '执行',
+      visit: 1, attempt: 1, agentId: 'writer',
+    })
+    expect(store.activeRun?.runId).toBe('run-in-history')
+    expect(store.activeRun?.currentNodeId).toBe('p-1')
+    expect(store.activeRun?.nodeStates['p-1']).toMatchObject({ status: 'running' })
+
+    store.activeRun = other
+    store.runs = [other]
+    const before = JSON.stringify(store.activeRun)
+    emit('nodeStart', {
+      runId: 'run-not-found', workflowId: 'wf-1', nodeId: 'p-ignored', kind: 'prompt', title: '执行',
+      visit: 1, attempt: 1, agentId: 'writer',
+    })
+    expect(JSON.stringify(store.activeRun)).toBe(before)
+    cleanup()
+  })
+
+  it('nodeSettled 无既有尝试时兜底创建尝试并完成节点/访问结算', async () => {
+    const store = useWorkflowStore()
+    await store.loadWorkflows('nv-1')
+    const cleanup = store.subscribeWorkflowEvents('nv-1')
+    const run = makeRun({ runId: 'run-settled-fallback', nodeStates: {}, currentNodeId: undefined })
+    store.activeRun = run
+    store.runs = [run]
+    const promptId = makeWorkflow().graph.entryNodeId!
+    const verdict = { pass: true, summary: '通过', defects: [], requiredFixes: [] }
+    emit('nodeSettled', {
+      runId: 'run-settled-fallback', workflowId: 'wf-1', nodeId: promptId, kind: 'prompt', title: '执行节点 1',
+      visit: 1, attempt: 2, status: 'completed', handoffSummary: '产物摘要', verdict,
+    })
+    const state = store.activeRun!.nodeStates[promptId]!
+    expect(state.status).toBe('completed')
+    const visit = state.visits[0]!
+    expect(visit).toMatchObject({ visit: 1, status: 'completed', handoffSummary: '产物摘要' })
+    expect(visit.verdict).toEqual(verdict)
+    expect(visit.attempts).toEqual([
+      expect.objectContaining({
+        attempt: 2, status: 'completed', startedAt: expect.any(String), finishedAt: expect.any(String),
+      }),
+    ])
+    cleanup()
+  })
+
   it('当前 novel 不一致时事件忽略；切换后旧订阅清理', async () => {
     const store = useWorkflowStore()
     await store.loadWorkflows('nv-1')
@@ -470,6 +568,36 @@ describe('实时事件订阅与状态归约', () => {
 })
 
 describe('UI 状态辅助', () => {
+  it('activeWorkflow/hasActiveRun/liveRun/runProgress 随活动运行与节点状态变化', () => {
+    const store = useWorkflowStore()
+    expect(store.activeWorkflow).toBeNull()
+    expect(store.hasActiveRun).toBe(false)
+    expect(store.liveRun).toBeNull()
+    expect(store.runProgress).toEqual({ done: 0, total: 0, currentNodeId: null })
+    const workflow = makeWorkflow()
+    store.workflows = [workflow]
+    const running = makeRun({
+      status: 'running',
+      currentNodeId: 'p-2',
+      nodeStates: {
+        'p-1': { nodeId: 'p-1', kind: 'prompt', title: '一', status: 'completed', visits: [] },
+        'p-2': { nodeId: 'p-2', kind: 'review', title: '二', status: 'running', visits: [] },
+        'p-3': { nodeId: 'p-3', kind: 'prompt', title: '三', status: 'pending', visits: [] },
+      },
+    })
+    store.activeRun = running
+    expect(store.hasActiveRun).toBe(true)
+    expect(store.liveRun).toEqual(running)
+    expect(store.activeWorkflow).toEqual(workflow)
+    expect(store.runProgress).toEqual({ done: 1, total: 3, currentNodeId: 'p-2' })
+    store.activeRun = { ...running, workflowId: 'wf-missing' }
+    expect(store.activeWorkflow).toBeNull()
+    store.activeRun = { ...running, status: 'completed', currentNodeId: undefined }
+    expect(store.hasActiveRun).toBe(false)
+    expect(store.liveRun).toBeNull()
+    expect(store.runProgress).toEqual({ done: 0, total: 0, currentNodeId: null })
+  })
+
   it('togglePanel/setPanelOpen/findWorkflow/findRun/panelOpen 与 nodeProgress 截断', async () => {
     const store = useWorkflowStore()
     const workflow = makeWorkflow()

@@ -9,7 +9,7 @@
   ReadRegStr $R0 SHCTX "${UNINSTALL_APP_KEY}" "DisplayVersion"
   ${If} $R0 != ""
     ${VersionCompare} "$R0" "${VERSION}" $R1
-    ${If} $R1 == "2"
+    ${If} $R1 == "1"
       MessageBox MB_ICONSTOP|MB_OK "检测到已安装更高版本（$R0），本安装包版本为 ${VERSION}，禁止降级覆盖安装。$\r$\n如需降级，请先在「应用和功能」中卸载当前版本。"
       Quit
     ${EndIf}

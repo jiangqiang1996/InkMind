@@ -14,7 +14,7 @@
 // 模型传入的绝对路径逐项规范化匹配，普通上下文挂载与无 intent 请求均不具备导入授权。
 import { existsSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
-import { mkdir, writeFile, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { C } from '../../shared/app-config.js'
 import { isLoaderProtectedConfigPath, overrideValueMismatch } from '../app-config.js'
@@ -31,7 +31,8 @@ import { getAgentIdentity, type AgentIdentity } from './dsh-tools.js'
 import { saveGlobalAction } from './global-action-store.js'
 import { isMountedDir, resolveImportIntent, commitImportIntent, draftsRootDir } from './global-mount-registry.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
-import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
+import { assertCanonicalPathWithinRoot, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
+import { writeTextAtomically } from '../fs/json-ops.js'
 import { isTextFileName } from '../../shared/text-files.js'
 import { INKMIND_DIR, CONSTANTS_FILE } from '../../shared/protocol.js'
 import { getWorkspaceRoot, getAppConfigPath } from '../fs/workspace-init.js'
@@ -158,9 +159,13 @@ export function createSaveDraftTool() {
           }
         }
         if (!isTextFileName(fileName)) return errorText('EAGENT_PATH', `草稿文件仅支持文本扩展名: ${fileName}`)
+        const maxBytes = C().limits.readMaxBytes
+        if (Buffer.byteLength(raw.content, 'utf8') > maxBytes) return errorText('EAGENT_MODEL', `草稿内容过大（上限 ${maxBytes} 字节）`)
         const target = join(draftsRootDir(identity.agentDir), draftName, fileName)
+        assertCanonicalPathWithinRoot(identity.agentDir, target, { allowMissing: true, blockConfig: false })
         await mkdir(join(target, '..'), { recursive: true })
-        await writeFile(target, raw.content, 'utf-8')
+        assertCanonicalPathWithinRoot(identity.agentDir, target, { allowMissing: true, blockConfig: false })
+        await writeTextAtomically(target, raw.content)
         writeLog('info', 'main', `[global-tools] 草稿已保存: ${target} (${raw.content.length} 字符)`)
         return result(JSON.stringify({ ok: true, draftName, fileName, chars: raw.content.length }))
       } catch (err) {

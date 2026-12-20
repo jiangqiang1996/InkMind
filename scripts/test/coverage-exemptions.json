@@ -63,12 +63,6 @@
       "reason": "loadForRead 的两处窗口分支：①台账路径存在但 stat 被权限/句柄故障拒绝时的重抛（Windows 单测无法稳定构造 ACL/句柄拒绝；该分支必须重抛而不是回空表，否则锁台账读失败会被误判为「无锁」而放行写入）；②首次 stat 通过、装载读取已消失窗口的收口残留句（noCreate 主链已由受控注入用例覆盖，剩余为同窗口内的语句级残差）。两处都保证「查锁不落盘、读失败不放行」。"
     },
     {
-      "file": "src/main/mcp-server/external/capabilities.ts",
-      "maxUncoveredLines": 5,
-      "maxUncoveredFunctions": 3,
-      "reason": "外部模式的 IO/异常边界（5 行 + 3 个错误路径回调）：目录枚举失败回空（目录在枚举与递归之间被删除或权限变化）、正文文件在 stat 后不是普通文件、单文件读取在 stat 之后失败时按 skipped 逐文件回报、技能脚本执行器抛出的非边界异常原样上抛。这些都是外部文件系统竞态/第三方脚本故障的收口，单测临时目录无法稳定构造「stat 后消失/变成目录」与「脚本运行器内部非边界异常」，保留为逐文件容错与错误透传的纵深。"
-    },
-    {
       "file": "src/main/fs/chapter-title-check.ts",
       "maxUncoveredLines": 4,
       "maxUncoveredFunctions": 1,

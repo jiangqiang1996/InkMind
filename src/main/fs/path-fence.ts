@@ -98,9 +98,11 @@ export function validatePath(cwd: string, relPath: string): FencedPath {
   // 不含 '..' 段），必然仍落在 boundary 之内——越界裁决已由 nearestExistingRealPath 对 realPath 完成
   const canonicalRel = toNativePosix(relative(boundary, nearest.canonicalPath))
   const lexicalRel = toNativePosix(normalize(relPath))
-  // Windows 盘符绝对路径若已通过 realpath 边界（含 8.3 短名/长名等拼写差异），
-  // 按 canonical 投影还原为 relative 形——盘符冒号不是 NTFS 备用数据流。
-  const normalizedRel = /^[A-Za-z]:\//.test(lexicalRel) ? canonicalRel : lexicalRel
+  // 绝对路径若已通过 realpath 边界校验，统一按 canonical 投影还原为 relative 形：
+  // Windows 盘符绝对路径及 POSIX 绝对路径均还原；Windows 下 '/foo' 形态仍按原口径拒绝。
+  const normalizedRel = process.platform === 'win32'
+    ? (/^[A-Za-z]:\//.test(lexicalRel) ? canonicalRel : lexicalRel)
+    : (isAbsolute(relPath) ? canonicalRel : lexicalRel)
   if (normalizedRel === '..' || normalizedRel.startsWith('../') || normalizedRel.startsWith('/')) {
     throw new WorkspaceBoundaryError(relPath)
   }

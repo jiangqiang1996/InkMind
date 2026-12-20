@@ -272,6 +272,26 @@ describe('listNovels', () => {
     // 结构校验：novels 字段不是数组时不再静默返回空列表，而是抛「小说列表记录损坏」
     await expect(listNovels(workspaceRoot, recordsPath)).rejects.toThrow('损坏')
   })
+
+  it('novels 数组混入 null/标量/数组元素时过滤坏条目，读改写后保留其余配置字段', async () => {
+    const novel = await createNovel(workspaceRoot, { name: '正常记录' }, recordsPath)
+    const raw = JSON.parse(await readFile(recordsPath, 'utf-8')) as { novels: unknown[] }
+    raw.novels.push(null, 42, ['x'])
+    await writeFile(recordsPath, JSON.stringify({
+      ...raw,
+      workspaceRoot: '/ws-root',
+      uiPreferences: { themeVariant: 'dark' },
+    }), 'utf-8')
+    const records = await listNovelRecords(workspaceRoot, recordsPath)
+    expect(records.map(item => item.id)).toEqual([novel.id])
+    await deleteNovel(workspaceRoot, novel.id, false, recordsPath)
+    const after = JSON.parse(await readFile(recordsPath, 'utf-8')) as {
+      workspaceRoot?: string; uiPreferences?: { themeVariant?: string }; novels: unknown[]
+    }
+    expect(after.workspaceRoot).toBe('/ws-root')
+    expect(after.uiPreferences).toEqual({ themeVariant: 'dark' })
+    expect(after.novels).toEqual([])
+  })
 })
 
 describe('deleteNovel', () => {

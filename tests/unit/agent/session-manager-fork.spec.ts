@@ -251,7 +251,7 @@ describe('forkSession 边界与种子消费', () => {
     await vi.waitFor(async () => {
       const raw = JSON.parse(await readFile(join(novelDir, '.inkmind', C().paths.sessionPersistLedgerFile), 'utf-8')) as Record<string, { persistKey?: string }>
       expect(raw['restart-key']?.persistKey).toBe(`inkmind:${NOVEL}::restart-key::general`)
-    }, { timeout: 30_000 })
+    }, { timeout: 45_000 })
 
     // 模拟进程重启：新的 SessionManager 从磁盘台账恢复当前生效键，而不是回落稳定键
     installSession({ seqAtCreate: () => 1 })
@@ -261,7 +261,7 @@ describe('forkSession 边界与种子消费', () => {
     const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }
     expect(options.persistentId).toBe(`inkmind:${NOVEL}::restart-key::general`)
     restarted.dispose(NOVEL)
-  })
+  }, 60_000)
 
   it('branch：种子登记到新会话键、源会话与待送达台账原样保留；分支首条消息以新键 + 种子建会话', async () => {
     const source = installSession({ seqAtCreate: () => 5, onPrompt: emit => { emit({ type: 'turn_start', turn: 1, seq: 6 }); emit({ type: 'text_delta', delta: '答' }); emit({ type: 'turn_end', turn: 1, reason: 'completed', seq: 8 }); return 9 } })

@@ -2594,6 +2594,8 @@ export interface OutboundMcpServerConfig {
   maxOutputChars: number
   /** 对话任务表保留条数（超出后淘汰最旧条目，防止长期运行无限增长） */
   chatTaskRetentionLimit: number
+  /** 外部 MCP 章节草稿空闲回收时限（毫秒；超时未操作自动放弃，避免占位阻塞后续写入） */
+  authoringDraftTtlMs: number
   /** 版本历史清单的默认返回条数（外部调用可传 limit 覆盖） */
   versionListDefaultLimit: number
   /** 外部驱动模式的专属配置（提示词/格式规范/小说清单上限） */

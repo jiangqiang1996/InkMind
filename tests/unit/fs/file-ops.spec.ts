@@ -1120,6 +1120,21 @@ describe('importExternalEntries（系统外部文件/文件夹导入）', () => 
     })
   })
 
+  it('导入外部章纲文件命中标题唯一性校验：同标题条目拒绝且不落盘', async () => {
+    await withExternalDir(async external => {
+      const outlineDir = join(cwd, C().dirNames.chapterOutline)
+      await mkdir(outlineDir, { recursive: true })
+      await writeFile(join(outlineDir, '0001-初遇.md'), '# 初遇', 'utf-8')
+      const source = join(external, '0002-初遇.md')
+      await writeFile(source, '# 初遇', 'utf-8')
+      const result = await importExternalEntries(cwd, C().dirNames.chapterOutline, [source])
+      expect(result.entries).toEqual([])
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]!.reason).toContain('重复')
+      expect(existsSync(join(outlineDir, '0002-初遇.md'))).toBe(false)
+    })
+  })
+
   it('逐条容错：非法/缺失/配置目录/相对象路径只记 errors，其余条目照常导入', async () => {
     await withExternalDir(async external => {
       await writeFile(join(external, '可导入.md'), 'ok', 'utf-8')

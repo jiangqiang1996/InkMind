@@ -147,6 +147,12 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     expect(existsSync(join(inkmindDir, 'skills', ownSkillId, 'skill.json'))).toBe(false)
     // 其余缺失的出厂文件与种子标记照常落盘
     expect(existsSync(seedMarkerPath(inkmindDir))).toBe(true)
+    // 预置同名用户技能不得被登记为出厂交付，否则下次启动出厂同步会整包覆盖/回收
+    const marker = JSON.parse(await readFile(seedMarkerPath(inkmindDir), 'utf-8')) as { seededSkills: string[] }
+    expect(marker.seededSkills).not.toContain(ownSkillId)
+    await seedWorkspaceDefaults(wsRoot, inkmindDir)
+    expect(await readFile(join(inkmindDir, 'skills', ownSkillId, 'custom.txt'), 'utf-8')).toBe('用户内容')
+    expect(existsSync(join(inkmindDir, 'skills', ownSkillId, 'skill.json'))).toBe(false)
   }, 60_000)
 
   it('出厂工具矩阵整表可读：general 行进种子副本与台账，通用代理生效绑定非空', async () => {

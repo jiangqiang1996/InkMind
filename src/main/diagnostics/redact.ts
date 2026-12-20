@@ -37,9 +37,10 @@ export function redactPatterns(text: string, knownSecrets: readonly string[] = [
   out = out.replace(/((?:api[-_]?key|apikey|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|authorization)\s*[:=]\s*["']?)([^"'\s,;}\]]+)/gi, '$1***')
   out = out.replace(/([?&](?:key|api_key|apikey|token|access_token|auth)=)([^&\s#]+)/gi, '$1***')
   out = out.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, '$1***:***@')
-  out = out.replace(/C:\\Users\\[^\\\s"'`]+/gi, 'C:\\Users\\***')
+  out = out.replace(/([A-Za-z]:[\\/]Users[\\/])[^\\/\s"'`]+/gi, '$1***')
   out = out.replace(/C-Users-[A-Za-z0-9._-]+/g, 'C-Users-***')
   out = out.replace(/\/home\/[^/\s"'`]+/g, '/home/***')
+  out = out.replace(/\/Users\/[^/\s"'`]+/g, '/Users/***')
   return out
 }
 

@@ -9,7 +9,7 @@ import { ipcMain } from 'electron'
 import { dirname, join, isAbsolute, relative, resolve } from 'node:path'
 import { copyFile, lstat, mkdir, realpath } from 'node:fs/promises'
 import type { WindowManager } from '../window-manager.js'
-import { C } from '../../shared/app-config.js'
+import { C, compiledRegex } from '../../shared/app-config.js'
 import { pathContains } from '../fs/path-fence.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
@@ -62,10 +62,9 @@ import { isMountedDir, registerMountedPaths, registerImportIntent, clearMountedP
 import { getSessionManager } from './agent.js'
 import { assertAgentScopeForList, listScopedAgents } from './agent-scope.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
-import { persistSkillBindings } from '../fs/agent-config.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
 import { parseMcpConfig, saveMcpConfigText } from '../mcp/mcp-config.js'
-import { installSkillsFromDirectory, uninstallSkill, loadSkillBindings, createSkill } from '../skills/skills-manager.js'
+import { installSkillsFromDirectory, uninstallSkill, resolveSkillEnableStates, saveSkillBindings, createSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { writeLog } from '../logger.js'
 import { withSettingsFileLock, withConfigWriteLock } from '../settings/settings-write-queue.js'
@@ -724,19 +723,21 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       const agentId = params.agentId as string
       if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
       const agentLabel = await resolveSkillAgentLabel(agentDir, agentId)
-      // 绑定写入复用设置文件队列，避免与设置页/重种子交错；不走 skills-manager 的
-      // saveSkillBindings：withSettingsFileLock 是 AsyncLocalStorage 可重入锁，此处直接持
-      // settings 锁互斥即可（saveSkillBindings 的 skill→settings 锁序对纯绑定更新是多余一跳，
-      // 且本路径只需要 settings 互斥——取舍是绕过 skill 写锁，绑定写入不经 withSkillWriteLock）。
-      return withSettingsFileLock(async () => {
-        const skillIds = params.skillIds as string[]
-        const bindings = await loadSkillBindings(agentDir)
-        const next: Record<string, string[]> = { ...bindings, [agentId]: [...new Set(skillIds.map(id => id.trim()).filter(Boolean))] }
-        await persistSkillBindings(agentDir, next)
-        windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
-        writeLog('info', 'main', `[global-assistant] 技能绑定已更新 agent=${agentId} skills=${next[agentId].join(',') || '（空）'}`)
-        return { ok: true, message: `代理「${agentLabel}」的技能绑定已更新` }
-      })
+      const rawSkillIds = params.skillIds as string[]
+      if (rawSkillIds.some(id => typeof id !== 'string')) throw new Error('技能绑定格式无效')
+      const normalizedRaw = rawSkillIds.map(id => id.trim()).filter(id => id !== '')
+      if (normalizedRaw.length > C().validation.maxSkillIds
+        || normalizedRaw.some(id => !compiledRegex(C().validation.skillIdPattern).test(id))) {
+        throw new Error('技能绑定格式无效')
+      }
+      const states = await resolveSkillEnableStates(agentDir)
+      const unavailable = new Set([...states].filter(([, state]) => !state.enabled).map(([id]) => id))
+      const skillIds = [...new Set(normalizedRaw)].filter(id => !unavailable.has(id))
+      // 走 skills-manager.saveSkillBindings 单一入口：skill→settings 锁内读改写、触发技能目录/词库缓存失效
+      await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: skillIds }))
+      windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })
+      writeLog('info', 'main', `[global-assistant] 技能绑定已更新 agent=${agentId} skills=${skillIds.join(',') || '（空）'}`)
+      return { ok: true, message: `代理「${agentLabel}」的技能绑定已更新` }
     }
     if (params.operation === 'create') {
       if (!params.id || !params.content) throw new Error('缺少技能 ID 或正文')

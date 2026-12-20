@@ -157,6 +157,22 @@ describe('hasForeignLiveTaskLease', () => {
     expect(existsSync(leaseFileOf(novelDir, 'stale'))).toBe(false)
   })
 
+  it('缺少或非法心跳时间的租约按死租约清理（即使 PID 存活，防损坏残留永久占位）', () => {
+    stubKill('alive')
+    mkdirSync(leaseDirOf(novelDir), { recursive: true })
+    writeFileSync(leaseFileOf(novelDir, 'no-at'), JSON.stringify({ pid: 424242 }), 'utf-8')
+    writeFileSync(leaseFileOf(novelDir, 'bad-at'), JSON.stringify({ pid: 424242, at: 'not-a-date' }), 'utf-8')
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
+    expect(existsSync(leaseFileOf(novelDir, 'no-at'))).toBe(false)
+    expect(existsSync(leaseFileOf(novelDir, 'bad-at'))).toBe(false)
+  })
+
+  it('同 PID 但不在本进程心跳表的崩溃残留按死租约清理', () => {
+    writeForeignLease(novelDir, 'self-stale', { pid: process.pid, at: new Date().toISOString() })
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
+    expect(existsSync(leaseFileOf(novelDir, 'self-stale'))).toBe(false)
+  })
+
   it('损坏残留（非法 JSON）：false 且顺带清理', () => {
     mkdirSync(leaseDirOf(novelDir), { recursive: true })
     writeFileSync(leaseFileOf(novelDir, 'broken'), '{not-json', 'utf-8')

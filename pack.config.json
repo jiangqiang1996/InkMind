@@ -89,7 +89,7 @@
             "linux",
             "darwin"
           ],
-          "reason": "fpm 仅 darwin 宿主随 electron-builder 工具链附带、linux 宿主需系统安装 fpm；win 宿主无 fpm 且 v26 无 docker 回退"
+          "reason": "fpm 仅 darwin 宿主随 electron-builder 工具链附带、linux 宿主需系统安装 fpm（release workflow 已安装）；win 宿主无 fpm 且 v26 无 docker 回退"
         }
       },
       "flavors": {

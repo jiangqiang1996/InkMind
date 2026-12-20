@@ -1,6 +1,6 @@
 // 工作流引擎：单令牌状态机、审查回退、重试退避、中止、访问上限与崩溃检查点续跑
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtemp, readFile, mkdir, readdir } from 'node:fs/promises'
+import { mkdtemp, readFile, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../../helpers/cleanup.js'
@@ -20,7 +20,8 @@ vi.mock('../../../src/main/workflow/node-runner.js', () => ({
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mocks.writeLog }))
 
 import { WorkflowEngine, createFreshRun } from '../../../src/main/workflow/engine.js'
-import { readAttemptDetail, readRun } from '../../../src/main/workflow/run-store.js'
+import { readAttemptDetail, readRun, runDir } from '../../../src/main/workflow/run-store.js'
+import { activeWorkflowEntry, unregisterWorkflowRun } from '../../../src/main/workflow/run-registry.js'
 
 const original = structuredClone(C())
 let cwd = ''
@@ -318,6 +319,74 @@ describe('WorkflowEngine · 正常流程与持久化', () => {
     expect(run.nodeStates['p-1']!.status).toBe('failed')
     expect(mocks.executeNodeAttempt).toHaveBeenCalledTimes(4)
   })
+
+  it('审查节点访问上限跟随配套执行节点的 maxVisits（可超过全局默认值）', async () => {
+    const graph: WorkflowGraph = {
+      entryNodeId: 'p-1',
+      nodes: [prompt('p-1', { maxVisits: 6 }), review('r-1')],
+      edges: [
+        { id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' },
+        { id: 'e-2', from: 'r-1', to: 'p-1', when: 'fail' },
+      ],
+    }
+    setHandler(input => input.node.kind === 'prompt'
+      ? promptOutcome(input.node, input.visit, input.attempt)
+      : reviewOutcome(input.node, input.visit, input.attempt, input.visit < 6 ? verdictFail : verdictPass))
+    const { run } = await startEngine(graph)
+    expect(run.status).toBe('completed')
+    expect(run.nodeStates['p-1']!.visits).toHaveLength(6)
+    expect(run.nodeStates['r-1']!.visits).toHaveLength(6)
+  })
+
+  it('活动运行条目回调：isFinished 随引擎终态变化，run 返回实时运行对象', async () => {
+    const graph = singlePairGraph()
+    const run = createFreshRun({ runId: 'run-entry-callbacks', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    const entry = WorkflowEngine.start({
+      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true,
+    })
+    expect(entry.isFinished()).toBe(false)
+    expect(entry.run()).toBe(run)
+    await entry.settled
+    expect(entry.isFinished()).toBe(true)
+    expect(entry.run()).toBe(run)
+    expect(entry.run().status).toBe('completed')
+  })
+
+  it('运行记录缺少节点状态时自动补齐并继续执行', async () => {
+    const graph = singlePairGraph()
+    const run = createFreshRun({ runId: 'run-missing-state', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    run.status = 'running'
+    run.currentNodeId = 'p-1'
+    run.nodeStates = {}
+    const { run: completed } = await startEngine(graph, { run, fresh: false })
+    expect(completed.status).toBe('completed')
+    expect(completed.nodeStates['p-1']).toMatchObject({
+      nodeId: 'p-1', kind: 'prompt', title: '执行 p-1', status: 'completed',
+    })
+    expect(completed.nodeStates['r-1']).toMatchObject({
+      nodeId: 'r-1', kind: 'review', title: '审查 r-1', status: 'completed',
+    })
+  })
+
+  it('节点进度经 onProgress 转发；运行结束后迟到进度被忽略', async () => {
+    let lateProgress: ((payload: { textDelta: string }) => void) | undefined
+    setHandler(input => {
+      if (input.node.id === 'p-1') {
+        input.onProgress({ textDelta: '实时进度' })
+        lateProgress = input.onProgress
+      }
+      return defaultHandler(input)
+    })
+    const { runId } = await startEngine(singlePairGraph())
+    const progressEvents = sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_NODE_PROGRESS)
+    expect(progressEvents).toHaveLength(1)
+    expect(progressEvents[0]!.payload).toMatchObject({
+      runId, nodeId: 'p-1', visit: 1, attempt: 1, textDelta: '实时进度',
+    })
+    expect(lateProgress).toBeDefined()
+    lateProgress!({ textDelta: '迟到进度' })
+    expect(sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_NODE_PROGRESS)).toHaveLength(1)
+  })
 })
 
 describe('WorkflowEngine · 自动重试与退避', () => {
@@ -376,6 +445,14 @@ describe('WorkflowEngine · 自动重试与退避', () => {
     const retried = await startEngine(singlePairGraph(), { run: createFreshRunForTest(singlePairGraph(), 'run-retry') })
     expect(retried.run.status).toBe('completed')
     expect(retried.run.nodeStates['p-1']!.visits[0]!.attempts.map(a => a.status)).toEqual(['failed', 'completed'])
+
+    mocks.executeNodeAttempt.mockClear()
+    setHandler(() => failedOutcome('代理 writer 未绑定模型', 'config'))
+    const config = await startEngine(singlePairGraph(), { run: createFreshRunForTest(singlePairGraph(), 'run-config') })
+    expect(config.run.status).toBe('failed')
+    expect(config.run.terminalReason).toContain('配置错误')
+    expect(config.run.terminalReason).toContain('未绑定模型')
+    expect(mocks.executeNodeAttempt).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -469,6 +546,52 @@ describe('WorkflowEngine · 中止与检查点续跑', () => {
       const input = call[0] as any
       return `${input.node.id}:v${input.visit}:a${input.attempt}`
     })).toEqual(['p-1:v1:a2', 'r-1:v1:a1'])
+  })
+
+  it('崩溃续跑：最后一次尝试中断不消耗尝试预算，仍以新尝试继续完成', async () => {
+    const graph = singlePairGraph()
+    const now = new Date().toISOString()
+    const run = createFreshRun({ runId: 'run-crash-last-attempt', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    run.status = 'running'
+    run.currentNodeId = 'p-1'
+    run.nodeStates['p-1'] = {
+      nodeId: 'p-1', kind: 'prompt', title: '执行 p-1', status: 'running',
+      visits: [{
+        visit: 1, status: 'running', startedAt: now,
+        attempts: [
+          { attempt: 1, status: 'failed', startedAt: now, error: '普通失败' },
+          { attempt: 2, status: 'failed', startedAt: now, error: '普通失败' },
+          { attempt: 3, status: 'running', startedAt: now },
+        ],
+      }],
+    }
+    run.stats = { nodeRuns: 1, attempts: 3 }
+    setHandler(defaultHandler)
+    const { run: resumed } = await startEngine(graph, { run, fresh: false })
+    expect(resumed.status).toBe('completed')
+    expect(resumed.nodeStates['p-1']!.visits[0]!.attempts.map(a => a.status)).toEqual(['failed', 'failed', 'failed', 'completed'])
+    expect(resumed.nodeStates['p-1']!.visits[0]!.attempts[2]!.error).toContain('进程中断')
+    expect((mocks.executeNodeAttempt.mock.calls[0]![0] as { attempt: number }).attempt).toBe(4)
+  })
+
+  it('崩溃续跑：已有真实失败尝试已达上限时直接终态，不发起新尝试', async () => {
+    const graph = singlePairGraph()
+    const now = new Date().toISOString()
+    const run = createFreshRun({ runId: 'run-crash-exhausted', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    run.status = 'running'
+    run.currentNodeId = 'p-1'
+    run.nodeStates['p-1'] = {
+      nodeId: 'p-1', kind: 'prompt', title: '执行 p-1', status: 'running',
+      visits: [{
+        visit: 1, status: 'running', startedAt: now,
+        attempts: [1, 2, 3].map(attempt => ({ attempt, status: 'failed' as const, startedAt: now, error: `失败${attempt}` })),
+      }],
+    }
+    run.stats = { nodeRuns: 1, attempts: 3 }
+    const { run: failed } = await startEngine(graph, { run, fresh: false })
+    expect(failed.status).toBe('failed')
+    expect(failed.terminalReason).toContain('已尝试 3 次')
+    expect(mocks.executeNodeAttempt).not.toHaveBeenCalled()
   })
 
   it('崩溃续跑：已完成但未处理出边的访问只补走转移，不重复执行节点', async () => {
@@ -571,6 +694,78 @@ describe('WorkflowEngine · 中止与检查点续跑', () => {
     expect(resumed.terminalReason).toBe('当前节点不存在')
     expect(mocks.executeNodeAttempt).not.toHaveBeenCalled()
   })
+
+  it('崩溃续跑：上游审查访问已完成但无结论时，进入上下文不带 verdict', async () => {
+    const graph = singlePairGraph()
+    const now = new Date().toISOString()
+    const run = createFreshRun({ runId: 'run-no-verdict', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    run.status = 'running'
+    run.currentNodeId = 'p-1'
+    run.nodeStates['r-1'] = {
+      nodeId: 'r-1', kind: 'review', title: '审查 r-1', status: 'completed',
+      visits: [{
+        visit: 1, status: 'completed', startedAt: now, finishedAt: now, transitioned: true,
+        attempts: [{ attempt: 1, status: 'completed', startedAt: now }],
+      }],
+    }
+    run.transitions = [{ at: now, from: 'r-1', to: 'p-1', when: 'pass', edgeId: 'e-1' }]
+    let incoming: Record<string, unknown> | undefined
+    setHandler(input => {
+      if (input.node.id === 'p-1' && incoming === undefined) incoming = input.promptIncoming
+      return defaultHandler(input)
+    })
+    const { run: completed } = await startEngine(graph, { run, fresh: false })
+    expect(completed.status).toBe('completed')
+    expect(incoming).toMatchObject({ when: 'pass', reviewTitle: '审查 r-1', reviewedNodeTitle: '执行 p-1' })
+    expect(incoming).not.toHaveProperty('verdict')
+  })
+
+  it('访问执行循环开始前已中止：访问/节点/运行均标记 aborted 且不发起尝试', async () => {
+    const graph = singlePairGraph()
+    const run = createFreshRun({ runId: 'run-visit-aborted', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    const engine = new WorkflowEngine({
+      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true,
+    })
+    engine.abort()
+    const node = graph.nodes[0]!
+    const state = run.nodeStates['p-1']!
+    const visit = { visit: 1, status: 'running' as const, startedAt: new Date().toISOString(), attempts: [] }
+    state.visits.push(visit)
+    state.status = 'running'
+    try {
+      const completed = await (engine as unknown as {
+        runVisit: (node: unknown, state: unknown, visit: unknown) => Promise<boolean>
+      }).runVisit(node, state, visit)
+      expect(completed).toBe(false)
+      expect(mocks.executeNodeAttempt).not.toHaveBeenCalled()
+      const stored = await readRun(cwd, 'nv-1', 'run-visit-aborted')
+      expect(stored).not.toBeNull()
+      expect(stored!.status).toBe('aborted')
+      expect(stored!.terminalReason).toBe('工作流已中止')
+      expect(stored!.nodeStates['p-1']!.status).toBe('aborted')
+      expect(stored!.nodeStates['p-1']!.visits[0]).toMatchObject({ status: 'aborted', startedAt: visit.startedAt })
+      expect(stored!.nodeStates['p-1']!.visits[0]!.finishedAt).toBeTruthy()
+    } finally {
+      const active = activeWorkflowEntry('nv-1', 'run-visit-aborted')
+      if (active) unregisterWorkflowRun(active)
+    }
+  })
+
+  it('退避等待直接中止：delayAbortable 通过 abort 监听立即返回 false', async () => {
+    const graph = singlePairGraph()
+    const run = createFreshRun({ runId: 'run-delay-abort-listener', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    const engine = new WorkflowEngine({
+      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true,
+    })
+    try {
+      const pending = (engine as unknown as { delayAbortable: (ms: number) => Promise<boolean> }).delayAbortable(5000)
+      engine.abort()
+      await expect(pending).resolves.toBe(false)
+    } finally {
+      const active = activeWorkflowEntry('nv-1', 'run-delay-abort-listener')
+      if (active) unregisterWorkflowRun(active)
+    }
+  })
 })
 
 describe('WorkflowEngine · 执行器异常兜底', () => {
@@ -596,5 +791,87 @@ describe('WorkflowEngine · 执行器异常兜底', () => {
     const stored = (await readRun(cwd, 'nv-1', 'run-pre-abort'))!
     expect(stored.status).toBe('aborted')
     expect(mocks.executeNodeAttempt).not.toHaveBeenCalled()
+  })
+
+  it('运行循环意外异常（终态日志抛出）触发 execute 兜底 failed 终态', async () => {
+    mocks.writeLog.mockImplementationOnce(() => { throw new Error('日志写入失败') })
+    const { run } = await startEngine(singlePairGraph())
+    expect(run.status).toBe('failed')
+    expect(run.terminalReason).toBe('日志写入失败')
+    const complete = sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_COMPLETE).at(-1)
+    expect(complete!.payload).toMatchObject({ status: 'failed', terminalReason: '日志写入失败' })
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'warn', 'workflow', expect.stringContaining('run_finished run=run-test-1 status=failed reason=日志写入失败'),
+    )
+  })
+
+  it('执行节点缺少配套审查节点：processTransition 失败收口', async () => {
+    const graph: WorkflowGraph = { entryNodeId: 'p-1', nodes: [prompt('p-1')], edges: [] }
+    const { run } = await startEngine(graph)
+    expect(run.status).toBe('failed')
+    expect(run.terminalReason).toBe('执行节点「执行 p-1」缺少配套审查节点')
+    const complete = sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_COMPLETE).at(-1)
+    expect(complete!.payload).toMatchObject({
+      status: 'failed', terminalReason: '执行节点「执行 p-1」缺少配套审查节点',
+    })
+  })
+
+  it('审查节点完成但缺少审查结论：processTransition 失败收口', async () => {
+    setHandler(input => {
+      if (input.node.kind === 'prompt') return promptOutcome(input.node, input.visit, input.attempt)
+      const outcome = reviewOutcome(input.node, input.visit, input.attempt, verdictPass)
+      delete outcome.verdict
+      delete outcome.handoff
+      return outcome
+    })
+    const { run } = await startEngine(singlePairGraph())
+    expect(run.status).toBe('failed')
+    expect(run.terminalReason).toBe('审查节点「审查 r-1」缺少审查结论')
+    expect(run.nodeStates['r-1']!.visits[0]!.status).toBe('completed')
+    expect(run.nodeStates['r-1']!.visits[0]!.verdict).toBeUndefined()
+  })
+})
+
+describe('WorkflowEngine · 持久化失败容错', () => {
+  it('writeRun 持久化失败记录错误日志并继续完成；尝试详情写失败留痕', async () => {
+    const graph = singlePairGraph()
+    const runId = 'run-persist-fail'
+    await mkdir(join(cwd, '.inkmind', C().paths.workflowRunsDir), { recursive: true })
+    await writeFile(runDir(cwd, runId), 'blocked', 'utf-8')
+    const run = createFreshRun({ runId, workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    const entry = WorkflowEngine.start({
+      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true,
+    })
+    await entry.settled
+    expect(entry.isFinished()).toBe(true)
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'error', 'workflow', expect.stringContaining(`run_persist_failed run=${runId}`),
+    )
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'warn', 'workflow', expect.stringContaining('attempt_detail_persist_failed'),
+    )
+    expect(sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_COMPLETE).at(-1)!.payload).toMatchObject({
+      runId, status: 'completed',
+    })
+    expect(await readRun(cwd, 'nv-1', runId)).toBeNull()
+  })
+
+  it('writeAttemptDetail 成功但 writeHandoff 失败：记录警告并继续完成运行', async () => {
+    const graph = singlePairGraph()
+    const runId = 'run-handoff-fail'
+    const dir = runDir(cwd, runId)
+    await mkdir(join(dir, 'handoffs'), { recursive: true })
+    await writeFile(join(dir, 'handoffs', 'p-1'), 'blocked', 'utf-8')
+    const run = createFreshRun({ runId, workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流', graph })
+    const entry = WorkflowEngine.start({
+      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true,
+    })
+    await entry.settled
+    const stored = (await readRun(cwd, 'nv-1', runId))!
+    expect(stored.status).toBe('completed')
+    expect(await readAttemptDetail(cwd, runId, 'p-1', 1, 1)).not.toBeNull()
+    expect(mocks.writeLog).toHaveBeenCalledWith(
+      'warn', 'workflow', expect.stringContaining(`attempt_detail_persist_failed run=${runId} node=p-1`),
+    )
   })
 })

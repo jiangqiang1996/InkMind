@@ -9,20 +9,28 @@ import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
 import { isImportBusy } from '../agent/import-staging.js'
 import { writeLog } from '../logger.js'
 import { requireSafeId } from '../ipc/validation.js'
-import { readRun, readGraphSnapshot, writeGraphSnapshot, writeRun, newWorkflowRunId, pruneOldRuns, listRuns, readAttemptDetail } from './run-store.js'
+import { readRun, readGraphSnapshot, writeGraphSnapshot, writeRun, newWorkflowRunId, pruneOldRuns, listRuns, readAttemptDetail, appendWorkflowEvent } from './run-store.js'
 import {
-  abortActiveWorkflow,
   activeWorkflowEntry,
   allActiveWorkflowRuns,
+  endWorkflowStart,
   hasActiveWorkflowRun,
+  tryBeginWorkflowStart,
   type ActiveWorkflowEntry,
 } from './run-registry.js'
 import { WorkflowEngine, createFreshRun } from './engine.js'
 import { assertWorkflowAgentsRegistered, getWorkflow } from './definition-store.js'
 import { isTerminalWorkflowRunStatus } from '../../shared/types/workflow.js'
 
-// 同书启动受理锁：覆盖「检查 → 写快照 → 引擎登记」的异步窗口，防止并发双击启动两条运行
-const startingNovels = new Set<string>()
+// 同书启动/恢复受理锁：覆盖「检查 → 写快照 → 引擎登记」的异步窗口，防止并发启动或恢复两条运行
+async function withWorkflowStartLock<T>(novelId: string, task: () => Promise<T>): Promise<T> {
+  if (!tryBeginWorkflowStart(novelId)) throw new Error(C().workflow.ui.activeRunHint)
+  try {
+    return await task()
+  } finally {
+    endWorkflowStart(novelId)
+  }
+}
 
 export interface WorkflowCommandContext {
   windowManager: WindowManager
@@ -47,9 +55,7 @@ export async function startWorkflow(
   context: WorkflowCommandContext,
   input: { workflowId: string; input?: unknown },
 ): Promise<{ runId: string; handle: ActiveWorkflowEntry }> {
-  if (startingNovels.has(context.novelId)) throw new Error(C().workflow.ui.activeRunHint)
-  startingNovels.add(context.novelId)
-  try {
+  return withWorkflowStartLock(context.novelId, async () => {
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
     const runInput = validateRunInput(input.input)
     await ensureWorkflowStartAllowed(context.novelId)
@@ -81,14 +87,18 @@ export async function startWorkflow(
     void pruneOldRuns(context.cwd).catch(error => writeLog('warn', 'workflow', `prune_old_runs_failed detail=${describeError(error)}`))
     writeLog('info', 'workflow', `workflow_started novel=${context.novelId} workflow=${workflowId} run=${runId}`)
     return { runId, handle }
-  } finally {
-    startingNovels.delete(context.novelId)
-  }
+  })
 }
 
 export async function abortWorkflow(context: { novelId: string }, runId: string): Promise<boolean> {
   requireSafeId(runId, '运行 ID 无效')
-  const aborted = abortActiveWorkflow(context.novelId, runId)
+  const entry = activeWorkflowEntry(context.novelId, runId)
+  let aborted = false
+  if (entry && !entry.isFinished()) {
+    entry.abort()
+    await entry.settled
+    aborted = true
+  }
   writeLog('info', 'workflow', `workflow_abort novel=${context.novelId} run=${runId} accepted=${aborted}`)
   return aborted
 }
@@ -96,41 +106,45 @@ export async function abortWorkflow(context: { novelId: string }, runId: string)
 /** 启动恢复：读取检查点并以全新会话继续当前节点 */
 export async function resumeWorkflow(context: WorkflowCommandContext, runId: string): Promise<ActiveWorkflowEntry | null> {
   requireSafeId(runId, '运行 ID 无效')
-  if (hasActiveWorkflowRun(context.novelId)) throw new Error(C().workflow.ui.activeRunHint)
-  const run = await readRun(context.cwd, context.novelId, runId)
-  if (!run || isTerminalWorkflowRunStatus(run.status)) return null
-  const snapshot = await readGraphSnapshot(context.cwd, runId)
-  if (!snapshot) {
-    const failed: WorkflowRun = {
-      ...run, status: 'failed', finishedAt: new Date().toISOString(),
-      terminalReason: '运行图快照缺失，无法恢复', currentNodeId: undefined,
+  return withWorkflowStartLock(context.novelId, async () => {
+    await ensureWorkflowStartAllowed(context.novelId)
+    const run = await readRun(context.cwd, context.novelId, runId)
+    if (!run || isTerminalWorkflowRunStatus(run.status)) return null
+    const snapshot = await readGraphSnapshot(context.cwd, runId)
+    if (!snapshot) {
+      const failed: WorkflowRun = {
+        ...run, status: 'failed', finishedAt: new Date().toISOString(),
+        terminalReason: '运行图快照缺失，无法恢复', currentNodeId: undefined,
+      }
+      await writeRun(context.cwd, failed)
+      return null
     }
-    await writeRun(context.cwd, failed)
-    return null
-  }
-  const parsed = parseWorkflowGraph(snapshot)
-  if (!parsed.graph) {
-    const failed: WorkflowRun = {
-      ...run, status: 'failed', finishedAt: new Date().toISOString(),
-      terminalReason: `运行图快照无效：${parsed.errors[0] ?? ''}`, currentNodeId: undefined,
+    const parsed = parseWorkflowGraph(snapshot)
+    if (!parsed.graph) {
+      const failed: WorkflowRun = {
+        ...run, status: 'failed', finishedAt: new Date().toISOString(),
+        terminalReason: `运行图快照无效：${parsed.errors[0] ?? ''}`, currentNodeId: undefined,
+      }
+      await writeRun(context.cwd, failed)
+      return null
     }
-    await writeRun(context.cwd, failed)
-    return null
-  }
-  await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
-  const normalized: WorkflowRun = {
-    ...run,
-    status: 'running',
-    ...(run.currentNodeId ? {} : { currentNodeId: parsed.graph.entryNodeId }),
-  }
-  return WorkflowEngine.start({
-    windowManager: context.windowManager,
-    cwd: context.cwd,
-    novelId: context.novelId,
-    agentDir: context.agentDir,
-    run: normalized,
-    graph: parsed.graph,
-    fresh: false,
+    await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph)
+    const normalized: WorkflowRun = {
+      ...run,
+      status: 'running',
+      ...(run.currentNodeId ? {} : { currentNodeId: parsed.graph.entryNodeId }),
+    }
+    await writeRun(context.cwd, normalized)
+    await appendWorkflowEvent(context.cwd, runId, { type: 'run-started', resumed: true })
+    return WorkflowEngine.start({
+      windowManager: context.windowManager,
+      cwd: context.cwd,
+      novelId: context.novelId,
+      agentDir: context.agentDir,
+      run: normalized,
+      graph: parsed.graph,
+      fresh: false,
+    })
   })
 }
 
@@ -138,14 +152,19 @@ export async function listWorkflowRunsWithLive(cwd: string, novelId: string): Pr
   const disk = await listRuns(cwd, novelId)
   const live = new Map<string, WorkflowRun>()
   for (const entry of allActiveWorkflowRuns()) {
-    if (entry.novelId === novelId) live.set(entry.runId, entry.run())
+    if (entry.novelId === novelId && !entry.isFinished()) live.set(entry.runId, entry.run())
   }
   const merged = new Map<string, WorkflowRun>()
   for (const run of disk) merged.set(run.runId, run)
   for (const [runId, run] of live) merged.set(runId, run)
-  return [...merged.values()]
+  const limited = [...merged.values()]
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
     .slice(0, C().workflow.runRetentionLimit)
+  // 活动运行无论 startedAt 多旧都必须可见（可中止）；保留窗口只裁剪已结束/历史记录
+  for (const [runId, run] of live) {
+    if (!limited.some(item => item.runId === runId)) limited.push(run)
+  }
+  return limited
 }
 
 export async function getWorkflowRunDetail(cwd: string, novelId: string, runId: string): Promise<WorkflowRun | null> {

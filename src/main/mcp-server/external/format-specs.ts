@@ -19,6 +19,7 @@ export type FormatSpecKind =
   | 'chapter-outline'
   | 'main-outline'
   | 'volume-outline'
+  | 'script'
 
 export type FormatSpecPurpose =
   | 'worldview'
@@ -37,6 +38,7 @@ export const formatSpecKinds: readonly FormatSpecKind[] = [
   'chapter-outline',
   'main-outline',
   'volume-outline',
+  'script',
 ]
 
 interface FormatSpecOptions {
@@ -227,6 +229,8 @@ function relativeTargetDir(kind: FormatSpecKind, purpose: FormatSpecPurpose | un
       return d.mainOutline
     case 'volume-outline':
       return d.volumeOutline
+    case 'script':
+      return d.screenplayBody
   }
 }
 
@@ -249,6 +253,8 @@ function fileNameRule(kind: FormatSpecKind): string {
       return '<名称>.md / .mind / .tl'
     case 'volume-outline':
       return '<卷名>.md / .mind / .tl 或 <卷名>/...（与卷子目录同名）'
+    case 'script':
+      return `NNNN-标题${d.screenplayBodyFileExt}（集号零填充 ${C().chapterLayout.numberDigits} 位，写整集剧本）`
   }
 }
 
@@ -272,6 +278,8 @@ function exampleFileName(kind: FormatSpecKind, name?: string): string {
       return `${base}.md`
     case 'volume-outline':
       return `${base}.md`
+    case 'script':
+      return `0001-${base}${d.screenplayBodyFileExt}`
   }
 }
 
@@ -286,6 +294,7 @@ function extension(kind: FormatSpecKind): string {
     case 'chapter-outline': return '.md'
     case 'main-outline': return '.md'
     case 'volume-outline': return '.md'
+    case 'script': return d.screenplayBodyFileExt
   }
 }
 
@@ -299,6 +308,7 @@ function title(kind: FormatSpecKind): string {
     case 'chapter-outline': return '章纲'
     case 'main-outline': return '总纲'
     case 'volume-outline': return '卷纲'
+    case 'script': return '剧本单集'
   }
 }
 
@@ -311,6 +321,7 @@ function storage(kind: FormatSpecKind): FormatSpec['storage'] {
     case 'character-card':
       return 'Markdown + YAML front matter'
     case 'chapter-body':
+    case 'script':
       return 'Plain text'
     default:
       return 'Markdown'
@@ -373,6 +384,7 @@ function exampleOf(kind: FormatSpecKind): unknown {
     case 'character-card': return characterCardExample()
     case 'character-graph': return { version: 1, exclude: [] }
     case 'chapter-body': return '第1章 开端\n\n　　第一段正文。\n　　第二段正文。\n'
+    case 'script': return '〔集〕第1集 雨夜\n\n场1 内景 老宅书房 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n'
     case 'chapter-outline': return '# 第1章 开端\n\n- 本章场景：……\n- 本章事件：……\n- 本章结尾：……\n'
     case 'main-outline': return '# 总纲\n\n- 核心主题：……\n- 一句话故事：……\n- 阶段方向：……\n'
     case 'volume-outline': return '# 第一卷\n\n- 本阶段方向：……\n- 核心事件链：……\n- 人物变化：……\n'
@@ -380,6 +392,7 @@ function exampleOf(kind: FormatSpecKind): unknown {
 }
 
 function rulesOf(kind: FormatSpecKind): string[] {
+  const d = dirs()
   switch (kind) {
     case 'mindmap':
       return [
@@ -438,6 +451,14 @@ function rulesOf(kind: FormatSpecKind): string[] {
       return [
         '一卷一个条目；条目名与卷子目录同名；不写章数/章号区间',
         'Markdown 纯文本/列表为主，不用表格；不要写助手痕迹',
+      ]
+    case 'script':
+      return [
+        `落在 ${d.screenplayBody}/ 目录，文件名 NNNN-标题${d.screenplayBodyFileExt}，与集号一致`,
+        '首行写〔集〕第N集 标题；场次头写「场N [修饰] 内景/外景 地点 时间」',
+        '人物用「人物：角色A、角色B」；动作以「> 」或「△ 」开头；对白写「角色（提示）：台词」',
+        '旁白/字幕/音效/音乐/镜头以对应前缀加冒号书写，转场写「-> 内容」或「切至：」',
+        '宿主会重排场号、做字符完整性闸门并留版本快照；写完调用 validate_file 复核格式与区间',
       ]
   }
 }
@@ -509,6 +530,8 @@ export function formatSpec(kind: FormatSpecKind, options: FormatSpecOptions = {}
       ? { fileShape: '---\n<YAML front matter>\n---\n\n<Markdown 正文>' }
       : kind === 'chapter-body'
         ? { fileShape: '纯文本（UTF-8）：第 1 行标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进且段间无空白行、LF、尾随换行' }
+        : kind === 'script'
+          ? { fileShape: '纯文本（UTF-8）剧本：〔集〕头 + 场次头/人物/动作/对白/转场等标准化行，场号由宿主重排' }
         : kind === 'chapter-outline' || kind === 'main-outline' || kind === 'volume-outline'
           ? { fileShape: 'Markdown 文本（也可以在 get_format_spec 的 kind 中改用 .mind/.tl 版本）' }
           : {}),

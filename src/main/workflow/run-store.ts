@@ -12,7 +12,7 @@ import type {
   WorkflowRun,
   WorkflowRunStatus,
 } from '../../shared/types/workflow.js'
-import { WORKFLOW_SCHEMA_VERSION } from '../../shared/types/workflow.js'
+import { WORKFLOW_SCHEMA_VERSION, isTerminalWorkflowRunStatus } from '../../shared/types/workflow.js'
 import { isSafeRelativePath, isSafePathSegment } from '../../shared/rel-path.js'
 import { writeJson } from '../fs/json-ops.js'
 import { writeLog } from '../logger.js'
@@ -72,7 +72,7 @@ export async function readRun(cwd: string, novelId: string, runId: string): Prom
   }
 }
 
-export async function listRuns(cwd: string, novelId: string): Promise<WorkflowRun[]> {
+export async function listRuns(cwd: string, novelId: string, limit = C().workflow.runRetentionLimit): Promise<WorkflowRun[]> {
   let entries: string[]
   try {
     entries = (await readdir(workflowRunsRoot(cwd), { withFileTypes: true }))
@@ -90,7 +90,7 @@ export async function listRuns(cwd: string, novelId: string): Promise<WorkflowRu
     if (run) runs.push(run)
   }
   runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-  return runs.slice(0, C().workflow.runRetentionLimit)
+  return runs.slice(0, limit)
 }
 
 export async function pruneOldRuns(cwd: string, keep = C().workflow.runRetentionLimit): Promise<void> {
@@ -103,17 +103,25 @@ export async function pruneOldRuns(cwd: string, keep = C().workflow.runRetention
     return
   }
   if (entries.length <= keep) return
-  const mtimes = await Promise.all(entries.map(async name => {
+  const records = await Promise.all(entries.map(async name => {
     try {
       const run = JSON.parse(await readFile(runJsonPath(cwd, name), 'utf-8')) as Partial<WorkflowRun>
       const at = typeof run.startedAt === 'string' ? Date.parse(run.startedAt) : 0
-      return { name, at: Number.isFinite(at) ? at : 0 }
+      const status = typeof run.status === 'string' && ['pending', 'running', 'completed', 'failed', 'aborted'].includes(run.status)
+        ? run.status as WorkflowRun['status']
+        : undefined
+      return { name, at: Number.isFinite(at) ? at : 0, active: status !== undefined && !isTerminalWorkflowRunStatus(status) }
     } catch {
-      return { name, at: 0 }
+      return { name, at: 0, active: false }
     }
   }))
-  mtimes.sort((a, b) => b.at - a.at)
-  for (const item of mtimes.slice(keep)) {
+  records.sort((a, b) => b.at - a.at)
+  let kept = 0
+  for (const item of records) {
+    if (item.active || kept < keep) {
+      if (!item.active) kept += 1
+      continue
+    }
     await rm(join(workflowRunsRoot(cwd), item.name), { recursive: true, force: true }).catch(() => undefined)
   }
 }

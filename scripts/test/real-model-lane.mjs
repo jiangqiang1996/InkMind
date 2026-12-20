@@ -10,8 +10,8 @@
 //
 // 用法：
 //   node scripts/test/real-model-lane.mjs --check                     只校验配置并打印掩码摘要
-//   node scripts/test/real-model-lane.mjs test:integration            npm run test:integration（注入配置）
-//   node scripts/test/real-model-lane.mjs test:e2e -- --grep opencode 透传参数给目标脚本
+//   node scripts/test/real-model-lane.mjs                             缺省运行 npm run test:integration（注入配置）
+//   node scripts/test/real-model-lane.mjs test:e2e -- --grep opencode 指定目标 npm 脚本并透传参数
 //
 // 覆盖规则：注入只覆盖下方映射表里的键，其余环境变量原样透传；已存在的同名变量由
 // real-model.env 的值覆盖（本脚本的存在意义就是「用真实模型跑测试」）。
@@ -308,7 +308,7 @@ async function main() {
   const checkOnly = argv.includes('--check')
   const passthroughIndex = argv.indexOf('--')
   const rest = passthroughIndex >= 0 ? argv.slice(passthroughIndex + 1) : []
-  const scriptName = argv.find((arg, index) => !arg.startsWith('--') && (passthroughIndex < 0 || index < passthroughIndex))
+  const scriptName = argv.find((arg, index) => !arg.startsWith('--') && (passthroughIndex < 0 || index < passthroughIndex)) ?? 'test:integration'
 
   const lane = loadLane()
   if (!lane.ok) {
@@ -323,13 +323,6 @@ async function main() {
     console.log('[real-model-lane] --check 通过：配置齐备，未运行任何测试。')
     return
   }
-  if (!scriptName) {
-    console.error('[real-model-lane] 缺少目标 npm 脚本名，例如：node scripts/test/real-model-lane.mjs test:integration')
-    console.error('[real-model-lane] 或不跑测试只校验配置：node scripts/test/real-model-lane.mjs --check')
-    process.exitCode = 1
-    return
-  }
-
   const npmCli = resolveNpmCli()
   if (npmCli === undefined) {
     console.error('[real-model-lane] 找不到 npm-cli.js，拒绝启动测试子进程')

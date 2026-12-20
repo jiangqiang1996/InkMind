@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   isImportBusy: vi.fn(async () => false),
   writeLog: vi.fn(),
   entries: [] as Array<Record<string, any>>,
+  pruneOldRuns: vi.fn(),
 }))
 
 vi.mock('../../../src/main/workflow/engine.js', async (importOriginal) => {
@@ -21,6 +22,11 @@ vi.mock('../../../src/main/workflow/engine.js', async (importOriginal) => {
     ...actual,
     WorkflowEngine: { start: mocks.engineStart },
   }
+})
+vi.mock('../../../src/main/workflow/run-store.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/workflow/run-store.js')>()
+  mocks.pruneOldRuns.mockImplementation((cwd: string, keep?: number) => actual.pruneOldRuns(cwd, keep))
+  return { ...actual, pruneOldRuns: mocks.pruneOldRuns }
 })
 vi.mock('../../../src/main/agent/import-staging.js', () => ({ isImportBusy: mocks.isImportBusy }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: mocks.writeLog }))
@@ -46,8 +52,11 @@ import {
   writeRun,
 } from '../../../src/main/workflow/run-store.js'
 import {
+  abortActiveWorkflow,
+  activeWorkflowRunsForNovel,
   allActiveWorkflowRuns,
   hasActiveWorkflowRun,
+  hasActiveWorkflowRunForWorkflow,
   registerWorkflowRun,
   unregisterWorkflowRun,
 } from '../../../src/main/workflow/run-registry.js'
@@ -194,6 +203,73 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
     const rejected = results.find(item => item.status === 'rejected') as PromiseRejectedResult
     expect(String(rejected.reason)).toContain(C().workflow.ui.activeRunHint)
     expect(mocks.engineStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('pruneOldRuns 失败写警告日志且不影响启动结果', async () => {
+    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '清理失败' })
+    mocks.pruneOldRuns.mockRejectedValueOnce(new Error('磁盘只读'))
+    const started = await startWorkflow(context(), { workflowId: created.id })
+    expect(started.runId).toMatch(/^run-/)
+    await vi.waitFor(() => expect(mocks.writeLog).toHaveBeenCalledWith(
+      'warn', 'workflow', expect.stringContaining('prune_old_runs_failed detail=磁盘只读'),
+    ))
+    expect(mocks.engineStart).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('run-registry：按工作流/小说查询与外部中止', () => {
+  function registryEntry(params: { novelId: string; runId: string; workflowId?: string; finished?: boolean }): Record<string, any> {
+    const entry: Record<string, any> = {
+      novelId: params.novelId,
+      runId: params.runId,
+      workflowId: params.workflowId ?? 'wf-1',
+      finished: params.finished ?? false,
+      aborted: 0,
+      isFinished: () => entry.finished,
+      run: () => makeRun(params.runId, starterWorkflowGraph()),
+      abort: () => { entry.aborted += 1 },
+      settled: Promise.resolve(),
+    }
+    return entry
+  }
+
+  it('hasActiveWorkflowRunForWorkflow / activeWorkflowRunsForNovel 按小说与工作流过滤并忽略已结束条目', () => {
+    const activeA = registryEntry({ novelId: 'nv-reg-a', runId: 'run-a', workflowId: 'wf-1' })
+    const activeA2 = registryEntry({ novelId: 'nv-reg-a', runId: 'run-a2', workflowId: 'wf-2' })
+    const finishedA = registryEntry({ novelId: 'nv-reg-a', runId: 'run-a-finished', workflowId: 'wf-1', finished: true })
+    const activeB = registryEntry({ novelId: 'nv-reg-b', runId: 'run-b', workflowId: 'wf-1' })
+    const entries = [activeA, activeA2, finishedA, activeB]
+    for (const entry of entries) registerWorkflowRun(entry as never)
+    try {
+      expect(hasActiveWorkflowRunForWorkflow('nv-reg-a', 'wf-1')).toBe(true)
+      expect(hasActiveWorkflowRunForWorkflow('nv-reg-a', 'wf-2')).toBe(true)
+      expect(hasActiveWorkflowRunForWorkflow('nv-reg-a', 'wf-3')).toBe(false)
+      expect(hasActiveWorkflowRunForWorkflow('nv-reg-b', 'wf-2')).toBe(false)
+      expect(activeWorkflowRunsForNovel('nv-reg-a').map(entry => entry.runId).sort())
+        .toEqual(['run-a', 'run-a-finished', 'run-a2'])
+      expect(activeWorkflowRunsForNovel('nv-reg-missing')).toEqual([])
+    } finally {
+      for (const entry of entries) unregisterWorkflowRun(entry as never)
+    }
+  })
+
+  it('abortActiveWorkflow 仅中止未结束活动条目，缺失/已结束/跨小说返回 false', () => {
+    const active = registryEntry({ novelId: 'nv-reg-c', runId: 'run-c' })
+    const finished = registryEntry({ novelId: 'nv-reg-c', runId: 'run-c-finished', finished: true })
+    const otherNovel = registryEntry({ novelId: 'nv-reg-d', runId: 'run-c' })
+    const entries = [active, finished, otherNovel]
+    for (const entry of entries) registerWorkflowRun(entry as never)
+    try {
+      expect(abortActiveWorkflow('nv-reg-c', 'run-missing')).toBe(false)
+      expect(abortActiveWorkflow('nv-reg-c', 'run-c-finished')).toBe(false)
+      expect(finished.aborted).toBe(0)
+      expect(abortActiveWorkflow('nv-reg-c', 'run-c')).toBe(true)
+      expect(active.aborted).toBe(1)
+      expect(abortActiveWorkflow('nv-reg-e', 'run-c')).toBe(false)
+      expect(otherNovel.aborted).toBe(0)
+    } finally {
+      for (const entry of entries) unregisterWorkflowRun(entry as never)
+    }
   })
 })
 

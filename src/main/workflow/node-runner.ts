@@ -17,7 +17,7 @@ import { parseReviewVerdict } from '../../shared/workflow/review.js'
 import { promptWithContinuation } from '../agent/session-prompt.js'
 import type { DshSession } from '../agent/dsh-runtime.js'
 import { writeLog } from '../logger.js'
-import { readArtifactFacts } from './artifact-io.js'
+import { readArtifactFacts, snapshotWorkspaceFiles } from './artifact-io.js'
 import {
   disposeWorkflowNodeSession,
   openWorkflowNodeSession,
@@ -25,7 +25,7 @@ import {
   type NodeProgressSink,
 } from './session-launcher.js'
 
-export type WorkflowInfraKind = 'network' | 'auth' | 'provider'
+export type WorkflowInfraKind = 'network' | 'auth' | 'provider' | 'config'
 
 export class WorkflowInfraError extends Error {
   constructor(readonly kind: WorkflowInfraKind, message: string) {
@@ -82,7 +82,7 @@ export function classifyInfraError(error: unknown): WorkflowInfraKind | undefine
   if (error instanceof WorkflowStallError) return undefined
   if (error instanceof WorkflowInfraError) return error.kind
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error)
-  if (/配置缺失/i.test(text) && !/api key/i.test(text)) return undefined
+  if (/(?:配置缺失|未绑定模型|模型未配置)/i.test(text) && !/api key/i.test(text)) return 'config'
   if (/\b401\b|\b403\b|unauthorized|forbidden|invalid api key|missing api key|api key 未配置|api key 缺失|authentication|鉴权|密钥/i.test(text)) return 'auth'
   if (/ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|fetch failed|network|timeout|超时|连接|网络/i.test(text)) return 'network'
   if (/provider|供应商|模型调用|rate limit|\b429\b|\b5\d\d\b|server error|upstream|overloaded|bad gateway/i.test(text)) return 'provider'
@@ -164,9 +164,13 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
   const toolEvents: ToolEventSummary[] = []
   let reasoningText = ''
   let streamedText = ''
+  let outputTruncated = false
   let session: DshSession | undefined
   let taskId: string | undefined
   let fileChanges: FileChangeSummary[] = []
+  const initialArtifacts = declaredWrites.length > 0
+    ? await snapshotWorkspaceFiles(cwd, declaredWrites)
+    : new Map<string, string | null>()
 
   const emit = (payload: NodeProgressSink): void => {
     if (signal.aborted) return
@@ -190,6 +194,7 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         ...(reasoningText ? { reasoning: { content: reasoningText, loading: false } } : {}),
         ...(toolEvents.length > 0 ? { toolEvents: [...toolEvents] } : {}),
         ...(fileChanges.length > 0 ? { fileChanges: [...fileChanges] } : {}),
+        ...(outputTruncated ? { truncated: true } : {}),
         failureReason: error ?? '执行失败',
       })
     } else if (extra.output !== undefined) {
@@ -197,6 +202,7 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         ...(reasoningText ? { reasoning: { content: reasoningText, loading: false } } : {}),
         ...(toolEvents.length > 0 ? { toolEvents: [...toolEvents] } : {}),
         ...(fileChanges.length > 0 ? { fileChanges: [...fileChanges] } : {}),
+        ...(outputTruncated ? { truncated: true } : {}),
       })
     }
     return {
@@ -269,9 +275,9 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         })
       } else if (event.type === 'tool_end') {
         markProgress()
-        const target = [...toolEvents].reverse().find(item =>
-          item.loading && item.tool === event.tool
-          && (event.callId === undefined || item.id === event.callId || item.phase === 'start'))
+        const loadingSameTool = toolEvents.filter(item => item.loading && item.tool === event.tool)
+        const target = (event.callId === undefined ? undefined : loadingSameTool.find(item => item.id === event.callId))
+          ?? loadingSameTool[loadingSameTool.length - 1]
         if (target) {
           target.phase = 'end'
           target.loading = false
@@ -295,22 +301,42 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
       const result = await withPromptWatchdog(
         session,
         { lastProgressAt: () => lastProgressAt, aborted: () => signal.aborted, describe: `workflow_node_stalled runId=${runId} node=${node.id} attempt=${attempt}` },
-        () => promptWithContinuation(session!, prompt, { hasOutput: () => true, aborted: () => signal.aborted }),
+        () => promptWithContinuation(session!, prompt, {
+          hasOutput: () => streamedText.trim().length > 0 || fileChanges.length > 0,
+          aborted: () => signal.aborted,
+        }),
       )
       if (signal.aborted) return snapshot('aborted', '任务已中止')
+      outputTruncated = result.truncated
+      if (result.interrupted) throw new Error('模型回合被中断')
       const runError = session.lastRunError()
       if (runError) {
         const message = `模型调用失败：${runError.message}`
         if (isAuthLike(runError.message)) throw new WorkflowInfraError('auth', runError.message)
         const kind = classifyInfraError(runError.message)
-        if (kind === undefined && /未绑定模型|配置缺失/i.test(runError.message) && !/api key/i.test(runError.message)) throw new Error(runError.message)
+        if (kind === 'config') throw new WorkflowInfraError('config', runError.message)
         throw new WorkflowInfraError(kind ?? 'provider', message)
+      }
+      if (result.truncated && (node.kind === 'review' || node.outputMode === 'readonly')) {
+        throw new Error('模型输出达到长度上限被截断，未能完整交付')
       }
       const output = result.text.trim()
       if (node.kind === 'prompt') {
         const facts = await readArtifactFacts(cwd, declaredWrites)
-        if (node.outputMode === 'write' && declaredWrites.length > 0 && !facts.some(item => item.exists)) {
-          throw new Error(`节点未产出任何声明产物：${declaredWrites.join('、')}`)
+        if (node.outputMode === 'write' && declaredWrites.length > 0) {
+          const existing = new Set(facts.filter(item => item.exists).map(item => item.path.replaceAll('\\', '/')))
+          const recorded = new Set(fileChanges.map(change => change.filePath.replaceAll('\\', '/')))
+          const after = await snapshotWorkspaceFiles(cwd, declaredWrites)
+          const missing = declaredWrites.filter(path => {
+            const normalized = path.replaceAll('\\', '/')
+            if (!existing.has(normalized)) return true
+            if (recorded.has(normalized)) return false
+            return after.get(normalized) === initialArtifacts.get(normalized)
+          })
+          if (missing.length > 0) {
+            const anyExists = facts.some(item => item.exists)
+            throw new Error(`${anyExists ? '节点未完整产出声明产物' : '节点未产出任何声明产物'}：${missing.join('、')}`)
+          }
         }
         if (!output && !facts.some(item => item.exists)) {
           throw new Error('节点没有产出任何内容')
@@ -353,7 +379,7 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
     }
   } catch (error) {
     if (signal.aborted) return snapshot('aborted', '任务已中止')
-    const infraKind = classifyInfraError(error)
+    const infraKind = error instanceof WorkflowInfraError ? error.kind : classifyInfraError(error)
     const message = describeError(error)
     writeLog('warn', 'workflow', `node_attempt_failed run=${runId} node=${node.id} visit=${visit} attempt=${attempt} detail=${message}`)
     return snapshot('failed', message, { ...(infraKind ? { infraKind } : {}) })

@@ -61,15 +61,51 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-/** JSON 对象校验（常量覆盖层与五个矩阵文件：顶层必须是对象，数组/字符串/数字一律判损坏） */
+/** JSON 对象校验（常量覆盖层：顶层必须是对象，数组/字符串/数字一律判损坏） */
 function validateJsonObject(text: string): boolean {
   return parseJsonObject(text) !== null
 }
 
-/** 技能绑定文件校验：{ bindings: { agentId: string[] } }，bindings 缺失或非对象判损坏 */
-function validateSkillBindings(text: string): boolean {
+/** models.json 严格形状（与 models-config 写侧同口径）：providers/imageProviders 数组、条目对象 */
+function validateModels(text: string): boolean {
   const parsed = parseJsonObject(text)
-  return parsed !== null && isPlainObject(parsed.bindings)
+  if (!parsed) return false
+  for (const section of ['providers', 'imageProviders'] as const) {
+    const list = parsed[section]
+    if (list === undefined) continue
+    if (!Array.isArray(list) || list.some(entry => !isPlainObject(entry))) return false
+  }
+  if (parsed.defaultImageModelId !== undefined && parsed.defaultImageModelId !== null && typeof parsed.defaultImageModelId !== 'string') return false
+  return true
+}
+
+/** { bindings: { agentId: string[] } } 严格形状：bindings 缺失/非对象或值非数组均判损坏 */
+function validateBindingsMatrix(text: string, options: { allowDisabled?: boolean } = {}): boolean {
+  const parsed = parseJsonObject(text)
+  if (!parsed || !isPlainObject(parsed.bindings)) return false
+  if (Object.values(parsed.bindings).some(value => !Array.isArray(value))) return false
+  if (options.allowDisabled && parsed.disabled !== undefined && !Array.isArray(parsed.disabled)) return false
+  return true
+}
+
+function validateToolBindings(text: string): boolean {
+  return validateBindingsMatrix(text)
+}
+
+function validateSkillBindings(text: string): boolean {
+  return validateBindingsMatrix(text, { allowDisabled: true })
+}
+
+/** directory-mapping.json：prefix → agentId 的扁平字符串映射 */
+function validateDirectoryMapping(text: string): boolean {
+  const parsed = parseJsonObject(text)
+  return parsed !== null && Object.values(parsed).every(value => typeof value === 'string')
+}
+
+/** scope-matrix.json：agentId → list|novel|both 的扁平作用域矩阵 */
+function validateScopeMatrix(text: string): boolean {
+  const parsed = parseJsonObject(text)
+  return parsed !== null && Object.values(parsed).every(value => value === 'list' || value === 'novel' || value === 'both')
 }
 
 /** agent-presets.yml 校验：复用代理配置解析单源（YAML 解析 + 官方组合条目结构校验） */
@@ -98,11 +134,11 @@ function configSpecs(): ConfigSpec[] {
   return [
     { rel: CONSTANTS_FILE, validate: validateJsonObject },
     { rel: paths.agentPresetsFile, validate: validateAgentPresets },
-    { rel: paths.modelsFile, validate: validateJsonObject },
-    agentFile(paths.toolBindingsFile, validateJsonObject),
+    { rel: paths.modelsFile, validate: validateModels },
+    agentFile(paths.toolBindingsFile, validateToolBindings),
     agentFile(paths.skillBindingsFile, validateSkillBindings),
-    agentFile(paths.directoryMappingFile, validateJsonObject),
-    agentFile(paths.scopeMatrixFile, validateJsonObject),
+    agentFile(paths.directoryMappingFile, validateDirectoryMapping),
+    agentFile(paths.scopeMatrixFile, validateScopeMatrix),
   ]
 }
 
@@ -268,8 +304,8 @@ export async function repairWorkspaceConfig(inkmindDir: string): Promise<Workspa
   }
 
   // ── 出厂配置文件：缺失或损坏 → 备份 + 从捆绑恢复 ──
-  // 8 个目标互不重叠、恢复各写各的目标与备份：读取校验并行（每次启动都付，
-  // Windows 上 8 次串行小文件读收敛为一次最慢值）；结果按 specs 序回收，报告顺序
+  // 7 个目标互不重叠、恢复各写各的目标与备份：读取校验并行（每次启动都付，
+  // Windows 上 7 次串行小文件读收敛为一次最慢值）；结果按 specs 序回收，报告顺序
   // 与常量恢复标记判定保持确定。单项失败降级为 failed 记录，不阻断其余项（修复
   // 是兜底能力，配置问题不得阻断应用启动）。
   let constantsRestored = false

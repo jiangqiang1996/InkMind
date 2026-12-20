@@ -227,7 +227,12 @@
                 <button type="button" class="sbe-icon-btn" :disabled="locked" title="上移" aria-label="上移块" @click="moveBlock(sceneIndex, blockIndex, -1)">↑</button>
                 <button type="button" class="sbe-icon-btn" :disabled="locked" title="下移" aria-label="下移块" @click="moveBlock(sceneIndex, blockIndex, 1)">↓</button>
                 <button type="button" class="sbe-icon-btn" :disabled="locked" title="复制块" aria-label="复制块" @click="duplicateBlock(sceneIndex, blockIndex)">⧉</button>
-                <button type="button" class="sbe-icon-btn danger" :disabled="locked" title="删除块" aria-label="删除块" @click="removeBlock(sceneIndex, blockIndex)">×</button>
+                <n-popconfirm @positive-click="removeBlock(sceneIndex, blockIndex)">
+                  <template #trigger>
+                    <button type="button" class="sbe-icon-btn danger" :disabled="locked" title="删除块" aria-label="删除块">×</button>
+                  </template>
+                  删除该内容块？删除后可从版本历史恢复。
+                </n-popconfirm>
               </div>
             </div>
           </div>
@@ -270,6 +275,7 @@ import {
   type ScriptScene,
 } from '@shared/script-format'
 import { mergeScreenplayRanges, parseScreenplaySettings, screenplaySettingsPath } from '@shared/screenplay-settings'
+import { isImeComposing } from '../../utils/ime'
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved'
 
@@ -549,7 +555,7 @@ function moveFocus(event: KeyboardEvent): void {
 }
 
 function onHeaderKeydown(event: KeyboardEvent): void {
-  if (event.isComposing) return
+  if (isImeComposing(event)) return
   if (event.key !== 'Enter' && event.key !== 'Tab') return
   if (event.key === 'Tab') {
     moveFocus(event)
@@ -561,7 +567,7 @@ function onHeaderKeydown(event: KeyboardEvent): void {
 }
 
 function onSceneFieldKeydown(event: KeyboardEvent, sceneIndex: number, field: 'location' | 'time'): void {
-  if (event.isComposing) return
+  if (isImeComposing(event)) return
   if (event.key === 'Tab') {
     moveFocus(event)
     return
@@ -582,12 +588,14 @@ function onSceneFieldKeydown(event: KeyboardEvent, sceneIndex: number, field: 'l
 }
 
 function onBlockFieldKeydown(event: KeyboardEvent, sceneIndex: number, blockIndex: number, field: 'character' | 'parenthetical' | 'text'): void {
+  if (isImeComposing(event)) return
   if (event.key === 'Tab') {
     moveFocus(event)
     return
   }
   if (event.key !== 'Enter') return
-  if (event.isComposing) return
+  // Shift+Enter 在多行 textarea 中保留原生换行（对白/动作长段落），不触发新块或跳字段
+  if (event.shiftKey && event.target instanceof HTMLTextAreaElement) return
   event.preventDefault()
   const scene = model.value.scenes[sceneIndex]
   const block = scene?.blocks[blockIndex]

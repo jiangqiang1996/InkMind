@@ -10,6 +10,7 @@ import {
   outlineFormatSpec,
   outlineSkeleton,
   isOutlineFormatDir,
+  isScreenplayDir,
   isCharacterDesignDir,
   outlineFormatOptions,
   fileFormatKindOf,
@@ -172,6 +173,36 @@ describe('isOutlineFormatDir', () => {
   })
 })
 
+describe('isScreenplayDir', () => {
+  const d = C().dirNames
+
+  it('集纲/正文/伏笔及其子目录（含反斜杠与点前缀）为剧本顶层内容目录', () => {
+    for (const path of [
+      d.screenplayOutline,
+      `${d.screenplayOutline}/子目录`,
+      d.screenplayBody,
+      `${d.screenplayBody}/第一集`,
+      d.foreshadow,
+      `${d.foreshadow}/线索`,
+    ]) {
+      expect(isScreenplayDir(path), path).toBe(true)
+    }
+    for (const path of [
+      `${d.screenplayOutline}\\子目录`,
+      `.\\${d.screenplayBody}\\第一集`,
+      `./${d.foreshadow}\\线索`,
+    ]) {
+      expect(isScreenplayDir(path), path).toBe(true)
+    }
+  })
+
+  it('非剧本顶层内容目录、空串与 . 一律为 false', () => {
+    for (const path of [d.mainOutline, d.volumeOutline, d.chapterOutline, '资料库', '设计', '', '.', '正文x']) {
+      expect(isScreenplayDir(path), path).toBe(false)
+    }
+  })
+})
+
 describe('outlineFormatOptions', () => {
   it('大纲域返回三格式候选项（顺序/扩展名/展示名取 constants）', () => {
     const options = outlineFormatOptions('总纲/子目录')
@@ -212,6 +243,30 @@ describe('outlineFormatOptions', () => {
     ]
     expect(outlineFormatOptions('')).toEqual<OutlineFormatOption[]>(mdAndMind)
     expect(outlineFormatOptions('.')).toEqual<OutlineFormatOption[]>(mdAndMind)
+  })
+
+  it('剧本项目：正文/（含子目录）推荐 .script，总纲/集纲等大纲域返回三格式，其余目录返回 [Markdown, 思维导图]', () => {
+    const formats = C().outlineFormats
+    const screenplay: OutlineFormatOption[] = [
+      { kind: 'screenplay', label: formats.screenplay.label, description: formats.screenplay.description, ext: '.script' },
+    ]
+    const mdMindAndTimeline: OutlineFormatOption[] = [
+      { kind: 'markdown', label: formats.markdown.label, description: formats.markdown.description, ext: '.md' },
+      { kind: 'mind', label: formats.mind.label, description: formats.mind.description, ext: '.mind' },
+      { kind: 'timeline', label: formats.timeline.label, description: formats.timeline.description, ext: '.tl' },
+    ]
+    const mdAndMind: OutlineFormatOption[] = [
+      { kind: 'markdown', label: formats.markdown.label, description: formats.markdown.description, ext: '.md' },
+      { kind: 'mind', label: formats.mind.label, description: formats.mind.description, ext: '.mind' },
+    ]
+    expect(outlineFormatOptions('正文', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
+    expect(outlineFormatOptions('正文/第一集', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
+    expect(outlineFormatOptions('总纲/第一季', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)
+    expect(outlineFormatOptions('集纲', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)
+    expect(outlineFormatOptions('集纲/第1集', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)
+    expect(outlineFormatOptions('资料库', 'screenplay')).toEqual<OutlineFormatOption[]>(mdAndMind)
+    expect(outlineFormatOptions('', 'screenplay')).toEqual<OutlineFormatOption[]>(mdAndMind)
+    expect(outlineFormatOptions('.', 'screenplay')).toEqual<OutlineFormatOption[]>(mdAndMind)
   })
 })
 

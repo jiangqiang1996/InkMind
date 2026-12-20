@@ -149,6 +149,40 @@ describe('repairWorkspaceConfig · 出厂配置文件', () => {
     )
   }, 60_000)
 
+  it('合法 JSON 但嵌套结构损坏同样恢复：providers/bindings/映射/作用域逐项严格校验', async () => {
+    await seedWorkspace()
+    await writeFile(target(C().paths.modelsFile), '{"providers":"oops"}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.toolBindingsFile)), '{"bindings":"oops"}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.skillBindingsFile)), '{"bindings":{"writer":"oops"}}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.directoryMappingFile)), '{"正文/":3}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.scopeMatrixFile)), '{"writer":"everywhere"}', 'utf-8')
+
+    const report = await repairWorkspaceConfig(inkmindDir)
+
+    expect(report.restoredFiles).toHaveLength(5)
+    expect(report.failures).toEqual([])
+    expect(JSON.parse(await readFile(target(C().paths.modelsFile), 'utf-8'))).toEqual(
+      JSON.parse(await readBundleText(C().paths.modelsFile)),
+    )
+    expect(JSON.parse(await readFile(target(join(C().paths.agentDir, C().paths.toolBindingsFile)), 'utf-8'))).toEqual(
+      JSON.parse(await readBundleText(join(C().paths.agentDir, C().paths.toolBindingsFile))),
+    )
+    expect(JSON.parse(await readFile(target(join(C().paths.agentDir, C().paths.directoryMappingFile)), 'utf-8'))).toEqual(
+      JSON.parse(await readBundleText(join(C().paths.agentDir, C().paths.directoryMappingFile))),
+    )
+  }, 60_000)
+
+  it('配置校验边界：providers 非对象元素、imageProviders 非数组、默认图像模型非法、disabled 非数组均恢复', async () => {
+    await seedWorkspace()
+    await writeFile(target(C().paths.modelsFile), '{"providers":[],"imageProviders":"oops","defaultImageModelId":3}', 'utf-8')
+    await writeFile(target(join(C().paths.agentDir, C().paths.skillBindingsFile)), '{"bindings":{},"disabled":"no"}', 'utf-8')
+    const first = await repairWorkspaceConfig(inkmindDir)
+    expect(first.restoredFiles).toHaveLength(2)
+    await writeFile(target(C().paths.modelsFile), '{"providers":[null]}', 'utf-8')
+    const second = await repairWorkspaceConfig(inkmindDir)
+    expect(second.restoredFiles).toEqual([C().paths.modelsFile])
+  }, 60_000)
+
   it('用户合法定制（可解析但与出厂不同）不被覆盖', async () => {
     await seedWorkspace()
     const toolBindingsRel = join(C().paths.agentDir, C().paths.toolBindingsFile)

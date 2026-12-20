@@ -449,13 +449,19 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       const tools = Array.isArray(parsed.tools)
         ? parsed.tools.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map(entry => entry.trim())
         : []
+      // skill.json 的 projectKind 是受管声明值：非法值不得覆盖 frontmatter 的有效声明（忽略并回落）
+      const manifestKind = parsed.projectKind === undefined
+        ? declaredKind
+        : parsed.projectKind === 'novel' || parsed.projectKind === 'screenplay' || parsed.projectKind === 'shared'
+          ? parsed.projectKind
+          : declaredKind
       manifest = {
         id: typeof parsed.id === 'string' && isKebabSkillId(parsed.id.trim()) ? parsed.id.trim() : entry,
         name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : manifest.name,
         description: typeof parsed.description === 'string' ? parsed.description : manifest.description,
         version: typeof parsed.version === 'string' ? parsed.version : manifest.version,
         author: typeof parsed.author === 'string' ? parsed.author : manifest.author,
-        ...(manifest.projectKind ? { projectKind: manifest.projectKind } : {}),
+        ...(manifestKind ? { projectKind: manifestKind } : {}),
         ...(scriptPolicy.present ? { scripts: scriptPolicy.declarations } : {}),
         ...(tools.length > 0 ? { tools } : {}),
       }

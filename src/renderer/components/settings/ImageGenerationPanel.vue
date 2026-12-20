@@ -645,7 +645,11 @@ const AUTHOR_NAME_MAX_LENGTH = C().validation.authorNameMaxLength
 // 作者名草稿：独立于 useDraftPanel（其绑定 settings store 的 loadGlobal/dirtyPanels 通道，
 // 而作者名走 image-settings store）；简单单字段草稿 + dirty 比对
 const authorDraft = ref('')
-watch(() => store.authorName, value => { authorDraft.value = value }, { immediate: true })
+watch(() => store.authorName, (value, oldValue) => {
+  // 在途输入保护：loadAuthor 返回时若用户已在旧值基础上键入，保留草稿（dirty 保持），不覆盖输入
+  if (oldValue !== undefined && authorDraft.value !== oldValue && authorDraft.value.trim() !== value.trim()) return
+  authorDraft.value = value
+}, { immediate: true })
 const authorDirty = computed(() => authorDraft.value.trim() !== store.authorName.trim())
 // 作者名草稿纳入设置窗守卫面：否则切面板/关窗会静默丢掉未保存的输入（面板内其它草稿同款）
 usePanelDirtyFlag('model-tools', () => authorDirty.value)

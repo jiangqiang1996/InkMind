@@ -735,18 +735,25 @@ function addParent(path: number[]): void {
   commitMutation()
   openEditor(next)
 }
+let removeConfirmPending = false
 async function removeSubtree(path: number[]): Promise<void> {
   const node = mindNodeAt(doc.value, path)
   if (!node) return
   if (node.children.length > 0) {
     // 应用内确认框（useConfirmDialog → naive dialog）：window.confirm 走 Chromium 原生弹窗，
     // 与应用主题/排版完全脱节，全仓统一不用原生确认框
-    const ok = await confirm({
-      title: '删除子树',
-      content: `确定删除「${node.title || '未命名'}」及其全部子节点吗？可在版本历史里回滚。`,
-      positiveText: '删除',
-      negativeText: '取消',
-    })
+    removeConfirmPending = true
+    let ok = false
+    try {
+      ok = await confirm({
+        title: '删除子树',
+        content: `确定删除「${node.title || '未命名'}」及其全部子节点吗？可在版本历史里回滚。`,
+        positiveText: '删除',
+        negativeText: '取消',
+      })
+    } finally {
+      removeConfirmPending = false
+    }
     if (!ok) return
   }
   const parent = path.length > 0 ? path.slice(0, -1) : null
@@ -1357,6 +1364,7 @@ async function flushOutlineNow(): Promise<boolean> {
 const unregisterPendingSave = registerPendingSave({
   hasPending: hasUnsavedOutline,
   flush: flushOutlineNow,
+  path: () => props.path,
 })
 
 // ── 生命周期 ──
@@ -1460,11 +1468,13 @@ onMounted(() => {
   unsubscribeFileChange = window.inkmind.agent.onFileChange(payload => {
     if (payload.filePath !== props.path) return
     if (sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving') return
+    if (editor.value || removeConfirmPending) return
     void load(true)
   })
   unsubscribeTreeChange = window.inkmind.editor.onTreeChanged(payload => {
     if (!payload.changedPaths.includes(props.path)) return
     if (sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving') return
+    if (editor.value || removeConfirmPending) return
     void load(true)
   })
 })
