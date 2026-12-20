@@ -31,7 +31,6 @@
         <span class="script-range-chip" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
-        <span class="script-range-chip" :class="rangeCheck.sceneSeconds.ok ? 'is-ok' : 'is-bad'">单场 {{ sceneSecondsRangeText }}</span>
       </div>
 
       <!-- 结构模式由场景卡片自身的插入按钮承接；源码模式保留按光标插入 -->
@@ -94,7 +93,7 @@
               <span class="script-scene-no">{{ scene.number }}</span>
               <span class="script-scene-main">
                 <span class="script-scene-heading">{{ sceneHeading(scene) }}</span>
-                <span class="script-scene-meta" :class="{ 'is-bad': !sceneSecondsOk(scene) }">
+                <span class="script-scene-meta">
                   {{ scene.words }} 字 · {{ scene.estimatedSeconds }} 秒
                   <template v-if="scene.cast.length > 0"> · {{ scene.cast.slice(0, 4).join('、') }}</template>
                 </span>
@@ -151,7 +150,6 @@ import {
   checkScriptRanges,
   effectiveScriptRanges,
   formatScriptDuration,
-  isSceneSecondsWithinRange,
   scriptDisplayTitle,
   type ScriptRangeCheckItem,
   type ScriptScene,
@@ -219,7 +217,7 @@ const ranges = ref(effectiveScriptRanges())
 const rangeCheck = computed(() => checkScriptRanges(doc.value.stats, ranges.value))
 function applyWritingParams(payload: ProjectWritingParamsPayload): void {
   const s = payload.effective.screenplay
-  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes, s.sceneSeconds)
+  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes)
 }
 async function refreshWritingParams(): Promise<void> {
   try {
@@ -267,16 +265,6 @@ onBeforeUnmount(() => {
 function lineageLabel(state: ScriptLineageState): string {
   return scriptLineageLabel(state)
 }
-
-function sceneSecondsOk(scene: ScriptScene): boolean {
-  return isSceneSecondsWithinRange(scene.estimatedSeconds, ranges.value.sceneSeconds)
-}
-
-const sceneSecondsRangeText = computed(() => {
-  const check = rangeCheck.value.sceneSeconds
-  if (check.min === null || check.max === null) return `${check.longest} 秒`
-  return `${check.longest}/${check.min}–${check.max} 秒`
-})
 
 function sceneHeading(scene: ScriptScene): string {
   return [scene.heading.modifier, scene.heading.interior, scene.heading.location, scene.heading.time].filter(part => part !== '').join(' · ') || '未命名场次'
@@ -394,7 +382,6 @@ function insertScene(): void {
 .script-scene-main { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .script-scene-heading { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ink-fs-sm); }
 .script-scene-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
-.script-scene-meta.is-bad { color: var(--ink-error); }
 .script-panel-empty { padding: var(--ink-sp-3); color: var(--ink-text-sub); font-size: var(--ink-fs-sm); }
 .script-panel-empty p { margin: 0 0 var(--ink-sp-2); }
 .script-issue-list, .script-source-list { margin: 0; padding: 0 6px 6px; list-style: none; overflow: auto; }

@@ -783,6 +783,38 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     }
   })
 
+  it('剧本技能统一要求台词通俗易懂并贴合剧本设定与角色身份，仅限制每集时长而不限制单场时长', async () => {
+    for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
+      const { body } = await readSkill(id)
+      expect(body, `${id} 应要求通俗易懂`).toContain('通俗易懂')
+      expect(body, `${id} 应要求符合角色身份`).toContain('角色身份')
+      expect(body, `${id} 应写明仅限制单集时长`).toContain('不限制单场时长')
+    }
+    const write = (await readSkill('write-script')).body
+    expect(write).toContain('古代剧本')
+    expect(write).toContain('古代设定')
+    const adapt = (await readSkill('adapt-to-script')).body
+    expect(adapt).toContain('古代剧本')
+    expect(adapt).toContain('现代网络梗')
+    const doctor = (await readSkill('script-doctor')).body
+    expect(doctor).toContain('语言通俗与设定/身份适配')
+    expect(doctor).toContain('单场不设时长限制')
+    const check = (await readSkill('script-check')).body
+    expect(check).toContain('单场时长不设限制')
+    expect(check).not.toContain('range.sceneSeconds')
+    const setting = (await readSkill('build-script-setting')).body
+    expect(setting).toContain('不设单场时长限制')
+    const deai = (await readSkill('script-de-ai-flavor')).body
+    expect(deai).toContain('通俗易懂 + 符合剧本设定与角色身份')
+    // 宿主注入文案同口径：项目指令与剧本写入规则都要求通俗语言且不再含单场时长限制
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('台词与全部语言必须通俗易懂')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).not.toContain('单场时长')
+    expect(C().fileOutputInstructions.scriptWhole).toContain('台词与全部语言必须通俗易懂')
+    expect(C().fileOutputInstructions.scriptWhole).not.toContain('range.sceneSeconds')
+    expect(C().writing.screenplayWordCountInstruction).toContain('不限制单场时长')
+    expect(C().writing.screenplayWritingPolicyInstruction).toContain('语言基线')
+  })
+
   it('编写与改编默认逐场增量写作，三技能写入轻量可拍、推荐题材与结局续集钩子', async () => {
     const { body: writeBody } = await readSkill('write-script')
     const { body: adaptBody } = await readSkill('adapt-to-script')

@@ -47,10 +47,10 @@ beforeEach(() => {
       getProjectWritingParams: vi.fn(async () => ({
         kind: 'screenplay',
         project: {},
-        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
         projectFile: null,
-        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
-        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global', sceneSeconds: 'global' } },
+        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
+        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global' } },
       })),
     },
   } as unknown as typeof window.inkmind
@@ -69,6 +69,7 @@ describe('ScriptScenePanel', () => {
     await nextTick()
     expect(root.querySelector('.script-panel-unit')?.textContent).toBe('〔集〕')
     expect(root.querySelector('.script-panel-title strong')?.textContent).toBe('第1集 夜雨')
+    expect(root.querySelector('.script-range-row')?.textContent ?? '').not.toContain('单场')
   })
 
   it('同一 tick 连点插入场次生成递增场号（不重复场2）', async () => {

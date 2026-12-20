@@ -64,10 +64,10 @@ beforeEach(() => {
       getProjectWritingParams: vi.fn(async () => ({
         kind: 'screenplay',
         project: {},
-        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
         projectFile: null,
-        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
-        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global', sceneSeconds: 'global' } },
+        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
+        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global' } },
       })),
     },
   } as unknown as typeof window.inkmind
@@ -104,6 +104,7 @@ describe('ScriptBlockEditor', () => {
     expect(mounted.root.querySelectorAll('.sbe-scene')).toHaveLength(2)
     expect((mounted.root.querySelector('.sbe-title-input') as HTMLInputElement).value).toBe('第1集 夜雨')
     expect(mounted.root.querySelector('.sbe-stats')?.textContent).toContain('2 场')
+    expect(mounted.root.querySelector('.sbe-stats')?.textContent).not.toContain('单场')
     expect((mounted.root.querySelector('input[aria-label="本场人物"]') as HTMLInputElement).value).toBe('沈砚、管家')
   })
 

@@ -115,26 +115,23 @@ const custom = reactive<Record<FieldKey, boolean>>({
   seconds: false,
   words: false,
   scenes: false,
-  sceneSeconds: false,
 })
 const drafts = reactive<Record<FieldKey, { min: number | null; max: number | null }>>({
   chapterWords: { min: null, max: null },
   seconds: { min: null, max: null },
   words: { min: null, max: null },
   scenes: { min: null, max: null },
-  sceneSeconds: { min: null, max: null },
 })
 
 const FIELDS: Record<FieldKey, FieldSpec> = {
   chapterWords: { key: 'chapterWords', label: '章节字数区间', unit: '字', desc: '单章正文的合法字数区间；小说章节写入、提交、字数统计与校验共用。' },
-  seconds: { key: 'seconds', label: '单集时长（秒）', unit: '秒', desc: '剧本单集预计时长的合法区间。' },
+  seconds: { key: 'seconds', label: '单集时长（秒）', unit: '秒', desc: '剧本单集预计时长的合法区间（仅限制每集时长，不限制单场时长）。' },
   words: { key: 'words', label: '单集字数', unit: '字', desc: '剧本单集字数的合法区间。' },
   scenes: { key: 'scenes', label: '单集场数', unit: '场', desc: '剧本单集场数的合法区间。' },
-  sceneSeconds: { key: 'sceneSeconds', label: '单场时长（秒）', unit: '秒', desc: '逐场预计时长的合法区间；任一场超出上限即校验不通过。' },
 }
 const fields = computed<FieldSpec[]>(() => (
   isScreenplay.value
-    ? [FIELDS.seconds, FIELDS.words, FIELDS.scenes, FIELDS.sceneSeconds]
+    ? [FIELDS.seconds, FIELDS.words, FIELDS.scenes]
     : [FIELDS.chapterWords]
 ))
 
@@ -181,7 +178,7 @@ function hydrate(data: ProjectWritingParamsPayload): void {
     const parsed = parseWordRange(data.effective.chapterWords)
     return parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
   })()
-  for (const key of ['seconds', 'words', 'scenes', 'sceneSeconds'] as const) {
+  for (const key of ['seconds', 'words', 'scenes'] as const) {
     const own = project.screenplay?.[key]
     custom[key] = Boolean(own)
     const parsed = parseWordRange(own ?? data.effective.screenplay[key])
@@ -231,7 +228,7 @@ async function save(): Promise<void> {
   if (isScreenplay.value) {
     next.chapterWords = null
     const screenplay: Record<string, string | null> = {}
-    for (const key of ['seconds', 'words', 'scenes', 'sceneSeconds'] as const) {
+    for (const key of ['seconds', 'words', 'scenes'] as const) {
       if (!custom[key]) {
         screenplay[key] = null
         continue

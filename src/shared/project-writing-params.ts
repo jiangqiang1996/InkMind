@@ -8,7 +8,6 @@ export interface ScreenplayWritingParamTexts {
   seconds: string
   words: string
   scenes: string
-  sceneSeconds: string
 }
 
 export interface ProjectWritingParams {
@@ -27,7 +26,6 @@ export interface WritingParamSources {
     seconds: WritingParamSource
     words: WritingParamSource
     scenes: WritingParamSource
-    sceneSeconds: WritingParamSource
   }
 }
 

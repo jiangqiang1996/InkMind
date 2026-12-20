@@ -10,7 +10,7 @@
 // - 伏笔/连续性台账.md
 // - 资料库/
 //
-// 剧本设定是项目级目标真源：形态/画幅/集数/单集时长/单集字数/每集场数/单场时长/
+// 剧本设定是项目级目标真源：形态/画幅/集数/单集时长/单集字数/每集场数/
 // 大纲分组（x）都由作者在该文件填写；全局写作参数只作为缺省区间兜底。
 import { C } from './app-config.js'
 import type { WordRange } from './writing-range.js'
@@ -68,8 +68,6 @@ export interface ScreenplayProjectSettings {
   episodeWords: WordRange | null
   /** 每集场数区间 */
   sceneCount: WordRange | null
-  /** 单场时长区间（秒） */
-  sceneSeconds: WordRange | null
   /** 大纲分组：每 x 集一纲（1 至任意正整数；缺省按 1 处理） */
   outlineBatch: number | null
   /** 已解析的原始字段（键为去空白后的中文字段名） */
@@ -84,7 +82,6 @@ const EMPTY_SETTINGS: ScreenplayProjectSettings = {
   episodeSeconds: null,
   episodeWords: null,
   sceneCount: null,
-  sceneSeconds: null,
   outlineBatch: null,
   fields: {},
 }
@@ -208,8 +205,6 @@ export function parseScreenplaySettings(markdown: string): ScreenplayProjectSett
       result.episodeWords = parseFlexibleRange(value)
     } else if (key === '每集场数' || key === '单集场数' || key === '场数') {
       result.sceneCount = parseFlexibleRange(value)
-    } else if (key === '单场时长' || key === '单场时间' || key === '每场时长' || key === '每场时间') {
-      result.sceneSeconds = parseDurationSecondsRange(value)
     } else if (key === '大纲分组' || key === '每几集大纲' || key === '每x集大纲' || key === '每X集大纲' || key.includes('大纲分组')) {
       result.outlineBatch = parseOutlineBatch(value)
     }
@@ -222,17 +217,14 @@ export function mergeScreenplayRanges(base: {
   words?: WordRange
   seconds?: WordRange
   scenes?: WordRange
-  sceneSeconds?: WordRange
 }, project: ScreenplayProjectSettings | null): {
   words?: WordRange
   seconds?: WordRange
   scenes?: WordRange
-  sceneSeconds?: WordRange
 } {
   return {
     ...(project?.episodeWords ? { words: project.episodeWords } : base.words ? { words: base.words } : {}),
     ...(project?.episodeSeconds ? { seconds: project.episodeSeconds } : base.seconds ? { seconds: base.seconds } : {}),
     ...(project?.sceneCount ? { scenes: project.sceneCount } : base.scenes ? { scenes: base.scenes } : {}),
-    ...(project?.sceneSeconds ? { sceneSeconds: project.sceneSeconds } : base.sceneSeconds ? { sceneSeconds: base.sceneSeconds } : {}),
   }
 }

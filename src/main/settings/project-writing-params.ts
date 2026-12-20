@@ -24,7 +24,7 @@ import { loadScreenplayProjectSettings } from '../agent/screenplay-settings.js'
 import { getChapterWordsSetting, getScreenplayRangesSetting } from './runtime-settings.js'
 
 const PROJECT_WRITING_PARAMS_FILE = 'writing-params.json'
-const SCREENPLAY_KEYS = ['seconds', 'words', 'scenes', 'sceneSeconds'] as const
+const SCREENPLAY_KEYS = ['seconds', 'words', 'scenes'] as const
 
 export function projectWritingParamsPath(cwd: string): string {
   return join(cwd, INKMIND_DIR, PROJECT_WRITING_PARAMS_FILE)
@@ -89,7 +89,6 @@ export async function saveProjectWritingOverrides(cwd: string, input: unknown): 
       seconds: '单集时长',
       words: '单集字数',
       scenes: '单集场数',
-      sceneSeconds: '单场时长',
     }
     const screenplay: Partial<ScreenplayWritingParamTexts> = {}
     for (const key of SCREENPLAY_KEYS) {
@@ -119,9 +118,9 @@ async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; 
   const chapterRaw = await getChapterWordsSetting().catch(() => null)
   const chapterParsed = parseWordRange(chapterRaw)
   const chapterEffective = parseWordRange(chapterRaw) ?? parseWordRange(C().writing.defaultChapterWords) ?? { min: 0, max: C().writing.rangeMaxValue }
-  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
-  const effective = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-  const factory = effectiveScriptRanges(null, null, null, null)
+  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null }))
+  const effective = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes)
+  const factory = effectiveScriptRanges(null, null, null)
   const sourceOf = (rawValue: string | null, range: WordRange | undefined): WritingParamSource => parseWordRange(rawValue) ? 'global' : (range ? 'factory' : 'factory')
   return {
     texts: {
@@ -130,7 +129,6 @@ async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; 
         seconds: textOf(effective.seconds, C().writing.screenplay.defaultEpisodeSeconds),
         words: textOf(effective.words, C().writing.screenplay.defaultEpisodeWords),
         scenes: textOf(effective.scenes, C().writing.screenplay.defaultSceneCount),
-        sceneSeconds: textOf(effective.sceneSeconds, C().writing.screenplay.defaultSceneSeconds),
       },
     },
     sources: {
@@ -139,7 +137,6 @@ async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; 
         seconds: sourceOf(raw.seconds, effective.seconds ?? factory.seconds),
         words: sourceOf(raw.words, effective.words ?? factory.words),
         scenes: sourceOf(raw.scenes, effective.scenes ?? factory.scenes),
-        sceneSeconds: sourceOf(raw.sceneSeconds, effective.sceneSeconds ?? factory.sceneSeconds),
       },
     },
   }
@@ -157,14 +154,12 @@ export async function resolveProjectWritingParams(cwd: string, kind?: WorkKind):
     seconds: textOf(screenplayProject.episodeSeconds, ''),
     words: textOf(screenplayProject.episodeWords, ''),
     scenes: textOf(screenplayProject.sceneCount, ''),
-    sceneSeconds: textOf(screenplayProject.sceneSeconds, ''),
   } : null
   const fileValue = (key: typeof SCREENPLAY_KEYS[number]): string | null => {
     const map: Record<typeof SCREENPLAY_KEYS[number], WordRange | null> = {
       seconds: screenplayProject?.episodeSeconds ?? null,
       words: screenplayProject?.episodeWords ?? null,
       scenes: screenplayProject?.sceneCount ?? null,
-      sceneSeconds: screenplayProject?.sceneSeconds ?? null,
     }
     const value = map[key]
     return value ? formatWordRange(value) : null
@@ -210,13 +205,13 @@ export async function resolveChapterWordRange(cwd?: string | null): Promise<Word
   return parseWordRange(payload.effective.chapterWords) ?? effectiveChapterWords(null)
 }
 
-/** 当前项目生效剧本四区间（无项目 cwd 时仅用全局/出厂） */
+/** 当前项目生效剧本三区间（无项目 cwd 时仅用全局/出厂） */
 export async function resolveScriptRanges(cwd?: string | null): Promise<ScriptRanges> {
   if (!cwd) {
-    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
-    return effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
+    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null }))
+    return effectiveScriptRanges(raw.words, raw.seconds, raw.scenes)
   }
   const payload = await resolveProjectWritingParams(cwd)
   const s = payload.effective.screenplay
-  return effectiveScriptRanges(s.words, s.seconds, s.scenes, s.sceneSeconds)
+  return effectiveScriptRanges(s.words, s.seconds, s.scenes)
 }

@@ -2,7 +2,7 @@
  * 剧本项目 e2e：
  * - 根目录按剧本产出顺序展示（设计/总纲/集纲/剧本/伏笔 → 自定义目录 → 资料库 → 文件）；
  * - 剧本正文目录名为「剧本」；
- * - 项目写作参数弹窗保存后剧本统计栏即时刷新，未设置字段继承全局默认（单场 1-30）；
+ * - 项目写作参数弹窗保存后剧本统计栏即时刷新，未设置字段继承全局默认（单集时长 60-120）；
  * - 已打开文件被外部/AI 删除或移动后旧标签自动关闭。
  */
 import { test, expect, type Page } from '@playwright/test'
@@ -67,28 +67,29 @@ test('剧本项目根目录按产出顺序展示，正文目录名为剧本', as
   expect(navLabels.map(label => label.trim())).toEqual(['设计', '总纲', '集纲', '剧本', '伏笔', '资料'])
 })
 
-test('项目写作参数保存后统计栏即时刷新，默认字段显示全局 1-30 区间', async () => {
+test('项目写作参数保存后统计栏即时刷新，默认字段显示全局 60-120 区间', async () => {
   await workspace.locator('.file-tree-node[data-tree-path="剧本"]').click()
   const scriptNode = workspace.locator('.file-tree-node[data-tree-path="剧本/0001-夜雨.script"]')
   await expect(scriptNode).toBeVisible()
   await scriptNode.click()
   await expect(workspace.locator('.file-tab.active')).toContainText('0001-夜雨.script')
   const rangeRow = workspace.locator('.script-range-row')
-  await expect(rangeRow).toContainText('1–30')
+  await expect(rangeRow).toContainText('60–120')
+  await expect(rangeRow).not.toContainText('单场')
 
   await workspace.getByTestId('project-writing-params-btn').click()
   const dialog = workspace.getByTestId('project-writing-params-dialog')
   await expect(dialog).toBeVisible()
-  await workspace.getByTestId('pwp-toggle-sceneSeconds').click()
-  await workspace.locator('[data-testid="pwp-sceneSeconds-min"] input').fill('1')
-  await workspace.locator('[data-testid="pwp-sceneSeconds-max"] input').fill('10')
+  await workspace.getByTestId('pwp-toggle-seconds').click()
+  await workspace.locator('[data-testid="pwp-seconds-min"] input').fill('10')
+  await workspace.locator('[data-testid="pwp-seconds-max"] input').fill('20')
   await workspace.getByTestId('pwp-save').click()
   await expect(dialog).toBeHidden()
   const stored = JSON.parse(await readFile(join(novelDir(session, screenplayName), '.inkmind', 'writing-params.json'), 'utf8')) as {
-    screenplay?: { sceneSeconds?: string }
+    screenplay?: { seconds?: string }
   }
-  expect(stored.screenplay?.sceneSeconds).toBe('1-10')
-  await expect(rangeRow).toContainText('1–10')
+  expect(stored.screenplay?.seconds).toBe('10-20')
+  await expect(rangeRow).toContainText('10–20')
 })
 
 test('外部删除或移动已打开文件后旧标签自动关闭', async () => {
