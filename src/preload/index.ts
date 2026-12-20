@@ -97,8 +97,6 @@ const api = {
     // targetSessionId = 在新对话中分支的新会话键（省略 = 就地回退）
     forkSession: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_FORK_SESSION, data),
     resolveByPath: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_RESOLVE_BY_PATH, data),
-    // 当前选中文件上报（工作台目录树选中变化时推一次；path 为 null 表示用户未选中任何条目）
-    setCurrentFile: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_CURRENT_FILE_SET, data),
     effectiveModel: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.AGENT_EFFECTIVE_MODEL, data),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.AGENT_LIST),
     // 会话命令面（/compact）：存活会话直接执行，否则主进程建临时会话 resume 持久上下文

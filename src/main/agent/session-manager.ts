@@ -12,6 +12,7 @@ import type { VersionListRequest } from '../../shared/types/version.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { join } from 'node:path'
 import { buildAgentPersona } from './agent-presets.js'
+import { buildFloatingBindingText } from './task-scope-policy.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
@@ -1245,6 +1246,11 @@ export class SessionManager {
       ? buildHandoffBlock(data.handoff.fromAgentId, data.agentId, data.handoff.text)
       : ''
     const rewriteInstruction = this.buildRewriteInstruction(contentMutation, data)
+    // 浮窗绑定文件由宿主直接给出（不依赖当前文件工具）：会话可用性已保证有绑定文件，
+    // 模型围绕该路径读取与修改，不再解析编辑器焦点
+    const floatingBindingInstruction = data.floating && data.sourcePath
+      ? buildFloatingBindingText(data.sourcePath)
+      : ''
     // 批量生成：本任务已落盘的目标文件集合（直写），驱动逐文件进度推送；
     // 由 chat() 持有传入——失败/中止兜底帧复用同一引用按实际落盘区分 done/error
     // 斜杠技能（/技能名 参数）不由主进程注入：官方 dsh-tool-skill 的手势监听器扫描本轮用户消息里的
@@ -1252,9 +1258,9 @@ export class SessionManager {
     // 形态注入当轮。产品侧只保证手势原样进入用户消息（渲染层 parseSlashSkill 把展示名归一为 id）。
     // 代理 persona（身份段）经官方行进入 system prompt；文件内容、选区和用户任务保留 user/data 通道。
     // 文件产出规则不在本层拼装：它按会话实际工具面在 dsh-runtime 生成与注入（见 file-output-instruction）。
-    // 改写指令并进身份段（整篇/选区改写会话的额外契约，随 persona 下发）
-    const sessionPersona: AgentPersonaConfig = rewriteInstruction
-      ? { ...persona, prefix: [persona.prefix, rewriteInstruction].filter(Boolean).join('\n\n') }
+    // 浮窗绑定与改写指令并进身份段（随 persona 下发，独立于用户消息与历史）
+    const sessionPersona: AgentPersonaConfig = rewriteInstruction || floatingBindingInstruction
+      ? { ...persona, prefix: [persona.prefix, floatingBindingInstruction, rewriteInstruction].filter(Boolean).join('\n\n') }
       : persona
     // 选区不再拼进提示词：模型需要时调用 get_selection 读取（提示词零变量/零文本注入）。
     // selectedText 仍随身份下发，供 get_selection 工具读取；写入目标由 rewriteTargetPath 裁决，

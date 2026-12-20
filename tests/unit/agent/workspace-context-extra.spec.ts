@@ -13,6 +13,7 @@ import {
   globalInstructionsPath,
   readGlobalInstructions,
   injectDirectoryGuide,
+  injectTaskScopePolicy,
   injectReadPolicy,
   injectWordCountPolicy,
   injectWritingPolicy,
@@ -104,6 +105,23 @@ describe('系统提示注入点', () => {
     const context = vi.fn()
     injectDirectoryGuide({ context }, null)
     expect(context).not.toHaveBeenCalled()
+  })
+
+  it('injectTaskScopePolicy：非空文本按 C() 优先级注册系统提示段', () => {
+    const section = vi.fn()
+    injectTaskScopePolicy({ section }, '任务范围正文')
+    expect(section).toHaveBeenCalledWith({
+      name: 'inkmind:task-scope-policy',
+      order: C().limits.taskScopePolicyOrder,
+      text: '任务范围正文',
+    })
+  })
+
+  it('injectTaskScopePolicy：null 与空串不注入', () => {
+    const section = vi.fn()
+    injectTaskScopePolicy({ section }, null)
+    injectTaskScopePolicy({ section }, '')
+    expect(section).not.toHaveBeenCalled()
   })
 
   it('injectReadPolicy：非空文本按 C() 优先级注册系统提示段', () => {

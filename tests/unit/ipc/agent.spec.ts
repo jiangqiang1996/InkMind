@@ -71,7 +71,6 @@ vi.mock('../../../src/main/fs/workspace-init.js', () => ({
 }))
 
 import { registerAgentIpc } from '../../../src/main/ipc/agent.js'
-import { getCurrentFile, resetCurrentFileState } from '../../../src/main/agent/current-file.js'
 
 const getNovelIdByWebContents = vi.fn<() => string | null>()
 const send = vi.fn<(channel: string, payload?: unknown) => void>()
@@ -93,7 +92,6 @@ describe('registerAgentIpc', () => {
   beforeEach(() => {
     handlers.clear()
     vi.clearAllMocks()
-    resetCurrentFileState()
     getNovelIdByWebContents.mockReturnValue('novel-1')
     registerAgentIpc(mockWindowManager)
   })
@@ -224,39 +222,9 @@ describe('registerAgentIpc', () => {
   })
 
 
-  describe('agent:current-file-set', () => {
-    it('上报合法路径 → accepted=true 并落入该小说窗口的镜像', async () => {
-      const handler = getHandler('agent:current-file-set')
-      const result = await handler({ sender: {} }, { path: '正文/ch1.md' })
-      expect(result).toEqual({ accepted: true })
-      expect(getCurrentFile('novel-1')).toEqual({ path: '正文/ch1.md', initialized: true })
-    })
-
-    it('上报 null → accepted=true 且镜像记为「明确无选中」', async () => {
-      await getHandler('agent:current-file-set')({ sender: {} }, { path: '正文/ch1.md' })
-      const result = await getHandler('agent:current-file-set')({ sender: {} }, { path: null })
-      expect(result).toEqual({ accepted: true })
-      expect(getCurrentFile('novel-1')).toEqual({ path: null, initialized: true })
-    })
-
-    it('缺省 data（渲染层上报体为空）按「明确无选中」处理，不抛错', async () => {
-      const result = await getHandler('agent:current-file-set')({ sender: {} }, undefined)
-      expect(result).toEqual({ accepted: true })
-      expect(getCurrentFile('novel-1')).toEqual({ path: null, initialized: true })
-    })
-
-    it('脏上报 → accepted=false 且不覆盖既有合法值（同步失败不打断用户编辑）', async () => {
-      await getHandler('agent:current-file-set')({ sender: {} }, { path: '正文/ch1.md' })
-      const result = await getHandler('agent:current-file-set')({ sender: {} }, { path: '/etc/passwd' })
-      expect(result).toEqual({ accepted: false })
-      expect(getCurrentFile('novel-1').path).toBe('正文/ch1.md')
-    })
-
-    it('关窗钩子清掉镜像：关窗后在途后台任务读不到已无对应的选中项', async () => {
-      await getHandler('agent:current-file-set')({ sender: {} }, { path: '正文/ch1.md' })
-      expect(onNovelWindowClosed.mock.calls.length).toBeGreaterThan(0)
-      for (const [hook] of onNovelWindowClosed.mock.calls) hook('novel-1')
-      expect(getCurrentFile('novel-1')).toEqual({ path: null, initialized: false })
+  describe('agent:current-file-set（已退役）', () => {
+    it('频道不再注册：右栏不提供编辑器中当前文件读取能力', () => {
+      expect(handlers.has('agent:current-file-set')).toBe(false)
     })
   })
 

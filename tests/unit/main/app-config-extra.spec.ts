@@ -371,6 +371,8 @@ describe('数组元素形状校验与安全锚点', () => {
     expect(main.isLoaderProtectedConfigPath('agents.webToolNames')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.readPolicy')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('agents.readPolicy.defaultScopes.general')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents.taskScopePolicy')).toBe(true)
+    expect(main.isLoaderProtectedConfigPath('agents.taskScopePolicy.confirmFileThreshold')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('writing.writingPolicyInstruction')).toBe(true)
     expect(main.isLoaderProtectedConfigPath('fileOutputInstructions.chat')).toBe(true)
     // 安全边界段整体受保护（审批/沙箱/工具/技能脚本/上限/对外服务/工作流等）
