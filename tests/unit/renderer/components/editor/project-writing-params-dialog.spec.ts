@@ -16,16 +16,16 @@ const basePayload: ProjectWritingParamsPayload = {
   project: {},
   global: {
     chapterWords: '2100-2500',
-    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' },
+    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
   },
   projectFile: null,
   effective: {
     chapterWords: '2100-2500',
-    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' },
+    screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' },
   },
   sources: {
     chapterWords: 'global',
-    screenplay: { seconds: 'global', words: 'global', scenes: 'global', sceneSeconds: 'global' },
+    screenplay: { seconds: 'global', words: 'global', scenes: 'global' },
   },
 }
 
@@ -118,14 +118,16 @@ afterEach(() => {
 })
 
 describe('ProjectWritingParamsDialog', () => {
-  it('剧本项目显示四项并标明继承值；开启项目值后保存覆盖载荷', async () => {
+  it('剧本项目显示三项并标明继承值；开启项目值后保存覆盖载荷', async () => {
     const { saved } = mount('screenplay')
     await flush()
     expect(getParams).toHaveBeenCalled()
     expect(root.textContent).toContain('单集时长')
     expect(root.textContent).toContain('继承值：60-120（全局写作参数）')
-    expect(root.textContent).toContain('跟随继承值：1-30')
+    expect(root.textContent).toContain('跟随继承值：3-6')
+    expect(root.textContent).not.toContain('单场时长（秒）')
     expect(root.querySelector('[data-testid="pwp-field-chapterWords"]')).toBeNull()
+    expect(root.querySelector('[data-testid="pwp-field-sceneSeconds"]')).toBeNull()
 
     const toggle = root.querySelector('[data-testid="pwp-toggle-seconds"]') as HTMLInputElement
     toggle.checked = true
@@ -144,7 +146,7 @@ describe('ProjectWritingParamsDialog', () => {
     await flush()
     expect(saveParams).toHaveBeenCalledWith({
       chapterWords: null,
-      screenplay: { seconds: '45-90', words: null, scenes: null, sceneSeconds: null },
+      screenplay: { seconds: '45-90', words: null, scenes: null },
     })
     expect(saved).toHaveBeenCalledTimes(1)
   })

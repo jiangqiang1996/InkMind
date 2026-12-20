@@ -73,7 +73,6 @@ describe('内置工具声明面', () => {
       episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
       episodeWords: C().writing.screenplay.defaultEpisodeWords,
       sceneCount: C().writing.screenplay.defaultSceneCount,
-      sceneSeconds: C().writing.screenplay.defaultSceneSeconds,
     })
   })
 })

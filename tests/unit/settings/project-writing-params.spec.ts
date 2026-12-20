@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 
 const state = vi.hoisted(() => ({
   chapterWords: '2000-3000',
-  script: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' },
+  script: { seconds: '60-120', words: '300-600', scenes: '3-6' },
 }))
 
 vi.mock('../../../src/main/settings/runtime-settings', () => ({
@@ -29,7 +29,7 @@ let cwd: string
 beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'project-writing-params-'))
   state.chapterWords = '2000-3000'
-  state.script = { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' }
+  state.script = { seconds: '60-120', words: '300-600', scenes: '3-6' }
 })
 
 afterEach(async () => {
@@ -42,8 +42,9 @@ describe('项目写作参数', () => {
     expect(payload.project).toEqual({})
     expect(payload.effective.chapterWords).toBe('2000-3000')
     expect(payload.sources.chapterWords).toBe('global')
-    expect(payload.effective.screenplay.sceneSeconds).toBe('1-30')
-    expect(payload.sources.screenplay.sceneSeconds).toBe('global')
+    expect(payload.effective.screenplay.seconds).toBe('60-120')
+    expect(payload.sources.screenplay.seconds).toBe('global')
+    expect(payload.effective.screenplay).not.toHaveProperty('sceneSeconds')
     expect(await resolveChapterWordRange(cwd)).toEqual({ min: 2000, max: 3000 })
   })
 
@@ -59,26 +60,23 @@ describe('项目写作参数', () => {
     const settingsRel = join('设计', '剧本设定', '00-剧本设定.md')
     await mkdir(join(cwd, '设计', '剧本设定'), { recursive: true })
     await writeFile(join(cwd, settingsRel), '- 单集时长：90-150 秒\n- 单集字数：400-800\n- 每集场数：4-8\n- 单场时长：1-20 秒\n', 'utf-8')
-    await saveProjectWritingOverrides(cwd, { screenplay: { seconds: '45-60', sceneSeconds: '1-12' } })
+    await saveProjectWritingOverrides(cwd, { screenplay: { seconds: '45-60' } })
     const payload = await resolveProjectWritingParams(cwd, 'screenplay')
     expect(payload.effective.screenplay).toEqual({
       seconds: '45-60',
       words: '400-800',
       scenes: '4-8',
-      sceneSeconds: '1-12',
     })
     expect(payload.sources.screenplay).toEqual({
       seconds: 'project',
       words: 'project-file',
       scenes: 'project-file',
-      sceneSeconds: 'project',
     })
     expect(payload.projectFile).toMatchObject({ seconds: '90-150', words: '400-800' })
     expect(await resolveScriptRanges(cwd)).toEqual({
       seconds: { min: 45, max: 60 },
       words: { min: 400, max: 800 },
       scenes: { min: 4, max: 8 },
-      sceneSeconds: { min: 1, max: 12 },
     })
   })
 
@@ -98,10 +96,10 @@ describe('项目写作参数', () => {
     expect(await readProjectWritingOverrides(cwd)).toEqual({})
     await writeFile(projectWritingParamsPath(cwd), JSON.stringify({
       chapterWords: '2100-2500',
-      screenplay: { seconds: 'invalid', sceneSeconds: '1-25' },
+      screenplay: { seconds: 'invalid', words: '300-600', scenes: '1-25', sceneSeconds: '1-10' },
     }), 'utf-8')
     const overrides = await readProjectWritingOverrides(cwd)
-    expect(overrides).toEqual({ chapterWords: '2100-2500', screenplay: { sceneSeconds: '1-25' } })
+    expect(overrides).toEqual({ chapterWords: '2100-2500', screenplay: { words: '300-600', scenes: '1-25' } })
     const raw = await readFile(projectWritingParamsPath(cwd), 'utf-8')
     expect(raw).toContain('sceneSeconds')
   })

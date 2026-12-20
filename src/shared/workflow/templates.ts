@@ -305,11 +305,11 @@ function screenplayGraph(): WorkflowGraph {
   const specs: TemplateNodeSpec[] = [
     {
       key: 'setting', kind: 'prompt', title: '剧本设定', col: 0, row: 0, agentId: 'screenplay-setting', outputMode: 'write', writes: ['设计/剧本设定/00-剧本设定.md'],
-      instruction: '根据本次任务输入与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、单场时长、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位；文件已存在时保留有效项并整合。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
+      instruction: '根据本次任务输入与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位；文件已存在时保留有效项并整合。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
     },
     {
       key: 'setting-judge', kind: 'decision', title: '判断剧本设定', col: 1, row: 0,
-      instruction: `检查 设计/剧本设定/00-剧本设定.md 是否满足：1. 形态、季数、总集数、单集时长/字数/场数、单场时长与大纲分组均明确可执行；2. 不默认竖屏，参数彼此不矛盾；3. 题材与受众清楚，无空占位或待补；4. 能约束后续总纲、集纲与剧本正文。\n${COMMON_DECISION_NOTE}`,
+      instruction: `检查 设计/剧本设定/00-剧本设定.md 是否满足：1. 形态、季数、总集数、单集时长/字数/场数与大纲分组均明确可执行；2. 不默认竖屏，参数彼此不矛盾；3. 题材与受众清楚，无空占位或待补；4. 能约束后续总纲、集纲与剧本正文。\n${COMMON_DECISION_NOTE}`,
     },
     {
       key: 'characters', kind: 'prompt', title: '角色表', col: 2, row: 0, agentId: 'screenplay-character', outputMode: 'write', writes: ['设计/角色设计/角色表.md'],
@@ -351,11 +351,11 @@ function screenplayGraph(): WorkflowGraph {
     },
     {
       key: 'script', kind: 'prompt', title: '逐集剧本', col: 1, row: 3, agentId: 'screenplay-writer', outputMode: 'write', writes: ['剧本/{{item}}.script'],
-      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script）；按设定交付完整制作级剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说；每场写清 美术：与 镜头：，本集首次出场角色写 造型：（含外形服装/状态/声线），核心道具写 道具：，关键声音与 特效：写清，正文不得引用视觉资产等外部资料，导出后仅凭正文即可拍摄或动漫制作。写完后调用 script（action=inspect）复核场数、字数与时长范围并修正问题。',
+      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script）；按设定交付完整制作级剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；每场写清 美术：与 镜头：，本集首次出场角色写 造型：（含外形服装/状态/声线），核心道具写 道具：，关键声音与 特效：写清，正文不得引用视觉资产等外部资料，导出后仅凭正文即可拍摄或动漫制作。写完后调用 script（action=inspect）复核场数、字数与单集时长范围并修正问题。',
     },
     {
       key: 'script-judge', kind: 'decision', title: '判断逐集剧本', col: 2, row: 3,
-      instruction: `检查当前循环项 {{item}} 对应的 剧本/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/时长落在项目设定区间；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，无助手痕迹与违规内容；5. 制作级正文自包含：每场有 美术：与 镜头：，本集首次出场角色有含声线的 造型：，核心道具的状态变化已写清，关键音效/音乐/特效齐全，不出现「见视觉资产/角色表/设定」等外部引用，导出后仅凭正文可完成拍摄或动漫制作。\n${COMMON_DECISION_NOTE}`,
+      instruction: `检查当前循环项 {{item}} 对应的 剧本/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/单集时长落在项目设定区间（单场不设时长限制）；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，台词通俗易懂且符合剧本设定的时代语境与角色身份，无助手痕迹与违规内容；5. 制作级正文自包含：每场有 美术：与 镜头：，本集首次出场角色有含声线的 造型：，核心道具的状态变化已写清，关键音效/音乐/特效齐全，不出现「见视觉资产/角色表/设定」等外部引用，导出后仅凭正文可完成拍摄或动漫制作。\n${COMMON_DECISION_NOTE}`,
     },
     {
       key: 'continuity', kind: 'prompt', title: '连续性台账', col: 3, row: 3, agentId: 'screenplay-outline', outputMode: 'write', writes: ['伏笔/连续性台账.md'],

@@ -207,46 +207,30 @@ describe('script-format / 路径与区间', () => {
     expect(scriptBodyPathForOutline('剧本/0001-夜雨.md')).toBeNull()
   })
 
-  it('区间核对：字数/时长/场数/逐场时长各自判定', () => {
+  it('区间核对：字数/单集时长/单集场数各自判定，单场不设时长限制', () => {
     const doc = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
-    const ranges = effectiveScriptRanges('1-20000', '1-20000', '1-100', '1-20000')
+    const ranges = effectiveScriptRanges('1-20000', '1-20000', '1-100')
     const result = checkScriptRanges(doc.stats, ranges)
     expect(result.ok).toBe(true)
     expect(result.words.actual).toBe(doc.stats.words)
-    expect(result.sceneSeconds.ok).toBe(true)
-    expect(result.sceneSeconds.longest).toBe(Math.max(...doc.stats.sceneDurations.map(item => item.seconds)))
+    expect(result).not.toHaveProperty('sceneSeconds')
+    expect('sceneSeconds' in ranges).toBe(false)
+    expect(doc.stats.sceneDurations.length).toBeGreaterThan(0)
 
     const tooShort = checkScriptRanges(doc.stats, { words: { min: 99999, max: 100000 } })
     expect(tooShort.ok).toBe(false)
     expect(tooShort.words.ok).toBe(false)
     expect(tooShort.seconds.ok).toBe(true)
-
-    // 默认单场时长由 effectiveScriptRanges 第四参数生效；越界给出场号与秒数
-    const defaultRanges = effectiveScriptRanges('1-20000', '1-20000', '1-100', '1-15')
-    const sceneCheck = checkScriptRanges(doc.stats, defaultRanges)
-    expect(sceneCheck.sceneSeconds.min).toBe(1)
-    expect(sceneCheck.sceneSeconds.max).toBe(15)
-    if (doc.stats.sceneDurations.some(item => item.seconds > 15)) {
-      expect(sceneCheck.sceneSeconds.ok).toBe(false)
-      expect(sceneCheck.sceneSeconds.violations.length).toBeGreaterThan(0)
-    }
   })
 
-  it('单场时长严格判定无容差；默认上限为 30 秒', () => {
+  it('单场预计时长超过 30 秒不会触发区间失败（仅限制每集时长）', () => {
     const stats = parseScript(SAMPLE, { fileName: '0001-夜雨.script' }).stats
-    expect(effectiveScriptRanges(null, null, null, null).sceneSeconds).toEqual({ min: 1, max: 30 })
-    const within30 = checkScriptRanges({ ...stats, sceneDurations: [{ number: 1, seconds: 30 }] }, { sceneSeconds: { min: 1, max: 30 } })
-    expect(within30.sceneSeconds.ok).toBe(true)
-    const over30 = checkScriptRanges({ ...stats, sceneDurations: [{ number: 1, seconds: 31 }] }, { sceneSeconds: { min: 1, max: 30 } })
-    expect(over30.sceneSeconds.ok).toBe(false)
-    expect(over30.ok).toBe(false)
-    expect(over30.sceneSeconds.violations).toEqual([{ number: 1, seconds: 31 }])
-    const within15 = checkScriptRanges({ ...stats, sceneDurations: [{ number: 1, seconds: 15 }] }, { sceneSeconds: { min: 1, max: 15 } })
-    expect(within15.sceneSeconds.ok).toBe(true)
-    const over15 = checkScriptRanges({ ...stats, sceneDurations: [{ number: 1, seconds: 16 }] }, { sceneSeconds: { min: 1, max: 15 } })
-    expect(over15.sceneSeconds.ok).toBe(false)
-    const underMin = checkScriptRanges({ ...stats, sceneDurations: [{ number: 1, seconds: 0 }] }, { sceneSeconds: { min: 1, max: 30 } })
-    expect(underMin.sceneSeconds.ok).toBe(false)
+    expect('sceneSeconds' in effectiveScriptRanges()).toBe(false)
+    const longScene = { ...stats, sceneDurations: [{ number: 1, seconds: 999 }] }
+    expect(checkScriptRanges({ ...stats, estimatedSeconds: 60 }, { seconds: { min: 60, max: 120 } }).ok).toBe(true)
+    expect(checkScriptRanges(longScene, { scenes: { min: 1, max: 100 } }).ok).toBe(true)
+    // 单集时长仍按集判定
+    expect(checkScriptRanges({ ...stats, estimatedSeconds: 121 }, { seconds: { min: 60, max: 120 } }).ok).toBe(false)
   })
 
   it('来源副本路径同样推导同集集纲与正文（保留前缀）', () => {

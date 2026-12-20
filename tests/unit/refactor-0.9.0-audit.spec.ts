@@ -144,7 +144,7 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
       if (tool.requiresKey !== false) expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
     }
     expect(builtinDecls.find(tool => tool.id === 'writing_params')?.variables?.map(variable => variable.key))
-      .toEqual(['chapterWords', 'episodeSeconds', 'episodeWords', 'sceneCount', 'sceneSeconds'])
+      .toEqual(['chapterWords', 'episodeSeconds', 'episodeWords', 'sceneCount'])
     // 构建接线：内置工具随主进程打包，不再有独立服务入口与解包目录
     const viteConfig = readApp('electron.vite.config.ts')
     expect(viteConfig).not.toContain('mcp/jiang_de_kuai')

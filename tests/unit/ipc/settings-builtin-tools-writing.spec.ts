@@ -175,7 +175,6 @@ describe('settings:builtin-tools:save', () => {
       episodeSeconds: '90-150',
       episodeWords: '350-650',
       sceneCount: '4-7',
-      sceneSeconds: '1-30',
     })
     const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
     expect(doc['inkmind-other']).toEqual({ keep: true })
@@ -195,6 +194,10 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({
       id: 'writing_params',
       variables: { nope: '1-2' },
+    })).rejects.toThrow()
+    await expect(save({
+      id: 'writing_params',
+      variables: { sceneSeconds: '1-30' },
     })).rejects.toThrow()
     await expect(save({ id: 'writing_params', enabled: false })).rejects.toThrow()
     await expect(save({ id: 'writing_params', variables: [] })).rejects.toThrow()

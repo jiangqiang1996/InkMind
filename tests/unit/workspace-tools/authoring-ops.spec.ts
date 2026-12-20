@@ -10,7 +10,7 @@ import { rmWithRetry } from '../../helpers/cleanup'
 const state = vi.hoisted(() => ({
   root: '',
   chapterWords: '1-20000',
-  scriptRanges: { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' },
+  scriptRanges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' },
   chapterWordsFail: false,
   scriptRangesFail: false,
   flavorAvailable: false,
@@ -155,7 +155,7 @@ let screenplay: Awaited<ReturnType<typeof createNovel>>
 beforeEach(async () => {
   state.root = await mkdtemp(join(tmpdir(), 'inkmind-authoring-'))
   state.chapterWords = '1-20000'
-  state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' }
+  state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
   state.chapterWordsFail = false
   state.scriptRangesFail = false
   state.flavorAvailable = false
@@ -311,7 +311,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     } finally {
       state.scriptRangesFail = false
     }
-    state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2', sceneSeconds: '1-2' }
+    state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2' }
     try {
       const narrowRel = `${C().dirNames.screenplayBody}/0005-区间.script`
       const narrow = await scriptOperation({
@@ -324,13 +324,14 @@ describe('authoring-ops 错误分支与补充路径', () => {
       expect(narrow.validation?.ok).toBe(false)
       const narrowInspect = await scriptOperation({
         action: 'inspect', novelId: screenplay.id, paths: narrowRel,
-      }) as { ok: boolean; files: Array<{ ok?: boolean; validation?: { ok: boolean; rangeOk: boolean }; rangeFailures?: string[]; sceneList?: Array<{ withinSceneSeconds?: boolean }> }> }
+      }) as { ok: boolean; files: Array<{ ok?: boolean; validation?: { ok: boolean; rangeOk: boolean }; rangeFailures?: string[]; sceneList?: Array<Record<string, unknown>> }> }
       expect(narrowInspect.ok).toBe(false)
       expect(narrowInspect.files[0]?.ok).toBe(false)
       expect(narrowInspect.files[0]?.validation).toMatchObject({ ok: false, rangeOk: false })
-      expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('单场时长越界')
+      expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('字数')
+      expect(narrowInspect.files[0]?.sceneList?.[0]).not.toHaveProperty('withinSceneSeconds')
     } finally {
-      state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' }
+      state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
     }
 
     // patch：补丁形态错误、非剧本路径、目标缺失与补丁后格式错误
