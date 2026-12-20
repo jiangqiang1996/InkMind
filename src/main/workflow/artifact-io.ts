@@ -61,7 +61,6 @@ export async function readArtifactFacts(cwd: string, paths: readonly string[]): 
   const facts: WorkflowArtifactFact[] = []
   const maxBytes = C().workflow.artifactReadMaxBytes
   const maxExcerpt = C().workflow.artifactExcerptMaxChars
-  const decoder = new TextDecoder('utf-8')
   for (const path of paths) {
     const normalized = normalizeArtifactPath(path)
     if (normalized === null) {
@@ -82,7 +81,8 @@ export async function readArtifactFacts(cwd: string, paths: readonly string[]): 
         try {
           const buffer = Buffer.allocUnsafe(readLength)
           const { bytesRead } = await handle.read(buffer, 0, readLength, 0)
-          // stream: true 保留跨字节边界的未完成 UTF-8 字符，不主动 flush，避免在多字节字符中间截断时写入替换符
+          // 每文件独立解码器：stream: true 只保留本文件截断在字符中间时的未完成字节，不污染下一个文件
+          const decoder = new TextDecoder('utf-8')
           text = decoder.decode(buffer.subarray(0, bytesRead), { stream: true })
         } finally {
           await handle.close()

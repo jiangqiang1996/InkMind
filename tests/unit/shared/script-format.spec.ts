@@ -221,6 +221,14 @@ describe('script-format / 路径与区间', () => {
     expect(tooShort.ok).toBe(false)
     expect(tooShort.words.ok).toBe(false)
     expect(tooShort.seconds.ok).toBe(true)
+
+    // 项目设定允许写单值（解析为 min=max），生效区间不得因严格要求 min<max 而回退默认
+    expect(effectiveScriptRanges('400-400', '90-90', '4-4')).toEqual({
+      words: { min: 400, max: 400 },
+      seconds: { min: 90, max: 90 },
+      scenes: { min: 4, max: 4 },
+    })
+    expect(effectiveScriptRanges('600-300', '90-90', '4-4').words).toEqual(effectiveScriptRanges(null, null, null).words)
   })
 
   it('单场预计时长超过 30 秒不会触发区间失败（仅限制每集时长）', () => {

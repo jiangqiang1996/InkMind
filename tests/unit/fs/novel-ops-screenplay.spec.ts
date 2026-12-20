@@ -85,6 +85,11 @@ describe('novel-ops 剧本项目补充', () => {
     const continuityRel = `${C().dirNames.foreshadow}/${C().dirNames.screenplayContinuityFile}`
     await expect(readFile(join(novel.path, ...continuityRel.split('/')), 'utf-8')).resolves.toBe(C().screenplay.continuityTemplate)
     expect(await readFile(seedPath, 'utf-8')).toBe('既有内容不被覆盖')
+    const instructions = await readFile(join(novel.path, C().paths.workspaceInstructionsFile), 'utf-8')
+    expect(instructions).toContain('## 剧本格式与写入契约')
+    expect(instructions).toContain('制作级正文自包含')
+    expect(instructions).toContain('项目写作参数中显式覆盖的字段优先于本文件')
+    expect(instructions.split('## 目录结构').length - 1).toBe(1)
   })
 
   it('播种种子文件遇非 EEXIST 故障时向上抛出（建书失败，不装作成功）', async () => {

@@ -286,6 +286,28 @@ describe('abortWorkflow / 实时运行查询', () => {
     await expect(abortWorkflow({ novelId: 'nv-1' }, '../bad')).rejects.toThrow('运行 ID 无效')
   })
 
+  it('中止等待引擎收口超时：返回已受理并留痕，不永久阻塞 IPC', async () => {
+    const originalTimeout = C().workflow.abortTimeoutMs
+    C().workflow.abortTimeoutMs = 10
+    const entry = {
+      novelId: 'nv-1', runId: 'run-stuck', workflowId: 'wf-1', isFinished: () => false,
+      run: () => makeRun('run-stuck', starterWorkflowGraph()),
+      abort: vi.fn(),
+      settled: new Promise<void>(() => undefined),
+    }
+    registerWorkflowRun(entry)
+    try {
+      await expect(abortWorkflow({ novelId: 'nv-1' }, 'run-stuck')).resolves.toBe(true)
+      expect(entry.abort).toHaveBeenCalledTimes(1)
+      expect(mocks.writeLog).toHaveBeenCalledWith(
+        'warn', 'workflow', expect.stringContaining('workflow_abort_timeout novel=nv-1 run=run-stuck'),
+      )
+    } finally {
+      C().workflow.abortTimeoutMs = originalTimeout
+      unregisterWorkflowRun(entry)
+    }
+  })
+
   it('listWorkflowRunsWithLive 合并磁盘与活动运行（活动态覆盖同 ID）并按时间倒序', async () => {
     const graph = starterWorkflowGraph()
     const diskOld = makeRun('run-old', graph, { startedAt: '2026-01-01T00:00:00.000Z', status: 'completed' })

@@ -38,7 +38,7 @@ const {
   manageSkillsOperation,
 } = await import('../../../src/main/workspace-tools/governance-ops.js')
 const { C } = await import('../../../src/shared/app-config.js')
-const { onSkillsChanged } = await import('../../../src/main/skills/skills-manager.js')
+const { onSkillsChanged, resolveBindableSkillIds } = await import('../../../src/main/skills/skills-manager.js')
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -54,6 +54,14 @@ async function writeSkillSource(dir: string, id: string): Promise<void> {
   await mkdir(skillDir, { recursive: true })
   await writeFile(join(skillDir, 'skill.json'), JSON.stringify({ id, name: id, description: `${id} 描述`, version: '1.0.0' }), 'utf-8')
   await writeFile(join(skillDir, 'SKILL.md'), `指令内容 ${id}`, 'utf-8')
+}
+
+/** 在真实临时工作空间安装一个单文件技能（projectKind 缺省 novel，与运行时缺省口径一致） */
+async function installWorkspaceSkill(id: string, projectKind?: 'novel' | 'screenplay' | 'global'): Promise<void> {
+  const skillsDir = join(state.root, '.inkmind', C().paths.skillsDir)
+  await mkdir(skillsDir, { recursive: true })
+  const kindLine = projectKind ? `projectKind: ${projectKind}\n` : ''
+  await writeFile(join(skillsDir, `${id}.md`), `---\nname: ${id}\ndescription: ${id} 描述\n${kindLine}---\n正文`, 'utf-8')
 }
 
 beforeEach(async () => {
@@ -245,6 +253,8 @@ describe('manage_skills', () => {
       agents: [{ id: 'c1', name: '自定义甲', instructions: '做点事' }],
     }), 'utf-8')
     await expect(manageSkillsOperation({ operation: 'bind', agentId: 'c1', skillIds: [] })).rejects.toThrow('自定义代理「自定义甲」的技能集')
+    await installWorkspaceSkill('skill-a')
+    await installWorkspaceSkill('skill-b')
 
     const bound = await manageSkillsOperation({
       operation: 'bind', agentId: 'novel-writer', skillIds: ['  skill-a ', 'skill-b', 'skill-a'],
@@ -285,6 +295,7 @@ describe('manage_skills', () => {
       await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: tooMany }))
         .rejects.toThrow('技能绑定格式无效')
       expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({ 'novel-character': ['keep'] })
+      await installWorkspaceSkill('skill-a')
 
       const bound = await manageSkillsOperation({
         operation: 'bind', agentId: 'novel-writer', skillIds: ['skill-a'],
@@ -297,5 +308,30 @@ describe('manage_skills', () => {
     } finally {
       off()
     }
+  })
+
+  it('resolveBindableSkillIds：非内置领域代理（自定义/未知 ID）直接拒绝', async () => {
+    await expect(resolveBindableSkillIds(join(state.root, '.inkmind'), 'custom-agent', ['any-skill']))
+      .rejects.toThrow('代理 ID 无效: custom-agent')
+  })
+
+  it('bind：技能必须已安装且与代理同领域，否则拒绝且不写盘', async () => {
+    await installWorkspaceSkill('novel-only', 'novel')
+    await installWorkspaceSkill('screenplay-only', 'screenplay')
+    const bindingsPath = join(state.root, '.inkmind', 'agents', 'skill-bindings.json')
+    await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: ['ghost-skill'] }))
+      .rejects.toThrow('技能不存在: ghost-skill')
+    await expect(manageSkillsOperation({ operation: 'bind', agentId: 'novel-writer', skillIds: ['screenplay-only'] }))
+      .rejects.toThrow('技能「screenplay-only」与代理 novel-writer 不属于同一领域')
+    // 反向：剧本代理不能绑定小说技能
+    await expect(manageSkillsOperation({ operation: 'bind', agentId: 'screenplay-writer', skillIds: ['novel-only'] }))
+      .rejects.toThrow('技能「novel-only」与代理 screenplay-writer 不属于同一领域')
+    expect(JSON.parse(await readFile(bindingsPath, 'utf-8')).bindings).toEqual({})
+
+    // 同领域通过并过滤已停用；混合列表里跨领域/不存在仍整体拒绝
+    const bound = await manageSkillsOperation({ operation: 'bind', agentId: 'screenplay-writer', skillIds: ['screenplay-only'] }) as {
+      success: boolean; skillIds: string[]
+    }
+    expect(bound).toEqual({ success: true, agentId: 'screenplay-writer', skillIds: ['screenplay-only'] })
   })
 })

@@ -96,11 +96,13 @@ function latestCompletedHandoff(run: WorkflowRun, nodeId: string, loopItem?: str
   return undefined
 }
 
-function latestCompletedVerdict(run: WorkflowRun, nodeId: string): WorkflowDecisionVerdict | undefined {
+function latestCompletedVerdict(run: WorkflowRun, nodeId: string, loopItem?: string): WorkflowDecisionVerdict | undefined {
   const visits = run.nodeStates[nodeId]?.visits ?? []
   for (let i = visits.length - 1; i >= 0; i -= 1) {
     const visit = visits[i]!
-    if (visit.status === 'completed' && visit.verdict) return visit.verdict
+    if (visit.status !== 'completed' || !visit.verdict) continue
+    if (loopItem !== undefined && visit.handoff?.loopItem !== loopItem) continue
+    return visit.verdict
   }
   return undefined
 }
@@ -183,11 +185,13 @@ export class WorkflowEngine {
     } catch { /* 窗口已销毁 */ }
   }
 
-  private async persist(): Promise<void> {
+  private async persist(): Promise<boolean> {
     try {
       await writeRun(this.input.cwd, this.run)
+      return true
     } catch (error) {
       writeLog('error', 'workflow', `run_persist_failed run=${this.run.runId} detail=${describeError(error)}`)
+      return false
     }
   }
 
@@ -339,7 +343,7 @@ export class WorkflowEngine {
     }
     const source = this.byId.get(transition.from)
     const sourceHandoff = source && source.kind !== 'loop' ? latestCompletedHandoff(this.run, source.id, loop?.item) : undefined
-    const verdict = source?.kind === 'decision' ? latestCompletedVerdict(this.run, source.id) : undefined
+    const verdict = source?.kind === 'decision' ? latestCompletedVerdict(this.run, source.id, loop?.item) : undefined
     const targetLastHandoff = node.kind === 'prompt' ? latestCompletedHandoff(this.run, node.id, loop?.item) : undefined
     return {
       when: transition.when,
@@ -372,6 +376,14 @@ export class WorkflowEngine {
     }
     const stack = this.run.loopStack
     let frame = stack[stack.length - 1]
+    // 单令牌引擎不支持嵌套循环：进入另一个循环时若仍有未完成循环帧，确定失败而不是无限压栈重跑
+    if (frame && frame.nodeId !== node.id) {
+      const message = `循环节点「${node.title}」不能嵌套在其他循环中执行（嵌套循环不受支持）`
+      state.status = 'failed'
+      await this.persist()
+      await this.finalize('failed', message)
+      return
+    }
     const returning = !!frame && frame.nodeId === node.id
     let freshStart = false
     if (returning) {
@@ -744,16 +756,26 @@ export class WorkflowEngine {
         }
       }
     }
-    await this.persist()
-    await this.event({ type: 'run-finished', status, ...(terminalReason ? { terminalReason } : {}) })
+    // 中途检查点写失败可容忍（下次成功写会覆盖整档自愈）；但终态落盘失败时磁盘仍是旧 running，
+    // 启动恢复会据此续跑——不能谎报 completed，改为 failed 收口并注明原因，让用户与恢复逻辑一致。
+    const persisted = await this.persist()
+    const statusToReport = !persisted && status === 'completed' ? 'failed' : status
+    const reasonToReport = !persisted && status === 'completed'
+      ? '运行已完成但最终状态写入失败，重启后将从最近的持久化检查点恢复'
+      : terminalReason
+    if (statusToReport !== status) {
+      this.run.status = statusToReport
+      this.run.terminalReason = reasonToReport
+    }
+    await this.event({ type: 'run-finished', status: statusToReport, ...(reasonToReport ? { terminalReason: reasonToReport } : {}) })
     this.send(C().ipcChannels.WORKFLOW_COMPLETE, {
       runId: this.run.runId,
       workflowId: this.run.workflowId,
-      status,
-      ...(terminalReason ? { terminalReason } : {}),
+      status: statusToReport,
+      ...(reasonToReport ? { terminalReason: reasonToReport } : {}),
       ...(this.run.finishedAt ? { finishedAt: this.run.finishedAt } : {}),
     })
-    writeLog(status === 'failed' ? 'warn' : 'info', 'workflow', `run_finished run=${this.run.runId} status=${status}${terminalReason ? ` reason=${terminalReason}` : ''}`)
+    writeLog(statusToReport === 'failed' ? 'warn' : 'info', 'workflow', `run_finished run=${this.run.runId} status=${statusToReport}${reasonToReport ? ` reason=${reasonToReport}` : ''}`)
     this.finished = true
   }
 }

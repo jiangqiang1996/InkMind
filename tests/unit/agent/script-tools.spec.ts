@@ -235,6 +235,17 @@ describe('script inspect action', () => {
     expect(out.files[0].issues).toEqual(expect.any(Array))
   })
 
+  it('带格式错误的剧本 inspect 返回 issues 且 formatOk/ok 为 false', async () => {
+    await writeFile(join(cwd, SCRIPT), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n> 动作。\n场1 外景 街道 夜\n> 动作。\n', 'utf-8')
+    const parsed = JSON.parse(await createScriptTool().execute({ action: 'inspect', paths: SCRIPT } as never, execWith(bindAgent())) as string) as {
+      ok: boolean
+      files: Array<{ ok: boolean; formatOk: boolean; issues: Array<{ severity: string }> }>
+    }
+    expect(parsed.files[0].issues.length).toBeGreaterThan(0)
+    expect(parsed.files[0].formatOk).toBe(false)
+    expect(parsed.ok).toBe(false)
+  })
+
   it('非剧本路径/缺失参数/读取失败逐条回填', async () => {
     const tool = createScriptTool()
     const agent = bindAgent()

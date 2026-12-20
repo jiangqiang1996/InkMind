@@ -58,12 +58,14 @@ async function pruneExpired(): Promise<void> {
 function validRecord(value: unknown): value is UsageRecord {
   if (!value || typeof value !== 'object') return false
   const r = value as UsageRecord
+  const usage: unknown = r.usage
   return typeof r.id === 'string' && r.id.length > 0
     && typeof r.at === 'number' && Number.isFinite(r.at) && r.at >= 0
     && typeof r.sessionId === 'string' && typeof r.provider === 'string' && typeof r.model === 'string'
     && Object.hasOwn(C().usage.ui.features, r.feature)
     && (r.source === 'provider' || r.source === 'estimated')
-    && r.usage !== undefined && ['input','output','cacheRead'].every(key => validNumber((r.usage as Record<string, unknown>)[key]))
+    && usage !== null && typeof usage === 'object' && !Array.isArray(usage)
+    && ['input','output','cacheRead'].every(key => validNumber((usage as Record<string, unknown>)[key]))
 }
 async function files(): Promise<{ list: string[]; complete: boolean }> {
   try {
@@ -115,8 +117,13 @@ export function appendUsage(record: UsageRecord): Promise<void> {
   ensureQueueRecovery()
   queue = queue.then(async () => {
     if (!pruned) {
-      pruned = true
-      await pruneExpired().catch(error => console.warn('[usage-ledger] 保留期清理失败:', error))
+      // 清理失败（目录锁/权限等瞬时故障）不钉死本次进程：下次追加重试，成功后不再重复扫描
+      try {
+        await pruneExpired()
+        pruned = true
+      } catch (error) {
+        console.warn('[usage-ledger] 保留期清理失败:', error)
+      }
     }
     if (!loadedIds) await readAll()
     if (seenIds.has(record.id)) return

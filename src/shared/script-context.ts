@@ -1,6 +1,6 @@
 // 剧本上下文「材料包」的纯路径推导（宿主注入用，不做文件权限裁决）。
 //
-// 锚点是作者选中的剧本正文（正文/NNNN-标题.script）或集纲（集纲/NNNN-标题.*）。
+// 锚点是作者选中的剧本正文（剧本/NNNN-标题.script）或集纲（集纲/NNNN-标题.*）。
 // 目录与小说同构（顶层没有 剧本/ 一层）：
 //   1) 剧本设定（设计/剧本设定/00-剧本设定.md）+ 总纲全部文件
 //   2) 本集集纲（同 stem 的 集纲/ 文件）
@@ -32,7 +32,7 @@ export interface ScriptContextInput {
   mainOutlineFiles: readonly string[]
   /** 集纲/ 子树全部文件 */
   outlineFiles: readonly string[]
-  /** 正文/ 子树全部文件（.script） */
+  /** 剧本/ 子树全部文件（.script） */
   scriptFiles: readonly string[]
   /** 剧本头部〔改编自〕声明的来源路径（小说根相对） */
   sources?: readonly string[]

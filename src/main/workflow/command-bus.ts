@@ -107,7 +107,18 @@ export async function abortWorkflow(context: { novelId: string }, runId: string)
   let aborted = false
   if (entry && !entry.isFinished()) {
     entry.abort()
-    await entry.settled
+    const timeoutMs = Math.max(1, C().workflow.abortTimeoutMs)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settled = (): boolean => true
+    const finished = await Promise.race([
+      entry.settled.then(settled, settled),
+      new Promise<boolean>(resolve => {
+        timer = setTimeout(() => resolve(false), timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+    if (timer) clearTimeout(timer)
+    if (!finished) writeLog('warn', 'workflow', `workflow_abort_timeout novel=${context.novelId} run=${runId} timeoutMs=${timeoutMs}`)
     aborted = true
   }
   writeLog('info', 'workflow', `workflow_abort novel=${context.novelId} run=${runId} accepted=${aborted}`)

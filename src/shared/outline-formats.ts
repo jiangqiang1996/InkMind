@@ -129,7 +129,7 @@ export function outlineFormatOptions(parentPath: string, projectKind?: 'novel' |
     return [optionOf('characterCard'), optionOf('mind'), optionOf('characterGraph')]
   }
   if (projectKind === 'screenplay') {
-    // 剧本项目顶层 正文/ 用 .script；总纲/集纲/其它目录默认 md/mind/tl（看内容形态选用）
+    // 剧本项目顶层 剧本/ 用 .script；总纲/集纲/其它目录默认 md/mind/tl（看内容形态选用）
     if (first === dirs.screenplayBody) return [optionOf('screenplay')]
     if (isOutlineFormatDir(parentPath)) return [optionOf('markdown'), optionOf('mind'), optionOf('timeline')]
     return [optionOf('markdown'), optionOf('mind')]

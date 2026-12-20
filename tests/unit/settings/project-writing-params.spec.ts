@@ -8,11 +8,18 @@ import { tmpdir } from 'node:os'
 const state = vi.hoisted(() => ({
   chapterWords: '2000-3000',
   script: { seconds: '60-120', words: '300-600', scenes: '3-6' },
+  fail: false,
 }))
 
 vi.mock('../../../src/main/settings/runtime-settings', () => ({
-  getChapterWordsSetting: async () => state.chapterWords,
-  getScreenplayRangesSetting: async () => state.script,
+  getChapterWordsSetting: async () => {
+    if (state.fail) throw new Error('settings read failed')
+    return state.chapterWords
+  },
+  getScreenplayRangesSetting: async () => {
+    if (state.fail) throw new Error('settings read failed')
+    return state.script
+  },
 }))
 
 const {
@@ -30,6 +37,7 @@ beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'project-writing-params-'))
   state.chapterWords = '2000-3000'
   state.script = { seconds: '60-120', words: '300-600', scenes: '3-6' }
+  state.fail = false
 })
 
 afterEach(async () => {
@@ -80,6 +88,27 @@ describe('项目写作参数', () => {
     })
   })
 
+  it('项目设定单值目标（90秒/400字/4场）在回执与实际执行区间中一致，不被默认区间静默替换', async () => {
+    const settingsRel = join('设计', '剧本设定', '00-剧本设定.md')
+    await mkdir(join(cwd, '设计', '剧本设定'), { recursive: true })
+    await writeFile(join(cwd, settingsRel), '- 单集时长：90秒\n- 单集字数：400\n- 每集场数：4\n- 单场时长：15秒\n', 'utf-8')
+    const payload = await resolveProjectWritingParams(cwd, 'screenplay')
+    expect(payload.effective.screenplay).toEqual({
+      seconds: '90-90',
+      words: '400-400',
+      scenes: '4-4',
+    })
+    expect(payload.sources.screenplay).toEqual({
+      seconds: 'project-file',
+      words: 'project-file',
+      scenes: 'project-file',
+    })
+    expect(await resolveScriptRanges(cwd)).toEqual({
+      seconds: { min: 90, max: 90 },
+      words: { min: 400, max: 400 },
+      scenes: { min: 4, max: 4 },
+    })
+  })
   it('仅修改项目覆盖字段，清除字段删除覆盖文件；非法值拒绝保存', async () => {
     await saveProjectWritingOverrides(cwd, { chapterWords: '2100-2600' })
     expect(existsSync(projectWritingParamsPath(cwd))).toBe(true)
@@ -87,7 +116,25 @@ describe('项目写作参数', () => {
     expect(existsSync(projectWritingParamsPath(cwd))).toBe(false)
     await expect(saveProjectWritingOverrides(cwd, { chapterWords: '3000-2000' })).rejects.toThrow('合法区间')
     await expect(saveProjectWritingOverrides(cwd, { screenplay: { seconds: 'bad' } })).rejects.toThrow('合法区间')
+    await expect(saveProjectWritingOverrides(cwd, { chapterWord: '2000-3000' })).rejects.toThrow('不支持字段')
+    await expect(saveProjectWritingOverrides(cwd, { screenplay: { duration: '1-30' } })).rejects.toThrow('不支持字段')
     expect(await readProjectWritingOverrides(cwd)).toEqual({})
+  })
+
+  it('无项目 cwd 时使用全局/出厂区间；设置读取失败回退出厂默认', async () => {
+    expect(await resolveChapterWordRange()).toEqual({ min: 2000, max: 3000 })
+    expect(await resolveChapterWordRange(null)).toEqual({ min: 2000, max: 3000 })
+    expect(await resolveScriptRanges()).toEqual({
+      seconds: { min: 60, max: 120 },
+      words: { min: 300, max: 600 },
+      scenes: { min: 3, max: 6 },
+    })
+    expect(await resolveScriptRanges(null)).toEqual(await resolveScriptRanges(cwd))
+    state.fail = true
+    const { effectiveChapterWords, formatWordRange } = await import('../../../src/shared/writing-range.js')
+    const { effectiveScriptRanges } = await import('../../../src/shared/script-format.js')
+    expect(formatWordRange(await resolveChapterWordRange())).toBe(formatWordRange(effectiveChapterWords(null)))
+    expect(await resolveScriptRanges()).toEqual(effectiveScriptRanges(null, null, null))
   })
 
   it('损坏或含非法字段的项目文件按字段忽略并回退', async () => {

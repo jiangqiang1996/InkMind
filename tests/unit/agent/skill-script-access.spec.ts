@@ -13,9 +13,11 @@ beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-skill-access-'))
   await mkdir(join(cwd, '资料库'), { recursive: true })
   await mkdir(join(cwd, '正文'), { recursive: true })
+  await mkdir(join(cwd, '剧本'), { recursive: true })
   await mkdir(join(cwd, '.inkmind'), { recursive: true })
   await writeFile(join(cwd, '资料库', '参考.md'), '内容', 'utf-8')
   await writeFile(join(cwd, '正文', '0001-开端.txt'), '正文', 'utf-8')
+  await writeFile(join(cwd, '剧本', '0001-夜雨.script'), '〔集〕第1集 夜雨\n', 'utf-8')
   await writeFile(join(cwd, '.inkmind', 'settings.yaml'), 'x', 'utf-8')
 })
 
@@ -41,5 +43,11 @@ describe('authorizeSkillScriptPath', () => {
   it('写模式拒绝正文 .txt（读模式放行）', () => {
     expect(() => authorizeSkillScriptPath(cwd, '正文/0001-开端.txt', 'write')).toThrow(/正文/)
     expect(() => authorizeSkillScriptPath(cwd, '正文/0001-开端.txt', 'read')).not.toThrow()
+  })
+
+  it('写模式拒绝剧本/ .script（新旧目录口径一致，读模式放行）', () => {
+    expect(() => authorizeSkillScriptPath(cwd, '剧本/0001-夜雨.script', 'write')).toThrow(/剧本/)
+    expect(() => authorizeSkillScriptPath(cwd, '剧本/0001-夜雨.script', 'read')).not.toThrow()
+    expect(() => authorizeSkillScriptPath(cwd, '资料库/来源参考/剧本/0001-夜雨.script', 'write')).toThrow(/剧本/)
   })
 })

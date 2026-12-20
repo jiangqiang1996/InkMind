@@ -1,5 +1,6 @@
 // 02-editor 文件系统 IPC 处理器
 import { ipcMain, BrowserWindow } from 'electron'
+import { statSync } from 'node:fs'
 import { join, basename, extname, posix } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -11,8 +12,8 @@ import { searchInFiles, replaceInFiles } from '../fs/search-ops.js'
 import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
 import { getCatalogChildren, getAllCatalogDescriptions } from '../../shared/design-catalog.js'
-import { resolveProjectKind } from '../fs/project-kind.js'
 import { resolveProjectWritingParams, saveProjectWritingOverrides } from '../settings/project-writing-params.js'
+import { projectKindOfEvent as resolveEventProjectKind } from './project-kind-of.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
 import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
@@ -38,6 +39,13 @@ import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { canUseVirtualCwd } from '../fs/path-fence.js'
 
 import { describeError } from '../../shared/error-text.js'
+
+/** 剧本 IPC 读盘上限：与编辑器读文件同口径 limits.readMaxBytes，避免超限文件拖垮主进程 */
+async function readScriptTextCapped(absPath: string, tooLargeMessage: string): Promise<string> {
+  const info = statSync(absPath)
+  if (info.size > C().limits.readMaxBytes) throw new Error(tooLargeMessage)
+  return fsReadFile(absPath, 'utf-8')
+}
 // 校验小说工作空间相对路径：单一来源 validation.ts requireRelativePath，editor 口径——
 // '.' 段合法（'.' 单独作为根路径 = 工作空间根，IDEA 同构树允许根级新建/移动/粘贴）、
 // 段内冒号拒绝（NTFS 备用数据流 'a.txt:stream'：与写入车道的路径校验、
@@ -423,7 +431,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!root) throw new Error('工作空间未初始化')
     const novel = await getNovelRecord(root, novelId, getAppConfigPath())
     if (!novel) throw new Error('小说不存在')
-    const content = await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
+    const content = await readScriptTextCapped(resolveEntryAbsPath(cwd, scriptPath).absPath, '剧本文件过大，无法导出')
     const doc = parseScript(content, { fileName: basename(scriptPath) })
     if (doc.scenes.length === 0) throw new Error('剧本没有任何场次，无法导出')
     const author = novel.author?.trim() || ''
@@ -478,12 +486,12 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     }
     const content = typeof input.content === 'string'
       ? input.content
-      : await fsReadFile(resolveEntryAbsPath(cwd, scriptPath).absPath, 'utf-8')
+      : await readScriptTextCapped(resolveEntryAbsPath(cwd, scriptPath).absPath, '剧本内容过大，无法检查血缘')
     const doc = parseScript(content, { fileName: basename(scriptPath) })
     const statusOf = async (ref: ScriptLinkRef): Promise<ScriptLineageRefStatus> => {
       try {
         const target = resolveEntryAbsPath(cwd, ref.path.replace(/\\/g, '/'))
-        const current = await fsReadFile(target.absPath, 'utf-8')
+        const current = await readScriptTextCapped(target.absPath, '血缘来源文件过大')
         return scriptLineageRefStatus(ref, hashString(current))
       } catch {
         return scriptLineageRefStatus(ref, null)
@@ -682,24 +690,8 @@ export function registerEditorIpc(windowManager: WindowManager): void {
   })
 
   // 09-catalog：获取父目录下的预设子目录建议（右键新建目录候选项）
-  /** 目录建议按作品类型过滤：优先用作品记录里固化的 kind（目录被全删也能保持类型），
-   *  记录缺失/读取失败时回退目录事实，最终缺省按小说项目处理。 */
-  const projectKindOfEvent = async (event: { sender?: unknown } | null | undefined, cwd: string): Promise<WorkKind> => {
-    try {
-      const sender = event?.sender as Electron.WebContents | undefined
-      const novelId = sender && typeof windowManager.getNovelIdByWebContents === 'function'
-        ? windowManager.getNovelIdByWebContents(sender)
-        : null
-      const root = novelId ? await getWorkspaceRoot() : null
-      if (root && novelId) {
-        const record = await getNovelRecord(root, novelId, getAppConfigPath()).catch(() => null)
-        if (record) return resolveProjectKind(record, cwd)
-      }
-    } catch {
-      // 回落目录事实
-    }
-    return resolveProjectKind(null, cwd)
-  }
+  const projectKindOfEvent = (event: { sender?: unknown } | null | undefined, cwd: string): Promise<WorkKind> =>
+    resolveEventProjectKind(windowManager, event, cwd)
 
   ipcMain.handle(C().ipcChannels.EDITOR_CATALOG_CHILDREN, async (event, data: unknown) => {
     const cwd = windowManager.getNovelCwdByEvent(event)

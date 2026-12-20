@@ -469,14 +469,24 @@ describe('外部驱动模式能力集', () => {
   it('提示词元数据、instructions 与外部 MCP 服务装配', async () => {
     expect(new Set(externalPromptNames).size).toBe(externalPromptSpecs.length)
     const toolNames = new Set(externalCapabilities.map(item => item.name))
+    const allTools = [...toolNames]
     for (const spec of externalPromptSpecs) {
       for (const toolName of spec.tools) expect(toolNames, `${spec.name} -> ${toolName}`).toContain(toolName)
+      // 声明的工具元数据必须与提示词正文实际引用的工具集一致，避免长期漂移
+      const text = await renderWorkflow(spec.name)
+      // 两侧排除文件扩展名/技能 slug 片段（如 .script、write-script、script-doctor），
+      // 后缀排除 `:` 以免把能力参数键（如 run_skill_script 的 script: "..."）误当工具引用
+      const mentioned = allTools.filter(tool => new RegExp(`(^|[^A-Za-z0-9_./-])${tool}([^A-Za-z0-9_:-]|$)`).test(text))
+      expect([...new Set(spec.tools)].sort(), `${spec.name} 声明工具与正文引用不一致`).toEqual(mentioned.sort())
     }
     const instructions = await buildExternalInstructions()
     expect(instructions).toContain('外部驱动模式')
     expect(instructions).toContain('get_format_spec')
-    expect(instructions).toContain('段落之间不得出现任何空白行')
-    expect(instructions).toContain('世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔')
+    // 通用 instructions 不硬编码小说专属格式与冲突优先级（由各作品项目 AGENTS.md 承载），版本历史口径须准确
+    expect(instructions).not.toContain('世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔')
+    expect(instructions).not.toContain('外部写入不记版本历史')
+    expect(instructions).toContain('按版本仓库规则留快照')
+    expect(instructions).toContain('create_screenplay')
     const server = await createExternalMcpServer('test', '1.0.0')
     expect(server).toBeTruthy()
     await server.close()
@@ -588,6 +598,18 @@ describe('外部驱动模式能力集', () => {
     await writeFile(note, '{"a":1}\n', 'utf-8')
     expect((await tool('validate_file').run({ path: note }) as { kind: string }).kind).toBe('text')
     await expect(tool('validate_file').run({ path: note, kind: 'mystery' })).rejects.toThrow('kind 必须是')
+
+    // 角色设计目录下的纯 Markdown（无 front matter，如剧本种子 角色表.md）按 text 校验应通过；
+    // 显式指定 character-card 时才按受管角色卡严格要求 front matter
+    const plainCharacterDoc = join(novel.path, C().dirNames.design, C().dirNames.characterDesign, '角色表.md')
+    await mkdir(join(novel.path, C().dirNames.design, C().dirNames.characterDesign), { recursive: true })
+    await writeFile(plainCharacterDoc, '| 角色 | 定位 |\n| --- | --- |\n| 林舟 | 主角 |\n', 'utf-8')
+    const plainValidated = await tool('validate_file').run({ path: plainCharacterDoc }) as { ok: boolean; kind: string; errors: string[] }
+    expect(plainValidated.kind).toBe('text')
+    expect(plainValidated.ok, JSON.stringify(plainValidated.errors)).toBe(true)
+    const strictCard = await tool('validate_file').run({ path: plainCharacterDoc, kind: 'character-card' }) as { ok: boolean; errors: string[] }
+    expect(strictCard.ok).toBe(false)
+    expect(strictCard.errors.join('')).toContain('缺少受管 front matter')
 
     const outside = join(novel.path, C().dirNames.material, 'body.txt')
     await writeFile(outside, '第1章 外\n\n　　正文。\n', 'utf-8')
@@ -1002,8 +1024,9 @@ describe('外部驱动模式能力集', () => {
       rangeState.fail = false
     }
 
-    // validate_file 对剧本：error 进 errors，warning 进 warnings
+    // validate_file 对剧本：error 进 errors，warning 进 warnings；book_stats 只服务小说项目
     const badScriptNovel = await tool('create_screenplay').run({ name: '剧本校验书' }) as { novelId: string; novelPath: string }
+    await expect(tool('book_stats').run({ novelId: badScriptNovel.novelId })).rejects.toThrow('book_stats 只服务小说项目')
     const badScriptBody = join(badScriptNovel.novelPath, C().dirNames.screenplayBody)
     await mkdir(badScriptBody, { recursive: true })
     const badScriptPath = join(badScriptBody, '0001-问题.script')

@@ -507,6 +507,32 @@ describe('settings:toolbindings get/save（逐代理工具绑定：绑定表 × 
       .resolves.toEqual({ success: true })
     expect(mockPersistToolBindings).toHaveBeenCalledWith(expect.any(String), { [WRITER]: ['mcp__files__*'] })
   })
+
+  it('MCP 配置名含非法字符/超长：目录行与保存校验使用归一命名空间，工具按命名空间归组', async () => {
+    const longName = 'My Server.v2 ' + 'x'.repeat(30)
+    const normalizedLong = 'My_Server_v2_' + 'x'.repeat(19)
+    expect(normalizedLong).toHaveLength(32)
+    seedRegistry(['mcp__My_Server_v2__read_dir', `mcp__${normalizedLong}__ping`])
+    mockGetMcpServers.mockResolvedValue({ 'My Server.v2': { command: 'node' }, [longName]: { command: 'node' } })
+    mockEffectiveToolBindings.mockResolvedValue({})
+
+    const result = await getBindings()
+    expect(result.mcpServers).toEqual([
+      { name: 'My Server.v2', wildcard: 'mcp__My_Server_v2__*', tools: ['mcp__My_Server_v2__read_dir'], connected: true },
+      { name: longName, wildcard: `mcp__${normalizedLong}__*`, tools: [`mcp__${normalizedLong}__ping`], connected: true },
+    ])
+
+    // 通配与精确条目使用归一命名空间才被接受；原始配置名拼出的条目仍是未知服务器
+    await expect(saveBindings({ rows: [{ agentId: WRITER, bindings: ['mcp__My_Server_v2__*', 'mcp__My_Server_v2__read_dir'] }] }))
+      .resolves.toEqual({ success: true })
+    expect(mockPersistToolBindings).toHaveBeenCalledWith(expect.any(String), {
+      [WRITER]: ['mcp__My_Server_v2__*', 'mcp__My_Server_v2__read_dir'],
+    })
+    mockPersistToolBindings.mockClear()
+    await expect(saveBindings({ rows: [{ agentId: WRITER, bindings: ['mcp__My Server.v2__*'] }] }))
+      .rejects.toThrow('MCP 服务器不存在: mcp__My Server.v2__*')
+    expect(mockPersistToolBindings).not.toHaveBeenCalled()
+  })
 })
 
 describe('settings:scopes get/save（作用域矩阵）', () => {

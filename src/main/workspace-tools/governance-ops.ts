@@ -7,7 +7,7 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { parseMcpConfigStrict, saveMcpConfigText } from '../mcp/mcp-config.js'
-import { createSkill, installSkillsFromDirectory, resolveSkillEnableStates, saveSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
+import { createSkill, installSkillsFromDirectory, resolveBindableSkillIds, saveSkillBindings, uninstallSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
@@ -117,10 +117,8 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     if (custom) throw new Error(`自定义代理「${custom.name}」的技能集在「设置 → 自定义代理」中维护`)
     throw new Error(`代理 ID 无效: ${agentId}`)
   }
-  // 与设置页同口径：已停用技能不进绑定，避免运行时永远不可见却占着绑定行。
-  const states = await resolveSkillEnableStates(agentDir)
-  const unavailable = new Set([...states].filter(([, state]) => !state.enabled).map(([id]) => id))
-  const usable = [...new Set(skillIds)].filter(id => !unavailable.has(id))
+  // 与运行时同口径：已停用技能不进绑定；不存在或跨领域技能直接拒绝，不落幽灵绑定
+  const usable = await resolveBindableSkillIds(agentDir, agentId, skillIds)
   // 绑定写入收敛到 skills-manager.saveSkillBindings：skill→settings 锁内读改写（与安装/卸载/重种子串行）
   // 并触发 onSkillsChanged，失效官方技能目录缓存；不能绕过该入口直写持久层。
   await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: usable }))

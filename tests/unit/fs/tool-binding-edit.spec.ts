@@ -95,6 +95,15 @@ describe('工具绑定归一入口（取数 + 归一）', () => {
       .rejects.toThrow('MCP 服务器不存在')
   })
 
+  it('MCP 配置名含非法字符：已知清单按归一命名空间匹配，原名条目视为未知服务器', async () => {
+    h.mcpServers = { 'My Server.v2': { command: 'x' } }
+    h.runtimeToolNames = ['read', 'mcp__My_Server_v2__tool']
+    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__My_Server_v2__*', 'mcp__My_Server_v2__tool']))
+      .resolves.toEqual(['mcp__My_Server_v2__*', 'mcp__My_Server_v2__tool'])
+    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__My Server.v2__*']))
+      .rejects.toThrow('MCP 服务器不存在')
+  })
+
   it('未知工具：既不在注册表也不在存量 → 拒绝（中文原因）', async () => {
     await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['nope_tool']))
       .rejects.toThrow('工具不存在或当前不可用')

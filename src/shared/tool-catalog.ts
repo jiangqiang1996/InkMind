@@ -16,7 +16,14 @@ export function isImageToolName(toolName: string): boolean {
   return toolName === 'generate_image'
 }
 
-/** MCP 工具名的服务器段：`mcp__<server>__<tool>` → `<server>`；非 MCP 名返回 null */
+/** MCP 服务器配置名 → 实际工具命名空间（`mcp__<namespace>__<tool>`）：
+ *  外部契约 dsh-mcp-client 要求 [A-Za-z0-9_-]{1,32}，非法字符替换为下划线并截断；
+ *  归一为空回退 mcp.fallbackNamespace。配置名展示用原名，工具绑定/连通判定一律用命名空间。 */
+export function mcpServerNamespace(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, C().mcp.namespaceMaxLength) || C().mcp.fallbackNamespace
+}
+
+/** MCP 工具名的服务器段：`mcp__<server>__<tool>` → `<server>`（归一后的命名空间）；非 MCP 名返回 null */
 export function mcpServerOf(toolName: string): string | null {
   const prefix = C().mcp.toolNamePrefix
   if (!toolName.startsWith(prefix)) return null

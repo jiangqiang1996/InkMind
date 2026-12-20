@@ -68,6 +68,13 @@ describe('会话持久键台账', () => {
     expect(await readSessionPersistLedger(cwd, 'n1')).toEqual(entries)
   })
 
+  it('并发写入按调用序串行落盘：后一次快照覆盖前一次，不被早到旧写回滚', async () => {
+    const first = new Map([['s1', { persistKey: 'inkmind:n1::s1', agentId: 'novel-writer' }]])
+    const second = new Map([['s1', { persistKey: 'inkmind:n1::s1::novel-general', agentId: 'novel-general' }]])
+    await Promise.all([writeSessionPersistLedger(cwd, first), writeSessionPersistLedger(cwd, second)])
+    expect(await readSessionPersistLedger(cwd, 'n1')).toEqual(second)
+  })
+
   it('写失败只留痕：目标路径被目录占位时 resolves 且不抛', async () => {
     await rm(ledgerPath(), { force: true })
     await mkdir(ledgerPath(), { recursive: true })

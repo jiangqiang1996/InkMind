@@ -45,7 +45,7 @@ import { findCustomAgent } from '../fs/custom-agent-store.js'
 import { createSerialQueue } from '../fs/serial-queue.js'
 import { resolveAgentAllowedTools } from './tool-binding.js'
 import { filterToolsForDomain, IMAGE_TOOL_NAMES, type ToolDomain } from '../../shared/tool-catalog.js'
-import { agentDomainOf } from '../../shared/work-kind.js'
+import { agentDomainMatches, agentDomainOf } from '../../shared/work-kind.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { stripThinkTags, ThinkTagSplitter } from './think-splitter.js'
 import { installReadToolLimitClamp } from './read-limit.js'
@@ -1705,6 +1705,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
     setAgentIdentity(agent, {
       agentId: parentIdentity.agentId,
       ...(parentIdentity.projectKind ? { projectKind: parentIdentity.projectKind } : {}),
+      ...(parentIdentity.agentDomain ? { agentDomain: parentIdentity.agentDomain } : {}),
       cwd: childCwd,
       agentDir: parentIdentity.agentDir,
       ...(parentIdentity.persona ? { persona: parentIdentity.persona } : {}),
@@ -2255,13 +2256,14 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const { agentDir, cwd, agentId, scope } = options
   if (scope && !agentId) throw new Error('带工具的会话必须指定代理')
   const projectKind = detectProjectKind(cwd)
-  if (projectKind && agentId) {
-    const builtinMatches = agentDomainOf(agentId) === projectKind
-    const customDomain = builtinMatches ? undefined : (await findCustomAgent(agentDir, agentId))?.domain
-    const matched = builtinMatches || customDomain === projectKind
-    if (!matched) {
-      throw new Error(`代理「${agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
-    }
+  const builtinDomain = agentId ? agentDomainOf(agentId) : undefined
+  // 自定义代理不在内置域表里，需取注册记录 domain 才能按作品类型校验并写入会话身份
+  const customDomain = projectKind && agentId && !builtinDomain
+    ? (await findCustomAgent(agentDir, agentId))?.domain
+    : undefined
+  const agentDomain = builtinDomain ?? customDomain
+  if (projectKind && agentId && !agentDomainMatches(agentDomain, projectKind)) {
+    throw new Error(`代理「${agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
   const modelCall = await resolveAgentModelCall(agentDir, agentId, options.errors, options.modelOverride)
   const providers = await loadProviderConfigs(agentDir)
@@ -2418,6 +2420,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     ? {
       agentId: agentId ?? '',
       ...(projectKind ? { projectKind } : {}),
+      ...(agentDomain ? { agentDomain } : {}),
       cwd,
       agentDir,
       scope,

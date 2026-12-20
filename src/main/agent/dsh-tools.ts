@@ -39,7 +39,7 @@ import { describeScriptRangeFailures, isScriptPath, parseScript, checkScriptRang
 import { isBodyPath } from '../../shared/body-format.js'
 import { loadScreenplayProjectSettings } from './screenplay-settings.js'
 import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
-import { agentMatchesKind } from '../../shared/work-kind.js'
+import { agentDomainOf, agentDomainMatches } from '../../shared/work-kind.js'
 import { resolveChapterWordRange, resolveScriptRanges } from '../settings/project-writing-params.js'
 import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
@@ -168,6 +168,8 @@ export interface AgentIdentity {
   agentId: string
   /** 当前作品类型（小说 / 剧本；列表页与设置页会话为 undefined）：技能、代理与提示词按类型隔离 */
   projectKind?: import('../../shared/work-kind.js').WorkKind
+  /** 当前代理所属作品域（内置代理由 ID 推导，自定义代理取注册记录 domain；会话装配期已验证与 projectKind 匹配） */
+  agentDomain?: import('../../shared/work-kind.js').WorkDomain
   /** 工作空间根（作品目录），路径解析边界 */
   cwd: string
   /** .inkmind 配置目录绝对路径：技能族定位已安装技能包（脚本执行与绑定解析） */
@@ -344,7 +346,7 @@ function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined
   if (identity.toolsHidden === true) {
     return `EAGENT_PERM: 当前会话已隐藏全部工具，拒绝执行 ${exec.name}`
   }
-  if (identity.projectKind && !agentMatchesKind(identity.agentId, identity.projectKind)) {
+  if (identity.projectKind && !agentDomainMatches(identity.agentDomain ?? agentDomainOf(identity.agentId), identity.projectKind)) {
     return `EAGENT_PERM: 代理 ${identity.agentId} 不适用于当前作品类型`
   }
   if (identity.projectKind && !toolAllowedForDomain(exec.name, identity.projectKind)) {

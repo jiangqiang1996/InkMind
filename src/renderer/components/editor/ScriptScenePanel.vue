@@ -19,7 +19,7 @@
     </header>
 
     <template v-if="!collapsed">
-      <div class="script-stats" aria-label="剧本统计">
+      <div class="script-stats" role="group" aria-label="剧本统计">
         <span class="script-stat">{{ doc.stats.scenes }} 场</span>
         <span class="script-stat">{{ doc.stats.words }} 字</span>
         <span class="script-stat" title="对白与旁白字数">对白 {{ doc.stats.dialogueWords }} 字</span>
@@ -27,7 +27,7 @@
         <span class="script-stat" :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
       </div>
 
-      <div class="script-range-row" aria-label="剧本参数核对">
+      <div class="script-range-row" role="group" aria-label="剧本参数核对">
         <span class="script-range-chip" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span class="script-range-chip" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
@@ -297,14 +297,19 @@ function insertScene(): void {
   width: 316px;
   min-width: 316px;
   flex-direction: column;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   border-left: 1px solid var(--ink-line);
   background: var(--ink-panel-sub);
   color: var(--ink-text);
 }
-.script-scene-panel.is-collapsed { width: 44px; min-width: 44px; }
+.script-scene-panel.is-collapsed { width: 44px; min-width: 44px; overflow: hidden; }
 .script-panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--ink-sp-2);
   padding: var(--ink-sp-2) var(--ink-sp-3);
@@ -334,17 +339,17 @@ function insertScene(): void {
   background: transparent; color: var(--ink-text-sub); cursor: pointer; font-size: 16px; line-height: 1;
 }
 .script-icon-btn:hover { color: var(--ink-text); background: var(--ink-panel-sub); }
-.script-stats { display: flex; flex-wrap: wrap; gap: var(--ink-sp-1); padding: var(--ink-sp-2) var(--ink-sp-3) 0; }
+.script-stats { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: var(--ink-sp-1); padding: var(--ink-sp-2) var(--ink-sp-3) 0; }
 .script-stat {
   padding: 2px 7px; border: 1px solid var(--ink-line); border-radius: 999px;
   background: var(--ink-panel-raised); color: var(--ink-text-sub); font-size: var(--ink-fs-xs);
 }
-.script-range-row { display: flex; flex-wrap: wrap; gap: 4px; padding: var(--ink-sp-2) var(--ink-sp-3) 0; }
+.script-range-row { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; padding: var(--ink-sp-2) var(--ink-sp-3) 0; }
 .script-range-chip { padding: 2px 6px; border-radius: 999px; font-size: var(--ink-fs-xs); border: 1px solid var(--ink-line); }
 .script-range-chip.is-ok { color: var(--ink-success); border-color: color-mix(in srgb, var(--ink-success) 40%, var(--ink-line)); }
 .script-range-chip.is-bad { color: var(--ink-error); border-color: color-mix(in srgb, var(--ink-error) 40%, var(--ink-line)); }
 .script-range-chip.is-neutral { color: var(--ink-text-sub); }
-.script-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: var(--ink-sp-2) var(--ink-sp-3); border-bottom: 1px solid var(--ink-line); }
+.script-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 4px; padding: var(--ink-sp-2) var(--ink-sp-3); border-bottom: 1px solid var(--ink-line); }
 .script-chip {
   padding: 3px 8px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm);
   background: var(--ink-panel-raised); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs);
@@ -358,7 +363,7 @@ function insertScene(): void {
   padding: var(--ink-sp-2) var(--ink-sp-3) 4px; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); font-weight: 700; letter-spacing: 0.06em;
 }
 .script-section-count { color: var(--ink-text-sub); font-weight: 400; }
-.script-episode-list { max-height: 30vh; margin: 0; padding: 0 6px 6px; list-style: none; overflow: auto; }
+.script-episode-list { margin: 0; padding: 0 6px 6px; list-style: none; }
 .script-episode-item {
   display: flex; width: 100%; gap: 8px; align-items: center; padding: 4px 7px;
   border: 1px solid transparent; border-radius: var(--ink-radius-sm);
@@ -367,7 +372,7 @@ function insertScene(): void {
 .script-episode-item:hover { background: var(--ink-panel-raised); }
 .script-episode-item.active { border-color: var(--ink-accent-line); background: var(--ink-accent-soft, color-mix(in srgb, var(--ink-accent) 10%, transparent)); }
 .script-episode-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ink-fs-sm); }
-.script-scene-list { margin: 0; padding: 0 6px 6px; list-style: none; overflow: auto; }
+.script-scene-list { margin: 0; padding: 0 6px 6px; list-style: none; }
 .script-scene-item {
   display: flex; width: 100%; gap: 8px; align-items: flex-start; padding: 6px 7px;
   border: 1px solid transparent; border-radius: var(--ink-radius-sm);
@@ -384,7 +389,7 @@ function insertScene(): void {
 .script-scene-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); }
 .script-panel-empty { padding: var(--ink-sp-3); color: var(--ink-text-sub); font-size: var(--ink-fs-sm); }
 .script-panel-empty p { margin: 0 0 var(--ink-sp-2); }
-.script-issue-list, .script-source-list { margin: 0; padding: 0 6px 6px; list-style: none; overflow: auto; }
+.script-issue-list, .script-source-list { margin: 0; padding: 0 6px 6px; list-style: none; }
 .script-issue-item {
   display: flex; width: 100%; gap: 6px; align-items: flex-start; padding: 4px 6px;
   border: 0; border-radius: var(--ink-radius-sm); background: transparent; cursor: pointer; text-align: left; font-size: var(--ink-fs-xs);

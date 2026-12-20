@@ -166,6 +166,25 @@ describe('guard 技能族可见性执法', () => {
     expect(guardFn({ name: 'script', agent } as unknown as Readonly<ToolExecution>))
       .toBe('EAGENT_PERM: 工具 script 不适用于当前作品类型')
   })
+
+  it('自定义代理按身份携带的 agentDomain 校验作品域：匹配放行、不匹配拒绝', () => {
+    const guardFn = captureGuard()
+    const allowed = bindAgent('/ws', {
+      agentId: 'custom-novel-editor',
+      agentDomain: 'novel',
+      projectKind: 'novel',
+      allowedTools: ['read'],
+    })
+    expect(guardFn({ name: 'read', agent: allowed } as unknown as Readonly<ToolExecution>)).toBeUndefined()
+    const mismatch = bindAgent('/ws', {
+      agentId: 'custom-novel-editor',
+      agentDomain: 'screenplay',
+      projectKind: 'novel',
+      allowedTools: ['read'],
+    })
+    expect(guardFn({ name: 'read', agent: mismatch } as unknown as Readonly<ToolExecution>))
+      .toBe('EAGENT_PERM: 代理 custom-novel-editor 不适用于当前作品类型')
+  })
 })
 
 describe('generate_image 参考图配置目录黑名单', () => {

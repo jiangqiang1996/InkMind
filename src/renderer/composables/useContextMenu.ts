@@ -34,7 +34,7 @@ export interface WorkspaceContextMenuOptions {
   confirmDelete: (name: string, node?: FileTreeNodeData) => Promise<boolean>
   /** 文件树（beginCreateFor 快捷入口需要按路径定位父目录） */
   tree?: () => FileTreeNodeData[]
-  /** 当前项目类型（决定 正文/ 下推荐 .txt 还是 .script 等格式） */
+  /** 当前项目类型（决定 正文/ 下推荐 .txt、剧本/ 下推荐 .script 等格式） */
   projectKind?: () => 'novel' | 'screenplay' | null
 }
 interface FileTreeContextState {
@@ -58,6 +58,15 @@ export function useContextMenu(options: WorkspaceContextMenuOptions) {
       useFloatingAssistantStore().dropConversationsUnder(path)
     } catch (e) {
       console.warn('[useContextMenu] 浮窗会话清理失败（不阻断主流程）:', describeThrown(e))
+    }
+  }
+
+  /** 重命名/移动成功：迁移浮窗会话到新路径，保留绑定文件的对话历史 */
+  function remapFloatingConversation(oldPath: string, newPath: string) {
+    try {
+      useFloatingAssistantStore().remapConversationsUnder(oldPath, newPath)
+    } catch (e) {
+      console.warn('[useContextMenu] 浮窗会话迁移失败（不阻断主流程）:', describeThrown(e))
     }
   }
   const context = ref<FileTreeContextState>({ visible: false, x: 0, y: 0, node: null })
@@ -357,7 +366,7 @@ export function useContextMenu(options: WorkspaceContextMenuOptions) {
     // 调用方依赖返回值重映射已打开标签，漏映射会让旧路径标签的自动保存"复活"已改名文件
     const nextPath = `${node.path.slice(0, node.path.lastIndexOf('/') + 1)}${finalName ?? nextName}`
     close()
-    dropFloatingConversation(node.path)
+    remapFloatingConversation(node.path, nextPath)
     try {
       await options.status.syncRename(node.path, nextPath)
     } catch (error) {
@@ -451,11 +460,11 @@ export function useContextMenu(options: WorkspaceContextMenuOptions) {
       options.message.error(`${C().uiMessages.failureGenericPrefix}：${describeThrown(error)}`)
       return null
     }
-    // 磁盘移动已成功：旧路径浮窗会话即成悬挂条目（与 rename/remove 同口径清理）
-    dropFloatingConversation(sourcePath)
     // 同步/刷新失败不改变返回值（调用方以非 null 的 nextPath 重映射已打开标签，
     // 漏映射会让自动保存写回旧路径"复活"文件）
     const nextPath = movedWorkspacePath(sourcePath, targetDirPath, finalPath)
+    // 磁盘移动已成功：浮窗会话随路径迁移，保留对话历史
+    remapFloatingConversation(sourcePath, nextPath)
     try {
       await options.status.syncMove(sourcePath, nextPath)
     } catch (error) {

@@ -20,7 +20,14 @@ export const NOVEL_CREATE_TIMEOUT_MS = 120_000
  *  窗口时，用例会先于收敛被杀，失败信息指向通用 TimeoutError 而非真实契约。 */
 export const NOVEL_SETUP_TIMEOUT_MS = 300_000
 
-export async function createNovelViaUI(page: Page, name: string, options: { author?: string } = {}): Promise<void> {
+export type CreateKind = 'novel' | 'screenplay'
+
+export async function createNovelViaUI(
+  page: Page,
+  name: string,
+  options: { author?: string; kind?: CreateKind } = {},
+): Promise<void> {
+  const kind = options.kind ?? 'novel'
   // 同名书合法（卡片副标题靠作者名区分），故「同名卡片数 +1」才是本次创建落列表的信号；
   // 单看「同名卡片可见」在已有同名书时会立刻命中旧卡，把列表刷新慢判成创建失败
   const cards = page.locator('.novel-card').filter({ hasText: name })
@@ -29,11 +36,13 @@ export async function createNovelViaUI(page: Page, name: string, options: { auth
   // `*-enter-active` 中间态，表现为「点完创建后对话框不消失」（串行整套件里前序会话
   // 的工作空间窗仍持焦点时必现）。建书是全 e2e 最常用的入口，统一在此置前台一次。
   await page.bringToFront()
-  await page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
+  if (kind === 'screenplay') await page.locator('[data-testid="list-kind-tab-screenplay"]').click()
+  await page.locator('.app-header').getByRole('button', { name: kind === 'screenplay' ? '新建剧本' : '新建小说' }).click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
   // 弹窗进场过渡期间内容会被重渲染：先等过渡落定再操作，避免元素脱挂 DOM 的竞态
   await page.waitForTimeout(400)
+  if (kind === 'screenplay') await dialog.locator('.n-radio__label').filter({ hasText: /^剧本$/ }).click()
   const nameInput = dialog.getByPlaceholder('可选，留空稍后在工作台命名')
   await nameInput.fill(name)
   // 作者名留值（副标题区分面/author 落记录断言用）：placeholder 以「可选，留空」起首（全局默认动态文案兜底同款前缀）

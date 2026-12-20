@@ -10,6 +10,7 @@ import type { Context, Fiber } from '@deepseek-ai/cordis'
 import * as dshMcpClient from '@deepseek-ai/dsh-mcp-client'
 import type { Config as DshMcpConfig } from '@deepseek-ai/dsh-mcp-client'
 import { C } from '../../shared/app-config.js'
+import { mcpServerNamespace } from '../../shared/tool-catalog.js'
 import { currentMcpServers, type McpServerConfig } from './mcp-config.js'
 import { onSettingsUpdated, mcpNamespace } from '../settings/runtime-settings.js'
 import { writeLog } from '../logger.js'
@@ -32,11 +33,8 @@ let syncChain: Promise<void> = Promise.resolve()
 let supervisorGeneration = 0
 
 
-/** serverName 形态守卫（上限 = mcp.namespaceMaxLength，外部契约 dsh-mcp-client 要求 [A-Za-z0-9_-]{1,32}）：
- *  非法字符替换为下划线并截断；归一空结果回退 mcp.fallbackNamespace */
-export function mcpServerNamespace(name: string): string {
-  return name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, C().mcp.namespaceMaxLength) || C().mcp.fallbackNamespace
-}
+// 命名空间归一单一实现在 shared/tool-catalog（设置页行/工具绑定保存/挂载共用同一口径）；此处转出兼容既有导入
+export { mcpServerNamespace }
 
 /** 单服务器 → 官方插件配置（stdio / streamable-http 两种传输；返回导入的 Config 类型，schema 漂移编译期可见） */
 function toPluginConfig(serverName: string, config: McpServerConfig): DshMcpConfig {

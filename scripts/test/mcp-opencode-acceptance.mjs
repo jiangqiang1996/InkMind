@@ -302,8 +302,8 @@ try {
   })
   const screenplayId = screenplay?.id ?? ''
   if (screenplayId) {
-    // 剧本项目目录与小说同构，没有顶层 剧本/ 目录
-    const scriptRel = '正文/0001-完整元素.script'
+    // 剧本正文目录为 剧本/（与小说的 正文/ 隔离）
+    const scriptRel = '剧本/0001-完整元素.script'
     const scriptContent = `〔集〕第1集 完整元素
 
 场1 闪回 内景 老宅书房 夜

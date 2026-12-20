@@ -40,6 +40,18 @@ vi.mock('../../../src/main/skills/body-inspect-context', async (importOriginal) 
   }
 })
 
+const novelPathMock = vi.hoisted(() => ({ reject: false }))
+vi.mock('../../../src/main/agent/novel-path', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/agent/novel-path')>()
+  return {
+    ...actual,
+    resolveNovelTarget: async (...args: Parameters<typeof actual.resolveNovelTarget>) => {
+      if (novelPathMock.reject) throw new Error('novel path lookup failed')
+      return actual.resolveNovelTarget(...args)
+    },
+  }
+})
+
 import { createCountWordsTool, createInspectBodyTool, setAgentIdentity, type AgentIdentity } from '../../../src/main/agent/dsh-tools'
 import { countWords } from '../../../src/shared/word-count'
 import { C } from '../../../src/shared/app-config'
@@ -102,6 +114,26 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks()
   await rmWithRetry(cwd)
+})
+
+describe('全局会话的小说归属解析失败降级（不阻断体检/字数统计）', () => {
+  it('inspect_body 与 count_words：解析小说归属抛错时按当前 cwd 继续', async () => {
+    const globalAgent = bindAgent({
+      scope: { novelId: C().globalAssistant.sessionId, sessionId: 's1', taskId: 't1', hostSurface: 'list' },
+    })
+    novelPathMock.reject = true
+    try {
+      const inspected = await run({ paths: BODY, mode: 'format' }, globalAgent) as { files: Array<{ path: string }> }
+      expect(inspected.files[0].path).toBe(BODY)
+      const counted = JSON.parse(await countTool.execute({ path: BODY } as never, exec(globalAgent)) as string) as {
+        files: Array<{ path: string; words: number }>
+      }
+      expect(counted.files[0].path).toBe(BODY)
+      expect(counted.files[0].words).toBeGreaterThan(0)
+    } finally {
+      novelPathMock.reject = false
+    }
+  })
 })
 
 describe('参数守卫', () => {

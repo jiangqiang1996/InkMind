@@ -231,7 +231,7 @@ export async function bodyPathViolationFor(identity: AgentIdentity, relPath: str
   return bodyPathViolation(identity, resolved?.relPath ?? relPath)
 }
 
-/** 剧本写入改道：write/edit 收到 正文/*.script 时拒绝并指向 script（action=write / patch）。
+/** 剧本写入改道：write/edit 收到 剧本/*.script 时拒绝并指向 script（action=write / patch）。
  *  与正文同理，剧本格式、场次与完整性必须在宿主车道内校验；作者手编走编辑器，不经模型 write。 */
 function scriptPathViolation(relPath: string): AccessViolation | undefined {
   if (!isScriptPath(relPath)) return undefined

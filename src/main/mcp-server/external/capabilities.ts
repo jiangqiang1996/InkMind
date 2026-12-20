@@ -346,7 +346,7 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
 async function planChapterTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
   if (context.novel.kind === 'screenplay') {
-    throw new Error('plan_chapter 只服务小说项目；剧本项目请用 get_novel_layout 取 正文 与下一集编号，再用 script 工具写入整集剧本（文件名 NNNN-标题.script）')
+    throw new Error(`plan_chapter 只服务小说项目；剧本项目请用 get_novel_layout 取 ${C().dirNames.screenplayBody} 与下一集编号，再用 script 工具写入整集剧本（文件名 NNNN-标题${C().dirNames.screenplayBodyFileExt}）`)
   }
   const layout = await novelLayout(context)
   const dirs = C().dirNames
@@ -510,7 +510,7 @@ type ValidateKind = 'mindmap' | 'timeline' | 'character-card' | 'character-graph
 
 const VALIDATE_KINDS = new Set<ValidateKind>(['mindmap', 'timeline', 'character-card', 'character-graph', 'chapter-body', 'script', 'text'])
 
-function inferKind(path: string): ValidateKind {
+function inferKind(path: string, content: string): ValidateKind {
   const ext = extname(path).toLowerCase()
   const formats = C().outlineFormats
   if (ext === formats.mind.ext) return 'mindmap'
@@ -518,7 +518,11 @@ function inferKind(path: string): ValidateKind {
   if (ext === formats.characterGraph.ext) return 'character-graph'
   if (ext === formats.characterCard.ext) {
     const segments = path.replace(/\\/g, '/').split('/')
-    return segments.includes(C().dirNames.characterDesign) ? 'character-card' : 'text'
+    // 角色设计目录下的普通 Markdown（如剧本种子 角色表.md）没有受管 front matter，属纯正文文档：
+    // 只有以 --- 开头才按角色卡推断；显式传 kind=character-card 时仍严格校验
+    return segments.includes(C().dirNames.characterDesign) && content.replace(/^\uFEFF/, '').startsWith('---')
+      ? 'character-card'
+      : 'text'
   }
   if (ext === C().dirNames.bodyFileExt.toLowerCase()) {
     return bodyRelPathOf(path) ? 'chapter-body' : 'text'
@@ -533,8 +537,8 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
   if (requestedKind && !VALIDATE_KINDS.has(requestedKind)) {
     throw new Error(`kind 必须是：${[...VALIDATE_KINDS].join(' / ')}`)
   }
-  const kind = requestedKind ?? inferKind(path)
   const content = await readText(path, C().bodyInspect.inspectMaxFileBytes)
+  const kind = requestedKind ?? inferKind(path, content)
   const errors: string[] = []
   const warnings: string[] = []
   let format: Record<string, unknown> | null = null
@@ -681,6 +685,9 @@ async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
 /** 整书统计（平台口径与 count_words/编辑器一致）：总计 + 按卷聚合 + 逐章明细（有界） */
 async function bookStatsTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
+  if (context.novel.kind === 'screenplay') {
+    throw new Error(`book_stats 只服务小说项目；剧本项目请用 get_novel_layout 取 ${C().dirNames.screenplayBody}，再用 inspect_body / count_words 逐集统计`)
+  }
   const bodyFiles = await listTextFiles(context.novelPath, C().dirNames.mainText)
   const volumeFilter = typeof args.volume === 'string' ? args.volume.trim() : ''
   const maxChapters = Math.max(1, C().mcpServer.external.bookStatsMaxChapters)

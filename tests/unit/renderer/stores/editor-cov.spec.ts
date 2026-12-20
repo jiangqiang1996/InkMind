@@ -257,6 +257,22 @@ describe('editor store — 覆盖率补齐', () => {
     expect(converted).toEqual(['设计/封面设计/封面.md'])
   })
 
+  it('remapTabPath：文本标签改扩展名同步 fileType；改为图片后缀转成图片标签并清掉文本缓冲', () => {
+    const store = useEditorStore()
+    store.openTab(mkFile('笔记.md'))
+    store.setTabContent('笔记.md', '# 笔记')
+    store.remapTabPath('笔记.md', '笔记.json', false)
+    expect(store.tabs.find(t => t.id === '笔记.json')?.fileType).toBe('json')
+    expect(store.editorContents['笔记.json']?.content).toBe('# 笔记')
+
+    store.remapTabPath('笔记.json', '封面.png', false)
+    const imageTab = store.tabs.find(t => t.id === '封面.png')
+    expect(imageTab?.kind).toBe('image')
+    expect(imageTab?.fileType).toBe('txt')
+    expect(store.editorContents['封面.png']).toBeUndefined()
+    expect(store.diskContents['封面.png']).toBeUndefined()
+  })
+
   it('remapTabPath：目录迁移带动其下所有文件标签，前缀不匹配的标签不动', () => {
     const store = useEditorStore()
     store.openTab(mkFile('dir/a.md'))

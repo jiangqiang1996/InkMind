@@ -46,7 +46,7 @@ export function useDraftPanel(panel: SettingsPanel, field: () => string) {
 
   // dirty 供导航切换守卫拦截；卸载时清除本实例贡献
   const dirty = computed(() => draft.value !== field())
-  watch(dirty, value => { syncPanelDirty(store, panel, draftId, value) })
+  watch(dirty, value => { syncPanelDirty(store, panel, draftId, value) }, { immediate: true })
   onUnmounted(() => { syncPanelDirty(store, panel, draftId, false) })
 
   onMounted(() => { void store.loadGlobal() })

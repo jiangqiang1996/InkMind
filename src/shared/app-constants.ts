@@ -1296,8 +1296,6 @@ interface ValidationConfig {
   failureConfigPattern: RegexSpec
   /** 技能 id kebab 形态（安装入口拦截判据） */
   kebabSkillIdPattern: RegexSpec
-  /** 章节源扩展名（scanner 章节判定与标题剥离专供；`正文/x.json` 永不当章节） */
-  versionedExtensions: RegexSpec
   /** 版本仓库管辖扩展名（含 .json：档案/注册表/杂项 JSON 入版本历史获回滚能力） */
   versionRepositoryExtensions: RegexSpec
   /** Windows 保留设备名（导入/建档文件名守卫同源） */
@@ -1485,6 +1483,8 @@ interface WorkflowConfig {
   loopItemsMaxLength: number
   loopItemMaxLength: number
   attemptLimit: number
+  /** 中止运行等待引擎收口的上限（毫秒）；超时只留痕并返回，避免 IPC 永久悬挂 */
+  abortTimeoutMs: number
   retryBackoffMs: number[]
   runRetentionLimit: number
   saveDebounceMs: number
