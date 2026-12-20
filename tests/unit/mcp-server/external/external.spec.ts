@@ -67,7 +67,6 @@ vi.mock('../../../../src/main/settings/runtime-settings', () => ({
       seconds: '60-120',
       words: '300-600',
       scenes: '3-6',
-      sceneSeconds: '1-15',
     }
   }),
 }))
@@ -255,30 +254,30 @@ describe('外部驱动模式能力集', () => {
       '- 单集时长：1-120 秒',
       '- 单集字数：1-200',
       '- 每集场数：1-2',
-      '- 单场时长：1-15 秒',
       '- 大纲分组：每 3 集一纲',
     ].join('\n'), 'utf-8')
 
     const layout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
-      screenplay?: { outlineBatch: number | null; ranges: { words?: { min: number; max: number }; sceneSeconds?: { min: number; max: number } } }
+      screenplay?: { outlineBatch: number | null; ranges: { words?: { min: number; max: number }; seconds?: { min: number; max: number }; scenes?: { min: number; max: number } } }
     }
     expect(layout.screenplay?.outlineBatch).toBe(3)
     expect(layout.screenplay?.ranges.words).toEqual({ min: 1, max: 200 })
-    expect(layout.screenplay?.ranges.sceneSeconds).toEqual({ min: 1, max: 15 })
+    expect(layout.screenplay?.ranges.seconds).toEqual({ min: 1, max: 120 })
+    expect(layout.screenplay?.ranges.scenes).toEqual({ min: 1, max: 2 })
+    expect(layout.screenplay?.ranges).not.toHaveProperty('sceneSeconds')
 
     const count = await tool('count_words').run({ path: scriptPath }) as {
       words: number
       within: boolean
       autoRange: string
       range: { min: number; max: number }
-      screenplay: { range: { ok: boolean; sceneSeconds: { ok: boolean; longest: number } } }
+      screenplay: { range: { ok: boolean } }
     }
     expect(count.autoRange).toBe('screenplay')
     expect(count.within).toBe(true)
     expect(count.range).toEqual({ min: 1, max: 200 })
     expect(count.screenplay.range.ok).toBe(true)
-    expect(count.screenplay.range.sceneSeconds.ok).toBe(true)
-    expect(count.screenplay.range.sceneSeconds.longest).toBeGreaterThan(0)
+    expect(count.screenplay.range).not.toHaveProperty('sceneSeconds')
 
     const format = await tool('inspect_body').run({ path: scriptPath, mode: 'format' }) as {
       inspection: { blockers: unknown[]; script: { scenes: number; sceneDurations: unknown[] } }
@@ -1053,7 +1052,7 @@ describe('外部驱动模式能力集', () => {
     await mkdir(rangeBody, { recursive: true })
     const rangeScriptPath = join(rangeBody, '0001-回退.script')
     await writeFile(rangeScriptPath, '〔集〕第1集 回退\n\n场1 内景 房间 夜\n人物：甲\n> 灯亮。\n甲：谁？\n', 'utf-8')
-    const expectedRanges = effectiveScriptRanges(null, null, null, null)
+    const expectedRanges = effectiveScriptRanges()
     rangeState.screenplayFail = true
     try {
       const fallbackLayout = await tool('get_novel_layout').run({ novelId: rangeScreenplay.novelId }) as {

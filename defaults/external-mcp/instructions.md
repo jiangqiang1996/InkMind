@@ -7,7 +7,7 @@
 工作空间根、全局 AGENTS.md 路径、作品布局、写作参数与区间、流程清单都不在提示词里预填。需要时调用：
 
 - `get_workspace_layout`：工作空间根与全局 AGENTS.md 路径
-- `get_novel_layout`：作品（小说或剧本）目录、项目 AGENTS.md 路径、写作参数与区间（小说章节字数；剧本单集时长/字数/场数与单场时长）
+- `get_novel_layout`：作品（小说或剧本）目录、项目 AGENTS.md 路径、写作参数与区间（小说章节字数；剧本单集时长/字数/场数）
 - `get_instructions`：全局/项目 AGENTS.md 路径与全文（布局回执仅内联有界摘要，需要全文时调用）
 - 写作参数与区间：从 `get_novel_layout` / `plan_chapter` 回执或 `validate_file` / `count_words` 回执读取并自动核对
 - `get_workflow`：按流程名取流程提示词（或直接使用 MCP Prompts）

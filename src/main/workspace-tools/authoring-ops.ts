@@ -11,7 +11,7 @@ import { validateImageRequestOptions } from '../../shared/image-options.js'
 import type { ImageGenerateRequest } from '../../shared/types/image.js'
 import { countWords } from '../../shared/word-count.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
-import { checkScriptRanges, describeScriptRangeFailures, isSceneSecondsWithinRange, isScriptPath, parseScript } from '../../shared/script-format.js'
+import { checkScriptRanges, describeScriptRangeFailures, isScriptPath, parseScript } from '../../shared/script-format.js'
 import { isBodyPath } from '../../shared/body-format.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../shared/body-inspect.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
@@ -331,7 +331,6 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
-            withinSceneSeconds: isSceneSecondsWithinRange(scene.estimatedSeconds, targetRanges.sceneSeconds),
             startLine: scene.startLine,
             endLine: scene.endLine,
           })),

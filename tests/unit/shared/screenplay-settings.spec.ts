@@ -48,7 +48,7 @@ describe('screenplay-settings / 解析', () => {
     expect(parsed.episodeSeconds).toBeNull()
     expect(parsed.episodeWords).toBeNull()
     expect(parsed.sceneCount).toBeNull()
-    expect(parsed.sceneSeconds).toBeNull()
+    expect(parsed).not.toHaveProperty('sceneSeconds')
     expect(parsed.outlineBatch).toBeNull()
   })
 
@@ -63,7 +63,6 @@ describe('screenplay-settings / 解析', () => {
       '- 单集时长：３０-45 分钟',
       '- 单集字数：800~1200',
       '- 每集场数：4 至 8 场',
-      '- 单场时长：1-30 秒（一般不超过 15 秒）',
       '- 大纲分组：每 3 集一纲（可按需修改）',
     ].join('\n'))
     expect(parsed.form).toBe('剧集')
@@ -72,8 +71,15 @@ describe('screenplay-settings / 解析', () => {
     expect(parsed.episodeSeconds).toEqual({ min: 1800, max: 2700 })
     expect(parsed.episodeWords).toEqual({ min: 800, max: 1200 })
     expect(parsed.sceneCount).toEqual({ min: 4, max: 8 })
-    expect(parsed.sceneSeconds).toEqual({ min: 1, max: 30 })
     expect(parsed.outlineBatch).toBe(3)
+  })
+
+  it('单场时长已取消：旧设定里的单场时长不再解析，也不参与区间合并', () => {
+    const parsed = parseScreenplaySettings('- 单集时长：90-150 秒\n- 每集场数：4-8\n- 单场时长：1-15 秒\n')
+    expect(parsed.episodeSeconds).toEqual({ min: 90, max: 150 })
+    expect(parsed.sceneCount).toEqual({ min: 4, max: 8 })
+    expect(parsed).not.toHaveProperty('sceneSeconds')
+    expect(parsed.fields['单场时长']).toBe('1-15 秒')
   })
 
   it('时长为秒/分钟与单值；非法/反向区间回退 null', () => {
@@ -102,5 +108,4 @@ describe('screenplay-settings / 解析', () => {
     expect(parseScreenplaySettings('- 大纲分组：每 0 集一纲').outlineBatch).toBeNull()
     expect(parseScreenplaySettings('- 大纲分组：按批次').outlineBatch).toBeNull()
   })
-
 })

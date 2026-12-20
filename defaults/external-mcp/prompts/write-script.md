@@ -2,7 +2,7 @@
 
 ## 1. 准备
 
-先确认剧本项目（`list_novels` / `resolve_novel` 或已记住的 novelId），用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath` 与 `screenplay` 区间（单集时长/字数/场数、单场时长、大纲分组），用 `get_instructions` 读项目 AGENTS.md。读 `设计/剧本设定/00-剧本设定.md`、`设计/角色设计/角色表.md`、`总纲/`、当前集 `集纲/NNNN-标题.md`、`伏笔/连续性台账.md` 与 `设计/视觉资产/`。需要完整写作方法时用 `list_skills` / `read_skill_file` 参考 `write-script` 技能。
+先确认剧本项目（`list_novels` / `resolve_novel` 或已记住的 novelId），用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath` 与 `screenplay` 区间（单集时长/字数/场数、大纲分组），用 `get_instructions` 读项目 AGENTS.md。读 `设计/剧本设定/00-剧本设定.md`、`设计/角色设计/角色表.md`、`总纲/`、当前集 `集纲/NNNN-标题.md`、`伏笔/连续性台账.md` 与 `设计/视觉资产/`。需要完整写作方法时用 `list_skills` / `read_skill_file` 参考 `write-script` 技能。
 
 ## 2. 逐场增量写入（宿主闸门）
 
@@ -13,7 +13,7 @@
 
 ## 3. 校验与自查
 
-- 用 `validate_file` 校验 `.script` 结构与写作参数区间；用 `count_words` 核对单集字数/时长与单场时长；有错误按回执修正后复检。
+- 用 `validate_file` 校验 `.script` 结构与写作参数区间；用 `count_words` 核对单集字数、单集时长与场数（仅限制每集时长，不限制单场时长）；有错误按回执修正后复检。
 - AI 味自查：`inspect_body({ "path": 剧本绝对路径, "mode": "flavor" })`，返回 `unavailable: true` 时不下结论。
 - 交稿前逐项核对：每场有目标、阻碍与变化；开头有钩子、结尾留下具体问题；对白可演、动作可拍；合规边界与作者设定一致。
 

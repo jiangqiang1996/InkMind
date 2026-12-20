@@ -1,6 +1,6 @@
 /**
  * script 工具覆盖补充（dsh-tools.ts）：
- * - write 回执逐场时长越界 notes 拼接（range.sceneSeconds.violations 明细）；
+ * - 仅限制每集时长，不限制单场时长（长场次不触发区间失败，单集时长越界 notes 给出明细）；
  * - inspect 在全局会话下跨两个项目 cwd 时重置并刷新项目汇总（ranges/project 跟随最后一个项目）。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,11 +12,10 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const { mockScript, mockNovelTargets } = vi.hoisted(() => ({
   mockScript: {
-    ranges: { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-1000' } as {
+    ranges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' } as {
       words: string
       seconds: string
       scenes: string
-      sceneSeconds: string
     },
   },
   mockNovelTargets: new Map<string, { cwd: string; relPath: string; novelId: string }>(),
@@ -108,7 +107,7 @@ async function writeProjectSettings(projectDir: string, markdown: string): Promi
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-1000' }
+  mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
   mockNovelTargets.clear()
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-boundaries-'))
   await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
@@ -120,27 +119,38 @@ afterEach(async () => {
   await rmWithRetry(cwd)
 })
 
-describe('script write：逐场时长越界回执', () => {
-  it('单场预计时长越界时回执 notes 列出逐场明细与区间', async () => {
-    mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-2' }
+describe('script write：仅限制每集时长，不限制单场时长', () => {
+  it('单场预计时长超过 30 秒不会触发区间失败', async () => {
+    mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+    const tool = createScriptTool()
+    const longLine = `> ${'雨点砸在窗棂上，屋里灯影摇晃，沈砚站在门口望着院中积水许久没有说话。'.repeat(8)}\n`
+    const content = SAMPLE.replace('沈砚（低声）：把灯点上。', `${longLine}\n沈砚（低声）：把灯点上。`)
+    const out = JSON.parse(await tool.execute(
+      { action: 'write', file_path: SCRIPT_REL, content } as never,
+      execWith(bindAgent()),
+    ) as string) as {
+      range: { ok: boolean; sceneSeconds?: unknown; seconds: { actual: number; ok: boolean } }
+      sceneDurations?: Array<{ seconds: number }>
+    }
+    expect(out.range.ok).toBe(true)
+    expect(out.range.seconds.ok).toBe(true)
+    expect(out.range).not.toHaveProperty('sceneSeconds')
+    expect(out.sceneDurations?.[0]?.seconds).toBeGreaterThan(30)
+  })
+
+  it('单集时长越界时回执 notes 列出时长明细与区间', async () => {
+    mockScript.ranges = { words: '1-20000', seconds: '1-2', scenes: '1-100' }
     const tool = createScriptTool()
     const out = JSON.parse(await tool.execute(
       { action: 'write', file_path: SCRIPT_REL, content: SAMPLE } as never,
       execWith(bindAgent()),
     ) as string) as {
-      range: { ok: boolean; sceneSeconds: { ok: boolean; min: number | null; max: number | null; violations: Array<{ number: number; seconds: number }> } }
+      range: { ok: boolean; seconds: { ok: boolean; actual: number; min: number | null; max: number | null } }
       notes?: string[]
     }
     expect(out.range.ok).toBe(false)
-    expect(out.range.sceneSeconds.ok).toBe(false)
-    expect(out.range.sceneSeconds.min).toBe(1)
-    expect(out.range.sceneSeconds.max).toBe(2)
-    expect(out.range.sceneSeconds.violations).toHaveLength(1)
-    expect(out.range.sceneSeconds.violations[0]!.number).toBe(1)
-    expect(out.notes).toEqual(expect.arrayContaining([
-      expect.stringContaining('单场时长越界（1–2 秒）：场1='),
-    ]))
-    expect(out.notes!.some(note => /单场时长越界（1–2 秒）：场1=\d+秒/.test(note))).toBe(true)
+    expect(out.range.seconds.ok).toBe(false)
+    expect(out.notes!.some(note => /时长 \d+ 秒 不在 1–2 秒区间/.test(note))).toBe(true)
   })
 })
 

@@ -1237,7 +1237,7 @@ interface DirNamesConfig {
   screenplayBodyFileExt: string
   /** 剧本设定子目录名（设计/ 下） */
   screenplaySettingsDir: string
-  /** 剧本设定文件名（设计/剧本设定/ 下；目标形态、集数、时长、单场时长、大纲分组、改编尺度） */
+  /** 剧本设定文件名（设计/剧本设定/ 下；目标形态、集数、单集时长、大纲分组、改编尺度） */
   screenplaySettingsFile: string
   /** 剧本角色表文件名（设计/角色设计/ 下） */
   screenplayCharacterFile: string
@@ -2023,10 +2023,6 @@ interface ScreenplayWritingConfig {
   sceneCountKey: string
   /** 出厂缺省单集场数区间 */
   defaultSceneCount: string
-  /** settings.yaml 分节内单场时长区间的键名 */
-  sceneSecondsKey: string
-  /** 出厂缺省单场时长区间（秒；默认 1-30 秒） */
-  defaultSceneSeconds: string
   /** 时长估算语速（字/分钟） */
   wordsPerMinute: number
 }
@@ -2055,7 +2051,7 @@ interface WritingConfig {
   bodyIndent: string
   /** 章节标题行装配（序号取自文件名的章号，标题取自文件名标题段或模型首行） */
   chapterTitle: ChapterTitleConfig
-  /** 剧本写作参数（单集时长、单集字数、单集场数与单场时长区间、时长估算语速） */
+  /** 剧本写作参数（单集时长、单集字数、单集场数区间与时长估算语速） */
   screenplay: ScreenplayWritingConfig
   /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页，
    *  仅保留 writing-range 区间校验实际消费的消息） */

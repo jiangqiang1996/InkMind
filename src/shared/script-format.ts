@@ -10,7 +10,8 @@
 // - 解析器对粘贴稿宽容（未标记行按动作兜底、缺失场号自动补号），对结构性错误给行号；
 //   写入工具在解析后用 normalizeScriptContent 归一，作者手编不强制改写。
 // - 字数口径复用 shared/word-count（与编辑器状态栏、count_words 工具一致）；
-//   预计时长只做展示/区间核对，按语速估算并标「约」，不冒充精确时长。
+//   预计时长只做展示与单集时长区间核对，按语速估算并标「约」，不冒充精确时长；
+//   单场只展示预计时长，不设单场时长限制。
 import { C } from './app-config.js'
 import { splitChapterFileName } from './chapter-title.js'
 import { normalizePathSegmentForCompare } from './rel-path.js'
@@ -138,24 +139,11 @@ export interface ScriptRangeCheckItem {
   ok: boolean
 }
 
-/** 逐场时长核对结果：每一场预计秒数都必须落在单场时长区间内（默认 1-30 秒，可按作品调整；严格判定无容差） */
-export interface ScriptSceneSecondsCheck {
-  min: number | null
-  max: number | null
-  /** 全部场次都落在区间内（未配置单场区间时恒 true） */
-  ok: boolean
-  /** 最长一场的预计秒数 */
-  longest: number
-  /** 越界场次（场号与预计秒数） */
-  violations: Array<{ number: number; seconds: number }>
-}
-
-/** 剧本区间核对：字数、单集时长（秒）、场数、逐场时长四族各自独立 */
+/** 剧本区间核对：字数、单集时长（秒）、单集场数三族各自独立（单场不设时长限制） */
 export interface ScriptRangeCheck {
   words: ScriptRangeCheckItem
   seconds: ScriptRangeCheckItem
   scenes: ScriptRangeCheckItem
-  sceneSeconds: ScriptSceneSecondsCheck
   ok: boolean
 }
 
@@ -163,7 +151,6 @@ export interface ScriptRanges {
   words?: WordRange
   seconds?: WordRange
   scenes?: WordRange
-  sceneSeconds?: WordRange
 }
 
 const UNIT_KINDS = new Set<string>(['集', '幕', '片', '场', '单元'])
@@ -464,7 +451,7 @@ function issue(issues: ScriptIssue[], severity: ScriptIssueSeverity, code: strin
   issues.push({ severity, code, message, line })
 }
 
-function sceneSecondsEstimate(words: number): number {
+function estimateSceneSeconds(words: number): number {
   if (words <= 0) return 0
   const wpm = Math.max(1, scriptCfg().wordsPerMinute)
   return Math.max(1, Math.round((words / wpm) * 60))
@@ -472,7 +459,7 @@ function sceneSecondsEstimate(words: number): number {
 
 function finaliseScene(scene: ScriptScene, endLine: number): ScriptScene {
   const words = sceneWords(scene)
-  return { ...scene, endLine, words, estimatedSeconds: sceneSecondsEstimate(words) }
+  return { ...scene, endLine, words, estimatedSeconds: estimateSceneSeconds(words) }
 }
 
 /** 解析剧本文本（纯函数，不抛内容错误；结构性错误进 issues） */
@@ -794,42 +781,16 @@ export function normalizeScriptContent(content: string, options: ParseScriptOpti
   return serializeScript({ ...doc, scenes })
 }
 
-/** 单场预计秒数是否落在单场区间内（严格上下限，无容差）；未配置区间视为通过 */
-export function isSceneSecondsWithinRange(seconds: number, range: WordRange | null | undefined): boolean {
-  return !range || (seconds >= range.min && seconds <= range.max)
-}
-
-/** 逐场时长核对：配置了 sceneSeconds 时逐场判断（任一场越界即 ok=false） */
-export function checkSceneSeconds(
-  durations: ReadonlyArray<{ number: number; seconds: number }>,
-  range: WordRange | undefined,
-): ScriptSceneSecondsCheck {
-  const longest = durations.reduce((max, item) => Math.max(max, item.seconds), 0)
-  if (!range) return { min: null, max: null, ok: true, longest, violations: [] }
-  const violations = durations.filter(item => !isSceneSecondsWithinRange(item.seconds, range))
-  return {
-    min: range.min,
-    max: range.max,
-    ok: violations.length === 0,
-    longest,
-    violations: violations.map(item => ({ number: item.number, seconds: item.seconds })),
-  }
-}
-
-/** 四项区间失败说明（工具回执与校验技能共用文案）：全部通过返回空数组 */
+/** 三项区间失败说明（工具回执与校验技能共用文案）：全部通过返回空数组 */
 export function describeScriptRangeFailures(check: ScriptRangeCheck): string[] {
   const failures: string[] = []
   if (!check.words.ok) failures.push(`字数 ${check.words.actual} 不在 ${check.words.min ?? '-'}–${check.words.max ?? '-'} 区间`)
   if (!check.seconds.ok) failures.push(`时长 ${check.seconds.actual} 秒 不在 ${check.seconds.min ?? '-'}–${check.seconds.max ?? '-'} 秒区间`)
   if (!check.scenes.ok) failures.push(`场数 ${check.scenes.actual} 不在 ${check.scenes.min ?? '-'}–${check.scenes.max ?? '-'} 场区间`)
-  if (!check.sceneSeconds.ok) {
-    const detail = check.sceneSeconds.violations.map(item => `场${item.number}=${item.seconds}秒`).join('、')
-    failures.push(`单场时长越界（${check.sceneSeconds.min ?? '-'}–${check.sceneSeconds.max ?? '-'} 秒）：${detail}`)
-  }
   return failures
 }
 
-/** 区间核对（字数/时长/场数/逐场时长）：工具回执、编辑器状态条与工作流判定共用 */
+/** 区间核对（字数/单集时长/单集场数）：工具回执、编辑器状态条与工作流判定共用 */
 export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): ScriptRangeCheck {
   const item = (range: WordRange | undefined, actual: number): ScriptRangeCheckItem => ({
     min: range?.min ?? null,
@@ -840,8 +801,7 @@ export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): Scr
   const words = item(ranges.words, stats.words)
   const seconds = item(ranges.seconds, stats.estimatedSeconds)
   const scenes = item(ranges.scenes, stats.scenes)
-  const sceneSeconds = checkSceneSeconds(stats.sceneDurations ?? [], ranges.sceneSeconds)
-  return { words, seconds, scenes, sceneSeconds, ok: words.ok && seconds.ok && scenes.ok && sceneSeconds.ok }
+  return { words, seconds, scenes, ok: words.ok && seconds.ok && scenes.ok }
 }
 
 /** 剧本区间值解析：兼容项目设定里的单值区间（a-a，目标值明确时 min=max），其余口径与字数区间一致 */
@@ -863,14 +823,12 @@ export function effectiveScriptRanges(
   rawWords?: string | null,
   rawSeconds?: string | null,
   rawScenes?: string | null,
-  rawSceneSeconds?: string | null,
 ): ScriptRanges {
   const cfg = scriptCfg()
   const words = parseScriptRange(rawWords) ?? parseScriptRange(cfg.defaultEpisodeWords) ?? undefined
   const seconds = parseScriptRange(rawSeconds) ?? parseScriptRange(cfg.defaultEpisodeSeconds) ?? undefined
   const scenes = parseScriptRange(rawScenes) ?? parseScriptRange(cfg.defaultSceneCount) ?? undefined
-  const sceneSeconds = parseScriptRange(rawSceneSeconds) ?? parseScriptRange(cfg.defaultSceneSeconds) ?? undefined
-  return { words, seconds, scenes, sceneSeconds }
+  return { words, seconds, scenes }
 }
 
 /** 时长展示：90 秒 → 1 分 30 秒；只用于状态条/体检回执 */

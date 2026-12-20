@@ -165,7 +165,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'screenplay-setting',
     outputMode: 'write',
     writes: ['设计/剧本设定/00-剧本设定.md'],
-    instruction: '根据本次任务要求与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、单场时长、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位。',
+    instruction: '根据本次任务要求与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、单集时长、单集字数、每集场数、大纲分组（每 x 集一纲）、题材受众与改编尺度。未指定的项给出可执行默认值并说明取舍，不写空占位。',
   },
   {
     id: 'screenplay-prompt-character',
@@ -213,7 +213,7 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     agentId: 'screenplay-writer',
     outputMode: 'write',
     writes: ['剧本/{{item}}.script'],
-    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script），按项目设定与剧本格式交付完整单元；完成后调用 script（action=inspect）复核格式、场数与时长范围并给出交接摘要。',
+    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script），按项目设定与剧本格式交付完整单元；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；完成后调用 script（action=inspect）复核格式、场数与单集时长范围并给出交接摘要。',
   },
 ]
 

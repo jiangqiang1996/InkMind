@@ -1220,7 +1220,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'inspect_body',
     title: '正文体检',
-    description: '对正文/剧本文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进；.script 按剧本结构解析并返回逐场时长 sceneList/range.sceneSeconds）与 AI 味体检（与内置工具同一求值函数，.txt/.script 均可用）。只读，不修改文件。',
+    description: '对正文/剧本文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进；.script 按剧本结构解析并返回逐场预计时长 sceneDurations 与场景统计）与 AI 味体检（与内置工具同一求值函数，.txt/.script 均可用）。只读，不修改文件。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
       mode: { type: 'string', required: true, enum: ['format', 'flavor'], description: 'format = 格式；flavor = AI 味' },
@@ -1231,7 +1231,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'count_words',
     title: '统计字数',
-    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对并回执 chapterWords / within / autoRange；剧本 .script 按项目 设计/剧本设定/00-剧本设定.md（优先）与全局参数核对单集字数、时长、场数与逐场时长，回执 screenplay.range。',
+    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对并回执 chapterWords / within / autoRange；剧本 .script 按项目 设计/剧本设定/00-剧本设定.md（优先）与全局参数核对单集字数、单集时长与单集场数（不限制单场时长），回执 screenplay.range。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
     },
