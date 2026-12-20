@@ -98,11 +98,12 @@ describe('createNovel', () => {
     expect(existsSync(join(novel.path, '剧本'))).toBe(false)
   })
 
-  it('剧本项目：与小说同构的顶层目录（无顶层 剧本/），不创建小说专属世界观/卷纲/章纲目录', async () => {
+  it('剧本项目：与小说同构的顶层目录（顶层剧本/ 为剧本目录），不创建小说专属世界观/卷纲/章纲目录', async () => {
     const d = C().dirNames
     const novel = await createNovel(workspaceRoot, { name: '剧本项目', kind: 'screenplay' }, recordsPath)
     expect(novel.kind).toBe('screenplay')
-    expect(existsSync(join(novel.path, '剧本'))).toBe(false)
+    expect(existsSync(join(novel.path, '剧本'))).toBe(true)
+    expect(existsSync(join(novel.path, '正文'))).toBe(false)
     expect(existsSync(join(novel.path, d.design, d.screenplaySettingsDir))).toBe(true)
     expect(existsSync(join(novel.path, d.design, d.characterDesign))).toBe(true)
     expect(existsSync(join(novel.path, d.design, d.screenplayVisualAssetsDir, d.screenplayVisualAssetsCharacterDir))).toBe(true)

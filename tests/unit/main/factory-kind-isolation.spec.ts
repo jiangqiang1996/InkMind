@@ -1,6 +1,6 @@
 /**
  * 作品领域隔离与出厂资产契约：
- * - 34 个出厂技能均声明 novel / screenplay / global，且与清单一致，不再存在 shared 跨域技能；
+ * - 35 个出厂技能均声明 novel / screenplay / global，且与清单一致，不再存在 shared 跨域技能；
  * - 15 个内置代理分属小说/剧本/全局三个领域，配置与提示词一一对应；
  * - 代理技能/工具绑定只绑定本领域能力（工具可保留全集，运行时再过滤）。
  */
@@ -45,6 +45,7 @@ const EXPECTED_SKILL_SCOPE: Record<string, WorkDomain> = {
   'screenplay-reference-analysis': 'screenplay',
   'screenplay-research-notes': 'screenplay',
   'screenplay-web-research': 'screenplay',
+  'script-check': 'screenplay',
   'script-de-ai-flavor': 'screenplay',
   'script-doctor': 'screenplay',
   'web-research': 'novel',
@@ -81,7 +82,7 @@ async function factorySkillDirs(): Promise<string[]> {
 }
 
 describe('出厂领域隔离契约', () => {
-  it('34 个出厂技能齐全，每个 SKILL.md 声明与期望一致的领域且无跨域共享', async () => {
+  it('35 个出厂技能齐全，每个 SKILL.md 声明与期望一致的领域且无跨域共享', async () => {
     const dirs = await factorySkillDirs()
     expect(dirs).toEqual(Object.keys(EXPECTED_SKILL_SCOPE).sort())
     for (const id of dirs) {

@@ -25,16 +25,16 @@ const reqStr = (description: string) => ({ type: 'string' as const, required: tr
 export const scriptCapability: ToolCapability = {
   name: 'script',
   title: '剧本事务（写入/修补/体检）',
-  description: '剧本事务工具（仅适用于剧本项目，只接受 正文/ 目录下的 .script 路径），用 action 选择动作：'
+  description: '剧本事务工具（仅适用于剧本项目，只接受 剧本/ 目录下的 .script 路径），用 action 选择动作：'
     + 'write = 首场写入或整集重写（file_path + content；默认推荐先写〔集〕头与场1落盘，后续场次逐场追加，不一口气写完整集）；patch = 按行区间定向修补，或把文件末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；'
     + 'inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。'
     + '格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/画外音「旁白：内容」；字幕「字幕：内容」；音效「音效：内容」；音乐「音乐：内容」；镜头「镜头：内容」；美术「美术：内容」（也可写灯光/光影/光线/置景/环境）；造型「造型：内容」（也可写角色造型/服装/声线/音色）；道具「道具：内容」；特效「特效：内容」（也可写视效/视觉效果/VFX）；转场写「-> 内容」（也认 切至：）。制作级正文须自包含：导出完整正文后不参考视觉资产等外部资料，仅凭正文即可拍摄或动漫制作；每场写美术与镜头，本集首次出场角色写造型与声线，核心道具写道具与状态变化，关键声音与特效写清，不写「见视觉资产/角色表/设定」等外部指代。'
     + '宿主会重排场号、过字符完整性闸门并留版本快照；格式错误整集不落盘。写完后用 action=inspect 复核。'
-    + 'novelId 可选（提供时为作品内相对路径；缺省时 file_path/paths 用 <作品目录>/正文/... 形式）。',
+    + 'novelId 可选（提供时为作品内相对路径；缺省时 file_path/paths 用 <作品目录>/剧本/... 形式）。',
   parameters: {
     action: { type: 'string', required: true, enum: ['write', 'patch', 'inspect'], description: '动作：write（首场写入或整集重写）/ patch（按行修补或逐场追加）/ inspect（只读体检）' },
     novelId: optStr('作品 ID（可选；提供时 file_path/paths 为作品内相对路径）'),
-    file_path: optStr('write/patch：剧本文件路径（如 正文/0001-夜雨.script）'),
+    file_path: optStr('write/patch：剧本文件路径（如 剧本/0001-夜雨.script）'),
     content: optStr('write：首场或整集重写文本（含〔集〕头与至少一场；默认先只写场1，其余场次用 patch 追加；不要写 Markdown 代码围栏）'),
     patches: {
       type: 'array',
@@ -49,7 +49,7 @@ export const scriptCapability: ToolCapability = {
         },
       },
     },
-    paths: optStr('inspect：剧本文件路径，多个用逗号分隔（如 正文/0001-夜雨.script）'),
+    paths: optStr('inspect：剧本文件路径，多个用逗号分隔（如 剧本/0001-夜雨.script）'),
   },
   mutation: 'direct',
   run: async (args) => scriptOperation(args),
@@ -198,7 +198,7 @@ export const countWordsCapability: ToolCapability = {
   title: '统计字数',
   description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（汉字与标点逐字各计 1，连续英文单词与连续数字串各整体计 1，空白不计，章节标题行计入）。'
     + 'path 为工作空间相对路径（<作品目录>/... 或普通文件）；也可传 novelId + 作品内相对路径。目录统计其直属文本文件（超出上限时返回 truncated/omitted）。'
-    + 'min/max 可核对字数区间（within）；对单个正文 .txt 或 正文/*.script 未传 min/max 时自动按当前章节/短剧参数核对并返回 range/within/autoRange。',
+    + 'min/max 可核对字数区间（within）；对单个正文 .txt 或 剧本/*.script 未传 min/max 时自动按当前章节/短剧参数核对并返回 range/within/autoRange。',
   parameters: {
     path: reqStr('文件或目录路径（工作空间相对路径，或绝对路径；提供 novelId 时为作品内相对路径）'),
     novelId: optStr('作品 ID（可选）'),

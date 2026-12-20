@@ -109,6 +109,25 @@ export function getCatalogChildren(parentRelPath: string, projectKind?: WorkKind
 }
 
 /**
+ * 文件树目录排序顺序（产出顺序）：作品根目录按创作动线声明，其它层级沿用该作品类型的目录清单顺序。
+ * 返回的列表只含「按固定顺序排列」的目录；资料库等资料目录由调用方排在所有目录之后。
+ * 使用 dirNames 配置而非目录名字面量，工作空间覆盖目录名后排序仍成立。
+ */
+export function getDirectorySortOrder(parentRelPath: string, projectKind?: WorkKind | null): string[] {
+  const path = normalizeRelPath(parentRelPath)
+  if (path === null) return []
+  const d = C().dirNames
+  if (path === '') {
+    const root = projectKind === 'screenplay'
+      ? [d.design, d.mainOutline, d.screenplayOutline, d.screenplayBody, d.foreshadow]
+      : [d.design, d.mainOutline, d.volumeOutline, d.chapterOutline, d.mainText, d.foreshadow]
+    return [...new Set(root)]
+  }
+  const names = getCatalogChildren(path, projectKind).map(child => child.name).filter(name => name !== d.material)
+  return [...new Set(names)]
+}
+
+/**
  * 获取全部清单目录路径→描述映射，用于前端目录树 tooltip
  * 返回 Record<规范化路径, 描述>
  */

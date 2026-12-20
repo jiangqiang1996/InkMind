@@ -61,7 +61,7 @@ describe('跨类型新建作品：复制来源作品必要产物到资料库', (
     expect(await readFile(join(source.path, '正文', '0001-开端.txt'), 'utf-8')).toBe(files['正文/0001-开端.txt'])
   })
 
-  it('剧本 → 小说：复制设计（剧本设定/角色设计/视觉资产）/总纲/集纲/正文/伏笔到 资料库/来源参考', async () => {
+  it('剧本 → 小说：复制设计（剧本设定/角色设计/视觉资产）/总纲/集纲/剧本/伏笔到 资料库/来源参考', async () => {
     const source = await createNovel(workspaceRoot, { name: '源剧本', kind: 'screenplay' }, recordsPath)
     const extra: Record<string, string> = {
       '设计/剧本设定/00-剧本设定.md': '# 剧本设定\n',
@@ -69,7 +69,7 @@ describe('跨类型新建作品：复制来源作品必要产物到资料库', (
       '设计/视觉资产/角色/沈砚.md': '# 角色：沈砚\n\n## 外形描述\n……\n\n## 音色描述\n……\n',
       '总纲/第1季-总纲.md': '# 第1季 总纲\n',
       '集纲/0001-夜雨.md': '# 0001 夜雨\n本集：一句话。\n',
-      '正文/0001-夜雨.script': '〔集〕第1集 夜雨\n\n场1 内景 客栈 夜\n△ 雨打窗棂。\n',
+      '剧本/0001-夜雨.script': '〔集〕第1集 夜雨\n\n场1 内景 客栈 夜\n△ 雨打窗棂。\n',
       '伏笔/连续性台账.md': '# 连续性台账\n',
     }
     for (const [rel, content] of Object.entries(extra)) {

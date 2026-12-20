@@ -12,6 +12,7 @@ import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
 import { getCatalogChildren, getAllCatalogDescriptions } from '../../shared/design-catalog.js'
 import { resolveProjectKind } from '../fs/project-kind.js'
+import { resolveProjectWritingParams, saveProjectWritingOverrides } from '../settings/project-writing-params.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
 import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
@@ -291,7 +292,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const novelId = resolveNovelId(windowManager, event)
     const cwd = novelId ? windowManager.getNovelCwd(novelId) : null
     if (!cwd) throw new Error('小说窗口未打开')
-    const tree = await readTree(cwd)
+    const tree = await readTree(cwd, { projectKind: await projectKindOfEvent(event, cwd) })
     const statusStore = await StatusStore.load(cwd)
     mergeStatusIntoTree(tree, statusStore.getAllEntries())
     return { tree }
@@ -415,7 +416,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!novelId) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '导出剧本参数无效')
     const scriptPath = requireRelativePath(input.path, '剧本路径无效')
-    if (!isScriptPath(scriptPath)) throw new Error('只能导出 正文/ 下的 .script 文件')
+    if (!isScriptPath(scriptPath)) throw new Error(`只能导出 ${C().dirNames.screenplayBody}/ 下的 .script 文件`)
     const format = input.format
     if (format !== 'txt' && format !== 'html' && format !== 'pdf') throw new Error('导出格式无效')
     const root = await getWorkspaceRoot()
@@ -471,7 +472,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     if (!cwd) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '读取剧本血缘参数无效')
     const scriptPath = requireRelativePath(input.path, '剧本路径无效')
-    if (!isScriptPath(scriptPath)) throw new Error('只能检查 正文/ 下的 .script 文件')
+    if (!isScriptPath(scriptPath)) throw new Error(`只能检查 ${C().dirNames.screenplayBody}/ 下的 .script 文件`)
     if (typeof input.content === 'string' && Buffer.byteLength(input.content, 'utf8') > C().limits.readMaxBytes) {
       throw new Error('剧本内容过大，无法检查血缘')
     }
@@ -736,6 +737,21 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const cwd = windowManager.getNovelCwdByEvent(event)
     if (!cwd) throw new Error('小说窗口未打开')
     return getAllCatalogDescriptions(await projectKindOfEvent(event, cwd))
+  })
+
+  // 项目写作参数（工作台「项目写作参数」弹窗）：读取生效值与来源 / 保存项目覆盖
+  ipcMain.handle(C().ipcChannels.EDITOR_PROJECT_WRITING_PARAMS_GET, async (event) => {
+    const cwd = windowManager.getNovelCwdByEvent(event)
+    if (!cwd) throw new Error('小说窗口未打开')
+    return resolveProjectWritingParams(cwd, await projectKindOfEvent(event, cwd))
+  })
+
+  ipcMain.handle(C().ipcChannels.EDITOR_PROJECT_WRITING_PARAMS_SAVE, async (event, data: unknown) => {
+    const cwd = windowManager.getNovelCwdByEvent(event)
+    if (!cwd) throw new Error('小说窗口未打开')
+    const input = requireRecord(data, '项目写作参数无效')
+    await saveProjectWritingOverrides(cwd, input)
+    return resolveProjectWritingParams(cwd, await projectKindOfEvent(event, cwd))
   })
 
 }

@@ -245,7 +245,7 @@ describe('outlineFormatOptions', () => {
     expect(outlineFormatOptions('.')).toEqual<OutlineFormatOption[]>(mdAndMind)
   })
 
-  it('剧本项目：正文/（含子目录）推荐 .script，总纲/集纲等大纲域返回三格式，其余目录返回 [Markdown, 思维导图]', () => {
+  it('剧本项目：剧本/（含子目录）推荐 .script，总纲/集纲等大纲域返回三格式，其余目录返回 [Markdown, 思维导图]', () => {
     const formats = C().outlineFormats
     const screenplay: OutlineFormatOption[] = [
       { kind: 'screenplay', label: formats.screenplay.label, description: formats.screenplay.description, ext: '.script' },
@@ -259,8 +259,9 @@ describe('outlineFormatOptions', () => {
       { kind: 'markdown', label: formats.markdown.label, description: formats.markdown.description, ext: '.md' },
       { kind: 'mind', label: formats.mind.label, description: formats.mind.description, ext: '.mind' },
     ]
-    expect(outlineFormatOptions('正文', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
-    expect(outlineFormatOptions('正文/第一集', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
+    expect(outlineFormatOptions('剧本', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
+    expect(outlineFormatOptions('剧本/第一集', 'screenplay')).toEqual<OutlineFormatOption[]>(screenplay)
+    expect(outlineFormatOptions('正文', 'screenplay')).toEqual<OutlineFormatOption[]>(mdAndMind)
     expect(outlineFormatOptions('总纲/第一季', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)
     expect(outlineFormatOptions('集纲', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)
     expect(outlineFormatOptions('集纲/第1集', 'screenplay')).toEqual<OutlineFormatOption[]>(mdMindAndTimeline)

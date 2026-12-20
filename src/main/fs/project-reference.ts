@@ -55,8 +55,7 @@ async function copyTreeSafe(
 /**
  * 复制来源作品必要产物到新项目的参考资料目录：
  * - 剧本 ← 小说：复制小说的 设计/总纲/卷纲/章纲/正文/伏笔 到 资料库/来源参考/ 下；
- * - 小说 ← 剧本：复制剧本项目的顶层产物（设计/总纲/集纲/正文/伏笔；与小说目录同构，
- *   没有 剧本/ 一层）到 资料库/来源参考/ 对应目录。
+ * - 小说 ← 剧本：复制剧本项目的顶层产物（设计/总纲/集纲/剧本/伏笔；与小说目录同构）到 资料库/来源参考/ 对应目录。
  * 同时写入 资料库/来源说明.md 记录来源与用途。
  */
 export async function copySourceProjectReference(input: {
@@ -85,7 +84,7 @@ export async function copySourceProjectReference(input: {
   const sourceKindLabel = input.sourceKind === 'novel' ? '小说' : '剧本'
   const targetDesc = input.targetKind === 'screenplay'
     ? '设计、总纲、卷纲、章纲、正文与伏笔资料'
-    : '设计（剧本设定、角色设计、视觉资产）、总纲、集纲、正文与连续性台账'
+    : '设计（剧本设定、角色设计、视觉资产）、总纲、集纲、剧本与连续性台账'
   const lines = [
     `# 来源说明`,
     '',

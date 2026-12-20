@@ -7,6 +7,7 @@
 // - 返回场数/字数/预计时长与短剧区间核对，供模型自检与工作流判定。
 // 作者手编不经过本模块（编辑器只体检，不改原文）。
 import { readFile } from 'node:fs/promises'
+import { C } from '../../shared/app-config.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import {
   checkScriptRanges,
@@ -133,7 +134,7 @@ export async function writeWholeScript(
   options: { agentId: string; taskId: string; baseline?: string | null; ranges?: ScriptRanges },
 ): Promise<ScriptWriteResult> {
   if (!isScriptPath(relPath)) {
-    return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
+    return { ok: false, reason: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` }
   }
   let target: { absPath: string; normalizedRel: string }
   try {
@@ -224,7 +225,7 @@ export async function patchScript(
   patches: readonly ScriptPatchRange[],
   options: { agentId: string; taskId: string; ranges?: ScriptRanges },
 ): Promise<ScriptWriteResult> {
-  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
+  if (!isScriptPath(relPath)) return { ok: false, reason: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` }
   if (patches.length === 0) return { ok: false, reason: '缺少 patches' }
   let target: { absPath: string; normalizedRel: string }
   try {
@@ -296,7 +297,7 @@ export async function inspectScriptFile(
   relPath: string,
   ranges?: ScriptRanges,
 ): Promise<{ ok: true; content: string; doc: ScriptDocument; range: ScriptRangeCheck } | { ok: false; reason: string }> {
-  if (!isScriptPath(relPath)) return { ok: false, reason: '只接受 正文/ 目录下的 .script 路径' }
+  if (!isScriptPath(relPath)) return { ok: false, reason: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` }
   let target: { absPath: string; normalizedRel: string }
   try {
     target = validatePath(domain.cwd, relPath)

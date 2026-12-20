@@ -20,10 +20,9 @@ import { domainMatchesKind, type WorkKind, type WorkDomain } from '../../../shar
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
 import { countWords } from '../../../shared/word-count.js'
-import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
-import { checkScriptRanges, effectiveScriptRanges, isScriptBodyPath, isScriptFileName, parseScript } from '../../../shared/script-format.js'
-import { mergeScreenplayRanges } from '../../../shared/screenplay-settings.js'
-import { loadScreenplayProjectSettings } from '../../agent/screenplay-settings.js'
+import { formatWordRange } from '../../../shared/writing-range.js'
+import { checkScriptRanges, describeScriptRangeFailures, isScriptBodyPath, isScriptFileName, parseScript } from '../../../shared/script-format.js'
+import { resolveChapterWordRange, resolveScriptRanges } from '../../settings/project-writing-params.js'
 import { inspectText, textIntegrityMessage } from '../../../shared/text-integrity.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/body-inspect.js'
 import { bodyChapterEntry, planWritingContext } from '../../../shared/writing-context.js'
@@ -39,7 +38,6 @@ import { newMcpTaskId } from '../task-id.js'
 import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
-import { getChapterWordsSetting, getScreenplayRangesSetting } from '../../settings/runtime-settings.js'
 import { writeLog } from '../../logger.js'
 import { compareNaturalName } from '../../../shared/natural-sort.js'
 import { describeError } from '../../../shared/error-text.js'
@@ -103,7 +101,15 @@ function bodyRelPathOf(path: string): string | null {
   return isBodyPath(rel) ? rel : null
 }
 
-/** 绝对路径 → 剧本正文相对路径与作品根（外部模式无会话 cwd，只能从 正文/ 段反推项目目录） */
+/** 绝对路径 → 小说正文目录所属作品根（外部模式无会话 cwd，只能从 正文/ 段反推项目目录） */
+function bodyProjectCwdOf(path: string): string | null {
+  const parts = path.replace(/\\/g, '/').split('/')
+  const index = parts.lastIndexOf(C().dirNames.mainText)
+  if (index <= 0) return null
+  return parts.slice(0, index).join('/')
+}
+
+/** 绝对路径 → 剧本正文相对路径与作品根（外部模式无会话 cwd，只能从 剧本/ 段反推项目目录） */
 function scriptPathOf(path: string): { rel: string; cwd: string } | null {
   const parts = path.replace(/\\/g, '/').split('/')
   const index = parts.lastIndexOf(C().dirNames.screenplayBody)
@@ -115,12 +121,9 @@ function scriptPathOf(path: string): { rel: string; cwd: string } | null {
   return { rel, cwd: parts.slice(0, index).join('/') }
 }
 
-/** 外部模式剧本区间：全局写作参数 + 项目 设计/剧本设定/00-剧本设定.md 覆盖 */
+/** 外部模式剧本区间：项目写作参数 > 00-剧本设定.md > 全局 > 出厂默认 */
 async function externalScriptRanges(cwd: string) {
-  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
-  const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-  const project = await loadScreenplayProjectSettings(cwd)
-  return project ? mergeScreenplayRanges(base, project) : base
+  return resolveScriptRanges(cwd)
 }
 
 /** 角色设计目录下的递归 .rel 查找（外部软件不传 graphPath 时用；有界、跳过链接） */
@@ -239,7 +242,7 @@ async function validateChapterBody(
   for (const finding of inspection.blockers) result.errors.push(`第 ${finding.line} 行：${finding.message}`)
   for (const finding of inspection.candidates) result.warnings.push(`第 ${finding.line} 行：${finding.message}`)
   result.words = countWords(content)
-  const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  const range = await resolveChapterWordRange(bodyProjectCwdOf(path))
   result.wordsRange = { ...range, text: formatWordRange(range) }
   if (result.words < range.min || result.words > range.max) {
     result.errors.push(`字数 ${result.words} 不在写作参数区间 ${formatWordRange(range)} 内`)
@@ -577,12 +580,15 @@ async function validateFileTool(args: Record<string, unknown>): Promise<unknown>
     for (const finding of inspectText(content)) errors.push(`第 ${finding.line} 行：${textIntegrityMessage(finding)}`)
     words = doc.stats.words
     const script = scriptPathOf(path)
+    const range = script ? checkScriptRanges(doc.stats, await externalScriptRanges(script.cwd)) : undefined
+    const rangeFailures = range ? describeScriptRangeFailures(range) : []
+    errors.push(...rangeFailures)
     format = {
       scenes: doc.stats.scenes,
       dialogueWords: doc.stats.dialogueWords,
       actionWords: doc.stats.actionWords,
       estimatedSeconds: doc.stats.estimatedSeconds,
-      ...(script ? { range: checkScriptRanges(doc.stats, await externalScriptRanges(script.cwd)) } : {}),
+      ...(range ? { range, rangeFailures } : {}),
     }
   } else {
     for (const finding of inspectText(content)) errors.push(`第 ${finding.line} 行：${textIntegrityMessage(finding)}`)
@@ -628,13 +634,16 @@ async function inspectBodyTool(args: Record<string, unknown>): Promise<unknown> 
     traditionalChars,
     ...(script ? { path: script.rel } : bodyRel ? { path: bodyRel } : {}),
   })
+  let screenplay: Record<string, unknown> | undefined
+  if (script) {
+    const range = checkScriptRanges(parseScript(content, { fileName: basename(path) }).stats, await externalScriptRanges(script.cwd))
+    screenplay = { range, rangeFailures: describeScriptRangeFailures(range), ok: range.ok }
+  }
   return {
     path,
     mode,
     inspection,
-    ...(script
-      ? { screenplay: { range: checkScriptRanges(parseScript(content, { fileName: basename(path) }).stats, await externalScriptRanges(script.cwd)) } }
-      : {}),
+    ...(screenplay ? { screenplay } : {}),
   }
 }
 
@@ -649,7 +658,7 @@ async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
   }
   // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对，剧本路径按单集字数区间（项目设定优先）核对
   if (bodyRelPathOf(path)) {
-    const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+    const range = await resolveChapterWordRange(bodyProjectCwdOf(path))
     result.chapterWords = { ...range, text: formatWordRange(range) }
     result.within = words >= range.min && words <= range.max
     result.autoRange = 'chapter'
@@ -728,7 +737,7 @@ async function bookStatsTool(args: Record<string, unknown>): Promise<unknown> {
     }
   }
   chapters.sort((a, b) => a.number - b.number || compareNaturalName(a.relPath, b.relPath))
-  const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  const range = await resolveChapterWordRange(context.novelPath)
   const detail = chapters.slice(0, detailLimit)
   return {
     ok: true,
@@ -1113,7 +1122,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'create_screenplay',
     title: '创建剧本',
-    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构：设计/总纲/集纲/正文/伏笔/资料库，无顶层 剧本/；创建标准目录 + 记录），不写任何内容。'
+    description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构：设计/总纲/集纲/剧本/伏笔/资料库；创建标准目录 + 记录），不写任何内容。'
       + '返回 novelId、kind=screenplay 与后续必须携带的上下文。sourceNovelId 可选，为已有【小说项目】ID：新建剧本项目并把源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到 资料库/来源参考/ 作为只读参考，绝不修改源小说；同类型来源会被拒绝。',
     parameters: {
       name: { type: 'string', description: '剧本名（可留空）' },

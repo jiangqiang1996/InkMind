@@ -35,13 +35,12 @@ import { runSkillScript, SkillScriptBoundaryError } from './skill-script-runner.
 import { authorizeSkillScriptPath } from './skill-script-access.js'
 import { resolveNovelTarget, novelProductPathRoot } from './novel-path.js'
 import { currentSandboxPolicy, fallbackSandboxPolicy, sandboxWriteVerdict } from './sandbox-enforcement.js'
-import { effectiveChapterWords } from '../../shared/writing-range.js'
-import { effectiveScriptRanges, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
+import { describeScriptRangeFailures, isSceneSecondsWithinRange, isScriptPath, parseScript, checkScriptRanges } from '../../shared/script-format.js'
+import { isBodyPath } from '../../shared/body-format.js'
 import { loadScreenplayProjectSettings } from './screenplay-settings.js'
-import { mergeScreenplayRanges } from '../../shared/screenplay-settings.js'
 import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
 import { agentMatchesKind } from '../../shared/work-kind.js'
-import { getChapterWordsSetting, getScreenplayRangesSetting } from '../settings/runtime-settings.js'
+import { resolveChapterWordRange, resolveScriptRanges } from '../settings/project-writing-params.js'
 import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
 import {
@@ -630,7 +629,7 @@ export function createChapterWriteTool() {
         const denied = await enforceWritePermission(identity, auditTarget, 'chapter_write', writeDomain.cwd)
         if (denied) return denied
         // 章节字数区间：与分段车道的 chapter_commit 同一条硬约束口径
-        const range = await readChapterWordsRange()
+        const range = await readChapterWordsRange(writeDomain.cwd)
         const baseline = await writeBaseline(identity, displayPath)
         const written = await writeWholeChapter(writeDomain, filePath, input.content, {
           agentId: identity.agentId,
@@ -798,7 +797,7 @@ export function createChapterCommitTool() {
       if (denied) return denied
       const displayPath = sessionPathOf(identity, target.cwd, target.normalizedRel)
       // 章节字数区间：写作参数设置的硬约束口径（与工作流/提示词同源）
-      const range = await readChapterWordsRange()
+      const range = await readChapterWordsRange(target.cwd)
       let committed: Awaited<ReturnType<typeof commitChapterDraft>>
       try {
         committed = await commitChapterDraft(draftId, {
@@ -983,31 +982,15 @@ export function createChapterAbortTool() {
 /** 剧本区间（读写作参数设置；缺失/非法回退出厂默认值——硬约束区恒可用）。
  *  传入 cwd 时优先采用项目 设计/剧本设定/00-剧本设定.md 里的目标值（形态/单集时长/单场时长/大纲分组由作者自定）。 */
 async function readScriptRanges(cwd?: string) {
-  const raw = await getScreenplayRangesSetting().catch(error => {
-    console.warn(`[dsh-tools] 读取剧本写作参数失败，按出厂默认值处理：${describeError(error)}`)
-    return { seconds: null, words: null, scenes: null, sceneSeconds: null }
-  })
-  const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-  if (!cwd) return base
-  const project = await loadScreenplayProjectSettings(cwd)
-  return project ? mergeScreenplayRanges(base, project) : base
+  return resolveScriptRanges(cwd)
 }
 
 function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
   const stats = written.stats
   const notes: string[] = []
   if (written.historyWarning) notes.push(written.historyWarning)
-  if (written.range && !written.range.ok) {
-    const misses: string[] = []
-    if (!written.range.words.ok) misses.push(`字数 ${written.range.words.actual} 不在 ${written.range.words.min ?? '-'}–${written.range.words.max ?? '-'} 区间`)
-    if (!written.range.seconds.ok) misses.push(`时长 ${written.range.seconds.actual} 秒 不在 ${written.range.seconds.min ?? '-'}–${written.range.seconds.max ?? '-'} 秒区间`)
-    if (!written.range.scenes.ok) misses.push(`场数 ${written.range.scenes.actual} 不在 ${written.range.scenes.min ?? '-'}–${written.range.scenes.max ?? '-'} 场区间`)
-    if (!written.range.sceneSeconds.ok) {
-      const detail = written.range.sceneSeconds.violations.map(item => `场${item.number}=${item.seconds}秒`).join('、')
-      misses.push(`逐场时长越界（${written.range.sceneSeconds.min ?? '-'}–${written.range.sceneSeconds.max ?? '-'} 秒）：${detail}`)
-    }
-    notes.push(...misses)
-  }
+  const rangeFailures = written.range ? describeScriptRangeFailures(written.range) : []
+  if (rangeFailures.length > 0) notes.push(...rangeFailures)
   return {
     filePath: written.filePath,
     scenes: stats?.scenes ?? 0,
@@ -1020,6 +1003,8 @@ function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): R
     characters: stats?.characters ?? [],
     locations: stats?.locations ?? [],
     range: written.range,
+    rangeFailures,
+    validation: { ok: written.range?.ok ?? true, formatOk: true, rangeOk: written.range?.ok ?? true, rangeFailures },
     addedLines: written.addedLines,
     removedLines: written.removedLines,
     ...(notes.length ? { notes } : {}),
@@ -1035,9 +1020,9 @@ const SCRIPT_TEXT_OUTPUT = {
 function createScriptWriteAction() {
   return defineTool({
     name: 'script',
-    description: '剧本写入（只接受 正文/ 目录下的 .script 路径）。默认逐场增量写作：先用本动作写入〔集〕头与场1（至少一场，file_path 按 集号-标题 命名，如 正文/0001-夜雨.script），之后每场用 script inspect 取末场 endLine、用 script patch 把末尾空行替换为下一场全文来追加，不一口气写完整集；只有作者明确要求一次性整集交稿或整集结构大改时才用本动作整集写入/重写，content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」，一段一个；对白为「角色（提示/画外音）：台词」；独立表演提示写「（提示）」；旁白/画外音写「旁白：内容」；字幕写「字幕：内容」；音效、音乐、镜头分别写「音效：内容」「音乐：内容」「镜头：内容」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
+    description: '剧本写入（只接受 剧本/ 目录下的 .script 路径）。默认逐场增量写作：先用本动作写入〔集〕头与场1（至少一场，file_path 按 集号-标题 命名，如 剧本/0001-夜雨.script），之后每场用 script inspect 取末场 endLine、用 script patch 把末尾空行替换为下一场全文来追加，不一口气写完整集；只有作者明确要求一次性整集交稿或整集结构大改时才用本动作整集写入/重写，content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」，一段一个；对白为「角色（提示/画外音）：台词」；独立表演提示写「（提示）」；旁白/画外音写「旁白：内容」；字幕写「字幕：内容」；音效、音乐、镜头分别写「音效：内容」「音乐：内容」「镜头：内容」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
     parameters: {
-      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 正文/0001-夜雨.script；列表页会话用 <小说目录>/正文/0001-夜雨.script）' },
+      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/0001-夜雨.script；列表页会话用 <小说目录>/剧本/0001-夜雨.script）' },
       content: { type: 'string', required: true, description: '首场或整集重写文本（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；默认先只写场1，其余场次用 patch 追加；不要写 Markdown 代码围栏）' },
     },
     output: SCRIPT_TEXT_OUTPUT,
@@ -1078,7 +1063,7 @@ function createScriptWriteAction() {
         return result(JSON.stringify(scriptReceipt(written)))
       } catch (error) {
         if (error instanceof WorkspaceBoundaryError) {
-          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 正文/ 目录。`)
+          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 剧本/ 目录。`)
         }
         return errorText('EAGENT_MODEL', `剧本写入失败: ${errorMessageOf(error)}`)
       }
@@ -1089,9 +1074,9 @@ function createScriptWriteAction() {
 function createScriptPatchAction() {
   return defineTool({
     name: 'script',
-    description: '按行区间定向修补或逐场追加已落盘剧本（只改 正文/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。默认逐场续写时，用 script inspect 取当前末场 endLine（文件末尾空行行号），把该行替换为下一场全文即可追加一场。替换文本按剧本行语法给出（场次头、> 动作、角色：台词、旁白/字幕/音效/音乐/镜头：内容、-> 转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
+    description: '按行区间定向修补或逐场追加已落盘剧本（只改 剧本/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。默认逐场续写时，用 script inspect 取当前末场 endLine（文件末尾空行行号），把该行替换为下一场全文即可追加一场。替换文本按剧本行语法给出（场次头、> 动作、角色：台词、旁白/字幕/音效/音乐/镜头：内容、-> 转场、〔注〕备注）；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
     parameters: {
-      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 正文/0001-夜雨.script）' },
+      file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 剧本/0001-夜雨.script）' },
       patches: {
         type: 'array',
         required: true,
@@ -1144,7 +1129,7 @@ function createScriptPatchAction() {
         return result(JSON.stringify(scriptReceipt(patched)))
       } catch (error) {
         if (error instanceof WorkspaceBoundaryError) {
-          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 正文/ 目录。`)
+          return errorText('EAGENT_PATH', `${error.message}。外部文件最多只读、无写权限，请把剧本写入当前工作空间内的 剧本/ 目录。`)
         }
         return errorText('EAGENT_MODEL', `剧本修补失败: ${errorMessageOf(error)}`)
       }
@@ -1155,9 +1140,9 @@ function createScriptPatchAction() {
 function createScriptInspectAction() {
   return defineTool({
     name: 'script',
-    description: '剧本体检（只读）：解析 正文/ 下的 .script，返回场数、字数、对白/动作字数、预计时长、角色/地点清单、场次列表与格式问题（带行号），并按短剧参数核对字数/时长/场数区间。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, scenes, words, estimatedSeconds, dialogueWords, actionWords, characters, locations, range, issues, sceneList }], range }。',
+    description: '剧本体检（只读）：解析 剧本/ 下的 .script，返回场数、字数、对白/动作字数、预计时长、角色/地点清单、场次列表与格式问题（带行号），并按短剧参数核对字数/时长/场数区间。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, scenes, words, estimatedSeconds, dialogueWords, actionWords, characters, locations, range, issues, sceneList }], range }。',
     parameters: {
-      paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 正文/0001-夜雨.script）' },
+      paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 剧本/0001-夜雨.script）' },
     },
     output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
@@ -1174,11 +1159,13 @@ function createScriptInspectAction() {
       let summaryProjectCwd = identity.cwd
       const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
       const files: Array<Record<string, unknown>> = []
+      let allValid = true
       for (const rawPath of paths) {
         const resolvedNovel = await resolveNovelTarget(identity.cwd, rawPath, globalSession ? null : identity.scope.novelId)
         const scriptRel = resolvedNovel?.relPath ?? rawPath
         if (!isScriptPath(scriptRel)) {
-          files.push({ path: rawPath, error: '只接受 正文/ 目录下的 .script 路径' })
+          allValid = false
+          files.push({ path: rawPath, error: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` })
           continue
         }
         const projectCwd = resolvedNovel?.cwd ?? identity.cwd
@@ -1200,22 +1187,33 @@ function createScriptInspectAction() {
           const message = error instanceof WorkspaceBoundaryError
             ? `${error.message}。外部文件最多只读，请把待检查剧本放在当前工作空间内。`
             : errorMessageOf(error)
+          allValid = false
           files.push({ path: rawPath, error: message })
           continue
         }
         if ('error' in target) {
+          allValid = false
           files.push({ path: rawPath, error: target.error.message })
           continue
         }
         const read = await readTextWithinLimits(identity, target, rawPath)
         if ('code' in read) {
+          allValid = false
           files.push({ path: rawPath, error: read.message })
           continue
         }
         const doc = parseScript(read.content, { fileName: scriptRel })
         const range = checkScriptRanges(doc.stats, targetRanges)
+        const rangeFailures = describeScriptRangeFailures(range)
+        const formatIssues = doc.issues.filter(issue => issue.severity === 'error')
+        const formatOk = formatIssues.length === 0
+        const valid = formatOk && range.ok
+        if (!valid) allValid = false
         files.push({
           path: rawPath,
+          ok: valid,
+          formatOk,
+          rangeOk: range.ok,
           scenes: doc.stats.scenes,
           words: doc.stats.words,
           dialogueWords: doc.stats.dialogueWords,
@@ -1227,6 +1225,8 @@ function createScriptInspectAction() {
           interiorScenes: doc.stats.interiorScenes,
           exteriorScenes: doc.stats.exteriorScenes,
           range,
+          rangeFailures,
+          validation: { ok: valid, formatOk, rangeOk: range.ok, rangeFailures },
           issues: doc.issues,
           sceneList: doc.scenes.map(scene => ({
             number: scene.number,
@@ -1234,9 +1234,7 @@ function createScriptInspectAction() {
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
-            ...(targetRanges.sceneSeconds
-              ? { withinSceneSeconds: scene.estimatedSeconds >= targetRanges.sceneSeconds.min && scene.estimatedSeconds <= targetRanges.sceneSeconds.max }
-              : {}),
+            withinSceneSeconds: isSceneSecondsWithinRange(scene.estimatedSeconds, targetRanges.sceneSeconds),
             startLine: scene.startLine,
             endLine: scene.endLine,
           })),
@@ -1245,6 +1243,7 @@ function createScriptInspectAction() {
       return result(JSON.stringify({
         files,
         range: ranges,
+        ok: allValid,
         ...(projectSettings
           ? {
               project: {
@@ -1274,10 +1273,10 @@ export function createScriptTool() {
   } as const
   return defineTool({
     name: 'script',
-    description: '剧本事务工具（只接受 正文/ 目录下的 .script 路径），用 action 选择动作：write = 首场写入或整集重写（file_path + content），默认逐场增量写作时先写入〔集〕头与场1；patch = 按行区间定向修补或把末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。默认不一口气写完整集：每追加一场后 inspect 复核，再写下一场。格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/字幕/音效/音乐/镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、过字符完整性闸门并留版本快照。写完后用 action=inspect 复核。返回 JSON 文本。',
+    description: '剧本事务工具（只接受 剧本/ 目录下的 .script 路径），用 action 选择动作：write = 首场写入或整集重写（file_path + content），默认逐场增量写作时先写入〔集〕头与场1；patch = 按行区间定向修补或把末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。默认不一口气写完整集：每追加一场后 inspect 复核，再写下一场。格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/字幕/音效/音乐/镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、过字符完整性闸门并留版本快照。写完后用 action=inspect 复核。返回 JSON 文本。',
     parameters: {
       action: { type: 'string', required: true, description: '动作：write（首场写入或整集重写）/ patch（按行修补或逐场追加）/ inspect（只读体检）' },
-      file_path: { type: 'string', description: 'write/patch：剧本文件路径（小说相对，命名 NNNN-标题.script，如 正文/0001-夜雨.script；列表页会话用 <小说目录>/正文/0001-夜雨.script）' },
+      file_path: { type: 'string', description: 'write/patch：剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/0001-夜雨.script；列表页会话用 <小说目录>/剧本/0001-夜雨.script）' },
       content: { type: 'string', description: 'write：首场或整集重写文本（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；默认先只写场1，其余场次用 patch 追加；不要写 Markdown 代码围栏）' },
       patches: {
         type: 'array',
@@ -1292,7 +1291,7 @@ export function createScriptTool() {
           },
         },
       },
-      paths: { type: 'string', description: 'inspect：剧本文件路径，多个用逗号分隔（如 正文/0001-夜雨.script）' },
+      paths: { type: 'string', description: 'inspect：剧本文件路径，多个用逗号分隔（如 剧本/0001-夜雨.script）' },
     },
     output: SCRIPT_TEXT_OUTPUT,
     async execute(args, exec) {
@@ -1307,12 +1306,8 @@ export function createScriptTool() {
 
 /** 章节字数区间（读写作参数设置；落盘缺失/非法回退出厂默认值——硬约束区恒可用）。
  *  用户在「设置 → 模型工具 → 写作参数」调整区间后下一次提交即刻生效 */
-async function readChapterWordsRange(): Promise<{ min: number; max: number }> {
-  const raw = await getChapterWordsSetting().catch(error => {
-    console.warn(`[dsh-tools] 读取章节字数区间失败，按出厂默认值处理：${describeError(error)}`)
-    return null
-  })
-  return effectiveChapterWords(raw)
+async function readChapterWordsRange(cwd?: string): Promise<{ min: number; max: number }> {
+  return resolveChapterWordRange(cwd)
 }
 
 // ---------------------------------------------------------------------------
@@ -1683,7 +1678,7 @@ function denyReadTarget(error: ReadableTargetFailure): string {
 export function createCountWordsTool() {
   return defineTool({
     name: 'count_words',
-    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）；对单个 正文/*.txt 或 正文/*.script 未传 min/max 时会自动按当前配置的章节字数区间或短剧单集字数区间核对并在回执中返回 range/within/autoRange。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（自动核对时另有 autoRange；截断时另有 truncated 与 omitted）。',
+    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）；对单个 正文/*.txt 或 剧本/*.script 未传 min/max 时会自动按当前配置的章节字数区间或短剧单集字数区间核对并在回执中返回 range/within/autoRange。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（自动核对时另有 autoRange；截断时另有 truncated 与 omitted）。',
     parameters: {
       path: { type: 'string', required: true, description: '文件域根下的相对路径；本轮用户选择范围可使用 grant 授权的绝对路径。目录按其直属文本文件统计' },
       min: { type: 'number', description: '字数下限，仅用于核对区间；省略即不限' },
@@ -1769,18 +1764,15 @@ export function createCountWordsTool() {
         let autoRangeKind: 'chapter' | 'screenplay' | undefined
         let autoRange: { min: number; max: number } | undefined
         if (min === undefined && max === undefined && counted.length === 1 && candidates === null) {
-          const rel = normalizedRel.replace(/\\/g, '/')
-          const relSegs = rel.split('/')
-          const bodyIndex = relSegs.lastIndexOf(C().dirNames.screenplayBody)
-          const isScriptTarget = isScriptPath(rel)
-            || (rel.toLowerCase().endsWith(C().dirNames.screenplayBodyFileExt.toLowerCase()) && bodyIndex >= 0)
-          if (isScriptTarget) {
-            // 列表页会话 cwd 是工作空间根：设置文件位于 <作品目录>/设计/剧本设定/00-剧本设定.md
-            const projectCwd = bodyIndex > 0 ? join(identity.cwd, ...relSegs.slice(0, bodyIndex)) : identity.cwd
+          const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
+          const resolvedNovel = await resolveNovelTarget(identity.cwd, normalizedRel, globalSession ? null : identity.scope.novelId).catch(() => null)
+          const projectCwd = resolvedNovel?.cwd ?? identity.cwd
+          const rel = (resolvedNovel?.relPath ?? normalizedRel).replace(/\\/g, '/')
+          if (isScriptPath(rel)) {
             const ranges = await readScriptRanges(projectCwd)
             if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
-          } else if (/(^|\/)正文\/(?:.+\/)?[^/]+\.txt$/i.test(rel)) {
-            autoRange = await readChapterWordsRange()
+          } else if (isBodyPath(rel)) {
+            autoRange = await readChapterWordsRange(projectCwd)
             autoRangeKind = 'chapter'
           }
         }
@@ -1877,7 +1869,7 @@ export function createInspectBodyTool() {
           }
         }
         const traditionalChars = await traditionalCharSet()
-        const files: Array<{ path: string; inspection: unknown; error?: string }> = []
+        const files: Array<{ path: string; inspection: unknown; error?: string; screenplay?: unknown }> = []
         for (const path of paths) {
           // 读范围裁决与 read / count_words 同款：本轮 grant 优先，否则走 cwd 围栏
           const resolved = await resolveReadableTarget(identity, path, 'inspect_body')
@@ -1893,12 +1885,22 @@ export function createInspectBodyTool() {
             files.push({ path: resolved.normalizedRel, inspection: null, error: read.message })
             continue
           }
+          const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
+          const resolvedNovel = await resolveNovelTarget(identity.cwd, resolved.normalizedRel, globalSession ? null : identity.scope.novelId).catch(() => null)
+          const projectCwd = resolvedNovel?.cwd ?? identity.cwd
+          const rel = (resolvedNovel?.relPath ?? resolved.normalizedRel).replace(/\\/g, '/')
           const inspection = inspectBody(read.content, mode, {
             ...(mode === 'flavor' ? { lexicon } : {}),
             traditionalChars,
-            path: resolved.normalizedRel,
+            path: rel,
           })
-          files.push({ path: resolved.normalizedRel, inspection })
+          let screenplay: Record<string, unknown> | undefined
+          if (mode === 'format' && isScriptPath(rel)) {
+            const doc = parseScript(read.content, { fileName: rel.slice(rel.lastIndexOf('/') + 1) })
+            const range = checkScriptRanges(doc.stats, await readScriptRanges(projectCwd))
+            screenplay = { range, rangeFailures: describeScriptRangeFailures(range), ok: range.ok }
+          }
+          files.push({ path: resolved.normalizedRel, inspection, ...(screenplay ? { screenplay } : {}) })
         }
         console.log(`[dsh-tools] inspect_body novelId=${identity.scope.novelId} mode=${mode} files=${files.length}`)
         return result(JSON.stringify({ mode, files }))

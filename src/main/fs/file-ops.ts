@@ -16,8 +16,10 @@ import { isOutlineGraphFormat, outlineFormatOf, isCharacterDesignDir } from '../
 import { isCharacterGraphFileName } from '../../shared/character-graph-format.js'
 import { isScriptFileName } from '../../shared/script-format.js'
 import { readCharacterCardGender } from '../../shared/character-card-format.js'
-import { getCatalogChildren } from '../../shared/design-catalog.js'
+import { getDirectorySortOrder } from '../../shared/design-catalog.js'
+import { detectProjectKind } from './project-kind.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
+import type { WorkKind } from '../../shared/work-kind.js'
 import { writeLog } from '../logger.js'
 import { toPosixPath as toPosix } from './posix-path.js'
 import { isUnderChapterOutline } from '../../shared/chapter-title-uniqueness.js'
@@ -101,11 +103,14 @@ function assertInsideCwd(cwd: string, candidate: string): void {
 // 即输即搜每次按键触发，字数对搜索无用，全部文本文件会被完整读两遍（树一遍、匹配一遍）
 interface ReadTreeOptions {
   skipWordCount?: boolean
+  /** 作品类型（排序规则按类型区分；缺省按目录事实识别，再缺省按小说） */
+  projectKind?: WorkKind
 }
 
 export async function readTree(cwd: string, options: ReadTreeOptions = {}): Promise<FileTreeNodeData[]> {
   try {
-    return await buildSubTree(cwd, cwd, options.skipWordCount === true)
+    const projectKind = options.projectKind ?? detectProjectKind(cwd) ?? 'novel'
+    return await buildSubTree(cwd, cwd, options.skipWordCount === true, projectKind)
   } catch (err) {
     // 根目录不可读属异常态（工作空间被外部删除/权限破坏）：上抛让 IPC 以失败返回——
     // 渲染层 loadFileTree 已有 fileTreeError 错误态与重试 UI；静默降级空树会让
@@ -115,10 +120,10 @@ export async function readTree(cwd: string, options: ReadTreeOptions = {}): Prom
   }
 }
 
-// 递归构建目录子树：目录优先、文件殿后；目录间按「清单预设序 → 其余自然序」——
-// 设计/伏笔/总纲/卷纲/章纲/正文/资料库 等预设目录恒按清单声明序置顶（创作动线固定），
-// 用户自建目录排其后按自然序（「第十二章」排在「第三章」后；纯 localeCompare 拼音序会把章序排乱）
-async function buildSubTree(cwd: string, dirPath: string, skipWordCount: boolean): Promise<FileTreeNodeData[]> {
+// 递归构建目录子树：目录优先、文件殿后；目录间按「产出顺序 → 自建目录自然序 → 资料库」——
+// 产出顺序按作品类型（小说/剧本）取创作动线，资料库恒排所有目录最后；
+// 自建目录排预设目录之后自然序（「第十二章」排在「第三章」后；纯 localeCompare 拼音序会把章序排乱）
+async function buildSubTree(cwd: string, dirPath: string, skipWordCount: boolean, projectKind: WorkKind): Promise<FileTreeNodeData[]> {
   // 每个目录只做一次完整守卫（父目录已验证 + 子项非符号链接 ⇒ 子项不可能逃出根）。
   // 逐条目再跑一遍 assertCanonicalWorkspacePath 会对每个条目重复 lstat/realpath 整条祖先链，
   // 500 条 × 深度 3 就是数千次同步系统调用，全部落在主进程事件循环上。
@@ -156,7 +161,7 @@ async function buildSubTree(cwd: string, dirPath: string, skipWordCount: boolean
         if (entry.isDirectory()) {
           let children: FileTreeNodeData[]
           try {
-            children = await buildSubTree(cwd, absPath, skipWordCount)
+            children = await buildSubTree(cwd, absPath, skipWordCount, projectKind)
           } catch {
             // 目录在读取窗口内被替换/移除：跳过该子树，不拖垮整棵树（与既有逐条目守卫同口径）
             return null
@@ -226,15 +231,21 @@ async function buildSubTree(cwd: string, dirPath: string, skipWordCount: boolean
     )
   ).filter((n): n is FileTreeNodeData => n !== null)
 
-  // 清单预设序每目录取一次（getCatalogChildren 对非清单父目录返回空数组，自然序兜底）
-  const catalogOrder = new Map(
-    getCatalogChildren(toRelative(cwd, dirPath)).map((child, index) => [child.name, index] as const),
-  )
+  // 产出顺序每目录取一次：已知预设目录按顺序，未知目录居中自然序，资料库恒排目录最后
+  const ordered = getDirectorySortOrder(toRelative(cwd, dirPath), projectKind)
+  const orderIndex = new Map(ordered.map((name, index) => [name, index] as const))
+  const unknownRank = ordered.length
+  const materialName = C().dirNames.material
+  const materialRank = ordered.length + 1
+  const rankOf = (name: string): number => {
+    if (name === materialName) return materialRank
+    return orderIndex.get(name) ?? unknownRank
+  }
   nodes.sort((a, b) => {
     if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
     if (a.type === 'directory') {
-      const ra = catalogOrder.get(a.name) ?? Number.MAX_SAFE_INTEGER
-      const rb = catalogOrder.get(b.name) ?? Number.MAX_SAFE_INTEGER
+      const ra = rankOf(a.name)
+      const rb = rankOf(b.name)
       if (ra !== rb) return ra - rb
     }
     return compareNaturalName(a.name, b.name)

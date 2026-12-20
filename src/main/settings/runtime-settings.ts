@@ -533,7 +533,7 @@ export async function readWritingParams(): Promise<WritingParamsValue> {
       seconds: textOf(effective.seconds ?? defaults.seconds, '60-120'),
       words: textOf(effective.words ?? defaults.words, '300-600'),
       scenes: textOf(effective.scenes ?? defaults.scenes, '3-6'),
-      sceneSeconds: textOf(effective.sceneSeconds ?? defaults.sceneSeconds, '1-15'),
+      sceneSeconds: textOf(effective.sceneSeconds ?? defaults.sceneSeconds, C().writing.screenplay.defaultSceneSeconds),
     },
   }
 }

@@ -137,7 +137,7 @@ describe('编辑器文件操作全链路', () => {
     expect(search.files).toEqual([])
     // 小说项目根建议只含小说结构目录，不出现 剧本/ 分支
     const rootOptions = await h('editor:catalog-children')(ev, { parentPath: '.' }) as { options: Array<{ name: string }> }
-    expect(rootOptions.options.map(o => o.name)).toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库'])
+    expect(rootOptions.options.map(o => o.name)).toEqual(['设计', '总纲', '卷纲', '章纲', '正文', '伏笔', '资料库'])
     // 手动重建：预设名与自定义名同口径落盘
     await h('editor:create-entry')(ev, { parentPath: '.', name: '正文', type: 'directory' })
     await h('editor:create-entry')(ev, { parentPath: '.', name: '自定义', type: 'directory' })
@@ -148,7 +148,7 @@ describe('编辑器文件操作全链路', () => {
     await expect(h('editor:create-entry')(ev, { parentPath: '.', name: '正文', type: 'file' })).rejects.toThrow('该路径已存在同名文件/目录')
     // 重建后清单即时隐藏已存在项
     const after = await h('editor:catalog-children')(ev, { parentPath: '.' }) as { options: Array<{ name: string }> }
-    expect(after.options.map(o => o.name)).toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '资料库'])
+    expect(after.options.map(o => o.name)).toEqual(['设计', '总纲', '卷纲', '章纲', '伏笔', '资料库'])
   })
 })
 

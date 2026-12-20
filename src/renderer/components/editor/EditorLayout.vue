@@ -93,6 +93,9 @@
         <!-- 明暗切换（配色风格在设置窗「主题」面板选择）：跨窗口同步由 useTheme 广播承担；
              Ctrl+Shift+T 快捷键与命令面板的「切换主题」同走 toggleTheme（亮暗快速切换） -->
         <ThemeModeToggle />
+        <button class="topbar-btn" title="项目写作参数" aria-label="项目写作参数" data-testid="project-writing-params-btn" @click="projectWritingParamsVisible = true">
+          <n-icon size="18"><Feather /></n-icon>
+        </button>
         <button class="topbar-btn" title="设置" aria-label="设置" @click="openSettings">
           <n-icon size="18"><Settings /></n-icon>
         </button>
@@ -382,6 +385,7 @@
               :path="activeTab.path"
               :locked="activeFileLocked"
               :save-state="activeState?.saveState || 'clean'"
+              :writing-params-revision="writingParamsRevision"
               @change="handleEditorChange"
               @save="saveActive"
               @update:mode="setScriptEditorMode"
@@ -407,6 +411,7 @@
           :mode="scriptEditorMode"
           :active-scene-index="structureMode ? scriptStructureSceneIndex : null"
           :revision="versionRevision"
+          :writing-params-revision="writingParamsRevision"
           :episodes="scriptEpisodes"
           :active-path="activeTab.path"
           @open-path="openScriptEpisode"
@@ -770,6 +775,11 @@
 
     <ArticleRewriteDialog v-if="stickyMounted.articleRewrite" />
     <BatchGenerateDialog v-if="stickyMounted.batchGenerate" />
+    <ProjectWritingParamsDialog
+      v-model:show="projectWritingParamsVisible"
+      :kind="projectKind"
+      @saved="handleProjectWritingParamsSaved"
+    />
     <WorkflowStudio v-if="stickyMounted.workflow" :novel-id="novelId" :project-kind="projectKind" />
     <!-- Floating Writing Assistant：悬浮于编辑区中央的迷你对话框，与当前文件绑定。
          diff 审阅标签激活期隐藏：diff 标签占据编辑面且浮窗覆盖层会遮挡其头部操作按钮；
@@ -924,6 +934,7 @@ const BatchGenerateDialog = defineAsyncComponent(() => import('../writing/BatchG
 const WorkflowStudio = defineAsyncComponent(() => import('../workflow/WorkflowStudio.vue'))
 const CoverGenerateDialog = defineAsyncComponent(() => import('./CoverGenerateDialog.vue'))
 const ScriptBlockEditor = defineAsyncComponent(() => import('./ScriptBlockEditor.vue'))
+const ProjectWritingParamsDialog = defineAsyncComponent(() => import('./ProjectWritingParamsDialog.vue'))
 const RenameDialog = defineAsyncComponent(() => import('./RenameDialog.vue'))
 import FileTreeNode from './FileTreeNode.vue'
 import { CATALOG_DESCRIPTIONS_KEY } from './injection-keys'
@@ -1542,6 +1553,14 @@ let unsubscribeRendererConfig: (() => void) | undefined
 let unsubscribeTreeChanged: (() => void) | undefined
 let treeChangeSyncTimer: number | undefined
 const pendingTreeChangePaths = new Set<string>()
+/** 用户主动重命名/移动的源路径（含子树）：期间树刷新不得把这些路径上的标签当作失效标签关闭 */
+const remappingPaths = new Set<string>()
+function isRemappingPath(path: string): boolean {
+  for (const root of remappingPaths) {
+    if (path === root || path.startsWith(`${root}/`)) return true
+  }
+  return false
+}
 // 图片落盘推送（IMAGE_GENERATED）的退订句柄：生图产物（封面设计/工具产图）即时进树。
 // fs.watch 建树监听创建失败时主进程降级「无监听」（window-manager），本订阅是该场景下
 // 图片产物入树的唯一通道——不订阅则「聊天图片结果卡与文件树刷新消费」的推送契约落空
@@ -1556,6 +1575,11 @@ const novelDisplayName = ref(C().app.untitledNovelName)
 /** 作品类型创建后固化：供底栏文案/命令面板过滤/新建落点按小说或剧本区分 */
 const projectKind = ref<WorkTrack>('novel')
 const isScreenplayProject = computed(() => projectKind.value === 'screenplay')
+const projectWritingParamsVisible = ref(false)
+const writingParamsRevision = ref(0)
+function handleProjectWritingParamsSaved(): void {
+  writingParamsRevision.value += 1
+}
 watch(projectKind, kind => floating.setProjectKind(kind), { immediate: true })
 // 同一工作台组件在 /novel/:id 切换作品时同步会话域（store 单例不能沿用上一部作品的会话状态）
 watch(novelId, id => {
@@ -1781,9 +1805,9 @@ const openingPaths = reactive(new Set<string>())
 const activeFileLocked = computed(() => activeTab.value
   ? status.isLocked(activeTab.value.path) || openingPaths.has(activeTab.value.path)
   : false)
-/** 正文/剧本正文目录（同名顶层 正文）：小说 .txt / 剧本 .script 均由文件扩展名区分 */
+/** 正文目录：小说 正文/（.txt），剧本 剧本/（.script） */
 const bodyDir = computed(() => (isScreenplayProject.value ? SCREENPLAY_BODY_DIR : MAIN_TEXT_DIR))
-const bodyWordsTitle = computed(() => '仅统计「正文」目录下文件的字数')
+const bodyWordsTitle = computed(() => `仅统计「${bodyDir.value}」目录下文件的字数`)
 const totalBodyWords = computed(() => {
   // 需要读取节点 wordCount 字段（utils/tree 的路径收集助手不承载）：保留组件内遍历
   let total = 0
@@ -1806,7 +1830,7 @@ const navSections = computed(() => {
         { path: DESIGN_DIR, label: '设计', icon: Palette },
         { path: MAIN_OUTLINE_DIR, label: '总纲', icon: MapIcon },
         { path: SCREENPLAY_OUTLINE_DIR, label: '集纲', icon: Sitemap },
-        { path: SCREENPLAY_BODY_DIR, label: '正文', icon: Feather },
+        { path: SCREENPLAY_BODY_DIR, label: '剧本', icon: Feather },
         { path: FORESHADOW_DIR, label: '伏笔', icon: Stack },
         { path: MATERIAL_DIR, label: '资料', icon: Archive },
       ]
@@ -1859,7 +1883,7 @@ watch([wordCount, () => activeTab.value?.id], ([currentCount, tabId]) => {
     wordCountBaselines.set(tabId, currentCount)
     return
   }
-  if (tabPath?.startsWith(`${MAIN_TEXT_DIR}/`)) {
+  if (tabPath?.startsWith(`${bodyDir.value}/`)) {
     const delta = currentCount - baseline
     if (delta > 0 && delta < C().limits.dailyWordDeltaMax) writing.incrementDailyWords(delta)
   }
@@ -2121,8 +2145,67 @@ async function handleGlobalReplace(payload: { input: ReplaceInFilesInput }) {
 
 async function refreshTree(): Promise<boolean> {
   const ok = await editor.loadFileTree(true)
-  status.hydrateFromTree(editor.fileTree)
+  if (ok) {
+    status.hydrateFromTree(editor.fileTree)
+    reconcileOpenTabsWithTree()
+  }
   return ok
+}
+
+function collectTreeFilePaths(nodes: FileTreeNodeData[], target: Set<string>): void {
+  for (const node of nodes) {
+    if (node.type === 'file') target.add(node.path)
+    else if (node.children) collectTreeFilePaths(node.children, target)
+  }
+}
+
+/** 关闭在当前文件树中已不存在的普通文件/图片标签（版本对比标签保留）。
+ *  路径不存在的脏标签同样关闭：待执行防抖保存已取消，不会把旧路径重新写回来。 */
+function reconcileOpenTabsWithTree(): void {
+  const aliveFiles = new Set<string>()
+  collectTreeFilePaths(editor.fileTree, aliveFiles)
+  const missing = editor.tabs.filter(tab => (
+    tab.kind !== 'diff'
+    && tab.id === tab.path
+    && !aliveFiles.has(tab.path)
+    && !isRemappingPath(tab.path)
+  ))
+  if (missing.length === 0) return
+  const activeId = editor.activeTabId
+  let closedActive = ''
+  let closedDirty = 0
+  for (const tab of missing) {
+    const state = editor.editorContents[tab.id]?.saveState ?? 'clean'
+    if (state === 'saving') {
+      // 在途保存结束后再关闭，避免 saving 态滞留与写回执悬空
+      const chain = tabWriteChains.get(tab.id)
+      void (chain ?? Promise.resolve(false)).catch(() => false).then(() => {
+        if (editor.tabs.some(item => item.id === tab.id)) closeStaleTab(tab.id, tab.path, true)
+        reconcileOpenTabsWithTree()
+      })
+      continue
+    }
+    if (tab.id === activeId) closedActive = tab.name
+    if (state === 'dirty' || state === 'saved') {
+      if (state === 'dirty') closedDirty += 1
+    }
+    closeStaleTab(tab.id, tab.path, state === 'dirty')
+  }
+  if (missing.length > 0) {
+    const label = closedActive || (closedDirty > 0 ? `${closedDirty} 个未保存文件` : '')
+    if (label) message.info(`原路径已不存在，已自动关闭：${label}`)
+  }
+}
+
+function closeStaleTab(tabId: string, tabPath: string, hadDirty: boolean): void {
+  if (!editor.tabs.some(item => item.id === tabId)) return
+  saveTimers.clear(tabId)
+  saveTimers.cancelPending(tabId)
+  fileChangeReadSequences.delete(tabId)
+  diskDivergencePaths.delete(tabPath)
+  clearSelfWrite(tabPath)
+  editor.closeTab(tabId)
+  if (hadDirty) message.warning(`文件「${tabPath}」原路径已不存在，未保存的标签修改已随标签关闭丢弃`)
 }
 
 const treeRefreshing = ref(false)
@@ -2167,8 +2250,10 @@ async function handleViewCurrent(path: string) {
 
 /** 显式刷新（重试按钮/初始化）：展示加载态 */
 async function refreshTreeExplicit() {
-  await editor.loadFileTree()
-  status.hydrateFromTree(editor.fileTree)
+  if (await editor.loadFileTree()) {
+    status.hydrateFromTree(editor.fileTree)
+    reconcileOpenTabsWithTree()
+  }
 }
 
 /** 整书导出为单个 txt：章节枚举、正文装配与保存对话框都在主进程；取消静默，成功/失败均给离散提示 */
@@ -2281,14 +2366,17 @@ async function handleFileMove(sourcePath: string, targetDirPath: string) {
   const isDirectory = findTreeNode(sourcePath, editor.fileTree)?.type === 'directory'
   // 暂停子树内的防抖保存：移动 IPC 在途期间触发的写盘会把文件写回旧路径（见 pauseSavesUnder）
   const resumeSaves = pauseSavesUnder(sourcePath)
+  remappingPaths.add(sourcePath)
   // 复用 useContextMenu.move：status.syncMove 锁定状态迁移与右键菜单同一套校验；
   // 成功返回新路径（拼接单一来源在 composable 内），失败返回 null（错误提示已就地弹出）
   const nextPath = await moveEntry(sourcePath, targetDirPath)
   if (!nextPath) {
+    remappingPaths.delete(sourcePath)
     resumeSaves()
     return
   }
   remapOpenedTab(sourcePath, nextPath, isDirectory)
+  remappingPaths.delete(sourcePath)
   remapClipboardEntry(sourcePath, nextPath)
   const entryName = sourcePath.split('/').pop() || sourcePath
   message.success(`已移动"${entryName}"`)
@@ -2498,13 +2586,16 @@ async function handlePasteEntry(nodeArg?: FileTreeNodeData) {
   if (clip.isCut) {
     // 剪切 = 移动：暂停源子树的防抖保存，失败时恢复（成功由 remapOpenedTab 按新路径重排）
     const resumeSaves = pauseSavesUnder(clip.path)
+    remappingPaths.add(clip.path)
     const nextPath = await moveEntry(clip.path, target.path)
     if (!nextPath) {
+      remappingPaths.delete(clip.path)
       resumeSaves()
       return
     }
     clipboardEntry.value = null
     remapOpenedTab(clip.path, nextPath, isDirectory)
+    remappingPaths.delete(clip.path)
     const entryName = clip.path.split('/').pop() || clip.path
     message.success(`已移动"${entryName}"`)
     return
@@ -3852,11 +3943,14 @@ async function handleRenameEntry() {
   const isDirectory = node?.type === 'directory'
   // 对话框打开期间防抖保存可能起跑：暂停子树排程，取消/失败时恢复（成功由 remapOpenedTab 重排）
   const resumeSaves = oldPath ? pauseSavesUnder(oldPath) : () => undefined
+  if (oldPath) remappingPaths.add(oldPath)
   const nextPath = await renameEntry()
   if (oldPath && nextPath) {
     remapOpenedTab(oldPath, nextPath, isDirectory)
+    remappingPaths.delete(oldPath)
     remapClipboardEntry(oldPath, nextPath)
   } else {
+    if (oldPath) remappingPaths.delete(oldPath)
     resumeSaves()
   }
 }
@@ -4078,7 +4172,7 @@ function handleExternalTreeChanged(payload: { changedPaths?: string[] }): void {
   }, C().editor.treeRefreshDebounceMs)
 }
 
-/** 把一批磁盘变更路径收敛到已打开的文本标签（干净→覆盖；脏→仅分叉提示；不存在→保持原样） */
+/** 把一批磁盘变更路径收敛到已打开的文本标签（干净→覆盖；脏→仅分叉提示；原路径不存在→自动关闭） */
 async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
   for (const path of paths) {
     // 图片标签：重挂预览组件重读磁盘（没有可写缓冲，也不需要分叉裁决）
@@ -4099,8 +4193,12 @@ async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
     let result: { content: string }
     try {
       result = await window.inkmind.editor.readFile(path)
-    } catch {
-      // 文件已被删除/移动：保留当前缓冲（用户仍可另存/复制），树刷新会把它从树里移除
+    } catch (error) {
+      // 原路径已不存在（AI/外部删除或移动）：自动关闭旧标签，不保留失效缓冲
+      if (isMissingFileError(error)) {
+        const stale = fileTabForPath(path)
+        if (stale) closeStaleTab(stale.id, stale.path, editor.editorContents[stale.id]?.saveState === 'dirty')
+      }
       continue
     }
     const liveTab = fileTabForPath(path)
@@ -4290,7 +4388,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     if (isTextEntryTarget(event.target)) return
     event.preventDefault()
     if (!beginCreateFor('file', bodyDir.value)) {
-      message.warning(isScreenplayProject.value ? '未找到剧本正文目录（正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
+      message.warning(isScreenplayProject.value ? `未找到剧本目录（${SCREENPLAY_BODY_DIR}），请在文件树中右键新建。` : C().uiMessages.editorBodyDirMissing)
     }
     return
   }
@@ -4457,7 +4555,7 @@ function handleCommandExecute(commandId: string) {
       // 静默返回，命令入口必须有可感知结果
       const node = contextMenuState.value.visible ? contextMenuState.value.node : null
       if (!beginCreateFor('file', node?.type === 'directory' ? node.path : bodyDir.value)) {
-        message.warning(isScreenplayProject.value ? '未找到剧本正文目录（正文），请在文件树中右键新建。' : C().uiMessages.editorBodyDirMissing)
+        message.warning(isScreenplayProject.value ? `未找到剧本目录（${SCREENPLAY_BODY_DIR}），请在文件树中右键新建。` : C().uiMessages.editorBodyDirMissing)
       }
       break
     }

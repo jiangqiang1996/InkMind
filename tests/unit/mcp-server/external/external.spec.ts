@@ -145,12 +145,12 @@ describe('外部驱动模式能力集', () => {
       kind: string
     }
     expect(screenplay.kind).toBe('screenplay')
-    expect(existsSync(join(screenplay.novelPath, '正文'))).toBe(true)
-    expect(existsSync(join(screenplay.novelPath, '剧本'))).toBe(false)
+    expect(existsSync(join(screenplay.novelPath, '剧本'))).toBe(true)
+    expect(existsSync(join(screenplay.novelPath, '正文'))).toBe(false)
     expect(existsSync(join(screenplay.novelPath, '资料库', '来源参考'))).toBe(true)
-    // 剧本布局按剧本目录枚举（与小说同构：设计/总纲/集纲/正文/伏笔/资料库）
-    await mkdir(join(screenplay.novelPath, '正文'), { recursive: true })
-    await writeFile(join(screenplay.novelPath, '正文', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
+    // 剧本布局按剧本目录枚举（与小说同构：设计/总纲/集纲/剧本/伏笔/资料库）
+    await mkdir(join(screenplay.novelPath, '剧本'), { recursive: true })
+    await writeFile(join(screenplay.novelPath, '剧本', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
     const spLayout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
       kind: string
       nextChapterNumber: number
@@ -163,7 +163,8 @@ describe('外部驱动模式能力集', () => {
     expect(spLayout.chapterCount).toBe(1)
     expect(spLayout.nextChapterNumber).toBe(8)
     expect(spLayout.volumes).toEqual([])
-    expect(spLayout.directories.some(entry => entry.relPath === '正文')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '剧本')).toBe(true)
+    expect(spLayout.directories.some(entry => entry.relPath === '正文')).toBe(false)
     expect(spLayout.directories.some(entry => entry.relPath === '集纲')).toBe(true)
     expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(true)
     expect(spLayout.directories.some(entry => entry.relPath === '卷纲')).toBe(false)

@@ -11,11 +11,11 @@ import { getNovelRecord } from '../../fs/novel-ops.js'
 import { getCatalogTree } from '../../../shared/design-catalog.js'
 import { listScriptFiles, listTextFiles } from '../../fs/dir-listing.js'
 import { parseChapterNumber } from '../../../shared/chapter-title.js'
-import { effectiveChapterWords, formatWordRange } from '../../../shared/writing-range.js'
-import { getChapterWordsSetting, getScreenplayRangesSetting } from '../../settings/runtime-settings.js'
-import { effectiveScriptRanges, type ScriptRanges } from '../../../shared/script-format.js'
-import { mergeScreenplayRanges, screenplaySettingsPath } from '../../../shared/screenplay-settings.js'
+import { formatWordRange } from '../../../shared/writing-range.js'
+import type { ScriptRanges } from '../../../shared/script-format.js'
+import { screenplaySettingsPath } from '../../../shared/screenplay-settings.js'
 import { loadScreenplayProjectSettings } from '../../agent/screenplay-settings.js'
+import { resolveChapterWordRange, resolveScriptRanges } from '../../settings/project-writing-params.js'
 import { filesystemPathKey } from '../../fs/workspace-path-guard.js'
 import type { NovelItem } from '../../../shared/types/index.js'
 import type { NovelOption } from '../../workspace-tools/basic-ops.js'
@@ -125,7 +125,7 @@ async function fileExists(path: string): Promise<boolean> {
 export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
   const dirs = C().dirNames
   const kind = context.novel.kind === 'screenplay' ? 'screenplay' : 'novel'
-  // 小说取「正文/*.txt」章节，剧本取「正文/*.script」集；下一章号/集号口径同用文件名 NNNN 契约
+  // 小说取「正文/*.txt」章节，剧本取「剧本/*.script」集；下一章号/集号口径同用文件名 NNNN 契约
   const bodyFiles = kind === 'screenplay'
     ? await listScriptFiles(context.novelPath, dirs.screenplayBody)
     : await listTextFiles(context.novelPath, dirs.mainText)
@@ -137,13 +137,11 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
       .map(path => path.split('/'))
       .filter(parts => parts.length >= 3)
       .map(parts => parts[1]))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
-  const range = effectiveChapterWords(await getChapterWordsSetting().catch(() => null))
+  const range = await resolveChapterWordRange(context.novelPath)
   let screenplay: NovelLayout['screenplay']
   if (kind === 'screenplay') {
     const projectSettings = await loadScreenplayProjectSettings(context.novelPath)
-    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
-    const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-    const ranges = projectSettings ? mergeScreenplayRanges(base, projectSettings) : base
+    const ranges = await resolveScriptRanges(context.novelPath)
     screenplay = {
       settingsPath: screenplaySettingsPath(),
       form: projectSettings?.form ?? '',

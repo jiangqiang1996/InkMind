@@ -843,8 +843,8 @@ describe('SessionManager', () => {
       mkdirSync(join(projectDir, C().dirNames.design, C().dirNames.screenplaySettingsDir), { recursive: true })
       try {
         wm.getNovelCwd.mockReturnValue(projectDir)
-        const result = await manager.resolveByPath('novel1', '正文/0001-夜雨.script')
-        expect(result).toEqual({ agentId: 'screenplay-writer', matchedPrefix: '正文/' })
+        const result = await manager.resolveByPath('novel1', '剧本/0001-夜雨.script')
+        expect(result).toEqual({ agentId: 'screenplay-writer', matchedPrefix: '剧本/' })
       } finally {
         rmSync(projectDir, { recursive: true, force: true })
       }
@@ -884,7 +884,7 @@ describe('SessionManager', () => {
       expect(ids).not.toContain('novel-writer')
       expect(ids).not.toContain('novel-outline')
       const screenwriter = result.agents.find(a => a.agentId === 'screenplay-writer')
-      expect(screenwriter!.directory).toBe('正文')
+      expect(screenwriter!.directory).toBe('剧本')
       expect(screenwriter!.trigger).toBe('auto')
     })
   })

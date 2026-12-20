@@ -282,7 +282,7 @@ import {
   type ScriptRangeCheckItem,
   type ScriptScene,
 } from '@shared/script-format'
-import { mergeScreenplayRanges, parseScreenplaySettings, screenplaySettingsPath } from '@shared/screenplay-settings'
+import type { ProjectWritingParamsPayload } from '@shared/project-writing-params'
 import { isImeComposing } from '../../utils/ime'
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved'
@@ -292,6 +292,7 @@ const props = defineProps<{
   path: string
   locked?: boolean
   saveState?: SaveState
+  writingParamsRevision?: number
 }>()
 
 const emit = defineEmits<{
@@ -338,21 +339,19 @@ function sceneSecondsOf(index: number): number {
   return doc.value.scenes[index]?.estimatedSeconds ?? 0
 }
 
-onMounted(async () => {
+function applyWritingParams(payload: ProjectWritingParamsPayload): void {
+  const s = payload.effective.screenplay
+  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes, s.sceneSeconds)
+}
+async function refreshWritingParams(): Promise<void> {
   try {
-    const response = await window.inkmind.builtinTools.get()
-    const variables = response.tools.find((tool: { id: string }) => tool.id === 'writing_params')?.variables
-    const base = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount, variables?.sceneSeconds)
-    try {
-      const projectFile = await window.inkmind.editor.readFile(screenplaySettingsPath())
-      ranges.value = mergeScreenplayRanges(base, parseScreenplaySettings(projectFile.content))
-    } catch {
-      ranges.value = base
-    }
+    applyWritingParams(await window.inkmind.editor.getProjectWritingParams())
   } catch {
-    // 读取失败保留出厂区间；落盘工具仍按宿主持久化值裁决
+    // 读取失败保留上次生效区间；落盘工具仍按宿主持久化值裁决
   }
-})
+}
+onMounted(() => { void refreshWritingParams() })
+watch(() => props.writingParamsRevision, () => { void refreshWritingParams() })
 
 watch(() => props.content, content => {
   if (content === lastEmitted.value) return

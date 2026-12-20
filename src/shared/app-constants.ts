@@ -764,6 +764,8 @@ export interface IpcChannelNames {
   EDITOR_REPLACE_IN_FILES: string
   EDITOR_CATALOG_CHILDREN: string
   EDITOR_CATALOG_DESCRIPTIONS: string
+  EDITOR_PROJECT_WRITING_PARAMS_GET: string
+  EDITOR_PROJECT_WRITING_PARAMS_SAVE: string
   OUTLINE_READ: string
   OUTLINE_APPLY: string
   CHARACTER_GRAPH_READ: string
@@ -1229,7 +1231,7 @@ interface DirNamesConfig {
   foreshadow: string
   /** 剧本分集大纲目录名（工作空间根顶层：集纲） */
   screenplayOutline: string
-  /** 剧本正文目录名（工作空间根顶层：正文，与小说同用 正文/） */
+  /** 剧本正文目录名（工作空间根顶层：剧本，独立于小说 正文/） */
   screenplayBody: string
   /** 剧本正文扩展名 */
   screenplayBodyFileExt: string
@@ -2023,7 +2025,7 @@ interface ScreenplayWritingConfig {
   defaultSceneCount: string
   /** settings.yaml 分节内单场时长区间的键名 */
   sceneSecondsKey: string
-  /** 出厂缺省单场时长区间（秒；一般 15 秒以内） */
+  /** 出厂缺省单场时长区间（秒；默认 1-30 秒） */
   defaultSceneSeconds: string
   /** 时长估算语速（字/分钟） */
   wordsPerMinute: number
@@ -3375,7 +3377,7 @@ export interface AppConstants {
   customAgent: CustomAgentConfig
   /** 受控目录清单（小说：设计/资料库子树与顶层节点；种子文件与惰性创建由清单驱动） */
   designCatalog: CatalogNode[]
-  /** 剧本项目目录清单（顶层与小说同构：设计/总纲/集纲/正文/伏笔/资料库，无 剧本/ 一层） */
+  /** 剧本项目目录清单（顶层与小说同构：设计/总纲/集纲/剧本/伏笔/资料库） */
   screenplayCatalog: CatalogNode[]
   /** 大纲三格式注册表（扩展名/展示名/骨架；shared/outline-formats.ts 唯一读取面） */
   outlineFormats: OutlineFormatsConfig

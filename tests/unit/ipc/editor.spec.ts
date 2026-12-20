@@ -152,13 +152,13 @@ describe('registerEditorIpc', () => {
       await expect(handler({ sender: {} }, 'novel-1')).rejects.toThrow('小说窗口未打开')
     })
 
-    it('成功读取文件树（readTree 仅收 cwd，无类型参数）', async () => {
+    it('成功读取文件树（readTree 按作品类型排序）', async () => {
       // 节点形状与 FileTreeNodeData 一致（path 必带）：锁定合并按路径归一键查找
       mockReadTree.mockResolvedValue([{ name: 'test.md', type: 'file', path: 'test.md' }])
       const handler = getHandler('editor:read-tree')
       const result = await handler({ sender: {} }, 'novel-1')
       expect(result).toEqual({ tree: [{ name: 'test.md', type: 'file', path: 'test.md' }] })
-      expect(mockReadTree).toHaveBeenCalledWith('/mock/cwd')
+      expect(mockReadTree).toHaveBeenCalledWith('/mock/cwd', { projectKind: 'novel' })
     })
 
     it('合并章节状态到文件树节点', async () => {

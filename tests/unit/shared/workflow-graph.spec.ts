@@ -329,7 +329,7 @@ describe('模板与节点预设按领域隔离', () => {
     expect(long.nodes.filter(n => n.kind === 'loop')).toHaveLength(2)
     const screenplay = getWorkflowTemplate('screenplay-full')!.buildGraph()
     expect(screenplay.nodes.filter(n => n.kind === 'loop')).toHaveLength(2)
-    expect(screenplay.nodes.some(n => n.kind === 'prompt' && n.writes.includes('正文/{{item}}.script'))).toBe(true)
+    expect(screenplay.nodes.some(n => n.kind === 'prompt' && n.writes.includes('剧本/{{item}}.script'))).toBe(true)
   })
 
   it('节点库按领域只返回本领域预设，并可创建对应节点', () => {

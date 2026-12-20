@@ -128,7 +128,7 @@ describe('script-write / 整集写入', () => {
   it('拒绝非剧本路径', async () => {
     const result = await writeWholeScript(domain(), '正文/0001-开端.txt', SAMPLE, { agentId: 'screenplay-writer', taskId: 't1' })
     expect(result.ok).toBe(false)
-    expect(result.reason).toContain('正文')
+    expect(result.reason).toContain('剧本')
   })
 
   it('拒绝越界路径与没有场次的空剧本', async () => {

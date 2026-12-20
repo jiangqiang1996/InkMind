@@ -138,9 +138,9 @@ describe('script write：逐场时长越界回执', () => {
     expect(out.range.sceneSeconds.violations).toHaveLength(1)
     expect(out.range.sceneSeconds.violations[0]!.number).toBe(1)
     expect(out.notes).toEqual(expect.arrayContaining([
-      expect.stringContaining('逐场时长越界（1–2 秒）：场1='),
+      expect.stringContaining('单场时长越界（1–2 秒）：场1='),
     ]))
-    expect(out.notes!.some(note => /逐场时长越界（1–2 秒）：场1=\d+秒/.test(note))).toBe(true)
+    expect(out.notes!.some(note => /单场时长越界（1–2 秒）：场1=\d+秒/.test(note))).toBe(true)
   })
 })
 

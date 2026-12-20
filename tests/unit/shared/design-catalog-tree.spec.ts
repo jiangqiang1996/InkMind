@@ -19,7 +19,7 @@ describe('getCatalogTree', () => {
     const paths = tree.map(entry => entry.path)
     expect(paths).toEqual([
       '设计', '设计/世界观', '设计/角色设计', '设计/封面设计', '设计/发版介绍',
-      '伏笔', '总纲', '卷纲', '章纲', '正文',
+      '总纲', '卷纲', '章纲', '正文', '伏笔',
       '资料库',
     ])
   })

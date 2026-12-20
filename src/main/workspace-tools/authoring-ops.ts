@@ -11,10 +11,8 @@ import { validateImageRequestOptions } from '../../shared/image-options.js'
 import type { ImageGenerateRequest } from '../../shared/types/image.js'
 import { countWords } from '../../shared/word-count.js'
 import { compareNaturalName } from '../../shared/natural-sort.js'
-import { effectiveChapterWords } from '../../shared/writing-range.js'
-import { effectiveScriptRanges, isScriptPath } from '../../shared/script-format.js'
-import { loadScreenplayProjectSettings } from '../agent/screenplay-settings.js'
-import { mergeScreenplayRanges } from '../../shared/screenplay-settings.js'
+import { checkScriptRanges, describeScriptRangeFailures, isSceneSecondsWithinRange, isScriptPath, parseScript } from '../../shared/script-format.js'
+import { isBodyPath } from '../../shared/body-format.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../shared/body-inspect.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 import { isTextFileName } from '../../shared/text-files.js'
@@ -23,7 +21,7 @@ import { runSkillScript, SkillScriptBoundaryError } from '../agent/skill-script-
 import { authorizeSkillScriptPath } from '../agent/skill-script-access.js'
 import { resolveSkillDir, resolveSkillEnableState } from '../skills/skills-manager.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
-import { getChapterWordsSetting, getScreenplayRangesSetting } from '../settings/runtime-settings.js'
+import { resolveChapterWordRange, resolveScriptRanges } from '../settings/project-writing-params.js'
 import { checkChapterTitles, checkWorkspaceChapterTitles } from '../fs/chapter-title-check.js'
 import type { ChapterTitleScope } from '../../shared/chapter-title-uniqueness.js'
 import {
@@ -159,40 +157,29 @@ async function resolveWorkspaceFile(rawPath: unknown, novelIdRaw?: unknown): Pro
   return { absPath: checked.absPath, relPath: checked.relativePath }
 }
 
-async function readScriptRanges(cwd?: string): Promise<ReturnType<typeof effectiveScriptRanges>> {
-  const raw = await getScreenplayRangesSetting().catch(error => {
-    writeLog('warn', 'mcp-server', `读取剧本写作参数失败，按出厂默认值处理：${describeError(error)}`)
-    return { seconds: null, words: null, scenes: null, sceneSeconds: null }
-  })
-  const base = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-  if (!cwd) return base
-  const project = await loadScreenplayProjectSettings(cwd)
-  return project ? mergeScreenplayRanges(base, project) : base
+async function readScriptRanges(cwd?: string) {
+  return resolveScriptRanges(cwd)
 }
 
-async function readChapterWordsRange(): Promise<{ min: number; max: number }> {
-  const raw = await getChapterWordsSetting().catch(error => {
-    writeLog('warn', 'mcp-server', `读取章节字数区间失败，按出厂默认值处理：${describeError(error)}`)
-    return null
-  })
-  return effectiveChapterWords(raw)
+async function readChapterWordsRange(cwd?: string): Promise<{ min: number; max: number }> {
+  return resolveChapterWordRange(cwd)
+}
+
+/** 按绝对路径定位所属作品（用于项目级写作参数的自动核对） */
+async function owningProjectOf(absPath: string): Promise<{ cwd: string; relPath: string } | null> {
+  const root = await workspaceRoot()
+  const records = await listNovelRecords(root, getAppConfigPath())
+  const record = records.find(item => item.path === absPath || isInsidePath(item.path, absPath))
+  if (!record) return null
+  return { cwd: record.path, relPath: normalizeRelInput(relative(record.path, absPath)) }
 }
 
 function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
   const stats = written.stats
   const notes: string[] = []
   if (written.historyWarning) notes.push(written.historyWarning)
-  if (written.range && !written.range.ok) {
-    const misses: string[] = []
-    if (!written.range.words.ok) misses.push(`字数 ${written.range.words.actual} 不在 ${written.range.words.min ?? '-'}–${written.range.words.max ?? '-'} 区间`)
-    if (!written.range.seconds.ok) misses.push(`时长 ${written.range.seconds.actual} 秒 不在 ${written.range.seconds.min ?? '-'}–${written.range.seconds.max ?? '-'} 秒区间`)
-    if (!written.range.scenes.ok) misses.push(`场数 ${written.range.scenes.actual} 不在 ${written.range.scenes.min ?? '-'}–${written.range.scenes.max ?? '-'} 场区间`)
-    if (!written.range.sceneSeconds.ok) {
-      const detail = written.range.sceneSeconds.violations.map(item => `场${item.number}=${item.seconds}秒`).join('、')
-      misses.push(`逐场时长越界（${written.range.sceneSeconds.min ?? '-'}–${written.range.sceneSeconds.max ?? '-'} 秒）：${detail}`)
-    }
-    notes.push(...misses)
-  }
+  const rangeFailures = written.range ? describeScriptRangeFailures(written.range) : []
+  if (rangeFailures.length > 0) notes.push(...rangeFailures)
   return {
     filePath: written.filePath,
     scenes: stats?.scenes ?? 0,
@@ -205,6 +192,8 @@ function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): R
     characters: stats?.characters ?? [],
     locations: stats?.locations ?? [],
     range: written.range,
+    rangeFailures,
+    validation: { ok: written.range?.ok ?? true, formatOk: true, rangeOk: written.range?.ok ?? true, rangeFailures },
     addedLines: written.addedLines,
     removedLines: written.removedLines,
     ...(notes.length ? { notes } : {}),
@@ -248,7 +237,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
   if (action === 'write') {
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
     requireProjectKind(target, 'screenplay', '剧本写入')
-    if (!isScriptPath(target.relPath)) throw new Error('只接受 正文/ 目录下的 .script 路径')
+    if (!isScriptPath(target.relPath)) throw new Error(`只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径`)
     if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('缺少 content 参数（整集剧本）')
     await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
     const baseline = await readTextIfExists(targetAbsPath(target))
@@ -266,7 +255,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
   if (action === 'patch') {
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
     requireProjectKind(target, 'screenplay', '剧本修补')
-    if (!isScriptPath(target.relPath)) throw new Error('只接受 正文/ 目录下的 .script 路径')
+    if (!isScriptPath(target.relPath)) throw new Error(`只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径`)
     const patches = parseScriptPatches(args.patches)
     await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
     const ranges = await readScriptRanges(target.cwd)
@@ -290,13 +279,15 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
     if (paths.length > 20) throw new Error('单次最多检查 20 个剧本文件')
     let summaryRanges = await readScriptRanges()
     let summaryInitialized = false
+    let allValid = true
     const files: Array<Record<string, unknown>> = []
     for (const rawPath of paths) {
       try {
         const target = await resolveAuthoringTarget(args.novelId, rawPath, 'paths')
         requireProjectKind(target, 'screenplay', '剧本体检')
         if (!isScriptPath(target.relPath)) {
-          files.push({ path: rawPath, error: '只接受 正文/ 目录下的 .script 路径' })
+          allValid = false
+          files.push({ path: rawPath, error: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` })
           continue
         }
         const targetRanges = await readScriptRanges(target.cwd)
@@ -310,8 +301,15 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
           continue
         }
         const doc = inspected.doc
+        const rangeFailures = describeScriptRangeFailures(inspected.range)
+        const formatOk = !doc.issues.some(issue => issue.severity === 'error')
+        const valid = formatOk && inspected.range.ok
+        if (!valid) allValid = false
         files.push({
           path: rawPath,
+          ok: valid,
+          formatOk,
+          rangeOk: inspected.range.ok,
           scenes: doc.stats.scenes,
           words: doc.stats.words,
           dialogueWords: doc.stats.dialogueWords,
@@ -323,6 +321,8 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
           interiorScenes: doc.stats.interiorScenes,
           exteriorScenes: doc.stats.exteriorScenes,
           range: inspected.range,
+          rangeFailures,
+          validation: { ok: valid, formatOk, rangeOk: inspected.range.ok, rangeFailures },
           issues: doc.issues,
           sceneList: doc.scenes.map(scene => ({
             number: scene.number,
@@ -330,18 +330,17 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
-            ...(targetRanges.sceneSeconds
-              ? { withinSceneSeconds: scene.estimatedSeconds >= targetRanges.sceneSeconds.min && scene.estimatedSeconds <= targetRanges.sceneSeconds.max }
-              : {}),
+            withinSceneSeconds: isSceneSecondsWithinRange(scene.estimatedSeconds, targetRanges.sceneSeconds),
             startLine: scene.startLine,
             endLine: scene.endLine,
           })),
         })
       } catch (error) {
+        allValid = false
         files.push({ path: rawPath, error: describeError(error) })
       }
     }
-    return { files, range: summaryRanges }
+    return { files, range: summaryRanges, ok: allValid }
   }
   throw new Error('action 必须是 write / patch / inspect')
 }
@@ -352,7 +351,7 @@ export async function chapterWriteOperation(args: Record<string, unknown>): Prom
   if (typeof args.content !== 'string' || !args.content.trim()) throw new Error('缺少 content 参数（整章文本）')
   await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
   const baseline = await readTextIfExists(targetAbsPath(target))
-  const range = await readChapterWordsRange()
+  const range = await readChapterWordsRange(target.cwd)
   const written = await writeWholeChapter({ novelId: target.novelId, cwd: target.cwd }, target.relPath, args.content, {
     agentId: MCP_AGENT_ID,
     taskId: mcpTaskId(),
@@ -463,7 +462,7 @@ export async function chapterCommitOperation(args: Record<string, unknown>): Pro
   if (!draftId) throw new Error('缺少 draftId 参数')
   const owner = chapterDraftOwner(draftId)
   if (!owner) throw new Error(C().uiMessages.chapterDraftNotFound)
-  const range = await readChapterWordsRange()
+  const range = await readChapterWordsRange(owner.cwd)
   const committed = await commitChapterDraft(draftId, { agentId: MCP_AGENT_ID, taskId: owner.ownerTaskId, range, owner })
   if (!committed.ok) throw new Error(committed.reason ?? '提交草稿失败')
   if (!chapterDraftSnapshot(draftId)) mcpDraftOwners.delete(draftId)
@@ -646,18 +645,13 @@ export async function countWordsOperation(args: Record<string, unknown>): Promis
   let autoRangeKind: 'chapter' | 'screenplay' | undefined
   let autoRange: { min: number; max: number } | undefined
   if (min === undefined && max === undefined && single && counted.length === 1) {
-    const rel = resolved.relPath.replace(/\\/g, '/')
-    const navSegs = rel.split('/')
-    const bodySegIndex = navSegs.lastIndexOf(C().dirNames.screenplayBody)
-    const isScriptFile = isScriptPath(rel)
-      || (rel.toLowerCase().endsWith(C().dirNames.screenplayBodyFileExt.toLowerCase()) && bodySegIndex >= 0)
-    if (isScriptFile) {
-      const root = await workspaceRoot()
-      const projectCwd = bodySegIndex > 0 ? join(root, ...navSegs.slice(0, bodySegIndex)) : root
-      const ranges = await readScriptRanges(projectCwd)
+    const owning = await owningProjectOf(resolved.absPath)
+    const rel = owning?.relPath ?? resolved.relPath.replace(/\\/g, '/')
+    if (isScriptPath(rel)) {
+      const ranges = await readScriptRanges(owning?.cwd)
       if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
-    } else if (/(^|\/)正文\/(?:.+\/)?[^/]+\.txt$/i.test(rel)) {
-      autoRange = await readChapterWordsRange()
+    } else if (isBodyPath(rel)) {
+      autoRange = await readChapterWordsRange(owning?.cwd)
       autoRangeKind = 'chapter'
     }
   }
@@ -707,7 +701,7 @@ export async function inspectBodyOperation(args: Record<string, unknown>): Promi
     }
   }
   const traditionalChars = await traditionalCharSet()
-  const files: Array<{ path: string; inspection: unknown; error?: string }> = []
+  const files: Array<{ path: string; inspection: unknown; error?: string; screenplay?: unknown }> = []
   for (const path of paths) {
     try {
       const resolved = await resolveWorkspaceFile(path, args.novelId)
@@ -718,12 +712,20 @@ export async function inspectBodyOperation(args: Record<string, unknown>): Promi
         continue
       }
       const content = await readFile(resolved.absPath, 'utf-8')
+      const owning = await owningProjectOf(resolved.absPath)
+      const inspectRel = owning?.relPath ?? resolved.relPath
       const inspection = inspectBody(content, mode as BodyInspectMode, {
         ...(mode === 'flavor' ? { lexicon } : {}),
         traditionalChars,
-        path: resolved.relPath,
+        path: inspectRel,
       })
-      files.push({ path: resolved.relPath, inspection })
+      let screenplay: Record<string, unknown> | undefined
+      if (mode === 'format' && isScriptPath(inspectRel)) {
+        const doc = parseScript(content, { fileName: inspectRel.slice(inspectRel.lastIndexOf('/') + 1) })
+        const range = checkScriptRanges(doc.stats, await resolveScriptRanges(owning?.cwd))
+        screenplay = { range, rangeFailures: describeScriptRangeFailures(range), ok: range.ok }
+      }
+      files.push({ path: resolved.relPath, inspection, ...(screenplay ? { screenplay } : {}) })
     } catch (error) {
       files.push({ path, inspection: null, error: describeError(error) })
     }
