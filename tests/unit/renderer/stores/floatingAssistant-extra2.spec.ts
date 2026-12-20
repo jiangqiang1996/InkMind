@@ -314,6 +314,29 @@ describe('floatingAssistant store — 预检阻断与对话遗忘补充', () => 
     expect(used[0].startsWith(`${SESSION_PREFIX}${PATH_A}:`)).toBe(true)
   })
 
+  it('remapConversationsUnder：文件与目录下会话/会话键/模型覆盖整体迁到新路径，不清主进程会话', async () => {
+    const { agent } = setupInkmindMock()
+    const store = useFloatingAssistantStore()
+    await store.bindToTab(PATH_A)
+    await store.send('第一章的问题')
+    const usedA = chatSessionIds(agent)[0] as string
+    store.setSessionModelId('p:m')
+    store.setSessionThinkingLevel('high')
+    // 在途任务路径也随重命名迁移（runningTaskPath 命中旧路径）
+    store.remapConversationsUnder('正文', '新正文')
+    store.markStreamingDone(store.activeTaskId as string, 'stop')
+    const nextPath = PATH_A.replace('正文', '新正文')
+    await store.bindToTab(nextPath)
+    expect(agent.clearSession).not.toHaveBeenCalled()
+    expect(store.boundPath).toBe(nextPath)
+    expect(store.messages.length).toBeGreaterThan(0)
+    expect(store.sessionModelId).toBe('p:m')
+    expect(store.sessionThinkingLevel).toBe('high')
+    // 新路径下继续发消息沿用原持久会话键（不重建上下文）
+    await store.send('续聊')
+    expect(chatSessionIds(agent).at(-1)).toBe(usedA)
+  })
+
   it('dropConversationsUnder：前缀下全部会话（含子路径）一并遗忘', async () => {
     const { agent } = setupInkmindMock()
     const store = useFloatingAssistantStore()

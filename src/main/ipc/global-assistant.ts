@@ -41,7 +41,7 @@ import { requireWorkspaceRoot } from './workspace-dir.js'
 import { createNovel } from '../fs/novel-ops.js'
 import { isAnyNovelBusy } from '../fs/novel-busy-guard.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
-import { applyFactoryResetRuntimeRefresh } from './factory-reset-common.js'
+import { applyFactoryResetRuntimeRefresh, isFactoryResetRunning, markFactoryResetRunning } from './factory-reset-common.js'
 import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { runDelegatedNovelTask, abortDelegatedRun, attachGlobalDelegateWindowManager, registerDelegatedRun, releaseDelegatedRun } from '../agent/global-delegate.js'
 import { draftsRootDir } from '../agent/global-mount-registry.js'
@@ -65,7 +65,7 @@ import { assertAgentScopeForList, listScopedAgents } from './agent-scope.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
 import { parseMcpConfig, saveMcpConfigText } from '../mcp/mcp-config.js'
-import { installSkillsFromDirectory, uninstallSkill, resolveSkillEnableStates, saveSkillBindings, createSkill } from '../skills/skills-manager.js'
+import { installSkillsFromDirectory, uninstallSkill, resolveBindableSkillIds, saveSkillBindings, createSkill } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { writeLog } from '../logger.js'
 import { withSettingsFileLock, withConfigWriteLock } from '../settings/settings-write-queue.js'
@@ -613,31 +613,43 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
   })
 
   registerGlobalActionExecutor('factoryReset', async card => {
-    const root = await requireWorkspaceRoot()
-    // 忙判定：会话任务/工作流运行/导入/无窗后台会话在途一律拒绝（跨进程租约同源裁决）
-    const config = await readAppConfigStrict()
-    if (getSessionManager()?.hasActiveTasks() || await isAnyNovelBusy(config.novels, windowManager)) {
-      throw new Error(C().factoryReset.ui.busy)
-    }
-    // 双文件锁内清盘（与设置页恢复出厂同锁序：settings → config 单向嵌套）
-    const report = await withSettingsFileLock(() => withConfigWriteLock(async () => {
-      // 关闭全部小说窗口：清盘会把小说工作区的会话上下文与产物索引一并清掉，
-      // 在途窗口继续跑会把旧配置写回已清盘的工作空间
-      await windowManager.closeAllNovelWindows(C().misc.migrationWindowCloseTimeoutMs)
-      // 对话路径不重启应用：运行中的网关/受管服务/常驻运行时/对外 MCP 必须当场收口，
-      // 否则「已恢复出厂」之后旧供应商与旧密钥仍继续服务
-      const { releaseWorkspaceBoundServices } = await import('../workspace-teardown.js')
-      await releaseWorkspaceBoundServices('factory-reset')
-      return resetWorkspaceToFactory(root)
-    }))
-    // 清盘后的运行态对账（与设置页路径共用同一收口：常量重载 + 主题对账 + 技能目录失效与广播）
-    await applyFactoryResetRuntimeRefresh(windowManager)
-    writeLog('warn', 'main', `[global-assistant] 对话恢复出厂设置完成 id=${card.id} 清除=${report.removedEntries.length}`)
-    return {
-      ok: true,
-      message: `已恢复出厂设置：清除 ${report.removedEntries.length} 项自定义设置并重置为出厂基线；`
-        + '全部小说产物（正文、设定、章纲等）原样保留。'
-        + '本次不重启应用，重启后完全生效。',
+    // 与设置页共用进程级互斥闸门：两条路径不得并发清盘
+    if (isFactoryResetRunning()) throw new Error(C().factoryReset.ui.busyRunning)
+    markFactoryResetRunning(true)
+    try {
+      const root = await requireWorkspaceRoot()
+      // 忙判定：会话任务/工作流运行/导入/无窗后台会话在途一律拒绝（跨进程租约同源裁决）
+      const config = await readAppConfigStrict()
+      if (getSessionManager()?.hasActiveTasks() || await isAnyNovelBusy(config.novels, windowManager)) {
+        throw new Error(C().factoryReset.ui.busy)
+      }
+      // 双文件锁内清盘（与设置页恢复出厂同锁序：settings → config 单向嵌套）
+      const report = await withSettingsFileLock(() => withConfigWriteLock(async () => {
+        // 锁内复核忙态：建卡到取锁之间可能有任务启动，不能关窗把在途任务静默中止在半途
+        const latest = await readAppConfigStrict()
+        if (getSessionManager()?.hasActiveTasks() || await isAnyNovelBusy(latest.novels, windowManager)) {
+          throw new Error(C().factoryReset.ui.busy)
+        }
+        // 关闭全部小说窗口：清盘会把小说工作区的会话上下文与产物索引一并清掉，
+        // 在途窗口继续跑会把旧配置写回已清盘的工作空间
+        await windowManager.closeAllNovelWindows(C().misc.migrationWindowCloseTimeoutMs)
+        // 对话路径不重启应用：运行中的网关/受管服务/常驻运行时/对外 MCP 必须当场收口，
+        // 否则「已恢复出厂」之后旧供应商与旧密钥仍继续服务
+        const { releaseWorkspaceBoundServices } = await import('../workspace-teardown.js')
+        await releaseWorkspaceBoundServices('factory-reset')
+        return resetWorkspaceToFactory(root)
+      }))
+      // 清盘后的运行态对账（与设置页路径共用同一收口：常量重载 + 主题对账 + 技能目录失效与广播）
+      await applyFactoryResetRuntimeRefresh(windowManager)
+      writeLog('warn', 'main', `[global-assistant] 对话恢复出厂设置完成 id=${card.id} 清除=${report.removedEntries.length}`)
+      return {
+        ok: true,
+        message: `已恢复出厂设置：清除 ${report.removedEntries.length} 项自定义设置并重置为出厂基线；`
+          + '全部小说产物（正文、设定、章纲等）原样保留。'
+          + '本次不重启应用，重启后完全生效。',
+      }
+    } finally {
+      markFactoryResetRunning(false)
     }
   })
 
@@ -731,9 +743,8 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         || normalizedRaw.some(id => !compiledRegex(C().validation.skillIdPattern).test(id))) {
         throw new Error('技能绑定格式无效')
       }
-      const states = await resolveSkillEnableStates(agentDir)
-      const unavailable = new Set([...states].filter(([, state]) => !state.enabled).map(([id]) => id))
-      const skillIds = [...new Set(normalizedRaw)].filter(id => !unavailable.has(id))
+      // 技能必须已安装且与代理同领域（与运行时领域隔离同源），已停用技能不进入绑定
+      const skillIds = await resolveBindableSkillIds(agentDir, agentId, normalizedRaw)
       // 走 skills-manager.saveSkillBindings 单一入口：skill→settings 锁内读改写、触发技能目录/词库缓存失效
       await saveSkillBindings(agentDir, current => ({ ...current, [agentId]: skillIds }))
       windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })

@@ -619,6 +619,33 @@ export async function resolveSkillEnableState(agentDir: string, skillId: string)
   return (await resolveSkillEnableStates(agentDir)).get(skillId)
 }
 
+/**
+ * 校验某内置代理的技能绑定目标（manage_skills bind 唯一入口）：
+ * 技能必须已安装且与代理同属一个领域（与 resolveSkillsForAgent 的领域隔离口径同源），
+ * 已停用技能不进入绑定；返回去重后的可用技能清单。不存在或跨领域直接拒绝，避免幽灵绑定落盘。
+ */
+export async function resolveBindableSkillIds(
+  agentDir: string,
+  agentId: string,
+  skillIds: readonly string[],
+): Promise<string[]> {
+  const agentDomain = agentDomainOf(agentId)
+  if (!agentDomain) throw new Error(`代理 ID 无效: ${agentId}`)
+  const installed = new Map((await listSkillFiles(agentDir)).map(skill => [skill.id, skill]))
+  const states = await resolveSkillEnableStates(agentDir)
+  const usable: string[] = []
+  for (const id of [...new Set(skillIds)]) {
+    const skill = installed.get(id)
+    if (!skill) throw new Error(`技能不存在: ${id}`)
+    if ((skill.projectKind ?? 'novel') !== agentDomain) {
+      throw new Error(`技能「${id}」与代理 ${agentId} 不属于同一领域`)
+    }
+    if (states.get(id)?.enabled === false) continue
+    usable.push(id)
+  }
+  return usable
+}
+
 /** 落盘清单形态（IPC 响应与 UI store 消费）：技能 id → 停用清单 */
 export function loadDisabledSkills(agentDir: string): Promise<string[]> {
   return effectiveDisabledSkills(agentDir)

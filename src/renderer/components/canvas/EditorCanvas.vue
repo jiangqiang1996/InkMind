@@ -286,7 +286,7 @@ import { EditorView, keymap, placeholder as cmPlaceholder, GutterMarker, gutter 
 import { search } from '@codemirror/search'
 import { basicSetup } from 'codemirror'
 import { createInkSearchPanel, openInkSearchPanel } from './search-panel'
-import { EditorState, RangeSet, type Extension, type Text } from '@codemirror/state'
+import { EditorState, RangeSet, Transaction, type Extension, type Text } from '@codemirror/state'
 import type { EditorFileMode, EditorSelection } from '@shared/types'
 import { builtinPolishRewriteAction, type SelectionActionConfig } from '@shared/selection-actions'
 import { C } from '@shared/app-config'
@@ -1041,6 +1041,15 @@ function readonlyExtensions(): Extension[] {
   return props.isLocked ? [EditorView.editable.of(false), EditorState.readOnly.of(true)] : []
 }
 
+/** 程序化整档替换（磁盘热刷新 / 重载 / 标签归档重挂）：不进入撤销历史，
+ *  避免用户误按 Ctrl+Z 把已弃用内容撤回并触发自动保存写回磁盘。 */
+function replaceDocumentProgrammatically(view: EditorView, content: string): void {
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: content },
+    annotations: Transaction.addToHistory.of(false),
+  })
+}
+
 /** 把三个 Compartment 收敛到当前响应式值：归档态装载后其 compartment 快照可能过期
  *  （离开期间主题/锁定/文件类型变化），统一在此对齐；新建态刚以当前值构建，重复收敛幂等 */
 function convergeEditorConfig(view: EditorView): void {
@@ -1082,7 +1091,7 @@ function mountEditorView(host: HTMLElement): void {
   if (snapshot) {
     // 归档期间文档被外部改写（磁盘热刷新/分叉回填）：整体替换到当前内容（与旧 setDoc 语义同）
     if (view.state.doc.toString() !== props.content) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
+      replaceDocumentProgrammatically(view, props.content)
     }
     restoreSessionScroll(view, snapshot.scrollTop)
   }
@@ -1107,13 +1116,16 @@ function unmountEditorView(): void {
 function syncEditorToTab(): void {
   const view = editorView.value
   if (!view) return
+  // 结构模式下 CodeMirror 隐藏但常驻：键入期间不向隐藏编辑面整档替换并重建撤销栈，
+  // 切回源码模式时由 structureMode watcher 补一次同步
+  if (props.structureMode) return
   const activeTab = props.activeTab ?? null
   const tabId = activeTab?.id ?? null
   if (tabId === mountedTabId) {
     mountedTabRef = activeTab
     // 同标签内容同步（键入回声/外部改写/分叉回填）：文档一致即无事，不一致整体替换
     if (view.state.doc.toString() !== props.content) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
+      replaceDocumentProgrammatically(view, props.content)
     }
     return
   }
@@ -1123,8 +1135,10 @@ function syncEditorToTab(): void {
     remapEditorSessionState(mountedTabId, tabId)
     mountedTabId = tabId
     if (view.state.doc.toString() !== props.content) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
+      replaceDocumentProgrammatically(view, props.content)
     }
+    // 重命名可能改变扩展名（.md -> .json）：收敛语言模式/占位符 compartment
+    convergeEditorConfig(view)
     return
   }
   // 标签切换：先归档当前视图状态（撤销历史随 EditorState 存活），再装载目标标签
@@ -1137,7 +1151,7 @@ function syncEditorToTab(): void {
   if (snapshot) {
     view.setState(snapshot.state)
     if (view.state.doc.toString() !== props.content) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: props.content } })
+      replaceDocumentProgrammatically(view, props.content)
     }
     restoreSessionScroll(view, snapshot.scrollTop)
   } else {
@@ -1163,6 +1177,10 @@ watch(cmHostRef, host => {
 watch([() => props.activeTab?.id, () => props.content], () => {
   syncEditorToTab()
 }, { immediate: true })
+// 结构模式 → 源码模式切回时补一次内容/标签同步（隐藏期间不跟随键入整档替换）
+watch(() => props.structureMode, hidden => {
+  if (!hidden) syncEditorToTab()
+})
 
 // 响应式配置变化 → 收敛 Compartment（主题/语言模式/gutter 随 codeMirrorExtensions 重算）
 watch(codeMirrorExtensions, () => {
@@ -1238,7 +1256,7 @@ function scrollToLine(lineNumber: number) {
 }
 
 
-// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 正文/*.script）──
+// ── 剧本源码实时结构解析（parseScript 单一真源，输入即编译；仅受管 剧本/*.script）──
 const isScriptTab = computed(() => Boolean(props.activeTab?.path && isScriptPath(props.activeTab.path)))
 const scriptDoc = computed(() => {
   const tab = props.activeTab

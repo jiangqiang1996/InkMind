@@ -776,6 +776,7 @@
     <ArticleRewriteDialog v-if="stickyMounted.articleRewrite" />
     <BatchGenerateDialog v-if="stickyMounted.batchGenerate" />
     <ProjectWritingParamsDialog
+      v-if="stickyMounted.projectWritingParams"
       v-model:show="projectWritingParamsVisible"
       :kind="projectKind"
       @saved="handleProjectWritingParamsSaved"
@@ -2147,10 +2148,13 @@ async function refreshTree(): Promise<boolean> {
   const ok = await editor.loadFileTree(true)
   if (ok) {
     status.hydrateFromTree(editor.fileTree)
-    reconcileOpenTabsWithTree()
+    await reconcileOpenTabsWithTree()
   }
   return ok
 }
+
+/** 时间线「查看当前版本」为已删除文件打开的空缓冲标签：文件尚不存在但在树中也应保留，直到保存重建/用户关闭 */
+const detachedPaths = new Set<string>()
 
 function collectTreeFilePaths(nodes: FileTreeNodeData[], target: Set<string>): void {
   for (const node of nodes) {
@@ -2161,40 +2165,52 @@ function collectTreeFilePaths(nodes: FileTreeNodeData[], target: Set<string>): v
 
 /** 关闭在当前文件树中已不存在的普通文件/图片标签（版本对比标签保留）。
  *  路径不存在的脏标签同样关闭：待执行防抖保存已取消，不会把旧路径重新写回来。 */
-function reconcileOpenTabsWithTree(): void {
+async function reconcileOpenTabsWithTree(): Promise<void> {
   const aliveFiles = new Set<string>()
   collectTreeFilePaths(editor.fileTree, aliveFiles)
+  for (const path of [...detachedPaths]) {
+    if (aliveFiles.has(path)) detachedPaths.delete(path)
+  }
   const missing = editor.tabs.filter(tab => (
     tab.kind !== 'diff'
     && tab.id === tab.path
     && !aliveFiles.has(tab.path)
     && !isRemappingPath(tab.path)
+    && !detachedPaths.has(tab.path)
   ))
   if (missing.length === 0) return
-  const activeId = editor.activeTabId
   let closedActive = ''
   let closedDirty = 0
   for (const tab of missing) {
+    if (!editor.tabs.some(item => item.id === tab.id)) continue
     const state = editor.editorContents[tab.id]?.saveState ?? 'clean'
     if (state === 'saving') {
-      // 在途保存结束后再关闭，避免 saving 态滞留与写回执悬空
+      // 在途保存结束后再判断：保存成功即为已保存态，不应误报丢弃未保存修改
       const chain = tabWriteChains.get(tab.id)
       void (chain ?? Promise.resolve(false)).catch(() => false).then(() => {
-        if (editor.tabs.some(item => item.id === tab.id)) closeStaleTab(tab.id, tab.path, true)
-        reconcileOpenTabsWithTree()
+        if (!editor.tabs.some(item => item.id === tab.id)) return
+        const finalState = editor.editorContents[tab.id]?.saveState ?? 'clean'
+        closeStaleTab(tab.id, tab.path, finalState === 'dirty')
+        void reconcileOpenTabsWithTree()
       })
       continue
     }
-    if (tab.id === activeId) closedActive = tab.name
-    if (state === 'dirty' || state === 'saved') {
-      if (state === 'dirty') closedDirty += 1
+    // 树读取瞬态跳过目录时文件仍在磁盘：先确认缺失再关闭，避免误关未保存标签
+    if (tab.kind !== 'image') {
+      try {
+        await window.inkmind.editor.readFile(tab.path)
+        continue
+      } catch (error) {
+        if (!isMissingFileError(error)) continue
+      }
+      if (!editor.tabs.some(item => item.id === tab.id)) continue
     }
+    if (tab.id === editor.activeTabId) closedActive = tab.name
+    if (state === 'dirty') closedDirty += 1
     closeStaleTab(tab.id, tab.path, state === 'dirty')
   }
-  if (missing.length > 0) {
-    const label = closedActive || (closedDirty > 0 ? `${closedDirty} 个未保存文件` : '')
-    if (label) message.info(`原路径已不存在，已自动关闭：${label}`)
-  }
+  const label = closedActive || (closedDirty > 0 ? `${closedDirty} 个未保存文件` : '')
+  if (label) message.info(`原路径已不存在，已自动关闭：${label}`)
 }
 
 function closeStaleTab(tabId: string, tabPath: string, hadDirty: boolean): void {
@@ -2204,6 +2220,7 @@ function closeStaleTab(tabId: string, tabPath: string, hadDirty: boolean): void 
   fileChangeReadSequences.delete(tabId)
   diskDivergencePaths.delete(tabPath)
   clearSelfWrite(tabPath)
+  detachedPaths.delete(tabPath)
   editor.closeTab(tabId)
   if (hadDirty) message.warning(`文件「${tabPath}」原路径已不存在，未保存的标签修改已随标签关闭丢弃`)
 }
@@ -2252,7 +2269,7 @@ async function handleViewCurrent(path: string) {
 async function refreshTreeExplicit() {
   if (await editor.loadFileTree()) {
     status.hydrateFromTree(editor.fileTree)
-    reconcileOpenTabsWithTree()
+    await reconcileOpenTabsWithTree()
   }
 }
 
@@ -3115,6 +3132,7 @@ async function ensureTabForPath(path: string, options?: { missingAsEmpty?: boole
       if (options?.missingAsEmpty && isMissingFileError(error)) {
         const emptyTab = fileTabForPath(path)
         if (!emptyTab) return false
+        detachedPaths.add(path)
         editor.setTabContent(emptyTab.id, '', false)
         syncWordCountBaseline(path, '')
         return true
@@ -3726,6 +3744,7 @@ const modalDialogOpen = computed(() => Boolean(
   || replaceReportVisible.value
   || scriptPreviewOpen.value
   || renameBookVisible.value
+  || projectWritingParamsVisible.value
   || writing.rewriteDialogOpen
   || writing.batchDialogOpen
   || coverGeneration.visible.value
@@ -3902,10 +3921,11 @@ const stickyMounted = reactive({
   floating: false,
   coverGenerate: false,
   renameBook: false,
+  projectWritingParams: false,
 })
 watch(
-  [createDialogVisible, () => writing.rewriteDialogOpen, () => writing.batchDialogOpen, () => workflow.panelOpen, () => floating.open, () => coverGeneration.visible.value, renameBookVisible],
-  ([createEntry, articleRewrite, batchGenerate, workflowOpen, floatingOpen, coverGenerate, renameBook]) => {
+  [createDialogVisible, () => writing.rewriteDialogOpen, () => writing.batchDialogOpen, () => workflow.panelOpen, () => floating.open, () => coverGeneration.visible.value, renameBookVisible, projectWritingParamsVisible],
+  ([createEntry, articleRewrite, batchGenerate, workflowOpen, floatingOpen, coverGenerate, renameBook, projectWritingParams]) => {
     if (createEntry) stickyMounted.createEntry = true
     if (articleRewrite) stickyMounted.articleRewrite = true
     if (batchGenerate) stickyMounted.batchGenerate = true
@@ -3913,6 +3933,7 @@ watch(
     if (floatingOpen) stickyMounted.floating = true
     if (coverGenerate) stickyMounted.coverGenerate = true
     if (renameBook) stickyMounted.renameBook = true
+    if (projectWritingParams) stickyMounted.projectWritingParams = true
   },
   { immediate: true }
 )
@@ -4692,6 +4713,7 @@ onMounted(() => {
     else if (payload.kind === 'modelList') { void chat.loadSessionModels(); void floating.loadSessionModels(); chat.refreshModelPreview(); floating.refreshModelPreview() }
     else if (payload.kind === 'fontSizes') void fontSizeStore.reload()
     else if (payload.kind === 'customAgents') { void chat.loadAgents(); void agentSuggestionsStore.reload() }
+    else if (payload.kind === 'writingParams') writingParamsRevision.value += 1
   })
   // 记忆宽度可能来自更宽的窗口：进入时按当前视口收敛一次，窗口缩小时同步回收，保证编辑区最小宽度
   fitWidthsToViewport()

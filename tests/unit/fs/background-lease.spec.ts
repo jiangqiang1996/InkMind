@@ -126,6 +126,14 @@ describe('hasForeignLiveTaskLease', () => {
     expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
   })
 
+  it('同一目录不同写法：心跳表归一命中，不把本进程活跃租约误判为死租约删除', () => {
+    acquireBackgroundTaskLease(join(novelDir, '.'), 'task-1')
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
+    expect(existsSync(leaseFileOf(novelDir, 'task-1'))).toBe(true)
+    releaseBackgroundTaskLease(novelDir, 'task-1')
+    expect(existsSync(leaseFileOf(novelDir, 'task-1'))).toBe(false)
+  })
+
   it('外部进程存活租约：true（守卫据此拒绝删书）', () => {
     stubKill('alive')
     writeForeignLease(novelDir, 'foreign', { pid: 424242, at: new Date().toISOString() })

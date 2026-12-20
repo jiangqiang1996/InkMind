@@ -574,7 +574,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     run: async (args) => {
       const namespace = String(args.namespace)
       await savePublicSettingsSection(namespace, (args.section ?? {}) as Record<string, unknown>)
-      broadcastConfigChanged()
+      broadcastConfigChanged(namespace === 'writing' || namespace === 'builtin-tools' ? 'writingParams' : 'skillBindings')
       return { success: true, namespace }
     },
   },

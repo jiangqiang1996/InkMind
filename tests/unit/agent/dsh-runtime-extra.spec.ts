@@ -2610,6 +2610,31 @@ describe('createDshSession 失败路径', () => {
     } as Parameters<typeof createDshSession>[0])).rejects.toThrow('代理「custom-novel」不适用于当前剧本项目')
   })
 
+  it('自定义代理域与作品类型匹配：会话身份携带 agentDomain，子会话继承', async () => {
+    const dir = nextDir()
+    const novelCwd = join(dir, '..', 'novel-project-custom')
+    await mkdir(join(novelCwd, C().dirNames.volumeOutline), { recursive: true })
+    mockFindCustomAgent.mockResolvedValue({
+      id: 'custom-novel-editor', domain: 'novel', model: { id: 'deepseek:deepseek-chat' },
+    })
+    const session = await createDshSession({
+      agentDir: dir, cwd: novelCwd, agentId: 'custom-novel-editor',
+      scope: { novelId: 'n1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
+    } as Parameters<typeof createDshSession>[0])
+    const { agent } = lastCreated()
+    expect(h.state.identities.get(agent)).toMatchObject({
+      agentId: 'custom-novel-editor', projectKind: 'novel', agentDomain: 'novel',
+    })
+    const ctx = h.state.contexts[h.state.contexts.length - 1]
+    ctx.agents.get.mockReturnValue(agent)
+    const childCtx = h.makeAgentCtx()
+    const child = { id: 'child-custom', ctx: childCtx, session: { header: { parentSession: agent.session.id } } }
+    ctx.emit('agent/created', { agent: child })
+    expect(h.state.identities.get(child)).toMatchObject({ agentDomain: 'novel', projectKind: 'novel' })
+    await session.dispose()
+    mockFindCustomAgent.mockResolvedValue(null)
+  })
+
   it('agents.create 失败：透出错误', async () => {
     h.state.failCreate = new Error('代理创建失败')
     const dir = nextDir()

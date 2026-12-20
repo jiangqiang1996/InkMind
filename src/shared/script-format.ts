@@ -15,7 +15,7 @@ import { C } from './app-config.js'
 import { splitChapterFileName } from './chapter-title.js'
 import { normalizePathSegmentForCompare } from './rel-path.js'
 import { countWords } from './word-count.js'
-import { parseWordRange, type WordRange } from './writing-range.js'
+import type { WordRange } from './writing-range.js'
 
 /** 剧本单元类型（〔集〕/〔幕〕/〔片〕/〔场〕） */
 export type ScriptUnitKind = '集' | '幕' | '片' | '场' | '单元'
@@ -252,7 +252,7 @@ export function isScriptFileName(fileName: string): boolean {
   return fileName.toLowerCase().endsWith(ext)
 }
 
-/** 路径是否剧本正文（顶层 正文/ 下的 .script）：写入闸门、编辑器路由与树图标共用 */
+/** 路径是否剧本正文（顶层 剧本/ 下的 .script）：写入闸门、编辑器路由与树图标共用 */
 export function isScriptPath(relPath: string): boolean {
   if (!isScriptFileName(relPath)) return false
   const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
@@ -260,8 +260,8 @@ export function isScriptPath(relPath: string): boolean {
   return normalizePathSegmentForCompare(segments[0]) === normalizePathSegmentForCompare(dirs().screenplayBody)
 }
 
-/** 路径是否位于某层 正文/ 下且为 .script（含工作空间列表页的 `<作品目录>/正文/x.script` 与
- *  `资料库/来源参考/正文/x.script`）。注意写入闸门仍需顶层 `正文/`：使用 isScriptPath。 */
+/** 路径是否位于某层 剧本/ 下且为 .script（含工作空间列表页的 `<作品目录>/剧本/x.script` 与
+ *  `资料库/来源参考/剧本/x.script`）。注意写入闸门仍需顶层 `剧本/`：使用 isScriptPath。 */
 export function isScriptBodyPath(relPath: string): boolean {
   if (!isScriptFileName(relPath)) return false
   const segments = posix(relPath).split('/').filter(segment => segment !== '' && segment !== '.')
@@ -300,7 +300,7 @@ export function scriptOutlineCandidates(scriptRelPath: string): string[] {
   const bodyIndex = segments.findIndex(segment => normalizePathSegmentForCompare(segment) === bodyDir)
   if (bodyIndex < 0) return []
   const prefix = segments.slice(0, bodyIndex)
-  // 保留正文下的卷/分组子目录：正文/第一卷/0001-x.script → 集纲/第一卷/0001-x.*
+  // 保留剧本目录下的分组子目录：剧本/第一卷/0001-x.script → 集纲/第一卷/0001-x.*
   const middle = segments.slice(bodyIndex + 1, -1)
   const stem = stemOf(scriptRelPath)
   const formats = C().outlineFormats
@@ -308,7 +308,7 @@ export function scriptOutlineCandidates(scriptRelPath: string): string[] {
     .map(ext => [...prefix, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
 }
 
-/** 集纲/NNNN-标题.* → 正文/NNNN-标题.script（同构映射；保留来源副本前缀，用于工作流锚点） */
+/** 集纲/NNNN-标题.* → 剧本/NNNN-标题.script（同构映射；保留来源副本前缀，用于工作流锚点） */
 export function scriptBodyPathForOutline(outlineRelPath: string): string | null {
   const d = dirs()
   const segments = posix(outlineRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
@@ -762,7 +762,10 @@ export function serializeScript(doc: ScriptDocument): string {
     const hash = singleLine(target.hash)
     lines.push(`〔已小说化〕${path}${hash ? ` ${hash}` : ''}`)
   }
-  for (const hook of doc.header.hooks) lines.push(`〔钩子〕${singleLine(hook)}`)
+  for (const hook of doc.header.hooks) {
+    const text = singleLine(hook)
+    if (text) lines.push(`〔钩子〕${text}`)
+  }
   for (const [key, value] of Object.entries(doc.header.fields)) {
     lines.push(`〔${singleLine(key)}〕${singleLine(value)}`)
   }
@@ -841,6 +844,20 @@ export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): Scr
   return { words, seconds, scenes, sceneSeconds, ok: words.ok && seconds.ok && scenes.ok && sceneSeconds.ok }
 }
 
+/** 剧本区间值解析：兼容项目设定里的单值区间（a-a，目标值明确时 min=max），其余口径与字数区间一致 */
+function parseScriptRange(value: string | null | undefined): WordRange | null {
+  if (typeof value !== 'string') return null
+  const parts = value.trim().split(C().writing.rangeSeparator)
+  if (parts.length !== 2) return null
+  const [rawMin, rawMax] = parts
+  if (!/^\d+$/.test(rawMin) || !/^\d+$/.test(rawMax)) return null
+  const min = Number(rawMin)
+  const max = Number(rawMax)
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) return null
+  if (min > max || max > C().writing.rangeMaxValue) return null
+  return { min, max }
+}
+
 /** 生效区间：落盘值合法时使用，否则回退出厂默认；出厂默认损坏时按无上限兜底 */
 export function effectiveScriptRanges(
   rawWords?: string | null,
@@ -849,10 +866,10 @@ export function effectiveScriptRanges(
   rawSceneSeconds?: string | null,
 ): ScriptRanges {
   const cfg = scriptCfg()
-  const words = parseWordRange(rawWords) ?? parseWordRange(cfg.defaultEpisodeWords) ?? undefined
-  const seconds = parseWordRange(rawSeconds) ?? parseWordRange(cfg.defaultEpisodeSeconds) ?? undefined
-  const scenes = parseWordRange(rawScenes) ?? parseWordRange(cfg.defaultSceneCount) ?? undefined
-  const sceneSeconds = parseWordRange(rawSceneSeconds) ?? parseWordRange(cfg.defaultSceneSeconds) ?? undefined
+  const words = parseScriptRange(rawWords) ?? parseScriptRange(cfg.defaultEpisodeWords) ?? undefined
+  const seconds = parseScriptRange(rawSeconds) ?? parseScriptRange(cfg.defaultEpisodeSeconds) ?? undefined
+  const scenes = parseScriptRange(rawScenes) ?? parseScriptRange(cfg.defaultSceneCount) ?? undefined
+  const sceneSeconds = parseScriptRange(rawSceneSeconds) ?? parseScriptRange(cfg.defaultSceneSeconds) ?? undefined
   return { words, seconds, scenes, sceneSeconds }
 }
 

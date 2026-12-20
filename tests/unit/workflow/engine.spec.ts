@@ -429,6 +429,23 @@ describe('WorkflowEngine · 循环节点', () => {
     expect(run.nodeStates['l-1']!.status).toBe('failed')
   })
 
+  it('循环体进入另一个循环：确定性失败，不无限压栈重跑', async () => {
+    const graph: WorkflowGraph = {
+      entryNodeId: 'l-1',
+      nodes: [loop('l-1', ['a']), loop('l-2', ['b']), prompt('p-1')],
+      edges: [
+        { id: 'e-1', from: 'l-1', to: 'p-1', when: 'always' },
+        { id: 'e-2', from: 'p-1', to: 'l-2', when: 'always' },
+        { id: 'e-3', from: 'l-2', to: 'p-1', when: 'always' },
+      ],
+    }
+    const { run } = await startEngine(graph)
+    expect(run.status).toBe('failed')
+    expect(run.terminalReason).toContain('嵌套')
+    expect(run.loopStack).toHaveLength(1)
+    expect(mocks.executeNodeAttempt).toHaveBeenCalledTimes(1)
+  })
+
   it('在循环外使用 {{item}} 或替换后路径非法：确定性失败且不执行模型', async () => {
     const outside = await startEngine({
       entryNodeId: 'p-1',
@@ -897,7 +914,7 @@ describe('WorkflowEngine · 续跑上下文与终态收口补充', () => {
 })
 
 describe('WorkflowEngine · 持久化失败容错', () => {
-  it('writeRun 持久化失败记录日志并继续；尝试详情写失败留痕', async () => {
+  it('writeRun 持续失败：中途容错继续执行、尝试详情留痕；终态落盘失败以 failed 收口不虚报 completed', async () => {
     const graph: WorkflowGraph = { entryNodeId: 'p-1', nodes: [prompt('p-1')], edges: [] }
     const runId = 'run-persist-fail'
     await mkdir(join(cwd, '.inkmind', C().paths.workflowRunsDir), { recursive: true })
@@ -910,8 +927,15 @@ describe('WorkflowEngine · 持久化失败容错', () => {
     expect(entry.isFinished()).toBe(true)
     expect(mocks.writeLog).toHaveBeenCalledWith('error', 'workflow', expect.stringContaining('run_persist_failed'))
     expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('attempt_detail_persist_failed'))
-    expect(sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_COMPLETE).at(-1)!.payload).toMatchObject({ runId, status: 'completed' })
+    expect(sent.filter(item => item.channel === C().ipcChannels.WORKFLOW_COMPLETE).at(-1)!.payload).toMatchObject({
+      runId,
+      status: 'failed',
+      terminalReason: '运行已完成但最终状态写入失败，重启后将从最近的持久化检查点恢复',
+    })
+    expect(entry.run().status).toBe('failed')
     expect(await readRun(cwd, 'nv-1', runId)).toBeNull()
+    // 节点执行仍完成（未因中途检查点失败丢弃昂贵代理工作）
+    expect(mocks.executeNodeAttempt).toHaveBeenCalledTimes(1)
   })
 
   it('writeAttemptDetail 成功但 writeHandoff 失败：记录警告并继续完成运行', async () => {

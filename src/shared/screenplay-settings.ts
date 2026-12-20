@@ -6,7 +6,7 @@
 // - 设计/视觉资产/{00-资产索引.md,角色/,场景/,道具/}
 // - 总纲/（一季总纲）
 // - 集纲/（每 x 集大纲，x 可为 1 至任意正整数）
-// - 正文/（分集 .script）
+// - 剧本/（分集 .script）
 // - 伏笔/连续性台账.md
 // - 资料库/
 //
@@ -164,10 +164,10 @@ export function parseDurationSecondsRange(raw: string): WordRange | null {
   const parts = cleaned.split(/[-–—~～至到]/)
   if (parts.length === 0 || parts.length > 2 || parts.some(part => part === '')) return null
   const toSeconds = (token: string): number | null => {
-    if (/^\d+(?:\.\d+)?$/.test(token)) return Number(token) * defaultUnitSeconds
+    if (/^\d+(?:\.\d+)?$/.test(token)) return Math.round(Number(token) * defaultUnitSeconds)
     const matched = /^(?:(\d+(?:\.\d+)?)(?:分钟|分|min))?(?:(\d+(?:\.\d+)?)(?:秒钟|秒|s))?$/.exec(token)
     if (!matched || (!matched[1] && !matched[2])) return null
-    return Number(matched[1] ?? 0) * 60 + Number(matched[2] ?? 0)
+    return Math.round(Number(matched[1] ?? 0) * 60 + Number(matched[2] ?? 0))
   }
   const min = toSeconds(parts[0] ?? '')
   const max = parts.length === 2 ? toSeconds(parts[1] ?? '') : min
@@ -217,22 +217,3 @@ export function parseScreenplaySettings(markdown: string): ScreenplayProjectSett
   return result
 }
 
-/** 合并全局缺省区间与项目设定：项目设定有效时覆盖全局区间 */
-export function mergeScreenplayRanges(base: {
-  words?: WordRange
-  seconds?: WordRange
-  scenes?: WordRange
-  sceneSeconds?: WordRange
-}, project: ScreenplayProjectSettings | null): {
-  words?: WordRange
-  seconds?: WordRange
-  scenes?: WordRange
-  sceneSeconds?: WordRange
-} {
-  return {
-    ...(project?.episodeWords ? { words: project.episodeWords } : base.words ? { words: base.words } : {}),
-    ...(project?.episodeSeconds ? { seconds: project.episodeSeconds } : base.seconds ? { seconds: base.seconds } : {}),
-    ...(project?.sceneCount ? { scenes: project.sceneCount } : base.scenes ? { scenes: base.scenes } : {}),
-    ...(project?.sceneSeconds ? { sceneSeconds: project.sceneSeconds } : base.sceneSeconds ? { sceneSeconds: base.sceneSeconds } : {}),
-  }
-}

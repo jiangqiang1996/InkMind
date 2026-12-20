@@ -12,7 +12,7 @@
 // 落点（写入侧）：内置代理的绑定存工作空间 tool-bindings.json 矩阵，自定义代理的绑定存
 // 注册表记录内 tools——运行时 loadAgentToolBindings 对两族各读各的落点，写错一侧等于静默
 // 不生效，故写入入口一律经 updateAgentToolBindings 编排，不各自拼落盘逻辑。
-import { isMcpWildcard, mcpServerOf } from '../../shared/tool-catalog.js'
+import { isMcpWildcard, mcpServerNamespace, mcpServerOf } from '../../shared/tool-catalog.js'
 import { C } from '../../shared/app-config.js'
 
 /** 归一上下文（调用方负责取数：本模块零 IO、零全局依赖，可单测） */
@@ -104,7 +104,8 @@ export async function normalizeAgentToolBindings(
     import('../agent/tool-binding.js'),
   ])
   const registered = new Set(runtimeToolNames())
-  const knownServers = new Set(Object.keys(await getMcpServers()))
+  // 工具名里的服务器段是归一后的命名空间（mcp__<namespace>__<tool>），已知清单须用同一口径
+  const knownServers = new Set(Object.keys(await getMcpServers()).map(mcpServerNamespace))
   const connectedServers = new Set<string>()
   for (const name of registered) {
     const server = mcpServerOf(name)

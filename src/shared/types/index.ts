@@ -477,6 +477,6 @@ export interface GlobalSettingsSaveRequest {
  *  主进程广播给全部窗口（kind 指明变更域，接收方按需重新加载对应 store）。
  *  modelList = 模型清单发生变化。 */
 export interface RendererConfigChangedPayload {
-  kind: 'selectionActions' | 'agentSuggestions' | 'skillBindings' | 'modelBindings' | 'fontSizes' | 'customAgents' | 'modelList' | 'approvalMode' | 'author'
+  kind: 'selectionActions' | 'agentSuggestions' | 'skillBindings' | 'modelBindings' | 'fontSizes' | 'customAgents' | 'modelList' | 'approvalMode' | 'author' | 'writingParams'
 }
 

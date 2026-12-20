@@ -10,6 +10,17 @@ import { invalidateApprovalModeCache } from '../agent/approval-host.js'
 import { notifySettingsChanged } from '../settings/runtime-settings.js'
 import { C } from '../../shared/app-config.js'
 
+/** 恢复出厂执行互斥（设置页 IPC 与对话 factoryReset 执行器共用同一把进程级闸门） */
+let factoryResetRunning = false
+
+export function isFactoryResetRunning(): boolean {
+  return factoryResetRunning
+}
+
+export function markFactoryResetRunning(running: boolean): void {
+  factoryResetRunning = running
+}
+
 export async function applyFactoryResetRuntimeRefresh(windowManager: WindowManager): Promise<void> {
   // 常量覆盖层随清盘回到出厂：进程内快照重载；主题内存态从刚复位后的配置重新对账
   reloadAppConstants()

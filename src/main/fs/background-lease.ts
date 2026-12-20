@@ -8,12 +8,13 @@
 // 本进程持有的租约在跨进程判定里跳过（pid === process.pid）：本进程在途由内存登记
 // （backgroundCwd / 工作流活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { hashString } from '../../shared/hash.js'
 import { writeLog } from '../logger.js'
 import { writeJsonSync } from './json-ops.js'
+import { filesystemPathKey } from './workspace-path-guard.js'
 
 /** 租约文件形状（与工作流 RunLease 同构：pid + 心跳 ISO 时间戳） */
 interface BackgroundTaskLease {
@@ -30,6 +31,11 @@ function leaseDir(novelDir: string): string {
 
 function leasePath(novelDir: string, taskId: string): string {
   return join(leaseDir(novelDir), `${taskId}.json`)
+}
+
+/** 心跳表键：绝对路径归一并按平台文件系统大小写口径折叠，避免同一目录不同写法互相失配 */
+function heartbeatKey(path: string): string {
+  return filesystemPathKey(resolve(path))
 }
 
 /** taskId 取自代码侧生成（delegate-<ts>-<uuid> / chat 任务 id），防御性消毒：
@@ -71,20 +77,22 @@ export function acquireBackgroundTaskLease(novelDir: string, taskId: string): vo
     }
   }
   write()
-  if (heartbeats.has(path)) return
+  const key = heartbeatKey(path)
+  if (heartbeats.has(key)) return
   const timer = setInterval(write, C().misc.backgroundLeaseHeartbeatMs)
   timer.unref?.()
-  heartbeats.set(path, timer)
+  heartbeats.set(key, timer)
 }
 
 /** 收尾撤租约（幂等）：停心跳、删自己的租约文件。 */
 export function releaseBackgroundTaskLease(novelDir: string, taskId: string): void {
   const id = safeTaskId(taskId)
   const path = leasePath(novelDir, id)
-  const timer = heartbeats.get(path)
+  const key = heartbeatKey(path)
+  const timer = heartbeats.get(key)
   if (timer) {
     clearInterval(timer)
-    heartbeats.delete(path)
+    heartbeats.delete(key)
   }
   try {
     rmSync(path, { force: true })
@@ -131,7 +139,7 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
     }
     if (lease.pid === process.pid) {
       // 仅本进程仍在心跳表内的活跃租约跳过；同 PID 但无心跳的是崩溃残留/PID 复用，按死租约清理
-      if (heartbeats.has(path)) continue
+      if (heartbeats.has(heartbeatKey(path))) continue
       try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
       continue
     }

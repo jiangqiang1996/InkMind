@@ -117,4 +117,15 @@ describe('readArtifactFacts', () => {
     const facts = await readArtifactFacts(cwd, ['正文\\001.txt'])
     expect(facts).toEqual([expect.objectContaining({ path: '正文\\001.txt', exists: true, bytes: 6 })])
   })
+
+  it('截断在多字节字符中间的文件不污染后续文件解码', async () => {
+    await mkdir(join(cwd, '正文'), { recursive: true })
+    const maxBytes = C().workflow.artifactReadMaxBytes
+    await writeFile(join(cwd, '正文', 'truncated.txt'), `${'a'.repeat(maxBytes - 1)}中`, 'utf-8')
+    await writeFile(join(cwd, '正文', 'next.txt'), '好', 'utf-8')
+    const facts = await readArtifactFacts(cwd, ['正文/truncated.txt', '正文/next.txt'])
+    expect(facts[1]).toEqual(expect.objectContaining({
+      path: '正文/next.txt', exists: true, bytes: 3, chars: 1, excerpt: '好',
+    }))
+  })
 })

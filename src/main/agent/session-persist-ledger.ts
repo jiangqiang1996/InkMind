@@ -55,13 +55,33 @@ export async function readSessionPersistLedger(cwd: string, novelId: string): Pr
   return pending
 }
 
-/** 落盘台账（best-effort：失败留痕不抛，下一次变更会整体重写） */
-export async function writeSessionPersistLedger(cwd: string, entries: PersistLedger): Promise<void> {
-  try {
-    const record: Record<string, PersistLedgerEntry> = {}
-    for (const [historyKey, entry] of entries) record[historyKey] = entry
-    await writeJson(ledgerPath(cwd), record)
-  } catch (error) {
-    writeLog('warn', 'agent', `session_persist_ledger_write_failed cwd=${cwd}: ${describeError(error)}`)
+/** 同台账路径的写入串行链：磁盘原子替换与后续读取竞争、或两个 manager 实例交替写时，
+ *  晚提交的旧快照绝不能覆盖新快照。 */
+const writeChains = new Map<string, Promise<void>>()
+/** 瞬时文件占用（Windows 杀软/索引/轮询读取）重试次数：在原子写自带 rename 重试之上的外层兜底 */
+const WRITE_ATTEMPTS = 3
+const WRITE_RETRY_DELAY_MS = 40
+
+/** 落盘台账（best-effort：失败留痕不抛，下一次变更会整体重写）。按路径串行 + 瞬时占用重试。 */
+export function writeSessionPersistLedger(cwd: string, entries: PersistLedger): Promise<void> {
+  const path = ledgerPath(cwd)
+  const record: Record<string, PersistLedgerEntry> = {}
+  for (const [historyKey, entry] of entries) record[historyKey] = entry
+  const run = async (): Promise<void> => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await writeJson(path, record)
+        return
+      } catch (error) {
+        if (attempt >= WRITE_ATTEMPTS) {
+          writeLog('warn', 'agent', `session_persist_ledger_write_failed cwd=${cwd}: ${describeError(error)}`)
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, WRITE_RETRY_DELAY_MS * attempt))
+      }
+    }
   }
+  const next = (writeChains.get(path) ?? Promise.resolve()).then(run, run)
+  writeChains.set(path, next)
+  return next
 }

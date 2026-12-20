@@ -216,6 +216,30 @@ describe('initTrayFeature / shutdownTrayFeature', () => {
     await vi.waitFor(() => expect(trayInstances[0].destroyed).toBe(true))
   })
 
+  it('并发收敛串行落定：后一次读取在前一次应用之后，最终态为最后一次写入', async () => {
+    const wm = makeWindowManager()
+    initTrayFeature(wm)
+    await saveTraySettings({ enabled: true })
+    await saveTraySettings({ enabled: false })
+    await saveTraySettings({ enabled: true })
+    await vi.waitFor(() => expect(trayInstances.filter(tray => !tray.destroyed)).toHaveLength(1))
+    const live = trayInstances.filter(tray => !tray.destroyed)
+    expect(live).toHaveLength(1)
+    expect(isTrayCloseToTray()).toBe(true)
+  })
+
+  it('shutdown 后在途读盘返回不再重建托盘（旧代际同步作废）', async () => {
+    let releaseRoot!: (value: string) => void
+    const pendingRoot = new Promise<string>(resolve => { releaseRoot = resolve })
+    mockGetWorkspaceRoot.mockReturnValueOnce(pendingRoot)
+    const pending = syncTrayFeature()
+    shutdownTrayFeature()
+    releaseRoot(workspaceRoot)
+    await pending
+    expect(trayInstances.filter(tray => !tray.destroyed)).toHaveLength(0)
+    expect(isTrayCloseToTray()).toBe(false)
+  })
+
   it('shutdownTrayFeature：销毁托盘 + 摘除订阅（此后写盘不再创建）+ 清派生位', async () => {
     const wm = makeWindowManager()
     initTrayFeature(wm)

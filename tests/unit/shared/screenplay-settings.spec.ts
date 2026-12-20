@@ -4,7 +4,6 @@ import { describe, it, expect } from 'vitest'
 import { C } from '../../../src/shared/app-config'
 import {
   parseScreenplaySettings,
-  mergeScreenplayRanges,
   screenplaySettingsDir,
   screenplaySettingsPath,
   screenplayCharacterPath,
@@ -84,6 +83,7 @@ describe('screenplay-settings / 解析', () => {
     expect(parseDurationSecondsRange('60秒-120秒')).toEqual({ min: 60, max: 120 })
     expect(parseDurationSecondsRange('45分钟-60分钟')).toEqual({ min: 2700, max: 3600 })
     expect(parseDurationSecondsRange('1.5分钟')).toEqual({ min: 90, max: 90 })
+    expect(parseDurationSecondsRange('0.7分钟')).toEqual({ min: 42, max: 42 })
     expect(parseDurationSecondsRange('（60-120 秒）')).toEqual({ min: 60, max: 120 })
     expect(parseScreenplaySettings('- 单集时长：（60-120 秒）').episodeSeconds).toEqual({ min: 60, max: 120 })
     expect(parseDurationSecondsRange('90秒（按平台要求）')).toEqual({ min: 90, max: 90 })
@@ -103,21 +103,4 @@ describe('screenplay-settings / 解析', () => {
     expect(parseScreenplaySettings('- 大纲分组：按批次').outlineBatch).toBeNull()
   })
 
-  it('合并全局缺省与项目设定：只在项目项有效时覆盖', () => {
-    const base = {
-      words: { min: 300, max: 600 },
-      seconds: { min: 60, max: 120 },
-      scenes: { min: 3, max: 6 },
-      sceneSeconds: { min: 1, max: 15 },
-    }
-    expect(mergeScreenplayRanges(base, null)).toEqual(base)
-    expect(mergeScreenplayRanges(base, {
-      ...parseScreenplaySettings('- 单集时长：2-3 分钟\n- 大纲分组：每 2 集一纲'),
-    })).toEqual({
-      words: { min: 300, max: 600 },
-      seconds: { min: 120, max: 180 },
-      scenes: { min: 3, max: 6 },
-      sceneSeconds: { min: 1, max: 15 },
-    })
-  })
 })

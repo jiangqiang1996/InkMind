@@ -297,6 +297,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
         }
         const inspected = await inspectScriptFile({ novelId: target.novelId, cwd: target.cwd }, target.relPath, targetRanges)
         if (!inspected.ok) {
+          allValid = false
           files.push({ path: rawPath, error: inspected.reason })
           continue
         }

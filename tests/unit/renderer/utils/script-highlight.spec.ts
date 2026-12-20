@@ -56,6 +56,10 @@ describe('script-highlight', () => {
 音效：雷声
 音乐：钢琴
 镜头：特写
+美术：老宅书房
+造型：沈砚
+道具：煤油灯
+特效：雨幕
 -> 外景 街道 日
 切至：外景 码头 夜
 沈砚：把灯点上。
@@ -67,7 +71,8 @@ describe('script-highlight', () => {
     for (const selector of [
       '.cm-script-meta', '.cm-script-scene', '.cm-script-cast', '.cm-script-action',
       '.cm-script-narration', '.cm-script-subtitle', '.cm-script-sfx', '.cm-script-music',
-      '.cm-script-shot', '.cm-script-transition', '.cm-script-dialogue',
+      '.cm-script-shot', '.cm-script-art', '.cm-script-styling', '.cm-script-prop', '.cm-script-vfx',
+      '.cm-script-transition', '.cm-script-dialogue',
     ]) {
       expect(parent.querySelector(selector), selector).toBeTruthy()
     }

@@ -200,6 +200,15 @@ describe('MCP 创作事务适配执行体', () => {
     }) as { scenes: number; addedLines: number }
     expect(patched.scenes).toBe(3)
     expect(await readFile(join(screenplay.path, rel), 'utf-8')).toContain('把灯点上，别惊动旁人。')
+
+    // 含格式错误的剧本 inspect：issues 非空时走 some 判断并标记不通过
+    const badRel = `${C().dirNames.screenplayBody}/0009-坏格式.script`
+    await writeFile(join(screenplay.path, badRel), '〔集〕第1集 坏格式\n\n场1 内景 房间 夜\n> 动作。\n场1 外景 街道 夜\n> 动作。\n', 'utf-8')
+    const badInspect = await scriptOperation({ action: 'inspect', novelId: screenplay.id, paths: badRel }) as {
+      ok: boolean; files: Array<{ validation?: { formatOk: boolean } }>
+    }
+    expect(badInspect.ok).toBe(false)
+    expect(badInspect.files[0].validation?.formatOk).toBe(false)
   })
 
   it('剧本事务：缺参/非剧本路径/非法 action 均报可读错误', async () => {
@@ -358,12 +367,13 @@ describe('authoring-ops 错误分支与补充路径', () => {
         '../escape.script',
         `${C().dirNames.screenplayBody}/0002-绝对.script`,
       ],
-    }) as { files: Array<{ error?: string; scenes?: number }> }
+    }) as { ok: boolean; files: Array<{ error?: string; scenes?: number }> }
     expect(inspected.files).toHaveLength(4)
     expect(inspected.files[0].error).toContain('剧本')
     expect(inspected.files[1].error).toContain('读取剧本失败')
     expect(inspected.files[2].error).toBeTruthy()
     expect(inspected.files[3].scenes).toBe(3)
+    expect(inspected.ok).toBe(false)
   })
 
   it('script：无 novelId 的绝对路径解析与 inspect 无有效路径', async () => {
@@ -717,6 +727,14 @@ describe('authoring-ops 错误分支与补充路径', () => {
     expect(flavorOk.files).toHaveLength(1)
     const list = await inspectBodyOperation({ paths: [`${novel.id}/${bodyRel}`], mode: 'format' }) as { files: unknown[] }
     expect(list.files).toHaveLength(1)
+    // 剧本 .script 走 format 体检时附带区间核对（script 分支）
+    const scriptRel = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+    await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: scriptRel, content: SCRIPT_SAMPLE })
+    const scriptInspect = await inspectBodyOperation({ paths: `${screenplay.id}/${scriptRel}`, mode: 'format' }) as {
+      files: Array<{ screenplay?: { ok: boolean; rangeFailures: string[] } }>
+    }
+    expect(scriptInspect.files[0].screenplay?.ok).toBe(true)
+    expect(scriptInspect.files[0].screenplay?.rangeFailures).toEqual([])
     const dirAndMissing = await inspectBodyOperation({
       paths: `${novel.id}/${C().dirNames.mainText},${novel.id}/${C().dirNames.mainText}/9999-缺失.txt`,
       mode: 'format',

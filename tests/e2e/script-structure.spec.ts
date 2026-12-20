@@ -1,5 +1,5 @@
 /**
- * 剧本结构模式 e2e：真实 Electron 中打开 正文/*.script，
+ * 剧本结构模式 e2e：真实 Electron 中打开 剧本/*.script，
  * 验证场景卡片渲染、字段编辑与自动保存、Enter 新增块、结构/源码切换、场次导航。
  * 结构编辑必须与源码编辑共用同一 .script 缓冲与保存车道——磁盘内容才是判定依据。
  */
@@ -11,7 +11,7 @@ import { closeElectronSession, launchElectronSession, type ElectronSession } fro
 import { createNovelViaUI, novelDir, NOVEL_SETUP_TIMEOUT_MS, reopenWorkspace } from './helpers/workspace'
 
 const NOVEL = '剧本结构模式验证'
-const SCRIPT_REL = '正文/0001-夜雨.script'
+const SCRIPT_REL = '剧本/0001-夜雨.script'
 
 const SAMPLE = `〔集〕第1集 夜雨
 
@@ -42,9 +42,9 @@ test.setTimeout(NOVEL_SETUP_TIMEOUT_MS)
 
 test.beforeAll(async () => {
   ctx = await launchElectronSession('script-structure')
-  await createNovelViaUI(ctx.page, NOVEL)
-  await mkdir(SCRIPT_ABS('剧本', '正文'), { recursive: true })
-  await writeFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), SAMPLE, 'utf-8')
+  await createNovelViaUI(ctx.page, NOVEL, { kind: 'screenplay' })
+  await mkdir(SCRIPT_ABS('剧本'), { recursive: true })
+  await writeFile(SCRIPT_ABS('剧本', '0001-夜雨.script'), SAMPLE, 'utf-8')
 })
 
 test.afterAll(async () => {
@@ -56,7 +56,6 @@ test.beforeEach(async () => {
     workspace = await reopenWorkspace(ctx.app, ctx.page, NOVEL)
     const tree = workspace.getByRole('tree', { name: '作品文件树' })
     await tree.locator('.file-tree-node[data-tree-path="剧本"]').click()
-    await tree.locator('.file-tree-node[data-tree-path="正文"]').click()
     await tree.locator(`.file-tree-node[data-tree-path="${SCRIPT_REL}"]`).click()
     await expect(workspace.locator('.file-tab.active')).toContainText('0001-夜雨.script')
     editor = workspace.getByTestId('script-block-editor')
@@ -70,14 +69,14 @@ test('场景卡片、字段编辑与自动保存走同一 .script 车道', async
   await expect(editor.locator('input[aria-label="本场人物"]').first()).toHaveValue('沈砚、管家')
 
   await editor.locator('input[aria-label="地点"]').first().fill('新书房')
-  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
+  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
     .toContain('场1 内景 新书房 夜')
   const actions = editor.locator('textarea[aria-label="动作/画面"]')
   await expect(actions).toHaveCount(2)
   await actions.first().press('Enter')
   await expect(actions).toHaveCount(3)
   await actions.nth(1).fill('门轴发出轻响。')
-  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
+  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
     .toContain('> 门轴发出轻响。')
 })
 
@@ -106,11 +105,11 @@ test('侧栏场次导航在结构模式下定位场景卡片', async () => {
 
 test('场次下移写回磁盘并保持场号可重排', async () => {
   await editor.getByRole('button', { name: '下移本场' }).first().click()
-  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
+  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
     .toMatch(/场2 [^\n]*老宅院[\s\S]*场1 [^\n]*新书房/)
 
   await editor.getByRole('button', { name: '重排场号' }).click()
-  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '正文', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
+  await expect.poll(async () => readFile(SCRIPT_ABS('剧本', '0001-夜雨.script'), 'utf-8'), { timeout: 15_000 })
     .toMatch(/场1 [^\n]*老宅院[\s\S]*场2 [^\n]*新书房/)
 })
 
@@ -133,23 +132,18 @@ test('资料库中的参考 .script 只显示源码面，不暴露受管剧本�
 
 test('新建剧本项目使用独立剧本目录，工作台不提供小说/剧本形态互换', async () => {
   const pureName = '纯剧本目录验证'
-  await ctx.page.bringToFront()
-  await ctx.page.locator('[data-testid="list-kind-tab-screenplay"]').click()
-  await ctx.page.locator('.app-header').getByRole('button', { name: '新建剧本' }).click()
-  const dialog = ctx.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
-  await expect(dialog).toBeVisible()
-  await dialog.locator('.n-radio__label').filter({ hasText: /^剧本$/ }).click()
-  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(pureName)
-  await dialog.getByRole('button', { name: '创建' }).click()
-  await expect(ctx.page.locator('.novel-card').filter({ hasText: pureName })).toBeVisible({ timeout: 30_000 })
+  await createNovelViaUI(ctx.page, pureName, { kind: 'screenplay' })
 
   const dir = novelDir(ctx, pureName)
-  expect(existsSync(join(dir, '剧本', '正文'))).toBe(true)
-  expect(existsSync(join(dir, '剧本', '大纲'))).toBe(true)
-  expect(existsSync(join(dir, '剧本', '视觉资产', '角色'))).toBe(true)
-  expect(existsSync(join(dir, '资料库'))).toBe(true)
-  for (const legacy of ['设计', '总纲', '卷纲', '章纲', '正文', '伏笔']) {
-    expect(existsSync(join(dir, legacy)), legacy).toBe(false)
+  for (const expected of ['设计', '总纲', '集纲', '剧本', '伏笔', '资料库']) {
+    expect(existsSync(join(dir, expected)), expected).toBe(true)
+  }
+  expect(existsSync(join(dir, '设计', '剧本设定', '00-剧本设定.md'))).toBe(true)
+  expect(existsSync(join(dir, '设计', '角色设计', '角色表.md'))).toBe(true)
+  expect(existsSync(join(dir, '设计', '视觉资产', '角色'))).toBe(true)
+  expect(existsSync(join(dir, '伏笔', '连续性台账.md'))).toBe(true)
+  for (const novelOnly of ['卷纲', '章纲', '正文']) {
+    expect(existsSync(join(dir, novelOnly)), novelOnly).toBe(false)
   }
 
   const pureWorkspace = await reopenWorkspace(ctx.app, ctx.page, pureName)

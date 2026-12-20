@@ -9,6 +9,7 @@ import { findCustomAgent } from '../fs/custom-agent-store.js'
 import type { WindowManager } from '../window-manager.js'
 import { requireRecord, requireString } from './validation.js'
 import { assertAgentScopeForSender } from './agent-scope.js'
+import { projectKindOfEvent } from './project-kind-of.js'
 import { writeLog } from '../logger.js'
 import { requireInkmindDir } from './workspace-dir.js'
 
@@ -97,8 +98,7 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     await assertAgentScopeForSender(windowManager, event, agentId)
     const novelId = windowManager.getNovelIdByWebContents(event.sender)
     const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
-    const { detectProjectKind } = await import('../fs/project-kind.js')
-    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    const projectKind = cwd ? await projectKindOfEvent(windowManager, event, cwd) : undefined
     const skills = await resolveSkillsForAgent(agentDir, agentId, { projectKind: projectKind ?? null })
     // 与官方注册表目录同一过滤口径：无描述的技能没有触发条件，模型永远无法按需加载，
     // 斜杠提示也不应把它列出来（否则用户选中后官方 get() 查不到正文）。

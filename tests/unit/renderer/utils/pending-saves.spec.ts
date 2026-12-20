@@ -5,7 +5,6 @@ import {
   flushPendingSavesUnder,
   hasPendingSaveForPath,
   hasPendingSaves,
-  hasPendingSavesUnder,
   registerPendingSave,
 } from '../../../../src/renderer/utils/pending-saves.js'
 
@@ -117,14 +116,11 @@ describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
     const offThrows = registerPendingSave({ hasPending: () => true, flush: vi.fn(), path: () => { throw new Error('路径失效') } })
     const offNoPath = registerPendingSave({ hasPending: () => true, flush: vi.fn() })
     try {
-      expect(hasPendingSavesUnder('正文')).toBe(true)
-      expect(hasPendingSavesUnder('其它')).toBe(false)
       await expect(flushPendingSavesUnder('正文')).resolves.toBe(true)
       expect(flushSelf).toHaveBeenCalledTimes(1)
       expect(flushChild).toHaveBeenCalledTimes(1)
       expect(pendingSelf).toBe(false)
       expect(pendingChild).toBe(false)
-      expect(hasPendingSavesUnder('正文')).toBe(false)
       await expect(flushPendingSavesUnder('正文2')).resolves.toBe(false)
       await expect(flushPendingSavesUnder('其它')).resolves.toBe(true)
     } finally {

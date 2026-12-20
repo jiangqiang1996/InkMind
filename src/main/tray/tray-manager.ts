@@ -14,7 +14,13 @@ import type { WindowManager } from '../window-manager.js'
 let tray: Tray | null = null
 let windowManager: WindowManager | null = null
 let unsubscribeSettings: (() => void) | null = null
-// 创建/销毁按当前态判重，设置订阅与 IPC 保存并发触发时同步天然幂等
+// 收敛串行链：多次 sync 并发触发时按调用顺序逐次落定，后一次读盘必然在前一次应用之后
+let syncChain: Promise<void> = Promise.resolve()
+// 销毁代际：shutdown 后让仍在等待读盘的旧 sync 作废，不得把托盘重新创建出来
+let syncEpoch = 0
+function ignoreRejection(): void {
+  // 错误分支占位：run 自身收口所有失败，保留同一处理器兼容链上异常，不产生未处理的 Promise 拒绝
+}
 
 /** 还原列表窗（托盘点击/菜单共用）：还原失败只留痕（托盘交互无渲染层可弹错误） */
 function restoreListWindow(): void {
@@ -66,17 +72,25 @@ function destroyTray(): void {
 }
 
 /** 按用户意图收敛托盘与收窗派生量（幂等；设置订阅与引导期共用）。
- *  读取失败按关闭处理并留痕：托盘模式是增强行为，配置损坏不得阻断应用 */
-export async function syncTrayFeature(): Promise<void> {
-  let enabled = false
-  try {
-    enabled = (await getTraySettings()).enabled
-  } catch (err) {
-    writeLog('warn', 'main', `托盘设置读取失败（按关闭处理）: ${describeErrorDetail(err)}`)
+ *  读取失败按关闭处理并留痕：托盘模式是增强行为，配置损坏不得阻断应用。
+ *  并发调用按序串行，且已进入销毁收口后的旧调用不得再落盘/创建托盘。 */
+export function syncTrayFeature(): Promise<void> {
+  const epoch = syncEpoch
+  const run = async (): Promise<void> => {
+    let enabled = false
+    try {
+      enabled = (await getTraySettings()).enabled
+    } catch (err) {
+      writeLog('warn', 'main', `托盘设置读取失败（按关闭处理）: ${describeErrorDetail(err)}`)
+    }
+    if (epoch !== syncEpoch) return
+    setTrayCloseToTray(enabled)
+    if (enabled && tray === null) createTray()
+    else if (!enabled && tray !== null) destroyTray()
   }
-  setTrayCloseToTray(enabled)
-  if (enabled && tray === null) createTray()
-  else if (!enabled && tray !== null) destroyTray()
+  const next = syncChain.then(run, run)
+  syncChain = next.then(ignoreRejection, ignoreRejection)
+  return next
 }
 
 /** 引导期装配：登记窗口管理器 + 订阅托盘段变更（设置页保存与外部 MCP set_setting 都经
@@ -94,6 +108,7 @@ export function initTrayFeature(wm: WindowManager): void {
 
 /** 退出收口：摘除设置订阅并销毁托盘（图标残留在通知区会误导用户应用仍在运行） */
 export function shutdownTrayFeature(): void {
+  syncEpoch += 1
   unsubscribeSettings?.()
   unsubscribeSettings = null
   windowManager = null

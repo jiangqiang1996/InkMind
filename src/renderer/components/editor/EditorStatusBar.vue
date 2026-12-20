@@ -114,7 +114,7 @@
           </div>
         </div>
       </div>
-      <span class="editor-status-item typewriter-toggle" :class="{ active: typewriterEnabled }" :title="typewriterEnabled ? '关闭打字机音效' : '开启打字机音效'" role="button" tabindex="0" @click="typewriterSound.toggle()" @keydown.enter.prevent="typewriterSound.toggle()" @keydown.space.prevent="typewriterSound.toggle()">
+      <span class="editor-status-item typewriter-toggle" :class="{ active: typewriterEnabled }" :title="typewriterEnabled ? '关闭打字机音效' : '开启打字机音效'" :aria-label="typewriterEnabled ? '关闭打字机音效' : '开启打字机音效'" :aria-pressed="typewriterEnabled" role="button" tabindex="0" @click="typewriterSound.toggle()" @keydown.enter.prevent="typewriterSound.toggle()" @keydown.space.prevent="typewriterSound.toggle()">
         <n-icon><EarOff v-if="!typewriterEnabled" /><Volume v-else /></n-icon>
       </span>
     </div>

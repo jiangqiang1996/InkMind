@@ -524,16 +524,15 @@ export async function readWritingParams(): Promise<WritingParamsValue> {
     readRaw(screenplayCfg.sceneCountKey),
     readRaw(screenplayCfg.sceneSecondsKey),
   )
-  const defaults = effectiveScriptRanges(null, null, null, null)
   const textOf = (range: { min: number; max: number } | undefined, fallback: string): string =>
     range ? formatWordRange(range) : fallback
   return {
     chapterWords,
     screenplay: {
-      seconds: textOf(effective.seconds ?? defaults.seconds, '60-120'),
-      words: textOf(effective.words ?? defaults.words, '300-600'),
-      scenes: textOf(effective.scenes ?? defaults.scenes, '3-6'),
-      sceneSeconds: textOf(effective.sceneSeconds ?? defaults.sceneSeconds, C().writing.screenplay.defaultSceneSeconds),
+      seconds: textOf(effective.seconds, screenplayCfg.defaultEpisodeSeconds),
+      words: textOf(effective.words, screenplayCfg.defaultEpisodeWords),
+      scenes: textOf(effective.scenes, screenplayCfg.defaultSceneCount),
+      sceneSeconds: textOf(effective.sceneSeconds, screenplayCfg.defaultSceneSeconds),
     },
   }
 }

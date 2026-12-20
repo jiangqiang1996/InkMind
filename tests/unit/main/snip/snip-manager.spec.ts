@@ -577,8 +577,10 @@ describe('SnipManager · 确认/取消与贴图', () => {
     expect(second).toEqual({ success: false, reason: C().snip.ui.selectionTooSmall })
     manager.cancelSelection(overlay.webContents)
     resolveClipboard()
-    await first
+    expect(await first).toEqual({ success: false, reason: C().snip.ui.sessionUnavailable })
     expect(overlay.destroyed).toBe(true)
+    // 取消后不得在剪贴板写入完成时补建贴图窗口
+    expect(h.created).toHaveLength(1)
   })
 
   it('裁剪空图/空 PNG/贴图窗口创建失败都保持选择层可继续操作', async () => {

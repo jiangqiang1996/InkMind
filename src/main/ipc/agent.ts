@@ -15,6 +15,7 @@ import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import type { WindowManager } from '../window-manager.js'
 import { requireRecord, requireString as validateString, requireStringArray, requireRelativePath, optionalHandoff, optionalModelRef, optionalPendingDelivery, optionalThinkingLevel } from './validation.js'
 import { assertAgentScopeForSender } from './agent-scope.js'
+import { projectKindOfEvent } from './project-kind-of.js'
 import { requireVersionId, requireVersionPath } from '../agent/version-paths.js'
 import {
   styleValues,
@@ -432,8 +433,7 @@ export function registerAgentIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.AGENT_LIST, async (event) => {
     const novelId = windowManager.getNovelIdByWebContents(event.sender)
     const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
-    const { detectProjectKind } = await import('../fs/project-kind.js')
-    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    const projectKind = cwd ? await projectKindOfEvent(windowManager, event, cwd) : undefined
     return sessionManager.listAgents(projectKind ?? null)
   })
 

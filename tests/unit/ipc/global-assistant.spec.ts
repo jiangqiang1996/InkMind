@@ -134,13 +134,13 @@ vi.mock('../../../src/main/mcp/mcp-config.js', () => ({
 const {
   mockInstallSkills,
   mockUninstallSkill,
-  mockResolveSkillEnableStates,
+  mockResolveBindableSkillIds,
   mockSaveSkillBindings,
   mockCreateSkill,
 } = vi.hoisted(() => ({
   mockInstallSkills: vi.fn(),
   mockUninstallSkill: vi.fn(),
-  mockResolveSkillEnableStates: vi.fn(async () => new Map<string, { enabled: boolean; state: string }>()),
+  mockResolveBindableSkillIds: vi.fn(async (_agentDir: string, _agentId: string, ids: readonly string[]) => [...new Set(ids)]),
   mockSaveSkillBindings: vi.fn(async (_agentDir: string, _updater: unknown) => undefined),
   mockCreateSkill: vi.fn(async (agentDir: string, spec: { id: string; bindAgentIds?: string[] }) => ({
     id: spec.id,
@@ -151,7 +151,7 @@ const {
 vi.mock('../../../src/main/skills/skills-manager.js', () => ({
   installSkillsFromDirectory: mockInstallSkills,
   uninstallSkill: mockUninstallSkill,
-  resolveSkillEnableStates: mockResolveSkillEnableStates,
+  resolveBindableSkillIds: mockResolveBindableSkillIds,
   saveSkillBindings: mockSaveSkillBindings,
   createSkill: mockCreateSkill,
 }))
@@ -1207,10 +1207,10 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
   })
 
   it('绑定：全量设置单代理绑定，trim + 去重 + 滤空，保留其他代理条目', async () => {
-    mockResolveSkillEnableStates.mockResolvedValue(new Map())
     const params: ManageSkillsActionParams = { operation: 'bind', agentId: BINDABLE_AGENT as ManageSkillsActionParams['agentId'], skillIds: [' s1 ', 's1', '  ', 's2'] }
     const result = await confirmCard(propose('manageSkills', params).id)
     expect(result.status).toBe('executed')
+    expect(mockResolveBindableSkillIds).toHaveBeenCalledWith(agentDir, BINDABLE_AGENT, ['s1', 's1', 's2'])
     const labels = agentLabels()
     expect(result.result?.message).toBe(`代理「${labels[BINDABLE_AGENT as keyof typeof labels]}」的技能绑定已更新`)
     expect(mockSaveSkillBindings).toHaveBeenCalledWith(agentDir, expect.any(Function))
@@ -1218,21 +1218,31 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
     expect(updater({ other: ['keep'] })).toEqual({ other: ['keep'], [BINDABLE_AGENT]: ['s1', 's2'] })
   })
 
-  it('绑定过滤停用技能：已停用技能不进入绑定并触发缓存失效入口', async () => {
-    mockResolveSkillEnableStates.mockResolvedValue(new Map([
-      ['s1', { enabled: false, state: 'off' }],
-      ['s2', { enabled: true, state: 'on' }],
-    ]))
+  it('绑定过滤停用技能：技能管理器返回的可用清单进入绑定并触发缓存失效入口', async () => {
+    mockResolveBindableSkillIds.mockResolvedValueOnce(['s2'])
     const result = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['s1', 's2'] }).id)
     expect(result.status).toBe('executed')
     const updater = mockSaveSkillBindings.mock.calls.at(-1)![1] as (current: Record<string, string[]>) => Record<string, string[]>
     expect(updater({})).toEqual({ [BINDABLE_AGENT]: ['s2'] })
+    expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'skillBindings' })
+  })
+
+  it('绑定拒绝：技能不存在或与代理跨领域（技能管理器校验失败）不落盘', async () => {
+    mockResolveBindableSkillIds.mockRejectedValueOnce(new Error('技能不存在: s404'))
+    const missing = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['s404'] }).id)
+    expect(missing.status).toBe('failed')
+    expect(missing.result?.message).toBe('技能不存在: s404')
+    mockResolveBindableSkillIds.mockRejectedValueOnce(new Error('技能「sp」与代理 novel-worldview 不属于同一领域'))
+    const mismatch = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['sp'] }).id)
+    expect(mismatch.status).toBe('failed')
+    expect(mismatch.result?.message).toContain('不属于同一领域')
+    expect(mockSaveSkillBindings).not.toHaveBeenCalled()
   })
 
   it('绑定清空（全空白技能列表）：落空数组，日志展示「（空）」', async () => {
-    mockResolveSkillEnableStates.mockResolvedValue(new Map())
     const result = await confirmCard(propose('manageSkills', { operation: 'bind', agentId: BINDABLE_AGENT, skillIds: ['  '] }).id)
     expect(result.status).toBe('executed')
+    expect(mockResolveBindableSkillIds).toHaveBeenCalledWith(agentDir, BINDABLE_AGENT, [])
     const updater = mockSaveSkillBindings.mock.calls.at(-1)![1] as (current: Record<string, string[]>) => Record<string, string[]>
     expect(updater({})).toEqual({ [BINDABLE_AGENT]: [] })
     expect(mockWriteLog).toHaveBeenCalledWith('info', 'main', expect.stringContaining('skills=（空）'))
@@ -1605,5 +1615,25 @@ describe('执行器：factoryReset 忙判定', () => {
 
     expect(result.status).toBe('failed')
     expect(result.result?.message).toBe(C().factoryReset.ui.busy)
+  })
+
+  it('锁内复核忙态：取锁前空闲、取锁后出现在途导入仍拒绝且不继续清盘', async () => {
+    mockGetSessionManager.mockReturnValue({
+      ...mockSessionManager,
+      hasActiveTasks: vi.fn(() => false),
+    })
+    mockReadAppConfigStrict
+      .mockResolvedValueOnce({ workspaceRoot: '/root', novels: [] })
+      .mockResolvedValueOnce({
+        workspaceRoot: '/root',
+        novels: [{ id: 'nv-late', name: '后启动导入', path: join('/root', 'nv-late'), importState: 'importing' }],
+      })
+    const card = propose('factoryReset', {})
+
+    const result = await confirmCard(card.id)
+
+    expect(result.status).toBe('failed')
+    expect(result.result?.message).toBe(C().factoryReset.ui.busy)
+    expect(mockReadAppConfigStrict).toHaveBeenCalledTimes(2)
   })
 })

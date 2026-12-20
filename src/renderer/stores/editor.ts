@@ -259,13 +259,26 @@ export const useEditorStore = defineStore('editor', () => {
       tab.id = nextPath
       tab.path = nextPath
       tab.name = nextPath.split('/').pop() || nextPath
+      const nextFileType = editorFileModeOf(tab.name)
+      const becomesImage = isImageFileName(tab.name)
       // 图片标签按扩展名决定形态：改名/移动到非图片后缀后必须转回普通文本标签，
       // 否则从目录树打开同名 .md 只会激活一个仍走图片预览的标签，编辑入口永久失效。
-      if (tab.kind === 'image' && !isImageFileName(tab.name)) {
+      if (tab.kind === 'image' && !becomesImage) {
         tab.kind = undefined
-        tab.fileType = editorFileModeOf(tab.name)
+        tab.fileType = nextFileType
         if (!editorContents[nextPath]) editorContents[nextPath] = { content: '', saveState: 'clean' }
         convertedTextTabs.push(nextPath)
+      } else if (tab.kind !== 'image' && becomesImage) {
+        // 文本标签改名为图片后缀：转回图片预览形态，不保留/恢复文本缓冲
+        tab.kind = 'image'
+        tab.fileType = nextFileType
+        delete editorContents[oldId]
+        delete diskContents[oldId]
+        delete editorContents[nextPath]
+        delete diskContents[nextPath]
+      } else {
+        // 文本标签改扩展名（.md <-> .json 等）必须同步编辑器形态
+        tab.fileType = nextFileType
       }
       if (activeTabId.value === oldId) activeTabId.value = nextPath
       if (pinnedIds.value.has(oldId)) {

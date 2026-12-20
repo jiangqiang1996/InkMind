@@ -315,6 +315,10 @@ export class SnipManager {
       } catch (err) {
         writeLog('warn', 'main', `贴图复制到剪贴板失败: ${describeErrorDetail(err)}`)
       }
+      // 剪贴板写入在途期间用户已取消/选区窗被关闭：不得再凭旧会话创建贴图
+      if (this.session !== session || session.overlay.isDestroyed()) {
+        return { success: false, reason: C().snip.ui.sessionUnavailable }
+      }
       const bounds: SnipRect = {
         x: Math.round(session.content.x + rect.x),
         y: Math.round(session.content.y + rect.y),

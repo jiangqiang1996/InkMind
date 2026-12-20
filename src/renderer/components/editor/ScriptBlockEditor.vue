@@ -49,11 +49,11 @@
       <span v-for="(target, targetIndex) in doc.header.novelized" :key="`${targetIndex}-${target.path}-${target.hash}`" class="sbe-source-chip is-target" :title="target.path">
         已小说化 {{ target.path }}
       </span>
-      <label v-for="index in model.header.hooks.length" :key="`hook-${index}`" class="sbe-hook-field">
+      <div v-for="index in model.header.hooks.length" :key="`hook-${index}`" class="sbe-hook-field">
         <span>钩子</span>
         <input v-model="model.header.hooks[index - 1]" :disabled="locked" aria-label="本集钩子" @input="emitChange" />
         <button type="button" class="sbe-icon-btn" :disabled="locked" aria-label="删除钩子" @click="removeHook(index - 1)">×</button>
-      </label>
+      </div>
       <button type="button" class="sbe-chip" :disabled="locked" @click="addHook">+ 钩子</button>
     </div>
 
@@ -87,7 +87,7 @@
             min="0"
             :disabled="locked"
             aria-label="场号"
-            @change="emitChange"
+            @change="onSceneNumberChange(scene, $event)"
           />
           <input
             v-model="scene.heading.modifier"
@@ -99,7 +99,7 @@
             @input="emitChange"
           />
           <select v-model="scene.heading.interior" class="sbe-interior" :disabled="locked" aria-label="内外景" @change="emitChange">
-            <option value="">内外景</option>
+            <option value="">未指定</option>
             <option value="内景">内景</option>
             <option value="外景">外景</option>
             <option value="内外景">内外景</option>
@@ -391,6 +391,14 @@ function addHook(): void {
 
 function removeHook(index: number): void {
   model.value.header.hooks.splice(index, 1)
+  emitChange()
+}
+
+function onSceneNumberChange(scene: ScriptScene, event: Event): void {
+  const input = event.target as HTMLInputElement | null
+  const value = Math.max(0, Math.trunc(Number(input?.value) || 0))
+  scene.number = value
+  if (input) input.value = String(value)
   emitChange()
 }
 

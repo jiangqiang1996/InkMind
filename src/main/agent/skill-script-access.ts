@@ -9,6 +9,7 @@
 // 静态裁决（脚本内部 I/O 无法枚举，边界在 defaults/AGENTS.md 明示）。
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
+import { normalizePathSegmentForCompare } from '../../shared/rel-path.js'
 import { validatePath } from '../fs/path-fence.js'
 import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { SkillScriptBoundaryError } from './skill-script-runner.js'
@@ -26,9 +27,19 @@ export function authorizeSkillScriptPath(cwd: string, relativePath: string, mode
     throw new SkillScriptBoundaryError(`${INKMIND_DIR} 配置目录不可访问: ${relativePath}`)
   }
   if (mode !== 'write') return
-  const mainText = C().dirNames.mainText
-  const bodyExts = [C().dirNames.bodyFileExt, '.script'].map(ext => ext.toLowerCase())
-  if (segments.some(segment => segment.toLowerCase() === mainText.toLowerCase()) && bodyExts.some(ext => relativePath.toLowerCase().endsWith(ext))) {
-    throw new SkillScriptBoundaryError(C().uiMessages.writeRefusesBodyPath)
+  const d = C().dirNames
+  const bodyDirs = [d.mainText, d.screenplayBody].map(normalizePathSegmentForCompare)
+  const scriptExt = d.screenplayBodyFileExt.toLowerCase()
+  const bodyExts = [d.bodyFileExt.toLowerCase(), scriptExt]
+  for (const rel of [target.normalizedRel, target.canonicalRel]) {
+    const posixRel = rel.replace(/\\/g, '/')
+    const relSegments = posixRel.split('/').filter(segment => segment !== '' && segment !== '.')
+    const inBodyDir = relSegments.slice(0, -1).some(segment => bodyDirs.includes(normalizePathSegmentForCompare(segment)))
+    if (!inBodyDir || !bodyExts.some(ext => posixRel.toLowerCase().endsWith(ext))) continue
+    throw new SkillScriptBoundaryError(
+      posixRel.toLowerCase().endsWith(scriptExt)
+        ? C().uiMessages.writeRefusesScriptPath
+        : C().uiMessages.writeRefusesBodyPath,
+    )
   }
 }

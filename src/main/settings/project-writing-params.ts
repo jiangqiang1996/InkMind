@@ -69,10 +69,12 @@ export async function readProjectWritingOverrides(cwd: string): Promise<ProjectW
   }
 }
 
-/** 保存项目覆盖（null/空串清除对应字段；非法区间点名拒绝；无覆盖项时删除文件） */
+/** 保存项目覆盖（null/空串清除对应字段；非法区间与未知键点名拒绝；无覆盖项时删除文件） */
 export async function saveProjectWritingOverrides(cwd: string, input: unknown): Promise<ProjectWritingParams> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('项目写作参数格式无效')
   const source = input as Record<string, unknown>
+  const unknownTop = Object.keys(source).filter(key => key !== 'chapterWords' && key !== 'screenplay')
+  if (unknownTop.length > 0) throw new Error(`项目写作参数不支持字段：${unknownTop.join('、')}`)
   const next: ProjectWritingParams = {}
   const chapterRaw = source.chapterWords
   if (chapterRaw !== undefined && chapterRaw !== null && chapterRaw !== '') {
@@ -85,6 +87,8 @@ export async function saveProjectWritingOverrides(cwd: string, input: unknown): 
   if (screenplayRaw !== undefined && screenplayRaw !== null) {
     if (typeof screenplayRaw !== 'object' || Array.isArray(screenplayRaw)) throw new Error('剧本写作参数格式无效')
     const sp = screenplayRaw as Record<string, unknown>
+    const unknownScreenplay = Object.keys(sp).filter(key => !(SCREENPLAY_KEYS as readonly string[]).includes(key))
+    if (unknownScreenplay.length > 0) throw new Error(`剧本写作参数不支持字段：${unknownScreenplay.join('、')}`)
     const labels: Record<typeof SCREENPLAY_KEYS[number], string> = {
       seconds: '单集时长',
       words: '单集字数',
@@ -118,11 +122,10 @@ function textOf(range: WordRange | null | undefined, fallback: string): string {
 async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; sources: WritingParamSources }> {
   const chapterRaw = await getChapterWordsSetting().catch(() => null)
   const chapterParsed = parseWordRange(chapterRaw)
-  const chapterEffective = parseWordRange(chapterRaw) ?? parseWordRange(C().writing.defaultChapterWords) ?? { min: 0, max: C().writing.rangeMaxValue }
+  const chapterEffective = chapterParsed ?? parseWordRange(C().writing.defaultChapterWords) ?? { min: 0, max: C().writing.rangeMaxValue }
   const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null, sceneSeconds: null }))
   const effective = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes, raw.sceneSeconds)
-  const factory = effectiveScriptRanges(null, null, null, null)
-  const sourceOf = (rawValue: string | null, range: WordRange | undefined): WritingParamSource => parseWordRange(rawValue) ? 'global' : (range ? 'factory' : 'factory')
+  const sourceOf = (rawValue: string | null): WritingParamSource => parseWordRange(rawValue) ? 'global' : 'factory'
   return {
     texts: {
       chapterWords: formatWordRange(chapterEffective),
@@ -136,10 +139,10 @@ async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; 
     sources: {
       chapterWords: chapterParsed ? 'global' : 'factory',
       screenplay: {
-        seconds: sourceOf(raw.seconds, effective.seconds ?? factory.seconds),
-        words: sourceOf(raw.words, effective.words ?? factory.words),
-        scenes: sourceOf(raw.scenes, effective.scenes ?? factory.scenes),
-        sceneSeconds: sourceOf(raw.sceneSeconds, effective.sceneSeconds ?? factory.sceneSeconds),
+        seconds: sourceOf(raw.seconds),
+        words: sourceOf(raw.words),
+        scenes: sourceOf(raw.scenes),
+        sceneSeconds: sourceOf(raw.sceneSeconds),
       },
     },
   }
@@ -151,7 +154,7 @@ export async function resolveProjectWritingParams(cwd: string, kind?: WorkKind):
   const [project, globalInfo, screenplayProject] = await Promise.all([
     readProjectWritingOverrides(cwd),
     readGlobalTexts(),
-    loadScreenplayProjectSettings(cwd).catch(() => null),
+    loadScreenplayProjectSettings(cwd),
   ])
   const projectFile: ScreenplayWritingParamTexts | null = screenplayProject ? {
     seconds: textOf(screenplayProject.episodeSeconds, ''),

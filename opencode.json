@@ -11,6 +11,7 @@
       "inkmind": {
         "type": "remote",
         "url": "http://127.0.0.1:31415/mcp",
+        "oauth": false,
         "headers": {
           "Authorization": "Bearer {env:INKMIND_MCP_TOKEN}"
         }

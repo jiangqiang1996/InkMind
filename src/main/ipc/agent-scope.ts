@@ -8,8 +8,8 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
 import { agentLabels, type AgentScope, type AgentMeta } from '../../shared/types/agent.js'
 import { agentDomainOf, domainMatchesKind, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
-import { detectProjectKind } from '../fs/project-kind.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
+import { projectKindOfEvent } from './project-kind-of.js'
 import { effectiveScopes, defaultScopeFor } from '../fs/agent-config.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
 import type { WindowManager } from '../window-manager.js'
@@ -78,7 +78,7 @@ export async function assertAgentScopeForSender(
     if (agentDomain === 'global') throw new Error(`代理「${label}」不可在${C().agents.scopeLabels.novel}使用`)
     const novelId = event?.sender ? windowManager.getNovelIdByWebContents(event.sender) : null
     const cwd = novelId && typeof windowManager.getNovelCwd === 'function' ? windowManager.getNovelCwd(novelId) : null
-    const projectKind = cwd ? detectProjectKind(cwd) : undefined
+    const projectKind = cwd ? await projectKindOfEvent(windowManager, event, cwd) : undefined
     if (projectKind && !domainMatchesKind(agentDomain, projectKind)) {
       throw new Error(`代理「${label}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
     }

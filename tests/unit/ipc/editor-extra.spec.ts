@@ -13,7 +13,7 @@
  * 一并删除，本文件不再有对应分支；路径台账登记只落版本仓库，不再改写提案目标路径。
  */
 import { join } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir as fsMkdir, mkdtemp, rm as fsRm, writeFile as fsWriteFileReal } from 'node:fs/promises'
 import { hashString } from '../../../src/shared/hash.js'
 import { tmpdir } from 'node:os'
@@ -22,6 +22,12 @@ import type { WindowManager } from '../../../src/main/window-manager.js'
 
 type IpcHandler = (...args: unknown[]) => Promise<unknown>
 const handlers = vi.hoisted(() => new Map<string, IpcHandler>())
+const pdfBehavior = vi.hoisted(() => ({
+  loadFile: (): Promise<void> => Promise.resolve(),
+  executeJavaScript: (): Promise<unknown> => Promise.resolve(true),
+  printToPDF: (): Promise<Buffer> => Promise.resolve(Buffer.from('%PDF-1.4 test')),
+  printStarted: () => undefined as void,
+}))
 
 vi.mock('electron', () => ({
   ipcMain: {
@@ -29,14 +35,14 @@ vi.mock('electron', () => ({
       handlers.set(channel, handler)
     })
   },
-  // PDF 导出车道：隐藏窗口加载临时 HTML 后 printToPDF；测试只验证装配与写盘
+  // PDF 导出车道：隐藏窗口加载临时 HTML 后 printToPDF；行为经 pdfBehavior 注入异常/超时
   BrowserWindow: class {
     webContents = {
-      printToPDF: vi.fn().mockResolvedValue(Buffer.from('%PDF-1.4 test')),
-      executeJavaScript: vi.fn().mockResolvedValue(true),
+      printToPDF: vi.fn(() => pdfBehavior.printToPDF()),
+      executeJavaScript: vi.fn(() => pdfBehavior.executeJavaScript()),
       setBackgroundThrottling: vi.fn(),
     }
-    loadFile = vi.fn().mockResolvedValue(undefined)
+    loadFile = vi.fn(() => pdfBehavior.loadFile())
     loadURL = vi.fn().mockResolvedValue(undefined)
     isDestroyed = vi.fn(() => false)
     destroy = vi.fn()
@@ -174,10 +180,15 @@ const fspReal = vi.hoisted(() => ({
   rm: null as unknown as (...args: unknown[]) => unknown
 }))
 
-vi.mock('node:fs', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  statSync: mockStatSync
-}))
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  // 默认走真实 statSync（剧本导出/血缘在读盘前用 statSync 做大小上限检查），个别用例可覆写注入故障
+  mockStatSync.mockImplementation(actual.statSync as (...args: unknown[]) => unknown)
+  return {
+    ...actual,
+    statSync: mockStatSync
+  }
+})
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -205,6 +216,15 @@ import { hashOutlineContent } from '../../../src/main/fs/outline-store.js'
 const { mockReadCharacterGraph } = vi.hoisted(() => ({ mockReadCharacterGraph: vi.fn() }))
 vi.mock('../../../src/main/fs/character-graph-store.js', () => ({
   readCharacterGraph: (...args: unknown[]) => mockReadCharacterGraph(...args)
+}))
+
+const { mockResolveProjectWritingParams, mockSaveProjectWritingOverrides } = vi.hoisted(() => ({
+  mockResolveProjectWritingParams: vi.fn(),
+  mockSaveProjectWritingOverrides: vi.fn(),
+}))
+vi.mock('../../../src/main/settings/project-writing-params.js', () => ({
+  resolveProjectWritingParams: mockResolveProjectWritingParams,
+  saveProjectWritingOverrides: mockSaveProjectWritingOverrides,
 }))
 
 const { mockSend } = vi.hoisted(() => ({ mockSend: vi.fn() }))
@@ -262,6 +282,9 @@ describe('registerEditorIpc 补充覆盖', () => {
     mockVersionWrite.mockResolvedValue(null)
     mockRecordRename.mockResolvedValue(null)
     mockIsVersionRepoPath.mockReturnValue(false)
+    pdfBehavior.loadFile = () => Promise.resolve()
+    pdfBehavior.executeJavaScript = () => Promise.resolve(true)
+    pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
     registerEditorIpc(windowManager)
   })
 
@@ -1096,9 +1119,10 @@ describe('registerEditorIpc 补充覆盖', () => {
       mockWindowManager.getNovelCwdByEvent.mockReturnValue(dir)
       mockWindowManager.getNovelIdByWebContents.mockReturnValue('novel-1')
       mockResolveEntryAbsPath.mockImplementation((_cwd: string, rel: string) => ({ absPath: join(dir, rel) }))
-      // 本 spec 全局 mock 了 node:fs/promises.readFile（供图片/大纲用例注入故障）；
-      // 本组用例需要真实读盘，改为同步读文件桥接，避免污染其它用例的失败注入。
+      // 本 spec 全局 mock 了 node:fs/promises.readFile/stat（供图片/大纲用例注入故障）；
+      // 本组用例需要真实读盘/取大小，改为同步桥接，避免污染其它用例的失败注入。
       mockFsReadFile.mockImplementation((path: string, encoding?: BufferEncoding) => Promise.resolve(readFileSync(path, encoding ?? 'utf-8')))
+      mockFsStat.mockImplementation((path: string) => Promise.resolve(statSync(path)))
       await fsMkdir(join(dir, '剧本'), { recursive: true })
       await fsWriteFileReal(join(dir, SCRIPT_REL), SAMPLE, 'utf-8')
     })
@@ -1162,6 +1186,49 @@ describe('registerEditorIpc 补充覆盖', () => {
       expect(existsSync(out)).toBe(false)
     })
 
+    it('PDF 字体检测失败吞掉继续；打印失败/超时上抛；临时目录清理失败不掀翻结果', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      const out = join(dir, 'out-pdf-behavior.pdf')
+      mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
+
+      // 字体就绪检测失败按非阻塞处理（.catch(() => true)）
+      pdfBehavior.executeJavaScript = () => Promise.reject(new Error('fonts not ready'))
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).resolves.toMatchObject({ success: true })
+      pdfBehavior.executeJavaScript = () => Promise.resolve(true)
+
+      // 打印失败：withTimeout 的 rejection 分支透传原始错误
+      pdfBehavior.printToPDF = () => Promise.reject(new Error('打印通道失败'))
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('打印通道失败')
+      pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
+
+      // 打印超时：60 秒定时器触发拒绝（fake timers 只接管 setTimeout/clearTimeout）
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        let started = false
+        pdfBehavior.printStarted = () => { started = true }
+        pdfBehavior.printToPDF = () => {
+          pdfBehavior.printStarted()
+          return new Promise(() => {})
+        }
+        const pending = handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' }) as Promise<unknown>
+        for (let i = 0; i < 200 && !started; i++) await new Promise(resolve => setImmediate(resolve))
+        expect(started).toBe(true)
+        vi.advanceTimersByTime(60_001)
+        await expect(pending).rejects.toThrow('生成剧本 PDF 超时')
+      } finally {
+        vi.useRealTimers()
+        pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
+        pdfBehavior.printStarted = () => undefined
+      }
+
+      // 临时目录清理失败：finally 的 rm(...).catch 吞掉，不影响成功结果
+      mockFsRm.mockImplementation((...args: unknown[]) => {
+        if (String(args[0]).includes('inkmind-script-pdf-')) return Promise.reject(new Error('临时目录清理失败'))
+        return fspReal.rm(...args)
+      })
+      await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).resolves.toMatchObject({ success: true })
+    })
+
     it('守卫：窗口/路径/格式/空场/工作空间/记录/取消', async () => {
       const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
       mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
@@ -1170,6 +1237,13 @@ describe('registerEditorIpc 补充覆盖', () => {
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
       await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('剧本')
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf2' })).rejects.toThrow('导出格式无效')
+      const savedLimit = C().limits.readMaxBytes
+      C().limits.readMaxBytes = 10
+      try {
+        await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('剧本文件过大，无法导出')
+      } finally {
+        C().limits.readMaxBytes = savedLimit
+      }
       await fsWriteFileReal(join(dir, '剧本/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
       await expect(handler({ sender: {} }, { path: '剧本/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
       mockGetWorkspaceRoot.mockResolvedValue(null)
@@ -1205,6 +1279,40 @@ describe('registerEditorIpc 补充覆盖', () => {
       await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('剧本')
       const huge = 'x'.repeat(C().limits.readMaxBytes + 1)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, content: huge })).rejects.toThrow('剧本内容过大，无法检查血缘')
+      // 未传 content 时磁盘剧本超限同样拒绝（读盘前 stat 大小拦截）
+      const savedLimit = C().limits.readMaxBytes
+      C().limits.readMaxBytes = 10
+      try {
+        await expect(handler({ sender: {} }, { path: SCRIPT_REL })).rejects.toThrow('剧本内容过大，无法检查血缘')
+      } finally {
+        C().limits.readMaxBytes = savedLimit
+      }
+    })
+  })
+
+  describe('project-writing-params IPC', () => {
+    it('GET/SAVE：窗口守卫、入参校验、按项目类型转发并回读', async () => {
+      const get = getHandler(C().ipcChannels.EDITOR_PROJECT_WRITING_PARAMS_GET)
+      const save = getHandler(C().ipcChannels.EDITOR_PROJECT_WRITING_PARAMS_SAVE)
+      mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
+      await expect(get({ sender: {} })).rejects.toThrow('小说窗口未打开')
+      mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
+      await expect(save({ sender: {} }, { chapterWords: '1-2' })).rejects.toThrow('小说窗口未打开')
+
+      mockWindowManager.getNovelCwdByEvent.mockReturnValue('/mock/cwd')
+      mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
+      mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', kind: 'screenplay' })
+      mockResolveProjectWritingParams.mockResolvedValue({ kind: 'screenplay', effective: {} })
+      await expect(get({ sender: {} })).resolves.toEqual({ kind: 'screenplay', effective: {} })
+      expect(mockResolveProjectWritingParams).toHaveBeenCalledWith('/mock/cwd', 'screenplay')
+
+      await expect(save({ sender: {} }, 'bad')).rejects.toThrow('项目写作参数无效')
+      expect(mockSaveProjectWritingOverrides).not.toHaveBeenCalled()
+
+      mockSaveProjectWritingOverrides.mockResolvedValue(undefined)
+      mockResolveProjectWritingParams.mockResolvedValueOnce({ kind: 'screenplay', saved: true })
+      await expect(save({ sender: {} }, { screenplay: { seconds: '10-20' } })).resolves.toEqual({ kind: 'screenplay', saved: true })
+      expect(mockSaveProjectWritingOverrides).toHaveBeenCalledWith('/mock/cwd', { screenplay: { seconds: '10-20' } })
     })
   })
 

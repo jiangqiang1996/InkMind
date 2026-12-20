@@ -222,6 +222,15 @@ describe('script-format / 路径与区间', () => {
     expect(tooShort.seconds.ok).toBe(true)
 
     // 默认单场时长由 effectiveScriptRanges 第四参数生效；越界给出场号与秒数
+    // 项目设定允许写单值（解析为 min=max），生效区间不得因严格要求 min<max 而回退默认
+    expect(effectiveScriptRanges('400-400', '90-90', '4-4', '15-15')).toEqual({
+      words: { min: 400, max: 400 },
+      seconds: { min: 90, max: 90 },
+      scenes: { min: 4, max: 4 },
+      sceneSeconds: { min: 15, max: 15 },
+    })
+    expect(effectiveScriptRanges('600-300', '90-90', '4-4', '15-15').words).toEqual(effectiveScriptRanges(null, null, null, null).words)
+
     const defaultRanges = effectiveScriptRanges('1-20000', '1-20000', '1-100', '1-15')
     const sceneCheck = checkScriptRanges(doc.stats, defaultRanges)
     expect(sceneCheck.sceneSeconds.min).toBe(1)

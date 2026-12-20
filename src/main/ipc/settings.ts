@@ -10,7 +10,7 @@ import { reloadAppConstants } from '../app-config.js'
 import { getWorkspaceRoot, readAppConfigStrict, writeAppConfig, migrateWorkspace } from '../fs/workspace-init.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
 import { applyThemeVariant, applyThemePalette, getCurrentThemeVariant, getCurrentThemePalette } from '../theme.js'
-import { applyFactoryResetRuntimeRefresh } from './factory-reset-common.js'
+import { applyFactoryResetRuntimeRefresh, isFactoryResetRunning, markFactoryResetRunning } from './factory-reset-common.js'
 import { SafeStorageHelper } from '../safe-storage.js'
 import { readJson, writeJson, writeTextAtomically } from '../fs/json-ops.js'
 import { loadAuthMap, saveAuthMap } from '../fs/local-credentials.js'
@@ -55,7 +55,7 @@ import { normalizeDiscoveredModelEntry, type DiscoveredModelEntry } from '../../
 import { normalizeAgentSuggestionsMap } from '../../shared/agent-suggestions.js'
 import { normalizeFontSizes } from '../../shared/font-sizes.js'
 import { resolveAllowedTools } from '../agent/tool-binding.js'
-import { mcpServerOf, mcpWildcardOf, toolGroupOf, toolLabelOf } from '../../shared/tool-catalog.js'
+import { mcpServerNamespace, mcpServerOf, mcpWildcardOf, toolGroupOf, toolLabelOf } from '../../shared/tool-catalog.js'
 import { mkdir, rm } from 'node:fs/promises'
 import { withWorkspaceMutationLock } from '../fs/workspace-path-guard.js'
 import { readGlobalInstructions } from '../agent/workspace-context.js'
@@ -178,7 +178,6 @@ let workspaceMigrating = false
 
 // 恢复出厂设置：执行段重入互斥 + 本会话完成标记（重启入口的前置校验）。
 // 执行段会关闭全部小说窗口并清盘，二次进入必须直接拒绝；重启只应在完成重置后触发。
-let factoryResetRunning = false
 let factoryResetApplied = false
 let factoryResetRestartScheduled = false
 
@@ -888,11 +887,12 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     const registered = dsh.runtimeToolNames()
     const effective = await effectiveToolBindings(inkmindDir)
     const factory = await readBundledToolBindings()
-    const configured = new Set(Object.keys(await getMcpServers()))
-    // MCP 服务器目录行：已配置即出行（未连通时工具集为空，勾选仍可保存——运行期注册表为空即自然不可见）
-    const mcpServers: ToolBindingMcpRow[] = [...configured].sort().map(name => {
-      const tools = registered.filter(tool => mcpServerOf(tool) === name)
-      return { name, wildcard: mcpWildcardOf(name), tools, connected: tools.length > 0 }
+    const configured = await getMcpServers()
+    // MCP 服务器目录行：展示用原配置名，通配/连通判定用归一后的命名空间（工具名 mcp__<namespace>__<tool>）
+    const mcpServers: ToolBindingMcpRow[] = Object.keys(configured).sort().map(name => {
+      const namespace = mcpServerNamespace(name)
+      const tools = registered.filter(tool => mcpServerOf(tool) === namespace)
+      return { name, wildcard: mcpWildcardOf(namespace), tools, connected: tools.length > 0 }
     })
     const tools: ToolBindingToolRow[] = dsh.runtimeToolSchemas().map(schema => ({
       name: schema.name,
@@ -933,7 +933,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       const current = await effectiveToolBindings(inkmindDir, { strict: true })
       const { runtimeToolNames } = await loadDshRuntime()
       const registered = new Set(runtimeToolNames())
-      const servers = new Set(Object.keys(await getMcpServers()))
+      // 绑定条目里的 MCP 服务器段是归一命名空间（与工具名一致），已知清单按同一口径构建
+      const servers = new Set(Object.keys(await getMcpServers()).map(mcpServerNamespace))
       // 已知内置工具名（降得快 / 朱雀检测）：未注册时（无密钥/关闭）其精确名不在注册表，
       // 但出厂绑定与用户意图都必须可保存——密钥配齐后自然生效，故单独放行（不按 MCP 服务器裁决）
       const builtinToolNames = new Set(builtinToolDefs().map(def => def.toolName).filter(name => name !== ''))
@@ -1666,8 +1667,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
   // 重启不在此处触发：渲染层收到成功回执后先清空 localStorage，再调 RESTART 频道（两段式——
   // 一步到位会在响应送达前杀死窗口，清理代码永远跑不到）。
   ipcMain.handle(C().ipcChannels.SETTINGS_FACTORY_RESET, async () => {
-    if (factoryResetRunning) throw invalidSettingsInput(C().factoryReset.ui.busyRunning)
-    factoryResetRunning = true
+    if (isFactoryResetRunning()) throw invalidSettingsInput(C().factoryReset.ui.busyRunning)
+    markFactoryResetRunning(true)
     try {
       await requireWorkspaceRoot()
       const report = await withSettingsFileLock(() => withConfigWriteLock(async () => {
@@ -1688,7 +1689,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       writeLog('warn', 'settings', `[factory-reset] 执行完成: 清除 ${report.removedEntries.length} 项，失败 ${report.failures.length} 项`)
       return { success: true }
     } finally {
-      factoryResetRunning = false
+      markFactoryResetRunning(false)
     }
   })
 
@@ -1955,6 +1956,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         : typeof input.enabled === 'boolean' ? input.enabled : (intents[id] ?? C().builtinTools.defaultEnabled)
       // 开关段恒重写：密钥变更也要经 settings 广播驱动 supervisor 重挂（否则新密钥要等下次引导）
       await saveBuiltinToolIntent(id, enabled)
+      // 写作参数（全局默认区间）保存后通知已打开的作品工作台刷新区间核对
+      windowManager.broadcastRendererConfigChanged({ kind: 'writingParams' })
       return { success: true, tools: await builtinToolStatuses() }
     })
   })

@@ -6,6 +6,8 @@
     class="project-writing-dialog"
     :style="{ width: '620px', maxWidth: '92vw' }"
     :mask-closable="!saving"
+    :closable="!saving"
+    :close-on-esc="!saving"
     @update:show="(value: boolean) => emit('update:show', value)"
   >
     <div class="pwp-body" data-testid="project-writing-params-dialog">
@@ -14,7 +16,10 @@
         {{ isScreenplay ? '剧本设定文件（如有）或全局写作参数' : '全局写作参数' }}。清空项目值保存即可恢复继承。
       </p>
       <div v-if="loading" class="pwp-loading"><n-spin size="small" /></div>
-      <n-alert v-else-if="loadError" type="error" :title="loadError" show-icon />
+      <div v-else-if="loadError" class="pwp-load-error" data-testid="pwp-load-error">
+        <n-alert type="error" :title="loadError" show-icon />
+        <n-button size="small" data-testid="pwp-retry" @click="load">重试</n-button>
+      </div>
       <template v-else-if="payload">
         <div v-for="field in fields" :key="field.key" class="pwp-field" :data-testid="`pwp-field-${field.key}`">
           <div class="pwp-field-head">
@@ -22,15 +27,16 @@
               <strong>{{ field.label }}</strong>
               <span class="pwp-field-inherit">继承值：{{ inheritedText(field.key) }}（{{ sourceLabel(field.key) }}）</span>
             </div>
-            <label class="pwp-toggle">
+            <div class="pwp-toggle">
               <span>项目值</span>
               <n-switch
                 :value="custom[field.key]"
                 :disabled="saving"
+                :aria-label="`${field.label}项目值`"
                 :data-testid="`pwp-toggle-${field.key}`"
                 @update:value="(value: boolean) => toggleCustom(field.key, value)"
               />
-            </label>
+            </div>
           </div>
           <p class="pwp-field-desc">{{ field.desc }}</p>
           <div v-if="custom[field.key]" class="pwp-range-row">
@@ -79,9 +85,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { C } from '@shared/app-config'
-import { parseWordRange, validateWordRange } from '@shared/writing-range'
+import { formatWordRange, validateWordRange } from '@shared/writing-range'
 import type { ProjectWritingParams, ProjectWritingParamsPayload, ScreenplayWritingParamTexts, WritingParamSource } from '@shared/project-writing-params'
 import { describeThrown } from '../../utils/errors'
+import { useEscapeClose } from '../../composables/useEscapeClose'
 
 type FieldKey = 'chapterWords' | keyof ScreenplayWritingParamTexts
 
@@ -110,6 +117,8 @@ const saving = ref(false)
 const loadError = ref('')
 const errorText = ref('')
 const payload = ref<ProjectWritingParamsPayload | null>(null)
+let loadSeq = 0
+useEscapeClose(() => props.show && !saving.value, () => emit('update:show', false))
 const custom = reactive<Record<FieldKey, boolean>>({
   chapterWords: false,
   seconds: false,
@@ -138,8 +147,7 @@ const fields = computed<FieldSpec[]>(() => (
     : [FIELDS.chapterWords]
 ))
 
-const SOURCE_LABELS: Record<WritingParamSource, string> = {
-  project: '项目写作参数',
+const SOURCE_LABELS: Record<Exclude<WritingParamSource, 'project'>, string> = {
   'project-file': '00-剧本设定.md',
   global: '全局写作参数',
   factory: '出厂默认',
@@ -166,8 +174,19 @@ function inheritedText(key: FieldKey): string {
   return payload.value.global.screenplay[key]
 }
 
+/** 展示/回填允许单值区间（a-a，来自项目剧本设定的明确目标）；保存前仍走严格区间校验 */
+function parseRangeLoose(text: string): { min: number; max: number } | null {
+  const parts = text.trim().split(C().writing.rangeSeparator)
+  if (parts.length !== 2) return null
+  const [rawMin, rawMax] = parts
+  if (!/^\d+$/.test(rawMin) || !/^\d+$/.test(rawMax)) return null
+  const min = Number(rawMin)
+  const max = Number(rawMax)
+  return Number.isSafeInteger(min) && Number.isSafeInteger(max) && min <= max ? { min, max } : null
+}
+
 function setDraftRange(key: FieldKey, text: string): void {
-  const parsed = parseWordRange(text)
+  const parsed = parseRangeLoose(text)
   drafts[key] = parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
 }
 
@@ -177,41 +196,37 @@ function hydrate(data: ProjectWritingParamsPayload): void {
   const project: ProjectWritingParams = data.project
   custom.chapterWords = Boolean(project.chapterWords)
   setDraftRange('chapterWords', project.chapterWords ?? data.effective.chapterWords)
-  if (!project.chapterWords) drafts.chapterWords = (() => {
-    const parsed = parseWordRange(data.effective.chapterWords)
-    return parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
-  })()
   for (const key of ['seconds', 'words', 'scenes', 'sceneSeconds'] as const) {
     const own = project.screenplay?.[key]
     custom[key] = Boolean(own)
-    const parsed = parseWordRange(own ?? data.effective.screenplay[key])
-    drafts[key] = parsed ? { min: parsed.min, max: parsed.max } : { min: null, max: null }
+    setDraftRange(key, own ?? data.effective.screenplay[key])
   }
 }
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   loadError.value = ''
   try {
-    hydrate(await window.inkmind.editor.getProjectWritingParams())
+    const result = await window.inkmind.editor.getProjectWritingParams()
+    if (seq !== loadSeq) return
+    hydrate(result)
   } catch (error) {
+    if (seq !== loadSeq) return
     loadError.value = `加载项目写作参数失败：${describeThrown(error)}`
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
-watch(() => props.show, (visible) => {
+watch([() => props.show, () => props.kind], ([visible]) => {
   if (visible) void load()
 }, { immediate: true })
 
 function toggleCustom(key: FieldKey, value: boolean): void {
   custom[key] = value
   errorText.value = ''
-  if (value && payload.value) {
-    const parsed = parseWordRange(inheritedText(key))
-    if (parsed) drafts[key] = { min: parsed.min, max: parsed.max }
-  }
+  if (value && payload.value) setDraftRange(key, inheritedText(key))
 }
 
 function draftText(key: FieldKey): string | null {
@@ -221,7 +236,7 @@ function draftText(key: FieldKey): string | null {
     errorText.value = `${FIELDS[key].label}：${error}`
     return null
   }
-  return `${draft.min}-${draft.max}`
+  return formatWordRange({ min: draft.min!, max: draft.max! })
 }
 
 async function save(): Promise<void> {
@@ -269,6 +284,7 @@ async function save(): Promise<void> {
 .pwp-body { display: flex; flex-direction: column; gap: 14px; }
 .pwp-hint { margin: 0; color: var(--ink-text-sub); font-size: var(--ink-fs-sm); line-height: 1.6; }
 .pwp-loading { display: flex; justify-content: center; padding: 24px 0; }
+.pwp-load-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .pwp-field { padding: 12px; border: 1px solid var(--ink-line); border-radius: var(--ink-radius-sm); background: var(--ink-panel-sub); }
 .pwp-field-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .pwp-field-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

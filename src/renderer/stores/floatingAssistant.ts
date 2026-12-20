@@ -991,6 +991,39 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     }
   }
 
+  /** 重命名/移动文件或目录：把旧路径（含子树）下的浮窗会话与派生会话键迁到新路径，
+   *  保留对话历史、模型覆盖与主进程持久会话（会话 ID 本身承载旧路径仅作标识，不必重建）。 */
+  function remapConversationsUnder(oldPath: string, newPath: string): void {
+    if (oldPath === newPath) return
+    const targetOf = (key: string): string =>
+      key === oldPath ? newPath : key.startsWith(`${oldPath}/`) ? `${newPath}${key.slice(oldPath.length)}` : key
+    const remapRecord = <T>(record: Record<string, T>): void => {
+      const moves: Array<[string, string, T]> = []
+      for (const key of Object.keys(record)) {
+        const target = targetOf(key)
+        if (target !== key) moves.push([key, target, record[key] as T])
+      }
+      for (const [key, target, value] of moves) {
+        delete record[key]
+        record[target] = value
+      }
+    }
+    remapRecord(conversations.value)
+    remapRecord(sessionIds.value)
+    remapRecord(sessionModelIds.value)
+    remapRecord(sessionThinkingLevels.value)
+    for (const [taskId, path] of [...taskPathIndex]) {
+      const target = targetOf(path)
+      if (target !== path) taskPathIndex.set(taskId, target)
+    }
+    if (runningTaskPath.value !== null) {
+      const target = targetOf(runningTaskPath.value)
+      if (target !== runningTaskPath.value) runningTaskPath.value = target
+    }
+    lastFoundTask = null
+    markTranscriptDirty()
+  }
+
   return {
     open,
     projectKind,
@@ -1043,5 +1076,6 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
     useGeneration,
     dropConversation,
     dropConversationsUnder,
+    remapConversationsUnder,
   }
 })

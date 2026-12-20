@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { closeElectronSession, launchElectronSession, type ElectronSession } from './helpers/electron-session'
-import { NOVEL_CREATE_TIMEOUT_MS, NOVEL_SETUP_TIMEOUT_MS, novelDir } from './helpers/workspace'
+import { NOVEL_SETUP_TIMEOUT_MS, createNovelViaUI, novelDir } from './helpers/workspace'
 
 const screenplayName = '剧本排序与标签关闭验证'
 const SCRIPT_SAMPLE = '〔集〕第1集 夜雨\n\n场1 内景 老宅书房 夜\n人物：沈砚\n\n> 雨点砸在窗棂上。\n\n沈砚：把灯点上。\n'
@@ -20,24 +20,9 @@ let workspace: Page
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(NOVEL_SETUP_TIMEOUT_MS)
 
-async function createScreenplayViaUI(page: Page, name: string): Promise<void> {
-  await page.bringToFront()
-  await page.locator('[data-testid="list-kind-tab-screenplay"]').click()
-  await page.locator('.app-header').getByRole('button', { name: '新建剧本' }).click()
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
-  await expect(dialog).toBeVisible()
-  await page.waitForTimeout(400)
-  await dialog.locator('.n-radio__label').filter({ hasText: /^剧本$/ }).click()
-  await dialog.getByPlaceholder('可选，留空稍后在工作台命名').fill(name)
-  const cards = page.locator('.novel-card').filter({ hasText: name })
-  const before = await cards.count()
-  await dialog.getByRole('button', { name: '创建' }).click()
-  await expect.poll(() => cards.count(), { timeout: NOVEL_CREATE_TIMEOUT_MS }).toBe(before + 1)
-}
-
 test.beforeAll(async () => {
   session = await launchElectronSession('tree-order-stale-close')
-  await createScreenplayViaUI(session.page, screenplayName)
+  await createNovelViaUI(session.page, screenplayName, { kind: 'screenplay' })
   const cwd = novelDir(session, screenplayName)
   for (const dir of ['总纲', '集纲', '伏笔', '剧本', '自定义']) {
     await mkdir(join(cwd, dir), { recursive: true })
