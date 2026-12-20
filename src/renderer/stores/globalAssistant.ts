@@ -30,7 +30,6 @@ import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinki
 import { renderTranscriptHandoff } from '../utils/transcript-handoff'
 import { clonePlain } from '../utils/plain-clone'
 import { createModelPreview } from '../utils/model-preview'
-import { clearTranscript } from '../utils/transcript'
 import { listSessionHistory, loadSessionMessages, saveSessionRecord, removeSessionRecord, clearSessionRecords, type SessionHistoryEntry } from '../utils/session-history'
 
 // ── 消息操作公共类型（与右栏 chat store 同构；组件与宿主只消费这些结构）──
@@ -64,13 +63,10 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     flushPersistTranscript()
     sessionId.value = crypto.randomUUID()
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
-    // 确认卡队列是会话内操作态，随轮换清空；转录已按会话 ID 沉淀进历史槽，不清。
-    // 内存队列与持久化副本在同一处清理：此前只清持久化、由各调用方自行清内存，
-    // switchAgent 漏清让面板仍列出旧会话卡片（持久化副本已删），此后任一次确认/放弃
-    // 又经 actions 深度监听把「已声明清空」的旧卡整体写回 localStorage，出现「清空—复活」不一致
-    actions.value = []
+    // 会话轮换：确认卡与待送达队列都属于会话现场，旧会话的持久化终态卡保留在旧槽供切回；
+    // 新会话从空队列起步，由 newSession 随后 loadActions 与主进程同源。
     pendingQueue.value = []
-    clearTranscript(actionsKey())
+    resetActionsForSession()
   }
   // 状态
   const messages = ref<ChatMessage[]>([])
@@ -161,7 +157,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   // 待确认/执行中的卡重启后已无主进程执行上下文（不可再确认），按过期交代、不恢复为可操作卡；
   // 已终态卡（executed/failed/discarded）只读恢复供回看。
   // 转录按会话 ID 分槽（session-history）：每次防抖落盘同步刷新历史索引，轮换即沉淀、不清空。
-  function actionsKey(): string { return `${sessionStorageKey()}:actions` }
+  // 确认卡按会话 ID 分槽：不同历史会话的卡片互不串显，切回会话只加载本会话卡。
+  function actionsKey(): string { return `${sessionStorageKey()}:actions:${sessionId.value}` }
   let transcriptTimer: number | undefined | NodeJS.Timeout
   let transcriptDirty = false
   /** 水合/恢复期间抑制 dirty 与落盘：查看历史会话不得刷新 updatedAt 排序 */
@@ -221,9 +218,21 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   function isActionCard(value: unknown): value is GlobalActionCard {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false
     const card = value as Partial<GlobalActionCard>
-    return typeof card.id === 'string' && typeof card.kind === 'string'
-      && typeof card.label === 'string' && typeof card.status === 'string'
+    return typeof card.id === 'string' && typeof card.sessionId === 'string'
+      && typeof card.kind === 'string' && typeof card.label === 'string' && typeof card.status === 'string'
       && ['pending', 'executing', 'executed', 'failed', 'discarded'].includes(card.status)
+  }
+  /** 读取当前会话槽里持久化的确认卡（只保留本会话且字段合法的条目） */
+  function readPersistedActionCards(): GlobalActionCard[] {
+    try {
+      const raw = localStorage.getItem(actionsKey())
+      const parsed: unknown = raw ? JSON.parse(raw) : null
+      if (!Array.isArray(parsed)) return []
+      return parsed.filter(isActionCard).filter(card => card.sessionId === sessionId.value)
+    } catch {
+      logStoreFailure('全局助手确认卡恢复失败')
+      return []
+    }
   }
   function restorePersistedState(): void {
     let expiredHintAdded = false
@@ -235,7 +244,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       try {
         const raw = localStorage.getItem(actionsKey())
         const parsed: unknown = raw ? JSON.parse(raw) : null
-        if (Array.isArray(parsed)) storedActions = parsed.filter(isActionCard)
+        if (Array.isArray(parsed)) storedActions = parsed.filter(isActionCard).filter(card => card.sessionId === sessionId.value)
       } catch {
         logStoreFailure('全局助手确认卡恢复失败')
       }
@@ -341,8 +350,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       hydrating = true
       try { messages.value = loadSessionMessages(sessionStorageKey(), entry.sessionId) ?? [] } finally { hydrating = false }
       transcriptDirty = false
-      actions.value = []
-      clearTranscript(actionsKey())
+      // 确认卡按会话隔离：切到目标会话先清当前视图并作废旧加载，随后从主进程 + 目标槽持久化回读。
+      resetActionsForSession()
       activeTaskId.value = null
       chatState.value = 'idle'
       contextUsage.value = null
@@ -356,6 +365,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
       void skillsLoader.load(agent.agentId)
       closeHistory()
       historyEntries.value = listSessionHistory(sessionStorageKey())
+      await loadActions()
       return true
     } finally {
       rotationInFlight -= 1
@@ -562,6 +572,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
    *  到达顺序竞态；② 非终态 → 终态的迁移瞬间弹结果 toast。
    *  终态判定走 shared 的 isTerminalActionStatus（渲染层折叠同源），不在此另写一份字面量。 */
   function upsertAction(card: GlobalActionCard): void {
+    // 会话归属闸门：别的会话创建的卡/推送不得混入当前会话面板
+    if (!isActionCard(card) || card.sessionId !== sessionId.value) return
     const index = actions.value.findIndex(item => item.id === card.id)
     const previous = index >= 0 ? actions.value[index] : undefined
     if (previous && isTerminalActionStatus(previous.status) && !isTerminalActionStatus(card.status)) return
@@ -575,16 +587,34 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     persistActions()
   }
 
+  /** 会话切换/轮换时立即清空当前视图的卡队列并作废在途列表加载（持久化槽保留原会话终态卡供切回） */
+  function resetActionsForSession(): void {
+    actionLoadGeneration += 1
+    actions.value = []
+    actionsError.value = null
+  }
+
   async function loadActions(): Promise<void> {
     const generation = ++actionLoadGeneration
+    const targetSession = sessionId.value
     try {
-      const result = await window.inkmind.globalAssistant.actionList()
-      if (generation !== actionLoadGeneration) return
-      actions.value = Array.isArray(result.actions) ? result.actions.filter(isActionCard) : []
+      const result = await window.inkmind.globalAssistant.actionList({ sessionId: targetSession })
+      if (generation !== actionLoadGeneration || targetSession !== sessionId.value) return
+      const mainActions = (Array.isArray(result.actions) ? result.actions : [])
+        .filter(isActionCard)
+        .filter(card => card.sessionId === targetSession)
+      // 本轮主进程内存缺失但本会话持久化槽里仍有终态卡（应用重启后）：保留只读回看，
+      // 与主进程同 id 的卡以主进程实时状态为准。
+      const persistedTerminal = readPersistedActionCards().filter(card => isTerminalActionStatus(card.status))
+      const merged = [...mainActions]
+      for (const card of persistedTerminal) {
+        if (!merged.some(item => item.id === card.id)) merged.push(card)
+      }
+      actions.value = merged
       persistActions()
       actionsError.value = null
     } catch (e) {
-      if (generation !== actionLoadGeneration) return
+      if (generation !== actionLoadGeneration || targetSession !== sessionId.value) return
       // 加载失败必须用户可见：静默会让上一会话遗留的 pending 确认卡整段消失且无重试入口，
       // 面板据 actionsError 渲染错误行与「重试」
       actionsError.value = describeThrown(e, '确认卡列表加载失败')
@@ -912,9 +942,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     flushPersistTranscript()
     sessionId.value = branchId
     try { localStorage.setItem(sessionStorageKey(), branchId) } catch { /* ignore */ }
-    // 分支是换会话键：与 newSession / switchHistorySession 同口径清理会话级一次性状态——
-    // 接线段/临时模型/档位/流缓冲/确认卡/用量都属于旧会话，泄漏到分支首轮会让旧上下文被注入两遍、
-    // 或让旧会话的待确认卡出现在新会话里。
+    // 分支是换会话键：与 newSession / switchHistorySession 同口径清理会话级状态——
+    // 接线段/临时模型/档位/流缓冲/用量/确认卡都属于旧会话（新分支从空卡队列起步）。
     pendingHandoff.value = null
     sessionModelId.value = null
     sessionThinkingLevel.value = null
@@ -924,8 +953,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     chatState.value = 'idle'
     contextUsage.value = null
     pendingQueue.value = []
-    actions.value = []
-    actionsError.value = null
+    resetActionsForSession()
     // 首条消息分支 = 空会话（允许 0）：草稿只回填输入框，不写进转录
     settleAfterRewind(index)
     requestPrefill(message.content)
@@ -1053,7 +1081,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     if (hasActiveChat.value) await abortChat()
     // 后端闸门只回答「能否此刻轮换」（任务在途时拒绝，避免在途轮次的流式事件与新身份争同一份
     // dsh 上下文）；旧会话的持久产物不删除——它沉淀为历史条目，切回即 resume 原上下文。
-    // 确认卡是会话内操作态，随轮换在下方清空（主进程侧同步 clearGlobalActions/clearAllMountedPaths）
+    // 确认卡是列表窗口级全局队列：主进程 newSession(rotated=true) 同步清空，本地轮换后从主进程回读对齐
+    // （IPC 成功或中途失败均以主进程清单为准，杜绝本地队列与主进程分叉）。
     try {
       const result = await window.inkmind.globalAssistant.newSession({
         agentId: currentAgent.value?.agentId ?? undefined,
@@ -1074,7 +1103,6 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     // 新会话是空上下文：上一会话的接线段不得泄漏到新会话首轮
     pendingHandoff.value = null
     fileScope.value = []
-    actionsError.value = null
     activeTaskId.value = null
     chatState.value = 'idle'
     contextUsage.value = null
@@ -1082,6 +1110,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     sessionModelId.value = null
     sessionThinkingLevel.value = null
     refreshModelPreview()
+    await loadActions()
     } finally {
       newSessionInFlight = false
     }
@@ -1241,7 +1270,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     actionBusyId.value = actionId
     try {
       // IPC 立即返回 executing 态（执行器异步跑），终态与结果 toast 由 onActionChanged 推送驱动
-      const result = await window.inkmind.globalAssistant.actionConfirm({ actionId })
+      const result = await window.inkmind.globalAssistant.actionConfirm({ actionId, sessionId: sessionId.value })
       upsertAction(result.action)
     } catch (e) {
       discreteMessage?.error(describeThrown(e, '确认操作失败'))
@@ -1257,7 +1286,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     if (actionBusyId.value) return
     actionBusyId.value = actionId
     try {
-      await window.inkmind.globalAssistant.actionDiscard({ actionId })
+      await window.inkmind.globalAssistant.actionDiscard({ actionId, sessionId: sessionId.value })
       actions.value = actions.value.filter(card => card.id !== actionId)
       persistActions()
     } catch (e) {

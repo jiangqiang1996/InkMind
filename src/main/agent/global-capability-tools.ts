@@ -115,11 +115,13 @@ function confirmTool(capability: WorkspaceCapability) {
     },
     async execute(args, exec) {
       // 会话守卫：身份未注册一律拒（与其它全局工具同口径）
-      if (!getAgentIdentity(exec.agent as never)) {
+      const identity = getAgentIdentity(exec.agent as never)
+      if (!identity) {
         return JSON.stringify({ code: 'EAGENT_SESSION', message: '会话未初始化' })
       }
       try {
         const card = saveGlobalAction({
+          sessionId: identity.scope.sessionId,
           kind: confirmCardKinds[capability.name as keyof typeof confirmCardKinds],
           params: args as unknown as GlobalActionParams,
           preview: previewOf(capability, args as Record<string, unknown>),

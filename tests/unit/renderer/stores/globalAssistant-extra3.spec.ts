@@ -10,6 +10,7 @@ import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '@/renderer/stores/globalAssistant'
 import { C, setAppConstants } from '@/shared/app-config'
+import type { GlobalActionCard } from '@shared/types/global-assistant'
 
 vi.mock('@/renderer/composables/discrete', () => ({
   discreteMessage: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -18,13 +19,14 @@ vi.mock('@/renderer/composables/discrete', () => ({
 
 const FACTORY = C()
 
-function stubLocalStorage(): void {
+function stubLocalStorage(): Map<string, string> {
   const map = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => { map.set(key, String(value)) },
     removeItem: (key: string) => { map.delete(key) },
   })
+  return map
 }
 
 function setupInkmindMock(overrides: Record<string, unknown> = {}) {
@@ -194,15 +196,18 @@ describe('globalAssistant store — 确认卡台账形态守卫与降级留痕',
     vi.restoreAllMocks()
   })
 
-  it('确认卡列表含非对象条目：按非法条目过滤，合法条目照常装载', async () => {
+  it('确认卡列表含非对象条目：按非法条目与异会话条目过滤，合法条目照常装载', async () => {
+    const map = stubLocalStorage()
+    map.set(C().globalAssistant.sessionStorageKey, 'sess-1')
     const { globalAssistant } = setupInkmindMock()
     globalAssistant.actionList = vi.fn().mockResolvedValue({
       actions: [
         null,
         ['not-an-object'],
         'plain-string',
-        { id: 'a-1', kind: 'import', label: '导入确认', status: 'pending' },
-        { id: 'a-2', kind: 'import', label: '状态越界', status: 'unknown-status' },
+        { id: 'a-1', sessionId: 'sess-1', kind: 'import', label: '导入确认', status: 'pending' },
+        { id: 'a-other', sessionId: 'sess-2', kind: 'import', label: '别的会话', status: 'pending' },
+        { id: 'a-2', sessionId: 'sess-1', kind: 'import', label: '状态越界', status: 'unknown-status' },
       ],
     })
     const store = useGlobalAssistantStore()
@@ -210,6 +215,7 @@ describe('globalAssistant store — 确认卡台账形态守卫与降级留痕',
     await store.loadActions()
 
     expect(store.actions.map(card => card.id)).toEqual(['a-1'])
+    expect(globalAssistant.actionList).toHaveBeenCalledWith({ sessionId: 'sess-1' })
     expect(store.actionsError).toBeNull()
   })
 
@@ -238,6 +244,43 @@ describe('globalAssistant store — 确认卡台账形态守卫与降级留痕',
 
     expect(logWrite).toHaveBeenCalledWith('warn', '全局助手确认卡持久化失败', 'global-assistant-store')
     await Promise.resolve()
+  })
+
+  it('loadActions：主进程实时卡覆盖同 id 持久化卡，重启后保留本会话终态卡并丢弃过期待确认卡', async () => {
+    const map = stubLocalStorage()
+    const sessionKey = C().globalAssistant.sessionStorageKey
+    map.set(sessionKey, 'sess-merge')
+    const persisted = [
+      { id: 'a-old', sessionId: 'sess-merge', kind: 'createNovel', label: '旧终态', status: 'executed', params: {}, preview: [], createdAt: 'x' },
+      { id: 'a-live', sessionId: 'sess-merge', kind: 'createNovel', label: '旧快照', status: 'executed', params: {}, preview: ['旧'], createdAt: 'x' },
+      { id: 'a-pending', sessionId: 'sess-merge', kind: 'createNovel', label: '过期待确认', status: 'pending', params: {}, preview: [], createdAt: 'x' },
+    ]
+    map.set(`${sessionKey}:actions:sess-merge`, JSON.stringify(persisted))
+    const { globalAssistant } = setupInkmindMock()
+    globalAssistant.actionList.mockResolvedValue({
+      actions: [{ id: 'a-live', sessionId: 'sess-merge', kind: 'createNovel', label: '实时', status: 'executed', params: {}, preview: ['实时'], createdAt: 'x' }],
+    })
+    const store = useGlobalAssistantStore()
+    await store.loadActions()
+    expect(store.actions.map(card => card.id)).toEqual(['a-live', 'a-old'])
+    expect(store.actions[0].preview).toEqual(['实时'])
+    const saved = JSON.parse(map.get(`${sessionKey}:actions:sess-merge`) ?? '[]') as GlobalActionCard[]
+    expect(saved.map(card => card.id)).toEqual(['a-live', 'a-old'])
+  })
+
+  it('loadActions：本会话持久化槽 JSON 损坏时按无终态卡兜底，不阻断主进程清单装载', async () => {
+    const map = stubLocalStorage()
+    const sessionKey = C().globalAssistant.sessionStorageKey
+    map.set(sessionKey, 'sess-corrupt')
+    map.set(`${sessionKey}:actions:sess-corrupt`, '{not-json')
+    const { globalAssistant } = setupInkmindMock()
+    globalAssistant.actionList.mockResolvedValue({
+      actions: [{ id: 'a-live', sessionId: 'sess-corrupt', kind: 'createNovel', label: '实时', status: 'pending', params: { name: '书', drafts: [] }, preview: [], createdAt: 'x' }],
+    })
+    const store = useGlobalAssistantStore()
+    await store.loadActions()
+    expect(store.actions.map(card => card.id)).toEqual(['a-live'])
+    expect(store.actionsError).toBeNull()
   })
 
   it('会话无历史可清：clearHistoryAll 空转，不发起销毁 IPC', async () => {

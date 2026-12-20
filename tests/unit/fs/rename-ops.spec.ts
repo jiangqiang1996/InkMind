@@ -528,6 +528,24 @@ describe('应用逐文件写前复核', () => {
     expect(await readFile(join(cwd, FILE), 'utf-8')).toBe(`${NAME}遇见${NAME}`)
   })
 
+  it('台账损坏：写前复核 fail-closed 跳过文件且不重建台账', async () => {
+    const instance = newOps()
+    const preview = await scanOrThrow(instance)
+    await mkdir(join(cwd, '.inkmind'), { recursive: true })
+    const statusPath = join(cwd, '.inkmind', 'status.json')
+    await writeFile(statusPath, '{broken', 'utf-8')
+
+    const result = await instance.apply(scope(), { scanId: preview.scanId, newName: '阿红', confirmed: true }, allow, noNotify)
+
+    expect(result).toMatchObject({
+      success: true,
+      count: 0,
+      results: [{ filePath: FILE, status: 'skipped', reason: '状态文件损坏，无法确认文件锁定状态，已拒绝写入' }],
+    })
+    expect(await readFile(join(cwd, FILE), 'utf-8')).toBe(`${NAME}遇见${NAME}`)
+    expect(await readFile(statusPath, 'utf-8')).toBe('{broken')
+  })
+
   it('扫描后正文被改动：写前复核哈希漂移，按 drifted 跳过', async () => {
     const instance = newOps()
     const preview = await scanOrThrow(instance)

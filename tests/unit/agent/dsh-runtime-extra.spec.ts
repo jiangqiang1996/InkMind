@@ -1408,7 +1408,7 @@ it('web 工具栈常驻挂载（web seam + tool-web + fetch 传输 + 免密搜�
       .not.toContain('apiKeyEnv')
   })
 
-  it('同目录复用运行时；迁移目录重建并异步 dispose 旧运行时（代数守卫约束共享态清理）', async () => {
+  it('同目录复用运行时；迁移目录重建并异步 dispose 旧运行时（共享态按所有权清理，不误拆新代）', async () => {
     const dirA = nextDir()
     await describeEffectiveModel(dirA)
     await describeEffectiveModel(dirA)
@@ -1420,13 +1420,13 @@ it('web 工具栈常驻挂载（web seam + tool-web + fetch 传输 + 免密搜�
     const dirB = nextDir()
     await describeEffectiveModel(dirB)
     expect(h.state.contexts).toHaveLength(2)
-    // 旧运行时异步 dispose：工具注销（闭包私有）+ 自身 fiber/pi-ai 层释放照做；
-    // 代数已过期 → 进程级共享态（MCP supervisor/settings 宿主/web fiber/技能订阅/缓存）一律不清——
-    // 新代引导已接管这些单例，旧代拆除会让 MCP/web_search 静默失效
+    // 旧运行时异步 dispose：闭包私有工具注销 + 自身 fiber/pi-ai 层释放照做；
+    // MCP 拆除仍以旧代际号回调（真实 supervisor 在新代 attach 后按代际号自动 no-op，
+    // 未接管时照常拆除），不得因旧代际号跳过清理留下悬挂订阅。
     await vi.waitFor(() => expect(h.state.contexts[0].fiber.dispose).toHaveBeenCalled())
     await vi.waitFor(() => expect(piAiBefore.fiber.dispose).toHaveBeenCalled())
     expect(toolsDisposer).toHaveBeenCalled()
-    expect(mockDisposeMcpSupervisor).not.toHaveBeenCalled()
+    expect(mockDisposeMcpSupervisor).toHaveBeenCalledWith(1)
     // 新缓存未被误清：dirB 再次调用不重建
     await describeEffectiveModel(dirB)
     expect(h.state.contexts).toHaveLength(2)
@@ -1764,10 +1764,34 @@ describe('模型引用解析', () => {
     })
   })
 
-  it('defaultModelId 非字符串按未配置处理', async () => {
-    setBindings({ defaultModelId: 42, bindings: [] })
+  it('绑定条目 modelId 为空串/空白串同样回退全局默认（手工改坏文件不触发永久未绑定）', async () => {
+    setModels([providerEntry({ id: 'deepseek', name: 'deepseek', models: [{ id: 'deepseek-chat' }] })])
+    setApiKeys({ deepseek: 'k1' })
+    setBindings({
+      defaultModelId: 'deepseek:deepseek-chat',
+      bindings: [
+        { agentId: 'novel-writer', modelId: '' },
+        { agentId: 'novel-publish', modelId: '   ' },
+      ],
+    })
+    await openSession({ agentId: 'novel-writer' })
+    expect(lastCore().agents.create.mock.calls.at(-1)![0]).toMatchObject({
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat' },
+    })
+    await openSession({ agentId: 'novel-publish' })
+    expect(lastCore().agents.create.mock.calls.at(-1)![0]).toMatchObject({
+      agentOptions: { provider: 'deepseek', model: 'deepseek-chat' },
+    })
+  })
+
+  it('defaultModelId 为空串/非字符串按未配置处理', async () => {
+    setBindings({ defaultModelId: '   ', bindings: [] })
     const dir = nextDir()
     await expect(createDshSession({ agentDir: dir, cwd: '/ws/novel' }))
+      .rejects.toThrow('当前代理未绑定模型')
+    setBindings({ defaultModelId: 42, bindings: [] })
+    const dir2 = nextDir()
+    await expect(createDshSession({ agentDir: dir2, cwd: '/ws/novel' }))
       .rejects.toThrow('当前代理未绑定模型')
   })
 })

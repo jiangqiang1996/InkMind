@@ -97,7 +97,7 @@ vi.mock('../../../src/main/fs/status-store.js', async importOriginal => ({
   // lockKey（锁定键归一）保持真实实现：目录树锁定徽章合并与执法面共用同一键语义
   ...await importOriginal<typeof import('../../../src/main/fs/status-store.js')>(),
   StatusStore: {
-    load: vi.fn().mockResolvedValue(mockStatusStoreInstance)
+    loadForRead: vi.fn().mockResolvedValue(mockStatusStoreInstance)
   }
 }))
 
@@ -488,6 +488,16 @@ describe('registerEditorIpc 补充覆盖', () => {
       const handler = getHandler(C().ipcChannels.EDITOR_READ_TREE)
       await expect(handler({ sender: {} }, 'novel-1')).rejects.toThrow('小说窗口未打开')
       expect(mockWindowManager.getNovelCwd).not.toHaveBeenCalled()
+    })
+
+    it('台账只读装载失败时 fail-closed 拒绝返回目录树（不重建台账）', async () => {
+      mockReadTree.mockResolvedValue([{ name: 'a.md', type: 'file', path: 'a.md' }])
+      const loadForRead = vi.mocked(
+        (await import('../../../src/main/fs/status-store.js')).StatusStore.loadForRead,
+      )
+      loadForRead.mockRejectedValueOnce(new Error('状态文件损坏，无法确认文件锁定状态，已拒绝写入'))
+      const handler = getHandler(C().ipcChannels.EDITOR_READ_TREE)
+      await expect(handler({ sender: {} }, 'novel-1')).rejects.toThrow('状态文件损坏')
     })
 
     it('台账显式 unlocked 状态合并为 unlocked 且不标直接锁定', async () => {

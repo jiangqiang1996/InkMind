@@ -226,6 +226,23 @@ describe('import-collect / 文本原稿收编', () => {
     expect((await readFile(join(textRoot(), 'gbk.txt'), 'utf8'))).toContain('白玉佩不是信物，是钥匙。')
   })
 
+  it('UTF-8 非 CJK 字母与弯引号/破折号文本：不被二进制闸门误归档，按 L1 正常收编', async () => {
+    const russian = 'Глава первая\n\n«Привет», — сказала она…\n'
+    const vietnamese = 'Chương một\n\n“Đây là” — cô ấy nói…\n'
+    const ru = join(externalDir, 'ru.txt')
+    const vi = join(externalDir, 'vi.txt')
+    await writeFile(ru, russian, 'utf8')
+    await writeFile(vi, vietnamese, 'utf8')
+
+    const outcome = await collectSources(novelPath, 'nv-1', [ru, vi])
+
+    expect(outcome.usableTextCount).toBe(2)
+    expect(outcome.manifest.entries.map(entry => ({ fidelity: entry.fidelity, textPath: entry.textPath }))).toEqual([
+      { fidelity: 'L1', textPath: 'ru.txt' },
+      { fidelity: 'L1', textPath: 'vi.txt' },
+    ])
+  })
+
   it('UTF-8 日文/韩文原稿：假名与谚文计入 CJK 族，不被二进制闸门归档', async () => {
     // 旧口径只认汉字/全角/ASCII：韩文整篇可打印占比 0、日文以假名为主时低于下限，会被整份当二进制
     const japaneseText = '第一章 起风\n\n静かな夜でした。\n猫が好きです。\n'

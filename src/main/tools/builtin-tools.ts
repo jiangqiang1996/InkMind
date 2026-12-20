@@ -306,27 +306,21 @@ export function syncBuiltinTools(): Promise<void> {
   return next
 }
 
-/** 引导期登记官方 register 并订阅设置热重载（重复 attach 先退订旧订阅，防订阅泄漏）。 */
-export function attachBuiltinTools(tools: { register: RegisterFn }): Promise<void> {
-  unsubscribe?.()
-  unsubscribe = null
-  registerFn = tools.register
-  generation += 1
-  unsubscribe = onSettingsUpdated(ns => {
-    if (ns !== builtinToolsNamespace()) return
-    void syncBuiltinTools().catch((error: unknown) => {
-      writeLog('error', 'builtin-tools', `builtin_tool_hot_reload_failed detail=${describeError(error)}`)
-    })
-  })
-  return syncBuiltinTools()
+/** 某次引导挂载的附件句柄：dispose 仅拆自己这代（已被新代接管则 no-op） */
+export interface BuiltinToolsAttachment {
+  dispose(): void
 }
 
-/** 注销全部内置工具并解除订阅（运行时 dispose 路径） */
-export function disposeBuiltinTools(): void {
+/** 当前代附件令牌（undefined = 未挂载）：旧代 dispose 晚到不得拆除新代已接管的注册 */
+let currentAttachment: object | undefined
+
+/** 注销当前代全部内置工具并解除订阅（内部共用；旧注册表条目一并摘除，防止下一次 attach 因 live 命中旧条目跳过注册） */
+function disposeCurrentAttachment(): void {
   generation += 1
   registerFn = null
   unsubscribe?.()
   unsubscribe = null
+  currentAttachment = undefined
   for (const [toolName, entry] of [...live]) {
     // 整体销毁语义：旧运行时注册表随 fiber 树一并销毁，所有权必须清空（否则下一次 attach
     // 会因 live 仍有同名条目而跳过注册）；单个 disposer 抛错只留痕，不影响其余注销与清表。
@@ -337,6 +331,34 @@ export function disposeBuiltinTools(): void {
       writeLog('error', 'builtin-tools', `builtin_tool_dispose_failed tool=${toolName} detail=${describeError(error)}`)
     }
   }
+}
+
+/** 引导期登记官方 register 并订阅设置热重载（重复 attach 先拆旧附件，防旧条目/订阅泄漏）。
+ *  返回本代附件句柄：运行时 dispose 只调自己的句柄，新代接管后旧句柄自然失效。 */
+export async function attachBuiltinTools(tools: { register: RegisterFn }): Promise<BuiltinToolsAttachment> {
+  disposeCurrentAttachment()
+  const token = {}
+  currentAttachment = token
+  registerFn = tools.register
+  generation += 1
+  unsubscribe = onSettingsUpdated(ns => {
+    if (ns !== builtinToolsNamespace()) return
+    void syncBuiltinTools().catch((error: unknown) => {
+      writeLog('error', 'builtin-tools', `builtin_tool_hot_reload_failed detail=${describeError(error)}`)
+    })
+  })
+  try {
+    await syncBuiltinTools()
+  } catch (error) {
+    if (currentAttachment === token) disposeCurrentAttachment()
+    throw error
+  }
+  return { dispose: () => { if (currentAttachment === token) disposeCurrentAttachment() } }
+}
+
+/** 注销当前代全部内置工具并解除订阅（进程级兜底/诊断用；运行时 dispose 优先用 attach 返回的句柄） */
+export function disposeBuiltinTools(): void {
+  disposeCurrentAttachment()
 }
 
 /** 已注册工具名（诊断/测试用） */

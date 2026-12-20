@@ -24,10 +24,11 @@ export function registerGlobalActionExecutor(kind: GlobalActionKind, executor: G
 type ChangedListener = (card: GlobalActionCard) => void
 const changedListeners = new Set<ChangedListener>()
 
-/** 全量卡片表：id → card。内存单例（主进程生命周期），列表窗关闭时按会话清空由 clearSession 承担 */
+/** 全量卡片表：id → card。内存单例（主进程生命周期），按会话归属隔离，列表窗关闭时全量清空 */
 const cards = new Map<string, GlobalActionCard>()
 
 interface SaveGlobalActionInput {
+  sessionId: string
   kind: GlobalActionKind
   params: GlobalActionParams
   preview: string[]
@@ -39,6 +40,7 @@ interface SaveGlobalActionInput {
 function insertCard(input: SaveGlobalActionInput): GlobalActionCard {
   const card: GlobalActionCard = {
     id: randomUUID(),
+    sessionId: input.sessionId,
     kind: input.kind,
     label: C().globalAssistant.confirmCardLabels[input.kind] ?? input.kind,
     status: 'pending',
@@ -72,9 +74,13 @@ export function onGlobalActionChanged(listener: ChangedListener): () => void {
   return () => changedListeners.delete(listener)
 }
 
-export function listGlobalActions(): GlobalActionCard[] {
-  // 创建序（Map 插入序）返回副本：渲染层列表与推送载荷不共享引用
-  return [...cards.values()].map(card => structuredClone(card))
+/** 按会话列出确认卡（省略 sessionId 时返回全量，仅供诊断/测试）；创建序（Map 插入序）返回副本：
+ *  渲染层列表与推送载荷不共享引用 */
+export function listGlobalActions(sessionId?: string): GlobalActionCard[] {
+  const list = sessionId === undefined
+    ? [...cards.values()]
+    : [...cards.values()].filter(card => card.sessionId === sessionId)
+  return list.map(card => structuredClone(card))
 }
 
 /** 测试/诊断用：按 id 取确认卡快照；产品面只经推送与列表快照消费。 */
@@ -105,9 +111,10 @@ function kickExecutor(card: GlobalActionCard): void {
 
 /** 确认执行：pending → executing（立即返回 + 推送）→ 执行器异步跑完落 executed/failed（再推送）。
  *  并发确认同卡：非 pending 态直接拒绝（返回 null 由调用方报「该操作正在执行中」） */
-export function startGlobalAction(actionId: string): GlobalActionCard | null {
+export function startGlobalAction(actionId: string, sessionId?: string): GlobalActionCard | null {
   const card = cards.get(actionId)
   if (!card) return null
+  if (sessionId !== undefined && card.sessionId !== sessionId) return null
   if (card.status !== 'pending') return null
   card.status = 'executing'
   emitChange(card)
@@ -120,16 +127,23 @@ export function startGlobalAction(actionId: string): GlobalActionCard | null {
  *  非委派执行器（createNovel/updateSettings/updateMcp/manageSkills）仍会跑完并落盘，
  *  仅建书后置任务的委派在途执行经 IPC 层 abortDelegatedRun（registerDelegatedRun 登记的
  *  同键控制器）真正中止。 */
-export function discardGlobalAction(actionId: string): boolean {
+export function discardGlobalAction(actionId: string, sessionId?: string): boolean {
   const card = cards.get(actionId)
   if (!card) return false
+  if (sessionId !== undefined && card.sessionId !== sessionId) return false
   if (card.status === 'pending') card.status = 'discarded'
   cards.delete(actionId)
   console.log(`[global-action] 确认卡已放弃 id=${actionId}`)
   return true
 }
 
-/** 清空全部卡片（列表窗关闭 / SessionManager.dispose(GLOBAL_ID) 挂点） */
-export function clearGlobalActions(): void {
-  cards.clear()
+/** 清空卡片：给定 sessionId 只清该会话；省略则全量清空（列表窗关闭 / SessionManager.dispose(GLOBAL_ID) 挂点） */
+export function clearGlobalActions(sessionId?: string): void {
+  if (sessionId === undefined) {
+    cards.clear()
+    return
+  }
+  for (const [id, card] of cards) {
+    if (card.sessionId === sessionId) cards.delete(id)
+  }
 }

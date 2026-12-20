@@ -150,7 +150,7 @@
       {
         "id": "shell",
         "label": "系统命令",
-        "hint": "在当前文件可达范围内执行命令"
+        "hint": "可执行任意本机命令（不受文件域围栏限制）"
       },
       {
         "id": "skills",
@@ -373,6 +373,7 @@
     "floatingSessionPrefix": "floating:",
     "rewriteSessionPrefix": "rewrite:",
     "chatCapabilitySessionPrefix": "chat-capability:",
+    "batchSessionPrefix": "batch:",
     "modelPreviewTaskId": "model-preview",
     "sessionsDir": "sessions",
     "settingsFile": "settings.yaml",

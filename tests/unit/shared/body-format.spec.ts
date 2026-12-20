@@ -101,6 +101,13 @@ describe('prepareBodyText / 标题行按文件名装配', () => {
     expect(prepared.content).toBe('第4章 二十六\n\n　　1988 年夏天，雨落在铁皮棚上。\n')
   })
 
+  it('正文首段以「第一章的故事」等语词开头且文件名已有标题：不是标题行，整段保留', () => {
+    const prepared = prepareBodyText('正文/0001-开端.txt', '第一章的故事从一座小城开始。\n第二段。')
+    expect(prepared.ok).toBe(true)
+    if (!prepared.ok) throw new Error('应通过')
+    expect(prepared.content).toBe('第1章 开端\n\n　　第一章的故事从一座小城开始。\n　　第二段。\n')
+  })
+
   it('正文首段是 N. / N、编号形态且数值不等于章号：不得被当作标题吞掉（与裸数字同尺）', () => {
     const prepared = prepareBodyText('正文/0005-开端.txt', '3. 那年夏天，雨落在铁皮棚上。')
     expect(prepared.ok).toBe(true)

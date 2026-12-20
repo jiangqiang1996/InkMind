@@ -125,7 +125,7 @@ const mockWindowManager = {
 
 /** 建卡 → 确认 → 等终态（真实 store 链路） */
 async function confirmAndRun(kind: GlobalActionKind, params: unknown): Promise<GlobalActionCard> {
-  const card = saveGlobalAction({ kind, params: params as never, preview: [] })
+  const card = saveGlobalAction({ sessionId: 's-1', kind, params: params as never, preview: [] })
   startGlobalAction(card.id)
   for (let i = 0; i < 200; i += 1) {
     await new Promise(resolve => setTimeout(resolve, 5))
@@ -324,7 +324,7 @@ describe('确认卡执行器 · 设置段与自定义代理、插件（能力清
     const original = manager.getListWebContents
     manager.getListWebContents = () => ({ send: () => { throw new Error('destroyed') } })
     try {
-      const card = saveGlobalAction({ kind: 'setSetting', params: { namespace: 'writing', section: { chapterWords: '2000-3000' } } as never, preview: [] })
+      const card = saveGlobalAction({ sessionId: 's-1', kind: 'setSetting', params: { namespace: 'writing', section: { chapterWords: '2000-3000' } } as never, preview: [] })
       expect(card.id).toBeTruthy()
       expect(warn).toHaveBeenCalled()
     } finally {

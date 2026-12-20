@@ -53,9 +53,15 @@ function makeAgent(agentId: AgentId) {
   return { agentId, label: C().agents.labels[agentId] ?? agentId, directory: null, trigger: 'manual' as const, kind: 'builtin' as const }
 }
 
-function makeCard(id: string, status: GlobalActionCard['status'], label = '建书'): GlobalActionCard {
+function makeCard(
+  id: string,
+  status: GlobalActionCard['status'],
+  label = '建书',
+  sessionId: string = useGlobalAssistantStore().sessionId,
+): GlobalActionCard {
   return {
     id,
+    sessionId,
     kind: 'createNovel',
     label,
     status,
@@ -381,9 +387,11 @@ describe('globalAssistant store — 确认卡与历史补充', () => {
   it('恢复持久化确认卡：待确认卡按过期交代，终态卡只读恢复', async () => {
     const storage = stubLocalStorage()
     const sessionKey = C().globalAssistant.sessionStorageKey
-    storage.map.set(`${sessionKey}:actions`, JSON.stringify([
-      makeCard('a-pending', 'pending', '建书待确认'),
-      makeCard('a-done', 'executed', '已建书'),
+    const sessionId = 'sess-restore'
+    storage.map.set(sessionKey, sessionId)
+    storage.map.set(`${sessionKey}:actions:${sessionId}`, JSON.stringify([
+      makeCard('a-pending', 'pending', '建书待确认', sessionId),
+      makeCard('a-done', 'executed', '已建书', sessionId),
     ]))
     setupInkmindMock()
 

@@ -1,6 +1,6 @@
 // 工作空间级能力清单（对外 MCP 与内置全局助手共用的单一真源）。
 //
-// 为什么是清单而不是两份实现：对外 MCP 暴露 33 个工作空间级能力，内置全局助手必须能做同样的事
+// 为什么是清单而不是两份实现：对外 MCP 暴露 46 个工作空间级能力，内置全局助手必须能做同样的事
 // （产品口径：MCP 能做的，全局助手默认全都能做——出厂绑定表默认给全局助手开满）。两份实现必然漂移，
 // 故把「工具名 + 描述 + 参数规格 + 执行体」收敛到本清单，两套界面各自注册同一份：
 //   · 对外 MCP：参数规格转 zod（main/mcp-server/tools.ts）
@@ -574,7 +574,17 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     run: async (args) => {
       const namespace = String(args.namespace)
       await savePublicSettingsSection(namespace, (args.section ?? {}) as Record<string, unknown>)
-      broadcastConfigChanged(namespace === 'writing' || namespace === 'builtin-tools' ? 'writingParams' : 'skillBindings')
+      if (namespace === 'websearch') {
+        // 免密搜索覆盖段仅在引导期读取：保存后必须热重挂 web 工具栈才能立即生效（与设置页供应商保存同口径）
+        try {
+          const { reloadWebTools } = await dshRuntimeModule()
+          await reloadWebTools()
+        } catch (error) {
+          writeLog('warn', 'mcp-server', `websearch 设置保存后联网搜索工具热重挂失败: ${describeError(error)}`)
+        }
+      } else {
+        broadcastConfigChanged(namespace === 'writing' || namespace === 'builtin-tools' ? 'writingParams' : 'skillBindings')
+      }
       return { success: true, namespace }
     },
   },

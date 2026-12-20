@@ -20,6 +20,7 @@ import type { GlobalActionCard, GlobalActionKind, GlobalActionParams } from '../
 import { C } from '../../../src/shared/app-config.js'
 
 const params: GlobalActionParams = { name: '测试书', drafts: [] }
+const SESSION_ID = 's-1'
 
 beforeEach(() => {
   clearGlobalActions()
@@ -41,7 +42,7 @@ function waitTerminal(id: string): Promise<GlobalActionCard> {
 
 /** 建卡 → 确认 → 等终态推送（防御分支共用驱动） */
 async function confirmToTerminal(): Promise<GlobalActionCard> {
-  const card = saveGlobalAction({ kind: 'createNovel', params, preview: [] })
+  const card = saveGlobalAction({ sessionId: SESSION_ID, kind: 'createNovel', params, preview: [] })
   const terminal = waitTerminal(card.id)
   expect(startGlobalAction(card.id)?.status).toBe('executing')
   return terminal
@@ -52,7 +53,7 @@ describe('全局助手确认卡防御分支', () => {
     const labels = C().globalAssistant.confirmCardLabels
     const fakeKind = 'unknownKind'
     expect(fakeKind in labels).toBe(false)
-    const card = saveGlobalAction({ kind: fakeKind as GlobalActionKind, params, preview: [] })
+    const card = saveGlobalAction({ sessionId: SESSION_ID, kind: fakeKind as GlobalActionKind, params, preview: [] })
     expect(card.label).toBe(fakeKind)
   })
 
@@ -94,8 +95,9 @@ describe('全局助手确认卡防御分支', () => {
       throw new Error('监听器故障')
     })
     const unsubscribe = onGlobalActionChanged(card => received.push(card.id))
-    const card = saveGlobalAction({ kind: 'createNovel', params, preview: [] })
+    const card = saveGlobalAction({ sessionId: SESSION_ID, kind: 'createNovel', params, preview: [] })
     expect(card.status).toBe('pending')
+    expect(card.sessionId).toBe(SESSION_ID)
     expect(received).toEqual([card.id])
     expect(console.warn).toHaveBeenCalledTimes(1)
     unsubscribeThrowing()

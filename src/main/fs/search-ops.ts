@@ -267,7 +267,7 @@ export async function searchInFiles(cwd: string, input: SearchInFilesInput, sign
   if (signal?.aborted) throw new Error('搜索已被新请求取代')
   const queryRe = buildSearchRegExp(input.query, input)
   const scope = await collectScope(cwd, input.mask)
-  const statusStore = await StatusStore.load(cwd)
+  const statusStore = await StatusStore.loadForRead(cwd)
   const replacement = input.mode === 'replace' ? input.replacement : undefined
 
   const skippedOversize: string[] = []
@@ -449,7 +449,7 @@ async function replaceOneFile(
 export async function replaceInFiles(cwd: string, input: ReplaceInFilesInput, write: ReplaceWriteFn): Promise<ReplaceInFilesResult> {
   const queryRe = buildSearchRegExp(input.query, input)
   const scope = await collectScope(cwd, input.mask)
-  const statusStore = await StatusStore.load(cwd)
+  const statusStore = await StatusStore.loadForRead(cwd)
 
   const scopeMap = new Map(scope.map(file => [file.path, file]))
   const revisionMap = new Map<string, SearchFileRevision>()

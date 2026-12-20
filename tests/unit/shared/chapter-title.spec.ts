@@ -131,6 +131,16 @@ describe('chapter-title / 剥除章号前缀', () => {
     expect(stripChapterOrderPrefix('')).toBe('')
   })
 
+  it('章号前缀必须有分隔边界：正文语词的「第一章的故事 / 第一回合 / 第一节课」不得被截断', () => {
+    for (const input of ['第一章的故事', '第一回合的较量', '第一节课的约定', 'Chapter 1的故事', 'Chapter 1st Place']) {
+      expect(stripChapterOrderPrefix(input), input).toBe(input)
+    }
+    expect(CHAPTER_ORDER_PREFIX_RE.test('第一章的故事')).toBe(false)
+    expect(CHAPTER_ORDER_PREFIX_RE.test('第一章，起风')).toBe(true)
+    // 小数不是编号列表的「1.」前缀
+    expect(stripChapterOrderPrefix('1.5公里')).toBe('1.5公里')
+  })
+
   it('正则只锚定行首（不误剥标题中部的序号）', () => {
     expect(CHAPTER_ORDER_PREFIX_RE.test('起风第一章')).toBe(false)
   })

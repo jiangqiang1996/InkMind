@@ -7,19 +7,25 @@
 //   1) opencode 连接面：跑 `opencode mcp list`，确认本项目 opencode.json 里配置的
 //      inkmind 服务器状态为 connected（配置口径见仓库根 opencode.json；
 //      令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不写进配置文件）。
-//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部工具，
-//      覆盖读、写、代理对话、工作流、版本历史、自服务（设置/代理/技能/插件）全族。
+//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部对外工具（46 个），
+//      覆盖读、写、章节事务、代理对话、导入、版本历史与自服务（设置/代理/技能/插件/治理）全族。
+//      generate_image 在未配置图像模型的环境下显式记为 skipped（不得伪造通过）；
+//      设置 INKMIND_MCP_REQUIRE_IMAGE=1 可要求图像生成也必须真实成功。
 //
-// 用法（两个入参都可用环境变量给）：
+// 副作用：会创建验收用作品/章节/技能/插件/草稿与导入原稿，修改写作/应用/MCP 设置（结束时恢复能恢复的部分）。
+// 因此必须显式传 `--allow-side-effects`，并且只可在一次性工作空间（如 E2E 临时工作空间）运行。
+//
+// 用法（入参可用环境变量给）：
 //   INKMIND_MCP_URL=http://127.0.0.1:31415/mcp INKMIND_MCP_TOKEN=<令牌> \
-//     node scripts/test/mcp-opencode-acceptance.mjs [--json <输出文件>]
+//     node scripts/test/mcp-opencode-acceptance.mjs --allow-side-effects [--json <输出文件>]
 //
 // 纯 ESM JavaScript（无 TypeScript 语法）：本脚本由 node 直接执行，且要能在仓库外的
 // 机器上独立跑；依赖只有官方 MCP SDK 与 node 内置模块。
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -40,13 +46,34 @@ function findRepoRoot(start) {
 }
 const ROOT = findRepoRoot(APP_ROOT)
 const URL_ = process.env.INKMIND_MCP_URL ?? 'http://127.0.0.1:31415/mcp'
+/** 对外 MCP（内部模式）必须暴露的全量工具清单（workspaceCapabilities 单一真源，46 个） */
+const EXPECTED_TOOL_NAMES = [
+  'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
+  'list_agents', 'chat', 'chat_status', 'chat_abort',
+  'list_versions', 'read_version_diff', 'rollback_version',
+  'get_settings', 'set_setting',
+  'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
+  'list_skills', 'read_skill_file', 'create_skill',
+  'list_plugins', 'install_plugin', 'remove_plugin',
+  'create_novel', 'create_screenplay', 'update_tool_bindings',
+  'script',
+  'chapter_write', 'chapter_patch', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort',
+  'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles', 'save_draft', 'run_skill_script', 'rename_scan',
+  'import_novel', 'import_place', 'import_finish',
+  'update_app_settings', 'update_mcp_config', 'manage_skills',
+]
 const TOKEN = process.env.INKMIND_MCP_TOKEN ?? ''
-const args = process.argv.slice(2)
-const jsonIndex = args.indexOf('--json')
-const REPORT_PATH = jsonIndex >= 0 ? args[jsonIndex + 1] : ''
+const ARGS = process.argv.slice(2)
+const jsonIndex = ARGS.indexOf('--json')
+const REPORT_PATH = jsonIndex >= 0 ? ARGS[jsonIndex + 1] : ''
+const ALLOW_SIDE_EFFECTS = ARGS.includes('--allow-side-effects')
 
 if (!TOKEN) {
   console.error('[mcp-acceptance] 缺少 INKMIND_MCP_TOKEN（墨灵设置页「对外 MCP 服务」的接入令牌）')
+  process.exit(2)
+}
+if (!ALLOW_SIDE_EFFECTS) {
+  console.error('[mcp-acceptance] 该验收会创建作品/章节/技能/插件/草稿/导入原稿并修改设置；请在一次性工作空间运行并显式传 --allow-side-effects')
   process.exit(2)
 }
 
@@ -82,50 +109,117 @@ function errorText(result) {
  *   ② 仍未连上则重启后台服务让它重读项目配置，再列一次。
  * 重启只发生在「配置已就绪但连接态陈旧」时，且仅影响 opencode 自身的后台服务。
  */
+async function runOpencodeCli(cliArgs, envOverrides = {}) {
+  const child = spawn('opencode', cliArgs, {
+    cwd: ROOT,
+    shell: process.platform === 'win32',
+    env: { ...process.env, INKMIND_MCP_TOKEN: TOKEN, ...envOverrides },
+  })
+  let stdout = ''
+  let stderr = ''
+  child.stdout?.on('data', chunk => { stdout += String(chunk) })
+  child.stderr?.on('data', chunk => { stderr += String(chunk) })
+  const code = await new Promise(resolve => {
+    child.on('error', () => resolve(-1))
+    child.on('exit', value => resolve(value ?? -1))
+  })
+  return { code, stdout, stderr }
+}
+
 async function probeOpencode() {
   const list = async () => {
-    const child = spawn('opencode', ['mcp', 'list'], {
-      cwd: ROOT,
-      shell: process.platform === 'win32',
-      env: { ...process.env, INKMIND_MCP_TOKEN: TOKEN },
-    })
-    let stdout = ''
-    let stderr = ''
-    child.stdout?.on('data', chunk => { stdout += String(chunk) })
-    child.stderr?.on('data', chunk => { stderr += String(chunk) })
-    const code = await new Promise(resolve => {
-      child.on('error', () => resolve(-1))
-      child.on('exit', value => resolve(value ?? -1))
-    })
-    return { code, stdout, stderr, connected: /inkmind[^\n]*(connected|✓)/i.test(stdout) }
+    const result = await runOpencodeCli(['mcp', 'list'])
+    return { ...result, connected: /inkmind[^\n]*(connected|✓)/i.test(result.stdout) }
   }
 
   let attempt = await list()
+  // 共享后台服务会缓存旧的连接失败（不主动重试）：先尝试 reload 触发配置/MCP 重连，
+  // 只重载配置不杀宿主进程（共享宿主下禁止 service restart）。
+  if (!attempt.connected) {
+    await runOpencodeCli(['reload'])
+    await new Promise(done => setTimeout(done, 2_000))
+    attempt = await list()
+  }
   for (let round = 0; round < 2 && !attempt.connected; round += 1) {
     await new Promise(done => setTimeout(done, 3_000))
     attempt = await list()
   }
-  if (!attempt.connected && process.env.INKMIND_MCP_SKIP_OPENCODE_RESTART !== '1') {
-    // 连接态陈旧（后台服务缓存了旧配置/旧连接）：重启后台服务让它重读项目配置后再列一次。
-    // 共享宿主（例如本测试本身由同一 OpenCode 后台服务托管）必须设置
-    // INKMIND_MCP_SKIP_OPENCODE_RESTART=1：重启会杀死托管进程，验收应报告连接失败而不是自杀。
-    await new Promise(resolve => {
-      const restart = spawn('opencode', ['service', 'restart'], {
-        cwd: ROOT,
-        shell: process.platform === 'win32',
-        env: { ...process.env, INKMIND_MCP_TOKEN: TOKEN },
-      })
-      restart.on('error', () => resolve())
-      restart.on('exit', () => resolve())
-    })
+  let via = 'shared-service'
+  // 共享服务进程的环境变量是启动时快照：{env:INKMIND_MCP_TOKEN} 可能拿到旧令牌（HTTP 401）或缓存旧连接。
+  // 回退到一次性私有 `opencode serve`（同项目目录、注入本次令牌、随机端口），不改共享服务也不写令牌进配置。
+  if (!attempt.connected) {
+    const privateResult = await probeViaPrivateServer()
+    if (privateResult.connected) {
+      attempt = privateResult
+      via = 'private-server'
+    } else if (privateResult.stdout || privateResult.stderr) {
+      attempt = { ...attempt, stderr: `${attempt.stderr}\n[private-server] ${privateResult.stdout}${privateResult.stderr}` }
+    }
+  }
+  // 共享宿主（本验收由同一个 OpenCode 后台服务托管）不能重启该服务：默认 auto 探测协议
+  // 可能缓存旧连接状态。检测到托管会话环境变量时禁止自动重启，连接面如实报告，
+  // 工具面仍由官方 MCP SDK 直连逐个真调用。
+  const hostedByOpencode = Boolean(process.env.OPENCODE || process.env.OPENCODE_SESSION_ID || process.env.OPENCODE_PID)
+  if (!attempt.connected && process.env.INKMIND_MCP_SKIP_OPENCODE_RESTART !== '1' && !hostedByOpencode) {
+    // 非共享环境仍连不上：重启后台服务让它重读项目配置后再列一次。
+    await runOpencodeCli(['service', 'restart'])
     await new Promise(done => setTimeout(done, 4_000))
     attempt = await list()
   }
   return {
     code: attempt.code,
     connected: attempt.connected,
+    via,
     stdout: attempt.stdout.slice(0, 2000),
     stderr: attempt.stderr.slice(0, 1000),
+  }
+}
+
+/** 一次性隔离 OpenCode 服务（独立 XDG 状态目录与端口）：读取同一项目 opencode.json 并以本次环境令牌连接 MCP */
+async function probeViaPrivateServer() {
+  const net = await import('node:net')
+  const port = await new Promise(resolve => {
+    const srv = net.createServer()
+    srv.on('error', () => resolve(0))
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      const value = typeof addr === 'object' && addr ? addr.port : 0
+      srv.close(() => resolve(value))
+    })
+  })
+  if (!port) return { code: -1, connected: false, stdout: '', stderr: '无法分配隔离 OpenCode 服务端口' }
+  const isoDir = await mkdtemp(join(tmpdir(), 'inkmind-opencode-iso-'))
+  const env = {
+    XDG_DATA_HOME: join(isoDir, 'data'),
+    XDG_CONFIG_HOME: join(isoDir, 'config'),
+    XDG_CACHE_HOME: join(isoDir, 'cache'),
+    XDG_STATE_HOME: join(isoDir, 'state'),
+  }
+  let stdout = ''
+  let stderr = ''
+  try {
+    // 隔离状态目录下配置独立服务端口，避免与共享宿主后台服务（端口/状态目录）冲突
+    const configured = await runOpencodeCli(['service', 'set', 'port', String(port)], env)
+    stdout += configured.stdout
+    stderr += configured.stderr
+    let result = { code: -1, connected: false, stdout: '', stderr: '' }
+    // 首次调用会拉起隔离服务并异步装载项目 opencode.json 的 MCP 服务器，轮询等待连接态收敛
+    for (let round = 0; round < 15; round += 1) {
+      await new Promise(done => setTimeout(done, 1_500))
+      const listed = await runOpencodeCli(['mcp', 'list'], env)
+      result = { ...listed, connected: /inkmind[^\n]*(connected|✓)/i.test(listed.stdout) }
+      if (result.connected) break
+      if (/inkmind[^\n]*failed/i.test(listed.stdout) && !/ECONNREFUSED|No MCP servers/i.test(listed.stdout)) break
+    }
+    return {
+      code: result.code,
+      connected: result.connected,
+      stdout: result.stdout.slice(0, 1000),
+      stderr: (stderr + result.stderr).slice(0, 600),
+    }
+  } finally {
+    await runOpencodeCli(['service', 'stop'], env).catch(() => undefined)
+    await rm(isoDir, { recursive: true, force: true }).catch(() => undefined)
   }
 }
 
@@ -147,22 +241,39 @@ const diagnostics = { lastChatStatus: null }
 const RUN_TAG = Date.now().toString(36)
 const CUSTOM_AGENT_ID = `mcp-acceptance-agent-${RUN_TAG}`
 const SKILL_ID = `mcp-acceptance-skill-${RUN_TAG}`
+const GOV_SKILL_ID = `mcp-acceptance-gov-${RUN_TAG}`
+const DRAFT_NAME = `mcp-acceptance-draft-${RUN_TAG}`
 const PLUGIN_NAME = `mcp-acceptance-demo-${RUN_TAG}`
+const MCP_DEMO_SERVER = `mcp-acceptance-demo-${RUN_TAG}`
 /** 持久副作用台账：成功创建/修改即登记，无论主流程成败都在 finally 中清理/恢复 */
 const sideEffects = {
+  workspaceRoot: '',
   customAgentId: '',
   customAgentCreated: false,
   customAgentDeleted: false,
-  skillId: '',
-  skillCreated: false,
+  skillIds: [],
   pluginInstalled: false,
   pluginRemoved: false,
   writingChanged: false,
   previousWriting: null,
+  appSettingsChanged: false,
+  mcpConfigChanged: false,
   chatTaskId: '',
   chatAborted: false,
+  importSourceDir: '',
 }
 const cleanupFailures = []
+/** 出厂常量（清理恢复应用设置时使用；只读 defaults/constants.json，不依赖渲染层） */
+let factoryConstants = null
+try {
+  factoryConstants = JSON.parse(await readFile(join(APP_ROOT, 'defaults', 'constants.json'), 'utf8'))
+} catch (error) {
+  console.warn(`[mcp-acceptance] 读取出厂常量失败（应用设置恢复将不可用）：${error instanceof Error ? error.message : String(error)}`)
+}
+const IMAGE_NOT_CONFIGURED_MESSAGES = [
+  factoryConstants?.imageGeneration?.notConfiguredMessage,
+  factoryConstants?.imageGeneration?.noDefaultModelMessage,
+].filter((value) => typeof value === 'string' && value)
 
 /** 原始工具调用（清理阶段用：不经 call 记账，错误交调用方记录为清理失败） */
 async function rawToolCall(name, args) {
@@ -205,10 +316,10 @@ async function cleanupSideEffects() {
       sideEffects.customAgentDeleted = true
     })
   }
-  if (sideEffects.skillCreated) {
-    await attempt('卸载验收技能', async () => {
-      await rawToolCall('manage_skills', { operation: 'uninstall', skillId: sideEffects.skillId })
-      sideEffects.skillCreated = false
+  for (const skillId of [...sideEffects.skillIds]) {
+    await attempt(`卸载验收技能 ${skillId}`, async () => {
+      await rawToolCall('manage_skills', { operation: 'uninstall', skillId })
+      sideEffects.skillIds = sideEffects.skillIds.filter(id => id !== skillId)
     })
   }
   if (sideEffects.pluginInstalled && !sideEffects.pluginRemoved) {
@@ -226,6 +337,34 @@ async function cleanupSideEffects() {
       const payload = await rawToolCall('set_setting', { namespace: 'writing', section: { chapterWords: previous } })
       if (payload?.success !== true) throw new Error('set_setting 恢复未回执 success')
       sideEffects.writingChanged = false
+    })
+  }
+  if (sideEffects.appSettingsChanged) {
+    await attempt('恢复应用设置', async () => {
+      const factoryValue = factoryConstants?.ui?.commandPaletteMaxResults
+      if (typeof factoryValue !== 'number') throw new Error('无法确定 ui.commandPaletteMaxResults 出厂值')
+      const payload = await rawToolCall('update_app_settings', { patch: { 'ui.commandPaletteMaxResults': factoryValue } })
+      if (payload?.success !== true) throw new Error('update_app_settings 恢复未回执 success')
+      sideEffects.appSettingsChanged = false
+    })
+  }
+  if (sideEffects.mcpConfigChanged) {
+    await attempt('恢复 MCP 服务器配置为空', async () => {
+      const payload = await rawToolCall('update_mcp_config', { content: JSON.stringify({ servers: {} }) })
+      if (payload?.success !== true) throw new Error('update_mcp_config 恢复未回执 success')
+      sideEffects.mcpConfigChanged = false
+    })
+  }
+  if (sideEffects.importSourceDir) {
+    await attempt('删除导入验收临时源目录', async () => {
+      await rm(sideEffects.importSourceDir, { recursive: true, force: true })
+      sideEffects.importSourceDir = ''
+    })
+  }
+  if (sideEffects.workspaceRoot) {
+    await attempt('清理验收临时文件与灵感草稿', async () => {
+      await rm(join(sideEffects.workspaceRoot, '临时', 'mcp-acceptance'), { recursive: true, force: true })
+      await rm(join(sideEffects.workspaceRoot, '.inkmind', 'global-assistant', 'drafts', DRAFT_NAME), { recursive: true, force: true })
     })
   }
 }
@@ -278,6 +417,7 @@ try {
     if (!payload?.id) throw new Error(`create_novel 未回执小说 id：${JSON.stringify(payload)}`)
   })
   const novelId = createdNovel?.id ?? ''
+  if (typeof createdNovel?.path === 'string' && createdNovel.path) sideEffects.workspaceRoot = dirname(createdNovel.path)
 
   // ── 一、清单与文件面 ──────────────────────────────────────────────────────
   await call('list_novels', {}, (payload) => {
@@ -293,6 +433,100 @@ try {
   }
   await call('read_file', { path: fixturePath }, (payload) => {
     if (!String(payload?.content ?? '').includes('墨灵对外 MCP 验收夹具')) throw new Error('read_file 内容与写入不一致')
+  })
+
+  // ── 创作事务面：章节整章写入 / 区间修补 / 草稿事务 / 统计体检 / 标题查重 / 改名扫描 / 草稿 / 生图 ──
+  if (novelId) {
+    const chapterPath = '正文/0001-风起时.txt'
+    const chapterContent = [
+      '风起时',
+      '山雨欲来，村口的老槐树在风里轻轻摇晃。',
+      '少年握紧手中的木剑，抬头望向远处的山路。',
+    ].join('\n')
+    await call('chapter_write', { novelId, file_path: chapterPath, content: chapterContent }, (payload) => {
+      if (typeof payload?.filePath !== 'string' || !payload.filePath.endsWith('0001-风起时.txt')) {
+        throw new Error(`chapter_write 未回执目标路径：${JSON.stringify(payload)}`)
+      }
+      if (!(payload.words > 0) || !(payload.blocks >= 1)) throw new Error(`chapter_write 字数/段落回执无效：${JSON.stringify(payload)}`)
+    })
+    await call('chapter_patch', {
+      novelId,
+      file_path: chapterPath,
+      patches: [{ start_line: 3, end_line: 3, text: '山雨欲来，村口的老槐树在风中摇晃，叶子落了一地。' }],
+    }, (payload) => {
+      if (payload?.patched !== 1 || !(payload.words > 0)) throw new Error(`chapter_patch 回执无效：${JSON.stringify(payload)}`)
+    })
+
+    const draft = await call('chapter_begin', { novelId, file_path: '正文/0002-回声.txt' }, (payload) => {
+      if (typeof payload?.draftId !== 'string' || !payload.draftId) throw new Error(`chapter_begin 未回执 draftId：${JSON.stringify(payload)}`)
+    })
+    if (draft?.draftId) {
+      await call('chapter_append', {
+        draftId: draft.draftId,
+        blocks: ['回声', '夜色渐深，巷口只剩一盏昏黄的灯。', '她放轻脚步，沿着墙根慢慢向前走。'],
+      }, (payload) => {
+        if (payload?.accepted !== 3 || payload?.rejected !== 0) throw new Error(`chapter_append 段落回执无效：${JSON.stringify(payload)}`)
+      })
+      await call('chapter_commit', { draftId: draft.draftId }, (payload) => {
+        if (typeof payload?.filePath !== 'string' || !(payload.words > 0)) throw new Error(`chapter_commit 回执无效：${JSON.stringify(payload)}`)
+      })
+    }
+    const abortDraft = await call('chapter_begin', { novelId, file_path: '正文/0003-暂存.txt' }, (payload) => {
+      if (typeof payload?.draftId !== 'string' || !payload.draftId) throw new Error(`chapter_begin(abort) 未回执 draftId：${JSON.stringify(payload)}`)
+    })
+    if (abortDraft?.draftId) {
+      await call('chapter_abort', { draftId: abortDraft.draftId }, (payload) => {
+        if (payload?.aborted !== true || payload?.draftId !== abortDraft.draftId) throw new Error(`chapter_abort 回执无效：${JSON.stringify(payload)}`)
+      })
+    }
+
+    await call('count_words', { novelId, path: chapterPath }, (payload) => {
+      if (!(payload?.total > 0) || !Array.isArray(payload.files) || typeof payload.within !== 'boolean') {
+        throw new Error(`count_words 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
+    await call('inspect_body', { novelId, paths: chapterPath, mode: 'format' }, (payload) => {
+      const file = Array.isArray(payload?.files) ? payload.files[0] : null
+      if (!file || file.error || !file.inspection) throw new Error(`inspect_body 回执无效：${JSON.stringify(payload)}`)
+    })
+    await call('check_chapter_titles', { novelId, scope: 'all' }, (payload) => {
+      if (payload?.scope !== 'all' || payload?.hasDuplicates !== false || !(payload?.total >= 2)) {
+        throw new Error(`check_chapter_titles 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
+    await call('rename_scan', { novelId, oldName: '老槐树' }, (payload) => {
+      if (payload?.ok !== true || !(payload?.hitCount >= 1) || !Array.isArray(payload.hits)) {
+        throw new Error(`rename_scan 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
+    // 图像生成：未配置图像模型时显式 skipped（不伪造通过）；配置后校验真实产出
+    try {
+      const result = await client.callTool({
+        name: 'generate_image',
+        arguments: { novelId, prompt: '水墨风格的山间小路与远山，色调清冷', cover_text: false, output_dir: '资料库/mcp-acceptance-image' },
+      })
+      if (result?.isError) {
+        const message = errorText(result)
+        if (IMAGE_NOT_CONFIGURED_MESSAGES.some(item => message.includes(item))) {
+          results.push({ name: 'generate_image', ok: true, skipped: true, reason: message })
+        } else {
+          results.push({ name: 'generate_image', ok: false, reason: message })
+        }
+      } else {
+        const payload = toolJson(result)
+        if (!Array.isArray(payload?.files) || payload.files.length === 0) throw new Error(`generate_image 未回执图片文件：${JSON.stringify(payload)}`)
+        results.push({ name: 'generate_image', ok: true, summary: summarize(payload) })
+      }
+    } catch (error) {
+      results.push({ name: 'generate_image', ok: false, reason: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  await call('save_draft', {
+    draftName: DRAFT_NAME,
+    fileName: '设定.md',
+    content: '# 验收草稿\n\n用于验证灵感草稿落盘与建书复制能力。\n',
+  }, (payload) => {
+    if (payload?.ok !== true || !(payload?.chars > 0)) throw new Error(`save_draft 回执无效：${JSON.stringify(payload)}`)
   })
 
   // ── 剧本面：新建剧本项目并验证完整剧本元素经 script 写入/体检 ──────────────
@@ -422,17 +656,31 @@ try {
     name: 'MCP 验收技能',
     description: '对外 MCP 验收用技能',
     content: '# MCP 验收技能\n\n验收用技能正文。\n',
+    files: [{ path: 'scripts/greet.mjs', content: "console.log('mcp-acceptance-script-ok')\n" }],
     bindAgentIds: ['novel-writer'],
   }, (payload) => {
     if (payload?.id !== SKILL_ID) throw new Error(`create_skill 未回执 id：${JSON.stringify(payload)}`)
   })
-  if (skillCreated) {
-    sideEffects.skillId = SKILL_ID
-    sideEffects.skillCreated = true
-  }
+  if (skillCreated) sideEffects.skillIds.push(SKILL_ID)
   await call('read_skill_file', { skillId: SKILL_ID, path: `${SKILL_ID}/SKILL.md` }, (payload) => {
     if (!String(payload?.content ?? '').includes('验收用技能正文')) throw new Error('read_skill_file 内容与写入不一致')
   })
+  await call('run_skill_script', { skillId: SKILL_ID, script: 'scripts/greet.mjs', args: [] }, (payload) => {
+    if (payload?.exitCode !== 0 || !String(payload?.stdout ?? '').includes('mcp-acceptance-script-ok')) {
+      throw new Error(`run_skill_script 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  const govSkill = await call('manage_skills', {
+    operation: 'create',
+    id: GOV_SKILL_ID,
+    projectKind: 'novel',
+    name: 'MCP 验收治理技能',
+    description: '对外 MCP 治理能力验收用技能',
+    content: '# MCP 验收治理技能\n\n验收用治理技能正文。\n',
+  }, (payload) => {
+    if (payload?.id !== GOV_SKILL_ID) throw new Error(`manage_skills(create) 未回执 id：${JSON.stringify(payload)}`)
+  })
+  if (govSkill) sideEffects.skillIds.push(GOV_SKILL_ID)
   await call('list_plugins', {}, (payload) => {
     if (typeof payload?.pluginDir !== 'string') throw new Error('list_plugins 未回执插件目录')
   })
@@ -450,6 +698,64 @@ try {
     if (payload?.success !== true) throw new Error('remove_plugin 未回执 success')
   })
   if (pluginRemoved) sideEffects.pluginRemoved = true
+
+  // ── 六、治理能力与导入编排（update_app_settings / update_mcp_config / import_novel+place+finish）──
+  const defaultPaletteMax = factoryConstants?.ui?.commandPaletteMaxResults
+  if (typeof defaultPaletteMax === 'number') {
+    const appSettings = await call('update_app_settings', {
+      patch: { 'ui.commandPaletteMaxResults': defaultPaletteMax + 5 },
+    }, (payload) => {
+      if (payload?.success !== true || !Array.isArray(payload.keys) || !payload.keys.includes('ui.commandPaletteMaxResults')) {
+        throw new Error(`update_app_settings 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
+    if (appSettings) sideEffects.appSettingsChanged = true
+  }
+  const mcpConfig = await call('update_mcp_config', {
+    content: JSON.stringify({
+      servers: {
+        [MCP_DEMO_SERVER]: { command: 'node', args: ['-e', 'process.exit(0)'], disabled: true },
+      },
+    }),
+  }, (payload) => {
+    if (payload?.success !== true || !Array.isArray(payload.servers) || !payload.servers.includes(MCP_DEMO_SERVER)) {
+      throw new Error(`update_mcp_config 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  if (mcpConfig) sideEffects.mcpConfigChanged = true
+
+  const importSrc = await mkdtemp(join(tmpdir(), 'inkmind-mcp-import-'))
+  sideEffects.importSourceDir = importSrc
+  const importFile = join(importSrc, '来稿.txt')
+  await writeFile(importFile, '第一章 来稿\n\n山风吹过长街，灯笼在檐下轻轻摇晃。\n少年推开木门，走进了安静的院落。\n', 'utf8')
+  const imported = await call('import_novel', { sources: [importFile] }, (payload) => {
+    if (payload?.ok !== true || typeof payload?.novelId !== 'string' || typeof payload?.candidateFile !== 'string' || typeof payload?.planFile !== 'string') {
+      throw new Error(`import_novel 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  if (imported?.ok === true) {
+    const table = JSON.parse(await readFile(imported.candidateFile, 'utf8'))
+    const sourceFile = Array.isArray(table?.files) ? table.files.find(item => typeof item?.text === 'string' && item.lines >= 1) : null
+    if (!sourceFile) throw new Error('import_novel 候选表缺少可搬运文本文件')
+    const plan = {
+      version: 1,
+      chapters: [{ index: 1, title: '来稿开篇', source: sourceFile.text, startLine: 1, endLine: sourceFile.lines }],
+      design: [],
+    }
+    await writeFile(imported.planFile, `${JSON.stringify(plan, null, 2)}\n`, 'utf8')
+    const placed = await call('import_place', { novelId: imported.novelId, planPath: imported.planFile }, (payload) => {
+      if (payload?.ok !== true || payload?.chapterCount < 1 || (payload?.failed?.length ?? 0) > 0 || (payload?.rejections?.length ?? 0) > 0) {
+        throw new Error(`import_place 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
+    if (placed?.ok !== true) throw new Error('import_place 未成功，跳过 import_finish 前置校验将失败')
+    await call('import_finish', { novelId: imported.novelId, outcome: 'done', note: 'MCP 验收导入完成' }, (payload) => {
+      if (payload?.ok !== true || payload?.outcome !== 'done') throw new Error(`import_finish 回执无效：${JSON.stringify(payload)}`)
+    })
+  } else {
+    results.push({ name: 'import_place', ok: false, reason: '前置 import_novel 未成功' })
+    results.push({ name: 'import_finish', ok: false, reason: '前置 import_novel 未成功' })
+  }
 } catch (error) {
   failure = error
   console.error(`[mcp-acceptance] 主流程失败：${error instanceof Error ? error.message : String(error)}`)
@@ -464,34 +770,59 @@ try {
 // 官方 MCP SDK 直连逐个真调用；跳过会在报告里显式记录，不能静默当通过。
 const opencodeSkipped = process.env.INKMIND_MCP_SKIP_OPENCODE_PROBE === '1'
 const opencode = opencodeSkipped
-  ? { connected: false, code: -1, stdout: '', stderr: 'skipped: shared OpenCode service caching (INKMIND_MCP_SKIP_OPENCODE_PROBE=1)' }
+  ? { connected: false, via: 'skipped', code: -1, stdout: '', stderr: 'skipped: shared OpenCode service caching (INKMIND_MCP_SKIP_OPENCODE_PROBE=1)' }
   : await probeOpencode()
 
 const failed = results.filter(item => !item.ok)
+const skipped = results.filter(item => item.ok && item.skipped)
+const coveredNames = new Set(results.filter(item => item.ok || item.skipped).map(item => item.name))
+const missingTools = toolNames.filter(name => !coveredNames.has(name))
+const missingExpectedTools = EXPECTED_TOOL_NAMES.filter(name => !toolNames.includes(name))
+const unexpectedTools = toolNames.filter(name => !EXPECTED_TOOL_NAMES.includes(name))
+const requireImage = process.env.INKMIND_MCP_REQUIRE_IMAGE === '1'
+const imageSkipped = skipped.some(item => item.name === 'generate_image')
 const report = {
   url: URL_,
   toolCount: toolNames.length,
   toolNames,
+  expectedToolNames: EXPECTED_TOOL_NAMES,
+  missingExpectedTools,
+  unexpectedTools,
+  missingTools,
   results,
   failedCount: failed.length,
+  skippedCount: skipped.length,
+  skipped: skipped.map(item => ({ name: item.name, reason: item.reason ?? '' })),
   diagnostics,
   failure: failure ? (failure instanceof Error ? failure.message : String(failure)) : null,
   cleanupFailures,
   opencode: {
     connected: opencode.connected,
     skipped: opencodeSkipped,
+    via: opencode.via ?? '',
     code: opencode.code,
     stdout: opencode.stdout,
     stderr: opencode.stderr,
   },
-  ok: failed.length === 0 && (opencode.connected || opencodeSkipped) && failure === null && cleanupFailures.length === 0,
+  ok: failed.length === 0
+    && missingTools.length === 0
+    && missingExpectedTools.length === 0
+    && unexpectedTools.length === 0
+    && (opencode.connected || opencodeSkipped)
+    && failure === null
+    && cleanupFailures.length === 0
+    && !(requireImage && imageSkipped),
 }
 if (REPORT_PATH) {
   await mkdir(dirname(resolve(REPORT_PATH)), { recursive: true })
   await writeFile(resolve(REPORT_PATH), JSON.stringify(report, null, 2), 'utf-8')
 }
-console.log(`[mcp-acceptance] 逐工具验收：${results.length - failed.length}/${results.length} 通过`)
+console.log(`[mcp-acceptance] 逐工具验收：${results.length - failed.length}/${results.length} 通过，覆盖工具 ${coveredNames.size}/${toolNames.length}`)
 for (const item of failed) console.log(`  ✗ ${item.name}：${item.reason}`)
+for (const item of skipped) console.log(`  - 跳过（未验证）${item.name}：${item.reason}`)
+for (const item of missingTools) console.log(`  ✗ 未覆盖工具：${item}`)
+for (const item of missingExpectedTools) console.log(`  ✗ 工具清单缺少：${item}`)
+for (const item of unexpectedTools) console.log(`  ✗ 工具清单多出：${item}`)
 for (const item of cleanupFailures) console.log(`  ✗ 清理失败：${item}`)
 console.log(`[mcp-acceptance] opencode 连接面：${opencode.connected ? 'connected' : '未连接'}`)
 if (!opencode.connected) console.log(opencode.stdout || opencode.stderr)

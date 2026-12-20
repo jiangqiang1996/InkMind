@@ -82,6 +82,7 @@ import { resolveAppVersion } from '../app-version.js'
 import { sendRendererEvent } from '../renderer-events.js'
 
 import { describeError } from '../../shared/error-text.js'
+import { agentDomainOf } from '../../shared/work-kind.js'
 import { isApprovalMode, sandboxModeForApproval } from '../../shared/types/approval.js'
 /** 默认代理绑定骨架（agentId + 中文名）：从 agents.labels（agentLabels()）派生（单一真源，消除 12 对字面量双写）；
  *  键序即展示序（general 居首），消费方经 .map(([agentId, agentName]) => …) 解构。
@@ -542,7 +543,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     const root = await requireWorkspaceRoot()
     const modelsPath = join(root, INKMIND_DIR, C().paths.modelsFile)
     const models = await readModelsFile(modelsPath)
-    // 检查每个供应商是否有 API Key（local/auth.json，含旧路径迁移）
+    // 检查每个供应商是否有 API Key（local/auth.json）
     const auth = await loadAuthMap(join(root, INKMIND_DIR))
     const providers: Array<ProviderEntry & { hasApiKey: boolean; keyOptional?: boolean }> = models.providers
       .filter(p => p.id)
@@ -1010,6 +1011,14 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         if (!row || typeof row !== 'object' || !('agentId' in row) || typeof row.agentId !== 'string' || !agentIds().has(row.agentId)) throw invalidSettingsInput('作用域参数无效')
         const scope = 'scope' in row ? row.scope : undefined
         if (!isAgentScope(scope)) throw invalidSettingsInput(`代理 ${row.agentId} 的作用域必须是 list/novel/both`)
+        // 领域与作用域兼容性：不兼容组合会让代理在所有窗口都被过滤（保存成功却永久消失），入口即拒绝
+        const domain = agentDomainOf(row.agentId)
+        if (domain === 'global' && scope === 'novel') {
+          throw invalidSettingsInput(`代理 ${row.agentId} 属全局领域，作用域不能设为 novel（仅支持 list/both）`)
+        }
+        if (domain !== undefined && domain !== 'global' && scope === 'list') {
+          throw invalidSettingsInput(`代理 ${row.agentId} 属${domain === 'screenplay' ? '剧本' : '小说'}领域，作用域不能设为 list（仅支持 novel/both）`)
+        }
         current[row.agentId] = scope
       }
       await persistScopes(inkmindDir, current)
@@ -1443,8 +1452,14 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       // 批次内 agentId 重复显式报错（与 MODEL_SAVE 的重复模型 ID 口径一致）：读取侧 new Map 静默取最后一行，双行落盘即数据歧义
       const seenAgentIds = new Set<string>()
       for (const binding of data.bindings) {
-        if (!binding || !agentIds().has(binding.agentId) || (binding.modelId && !modelIds.has(binding.modelId))) throw new Error('代理模型绑定无效')
-        if (binding.modelId && binding.modelId !== previousBindings.get(binding.agentId) && !selectableModelIds.has(binding.modelId)) {
+        if (!binding || !agentIds().has(binding.agentId)) throw new Error('代理模型绑定无效')
+        // modelId：缺省/null = 未单独绑定（跟随默认模型）；其余必须是已存在模型引用，空串/空白串一律拒绝
+        if (binding.modelId !== undefined && binding.modelId !== null) {
+          if (typeof binding.modelId !== 'string' || !binding.modelId.trim() || !modelIds.has(binding.modelId)) {
+            throw new Error('代理模型绑定无效')
+          }
+        }
+        if (typeof binding.modelId === 'string' && binding.modelId !== previousBindings.get(binding.agentId) && !selectableModelIds.has(binding.modelId)) {
           throw invalidSettingsInput(C().settings.form.modelProviderDisabled)
         }
         // 档位偏好取值域 = pi-ai 档位词表 + 'auto'；非法值落盘会变成向模型发未知档位（dsh-llm 拒整轮）
@@ -1468,7 +1483,8 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         // 代理级变体只在自选模型时保留：未自选（modelId=null）即随默认模型的变体，悬空偏好落盘即清。
         // 温度与变体解耦：未自选模型同样保留（它是代理级采样配置，不随模型绑定变化）
         bindings: data.bindings.map((binding: { agentId: string; modelId?: unknown; thinkingLevel?: unknown; temperature?: unknown }) => {
-          const modelId = typeof binding.modelId === 'string' ? binding.modelId : null
+          // 空串/空白串按未绑定落盘为 null（入口已拒绝，防御手工构造的异常载荷）
+          const modelId = typeof binding.modelId === 'string' && binding.modelId.trim() ? binding.modelId : null
           const level = modelId === null ? undefined : normalizeThinkingLevel(binding.thinkingLevel)
           const temperature = normalizeAgentTemperature(binding.temperature)
           return {

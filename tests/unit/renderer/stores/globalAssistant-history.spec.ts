@@ -188,6 +188,48 @@ describe('globalAssistant store — 会话历史', () => {
     expect(store.messages[1].subSessions).toEqual([subCard])
   })
 
+  it('确认卡跨会话隔离：异会话卡/非法载荷被忽略，切会话清视图并回读目标会话卡；重启后保留本会话终态卡', async () => {
+    const store = makeStore()
+    await store.loadAgents()
+    seedConversation(store)
+    await nextTick()
+    const oldId = store.sessionId
+    const oldCard = {
+      id: 'a-old',
+      sessionId: oldId,
+      kind: 'createNovel' as const,
+      label: '旧会话卡',
+      status: 'pending' as const,
+      params: { name: '书', drafts: [] },
+      preview: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    const api = window.inkmind.globalAssistant as unknown as {
+      actionList: ReturnType<typeof vi.fn>
+    }
+    api.actionList.mockImplementation(async ({ sessionId }: { sessionId: string }) => ({
+      actions: sessionId === oldId ? [oldCard] : [],
+    }))
+    store.upsertAction(oldCard)
+    expect(store.actions.map(card => card.id)).toEqual(['a-old'])
+
+    await store.newSession()
+    const newId = store.sessionId
+    expect(newId).not.toBe(oldId)
+    expect(store.actions).toEqual([])
+    expect(api.actionList).toHaveBeenLastCalledWith({ sessionId: newId })
+    // 旧会话的推送不得串入新会话视图；非法条目同样忽略
+    store.upsertAction(oldCard)
+    store.upsertAction({ id: 'a-bad' } as never)
+    expect(store.actions).toEqual([])
+
+    // 切回旧会话：按旧会话 ID 回读其确认卡
+    store.openHistory()
+    await expect(store.switchHistorySession(oldId)).resolves.toBe(true)
+    expect(api.actionList).toHaveBeenLastCalledWith({ sessionId: oldId })
+    expect(store.actions.map(card => card.id)).toEqual(['a-old'])
+  })
+
   it('switchHistorySession：条目不在列表内或代理已删除时拒绝并给出可见原因', async () => {
     const store = makeStore()
     await store.loadAgents()

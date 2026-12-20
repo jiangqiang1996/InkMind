@@ -51,6 +51,7 @@ import {
   registerGlobalActionExecutor,
   onGlobalActionChanged,
   listGlobalActions,
+  getGlobalAction,
   startGlobalAction,
   discardGlobalAction,
   clearGlobalActions,
@@ -385,7 +386,9 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     // 回落 agent:<id>——含自定义代理），仅清默认代理的 agent:global 键会残留其余挂载登记，
     // 新上下文仍被全局工具判「已挂载」（与列表窗关闭钩子的全量释放同口径）
     if (result.rotated) {
-      clearGlobalActions()
+      // 旧会话的确认卡作废（仅清被轮换会话；其它历史会话的卡保留供切回时继续确认）
+      if (sessionId === undefined) clearGlobalActions()
+      else clearGlobalActions(sessionId)
       clearAllMountedPaths()
     }
     return result
@@ -425,7 +428,11 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     // 的挂载与导入授权判定全失配，误报「文件未在本会话挂载」。因此先问会话引擎能否销毁，
     // 仅在销毁成功后才释放对应会话的挂载登记。
     const result = await requireSessionManager().discardSessions(globalSessionId(), sessionIds)
-    for (const sessionId of result.discarded) clearMountedPaths(sessionId)
+    for (const sessionId of result.discarded) {
+      clearMountedPaths(sessionId)
+      // 会话销毁后其确认卡不得残留（历史条目已删，切不回也确认不了）
+      clearGlobalActions(sessionId)
+    }
     return result
   })
   // 导入外部小说（弹窗「确定导入」的唯一出口）：本频道只登记来源授权；对话轮由渲染层
@@ -449,18 +456,21 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
 
   // ── 确认卡队列 ──
 
-  ipcMain.handle(C().ipcChannels.GLOBAL_ACTION_LIST, async (event): Promise<GlobalActionListResponse> => {
+  ipcMain.handle(C().ipcChannels.GLOBAL_ACTION_LIST, async (event, data: unknown): Promise<GlobalActionListResponse> => {
     requireGlobalWindow(windowManager, event)
-    return { actions: listGlobalActions() }
+    const input = requireRecord(data, '确认卡列表参数无效')
+    const sessionId = requireString(input.sessionId, '会话 ID 无效', C().validation.sessionIdMaxLength)
+    return { actions: listGlobalActions(sessionId) }
   })
 
   ipcMain.handle(C().ipcChannels.GLOBAL_ACTION_CONFIRM, async (event, data: unknown): Promise<GlobalActionConfirmResponse> => {
     requireGlobalWindow(windowManager, event)
     const input = requireRecord(data, '确认卡参数无效')
     const actionId = requireString(input.actionId, '确认卡 ID 无效')
+    const sessionId = requireString(input.sessionId, '会话 ID 无效', C().validation.sessionIdMaxLength)
     // 确认卡可改参数白名单已清空（导入卡移除后无任何卡支持覆盖），入参携带 overrides 直接拒绝
     if (input.overrides !== undefined) throw new Error('确认卡不支持修改参数')
-    const action = startGlobalAction(actionId)
+    const action = startGlobalAction(actionId, sessionId)
     if (!action) throw new Error('确认卡不存在、已放弃或正在执行')
     return { action }
   })
@@ -469,9 +479,13 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
     requireGlobalWindow(windowManager, event)
     const input = requireRecord(data, '放弃确认卡参数无效')
     const actionId = requireString(input.actionId, '确认卡 ID 无效')
+    const sessionId = requireString(input.sessionId, '会话 ID 无效', C().validation.sessionIdMaxLength)
+    // 归属校验：只有当前会话自己的卡才允许放弃并中止其委派执行（防止切会话后误操作旧会话在途卡）
+    const card = getGlobalAction(actionId)
+    if (!card || card.sessionId !== sessionId) return { discarded: false }
     // 执行中放弃同步中止其委派执行（建书后置/导入在途烧 token 写盘，卡片消失不得继续）
     abortDelegatedRun(actionId)
-    return { discarded: discardGlobalAction(actionId) }
+    return { discarded: discardGlobalAction(actionId, sessionId) }
   })
 
   // ── 执行器注册（kind → 落地逻辑；确认时刻重跑全部预检） ──

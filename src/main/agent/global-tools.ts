@@ -374,6 +374,7 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
           ? `来源参考：${sourceInfo.sourceKind === 'novel' ? '小说' : '剧本'}《${sourceInfo.source.name}》（复制到 资料库/来源参考/，源作品只读）`
           : null
         const card = saveGlobalAction({
+          sessionId: identity.scope.sessionId,
           kind: isScreenplay ? 'createScreenplay' : 'createNovel',
           params,
           preview: [
@@ -495,7 +496,7 @@ export function createUpdateAppSettingsTool() {
           normalizedEntries.push([key, value])
         }
         const params: UpdateSettingsActionParams = { patch: Object.fromEntries(normalizedEntries) }
-        const card = saveGlobalAction({ kind: 'updateSettings', params, preview })
+        const card = saveGlobalAction({ sessionId: identity.scope.sessionId, kind: 'updateSettings', params, preview })
         return result(JSON.stringify({ ok: true, actionId: card.id, label: card.label, keys: normalizedEntries.map(([key]) => key), message: '确认卡已创建，等待用户确认后写入并热重载' }))
       } catch (err) {
         return errorText('EAGENT_MODEL', `设置修改确认卡失败: ${describeError(err)}`)
@@ -538,6 +539,7 @@ export function createUpdateMcpConfigTool() {
         if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return errorText('EAGENT_CONFIG', 'content 缺少 servers 对象')
         const params: UpdateMcpActionParams = { content: raw.content }
         const card = saveGlobalAction({
+          sessionId: identity.scope.sessionId,
           kind: 'updateMcp',
           params,
           preview: [`服务器：${Object.keys(servers).join('、') || '（清空全部）'}`, capPreview(raw.content)],
@@ -674,7 +676,7 @@ export function createManageSkillsTool() {
           params = { operation, agentId: agentId as AgentId, skillIds: parsedIds.items }
           preview = [`代理 ${agentId} 的技能绑定设为：${parsedIds.items.join('、') || '（全部解绑）'}`]
         }
-        const card = saveGlobalAction({ kind: 'manageSkills', params, preview })
+        const card = saveGlobalAction({ sessionId: identity.scope.sessionId, kind: 'manageSkills', params, preview })
         return result(JSON.stringify({ ok: true, actionId: card.id, label: card.label, message: '确认卡已创建，等待用户确认后执行' }))
       } catch (err) {
         return errorText('EAGENT_MODEL', `技能管理确认卡失败: ${describeError(err)}`)
@@ -737,7 +739,7 @@ export function createUpdateToolBindingsTool() {
           `工具权限：${normalized.length} 个${normalized.length ? `（${normalized.slice(0, C().limits.toolPermissionPreviewCount).join('、')}${normalized.length > C().limits.toolPermissionPreviewCount ? '…' : ''}）` : '（该代理零工具）'}`,
           `将移除：${removed.length ? removed.join('、') : '无'}`,
         ]
-        const card = saveGlobalAction({ kind: 'updateToolBindings', params, preview })
+        const card = saveGlobalAction({ sessionId: identity.scope.sessionId, kind: 'updateToolBindings', params, preview })
         return result(JSON.stringify({
           ok: true,
           actionId: card.id,
@@ -777,7 +779,7 @@ export function createFactoryResetTool() {
         '清除：工作空间 AGENTS.md 与对话附件目录（由出厂种子重新落盘）',
         '保留：全部小说产物（正文、设定、章纲等创作资产不动）',
       ]
-      const card = saveGlobalAction({ kind: 'factoryReset', params: {}, preview })
+      const card = saveGlobalAction({ sessionId: identity.scope.sessionId, kind: 'factoryReset', params: {}, preview })
       return result(JSON.stringify({
         ok: true,
         actionId: card.id,

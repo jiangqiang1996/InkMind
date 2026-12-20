@@ -14,6 +14,7 @@ import type { NovelItem } from '../../shared/types/index.js'
 import { writeJson } from './json-ops.js'
 import { withConfigWriteLock } from '../settings/settings-write-queue.js'
 import { seedWorkspaceDefaults } from './workspace-seed.js'
+import { filesystemPathKey } from './workspace-path-guard.js'
 import { isValidNovelId, mergeAdoptedNovelRecords, scanUnregisteredNovels, healStalledImportStates, assertNovelPath } from './novel-ops.js'
 
 import { describeError } from '../../shared/error-text.js'
@@ -389,8 +390,11 @@ export async function migrateWorkspace(oldRoot: string | null, newRoot: string):
   try {
     createdNewRoot = await ensureMigrateTargetRoot(newRoot)
     // 工作副本：configNext 在搬迁循环中就地更新 path；configBefore 保持不可变供回滚。
-    // 无搬迁时（oldRoot 缺失/同址）configNext 与 configBefore 等值，统一以 configNext 落盘
-    if (oldRoot && oldRoot !== newRoot) {
+    // 无搬迁时（oldRoot 缺失/同址）configNext 与 configBefore 等值，统一以 configNext 落盘。
+    // 同址按文件系统身份判定：Windows/macOS 大小写变体指向同一目录，不能进入搬迁分支把
+    // 自身的 .inkmind 误判成「目标已存在配置目录」而中止。
+    const sameWorkspaceDir = oldRoot !== null && filesystemPathKey(oldRoot) === filesystemPathKey(newRoot)
+    if (oldRoot && !sameWorkspaceDir) {
       // .inkmind 配置目录（供应商/加密密钥/定制差量/用户技能/会话历史）必须随工作空间整体
       // 迁移：滞留旧根时新根只有出厂配置，全部用户定制与凭据静默丢失。
       // 先于小说目录搬迁，失败同走 moved 回滚

@@ -155,9 +155,11 @@ import type { FontSizes } from './shared/font-sizes.js'
 import type {
   GlobalChatRequest,
   GlobalActionCard,
+  GlobalActionListRequest,
   GlobalActionListResponse,
   GlobalActionConfirmRequest,
   GlobalActionConfirmResponse,
+  GlobalActionDiscardRequest,
   GlobalActionDiscardResponse,
   GlobalImportStartRequest,
   GlobalImportStartResponse
@@ -476,10 +478,10 @@ declare global {
       /** 回退到已生效消息（fork atSeq）：与右栏共用同一会话内核 */
       forkSession: (data: AgentForkRequest) => Promise<AgentForkResponse>
       clearSession: (data: AgentClearSessionRequest) => Promise<AgentClearSessionResponse>
-      actionList: () => Promise<GlobalActionListResponse>
+      actionList: (data: GlobalActionListRequest) => Promise<GlobalActionListResponse>
       /** 确认执行：主进程立即返回 executing 态卡片并异步跑执行器，终态经 onActionChanged 推送 */
       actionConfirm: (data: GlobalActionConfirmRequest) => Promise<GlobalActionConfirmResponse>
-      actionDiscard: (data: { actionId: string }) => Promise<GlobalActionDiscardResponse>
+      actionDiscard: (data: GlobalActionDiscardRequest) => Promise<GlobalActionDiscardResponse>
       /** 导入外部小说（弹窗「确定导入」）：登记来源授权并向全局助手发起一轮对话，导入由模型在该轮内完成 */
       startImport: (data: GlobalImportStartRequest) => Promise<GlobalImportStartResponse>
       /** 确认卡状态迁移推送（创建/executing/executed/failed 全量经此频道 upsert） */

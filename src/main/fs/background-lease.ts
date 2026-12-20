@@ -7,7 +7,8 @@
 //
 // 本进程持有的租约在跨进程判定里跳过（pid === process.pid）：本进程在途由内存登记
 // （backgroundCwd / 工作流活动登记）裁决，与 hasForeignLiveLease 的「只查别人」口径一致。
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
@@ -101,8 +102,34 @@ export function releaseBackgroundTaskLease(novelDir: string, taskId: string): vo
   }
 }
 
+/** 原子摘除已判定死亡的租约：先用独占后缀 rename 摘牌，读回内容确认仍是同一份死数据才丢弃。
+ *  心跳写入（tmp + rename）若在判定与摘牌之间抢先续命，摘到的是新内容：用硬链接恢复原路径
+ *  （路径已被更新心跳重建时 link EEXIST，保留新文件即可）并返回 true（保守按存活处理）。
+ *  返回 true 表示检测到并发续租/无法安全确认，调用方必须按仍有存活租约处理。 */
+function discardDeadLease(path: string, raw: string): boolean {
+  const claimed = `${path}.dead-${randomUUID()}`
+  try {
+    renameSync(path, claimed)
+  } catch {
+    return true
+  }
+  let refreshed = false
+  try {
+    refreshed = readFileSync(claimed, 'utf-8') !== raw
+  } catch {
+    refreshed = true
+  }
+  // 摘牌后原路径被新心跳重建（写方已原子替换到原路径）：即便摘到的是旧死文件，也说明有并发续租
+  if (!refreshed && existsSync(path)) refreshed = true
+  if (refreshed) {
+    try { linkSync(claimed, path) } catch { /* 新心跳已重建路径：保留新文件 */ }
+  }
+  try { rmSync(claimed, { force: true }) } catch { /* 清理失败不影响本轮保守判定 */ }
+  return refreshed
+}
+
 /** 其它进程是否在该小说上持有存活租约（删除守卫的跨进程判定）。
- *  本进程租约跳过（内存登记已裁决）；死租约顺带清理，残留文件不累积。 */
+ *  本进程租约跳过（内存登记已裁决）；死租约原子摘牌后清理，检测到并发续租按存活处理。 */
 export function hasForeignLiveTaskLease(novelDir: string): boolean {
   let entries: string[]
   try {
@@ -121,30 +148,29 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
       continue
     }
     let parsed: unknown
+    let malformed = false
     try {
       parsed = JSON.parse(raw)
     } catch {
-      // 原子写下损坏 JSON 只可能是崩溃残留：按死租约清理（本目录由本模块独占）
-      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
-      continue
+      malformed = true
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+    if (malformed || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      if (discardDeadLease(path, raw)) return true
       continue
     }
     const lease = parsed as Partial<BackgroundTaskLease>
     if (typeof lease.pid !== 'number' || !Number.isInteger(lease.pid) || lease.pid <= 0) {
-      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      if (discardDeadLease(path, raw)) return true
       continue
     }
     if (lease.pid === process.pid) {
       // 仅本进程仍在心跳表内的活跃租约跳过；同 PID 但无心跳的是崩溃残留/PID 复用，按死租约清理
       if (heartbeats.has(heartbeatKey(path))) continue
-      try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+      if (discardDeadLease(path, raw)) return true
       continue
     }
     if (leaseAlive({ pid: lease.pid, at: typeof lease.at === 'string' ? lease.at : '' })) return true
-    try { rmSync(path, { force: true }) } catch { /* 清理失败不影响判定 */ }
+    if (discardDeadLease(path, raw)) return true
   }
   return false
 }

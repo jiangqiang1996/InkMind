@@ -1197,6 +1197,8 @@ interface PathConfig {
   rewriteSessionPrefix: string
   /** 工作空间级 chat 能力（对外 MCP 与内置全局助手共用）的持久会话键前缀：独立于渲染层会话键家族，防跨车道互相 resume */
   chatCapabilitySessionPrefix: string
+  /** 批量生成会话键前缀（每次批量独立一次性会话键，避免多批互相续接上下文） */
+  batchSessionPrefix: string
   /** 会话前模型预览的伪任务 ID（用量条合并键哨兵） */
   modelPreviewTaskId: string
   /** 持久会话日志目录名（小说 .inkmind/ 下，dsh-session-persistence-jsonl root） */

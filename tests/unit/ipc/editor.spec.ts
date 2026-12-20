@@ -68,7 +68,7 @@ vi.mock('../../../src/main/fs/status-store.js', async importOriginal => ({
   // lockKey（锁定键归一）保持真实实现：目录树锁定徽章合并与执法面共用同一键语义
   ...await importOriginal<typeof import('../../../src/main/fs/status-store.js')>(),
   StatusStore: {
-    load: vi.fn().mockResolvedValue(mockStatusStoreInstance)
+    loadForRead: vi.fn().mockResolvedValue(mockStatusStoreInstance)
   }
 }))
 

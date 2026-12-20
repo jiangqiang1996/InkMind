@@ -232,6 +232,30 @@ describe('内置工具注册生命周期', () => {
     expect(lastRegistered).toEqual(['detect_ai_text'])
   })
 
+  it('旧代附件句柄晚到 dispose 不拆新代注册；新 attach 先清旧代 live 条目再注册', async () => {
+    await saveBuiltinToolKey(join(root, '.inkmind'), 'zhuque', 'sk-a')
+    await saveBuiltinToolIntent('zhuque', true)
+    const first = await attachBuiltinTools(makeRegistry() as never)
+    expect(registeredBuiltinToolNames()).toEqual(['detect_ai_text'])
+    // 新代接管：旧 live 条目必须被清掉并按新注册表重新注册（不得沿用旧 core 闭包）
+    const second = await attachBuiltinTools(makeRegistry() as never)
+    expect(registeredBuiltinToolNames()).toEqual(['detect_ai_text'])
+    expect(lastRegistered).toEqual(['detect_ai_text'])
+    // 旧代句柄晚到：已被新代接管 → no-op，不得误拆新代工具
+    first.dispose()
+    expect(registeredBuiltinToolNames()).toEqual(['detect_ai_text'])
+    second.dispose()
+    expect(registeredBuiltinToolNames()).toEqual([])
+  })
+
+  it('attach 同步失败：回滚本次附件并向上抛错，不留孤儿注册', async () => {
+    await saveBuiltinToolKey(join(root, '.inkmind'), 'zhuque', 'sk-a')
+    state.workspaceFail = true
+    state.workspaceSkip = 0
+    await expect(attachBuiltinTools(makeRegistry() as never)).rejects.toThrow('工作空间读取故障')
+    expect(registeredBuiltinToolNames()).toEqual([])
+  })
+
   it('设置段损坏时按出厂缺省继续；工厂缺失跳过；注销失败保留所有权、下轮 sync 重试卸载', async () => {
     await saveBuiltinToolKey(join(root, '.inkmind'), 'zhuque', 'sk-a')
     // 幽灵工具：常量里声明了但没有对应工厂（覆盖工厂缺失分支）

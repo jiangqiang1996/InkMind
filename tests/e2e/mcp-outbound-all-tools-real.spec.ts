@@ -5,8 +5,8 @@
  *   MCP-1 手动开启对外 MCP 服务后端点真实监听，令牌可读；
  *   MCP-2 opencode 能连上本项目的 MCP 服务器（仓库根 opencode.json 的 inkmind 条目，
  *        令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不落进配置文件）；
- *   MCP-3 全部对外工具逐个真调用成功（含小说/文件/代理对话/版本历史/
- *        自服务（设置·代理·技能·插件）与工具权限面）。
+ *   MCP-3 全部 46 个对外工具逐个真调用成功（含小说/文件/章节事务/代理对话/导入/版本历史/
+ *        自服务（设置·代理·技能·插件）与治理面）；generate_image 在未配置图像模型时显式 skipped 记录。
  *
  * 工具功能面的逐工具调用走独立 Node 进程（scripts/test/mcp-opencode-acceptance.mjs）：
  * 与产品进程完全隔离，经真实 HTTP + 官方 MCP SDK 客户端访问——不借道任何测试内钩子。
@@ -78,7 +78,7 @@ test('MCP-1 手动开启对外 MCP 服务：端点监听、令牌可读', async 
 test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () => {
   expect(endpoint, '上一用例必须先开启服务').not.toBe('')
   await mkdir(reportDir, { recursive: true })
-  const child = spawn(process.execPath, [ACCEPTANCE_SCRIPT, '--json', reportPath], {
+  const child = spawn(process.execPath, [ACCEPTANCE_SCRIPT, '--allow-side-effects', '--json', reportPath], {
     cwd: projectRoot,
     env: {
       ...process.env,
@@ -115,11 +115,16 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
     toolCount: number
     toolNames: string[]
     failedCount: number
-    results: Array<{ name: string; ok: boolean; reason?: string }>
+    skippedCount: number
+    missingTools: string[]
+    missingExpectedTools: string[]
+    unexpectedTools: string[]
+    skipped: Array<{ name: string; reason: string }>
+    results: Array<{ name: string; ok: boolean; skipped?: boolean; reason?: string }>
     opencode: { connected: boolean; skipped?: boolean; stdout: string; stderr: string }
   }
-  // 工具清单完整性：对外 MCP 的全族工具一个都不能少
-  for (const expected of [
+  // 工具清单完整性：对外 MCP 全族 46 个工具一个都不能少、也不能多出未登记工具
+  const expectedTools = [
     'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
     'list_agents', 'chat', 'chat_status', 'chat_abort',
     'list_versions', 'read_version_diff', 'rollback_version',
@@ -127,11 +132,30 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
     'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
     'list_skills', 'read_skill_file', 'create_skill',
     'list_plugins', 'install_plugin', 'remove_plugin',
-    'create_novel', 'create_screenplay', 'script', 'update_tool_bindings',
-  ]) {
-    expect(report.toolNames, `对外 MCP 工具清单缺少 ${expected}`).toContain(expected)
+    'create_novel', 'create_screenplay', 'update_tool_bindings',
+    'script',
+    'chapter_write', 'chapter_patch', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort',
+    'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles', 'save_draft', 'run_skill_script', 'rename_scan',
+    'import_novel', 'import_place', 'import_finish',
+    'update_app_settings', 'update_mcp_config', 'manage_skills',
+  ]
+  expect(report.toolCount).toBe(expectedTools.length)
+  expect([...report.toolNames].sort()).toEqual([...expectedTools].sort())
+  expect(report.missingExpectedTools).toEqual([])
+  expect(report.unexpectedTools).toEqual([])
+  // 每个工具都必须有调用记录（含显式 skipped），不得漏测
+  expect(report.missingTools).toEqual([])
+  const covered = new Set(report.results.map(item => item.name))
+  for (const expected of expectedTools) {
+    expect(covered, `对外 MCP 工具未被验收调用：${expected}`).toContain(expected)
   }
   expect(report.failedCount, `逐工具验收失败：${JSON.stringify(report.results.filter(item => !item.ok))}`).toBe(0)
+  // 仅允许 generate_image 因未配置图像模型显式 skipped（记录原因，不伪造通过）；其余工具必须真实通过
+  for (const skipped of report.skipped) {
+    expect(skipped.name, '仅 generate_image 可因缺少图像模型显式跳过').toBe('generate_image')
+    expect(skipped.reason.length, 'skipped 必须携带未验证原因').toBeGreaterThan(0)
+  }
+  expect(report.results.filter(item => item.name === 'generate_image')).toHaveLength(1)
   // opencode 连接面：本项目 opencode.json 里配置的 inkmind 服务器必须真连上；
   // 共享宿主服务缓存旧连接态时以显式 skipped 记录（工具面已由官方 SDK 直连逐个覆盖）。
   expect(report.opencode.connected || report.opencode.skipped === true,

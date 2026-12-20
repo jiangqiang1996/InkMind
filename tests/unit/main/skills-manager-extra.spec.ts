@@ -10,7 +10,7 @@
  * - loadSkillBindings 工作空间全量文件真源 / 缺失回退出厂 / 损坏回退出厂
  * - saveSkillBindings 全量落盘 skill-bindings.json / 空载荷全量清空 / 特殊字符
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir, stat, cp } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -708,6 +708,35 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
       content: '正文',
       bindAgentIds: ['custom-agent'],
     })).rejects.toThrow('自定义代理')
+    // 跨领域绑定在落盘前拒绝：不建目录、不写幽灵绑定
+    await expect(createSkill(agentDir, {
+      projectKind: 'novel' as const,
+      id: 'cross-bind',
+      description: '跨领域绑定',
+      content: '正文',
+      bindAgentIds: ['screenplay-writer'],
+    })).rejects.toThrow('不属于同一领域')
+    expect(existsSync(join(skillsDir, 'cross-bind'))).toBe(false)
+    expect((await loadSkillBindings(agentDir))['screenplay-writer'] ?? []).not.toContain('cross-bind')
+  })
+
+  it('projectKind 声明非法：frontmatter 非法整条跳过并留痕；skill.json 非法忽略并回落有效 frontmatter', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await mkdir(join(skillsDir, 'bad-kind'), { recursive: true })
+      await writeFile(join(skillsDir, 'bad-kind', 'SKILL.md'), '---\nname: bad-kind\nprojectKind: scrnplay\ndescription: 拼错\n---\n正文', 'utf-8')
+      await mkdir(join(skillsDir, 'manifest-bad'), { recursive: true })
+      await writeFile(join(skillsDir, 'manifest-bad', 'SKILL.md'), '---\nname: manifest-bad\nprojectKind: screenplay\ndescription: 有效\n---\n正文', 'utf-8')
+      await writeFile(join(skillsDir, 'manifest-bad', 'skill.json'), JSON.stringify({ id: 'manifest-bad', name: '清单', description: 'd', projectKind: '剧本' }), 'utf-8')
+
+      const skills = await listSkillFiles(agentDir)
+      expect(skills.map(skill => skill.id)).toEqual(['manifest-bad'])
+      expect(skills[0].projectKind).toBe('screenplay')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('bad-kind'))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('manifest-bad'))
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('createSkill 多文件结构：references 与 scripts 一并落盘，脚本自动写进 skill.json 声明', async () => {

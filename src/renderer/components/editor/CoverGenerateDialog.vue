@@ -323,13 +323,17 @@ async function handleCancelTask(): Promise<void> {
 }
 
 async function loadThumbs(files: GeneratedImageFile[]): Promise<void> {
+  const token = prefillToken
   for (const file of files) {
+    if (token !== prefillToken) return
     if (thumbs.has(file.path) || thumbFailed.has(file.path)) continue
     try {
       const resp = await window.inkmind.editor.readImage({ path: file.path })
+      if (token !== prefillToken) return
       if (resp.success) thumbs.set(file.path, `data:${resp.mediaType};base64,${resp.base64}`)
       else thumbFailed.add(file.path)
     } catch (e) {
+      if (token !== prefillToken) return
       console.warn('[CoverGenerateDialog] 结果缩略图加载失败:', file.path, describeThrown(e))
       thumbFailed.add(file.path)
     }

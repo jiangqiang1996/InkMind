@@ -1,13 +1,13 @@
 // 对外 MCP 服务端：让外部 AI 软件按官方 MCP 协议调用墨灵能力（小说清单、文件读写、
-// 与项目内任意代理对话、工作流、版本历史）。
+// 与项目内任意代理对话、章节与导入、版本历史与治理能力）。
 //
 // 实现纪律：
 // - 协议与传输全部走官方 @modelcontextprotocol/sdk（Streamable HTTP + McpServer 工具注册），
 //   不自造 JSON-RPC 形态，也不自研会话管理。
 // - 接入面三道门：仅回环监听（host 出厂 127.0.0.1）、Bearer 令牌比对（可在设置面板显式关闭，
 //   出厂开启）、授权校验；任一不过即拒绝，绝不静默降级为匿名可用。
-// - 能力一律转调既有模块（novel-ops / agent-write / version-repository / workflow），
-//   本文件不另立一套写入或版本口径。
+// - 能力一律转调既有模块（workspace-tools/capabilities 单一清单及其底层 novel-ops / agent-write /
+//   version-repository / import / governance 实现），本文件不另立一套写入或版本口径。
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'

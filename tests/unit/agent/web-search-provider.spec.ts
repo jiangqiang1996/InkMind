@@ -104,6 +104,29 @@ describe('免密搜索 provider 回退与边界', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('仅配置 searxngInstances（provider 保持默认 bing）时优先走 SearXNG', async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      if (String(input).includes('searx.local')) {
+        return new Response(JSON.stringify({ results: [{ url: 'https://searx.example/first', title: 'SearX 优先', content: '摘要' }] }), { status: 200 })
+      }
+      return new Response('unexpected', { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'bing', searxngInstances: ['http://searx.local'] })
+    const result = await provider.search({ query: '测试' })
+    expect(result.sources[0]).toMatchObject({ url: 'https://searx.example/first', title: 'SearX 优先' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('searx.local')
+  })
+
+  it('provider=searxng 但未配置实例：明确报配置错误且不发网络请求', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const provider = createFreeWebSearchProvider({ provider: 'searxng' })
+    await expect(provider.search({ query: '测试' })).rejects.toThrow(/searxngInstances/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('Bing 失败回退 DuckDuckGo；全部引擎失败抛出聚合错误', async () => {
     const fetchMock = vi.fn(async (input: unknown) => {
       const url = String(input)

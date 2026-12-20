@@ -162,7 +162,7 @@ function expectNoError(ctx: TestContext): void {
   const payload = errorPayload() as { error?: { message?: string } } | undefined
   const message = String(payload?.error?.message ?? '')
   if (payload && isRateLimitErrorText(message)) ctx.skip(`真实模型回合被限流（${message.slice(0, 160)}）`)
-  expect(payload).toBeUndefined()
+  expect(payload, `agent:error 终态：${JSON.stringify(payload)}`).toBeUndefined()
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -173,7 +173,7 @@ describeReal('真实模型：世界观生成全流程', () => {
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
       agentId: 'novel-worldview',
-      text: '请为本小说生成基础世界观设定，写入 设计/世界观/核心设定.md，包含力量体系、地理格局、历史纪元三部分。',
+      text: '请直接使用 write 工具创建 设计/世界观/核心设定.md：内容简短（约100字），包含力量体系、地理格局、历史纪元三句话即可。不要询问，直接写文件。',
       sessionId: 'wv-direct',
     })
     expect(await waitDone()).toBe(true)
@@ -198,7 +198,7 @@ describeReal('真实模型：世界观生成全流程', () => {
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
       agentId: 'novel-worldview',
-      text: '改写世界观核心设定',
+      text: '请直接使用 write 工具改写世界观核心设定为约80字的完整设定（保留三部分结构），不要询问。',
       sessionId: 'wv-floating',
       sourcePath: '设计/世界观/核心设定.md',
       selectedText: '（首次生成占位）',
@@ -229,7 +229,7 @@ describeReal('真实模型：世界观生成全流程', () => {
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
       agentId: 'novel-outline',
-      text: '基于已有世界观生成小说总纲，写入 总纲/00-总纲.md，包含主题、三幕结构、主要冲突。',
+      text: '请直接使用 write 工具创建 总纲/00-总纲.md：内容简短（约100字），包含主题、三幕结构、主要冲突。不要询问，直接写文件。',
       sessionId: 'outline-direct',
     })
     expect(await waitDone()).toBe(true)
