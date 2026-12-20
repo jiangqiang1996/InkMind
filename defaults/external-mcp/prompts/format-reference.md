@@ -12,7 +12,7 @@
 - `chapter-outline`：章纲
 - `main-outline`：总纲
 - `volume-outline`：卷纲
-- `script`：剧本单集 `.script`（落在 `正文/`，文件名 `NNNN-标题.script`）
+- `script`：剧本单集 `.script`（落在 `剧本/`，文件名 `NNNN-标题.script`）
 
 ## 通用流程
 

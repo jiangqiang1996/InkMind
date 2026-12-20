@@ -53,7 +53,7 @@ describe('buildReadPolicyText', () => {
     const scope = scopeBlock(buildReadPolicyText('screenplay-writer'))
     for (const path of [
       '设计/剧本设定/00-剧本设定.md', '设计/角色设计/角色表.md', '设计/视觉资产/',
-      '伏笔/连续性台账.md', '总纲/', '集纲/', '正文/', '资料库/来源参考/',
+      '伏笔/连续性台账.md', '总纲/', '集纲/', '剧本/', '资料库/来源参考/',
     ]) {
       expect(scope, `screenwriter 默认域应包含 ${path}`).toContain(path)
     }

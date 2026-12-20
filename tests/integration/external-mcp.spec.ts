@@ -31,6 +31,7 @@ vi.mock('../../src/main/settings/runtime-settings', () => ({
   onSettingsUpdated: vi.fn(() => () => {}),
   getMcpServerSettings: vi.fn(async () => ({ enabled: true, mode: 'external', requireAuth: true })),
   getChapterWordsSetting: vi.fn(async () => '1-100'),
+  getScreenplayRangesSetting: vi.fn(async () => ({ seconds: null, words: null, scenes: null, sceneSeconds: null })),
   getSection: vi.fn(async () => ({})),
 }))
 

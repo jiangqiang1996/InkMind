@@ -243,7 +243,7 @@ describe('script inspect action', () => {
     const out = JSON.parse(await tool.execute({ action: 'inspect', paths: `正文/0001-开端.txt,${C().dirNames.screenplayBody}/不存在.script,${C().dirNames.screenplayBody}/.inkmind/x.script` } as never, execWith(agent)) as string) as {
       files: Array<Record<string, unknown>>
     }
-    expect(out.files[0].error).toContain('正文')
+    expect(out.files[0].error).toContain('剧本')
     expect(out.files[1].error).toContain('不存在')
     expect(out.files[2].error).toContain('.inkmind')
     // 越界路径按错误条目收回执而非抛穿整批（其余合法路径照常检查）

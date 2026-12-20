@@ -175,7 +175,7 @@ describe('settings:builtin-tools:save', () => {
       episodeSeconds: '90-150',
       episodeWords: '350-650',
       sceneCount: '4-7',
-      sceneSeconds: '1-15',
+      sceneSeconds: '1-30',
     })
     const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
     expect(doc['inkmind-other']).toEqual({ keep: true })

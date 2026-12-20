@@ -37,7 +37,7 @@ function mount(content = SAMPLE): { changed: string[]; focusScenes: number[]; ro
     render: () => h(ScriptBlockEditor, {
       ref: (instance: unknown) => { editorInstance = instance as { focusScene: (index: number) => void; focusLine: (line: number) => void } | null },
       content,
-      path: '正文/0001-夜雨.script',
+      path: '剧本/0001-夜雨.script',
       onChange: (value: string) => { changed.push(value) },
       onFocusScene: (index: number) => { focusScenes.push(index) },
     }),
@@ -60,6 +60,16 @@ function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string
 beforeEach(() => {
   window.inkmind = {
     writing: { get: vi.fn(async () => ({ chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } })) },
+    editor: {
+      getProjectWritingParams: vi.fn(async () => ({
+        kind: 'screenplay',
+        project: {},
+        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        projectFile: null,
+        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global', sceneSeconds: 'global' } },
+      })),
+    },
   } as unknown as typeof window.inkmind
 })
 
@@ -240,7 +250,7 @@ describe('ScriptBlockEditor', () => {
     app = createApp({
       render: () => h(ScriptBlockEditor, {
         content: SAMPLE,
-        path: '正文/0001-夜雨.script',
+        path: '剧本/0001-夜雨.script',
         'onUpdate:mode': (mode: string) => { emitted.push(mode) },
       }),
     })

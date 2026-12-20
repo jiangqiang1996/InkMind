@@ -1569,7 +1569,7 @@ describe('写作上下文四件', () => {
 
   it('screenwriter 在剧本锚点上注入剧本设定/本集大纲/角色表/连续性/来源章节', async () => {
     stubReaddir({
-      '正文': [fileEnt('0001-夜雨.script'), fileEnt('0001-开端.txt')],
+      '剧本': [fileEnt('0001-夜雨.script')],
       '集纲': [fileEnt('0001-夜雨.md')],
       '设计/剧本设定': [fileEnt('00-剧本设定.md')],
       '设计/角色设计': [fileEnt('角色表.md')],
@@ -1588,7 +1588,7 @@ describe('写作上下文四件', () => {
     const prompt = await promptOf({
       agentId: 'screenplay-writer' as AgentId,
       text: 'go',
-      sourcePath: '正文/0001-夜雨.script',
+      sourcePath: '剧本/0001-夜雨.script',
     })
     expect(prompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
     expect(prompt).toContain('剧本设定内容')
@@ -1605,7 +1605,7 @@ describe('写作上下文四件', () => {
 
   it('writer 在剧本锚点上注入剧本上下文（小说化），并过滤头部越界/.inkmind 来源', async () => {
     stubReaddir({
-      '正文': [fileEnt('0001-夜雨.script'), fileEnt('0001-开端.txt')],
+      '剧本': [fileEnt('0001-夜雨.script')],
       '集纲': [fileEnt('0001-夜雨.md')],
       '设计/剧本设定': [fileEnt('00-剧本设定.md')],
       '设计/角色设计': [fileEnt('角色表.md')],
@@ -1624,7 +1624,7 @@ describe('写作上下文四件', () => {
     const prompt = await promptOf({
       agentId: WRITER,
       text: '小说化',
-      sourcePath: '正文/0001-夜雨.script',
+      sourcePath: '剧本/0001-夜雨.script',
     })
     expect(prompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
     expect(prompt).toContain('【episodeOutline｜集纲/0001-夜雨.md】')
@@ -1635,7 +1635,7 @@ describe('写作上下文四件', () => {
 
   it('screenwriter 大纲锚点：按同集号取剧本正文读取来源；来源/局部文件缺失不阻断', async () => {
     stubReaddir({
-      '正文': [fileEnt('0001-夜雨.script')],
+      '剧本': [fileEnt('0001-夜雨.script')],
       '集纲': [fileEnt('0001-夜雨.md')],
     })
     stubReadFile([
@@ -1646,12 +1646,12 @@ describe('写作上下文四件', () => {
       text: 'go',
       sourcePath: '集纲/0001-夜雨.md',
     })
-    expect(outlinePrompt).toContain('【scriptNeighbors｜正文/0001-夜雨.script】')
+    expect(outlinePrompt).toContain('【scriptNeighbors｜剧本/0001-夜雨.script】')
 
     const missingPrompt = await promptOf({
       agentId: 'screenplay-writer' as AgentId,
       text: 'go',
-      sourcePath: '正文/9999-不存在.script',
+      sourcePath: '剧本/9999-不存在.script',
     })
     expect(missingPrompt).toContain('【scriptSettings｜设计/剧本设定/00-剧本设定.md】')
     expect(missingPrompt).not.toContain('来源章节内容')

@@ -132,7 +132,7 @@ export interface ScriptRangeCheckItem {
   ok: boolean
 }
 
-/** 逐场时长核对结果：每一场预计秒数都必须落在单场时长区间内（一般 15 秒以内，可按作品调整） */
+/** 逐场时长核对结果：每一场预计秒数都必须落在单场时长区间内（默认 1-30 秒，可按作品调整；严格判定无容差） */
 export interface ScriptSceneSecondsCheck {
   min: number | null
   max: number | null
@@ -773,6 +773,11 @@ export function normalizeScriptContent(content: string, options: ParseScriptOpti
   return serializeScript({ ...doc, scenes })
 }
 
+/** 单场预计秒数是否落在单场区间内（严格上下限，无容差）；未配置区间视为通过 */
+export function isSceneSecondsWithinRange(seconds: number, range: WordRange | null | undefined): boolean {
+  return !range || (seconds >= range.min && seconds <= range.max)
+}
+
 /** 逐场时长核对：配置了 sceneSeconds 时逐场判断（任一场越界即 ok=false） */
 export function checkSceneSeconds(
   durations: ReadonlyArray<{ number: number; seconds: number }>,
@@ -780,7 +785,7 @@ export function checkSceneSeconds(
 ): ScriptSceneSecondsCheck {
   const longest = durations.reduce((max, item) => Math.max(max, item.seconds), 0)
   if (!range) return { min: null, max: null, ok: true, longest, violations: [] }
-  const violations = durations.filter(item => item.seconds < range.min || item.seconds > range.max)
+  const violations = durations.filter(item => !isSceneSecondsWithinRange(item.seconds, range))
   return {
     min: range.min,
     max: range.max,
@@ -788,6 +793,19 @@ export function checkSceneSeconds(
     longest,
     violations: violations.map(item => ({ number: item.number, seconds: item.seconds })),
   }
+}
+
+/** 四项区间失败说明（工具回执与校验技能共用文案）：全部通过返回空数组 */
+export function describeScriptRangeFailures(check: ScriptRangeCheck): string[] {
+  const failures: string[] = []
+  if (!check.words.ok) failures.push(`字数 ${check.words.actual} 不在 ${check.words.min ?? '-'}–${check.words.max ?? '-'} 区间`)
+  if (!check.seconds.ok) failures.push(`时长 ${check.seconds.actual} 秒 不在 ${check.seconds.min ?? '-'}–${check.seconds.max ?? '-'} 秒区间`)
+  if (!check.scenes.ok) failures.push(`场数 ${check.scenes.actual} 不在 ${check.scenes.min ?? '-'}–${check.scenes.max ?? '-'} 场区间`)
+  if (!check.sceneSeconds.ok) {
+    const detail = check.sceneSeconds.violations.map(item => `场${item.number}=${item.seconds}秒`).join('、')
+    failures.push(`单场时长越界（${check.sceneSeconds.min ?? '-'}–${check.sceneSeconds.max ?? '-'} 秒）：${detail}`)
+  }
+  return failures
 }
 
 /** 区间核对（字数/时长/场数/逐场时长）：工具回执、编辑器状态条与工作流判定共用 */

@@ -9,7 +9,7 @@
     "screenplay-setting": ["build-script-setting"],
     "screenplay-character": ["build-script-character", "extract-visual-assets"],
     "screenplay-outline": ["build-script-outline"],
-    "screenplay-writer": ["write-script", "adapt-to-script", "script-doctor", "script-de-ai-flavor"],
+    "screenplay-writer": ["write-script", "adapt-to-script", "script-doctor", "script-de-ai-flavor", "script-check"],
     "screenplay-research": ["screenplay-research-notes", "screenplay-web-research", "screenplay-reference-analysis", "screenplay-brainstorm-ideas"],
     "screenplay-publish": ["screenplay-build-cover", "screenplay-build-publish"]
   },

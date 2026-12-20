@@ -212,8 +212,8 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     title: '剧本写作节点',
     agentId: 'screenplay-writer',
     outputMode: 'write',
-    writes: ['正文/{{item}}.script'],
-    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 正文/{{item}}.script（file_path 为 正文/{{item}}.script），按项目设定与剧本格式交付完整单元；完成后调用 script（action=inspect）复核格式、场数与时长范围并给出交接摘要。',
+    writes: ['剧本/{{item}}.script'],
+    instruction: '读取当前集纲、总纲、角色表、连续性台账与前后集剧本，编写本集（或本幕/本片）剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script），按项目设定与剧本格式交付完整单元；完成后调用 script（action=inspect）复核格式、场数与时长范围并给出交接摘要。',
   },
 ]
 

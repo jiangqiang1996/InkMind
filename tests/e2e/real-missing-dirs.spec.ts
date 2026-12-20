@@ -204,9 +204,8 @@ test('T2 手动重建：预设快捷方式与自由命名同口径落盘', async
   const dirDialog = workspace.getByRole('dialog', { name: '新建目录' })
   await expect(dirDialog).toBeVisible()
   expect(await dirDialog.locator('.directory-option-name').allTextContents())
-    // 顶层清单固定八项（含剧本轨，落在三层规划之外）：契约主断言在
-    // tests/unit/shared/design-catalog.spec.ts（顶层清单恰为八项），此处只钉同一份集合与顺序
-    .toEqual(['设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '剧本', '资料库'])
+    // 小说顶层清单固定七项（产出顺序）：与 tests/unit/shared/design-catalog.spec.ts 同一集合与顺序
+    .toEqual(['设计', '总纲', '卷纲', '章纲', '正文', '伏笔', '资料库'])
   // 按目录名精确命中：整 chip 的 hasText 子串匹配会连带命中「章纲」（描述含「与正文同构同 stem」），
   // 卡片自身是 button，用 role+name 一次定位到唯一项
   await dirDialog.getByRole('button', { name: /^正文/ }).click()

@@ -1084,7 +1084,7 @@ describe('registerEditorIpc 补充覆盖', () => {
   // 剧本导出与血缘（editor:export-script / editor:script-lineage）：TXT/HTML/PDF 三格式、
   // 路径准入、空场拒绝与来源指纹状态
   describe('export-script 剧本导出与血缘', () => {
-    const SCRIPT_REL = '正文/0001-夜雨.script'
+    const SCRIPT_REL = '剧本/0001-夜雨.script'
     const SAMPLE = '〔集〕第1集 夜雨\n〔改编自〕正文/0001-开端.txt hash01\n\n场1 内景 房间 夜\n△ 甲。\n'
     let dir = ''
     beforeEach(async () => {
@@ -1097,8 +1097,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       // 本 spec 全局 mock 了 node:fs/promises.readFile（供图片/大纲用例注入故障）；
       // 本组用例需要真实读盘，改为同步读文件桥接，避免污染其它用例的失败注入。
       mockFsReadFile.mockImplementation((path: string, encoding?: BufferEncoding) => Promise.resolve(readFileSync(path, encoding ?? 'utf-8')))
-      await fsMkdir(join(dir, '正文'), { recursive: true })
-      await fsMkdir(join(dir, '正文'), { recursive: true })
+      await fsMkdir(join(dir, '剧本'), { recursive: true })
       await fsWriteFileReal(join(dir, SCRIPT_REL), SAMPLE, 'utf-8')
     })
     afterEach(async () => {
@@ -1156,10 +1155,10 @@ describe('registerEditorIpc 补充覆盖', () => {
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
       mockWindowManager.getNovelIdByWebContents.mockReturnValueOnce(null)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('小说窗口未打开')
-      await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('正文')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', format: 'txt' })).rejects.toThrow('剧本')
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf2' })).rejects.toThrow('导出格式无效')
-      await fsWriteFileReal(join(dir, '正文/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
-      await expect(handler({ sender: {} }, { path: '正文/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
+      await fsWriteFileReal(join(dir, '剧本/0002-空.script'), '〔集〕第2集 空\n', 'utf-8')
+      await expect(handler({ sender: {} }, { path: '剧本/0002-空.script', format: 'txt' })).rejects.toThrow('没有任何场次')
       mockGetWorkspaceRoot.mockResolvedValue(null)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).rejects.toThrow('工作空间未初始化')
       mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
@@ -1175,6 +1174,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL })).rejects.toThrow('小说窗口未打开')
       const sourceRel = '正文/0001-开端.txt'
+      await fsMkdir(join(dir, '正文'), { recursive: true })
       await fsWriteFileReal(join(dir, sourceRel), '源内容', 'utf-8')
       const currentHash = hashString('源内容').slice(0, 8)
       const doc = `〔集〕第1集 夜雨\n〔改编自〕${sourceRel} ${currentHash}\n〔已小说化〕正文/0009-成品.txt deadbeef\n\n场1 内景 房间 夜\n△ 甲。\n`
@@ -1189,7 +1189,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       await fsWriteFileReal(join(dir, SCRIPT_REL), doc, 'utf-8')
       const fromDisk = await handler({ sender: {} }, { path: SCRIPT_REL }) as { sources: Array<{ state: string }> }
       expect(fromDisk.sources[0].state).toBe('in-sync')
-      await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('正文')
+      await expect(handler({ sender: {} }, { path: '正文/0001.txt', content: doc })).rejects.toThrow('剧本')
       const huge = 'x'.repeat(C().limits.readMaxBytes + 1)
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, content: huge })).rejects.toThrow('剧本内容过大，无法检查血缘')
     })

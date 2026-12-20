@@ -204,8 +204,8 @@ describe('MCP 创作事务适配执行体', () => {
 
   it('剧本事务：缺参/非剧本路径/非法 action 均报可读错误', async () => {
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/0001.txt', content: 'x' }))
-      .rejects.toThrow('正文')
-    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/0001.script', patches: [] }))
+      .rejects.toThrow('剧本')
+    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: `${C().dirNames.screenplayBody}/0001.script`, patches: [] }))
       .rejects.toThrow('缺少 patches')
     await expect(scriptOperation({ action: 'inspect', novelId: screenplay.id, paths: '' }))
       .rejects.toThrow('paths')
@@ -284,7 +284,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(scriptOperation({ action: 'write', file_path: '/tmp/outside.script', content: SCRIPT_SAMPLE })).rejects.toThrow('不在任何作品目录内')
     await expect(scriptOperation({ action: 'write', file_path: SCRIPT_REL, content: SCRIPT_SAMPLE })).rejects.toThrow('作品目录前缀')
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: SCRIPT_REL, content: '   ' })).rejects.toThrow('缺少 content')
-    await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/x.txt', content: SCRIPT_SAMPLE })).rejects.toThrow('正文')
+    await expect(scriptOperation({ action: 'write', novelId: screenplay.id, file_path: '正文/x.txt', content: SCRIPT_SAMPLE })).rejects.toThrow('剧本')
     await expect(scriptOperation({
       action: 'write', novelId: screenplay.id, file_path: SCRIPT_REL, content: '场X 内景 地点 夜',
     })).rejects.toThrow('剧本格式错误')
@@ -313,12 +313,22 @@ describe('authoring-ops 错误分支与补充路径', () => {
     }
     state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2', sceneSeconds: '1-2' }
     try {
+      const narrowRel = `${C().dirNames.screenplayBody}/0005-区间.script`
       const narrow = await scriptOperation({
         action: 'write', novelId: screenplay.id,
-        file_path: `${C().dirNames.screenplayBody}/0005-区间.script`,
+        file_path: narrowRel,
         content: SCRIPT_SAMPLE,
-      }) as { notes?: string[] }
+      }) as { notes?: string[]; rangeFailures?: string[]; validation?: { ok: boolean } }
       expect(narrow.notes?.join('|')).toContain('字数')
+      expect(narrow.rangeFailures?.join('|')).toContain('字数')
+      expect(narrow.validation?.ok).toBe(false)
+      const narrowInspect = await scriptOperation({
+        action: 'inspect', novelId: screenplay.id, paths: narrowRel,
+      }) as { ok: boolean; files: Array<{ ok?: boolean; validation?: { ok: boolean; rangeOk: boolean }; rangeFailures?: string[]; sceneList?: Array<{ withinSceneSeconds?: boolean }> }> }
+      expect(narrowInspect.ok).toBe(false)
+      expect(narrowInspect.files[0]?.ok).toBe(false)
+      expect(narrowInspect.files[0]?.validation).toMatchObject({ ok: false, rangeOk: false })
+      expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('单场时长越界')
     } finally {
       state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100', sceneSeconds: '1-20000' }
     }
@@ -327,7 +337,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: 'x' })).rejects.toThrow('补丁数组')
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: [{}] })).rejects.toThrow('start_line')
     await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: SCRIPT_REL, patches: [{ start_line: 1, end_line: 1 }] })).rejects.toThrow('缺 text')
-    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/x.txt', patches: [] })).rejects.toThrow('正文')
+    await expect(scriptOperation({ action: 'patch', novelId: screenplay.id, file_path: '正文/x.txt', patches: [] })).rejects.toThrow('剧本')
     await expect(scriptOperation({
       action: 'patch', novelId: screenplay.id,
       file_path: `${C().dirNames.screenplayBody}/9999-缺失.script`,
@@ -350,7 +360,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
       ],
     }) as { files: Array<{ error?: string; scenes?: number }> }
     expect(inspected.files).toHaveLength(4)
-    expect(inspected.files[0].error).toContain('正文')
+    expect(inspected.files[0].error).toContain('剧本')
     expect(inspected.files[1].error).toContain('读取剧本失败')
     expect(inspected.files[2].error).toBeTruthy()
     expect(inspected.files[3].scenes).toBe(3)

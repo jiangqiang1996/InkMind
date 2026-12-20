@@ -22,7 +22,7 @@ function mount(initial = BASE, onInsert?: (text: string) => void) {
   app = createApp({
     render: () => h(ScriptScenePanel, {
       content: content.value,
-      path: '正文/0001-夜雨.script',
+      path: '剧本/0001-夜雨.script',
       activeLine: 1,
       onInsert: (text: string) => {
         inserts.push(text)
@@ -42,7 +42,17 @@ function mount(initial = BASE, onInsert?: (text: string) => void) {
 beforeEach(() => {
   window.inkmind = {
     builtinTools: { get: vi.fn(async () => ({ tools: [] })) },
-    editor: { scriptLineage: vi.fn(async () => ({ sources: [], novelized: [] })) },
+    editor: {
+      scriptLineage: vi.fn(async () => ({ sources: [], novelized: [] })),
+      getProjectWritingParams: vi.fn(async () => ({
+        kind: 'screenplay',
+        project: {},
+        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        projectFile: null,
+        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6', sceneSeconds: '1-30' } },
+        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global', sceneSeconds: 'global' } },
+      })),
+    },
   } as unknown as typeof window.inkmind
 })
 

@@ -77,6 +77,8 @@ const api = {
     replaceInFiles: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_REPLACE_IN_FILES, data),
     getCatalogChildren: (data: { parentPath: string }) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_CATALOG_CHILDREN, data),
     getCatalogDescriptions: () => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_CATALOG_DESCRIPTIONS),
+    getProjectWritingParams: () => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_PROJECT_WRITING_PARAMS_GET),
+    saveProjectWritingParams: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.EDITOR_PROJECT_WRITING_PARAMS_SAVE, data),
     // 主进程推送：文件树变化
     onTreeChanged: subscribe(IPC_CHANNELS.EDITOR_TREE_CHANGED),
     // 编辑区图片预览（base64 + mediaType；上限 imageGeneration.maxFileSizeBytes）

@@ -147,12 +147,13 @@ import {
   checkScriptRanges,
   effectiveScriptRanges,
   formatScriptDuration,
+  isSceneSecondsWithinRange,
   scriptDisplayTitle,
   type ScriptRangeCheckItem,
   type ScriptScene,
 } from '@shared/script-format'
 import { scriptLineageLabel, type ScriptLineageState, type ScriptLineageStatus } from '@shared/script-lineage'
-import { mergeScreenplayRanges, parseScreenplaySettings, screenplaySettingsPath } from '@shared/screenplay-settings'
+import type { ProjectWritingParamsPayload } from '@shared/project-writing-params'
 
 const props = defineProps<{
   content: string
@@ -165,6 +166,8 @@ const props = defineProps<{
   activeSceneIndex?: number | null
   /** 文件/版本变更代际：来源章节被保存或外部改写后刷新血缘状态 */
   revision?: number
+  /** 项目写作参数变更代际：保存后刷新区间核对 */
+  writingParamsRevision?: number
   /** 同作品的剧本集（跨集跳转；单集项目不传） */
   episodes?: Array<{ path: string; label: string; number: number | null }>
   activePath?: string
@@ -210,21 +213,19 @@ const title = computed(() => scriptDisplayTitle(doc.value, fileName.value))
 const wordsPerMinute = C().writing.screenplay.wordsPerMinute
 const ranges = ref(effectiveScriptRanges())
 const rangeCheck = computed(() => checkScriptRanges(doc.value.stats, ranges.value))
-onMounted(async () => {
+function applyWritingParams(payload: ProjectWritingParamsPayload): void {
+  const s = payload.effective.screenplay
+  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes, s.sceneSeconds)
+}
+async function refreshWritingParams(): Promise<void> {
   try {
-    const response = await window.inkmind.builtinTools.get()
-    const variables = response.tools.find((tool: { id: string }) => tool.id === 'writing_params')?.variables
-    const base = effectiveScriptRanges(variables?.episodeWords, variables?.episodeSeconds, variables?.sceneCount, variables?.sceneSeconds)
-    try {
-      const projectFile = await window.inkmind.editor.readFile(screenplaySettingsPath())
-      ranges.value = mergeScreenplayRanges(base, parseScreenplaySettings(projectFile.content))
-    } catch {
-      ranges.value = base
-    }
+    applyWritingParams(await window.inkmind.editor.getProjectWritingParams())
   } catch {
-    // 读取失败保留出厂区间；体检/写入工具仍会按宿主持久化值裁决
+    // 读取失败保留上次生效区间；落盘工具仍按宿主持久化值裁决
   }
-})
+}
+onMounted(() => { void refreshWritingParams() })
+watch(() => props.writingParamsRevision, () => { void refreshWritingParams() })
 const activeSceneNumber = computed(() => {
   const scene = doc.value.scenes.find(item => props.activeLine >= item.startLine && props.activeLine <= item.endLine)
   return scene?.number ?? null
@@ -264,8 +265,7 @@ function lineageLabel(state: ScriptLineageState): string {
 }
 
 function sceneSecondsOk(scene: ScriptScene): boolean {
-  const range = ranges.value.sceneSeconds
-  return !range || (scene.estimatedSeconds >= range.min && scene.estimatedSeconds <= range.max)
+  return isSceneSecondsWithinRange(scene.estimatedSeconds, ranges.value.sceneSeconds)
 }
 
 const sceneSecondsRangeText = computed(() => {

@@ -90,11 +90,11 @@ afterEach(async () => {
 })
 
 describe('readTree 剧本节点标记', () => {
-  it('正文 下的 .script 标记 screenplay（目录树图标与打开路由同源）', async () => {
-    await mkdir(join(cwd, '正文'), { recursive: true })
-    await writeFile(join(cwd, '正文', '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
+  it('剧本 下的 .script 标记 screenplay（目录树图标与打开路由同源）', async () => {
+    await mkdir(join(cwd, '剧本'), { recursive: true })
+    await writeFile(join(cwd, '剧本', '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 房间 夜\n△ 甲。\n', 'utf-8')
     const tree = await readTree(cwd)
-    const bodyDir = tree.find(node => node.name === '正文')
+    const bodyDir = tree.find(node => node.name === '剧本')
     const script = bodyDir?.children?.find(node => node.name === '0001-夜雨.script')
     expect(script?.outlineKind).toBe('screenplay')
     expect(script?.text).toBe(true)
@@ -194,18 +194,46 @@ describe('readTree', () => {
     expect(dirs).toEqual(['aaa', 'zzz'])
   })
 
-  it('目录按清单预设序置顶，自建目录与文件依次殿后', async () => {
-    // 乱序创建：磁盘 readdir 序与清单序相反，验证排序由清单声明序驱动
-    for (const dir of ['资料库', '自定义', '正文', 'aaa', '设计']) {
+  it('目录按产出顺序排列：预设目录 → 自建目录 → 资料库 → 文件', async () => {
+    // 乱序创建：磁盘 readdir 序与产出顺序相反，验证排序由作品类型与目录顺序驱动
+    for (const dir of ['资料库', '自定义', '伏笔', '正文', 'aaa', '设计', '总纲']) {
       await mkdir(join(cwd, dir), { recursive: true })
     }
     await writeFile(join(cwd, '根笔记.md'), '内容', 'utf-8')
-    const tree = await readTree(cwd)
+    const tree = await readTree(cwd, { projectKind: 'novel' })
     const names = tree.map(n => n.name)
-    // 三层结构：清单预设序置顶 → 自建目录（互序由 collator 决定，跨脚本不钉死）→ 文件殿后
-    expect(names.slice(0, 3)).toEqual(['设计', '正文', '资料库'])
-    expect(new Set(names.slice(3, 5))).toEqual(new Set(['aaa', '自定义']))
-    expect(names[5]).toBe('根笔记.md')
+    // 小说：设计 → 总纲 → 正文 → 伏笔 → 自建目录（自然序）→ 资料库 → 文件
+    expect(names.slice(0, 4)).toEqual(['设计', '总纲', '正文', '伏笔'])
+    expect(new Set(names.slice(4, 6))).toEqual(new Set(['aaa', '自定义']))
+    expect(names[6]).toBe('资料库')
+    expect(names[7]).toBe('根笔记.md')
+  })
+
+  it('剧本项目按剧本产出顺序排列（集纲在资料库前，自定义目录也在资料库前）', async () => {
+    for (const dir of ['资料库', '自定义', '伏笔', '剧本', '正文', '集纲', '设计', '总纲']) {
+      await mkdir(join(cwd, dir), { recursive: true })
+    }
+    await writeFile(join(cwd, '剧本', '0001-夜雨.script'), '〔集〕第1集 夜雨\n', 'utf-8')
+    await writeFile(join(cwd, '根笔记.md'), '内容', 'utf-8')
+    const tree = await readTree(cwd, { projectKind: 'screenplay' })
+    const names = tree.map(n => n.name)
+    // 剧本：设计 → 总纲 → 集纲 → 剧本 → 伏笔 → 自定义目录 → 资料库 → 文件；旧 正文 目录按自定义目录自然序
+    expect(names.slice(0, 5)).toEqual(['设计', '总纲', '集纲', '剧本', '伏笔'])
+    expect(names[names.length - 1]).toBe('根笔记.md')
+    expect(names[names.length - 2]).toBe('资料库')
+    expect(names.indexOf('正文')).toBeLessThan(names.indexOf('资料库'))
+    expect(names.indexOf('正文')).toBeGreaterThanOrEqual(5)
+  })
+
+  it('子目录产出顺序：设计按预设序，规范/自定义目录自然序，资料库最后', async () => {
+    await mkdir(join(cwd, '设计', '发版介绍'), { recursive: true })
+    await mkdir(join(cwd, '设计', '自定义'), { recursive: true })
+    await mkdir(join(cwd, '设计', '资料库'), { recursive: true })
+    await mkdir(join(cwd, '设计', '世界观'), { recursive: true })
+    await mkdir(join(cwd, '设计', '角色设计'), { recursive: true })
+    const tree = await readTree(cwd, { projectKind: 'novel' })
+    const design = tree.find(n => n.name === '设计')!
+    expect(design.children!.map(n => n.name)).toEqual(['世界观', '角色设计', '发版介绍', '自定义', '资料库'])
   })
 
   it('章节文件按中文数字数值排序（第十二章排在第三章后）', async () => {

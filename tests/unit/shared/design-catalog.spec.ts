@@ -23,7 +23,7 @@ describe('getCatalogChildren', () => {
     it('顶层清单恰为规格认定的七项（顺序同出厂常量）', () => {
       // toEqual 钉住完整集合与顺序：目录级别清单是固定契约，多一项、少一项或换序即失败
       expect(getCatalogChildren('.').map(c => c.name)).toEqual([
-        '设计', '伏笔', '总纲', '卷纲', '章纲', '正文', '资料库',
+        '设计', '总纲', '卷纲', '章纲', '正文', '伏笔', '资料库',
       ])
     })
 
@@ -182,22 +182,23 @@ describe('按作品类型过滤预设目录建议', () => {
     expect(getCatalogTree('novel').some(entry => entry.path === '剧本' || entry.path.startsWith('剧本/') || entry.path === '集纲')).toBe(false)
 
     const screenplayRoot = getCatalogChildren('.', 'screenplay').map(item => item.name)
-    expect(screenplayRoot).toEqual(['设计', '总纲', '集纲', '正文', '伏笔', '资料库'])
-    expect(screenplayRoot).not.toContain('剧本')
+    expect(screenplayRoot).toEqual(['设计', '总纲', '集纲', '剧本', '伏笔', '资料库'])
+    expect(screenplayRoot).not.toContain('正文')
     expect(getCatalogChildren('设计', 'screenplay').map(item => item.name)).toEqual(['剧本设定', '角色设计', '视觉资产'])
     expect(getCatalogChildren('设计/视觉资产', 'screenplay').map(item => item.name)).toEqual(['角色', '场景', '道具'])
-    expect(getCatalogChildren('剧本', 'screenplay')).toEqual([])
+    expect(getCatalogChildren('剧本/正文', 'screenplay')).toEqual([])
     const screenplayDesc = getAllCatalogDescriptions('screenplay')
     expect(screenplayDesc['设计/剧本设定']).toBeTruthy()
     expect(screenplayDesc['设计/角色设计']).toBeTruthy()
     expect(screenplayDesc['设计/视觉资产']).toBeTruthy()
     expect(screenplayDesc['集纲']).toBeTruthy()
     expect(screenplayDesc['设计']).toBeTruthy()
-    expect(screenplayDesc['剧本']).toBeUndefined()
+    expect(screenplayDesc['剧本']).toBeTruthy()
+    expect(screenplayDesc['正文']).toBeUndefined()
     expect(getCatalogTree('screenplay').map(entry => entry.path)).toEqual([
       '设计', '设计/剧本设定', '设计/角色设计', '设计/视觉资产',
       '设计/视觉资产/角色', '设计/视觉资产/场景', '设计/视觉资产/道具',
-      '总纲', '集纲', '正文', '伏笔', '资料库',
+      '总纲', '集纲', '剧本', '伏笔', '资料库',
     ])
   })
 })

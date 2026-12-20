@@ -37,7 +37,7 @@ export interface NovelItem {
   createdAt: string
   /** 上次进入作品工作空间的时刻（ISO 串）；从未打开过为 null */
   lastOpenedAt: string | null
-  /** 小说项目为章节数（正文/*.txt），剧本项目为集数（正文/*.script） */
+  /** 小说项目为章节数（正文/*.txt），剧本项目为集数（剧本/*.script） */
   chapterCount: number
   /** 作品类型（创建时固化；旧记录按目录事实推导） */
   kind?: WorkTrack
