@@ -928,6 +928,48 @@ describe('chat store — 补充', () => {
     expect(aiMode.taskId).toBeNull()
   })
 
+  it('onPendingDelivered：空闲受理窗的插话送达回收 chat 槽位，不阻塞后续批量/工作流', async () => {
+    const { store, inkmind } = await freshChat()
+    const aiMode = useAiModeStore()
+    inkmind.agent.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 'pending-idle-steer', accepted: true, pending: 'steer' })
+    await store.sendMessage('插话')
+    // 空闲发送被主进程判为待送达：本地持 chat 槽位（taskId 未登记），等待送达收口
+    expect(aiMode.activeMode).toBe('chat')
+    expect(aiMode.taskId).toBeNull()
+    expect(store.chatState).toBe('idle')
+
+    store.onPendingDelivered({ pendingId: 'pending-idle-steer', asTurn: false, text: '插话', sessionId: store.sessionId })
+    expect(aiMode.activeMode).toBeNull()
+    expect(aiMode.taskId).toBeNull()
+    expect(store.messages.find(item => item.content === '插话')?.pending).toBeUndefined()
+  })
+
+  it('onPendingDelivered：新发送处于 sending 窗口时陈旧待送达推送不得释放其 chat 槽位', async () => {
+    const { store } = await freshChat()
+    const aiMode = useAiModeStore()
+    aiMode.activate('chat')
+    store.chatState = 'sending'
+    // 无任何待送达登记但处于新发送受理窗：释放守卫须保留槽位（否则新发送的 IPC 返回前互斥被击穿）
+    store.onPendingDelivered({ pendingId: 'stale-pending', asTurn: false, text: '迟到', sessionId: store.sessionId })
+    expect(aiMode.activeMode).toBe('chat')
+    expect(store.chatState).toBe('sending')
+  })
+
+  it('newSession/切历史：旧会话待送达归属作废并释放空闲 chat 槽位', async () => {
+    const { store, inkmind } = await freshChat()
+    const aiMode = useAiModeStore()
+    inkmind.agent.chat.mockResolvedValueOnce({ kind: 'chat', taskId: 'pending-rotate', accepted: true, pending: 'queue' })
+    await store.sendMessage('排队', {}, undefined, false, 'queue')
+    expect(store.pendingQueue).toHaveLength(1)
+    expect(aiMode.activeMode).toBe('chat')
+
+    const oldSession = store.sessionId
+    await store.newSession()
+    expect(store.sessionId).not.toBe(oldSession)
+    expect(store.pendingQueue).toEqual([])
+    expect(aiMode.activeMode).toBeNull()
+  })
+
   it('onPendingDelivered：本地条目缺失（重载后迟到送达）按推送文本兜底物化', async () => {
     const { store } = await freshChat()
     // 文件范围非空：兜底重试上下文的 fileScope 派生走真实映射（否则空集不触达该函数体）

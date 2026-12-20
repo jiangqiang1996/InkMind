@@ -16,6 +16,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -818,6 +819,33 @@ describe('replaceInFiles 版本契约（内容级 revision）', () => {
 
     expect(result.results[0]).toEqual({ path: '正文/a.txt', status: 'skipped', reason: '写入前复核失败：readFile 失败' })
     // 复核不可信即不落盘：注入缝零调用（磁盘内容不再读取，避免与故障注入互相干扰）
+    expect(writeCalls).toEqual([])
+  })
+})
+
+describe('搜索/替换的只读锁定台账契约', () => {
+  it('台账缺失时查询与替换都不创建 .inkmind/status.json', async () => {
+    await writeFile(join(cwd, '正文', 'a.txt'), '目标词', 'utf-8')
+    const result = await searchInFiles(cwd, { query: '目标词', mode: 'find' })
+    const revision = result.files[0]!.revision
+    expect(existsSync(join(cwd, '.inkmind'))).toBe(false)
+
+    const replaced = await replaceInFiles(cwd, replaceInput(['正文/a.txt'], { '正文/a.txt': revision }), write)
+    expect(replaced.results[0]?.status).toBe('replaced')
+    expect(existsSync(join(cwd, '.inkmind'))).toBe(false)
+  })
+
+  it('台账损坏时搜索与替换 fail-closed，且不备份/重建/覆盖原台账', async () => {
+    await writeFile(join(cwd, '正文', 'a.txt'), '目标词', 'utf-8')
+    await mkdir(join(cwd, '.inkmind'), { recursive: true })
+    const statusPath = join(cwd, '.inkmind', 'status.json')
+    await writeFile(statusPath, '{broken', 'utf-8')
+
+    await expect(searchInFiles(cwd, { query: '目标词', mode: 'find' })).rejects.toThrow('状态文件损坏')
+    await expect(replaceInFiles(cwd, replaceInput([], {}), write)).rejects.toThrow('状态文件损坏')
+
+    expect(await readFile(statusPath, 'utf-8')).toBe('{broken')
+    expect(existsSync(`${statusPath}.bak`)).toBe(false)
     expect(writeCalls).toEqual([])
   })
 })

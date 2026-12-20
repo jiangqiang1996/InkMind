@@ -6,6 +6,41 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+/** 竞态注入：死租约摘牌/读回窗口内模拟外部心跳写入（仅用于验证并发续租防线） */
+const fsRace = vi.hoisted(() => ({
+  beforeClaim: null as null | ((path: string) => void),
+  failClaimedRead: false,
+  recreateOnClaimedRead: false,
+}))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    renameSync: (from: Parameters<typeof actual.renameSync>[0], to: Parameters<typeof actual.renameSync>[1]) => {
+      if (String(to).includes('.dead-')) {
+        const hook = fsRace.beforeClaim
+        fsRace.beforeClaim = null
+        hook?.(String(from))
+      }
+      return actual.renameSync(from, to)
+    },
+    readFileSync: ((path: Parameters<typeof actual.readFileSync>[0], ...rest: unknown[]) => {
+      if (String(path).includes('.dead-')) {
+        if (fsRace.failClaimedRead) throw Object.assign(new Error('模拟读取失败'), { code: 'EACCES' })
+        if (fsRace.recreateOnClaimedRead) {
+          const original = String(path).replace(/\.dead-[0-9a-f-]+$/i, '')
+          if (!existsSync(original)) {
+            actual.writeFileSync(original, JSON.stringify({ pid: 424242, at: new Date().toISOString() }), 'utf-8')
+          }
+        }
+      }
+      return (actual.readFileSync as (...args: unknown[]) => unknown)(path, ...rest)
+    }) as typeof actual.readFileSync,
+  }
+})
+
 import { acquireBackgroundTaskLease, releaseBackgroundTaskLease, hasForeignLiveTaskLease } from '../../../src/main/fs/background-lease'
 import { C } from '../../../src/shared/app-config'
 
@@ -60,6 +95,9 @@ afterEach(() => {
       // EBUSY：心跳 unref 不阻塞退出，短暂等待后重试
     }
   }
+  fsRace.beforeClaim = null
+  fsRace.failClaimedRead = false
+  fsRace.recreateOnClaimedRead = false
   vi.restoreAllMocks()
 })
 
@@ -186,6 +224,46 @@ describe('hasForeignLiveTaskLease', () => {
     writeFileSync(leaseFileOf(novelDir, 'broken'), '{not-json', 'utf-8')
     expect(hasForeignLiveTaskLease(novelDir)).toBe(false)
     expect(existsSync(leaseFileOf(novelDir, 'broken'))).toBe(false)
+  })
+
+  it('死租约清理前心跳抢先续租：新租约被恢复且本轮保守判定存活', () => {
+    const staleAt = new Date(Date.now() - C().misc.backgroundLeaseTtlMs - 60_000).toISOString()
+    const fresh = { pid: 424242, at: new Date().toISOString() }
+    writeForeignLease(novelDir, 'race', { pid: 424242, at: staleAt })
+    fsRace.beforeClaim = path => { writeFileSync(path, JSON.stringify(fresh), 'utf-8') }
+
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
+    expect(readLease(novelDir, 'race')).toEqual(fresh)
+    expect(readdirSync(leaseDirOf(novelDir)).filter(name => name.includes('.dead-'))).toEqual([])
+  })
+
+  it('摘牌前死租约已被并发删除/改写：按仍存活保守处理且不误删', () => {
+    const staleAt = new Date(Date.now() - C().misc.backgroundLeaseTtlMs - 60_000).toISOString()
+    writeForeignLease(novelDir, 'vanished', { pid: 424242, at: staleAt })
+    fsRace.beforeClaim = path => { rmSync(path, { force: true }) }
+
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
+    expect(readdirSync(leaseDirOf(novelDir)).filter(name => name.includes('.dead-'))).toEqual([])
+  })
+
+  it('摘牌后读回失败：保守判定存活并尽力恢复原租约', () => {
+    const staleAt = new Date(Date.now() - C().misc.backgroundLeaseTtlMs - 60_000).toISOString()
+    writeForeignLease(novelDir, 'unreadable-claim', { pid: 424242, at: staleAt })
+    fsRace.failClaimedRead = true
+
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
+    expect(existsSync(leaseFileOf(novelDir, 'unreadable-claim'))).toBe(true)
+    expect(readdirSync(leaseDirOf(novelDir)).filter(name => name.includes('.dead-'))).toEqual([])
+  })
+
+  it('恢复新租约时原路径已被更新心跳重建：保留新文件（link EEXIST 不覆盖）', () => {
+    const staleAt = new Date(Date.now() - C().misc.backgroundLeaseTtlMs - 60_000).toISOString()
+    writeForeignLease(novelDir, 'recreated', { pid: 424242, at: staleAt })
+    fsRace.recreateOnClaimedRead = true
+
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
+    expect(Number.isFinite(Date.parse(readLease(novelDir, 'recreated').at))).toBe(true)
+    expect(readdirSync(leaseDirOf(novelDir)).filter(name => name.includes('.dead-'))).toEqual([])
   })
 
   it('非 .json 条目跳过；读取失败的 .json 条目（目录占用）跳过且不删除；残畸形对象/非法 pid 清理', () => {

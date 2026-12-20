@@ -124,7 +124,7 @@ describeReal('真实模型：对话创建剧本与跨类型转换', () => {
       expect(converted.kind).toBe('screenplay')
       expect(converted.derivedFrom).toEqual({ id: source.id, name: '转换源小说', kind: 'novel' })
       expect(existsSync(join(converted.path, '设计', '剧本设定', '00-剧本设定.md'))).toBe(true)
-      expect(await readFile(join(converted.path, '资料库', '来源小说', '正文', '0001-开端.txt'), 'utf-8')).toBe(sourceBody)
+      expect(await readFile(join(converted.path, '资料库', '来源参考', '正文', '0001-开端.txt'), 'utf-8')).toBe(sourceBody)
       expect(await readFile(join(source.path, '正文', '0001-开端.txt'), 'utf-8')).toBe(sourceSnapshot)
     } finally {
       await session.dispose()

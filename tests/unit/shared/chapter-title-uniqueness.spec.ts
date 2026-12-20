@@ -24,6 +24,13 @@ describe('chapterTitleOf', () => {
     expect(chapterTitleOf(`${body}/0003-第三章 雨夜.txt`)).toBe('雨夜')
   })
 
+  it('标题含「第一章的故事」等语词开头时保留完整标题，不误判重名', () => {
+    const paths = [`${outline}/0001-第一章的故事.md`, `${outline}/0002-第二章的故事.md`]
+    expect(chapterTitleOf(paths[0]!)).toBe('第一章的故事')
+    expect(chapterTitleOf(paths[1]!)).toBe('第二章的故事')
+    expect(summarizeChapterTitleUniqueness(paths)).toMatchObject({ total: 2, unique: 2, hasDuplicates: false })
+  })
+
   it('空标题、非章节文件、非目标目录与错误扩展名均忽略', () => {
     expect(chapterTitleOf(`${outline}/0001-.md`)).toBeNull()
     expect(chapterTitleOf(`${outline}/0002-   .mind`)).toBeNull()

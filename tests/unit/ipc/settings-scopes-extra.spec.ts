@@ -1,22 +1,16 @@
 /**
- * 07-settings 代理作用域矩阵保存警示单元测试（方案 §3.3 目录映射防绕过 + §六风险表）
- *
- * 覆盖 SETTINGS_SCOPES_SAVE 返回 { success, warnings }（文案模板真源 C().agents.scopeWarnings）：
- * - 目录映射引用 writer（出厂 正文/ → writer）且提交 writer=list →
- *   warnings 含 writer 中文名与目录映射文案
- * - 全部代理提交 list → warnings 含「小说工作台将无可用代理」文案
- * - 正常提交（writer=novel）→ warnings 为空
- * - 非法 scope 值拒绝（不落盘）
- *
- * mock 体系与 settings-matrix-extra.spec.ts 同款（electron/workspace-init/safe-storage/json-ops 桩）；
- * 工作空间矩阵与目录映射文件缺失 → effectiveScopes/effectiveDirectoryMapping 回退真实出厂捆绑
- * （builtin-defaults 直读 defaults/，与生产「未种子工作空间」同口径）。
+ * 代理作用域矩阵保存（SETTINGS_SCOPES_SAVE）单元测试：
+ * - 领域与作用域兼容性：小说/剧本领域代理只能 novel/both，全局代理只能 list/both；
+ *   不兼容组合入口即拒，不落盘不广播（避免保存后在所有窗口被静默过滤）
+ * - 合法保存：全量覆盖语义写盘、返回 { success, warnings } 并广播 customAgents
+ * - 警示：既有矩阵中目录映射引用的代理被置为 list、以及矩阵无任何小说侧可用代理时返回对应文案
+ * - 非法 scope 值拒绝且不落盘
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-// handler 返回类型不统一（各 IPC 结构不同），测试中按需断言，故保留 any
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => any>())
 
 vi.mock('electron', () => ({
@@ -25,7 +19,6 @@ vi.mock('electron', () => ({
       handlers.set(channel, handler)
     })
   },
-  // settings.ts 顶层还解构 app/BrowserWindow/dialog（导出/导入等 handler 运行期消费，本文件不触发）
   app: { getVersion: vi.fn(() => '0.0.0-test'), getPath: vi.fn(() => '/mock') },
   BrowserWindow: { getAllWindows: vi.fn(() => []), getFocusedWindow: vi.fn(() => null) },
   dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn(), showMessageBox: vi.fn() }
@@ -39,7 +32,6 @@ const { mockGetWorkspaceRoot, mockReadAppConfig, mockReadAppConfigStrict, mockMi
   mockGetAppConfigDir: vi.fn()
 }))
 
-// 与 settings-matrix-extra.spec.ts 同款：迁移入口走严格读取，宽容版由 theme.ts 只读路径导入，两者均需提供
 vi.mock('../../../src/main/fs/workspace-init.js', () => ({
   getWorkspaceRoot: mockGetWorkspaceRoot,
   readAppConfig: mockReadAppConfig,
@@ -70,7 +62,6 @@ vi.mock('../../../src/main/fs/json-ops.js', () => ({
   writeJson: mockWriteJson
 }))
 
-// Import after mocks
 import { registerSettingsIpc } from '../../../src/main/ipc/settings.js'
 import { C } from '../../../src/shared/app-config.js'
 import { agentIds } from '../../../src/shared/types/agent.js'
@@ -89,61 +80,69 @@ function getHandler(channel: string) {
   return h
 }
 
-beforeEach(() => {
+let workRoot = ''
+
+beforeEach(async () => {
   handlers.clear()
   vi.clearAllMocks()
+  workRoot = await mkdtemp(join(tmpdir(), 'inkmind-scopes-'))
+  await mkdir(join(workRoot, '.inkmind'), { recursive: true })
   mockReadJson.mockReset()
   mockWriteJson.mockReset()
-  // 全路径回退调用方默认值：scope-matrix/directory-mapping 均按缺失处理 → 回退真实出厂捆绑
   mockReadJson.mockImplementation(async (_path: unknown, fallback: unknown) => fallback)
   mockWriteJson.mockResolvedValue(undefined)
-  mockGetWorkspaceRoot.mockResolvedValue('/mock/root')
+  mockGetWorkspaceRoot.mockResolvedValue(workRoot)
   mockGetAppConfigDir.mockReturnValue(join(tmpdir(), 'inkmind-unit-cfg'))
   mockSafeStorageHelper.isAvailable.mockReturnValue(true)
   mockSafeStorageHelper.encrypt.mockReturnValue('encrypted-key')
   mockSafeStorageHelper.decrypt.mockReturnValue('decrypted-key')
-  // 出厂捆绑读取与回退路径均有 console.warn 留痕；静音防污染（行为经返回值断言）
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   registerSettingsIpc(mockWindowManager)
 })
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks()
+  await rm(workRoot, { recursive: true, force: true })
 })
 
-/** 全部代理提交 list（§六风险表「scope 配置改坏」形态） */
-function allListRows(): Array<{ agentId: string; scope: string }> {
-  return [...agentIds()].map(agentId => ({ agentId, scope: 'list' }))
-}
-
-describe('settings:scopes:save 警示（warnings）', () => {
-  it('目录映射引用 writer 且提交 writer=list：warnings 含 writer 中文名与目录映射文案', async () => {
+describe('settings:scopes:save（作用域矩阵）', () => {
+  it('领域不兼容的组合入口即拒：小说/剧本代理不可设 list，全局助手不可设 novel；不落盘不广播', async () => {
     const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    const result = await handler({}, { rows: [{ agentId: C().agents.novelWriterId, scope: 'list' }] })
-    expect(result.success).toBe(true)
-    // 契约：warnings 为字符串数组（渲染层 store 直读 result.warnings ?? []）
-    expect(Array.isArray(result.warnings)).toBe(true)
-    expect(result.warnings).toHaveLength(1)
-    expect(result.warnings[0]).toContain(C().agents.labels[C().agents.novelWriterId])
-    expect(result.warnings[0]).toContain('目录映射')
-    // 作用域影响各窗口代理选择器：保存即广播（不依赖配置目录监听是否存活）
+    await expect(handler({}, { rows: [{ agentId: C().agents.novelWriterId, scope: 'list' }] }))
+      .rejects.toThrow('作用域不能设为 list')
+    await expect(handler({}, { rows: [{ agentId: 'screenplay-writer', scope: 'list' }] }))
+      .rejects.toThrow('剧本领域')
+    await expect(handler({}, { rows: [{ agentId: C().globalAssistant.agentId, scope: 'novel' }] }))
+      .rejects.toThrow('作用域不能设为 novel')
+    expect(mockWriteJson).not.toHaveBeenCalled()
+    expect(mockWindowManager.broadcastRendererConfigChanged).not.toHaveBeenCalled()
+  })
+
+  it('合法保存：小说代理 novel/both、全局助手 list/both 均接受并广播', async () => {
+    const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
+    const result = await handler({}, {
+      rows: [
+        { agentId: C().agents.novelWriterId, scope: 'both' },
+        { agentId: C().globalAssistant.agentId, scope: 'list' },
+      ],
+    })
+    expect(result).toEqual({ success: true, warnings: [] })
+    expect(mockWriteJson).toHaveBeenCalledWith(
+      join(workRoot, '.inkmind', 'agents', C().paths.scopeMatrixFile),
+      expect.objectContaining({ [C().agents.novelWriterId]: 'both', [C().globalAssistant.agentId]: 'list' }),
+    )
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'customAgents' })
   })
 
-  it('全部代理提交 list：warnings 含「小说工作台将无可用代理」文案', async () => {
+  it('既有矩阵遗留不兼容条目（全部 list）：保存合法行后仍返回目录映射与无小说代理警示', async () => {
+    const legacy = Object.fromEntries([...agentIds()].map(agentId => [agentId, 'list']))
+    await mkdir(join(workRoot, '.inkmind', 'agents'), { recursive: true })
+    await writeFile(join(workRoot, '.inkmind', 'agents', C().paths.scopeMatrixFile), JSON.stringify(legacy), 'utf-8')
     const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    const result = await handler({}, { rows: allListRows() })
+    const result = await handler({}, { rows: [{ agentId: C().globalAssistant.agentId, scope: 'list' }] })
     expect(result.success).toBe(true)
-    expect(Array.isArray(result.warnings)).toBe(true)
+    expect(result.warnings.some((w: string) => w.includes(C().agents.labels[C().agents.novelWriterId]) && w.includes('目录映射'))).toBe(true)
     expect(result.warnings.some((w: string) => w.includes('小说工作台将无可用代理'))).toBe(true)
-  })
-
-  it('正常提交（writer 保持 novel 域）：warnings 为空', async () => {
-    const handler = getHandler(C().ipcChannels.SETTINGS_SCOPES_SAVE)
-    const result = await handler({}, { rows: [{ agentId: C().agents.novelWriterId, scope: 'novel' }] })
-    expect(result.success).toBe(true)
-    expect(Array.isArray(result.warnings)).toBe(true)
-    expect(result.warnings).toEqual([])
   })
 
   it('非法 scope 值拒绝且不落盘', async () => {

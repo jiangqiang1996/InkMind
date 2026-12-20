@@ -440,6 +440,28 @@ describe('settings store', () => {
       expect(store.discoverState).toBe('error')
       expect(result).toEqual([])
     })
+
+    it('cancelDiscover 清空状态/错误/供应商/模型并使在途响应失效', async () => {
+      setupWindowMock()
+      const { promise, resolve } = Promise.withResolvers<{ models: Model[] }>()
+      settingsMock().modelDiscover.mockReturnValue(promise)
+      const store = useSettingsStore()
+      const inFlight = store.discoverModels('prov-1')
+      expect(store.discoverState).toBe('fetching')
+      store.discoverError = '上次错误'
+
+      store.cancelDiscover()
+      expect(store.discoverState).toBe('idle')
+      expect(store.discoverError).toBe('')
+      expect(store.discoveredProviderId).toBeNull()
+      expect(store.discoveredModels).toEqual([])
+
+      resolve({ models: [makeModel({ id: 'p1:m1' })] })
+      await expect(inFlight).resolves.toEqual([])
+      expect(store.discoverState).toBe('idle')
+      expect(store.discoveredProviderId).toBeNull()
+      expect(store.discoveredModels).toEqual([])
+    })
   })
 
   // =========================================================================

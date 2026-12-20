@@ -25,8 +25,9 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
-function createCard(kind: 'createNovel' | 'updateSettings' = 'createNovel'): GlobalActionCard {
+function createCard(kind: 'createNovel' | 'updateSettings' = 'createNovel', sessionId = 's-1'): GlobalActionCard {
   return saveGlobalAction({
+    sessionId,
     kind,
     params: kind === 'createNovel'
       ? { name: '测试书', drafts: [] }
@@ -194,5 +195,30 @@ describe('全局助手确认卡存储', () => {
     expect(listGlobalActions()).toHaveLength(2)
     clearGlobalActions()
     expect(listGlobalActions()).toEqual([])
+  })
+
+  it('会话隔离：列表/确认/放弃/按会话清空互不影响其它会话', async () => {
+    const a = createCard('createNovel', 'session-a')
+    const b = createCard('createNovel', 'session-b')
+    // 卡片携带归属会话
+    expect(a.sessionId).toBe('session-a')
+    expect(b.sessionId).toBe('session-b')
+    // 列表按会话过滤
+    expect(listGlobalActions('session-a').map(card => card.id)).toEqual([a.id])
+    expect(listGlobalActions('session-b').map(card => card.id)).toEqual([b.id])
+    expect(listGlobalActions().map(card => card.id)).toEqual([a.id, b.id])
+    // 跨会话确认被拒（卡保持 pending，仍可在归属会话确认）
+    expect(startGlobalAction(a.id, 'session-b')).toBeNull()
+    expect(getGlobalAction(a.id)?.status).toBe('pending')
+    // 跨会话放弃被拒（卡不删除）
+    expect(discardGlobalAction(a.id, 'session-b')).toBe(false)
+    expect(getGlobalAction(a.id)?.status).toBe('pending')
+    // 按会话清空只清目标会话
+    clearGlobalActions('session-a')
+    expect(listGlobalActions('session-a')).toEqual([])
+    expect(listGlobalActions('session-b').map(card => card.id)).toEqual([b.id])
+    // 归属会话可正常确认
+    expect(startGlobalAction(b.id, 'session-b')?.status).toBe('executing')
+    await flush()
   })
 })

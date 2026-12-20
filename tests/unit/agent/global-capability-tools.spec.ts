@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   saveThrows: null as Error | null,
-  saved: [] as Array<{ kind: string; params: unknown; preview: string[] }>,
+  saved: [] as Array<{ sessionId: string; kind: string; params: unknown; preview: string[] }>,
 }))
 
 vi.mock('electron', () => ({
@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../../src/main/agent/global-action-store.js', () => ({
-  saveGlobalAction: vi.fn((input: { kind: string; params: unknown; preview: string[] }) => {
+  saveGlobalAction: vi.fn((input: { sessionId: string; kind: string; params: unknown; preview: string[] }) => {
     if (h.saveThrows) throw h.saveThrows
     h.saved.push(input)
     return { id: 'card-1', label: '确认卡', kind: input.kind, status: 'pending', params: input.params, preview: input.preview }
@@ -21,7 +21,7 @@ vi.mock('../../../src/main/agent/global-action-store.js', () => ({
 }))
 
 vi.mock('../../../src/main/agent/agent-identity.js', () => ({
-  getAgentIdentity: vi.fn(() => ({ agentId: 'global' })),
+  getAgentIdentity: vi.fn(() => ({ agentId: 'global', scope: { sessionId: 'sess-global' } })),
 }))
 
 // 能力清单：真实清单 + 一条「尚未登记预览形态」的确认类能力（预览走兜底行，不崩）
@@ -69,6 +69,8 @@ describe('全局助手能力工具（界面适配层）', () => {
     expect(parsed.actionId).toBe('card-1')
     expect(h.saved).toHaveLength(1)
     expect(h.saved[0]?.kind).toBe('setSetting')
+    // 确认卡携带会话归属（跨历史会话隔离依据）
+    expect(h.saved[0]?.sessionId).toBe('sess-global')
   })
 
   it('建卡失败（执行器抛错）：回落为 EAGENT_MODEL 回执，不掀翻回合', async () => {

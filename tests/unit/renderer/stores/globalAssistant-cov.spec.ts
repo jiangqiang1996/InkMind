@@ -73,9 +73,15 @@ function stubLocalStorage(mode: 'hit' | 'miss' | 'get-throws' | 'set-throws' = '
   return stub
 }
 
-function novelCard(id: string, status: GlobalActionCard['status'] = 'pending', result?: { ok: boolean; message: string }): GlobalActionCard {
+function novelCard(
+  id: string,
+  status: GlobalActionCard['status'] = 'pending',
+  result?: { ok: boolean; message: string },
+  sessionId: string = useGlobalAssistantStore().sessionId,
+): GlobalActionCard {
   return {
     id,
+    sessionId,
     kind: 'createNovel',
     label: C().globalAssistant.confirmCardLabels.createNovel,
     status,
@@ -934,14 +940,15 @@ describe('globalAssistant store — 覆盖率补齐', () => {
 
   // ── confirmAction / discardAction ─────────────────────────────────────
   describe('confirmAction / discardAction', () => {
-    it('请求仅携带 actionId；成功无结果文案用兜底', async () => {
+    it('请求携带 actionId 与当前会话 ID；成功无结果文案用兜底', async () => {
       const mock = setupInkmindMock({
-        actionConfirm: vi.fn().mockResolvedValue({ success: true, action: novelCard('a1', 'executed') }),
+        actionConfirm: vi.fn().mockResolvedValue({ success: true, action: null }),
       })
       const store = useGlobalAssistantStore()
+      mock.globalAssistant.actionConfirm.mockResolvedValue({ success: true, action: novelCard('a1', 'executed') })
       store.upsertAction(novelCard('a1'))
       await store.confirmAction('a1')
-      expect(mock.globalAssistant.actionConfirm).toHaveBeenCalledWith({ actionId: 'a1' })
+      expect(mock.globalAssistant.actionConfirm).toHaveBeenCalledWith({ actionId: 'a1', sessionId: store.sessionId })
       expect(discreteMessage.success).toHaveBeenCalledWith(C().uiMessages.actionCompleted)
       expect(store.actions[0].status).toBe('executed')
       expect(store.actionBusyId).toBeNull()
@@ -1034,7 +1041,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       store.upsertAction(novelCard('a1'))
       store.upsertAction(novelCard('a2'))
       await store.discardAction('a1')
-      expect(mock.globalAssistant.actionDiscard).toHaveBeenCalledWith({ actionId: 'a1' })
+      expect(mock.globalAssistant.actionDiscard).toHaveBeenCalledWith({ actionId: 'a1', sessionId: store.sessionId })
       expect(store.actions.map(c => c.id)).toEqual(['a2'])
       expect(store.actionBusyId).toBeNull()
     })

@@ -10,6 +10,8 @@ import { join } from 'node:path'
 const h = vi.hoisted(() => ({
   root: '/ws',
   novel: { id: 'nv-1', name: '书甲', path: '/ws/nv-1' } as { id: string; name: string; path: string } | null,
+  reloadWebTools: vi.fn(async () => {}),
+  savePublicSettings: vi.fn(async (_label: string, _section: Record<string, unknown>) => {}),
   createNovel: vi.fn(async (_root: string, args: { name?: string; author?: string }) => ({
     id: 'nv-new', name: args.name ?? '未命名小说', path: '/ws/nv-new',
   })),
@@ -50,6 +52,16 @@ vi.mock('../../../src/main/mcp-server/broadcast.js', () => ({
   broadcastNovelsChanged: h.broadcastNovels,
 }))
 
+vi.mock('../../../src/main/settings/runtime-settings.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings.js')>()
+  return { ...actual, savePublicSettingsSection: h.savePublicSettings }
+})
+
+vi.mock('../../../src/main/agent/dsh-runtime.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/agent/dsh-runtime.js')>()
+  return { ...actual, reloadWebTools: h.reloadWebTools }
+})
+
 import { capabilityOf } from '../../../src/main/workspace-tools/capabilities.js'
 import { C } from '../../../src/shared/app-config.js'
 
@@ -60,6 +72,8 @@ describe('能力清单 · 变更类执行体', () => {
     h.broadcastConfig.mockClear()
     h.broadcastNovels.mockClear()
     h.createNovel.mockClear()
+    h.reloadWebTools.mockReset().mockResolvedValue(undefined)
+    h.savePublicSettings.mockClear()
     h.updateToolBindings.mockClear()
     h.updateToolBindings.mockImplementation(async (_dir: string, agentId: string, entries: readonly string[]) => ({
       agentId,
@@ -122,6 +136,33 @@ describe('能力清单 · 变更类执行体', () => {
     }
   })
 
+  it('set_setting：websearch 保存后热重挂联网搜索工具栈，不误发 skillBindings 广播', async () => {
+    const capability = capabilityOf('set_setting')
+    expect(capability).toBeTruthy()
+    const result = await capability!.run({ namespace: 'websearch', section: { provider: 'bing', searxngInstances: ['http://127.0.0.1:8888'] } })
+    expect(h.savePublicSettings).toHaveBeenCalledWith('websearch', { provider: 'bing', searxngInstances: ['http://127.0.0.1:8888'] })
+    expect(h.reloadWebTools).toHaveBeenCalledTimes(1)
+    expect(h.broadcastConfig).not.toHaveBeenCalled()
+    expect(result).toEqual({ success: true, namespace: 'websearch' })
+  })
+
+  it('set_setting：websearch 热重挂失败只留痕，不掀翻已落盘的保存回执', async () => {
+    h.reloadWebTools.mockRejectedValueOnce(new Error('热重挂失败'))
+    await expect(capabilityOf('set_setting')!.run({ namespace: 'websearch', section: { lang: 'en' } }))
+      .resolves.toEqual({ success: true, namespace: 'websearch' })
+    expect(h.broadcastConfig).not.toHaveBeenCalled()
+  })
+
+  it('set_setting：writing / builtin-tools 广播 writingParams，mcp 广播 skillBindings', async () => {
+    await capabilityOf('set_setting')!.run({ namespace: 'writing', section: { chapterWords: '2000-3000' } })
+    expect(h.broadcastConfig).toHaveBeenLastCalledWith('writingParams')
+    await capabilityOf('set_setting')!.run({ namespace: 'builtin-tools', section: { enabled: { zhuque: true } } })
+    expect(h.broadcastConfig).toHaveBeenLastCalledWith('writingParams')
+    await capabilityOf('set_setting')!.run({ namespace: 'mcp', section: { servers: {} } })
+    expect(h.broadcastConfig).toHaveBeenLastCalledWith('skillBindings')
+    expect(h.reloadWebTools).not.toHaveBeenCalled()
+  })
+
   it('update_tool_bindings：委派统一编排器并广播工具绑定变更', async () => {
     const capability = capabilityOf('update_tool_bindings')
     expect(capability).toBeTruthy()
@@ -172,7 +213,8 @@ describe('能力清单 · 变更类执行体', () => {
     h.novel = { id: 'nv-1', name: '书甲', path: novelPath }
     try {
       const entries = await capabilityOf('list_files')!.run({}) as { entries: string[] }
-      expect(entries.entries).toContain('总纲')
+      // 原始条目名保留扩展名，供调用方直接拼出 read_file/script 可用的相对路径
+      expect(entries.entries).toContain('总纲.md')
       expect(entries.entries).not.toContain('.inkmind')
       const files = await capabilityOf('list_novel_files')!.run({ novelId: 'nv-1' }) as { files: string[] }
       expect(files.files).toContain(`${C().dirNames.mainText}/0001-甲.txt`)

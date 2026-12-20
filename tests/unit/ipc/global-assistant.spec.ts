@@ -19,7 +19,7 @@ import type { WindowManager } from '../../../src/main/window-manager.js'
 import { C } from '../../../src/shared/app-config.js'
 import { CONSTANTS_FILE, INKMIND_DIR } from '../../../src/shared/protocol.js'
 import { agentLabels } from '../../../src/shared/types/agent.js'
-import { saveGlobalAction, listGlobalActions, clearGlobalActions } from '../../../src/main/agent/global-action-store.js'
+import { saveGlobalAction, listGlobalActions, getGlobalAction, clearGlobalActions } from '../../../src/main/agent/global-action-store.js'
 import { registerMountedPaths, clearAllMountedPaths, resolveImportIntent } from '../../../src/main/agent/global-mount-registry.js'
 import type * as mountRegistryMod from '../../../src/main/agent/global-mount-registry.js'
 import type { GlobalActionCard, GlobalActionConfirmResponse, GlobalImportStartResponse,
@@ -247,6 +247,7 @@ const windowManager = mockWindowManager as unknown as WindowManager
 const GLOBAL_SESSION = C().globalAssistant.sessionId
 const GLOBAL_AGENT = C().globalAssistant.agentId
 const AGENT_FALLBACK_KEY = `agent:${GLOBAL_AGENT}`
+const ACTION_SESSION = 'sess-actions'
 
 function getHandler(channel: string): IpcHandler {
   const h = handlers.get(channel)
@@ -255,8 +256,8 @@ function getHandler(channel: string): IpcHandler {
 }
 
 /** 提案一张确认卡（模拟全局工具侧行为），返回卡片副本 */
-function propose(kind: GlobalActionCard['kind'], params: unknown, preview: string[] = []): GlobalActionCard {
-  return saveGlobalAction({ kind, params: params as GlobalActionCard['params'], preview })
+function propose(kind: GlobalActionCard['kind'], params: unknown, preview: string[] = [], sessionId = ACTION_SESSION): GlobalActionCard {
+  return saveGlobalAction({ sessionId, kind, params: params as GlobalActionCard['params'], preview })
 }
 
 function pendingCard(id: string): GlobalActionCard {
@@ -267,7 +268,7 @@ function pendingCard(id: string): GlobalActionCard {
 
 /** 确认 IPC 立即返回 executing 态；助手收敛主进程异步终态后返回终态卡（断言面消费 status/result） */
 async function confirmCard(id: string, overrides?: Record<string, unknown>): Promise<GlobalActionCard> {
-  const response = await getHandler(C().ipcChannels.GLOBAL_ACTION_CONFIRM)({ sender: LIST_SENDER } as never, overrides ? { actionId: id, overrides } : { actionId: id }) as GlobalActionConfirmResponse
+  const response = await getHandler(C().ipcChannels.GLOBAL_ACTION_CONFIRM)({ sender: LIST_SENDER } as never, overrides ? { actionId: id, sessionId: ACTION_SESSION, overrides } : { actionId: id, sessionId: ACTION_SESSION }) as GlobalActionConfirmResponse
   expect(response.action.status).toBe('executing')
   await vi.waitFor(() => {
     const status = pendingCard(id).status
@@ -473,6 +474,16 @@ describe('会话控制通道', () => {
     expect(actualRegistry.isMountedDir('sess-old', 'D:\\ext')).toBe(false)
   })
 
+  it('global:new-session 指定会话轮换：只清被轮换会话的确认卡，其它历史会话卡保留', async () => {
+    const cardA = propose('updateMcp', { content: '{}' }, [], 'sess-a')
+    const cardB = propose('updateMcp', { content: '{"servers":{}}' }, [], 'sess-b')
+    mockSessionManager.newSession.mockResolvedValue({ agentId: GLOBAL_AGENT, rotated: true })
+    await getHandler(C().ipcChannels.GLOBAL_NEW_SESSION)({ sender: LIST_SENDER } as never, { agentId: GLOBAL_AGENT, sessionId: 'sess-a' })
+    expect(mockSessionManager.newSession).toHaveBeenCalledWith(GLOBAL_SESSION, GLOBAL_AGENT, 'sess-a')
+    expect(listGlobalActions().map(item => item.id)).toEqual([cardB.id])
+    expect(getGlobalAction(cardA.id)).toBeNull()
+  })
+
   it('global:new-session 轮换被拒（rotated:false，任务运行中）：确认卡与挂载登记原样保留（拒绝路径零副作用）', async () => {
     // 渲染层收到 rotated:false 会放弃轮换、保留本地状态；确认卡无持久化，
     // 若清理先于 newSession 执行，待确认项会在旧上下文仍可用时被静默丢失
@@ -587,20 +598,27 @@ describe('会话控制通道', () => {
     expect(actualRegistry.isMountedDir('sess-9', 'D:\\ext')).toBe(true)
   })
 
-  it('global:action-list 返回当前全部确认卡（创建序）', async () => {
+  it('global:action-list 按会话返回确认卡（创建序），不串显其它会话', async () => {
     const a = propose('updateMcp', { content: '{}' })
     const b = propose('manageSkills', { operation: 'install', sourceDir: '/s' })
-    const result = await getHandler(C().ipcChannels.GLOBAL_ACTION_LIST)({ sender: LIST_SENDER } as never, undefined) as { actions: GlobalActionCard[] }
+    const other = propose('updateMcp', { content: '{"servers":{}}' }, [], 'sess-other')
+    const result = await getHandler(C().ipcChannels.GLOBAL_ACTION_LIST)({ sender: LIST_SENDER } as never, { sessionId: ACTION_SESSION }) as { actions: GlobalActionCard[] }
     expect(result.actions.map(item => item.id)).toEqual([a.id, b.id])
+    expect(result.actions.some(item => item.id === other.id)).toBe(false)
+    await expect(getHandler(C().ipcChannels.GLOBAL_ACTION_LIST)({ sender: LIST_SENDER } as never, undefined)).rejects.toThrow('确认卡列表参数无效')
+    await expect(getHandler(C().ipcChannels.GLOBAL_ACTION_LIST)({ sender: LIST_SENDER } as never, {})).rejects.toThrow('会话 ID 无效')
   })
 
-  it('global:action-discard 放弃待确认卡；未知 ID 返回 false', async () => {
+  it('global:action-discard 放弃本会话待确认卡；跨会话与未知 ID 返回 false', async () => {
     const card = propose('updateMcp', { content: '{}' })
     const discard = getHandler(C().ipcChannels.GLOBAL_ACTION_DISCARD)
-    expect(await discard({ sender: LIST_SENDER } as never, { actionId: card.id })).toEqual({ discarded: true })
+    expect(await discard({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: 'sess-other' })).toEqual({ discarded: false })
+    expect(pendingCard(card.id).status).toBe('pending')
+    expect(await discard({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: ACTION_SESSION })).toEqual({ discarded: true })
     expect(listGlobalActions()).toEqual([])
-    expect(await discard({ sender: LIST_SENDER } as never, { actionId: card.id })).toEqual({ discarded: false })
-    await expect(discard({ sender: LIST_SENDER } as never, {})).rejects.toThrow('确认卡 ID 无效')
+    expect(await discard({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: ACTION_SESSION })).toEqual({ discarded: false })
+    await expect(discard({ sender: LIST_SENDER } as never, { sessionId: ACTION_SESSION })).rejects.toThrow('确认卡 ID 无效')
+    await expect(discard({ sender: LIST_SENDER } as never, { actionId: card.id })).rejects.toThrow('会话 ID 无效')
     await expect(discard({ sender: LIST_SENDER } as never, 'x')).rejects.toThrow('放弃确认卡参数无效')
   })
 })
@@ -609,7 +627,16 @@ describe('global:action-confirm 生命周期', () => {
   it('入参校验：非对象/空 ID 拒绝', async () => {
     const confirm = getHandler(C().ipcChannels.GLOBAL_ACTION_CONFIRM)
     await expect(confirm({ sender: LIST_SENDER } as never, null)).rejects.toThrow('确认卡参数无效')
-    await expect(confirm({ sender: LIST_SENDER } as never, { actionId: '  ' })).rejects.toThrow('确认卡 ID 无效')
+    await expect(confirm({ sender: LIST_SENDER } as never, { actionId: '  ', sessionId: ACTION_SESSION })).rejects.toThrow('确认卡 ID 无效')
+    await expect(confirm({ sender: LIST_SENDER } as never, { actionId: 'a-1' })).rejects.toThrow('会话 ID 无效')
+  })
+
+  it('跨会话确认被拒：卡保持 pending，归属会话仍可确认', async () => {
+    const card = propose('updateSettings', { patch: { 'ui.commandPaletteMaxResults': 60 } })
+    await expect(getHandler(C().ipcChannels.GLOBAL_ACTION_CONFIRM)({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: 'sess-other' })).rejects.toThrow('确认卡不存在、已放弃或正在执行')
+    expect(pendingCard(card.id).status).toBe('pending')
+    const result = await confirmCard(card.id)
+    expect(result.status).toBe('executed')
   })
 
   it('未知卡片确认拒绝', async () => {
@@ -642,7 +669,7 @@ describe('global:action-confirm 生命周期', () => {
 
   it('已放弃的卡片不可再确认', async () => {
     const card = propose('updateMcp', { content: '{}' })
-    await getHandler(C().ipcChannels.GLOBAL_ACTION_DISCARD)({ sender: LIST_SENDER } as never, { actionId: card.id })
+    await getHandler(C().ipcChannels.GLOBAL_ACTION_DISCARD)({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: ACTION_SESSION })
     await expect(confirmCard(card.id)).rejects.toThrow('确认卡不存在、已放弃或正在执行')
   })
 
@@ -659,7 +686,7 @@ describe('global:action-confirm 生命周期', () => {
     const confirm = getHandler(C().ipcChannels.GLOBAL_ACTION_CONFIRM)
     const card = propose('updateMcp', { content: '{}' })
     for (const overrides of ['x', 3, {}, null]) {
-      await expect(confirm({ sender: LIST_SENDER } as never, { actionId: card.id, overrides })).rejects.toThrow('确认卡不支持修改参数')
+      await expect(confirm({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: ACTION_SESSION, overrides })).rejects.toThrow('确认卡不支持修改参数')
     }
     expect(pendingCard(card.id).status).toBe('pending')
   })
@@ -710,7 +737,7 @@ describe('执行器：createNovel（对话建书）', () => {
   it('放弃执行中卡片同步中止委派执行（建书后置任务仍委派）', async () => {
     const card = propose('createNovel', { name: '中止书', drafts: [], initialTask: { agentId: 'novel-writer', task: '写' } })
     const discard = getHandler(C().ipcChannels.GLOBAL_ACTION_DISCARD)
-    await discard({ sender: LIST_SENDER } as never, { actionId: card.id })
+    await discard({ sender: LIST_SENDER } as never, { actionId: card.id, sessionId: ACTION_SESSION })
     expect(mockAbortDelegatedRun).toHaveBeenCalledWith(card.id)
   })
 

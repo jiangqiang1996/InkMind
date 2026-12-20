@@ -300,8 +300,15 @@ describe('registerAgentIpc', () => {
       expect(payload).not.toHaveProperty('draftMode')
       expect(payload).not.toHaveProperty('autoConfirm')
       expect(payload).toMatchObject({ agentId: 'novel-writer', actionType: 'generate', batchTargets: [{ path: `${C().dirNames.mainText}/ch1.md` }] })
+      // 每次批量使用一次性独立会话键（不共享隐藏的 agent:<id> 持久上下文）
+      expect(payload.sessionId).toMatch(/^batch:novel-writer:/)
       // 描述是自由文本：模板替换不得把 $& 当替换模式二次解释
       expect(String(payload.text)).toContain('第一章简介 $&')
+
+      await getHandler('agent:batch-generate')({ sender: {} }, { agentId: 'novel-writer', targets: [{ path: `${C().dirNames.mainText}/ch1.md` }] })
+      const second = mockSessionManager.chat.mock.calls[1][1] as Record<string, unknown>
+      expect(second.sessionId).toMatch(/^batch:novel-writer:/)
+      expect(second.sessionId).not.toBe(payload.sessionId)
     })
 
     it('设计目标同样直接受理（无任何章节级门禁）', async () => {

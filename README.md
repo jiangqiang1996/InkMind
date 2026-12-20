@@ -15,7 +15,9 @@ AI 辅助小说与剧本创作的桌面应用。
 - **精简统一的内置工具面（2.0 重构）**：联网检索收敛为官方 `web_search` / `web_fetch` 两个基础工具（不再注册平台/视频/天气/多源/缓存/垂直等冗余检索工具）；剧本写入 / 修补 / 体检合并为单一 `script`（`action=write|patch|inspect`）；图片生成与编辑合并为单一 `generate_image`（`mode=image-edit` + 可选 `mask_image`）。
 - **技能与工具随版本自动升级**：工作空间种子标记记录技能包集合摘要与工具矩阵台账；软件升级后，旧工作空间中的过期出厂技能按内容摘要整包更新、退役旧技能目录与绑定自动回收、已退役工具名从代理绑定摘除并补齐新工具授权，用户自装技能与自定义 MCP 绑定保留。内置写作、世界观、大纲、角色、导入、剧本、视觉资产、去 AI 味、一致性守护、发版资料等 35 个技能，按小说 / 剧本 / 全局三个领域严格隔离。
 - **工作流画布**：自由编排执行（prompt）、判断（decision）与循环（loop）节点；判断真 / 假出口可自由连线形成任意回环，循环节点按条目逐一执行并支持 `{{item}}` 占位；内置小说短篇 / 中篇 / 长篇与剧本模板、可拖拽节点库、复制粘贴删除快捷键与撤销重做；每次节点尝试使用独立会话，支持自动重试、崩溃续跑与无人值守运行。
-- **外部 MCP 接入**：可连接外部 MCP 服务，扩展工具与资料检索能力。
+- **MCP 双向生态**：
+  - **外部 MCP 接入**：可配置任意 stdio / Streamable HTTP 外部 MCP 服务，工具以 `mcp__<服务器>__<工具>` 挂载，并按代理工具绑定裁决可见性。
+  - **内置对外 MCP 服务**：在设置页「对外 MCP 服务」手动开启后，以 Streamable HTTP + Bearer 令牌在回环地址暴露墨灵能力（默认内部模式 46 个工具，覆盖作品/文件/章节事务/剧本/代理对话/导入/版本历史/技能/插件/设置与治理；外部驱动模式面向通用外部代理另含扩展工具面）。仓库根 `opencode.json` 提供 OpenCode 连接示例：`url` 指向 `http://127.0.0.1:31415/mcp`，令牌经 `{env:INKMIND_MCP_TOKEN}` 注入，绝不写进配置文件。
 - **多模型接入**：支持 DeepSeek、OpenAI、Google 等模型服务（以实际配置为准）。
 - **DeepSeek Harness 0.3 运行时**：已升级至 `@deepseek-ai/dsh-* 0.3.0-rc.2` / Cordis 4.2，使用官方会话存储、SessionData、原生工具根注册表与工作目录服务。
 - **本地优先**：项目文件保存在本地工作空间，数据自主可控。
@@ -42,9 +44,18 @@ npm run lint             # 类型检查（渲染层 + 主进程 + 测试）
 npm test                 # 单元测试 + 集成测试
 npm run test:coverage    # 单元测试覆盖率（行/函数逐文件 100% 门禁，构造不可达豁免见 docs/coverage.md）
 npm run test:e2e         # 端到端测试（Playwright）
+npm run test:real:check  # 检查 tests/real-model.env 真实模型配置
+npm run test:real -- test:integration   # 真实模型集成测试（经统一模型 preflight）
+npm run test:real -- test:e2e -- mcp-outbound-all-tools-real.spec.ts   # 真实模型 + 真实对外 MCP 全工具验收
 ```
 
 推送到 `develop` 或发起 PR 时由 `.github/workflows/ci.yml` 自动执行类型检查、单元测试与覆盖率门禁（`npm run test:coverage`）、集成测试与生产构建。
+
+真实模型测试与 MCP 验收：
+
+- 凭据与模型目标只放在 `tests/real-model.env`（已 gitignore，绝不提交）；模板见 `tests/real-model.env.example`。`npm run test:real` 会校验固定免费模型目标（`http://127.0.0.1:3425/v1` / `opencode-go/subq-savant-1.4-free`），缺少配置时真实模型用例会跳过并在报告中标注未验证。
+- 对外 MCP 全工具验收脚本为 `scripts/test/mcp-opencode-acceptance.mjs`：需要已开启的对外 MCP 服务地址与令牌（`INKMIND_MCP_URL`、`INKMIND_MCP_TOKEN`），并必须显式传 `--allow-side-effects`（会创建作品/章节/技能/插件/草稿/导入原稿并修改可恢复的设置）。它逐个调用全部 46 个工具、校验工具清单与覆盖完整性；未配置图像模型时 `generate_image` 以 `skipped` 显式记为未验证（设置 `INKMIND_MCP_REQUIRE_IMAGE=1` 可强制要求真实出图）。`opencode mcp list` 连接面在共享 OpenCode 宿主会话中不会自动重启后台服务（也可显式设置 `INKMIND_MCP_SKIP_OPENCODE_RESTART=1`）。
+- 共享宿主环境下直接验收 OpenCode 连接面：在已开启墨灵对外 MCP 服务后，设置 `INKMIND_MCP_TOKEN=<设置页令牌>` 并运行 `opencode mcp list`；非共享环境可让脚本自行重试连接。
 
 命令行入口（需先构建）：`npm run inkmind`。
 

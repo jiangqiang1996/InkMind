@@ -359,12 +359,16 @@ describe('settings:binding:save', () => {
     expect(mockWriteJson).not.toHaveBeenCalled()
   })
 
-  it('非法绑定行拒绝：null 行、未知代理、modelId 不在模型全集', async () => {
+  it('非法绑定行拒绝：null 行、未知代理、modelId 不在模型全集、空串/空白串/非字符串', async () => {
     stubBindingReads(null)
     const handler = getHandler(CH.SETTINGS_BINDING_SAVE)
     await expect(handler({}, { bindings: [null] })).rejects.toThrow('代理模型绑定无效')
     await expect(handler({}, { bindings: [{ agentId: 'hacker', modelId: null }] })).rejects.toThrow('代理模型绑定无效')
     await expect(handler({}, { bindings: [{ agentId: WRITER, modelId: 'p1:nope' }] })).rejects.toThrow('代理模型绑定无效')
+    // 空串/空白串过去因假值绕过校验并落盘，导致该代理永久报「未绑定模型」；非字符串同样拒绝
+    await expect(handler({}, { bindings: [{ agentId: WRITER, modelId: '' }] })).rejects.toThrow('代理模型绑定无效')
+    await expect(handler({}, { bindings: [{ agentId: WRITER, modelId: '   ' }] })).rejects.toThrow('代理模型绑定无效')
+    await expect(handler({}, { bindings: [{ agentId: WRITER, modelId: 123 }] })).rejects.toThrow('代理模型绑定无效')
     expect(mockWriteJson).not.toHaveBeenCalled()
   })
 

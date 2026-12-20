@@ -181,6 +181,7 @@ describe('globalAssistant store — 审计缺陷回归', () => {
     const sessionId = 'sess-hint'
     const pendingCard = {
       id: 'a-1',
+      sessionId,
       kind: 'createNovel',
       label: '建书',
       status: 'pending',
@@ -190,7 +191,7 @@ describe('globalAssistant store — 审计缺陷回归', () => {
     }
     const { storage } = setupEnv({
       [BASE]: sessionId,
-      [`${BASE}:actions`]: JSON.stringify([pendingCard]),
+      [`${BASE}:actions:${sessionId}`]: JSON.stringify([pendingCard]),
     })
     const store = createStore()
     const hint = C().globalAssistant.actionExpiredHint

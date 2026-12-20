@@ -243,12 +243,55 @@ export function validateTestExecutionReport(runner, report) {
     if (unexpected > 0) {
       return { ok: false, reason: `Playwright 有 ${unexpected} 个非预期结果，保持失败` }
     }
-    if (expected <= 0 || skipped + unexpected === expected) {
-      return { ok: false, reason: `Playwright 零执行（预期 ${expected}，跳过 ${skipped}，非预期 ${unexpected}）` }
+    // Playwright stats.expected = 通过数（不是用例总数）：只要存在通过用例即非零执行；
+    // 全 skip 的报告 expected=0，已由上一分支拒绝（skipped 与 expected 分桶，不能相加比较）。
+    if (expected <= 0) {
+      return { ok: false, reason: `Playwright 零执行（通过 ${expected}，跳过 ${skipped}，非预期 ${unexpected}）` }
     }
-    return { ok: true, reason: `Playwright 实际执行 ${expected} 个用例（跳过 ${skipped}）` }
+    return { ok: true, reason: `Playwright 实际通过 ${expected} 个用例（跳过 ${skipped}）` }
   }
   return { ok: false, reason: `未知测试报告类型：${String(runner)}` }
+}
+
+/** 失败取证：从 Vitest/Playwright JSON 报告提取失败用例与原因（独立进程退出码非 0 时打印，临时报告随后照常清理） */
+export function summarizeTestReportFailures(runner, reportPath) {
+  let report
+  try {
+    report = JSON.parse(readFileSync(reportPath, 'utf-8'))
+  } catch {
+    return []
+  }
+  const lines = []
+  if (runner === 'vitest') {
+    for (const file of Array.isArray(report?.testResults) ? report.testResults : []) {
+      const fileFailed = file?.status === 'failed' && !Array.isArray(file?.assertionResults)
+      if (fileFailed) lines.push(`${String(file?.name ?? 'unknown')}: ${String(file?.message ?? '测试文件失败').split('\n')[0]}`)
+      for (const test of Array.isArray(file?.assertionResults) ? file.assertionResults : []) {
+        if (test?.status !== 'failed') continue
+        const message = (Array.isArray(test.failureMessages) ? test.failureMessages.join('\n') : '').split('\n').slice(0, 6).join('\n    ')
+        lines.push(`${Array.isArray(test.ancestorTitles) && test.ancestorTitles.length ? `${test.ancestorTitles.join(' > ')} > ` : ''}${String(test.title ?? 'unknown')}${message ? `\n    ${message}` : ''}`)
+      }
+    }
+    return lines.slice(0, 20)
+  }
+  if (runner === 'playwright') {
+    const walk = (suite) => {
+      for (const spec of Array.isArray(suite?.specs) ? suite.specs : []) {
+        if (spec?.ok === false) {
+          const errors = (Array.isArray(spec.tests) ? spec.tests : [])
+            .flatMap(test => Array.isArray(test?.results) ? test.results : [])
+            .flatMap(result => Array.isArray(result?.errors) ? result.errors : [])
+            .map(error => String(error?.message ?? error?.value ?? '').split('\n').slice(0, 5).join('\n    '))
+            .filter(Boolean)
+          lines.push(`${String(spec.title ?? 'unknown')}${errors.length ? `\n    ${errors[0]}` : ''}`)
+        }
+      }
+      for (const child of Array.isArray(suite?.suites) ? suite.suites : []) walk(child)
+    }
+    for (const suite of Array.isArray(report?.suites) ? report.suites : []) walk(suite)
+    return lines.slice(0, 20)
+  }
+  return []
 }
 
 /** 原子进程退出码优先；仅当子进程成功时才让报告缺失/零执行把结果改为失败 */
@@ -353,6 +396,13 @@ async function main() {
       child.once('exit', exitCode => resolve(exitCode ?? 1))
     })
     if (code !== 0) {
+      if (reportOptions !== null && reportPath !== null) {
+        const failureLines = summarizeTestReportFailures(reportOptions.runner, reportPath)
+        if (failureLines.length > 0) {
+          console.error(`[real-model-lane] 失败用例（${failureLines.length} 条）：`)
+          for (const line of failureLines) console.error(`  ✗ ${line}`)
+        }
+      }
       process.exitCode = resolveTestLaneExitCode(code, null)
       return
     }

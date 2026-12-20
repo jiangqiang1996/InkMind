@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { listEntryNames, listOutlineFiles, listScriptFiles, listTextFiles } from '../../../src/main/fs/dir-listing'
+import { listEntryNames, listOutlineEntryStems, listOutlineFiles, listScriptFiles, listTextFiles } from '../../../src/main/fs/dir-listing'
 import { C } from '../../../src/shared/app-config'
 import { rmWithRetry } from '../../helpers/cleanup'
 
@@ -122,17 +122,32 @@ describe('listOutlineFiles', () => {
 })
 
 describe('listEntryNames', () => {
-  it('一层条目名：目录取目录名、文件取去扩展名的 stem', async () => {
+  it('一层原始条目名：文件保留扩展名、目录取目录名，同 stem 不同扩展名不折叠', async () => {
+    await writeFile(join(cwd, 'AGENTS.md'), 'x', 'utf-8')
+    await writeFile(join(cwd, '0001-开端.txt'), 'x', 'utf-8')
+    await writeFile(join(cwd, '0001-开端.md'), 'x', 'utf-8')
+    await mkdir(join(cwd, '设计'), { recursive: true })
+    expect((await listEntryNames(cwd, '.')).sort()).toEqual(['0001-开端.md', '0001-开端.txt', 'AGENTS.md', '设计'].sort())
+  })
+
+  it('目录不存在 / 围栏拒绝：返回空数组（缺省即缺省）', async () => {
+    expect(await listEntryNames(cwd, '不存在')).toEqual([])
+    expect(await listEntryNames(cwd, '../..')).toEqual([])
+  })
+})
+
+describe('listOutlineEntryStems', () => {
+  it('卷纲匹配名：目录取目录名、文件取去扩展名的 stem', async () => {
     await write(`${dirs.volumeOutline}/第一卷.md`)
     await write(`${dirs.volumeOutline}/第二卷/结构.md`)
     await write(`${dirs.volumeOutline}/无扩展名`)
-    const names = await listEntryNames(cwd, dirs.volumeOutline)
+    const names = await listOutlineEntryStems(cwd, dirs.volumeOutline)
     expect(names).toHaveLength(3)
     expect(new Set(names)).toEqual(new Set(['第一卷', '第二卷', '无扩展名']))
   })
 
   it('目录不存在 / 围栏拒绝：返回空数组（缺省即缺省）', async () => {
-    expect(await listEntryNames(cwd, dirs.volumeOutline)).toEqual([])
-    expect(await listEntryNames(cwd, '../..')).toEqual([])
+    expect(await listOutlineEntryStems(cwd, dirs.volumeOutline)).toEqual([])
+    expect(await listOutlineEntryStems(cwd, '../..')).toEqual([])
   })
 })

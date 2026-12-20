@@ -226,21 +226,20 @@ describe('16-global-assistant store', () => {
   })
 
   it('确认卡：upsert 增量插入更新，confirm 单参提交', async () => {
-    const api = setupInkmindMock({
-      actionConfirm: vi.fn().mockResolvedValue({
-        success: true,
-        action: { id: 'a1', kind: 'createNovel', label: '创建小说', status: 'executed', params: {}, preview: [], createdAt: 'x', result: { ok: true, message: '创建完成' } },
-      }),
-    })
+    const api = setupInkmindMock()
     const store = useGlobalAssistantStore()
-    store.upsertAction({ id: 'a1', kind: 'createNovel', label: '创建小说', status: 'pending', params: { name: '书', drafts: [] }, preview: [], createdAt: 'x' })
+    api.actionConfirm.mockResolvedValue({
+      success: true,
+      action: { id: 'a1', sessionId: store.sessionId, kind: 'createNovel', label: '创建小说', status: 'executed', params: {}, preview: [], createdAt: 'x', result: { ok: true, message: '创建完成' } },
+    })
+    store.upsertAction({ id: 'a1', sessionId: store.sessionId, kind: 'createNovel', label: '创建小说', status: 'pending', params: { name: '书', drafts: [] }, preview: [], createdAt: 'x' })
     expect(store.pendingActions).toHaveLength(1)
     // 同 id 更新不新增
-    store.upsertAction({ id: 'a1', kind: 'createNovel', label: '创建小说', status: 'pending', params: { name: '书', drafts: [] }, preview: ['更新预览'], createdAt: 'x' })
+    store.upsertAction({ id: 'a1', sessionId: store.sessionId, kind: 'createNovel', label: '创建小说', status: 'pending', params: { name: '书', drafts: [] }, preview: ['更新预览'], createdAt: 'x' })
     expect(store.actions).toHaveLength(1)
 
     await store.confirmAction('a1')
-    expect(api.actionConfirm).toHaveBeenCalledWith({ actionId: 'a1' })
+    expect(api.actionConfirm).toHaveBeenCalledWith({ actionId: 'a1', sessionId: store.sessionId })
     expect(store.actions[0].status).toBe('executed')
     expect(store.pendingActions).toHaveLength(0)
     expect(discreteMessage.success).toHaveBeenCalled()

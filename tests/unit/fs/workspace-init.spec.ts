@@ -472,6 +472,28 @@ describe('migrateWorkspace', () => {
     expect(config.workspaceRoot).toBe(newRoot)
   })
 
+  it('新旧根仅大小写拼写不同（同一物理目录）：不触发配置目录冲突，仅规范化配置路径', async () => {
+    const oldRoot = join(tmpDir, 'Same-Ws')
+    const newRoot = join(tmpDir, 'same-ws')
+    await mkdir(join(oldRoot, '.inkmind'), { recursive: true })
+    await mkdir(join(oldRoot, 'myNovel'), { recursive: true })
+    await writeFile(join(oldRoot, 'myNovel', 'test.txt'), 'content', 'utf-8')
+    if (!existsSync(newRoot)) return
+    await writeFile(join(tmpDir, 'config.json'), JSON.stringify({
+      workspaceRoot: oldRoot,
+      novels: [{ id: 'myNovel', name: 'myNovel', path: join(oldRoot, 'myNovel'), createdAt: '2024-01-01', updatedAt: '2024-01-01' }],
+      uiPreferences: {}
+    }), 'utf-8')
+
+    await migrateWorkspace(oldRoot, newRoot)
+
+    expect(existsSync(join(oldRoot, 'myNovel', 'test.txt'))).toBe(true)
+    expect(existsSync(join(newRoot, '.inkmind'))).toBe(true)
+    const config = await readAppConfig()
+    expect(config.workspaceRoot).toBe(newRoot)
+    expect(config.novels[0]?.path).toBe(join(oldRoot, 'myNovel'))
+  })
+
   it('迁移失败时回滚', async () => {
     const oldRoot = join(tmpDir, 'old-ws2')
     const newRoot = join(tmpDir, 'new-ws2')

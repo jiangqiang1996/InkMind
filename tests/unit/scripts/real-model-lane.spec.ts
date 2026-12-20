@@ -34,6 +34,7 @@ interface RealModelLaneModule {
   validateTestExecutionReport: (runner: string, report: unknown) => TestReportVerdict
   checkTestExecutionReport: (runner: string, reportPath: string) => TestReportVerdict
   resolveTestLaneExitCode: (exitCode: number, reportResult: TestReportVerdict | null) => number
+  summarizeTestReportFailures: (runner: string, reportPath: string) => string[]
 }
 
 const lane = await import(pathToFileURL(SCRIPT).href) as RealModelLaneModule
@@ -288,6 +289,9 @@ describe('测试执行 JSON 报告', () => {
     expect(lane.validateTestExecutionReport('playwright', allSkipped).ok).toBe(false)
     expect(lane.validateTestExecutionReport('playwright', { stats: { expected: 0, skipped: 0, unexpected: 0 } }).ok).toBe(false)
     expect(lane.validateTestExecutionReport('playwright', mixed).ok).toBe(true)
+    // expected=通过数：通过数与 skipped 相等也是有效执行（曾因 skipped+unexpected === expected 误判零执行）
+    expect(lane.validateTestExecutionReport('playwright', { stats: { expected: 2, skipped: 2, unexpected: 0 } }).ok).toBe(true)
+    expect(lane.validateTestExecutionReport('playwright', { stats: { expected: 1, skipped: 1, unexpected: 0 } }).ok).toBe(true)
     expect(lane.validateTestExecutionReport('playwright', unexpected).ok).toBe(false)
     expect(lane.validateTestExecutionReport('playwright', {}).ok).toBe(false)
   })
@@ -309,6 +313,40 @@ describe('测试执行 JSON 报告', () => {
     expect(lane.resolveTestLaneExitCode(7, skipped)).toBe(7)
     expect(lane.resolveTestLaneExitCode(0, skipped)).toBe(1)
     expect(lane.resolveTestLaneExitCode(0, { ok: true, reason: '已执行' })).toBe(0)
+  })
+
+  it('失败取证：Vitest/Playwright JSON 失败用例逐条摘要；缺失或损坏报告返回空', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inkmind-real-model-failure-'))
+    try {
+      const vitestPath = join(dir, 'vitest.json')
+      writeFileSync(vitestPath, JSON.stringify({
+        testResults: [{
+          name: 'x.spec.ts',
+          status: 'failed',
+          assertionResults: [
+            { status: 'passed', title: 'ok' },
+            { status: 'failed', ancestorTitles: ['套件'], title: '用例', failureMessages: ['Error: boom\n    at x'] },
+          ],
+        }],
+      }), 'utf-8')
+      expect(lane.summarizeTestReportFailures('vitest', vitestPath)).toEqual(['套件 > 用例\n    Error: boom\n        at x'])
+
+      const playwrightPath = join(dir, 'playwright.json')
+      writeFileSync(playwrightPath, JSON.stringify({
+        suites: [{
+          specs: [{ title: '失败用例', ok: false, tests: [{ results: [{ errors: [{ message: 'expect failed\nstack' }] }] }] }],
+          suites: [{ specs: [{ title: '通过用例', ok: true }] }],
+        }],
+      }), 'utf-8')
+      expect(lane.summarizeTestReportFailures('playwright', playwrightPath)).toEqual(['失败用例\n    expect failed\n    stack'])
+      expect(lane.summarizeTestReportFailures('vitest', join(dir, 'missing.json'))).toEqual([])
+      const broken = join(dir, 'broken.json')
+      writeFileSync(broken, '{broken', 'utf-8')
+      expect(lane.summarizeTestReportFailures('vitest', broken)).toEqual([])
+      expect(lane.summarizeTestReportFailures('unknown', vitestPath)).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

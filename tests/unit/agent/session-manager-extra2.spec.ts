@@ -627,6 +627,40 @@ describe('持久会话修剪链', () => {
     expect(lastSessionOptions!.persistentId).toBe('inkmind:novel1::panel-1')
   })
 
+  it('批量一次性会话收尾：不保留句柄、立即剪持久产物并清台账登记', async () => {
+    const session = makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] })
+    captureSession(() => session)
+    const key = `${C().paths.batchSessionPrefix}${WRITER}:once`
+    await runChatToDone(wm, manager, { agentId: WRITER, text: '批量', sessionId: key, batchTargets: [{ path: '正文/a.txt' }] })
+    expect(lastSessionOptions!.persistentId).toBe(`inkmind:novel1::${key}`)
+    // 不进入空闲保留面：句柄立即销毁，产物剪除、台账/会话归属清理（多批互不续接、不残留）
+    expect(session.dispose).toHaveBeenCalled()
+    await vi.waitFor(() => {
+      expect(mockPrunePersistedSession).toHaveBeenCalledWith(`inkmind:novel1::${key}`, '/fake/cwd')
+    })
+    const state = sessionState(manager, 'novel1') as unknown as {
+      retainedSessions: Map<string, unknown>
+      liveSessions: Map<string, unknown>
+      activePersistKeys: Map<string, string>
+      sessionAgents: Map<string, string>
+    }
+    expect(state.retainedSessions.has(key)).toBe(false)
+    expect(state.liveSessions.has(key)).toBe(false)
+    expect(state.activePersistKeys.has(key)).toBe(false)
+    expect(state.sessionAgents.has(key)).toBe(false)
+  })
+
+  it('批量会话产物清理失败：留痕不掀翻任务终态', async () => {
+    const session = makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] })
+    captureSession(() => session)
+    mockPrunePersistedSession.mockRejectedValueOnce(new Error('清理通道断开'))
+    const key = `${C().paths.batchSessionPrefix}${WRITER}:fail-prune`
+    await runChatToDone(wm, manager, { agentId: WRITER, text: '批量', sessionId: key, batchTargets: [{ path: '正文/a.txt' }] })
+    await vi.waitFor(() => {
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('批量会话产物清理失败'), expect.any(Error))
+    })
+  })
+
   it('discardSessions 修剪持久产物并推送 reason=history-discard', async () => {
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'hi', sessionId: 's1' })
     const result = await manager.discardSessions('novel1', ['s1'])
