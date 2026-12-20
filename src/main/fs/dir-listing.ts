@@ -1,7 +1,8 @@
 // 目录清单读取（单一真源）：写作上下文四件推导、任务结束建议、一致性检查范围枚举共用。
 // 三个出口同源同口径：
 //   listTextFiles   —— 子树内可注入上下文的文本文件（相对小说根的 POSIX 路径，自然序）
-//   listEntryNames  —— 一层条目名（文件去扩展名、目录取目录名）
+//   listEntryNames  —— 一层原始条目名（文件保留扩展名、目录取目录名）
+//   listOutlineEntryStems —— 一层卷纲匹配用条目名（文件去扩展名、目录取目录名）
 //   目录清单一律经 path-fence 围栏：工作区内指向根外的目录链接/junction 不进入清单，
 //   readdir 失败与围栏拒绝都按「不存在」处理（缺省即缺省，不提示不报错），并 writeLog 留痕。
 import { readdir } from 'node:fs/promises'
@@ -97,18 +98,26 @@ export async function listOutlineFiles(cwd: string, dir: string): Promise<string
   return result.sort(compareNaturalName)
 }
 
-/** 列出 dir 下的一层条目名（文件取去扩展名的 stem、目录取目录名；卷纲条目识别用）。
- *  目录不存在或围栏拒绝时返回空数组（缺省即缺省） */
-export async function listEntryNames(cwd: string, dir: string): Promise<string[]> {
+/** 列出 dir 下的一层安全条目（原始 Dirent；目录不存在或围栏拒绝返回空数组） */
+async function listSafeEntries(cwd: string, dir: string): Promise<Dirent[]> {
   try {
     const entries = await readdir(join(cwd, fencedDirOf(cwd, dir)), { withFileTypes: true })
     // 条目名逐个复核路径形态：清单产出的是「会被当路径用的条目名」，
     // 形变名（NUL、冒号、盘符）即便经围栏拼出也一律不进清单
-    return entries
-      .filter(entry => isSafeRelativePath(entry.name))
-      .map(entry => (entry.isDirectory() ? entry.name : entry.name.replace(/\.[^.]+$/, '')))
+    return entries.filter(entry => isSafeRelativePath(entry.name))
   } catch (error) {
     logListSkipped(`context_entry_list_skipped dir=${dir}`, error)
     return []
   }
+}
+
+/** 列出 dir 下的一层原始条目名（文件保留扩展名、目录取目录名；generation/list_files 工具可直接拼相对路径）。 */
+export async function listEntryNames(cwd: string, dir: string): Promise<string[]> {
+  return (await listSafeEntries(cwd, dir)).map(entry => entry.name)
+}
+
+/** 列出 dir 下的一层卷纲匹配名（文件取去扩展名的 stem、目录取目录名；卷纲条目识别用）。 */
+export async function listOutlineEntryStems(cwd: string, dir: string): Promise<string[]> {
+  return (await listSafeEntries(cwd, dir))
+    .map(entry => (entry.isDirectory() ? entry.name : entry.name.replace(/\.[^.]+$/, '')))
 }

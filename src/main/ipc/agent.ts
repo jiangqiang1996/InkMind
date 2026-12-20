@@ -1,6 +1,7 @@
 // 03-agent-engine IPC 处理器（EP-001~017）
 import { ipcMain } from 'electron'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { C } from '../../shared/app-config.js'
 import { currentSessionSandboxMode } from '../agent/sandbox-enforcement.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
@@ -481,7 +482,10 @@ export function registerAgentIpc(windowManager: WindowManager): void {
     const selection = peekContextSelection(event, novelId, selectionId)
     const batchInstruction = buildBatchGenerateInstruction(targets, instruction)
     // 不传 sourcePath：避免触发单文件改写语义（批量目标走 batchTargets，各目标独立捕获基线）。
+    // 每次批量使用一次性独立会话键：避免多批生成共享 agent:<id> 持久上下文互相续接，
+    // 且不出现在渲染层聊天历史中（会话产物在任务收尾后由 SessionManager 清理）。
     const response = await sessionManager.chat(novelId, {
+      sessionId: `${C().paths.batchSessionPrefix}${agentId}:${randomUUID()}`,
       agentId,
       text: batchInstruction,
       selection,

@@ -185,6 +185,8 @@ export type GlobalActionParams =
 /** 确认卡（GLOBAL_ACTION_LIST / CHANGED 推送 / CONFIRM 响应共用载荷） */
 export interface GlobalActionCard {
   id: string
+  /** 归属的全局助手会话 ID：确认卡是会话内即时决策队列，跨历史会话不串显、不可跨会话确认 */
+  sessionId: string
   kind: GlobalActionKind
   /** 卡片标题（globalAssistant.confirmCardLabels 取值） */
   label: string
@@ -213,13 +215,23 @@ export interface GlobalChatRequest {
   handoff?: { fromAgentId: string; text: string }
 }
 
+export interface GlobalActionListRequest {
+  sessionId: string
+}
+
 export interface GlobalActionConfirmRequest {
   actionId: string
+  sessionId: string
 }
 
 /** 确认响应：执行器已异步启动，返回 executing 态卡片；终态经 GLOBAL_ACTION_CHANGED 推送送达 */
 export interface GlobalActionConfirmResponse {
   action: GlobalActionCard
+}
+
+export interface GlobalActionDiscardRequest {
+  actionId: string
+  sessionId: string
 }
 
 /** 导入外部小说请求（GLOBAL_IMPORT_START，弹窗「确定导入」入口）：

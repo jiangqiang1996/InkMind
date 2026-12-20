@@ -453,8 +453,7 @@ async function handleRemoveModel(providerId: string, modelId: string) {
 
 async function handleDiscoverModels(providerId: string) {
   if (!providerId) {
-    store.discoverState = 'idle'
-    store.discoveredProviderId = null
+    store.cancelDiscover()
     return
   }
   // 获取模型弹窗自己展示失败原因（就地 alert），这里不再 toast：
@@ -579,9 +578,7 @@ async function handleAddModels(providerId: string, models: Model[]): Promise<boo
 }
 
 function handleCancelDiscover() {
-  store.discoverState = 'idle'
-  store.discoverError = ''
-  store.discoveredProviderId = null
+  store.cancelDiscover()
 }
 
 function goBackToList() {

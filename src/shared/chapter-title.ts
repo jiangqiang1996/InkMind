@@ -70,15 +70,17 @@ export function parseChapterNumber(fileName: string): number | null {
  * 文件名已带连续章号，标题再带同一序号即同一位章序出现两次（0001-第一章 起风）。
  * 只锚定行首，不误剥标题中部的序号（「起风第一章」不受影响）。
  */
-const CHAPTER_TITLE_MARK_SOURCE = String.raw`第\s*[\d０-９一二三四五六七八九十百千万零〇两]+\s*[章节回话幕折篇]|[Cc][Hh][Aa][Pp][Tt][Ee][Rr]\s*[\dIVXLCDMivxlcdm]+\s*\.?|[Pp][Aa][Rr][Tt]\s*[\dIVXLCDMivxlcdm]+\s*\.?|[Vv][Oo][Ll][Uu][Mm][Ee]\s*[\dIVXLCDMivxlcdm]+\s*\.?|[Cc][Hh]\.\s*[\dIVXLCDMivxlcdm]+`
+const CHAPTER_TITLE_MARK_END = String.raw`(?=$|[\s：:、，,。.!！?？.．\-—·])`
+const CHAPTER_TITLE_MARK_SOURCE = String.raw`第\s*[\d０-９一二三四五六七八九十百千万零〇两]+\s*[章节回话幕折篇]${CHAPTER_TITLE_MARK_END}|[Cc][Hh][Aa][Pp][Tt][Ee][Rr]\s*[\dIVXLCDMivxlcdm]+\.?${CHAPTER_TITLE_MARK_END}|[Pp][Aa][Rr][Tt]\s*[\dIVXLCDMivxlcdm]+\.?${CHAPTER_TITLE_MARK_END}|[Vv][Oo][Ll][Uu][Mm][Ee]\s*[\dIVXLCDMivxlcdm]+\.?${CHAPTER_TITLE_MARK_END}|[Cc][Hh]\.\s*[\dIVXLCDMivxlcdm]+${CHAPTER_TITLE_MARK_END}`
 
 /** 显式章节标记族（第N章 / Chapter N / Part N / Volume N / Ch. N，**不含** `N、`/`N.` 数字编号形态）。
  *  「首行是否标题素材」的判定用它：数字编号形态必须与裸数字同尺（数值 = 本章章号才算照抄的序号），
- *  凭前缀形态就吞「3. 那年夏天」「1988. 冬」会把正文首段静默吃掉。 */
+ *  凭前缀形态就吞「3. 那年夏天」「1988. 冬」会把正文首段静默吃掉。
+ *  标记族之后必须是分隔边界（空白/标点/行尾），否则「第一章的故事」「第一回合」「第一节课」会被误当章号前缀剥掉。 */
 export const CHAPTER_TITLE_MARK_RE = new RegExp(`^(?:${CHAPTER_TITLE_MARK_SOURCE})\\s*`)
 
 export const CHAPTER_ORDER_PREFIX_RE =
-  new RegExp(`^(?:${CHAPTER_TITLE_MARK_SOURCE}|[\\d０-９]+\\s*[、.．])\\s*`)
+  new RegExp(`^(?:${CHAPTER_TITLE_MARK_SOURCE}|[\\d０-９]+\\s*[、.．](?![\\d０-９]))\\s*`)
 
 /** 剥除标题前导章号前缀；剥空回落原标题（纯序号标题无更短可读名，章号仍由文件名承担）。 */
 export function stripChapterOrderPrefix(value: string): string {

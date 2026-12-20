@@ -27,7 +27,7 @@ import type {
   SkillDisabledState,
 } from '../../shared/types/skills.js'
 import { parseSkillFrontmatter } from '../../shared/skill-frontmatter.js'
-import { agentDomainOf, domainMatchesKind, isGeneralAgentId, normalizeContentDomain, normalizeWorkDomain, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, domainMatchesKind, isGeneralAgentId, normalizeWorkDomain, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { loadAgentToolBindings } from '../agent/tool-binding.js'
@@ -386,6 +386,15 @@ function isSkillDirWithinRoot(agentDir: string, skillDir: string): boolean {
 // 队列保证顺序执行，rejection 语义保留给调用方
 const withSkillWriteLock = createSerialQueue().run
 
+/** 严格解析技能声明的 projectKind：未声明返回 undefined（契约允许回落 novel），非法值留痕并返回 null（整条跳过） */
+function strictDeclaredProjectKind(raw: string | undefined, path: string): WorkDomain | undefined | null {
+  if (raw === undefined) return undefined
+  const normalized = normalizeWorkDomain(raw)
+  if (normalized) return normalized
+  console.warn(`[skills] SKILL.md projectKind 声明非法，已跳过技能: ${path} projectKind=${raw}`)
+  return null
+}
+
 async function readSkillFile(root: string, dir: string, entry: string, source: SkillSource): Promise<SkillFile | null> {
   const entryPath = join(dir, entry)
   try {
@@ -397,7 +406,9 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       const id = entry.replace(/\.md$/, '')
       if (!isKebabSkillId(id)) return null
       const { fields, body } = parseSkillFrontmatter(await readFile(entryPath, 'utf-8'))
-      const declaredKind = fields.projectKind ? normalizeContentDomain(fields.projectKind) : undefined
+      // 领域声明必须严格合法：非法值（拼写错误/旧译名）不得静默归为 novel 绕过领域隔离
+      const declaredKind = strictDeclaredProjectKind(fields.projectKind, entryPath)
+      if (declaredKind === null) return null
       return {
         id,
         name: fields.displayName || fields.name || id,
@@ -416,7 +427,8 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
     assertCanonicalPathWithinRoot(root, skillMdPath, { kind: 'file', blockConfig: false })
     const { fields, body } = parseSkillFrontmatter(await readFile(skillMdPath, 'utf-8'))
     // 元数据优先级：skill.json 清单 > SKILL.md frontmatter > 目录名/空值兜底。
-    const declaredKind = fields.projectKind ? normalizeContentDomain(fields.projectKind) : undefined
+    const declaredKind = strictDeclaredProjectKind(fields.projectKind, skillMdPath)
+    if (declaredKind === null) return null
     let manifest: SkillManifest = {
       id: entry,
       // SkillFile.name 是展示名（frontmatter displayName 中文名 > frontmatter name > 目录名）；
@@ -450,12 +462,14 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       const tools = Array.isArray(parsed.tools)
         ? parsed.tools.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map(entry => entry.trim())
         : []
-      // skill.json 的 projectKind 是受管声明值：非法值不得覆盖 frontmatter 的有效声明（忽略并回落）
-      const manifestKind = parsed.projectKind === undefined
-        ? declaredKind
-        : parsed.projectKind === 'novel' || parsed.projectKind === 'screenplay' || parsed.projectKind === 'global'
-          ? parsed.projectKind
-          : declaredKind
+      // skill.json 的 projectKind 是受管声明值：非法值留痕并忽略（不得覆盖 frontmatter 的有效声明，
+      // 也不把拼写错误静默当 novel）；frontmatter 非法已在上面跳过整个技能。
+      let manifestKind = declaredKind
+      if (parsed.projectKind !== undefined) {
+        const normalized = normalizeWorkDomain(parsed.projectKind)
+        if (normalized) manifestKind = normalized
+        else console.warn(`[skills] skill.json projectKind 声明非法，已忽略: ${manifestPath} projectKind=${String(parsed.projectKind)}`)
+      }
       manifest = {
         id: typeof parsed.id === 'string' && isKebabSkillId(parsed.id.trim()) ? parsed.id.trim() : entry,
         name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : manifest.name,
@@ -1246,6 +1260,10 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
     if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
     if (!Object.hasOwn(builtinAgents, agentId)) {
       throw new Error(`自定义代理「${agentId}」的技能集在「设置 → 自定义代理」中维护，创建技能时只能绑定内置代理`)
+    }
+    // 领域隔离：与 resolveBindableSkillIds 同口径，禁止把技能并入跨领域代理的绑定表（会落盘永不生效的幽灵绑定）
+    if (agentDomainOf(agentId) !== projectKind) {
+      throw new Error(`技能分类「${projectKind}」与代理 ${agentId} 不属于同一领域，不能绑定`)
     }
   }
   const frontmatter = [

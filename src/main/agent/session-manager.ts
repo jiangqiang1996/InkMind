@@ -20,7 +20,7 @@ import { readFile } from 'node:fs/promises'
 import { anchorSeqInEvents, buildForkSeedFrom } from './session-events.js'
 import { promptWithContinuation } from './session-prompt.js'
 import { loadDshRuntime } from './dsh-runtime-loader.js'
-import { listEntryNames, listOutlineFiles, listScriptFiles, listTextFiles } from '../fs/dir-listing.js'
+import { listOutlineEntryStems, listOutlineFiles, listScriptFiles, listTextFiles } from '../fs/dir-listing.js'
 import { canUseVirtualCwd, validatePath } from '../fs/path-fence.js'
 import { resolveEntryAbsPath } from '../fs/file-ops.js'
 import { filesystemPathKey } from '../fs/workspace-path-guard.js'
@@ -1484,8 +1484,11 @@ export class SessionManager {
       discardDraftsForTask(taskId)
       // live session 直到 dispose 完成才摘除；命令面与同 historyKey 互斥不得观察到半销毁句柄。
       // fork 回退资格：对话/全局助手槽位空闲保留最近会话句柄（回退要读内存日志）；
-      // 浮窗与改写会话不提供回退，按原语义直接销毁。窗口已请求关闭时一律不保留。
-      const forkEligible = !historyKey.startsWith(C().paths.floatingSessionPrefix)
+      // 浮窗/改写/批量会话不提供回退，按原语义直接销毁（批量键一次性，不得在 retainedSessions 累积）。
+      // 窗口已请求关闭时一律不保留。
+      const batchEphemeral = Boolean(data.batchTargets?.length)
+      const forkEligible = !batchEphemeral
+        && !historyKey.startsWith(C().paths.floatingSessionPrefix)
         && !historyKey.startsWith(C().paths.rewriteSessionPrefix)
         && !state.closing
       try {
@@ -1508,6 +1511,21 @@ export class SessionManager {
       } finally {
         if (state.liveSessions.get(historyKey) === session) state.liveSessions.delete(historyKey)
         state.finalizingSessions.delete(historyKey)
+        // 批量一次性会话：句柄销毁后立刻剪除持久产物与台账登记，避免每次批量残留上下文文件和无界 map 条目
+        if (batchEphemeral) {
+          state.sessionAgents.delete(historyKey)
+          state.persistKeyAgent.delete(historyKey)
+          state.activePersistKeys.delete(historyKey)
+          this.savePersistLedger(state)
+          const pruneCwd = state.cwd
+          if (pruneCwd) {
+            void loadDshRuntime()
+              .then(runtime => runtime.prunePersistedSession(persistKey, pruneCwd))
+              .catch((error: unknown) => {
+                console.warn(`[agent] 批量会话产物清理失败 key=${historyKey}:`, error)
+              })
+          }
+        }
         // 未送达的待送达消息不在此丢弃：台账是单一真源，由 finishTask 的收尾接管
         // （插话续跑为后继任务 / 排队停放待下一次正常收尾），避免「中止清空队列」的静默丢失
       }
@@ -2121,7 +2139,7 @@ export class SessionManager {
     // 创作宪章是写作类代理的固定语言约束（文风、人称、时态、禁忌、事实优先级），与锚点无关：
     // 作者开着章纲说「接着写下一章」时同样必须生效，故非正文锚点也注入它。
     const bodyAnchor = currentFilePath === undefined || isBodyPath(currentFilePath.replace(/\\/g, '/'))
-    // 注入材料一律来自文件域内的目录清单（listTextFiles/listOutlineFiles/listEntryNames 已过路径围栏），
+    // 注入材料一律来自文件域内的目录清单（listTextFiles/listOutlineFiles/listOutlineEntryStems 已过路径围栏），
     // 与 read 工具同源；是否注入由 chat 入口的 writingContextAgentIds 与正文锚点裁决，
     // 读取范围策略在系统提示词层，不改变工具权限。
     const candidates: Array<{ path: string; category: string }> = []
@@ -2143,7 +2161,7 @@ export class SessionManager {
         listTextFiles(cwd, C().dirNames.mainText),
         listOutlineFiles(cwd, C().dirNames.mainOutline),
         hasVolume ? listOutlineFiles(cwd, volumeOutline) : Promise.resolve<string[]>([]),
-        hasVolume ? listEntryNames(cwd, volumeOutline) : Promise.resolve<string[]>([]),
+        hasVolume ? listOutlineEntryStems(cwd, volumeOutline) : Promise.resolve<string[]>([]),
         listOutlineFiles(cwd, C().dirNames.chapterOutline),
       ])
       const plan = planWritingContext({ anchorRelPath: currentFilePath, bodyFiles, mainOutlineFiles, volumeOutlineFiles, volumeOutlineEntryNames, chapterOutlineFiles })

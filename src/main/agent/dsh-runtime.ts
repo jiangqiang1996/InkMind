@@ -76,7 +76,7 @@ import { fileOutputInstructionFor } from './file-output-instruction.js'
 import type { WorkflowSessionBinding } from '../../shared/types/workflow.js'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
 import { attachMcpSupervisor, disposeMcpSupervisor, mcpSupervisorGeneration } from '../mcp/mcp-supervisor.js'
-import { attachBuiltinTools, disposeBuiltinTools } from '../tools/builtin-tools.js'
+import { attachBuiltinTools, disposeBuiltinTools, type BuiltinToolsAttachment } from '../tools/builtin-tools.js'
 import { onSkillsChanged, resolveSkillsForAgent, type SkillFile } from '../skills/skills-manager.js'
 import { invalidateSkillCatalog, createInkMindSkillProvider } from '../skills/skill-provider.js'
 import { buildDirectoryGuide } from './directory-guide.js'
@@ -1309,6 +1309,8 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
 
   /** MCP supervisor 代际号（attach 后同步捕获；引导失败路径回传 dispose 识别过期调用方） */
   let mcpGeneration: number | undefined
+  /** 本代内置工具附件句柄：dispose 只拆自己这代，新代已接管则 no-op */
+  let builtinAttachment: BuiltinToolsAttachment | undefined
   try {
     const core = await awaitCoreReady(coreReady, C().dsh.coreReadyTimeoutMs)
 
@@ -1400,7 +1402,7 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
     // 内置工具（降得快 humanize_text / 朱雀检测 detect_ai_text）：宿主自实现的官方工具，
     // 与 MCP 服务器两条互不重叠的通道。注册面在官方 tools 注册表，可用性 =
     // 开关意图 × 密钥齐备（设置保存即热重挂），与 MCP supervisor 同点位引导。
-    await attachBuiltinTools({ register: (definition: never) => core.tools.register(definition) })
+    builtinAttachment = await attachBuiltinTools({ register: (definition: never) => core.tools.register(definition) })
     await mcpAttach
     // web 工具栈按联网搜索设置挂载（开关变更经 reloadWebTools 热重挂）
     webHostCtx = ctx
@@ -1423,12 +1425,23 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
         // 代际守卫：在途 dispose 可能跨越新代引导，每个 await 之后都必须重新核对代际，
         // 不得沿用入口快照把新代已接管的共享态拆除。
         const isCurrentGeneration = (): boolean => generation === runtimeGeneration
+        // 共享态按「所有权」清理而非代际守卫（迁移/插件重引导先推进代际再 dispose 旧代，
+        // 若因此跳过共享清理，旧 web/MCP/内置工具会永久残留在已销毁的旧 ctx 上）：
         // webHostCtx 同步复位（先于任何 await）：排队中的 web 重挂（reloadWebTools 已取到本代
         // ctx）在微任务里执行时必须立刻视为过期调用——延后复位会让它在拆除窗口内重挂死栈
-        if (isCurrentGeneration()) webHostCtx = null
-        if (isCurrentGeneration()) await disposeMcpSupervisor(mcpGeneration)
-        // 内置工具与 MCP 同代收口：旧代 dispose 不得注销新代已注册的 humanize_text / detect_ai_text
-        if (isCurrentGeneration()) disposeBuiltinTools()
+        if (webHostCtx === ctx) {
+          webHostCtx = null
+          // 串行链上清理：在途旧 mountWebToolsNow 可能仍在 await 挂载，待其收口后统一拆除防残留 fiber
+          await webToolsQueue.run(() => disposeWebFibers())
+        }
+        // MCP 句柄自带代际校验：新代已 attach 时旧代传回旧代际号自动 no-op，未接管时照常拆除
+        if (mcpGeneration !== undefined) {
+          await disposeMcpSupervisor(mcpGeneration).catch(error => {
+            console.warn('[dsh-runtime] MCP supervisor 拆除失败（继续释放其余资源）:', error)
+          })
+        }
+        // 内置工具附件句柄只拆本代注册；新代 attach 已接管时 no-op
+        builtinAttachment?.dispose()
         // 技能订阅是本次引导的闭包私有引用：每一代只退订自己注册的那一个。
         // 旧代 dispose 晚于新代引导时，模块级引用已指向新代订阅——按引用恒等判定，
         // 只拆自己的，既不误拆新代，也不把旧闭包永久留在监听表里。
@@ -1437,7 +1450,6 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
           if (skillsChangeUnsubscribe === skillSub) skillsChangeUnsubscribe = null
           skillSub = null
         }
-        if (isCurrentGeneration()) await disposeWebFibers()
         // piAiFiber/deepseekFiber 是本次引导的闭包私有引用：任何代都只拆自己挂载的供应商层
         await deepseekFiber?.dispose().catch(error => logRuntimeError('[dsh-runtime] deepseek provider 销毁失败', error))
         deepseekFiber = undefined
@@ -1941,14 +1953,17 @@ async function resolveAgentModelCall(agentDir: string, agentId?: string, errors?
   const binding = await readBindingsFile(join(agentDir, C().paths.modelBindingsFile))
   const bindings = binding.bindings ?? []
   const entry = agentId ? bindings.find(item => item?.agentId === agentId) : undefined
-  const defaultRef = typeof binding.defaultModelId === 'string' ? binding.defaultModelId : null
+  const nonEmptyRef = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() ? value.trim() : null
+  const defaultRef = nonEmptyRef(binding.defaultModelId)
   // 自定义代理：绑定文件未命中时回退记录内 model.id（provider:model 引用），再回退全局默认。
   // 记录只读一次：模型引用与温度同出该记录（自定义代理不在 model-bindings.json 落条目）
   const custom = agentId && entry === undefined
     ? await findCustomAgent(agentDir, agentId).catch(() => null)
     : null
-  const customRef = custom?.model.id ?? null
-  const ownModelRef = typeof entry?.modelId === 'string' ? entry.modelId : customRef
+  const customRef = nonEmptyRef(custom?.model.id)
+  // 空串/空白绑定视同未设置（手工改坏文件与保存入口同口径，不得盖掉默认模型）
+  const ownModelRef = nonEmptyRef(entry?.modelId) ?? customRef
   const modelRef = ownModelRef ?? defaultRef
   if (!modelRef) throw new Error(messages.missingModel)
   const route = parseModelRef(modelRef, errors)

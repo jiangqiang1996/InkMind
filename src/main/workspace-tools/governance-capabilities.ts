@@ -26,9 +26,10 @@ export const governanceCapabilities: readonly ToolCapability[] = [
   {
     name: 'manage_skills',
     title: '管理技能',
-    description: '技能管理：operation=install（sourceDir 为绝对路径技能源目录）、uninstall（skillId）、bind（agentId + skillIds 全量绑定内置代理）、create（id + description + content，可选 name/files/bindAgentIds）。写入工作空间 .inkmind 技能目录并广播刷新。',
+    description: '技能管理：operation=install（sourceDir 为绝对路径技能源目录）、uninstall（skillId）、bind（agentId + skillIds 全量绑定内置代理）、create（id + projectKind + description + content，可选 name/files/bindAgentIds）。写入工作空间 .inkmind 技能目录并广播刷新。',
     parameters: {
       operation: { type: 'string', required: true, enum: ['install', 'uninstall', 'bind', 'create'], description: '操作类型' },
+      projectKind: { type: 'string', enum: ['novel', 'screenplay', 'global'], description: 'create：技能分类（必填）' },
       sourceDir: { type: 'string', description: 'install：技能源目录绝对路径' },
       skillId: { type: 'string', description: 'uninstall：技能 ID' },
       agentId: { type: 'string', description: 'bind：代理 ID' },

@@ -254,7 +254,8 @@ const SCRIPT_PDF_TIMEOUT_MS = 60_000
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms)
+    // setTimeout 透传参数直接调用 reject：不额外创建嵌套回调（覆盖统计与执行语义都更直白）
+    const timer = setTimeout(reject, ms, new Error(message))
     promise.then(
       value => { clearTimeout(timer); resolve(value) },
       error => { clearTimeout(timer); reject(error) },
@@ -273,11 +274,15 @@ async function renderScriptPdf(html: string): Promise<Buffer> {
     try {
       win.webContents.setBackgroundThrottling(false)
       await withTimeout(win.loadFile(htmlPath), SCRIPT_PDF_TIMEOUT_MS, '加载剧本版式超时')
-      await withTimeout(
-        win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true'),
-        SCRIPT_PDF_TIMEOUT_MS,
-        '等待剧本字体就绪超时',
-      ).catch(() => true)
+      try {
+        await withTimeout(
+          win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true'),
+          SCRIPT_PDF_TIMEOUT_MS,
+          '等待剧本字体就绪超时',
+        )
+      } catch {
+        // 字体就绪检测失败/超时不阻塞打印（PDF 仍可生成）
+      }
       return await withTimeout(
         win.webContents.printToPDF({
           printBackground: true,
@@ -291,7 +296,11 @@ async function renderScriptPdf(html: string): Promise<Buffer> {
       if (!win.isDestroyed()) win.destroy()
     }
   } finally {
-    await fsRm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+    try {
+      await fsRm(tempDir, { recursive: true, force: true })
+    } catch {
+      // 临时目录清理失败不掀翻打印结果（其余清理交由系统临时目录策略）
+    }
   }
 }
 
@@ -301,7 +310,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const cwd = novelId ? windowManager.getNovelCwd(novelId) : null
     if (!cwd) throw new Error('小说窗口未打开')
     const tree = await readTree(cwd, { projectKind: await projectKindOfEvent(event, cwd) })
-    const statusStore = await StatusStore.load(cwd)
+    const statusStore = await StatusStore.loadForRead(cwd)
     mergeStatusIntoTree(tree, statusStore.getAllEntries())
     return { tree }
   })

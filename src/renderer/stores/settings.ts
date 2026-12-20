@@ -273,6 +273,16 @@ let discoverInFlight: Promise<Model[]> | null = null
     return run
   }
 
+  /** 清空模型发现状态（关闭弹窗/取消/切供应商）：推进版本使在途响应失效并释放旧模型数组 */
+  function cancelDiscover() {
+    discoverVersion += 1
+    discoverInFlight = null
+    discoverState.value = 'idle'
+    discoverError.value = ''
+    discoveredModels.value = []
+    discoveredProviderId.value = null
+  }
+
   /**
    * 设置页「测试连接」：对单个已保存模型发一次最小对话请求（主进程经官方 dsh 运行时执行）。
    * 结果同步进本地 models（模型标签的绿点/红点）；主进程内存表是跨设置窗重开的真源，
@@ -1082,6 +1092,7 @@ let discoverInFlight: Promise<Model[]> | null = null
     resetProviderFormErrors,
     discoverState,
     discoverError,
+    cancelDiscover,
     keyStorageAvailable,
     saving,
     error,

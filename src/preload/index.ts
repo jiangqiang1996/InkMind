@@ -261,7 +261,7 @@ const api = {
     forkSession: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_FORK_SESSION, data),
     clearSession: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_CLEAR_SESSION, data),
     // 确认卡队列（模型经全局工具或快捷区直建，用户确认后主进程异步执行；状态迁移经 changed 推送）
-    actionList: () => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_ACTION_LIST),
+    actionList: (data?: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_ACTION_LIST, data),
     actionConfirm: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_ACTION_CONFIRM, data),
     actionDiscard: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_ACTION_DISCARD, data),
     // 导入外部小说（弹窗「确定导入」）：登记来源授权并向全局助手发起一轮对话，导入由模型在该轮内完成

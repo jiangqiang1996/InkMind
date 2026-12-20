@@ -262,7 +262,12 @@ export function createFreeWebSearchProvider(rawConfig: Config): WebSearchProvide
       const preferred = (config.provider ?? 'bing').toLowerCase()
       const engines: Array<() => Promise<WebSearchSource[]>> = []
       const instances = config.searxngInstances ?? []
-      if (instances.length > 0 && (preferred === 'searxng' || preferred === 'auto')) {
+      if (preferred === 'searxng' && instances.length === 0) {
+        // 显式首选 SearXNG 却未配置实例：明确报配置错误，不静默回退到公共引擎
+        throw new Error('联网搜索配置错误：provider 为 searxng 但未配置 searxngInstances（自建 SearXNG 实例地址）')
+      }
+      // 配置了实例即优先走 SearXNG（不要求同时把 provider 设为 searxng）
+      if (instances.length > 0) {
         engines.push(() => searchSearxng(instances, query, signal))
       }
       if (preferred === 'ddg' || preferred === 'ddg-lite' || preferred === 'auto') {

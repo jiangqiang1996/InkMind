@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { C } from '../../shared/app-config.js'
-import { detectAndDecode, isCjkTextChar } from '../../shared/import-encoding.js'
+import { detectAndDecode } from '../../shared/import-encoding.js'
 import { countLines } from '../../shared/import-text.js'
 import { convertContainer, detectContainerKind, type ContainerKind } from './import-container.js'
 import { writeLog } from '../logger.js'
@@ -168,8 +168,9 @@ class SourceLayout {
  * 二进制判定：解码结果含 NUL，或「可打印非空白字符占比」低于下限 → 判为二进制。
  * latin1 回退对任何字节序列都能「解码成功」，不加此闸图片 / 压缩包会带着乱码进 文本/，
  * 并在候选阶段被误当正文候选。
- * 可打印判定与 cjkRatio 共用 isCjkTextChar（CJK 族含假名与谚文）：两处口径若各写一份，
- * UTF-8 日文/韩文会被这里当二进制整份归档，而 cjkRatio 又会把 SHIFT_JIS 解码逐字拒掉。
+ * 可打印按 Unicode 类别判定（字母/数字/标点/符号/组合标记）：与编码候选的 CJK 族占比（cjkRatio）
+ * 解耦——俄文/希腊文/越南文/泰文与弯引号、破折号、省略号都是合法文本，不得因非 CJK 被归档；
+ * 误按 latin1 解出的 UTF-8 字节与随机二进制仍大量落在控制字符区，占比照样低于下限。
  * 调用点已先滤掉「全空白」文本（trim 为空即按不可读跳过），故此处不必再判 total === 0。
  */
 function looksBinary(text: string, printableFloor: number): boolean {
@@ -179,7 +180,7 @@ function looksBinary(text: string, printableFloor: number): boolean {
   for (const char of text) {
     if (/\s/.test(char)) continue
     total += 1
-    if (isCjkTextChar(char.codePointAt(0) ?? 0)) printable += 1
+    if (/[\p{L}\p{N}\p{P}\p{S}\p{M}]/u.test(char)) printable += 1
   }
   return printable / total < printableFloor
 }

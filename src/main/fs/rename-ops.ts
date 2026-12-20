@@ -236,7 +236,7 @@ export class RenameOperations {
         else if (!isAuthorized() || await realpath(scope.cwd).catch(() => '') !== cwd) reason = messages.unauthorized
         else {
           try {
-            if ((await StatusStore.load(cwd)).isLocked(filePath)) reason = messages.locked
+            if ((await StatusStore.loadForRead(cwd)).isLocked(filePath)) reason = messages.locked
             else {
               content = (await readText(cwd, filePath)).content
               if (sha256Hex(content) !== fileHits[0].hash) reason = messages.drifted
@@ -268,7 +268,7 @@ export class RenameOperations {
           } else {
             let failure = message
             try {
-              if ((await StatusStore.load(cwd)).isLocked(filePath)) failure = messages.locked
+              if ((await StatusStore.loadForRead(cwd)).isLocked(filePath)) failure = messages.locked
               else if (sha256Hex((await readText(cwd, filePath)).content) !== fileHits[0].hash) failure = messages.drifted
             } catch { /* 保留写入守卫的原始失败原因。 */ }
             results.push({ filePath, status: 'skipped', reason: failure })

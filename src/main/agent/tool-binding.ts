@@ -10,12 +10,11 @@
 //   指向未注册工具的条目静默失效，不会产生「配置里配了但模型看不到」的反向错觉——
 //   模型看到的目录与 guard 执法用的是同一份名单。
 // - 未登记条目的代理一律零工具（fail-closed）。内置代理的出厂面在 defaults/agents/tool-bindings.json，
-//   按交付范围逐代理差异化维护：正文事务族（chapter_*）只给 general/writer/global，出图
-//   （generate_image）只给 general/publish/global，读图（read_image）只给 general/research/publish/global；
-//   委派族只给 general/global（工作空间 AGENTS.md 有声明），其余差异以绑定表为准。
-// - 特例留痕：global 代理绑定 rename_scan 仅为 build-character 技能的工具依赖门放行（技能声明该
-//   工具时绑定表必须含它才对代理可见）——global 是列表域代理，rename-tools 对全局会话恒拒绝，
-//   「绑定即被拒」是预期形态，列表页路径只引导、不落盘。
+//   按交付范围逐代理差异化维护：正文事务族（chapter_*）只给小说域的 general/writer（剧本域走 script）；
+//   出图（generate_image）给两域 general/publish 与 global，读图（read_image）给两域
+//   general/research/publish 与 global；委派族（subagent/fork_subagent/delegate_task）只给两域
+//   general 与 global；rename_scan 给全部小说/剧本内置代理，global 绑定表不含它。
+//   绑定表是授权面的必要条件而非充分条件——会话域与运行注册表仍会再裁决。
 // - list_subagent_models（官方 subagent 工具族的模型发现面）刻意不入出厂绑定：委派会话的模型
 //   由目标代理在设置页的绑定裁决，模型无需（也不应）在运行期改道其它委派路由；未勾选即对
 //   模型不可见，是 fail-closed 的预期形态而非收口遗漏。

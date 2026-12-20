@@ -51,7 +51,14 @@ export const useChatStore = defineStore('chat', () => {
   }
   function releaseChatSlotIfDrained(): void {
     if (chatSlotPendingIds.size > 0) return
+    // 新发送受理窗口（sending）已重新占用槽位：陈旧待送达取消/送达不得在响应返回前清掉它
+    if (chatState.value === 'sending') return
     if (aiMode.activeMode === 'chat' && aiMode.taskId === null && activeTaskId.value === null) aiMode.clear('chat')
+  }
+  /** 会话切换/轮换：旧会话的待送达归属作废，无活动任务时一并释放空闲持槽 */
+  function clearChatSlotTracking(): void {
+    chatSlotPendingIds.clear()
+    releaseChatSlotIfDrained()
   }
 
   // 会话标识：随机 UUID 经 localStorage 按小说跨重启延续（dispose 契约「关闭后重新打开可恢复上下文」）。
@@ -133,6 +140,7 @@ export const useChatStore = defineStore('chat', () => {
     activeTaskId.value = null
     chatState.value = 'idle'
     sessionId.value = loadPersistedSessionId()
+    clearChatSlotTracking()
     rememberRestoredAgentIdentity()
     // 转录回填：模型上下文由主进程持久会话延续，转录按会话 ID 分槽（历史台账），恢复上次可见历史。
     // 无转录时必须清空为 []——store 是渲染进程单例，残留的上一本书消息会被随后的防抖落盘
@@ -195,6 +203,7 @@ export const useChatStore = defineStore('chat', () => {
     sessionId.value = crypto.randomUUID()
     pendingRestoredAgentId = null
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
+    clearChatSlotTracking()
   }
   // 状态
   const messages = ref<ChatMessage[]>([])
@@ -399,6 +408,7 @@ export const useChatStore = defineStore('chat', () => {
     activeTaskId.value = null
     chatState.value = 'idle'
     contextUsage.value = null
+    clearChatSlotTracking()
     sessionModelId.value = null
     sessionThinkingLevel.value = null
     // 切历史换的是会话上下文：上一会话的接线段不得带到新会话首轮
@@ -1110,6 +1120,7 @@ export const useChatStore = defineStore('chat', () => {
     activeTaskId.value = null
     chatState.value = 'idle'
     contextUsage.value = null
+    clearChatSlotTracking()
     if (messages.value.length === 0) {
       // 回退到空对话：转录槽与历史索引一并撤下。saveSessionRecord 对空列表是 no-op，
       // 旧转录留在槽里会让刷新后把已回退掉的对话复活，而主进程上下文已切到新种子
@@ -1300,6 +1311,8 @@ export const useChatStore = defineStore('chat', () => {
         interleaveSteerMessage(messages.value, pendingMessage.id, activeTaskId.value)
       }
       schedulePersistTranscript()
+      // 空闲受理窗的插话送达后已无待送达归属：回收本地持槽，避免 aiMode 永久占用 chat 互斥
+      releaseChatSlotIfDrained()
       return
     }
     const taskId = payload.taskId ?? payload.pendingId

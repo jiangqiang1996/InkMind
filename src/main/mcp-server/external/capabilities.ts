@@ -35,7 +35,7 @@ import { chapterBodyPath } from '../../agent/import-place.js'
 import { placeImportFromDisk } from '../../agent/import-ops.js'
 import { assertActiveImport, finishImport, resolveImportSources, stageImport } from '../../agent/import-staging.js'
 import { newMcpTaskId } from '../task-id.js'
-import { listTextFiles, listEntryNames, listOutlineFiles } from '../../fs/dir-listing.js'
+import { listTextFiles, listOutlineEntryStems, listOutlineFiles } from '../../fs/dir-listing.js'
 import { readCharacterGraph } from '../../fs/character-graph-store.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../../skills/body-inspect-context.js'
 import { writeLog } from '../../logger.js'
@@ -166,7 +166,7 @@ async function writingContext(novelPath: string, anchorRelPath: string): Promise
     listTextFiles(novelPath, dirs.mainText),
     listOutlineFiles(novelPath, dirs.mainOutline),
     listOutlineFiles(novelPath, dirs.volumeOutline),
-    listEntryNames(novelPath, dirs.volumeOutline),
+    listOutlineEntryStems(novelPath, dirs.volumeOutline),
     listOutlineFiles(novelPath, dirs.chapterOutline),
   ])
   const plan = planWritingContext({
