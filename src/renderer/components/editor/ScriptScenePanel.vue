@@ -45,6 +45,10 @@
         <button type="button" class="script-chip" :disabled="locked" title="插入音效" @click="emit('insert', '音效：\n')">+ 音效</button>
         <button type="button" class="script-chip" :disabled="locked" title="插入音乐" @click="emit('insert', '音乐：\n')">+ 音乐</button>
         <button type="button" class="script-chip" :disabled="locked" title="插入镜头" @click="emit('insert', '镜头：\n')">+ 镜头</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入美术/灯光" @click="emit('insert', '美术：\n')">+ 美术</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入角色造型/声线" @click="emit('insert', '造型：\n')">+ 造型</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入关键道具" @click="emit('insert', '道具：\n')">+ 道具</button>
+        <button type="button" class="script-chip" :disabled="locked" title="插入视觉特效" @click="emit('insert', '特效：\n')">+ 特效</button>
         <button type="button" class="script-chip" :disabled="locked" title="插入转场（符号 -&gt;）" @click="emit('insert', '-> \n')">+ 转场</button>
       </div>
 

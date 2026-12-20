@@ -23,6 +23,10 @@ const subtitleMark = Decoration.mark({ class: 'cm-script-subtitle' })
 const sfxMark = Decoration.mark({ class: 'cm-script-sfx' })
 const musicMark = Decoration.mark({ class: 'cm-script-music' })
 const shotMark = Decoration.mark({ class: 'cm-script-shot' })
+const artMark = Decoration.mark({ class: 'cm-script-art' })
+const stylingMark = Decoration.mark({ class: 'cm-script-styling' })
+const propMark = Decoration.mark({ class: 'cm-script-prop' })
+const vfxMark = Decoration.mark({ class: 'cm-script-vfx' })
 
 const SCENE_LINE_RE = /^(?:场(?:景)?(?:\s|\d|[：:、.．]|$)|\d+\s*[.、．]\s*(?:内景|外景|内外景|内\/外|外\/内|内外|内|外))/
 const CAST_LINE_RE = /^(?:人物|角色|出场人物|登场人物|出场)[：:]/
@@ -33,6 +37,10 @@ const SUBTITLE_LINE_RE = /^(?:字幕|屏幕文字|屏幕字幕|画外字幕|片�
 const SFX_LINE_RE = /^(?:音效|效果音|SFX)[：:]/i
 const MUSIC_LINE_RE = /^(?:音乐|配乐|BGM|MUSIC)[：:]/i
 const SHOT_LINE_RE = /^(?:镜头|景别|运镜|分镜)[：:]/
+const ART_LINE_RE = /^(?:美术|场景美术|场景环境|环境|置景|灯光|光影|光线)[：:]/
+const STYLING_LINE_RE = /^(?:造型|角色造型|人物造型|服装|服装造型|声线|音色)[：:]/
+const PROP_LINE_RE = /^(?:道具|关键道具)[：:]/
+const VFX_LINE_RE = /^(?:特效|视效|视觉效果|VFX)[：:]/i
 
 function buildDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>()
@@ -62,6 +70,14 @@ function buildDecorations(view: EditorView): DecorationSet {
         markLine(musicMark)
       } else if (SHOT_LINE_RE.test(text)) {
         markLine(shotMark)
+      } else if (ART_LINE_RE.test(text)) {
+        markLine(artMark)
+      } else if (STYLING_LINE_RE.test(text)) {
+        markLine(stylingMark)
+      } else if (PROP_LINE_RE.test(text)) {
+        markLine(propMark)
+      } else if (VFX_LINE_RE.test(text)) {
+        markLine(vfxMark)
       } else {
         const cue = text.match(/^([^：:（(]{1,24})(?:[（(][^）)]*[）)])?[：:]/)
         if (cue && isScriptDialogueCue(cue[1].trim())) builder.add(line.from, line.from + cue[0].length, dialogueMark)

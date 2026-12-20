@@ -443,6 +443,10 @@ a.md-link:hover {
 .cm-script-sfx { color: var(--ink-cat-orange); }
 .cm-script-music { color: var(--ink-cat-pink); }
 .cm-script-shot { color: var(--ink-cat-violet); }
+.cm-script-art { color: var(--ink-cat-emerald); }
+.cm-script-styling { color: var(--ink-cat-pink); }
+.cm-script-prop { color: var(--ink-cat-orange); }
+.cm-script-vfx { color: var(--ink-cat-violet); }
 /* 剧本源码实时结构诊断：错误/提示所在行整行标记，配合源码状态条定位 */
 .cm-script-line-error { background: color-mix(in srgb, var(--ink-error) 12%, transparent); box-shadow: inset 3px 0 0 var(--ink-error); }
 .cm-script-line-warning { background: color-mix(in srgb, var(--ink-warning) 10%, transparent); box-shadow: inset 3px 0 0 var(--ink-warning); }

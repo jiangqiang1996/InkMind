@@ -29,12 +29,14 @@ vi.mock('electron', () => ({
       handlers.set(channel, handler)
     })
   },
-  // PDF 导出车道：隐藏窗口加载 HTML 后 printToPDF；测试只验证装配与写盘
+  // PDF 导出车道：隐藏窗口加载临时 HTML 后 printToPDF；测试只验证装配与写盘
   BrowserWindow: class {
     webContents = {
       printToPDF: vi.fn().mockResolvedValue(Buffer.from('%PDF-1.4 test')),
       executeJavaScript: vi.fn().mockResolvedValue(true),
+      setBackgroundThrottling: vi.fn(),
     }
+    loadFile = vi.fn().mockResolvedValue(undefined)
     loadURL = vi.fn().mockResolvedValue(undefined)
     isDestroyed = vi.fn(() => false)
     destroy = vi.fn()
@@ -1125,11 +1127,16 @@ describe('registerEditorIpc 补充覆盖', () => {
       const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
       const out = join(dir, 'out-pdf-write-fail.pdf')
       mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
-      mockFsWriteFile.mockRejectedValueOnce(new Error('磁盘已满'))
+      // 第一次写临时 HTML 成功，第二次写临时 PDF 失败
+      mockFsWriteFile
+        .mockImplementationOnce((...args: unknown[]) => fspReal.writeFile(...args))
+        .mockRejectedValueOnce(new Error('磁盘已满'))
 
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('磁盘已满')
 
-      const [tempPath, options] = mockFsRm.mock.calls[0] as [string, { force?: boolean }]
+      const targetCall = mockFsRm.mock.calls.find(([target]) => String(target).includes(`${out}.tmp-`)) as [string, { force?: boolean }]
+      expect(targetCall).toBeTruthy()
+      const [tempPath, options] = targetCall
       expect(tempPath).toContain(`${out}.tmp-`)
       expect(options).toEqual({ force: true })
       expect(existsSync(out)).toBe(false)
@@ -1140,11 +1147,17 @@ describe('registerEditorIpc 补充覆盖', () => {
       const out = join(dir, 'out-pdf-rename-fail.pdf')
       mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
       mockFsRename.mockRejectedValueOnce(new Error('重命名失败'))
-      mockFsRm.mockRejectedValueOnce(new Error('临时文件清理失败'))
+      // 临时目录清理不受影响，只有目标 PDF 的临时文件清理拒绝
+      mockFsRm.mockImplementation((...args: unknown[]) => {
+        if (String(args[0]).includes(`${out}.tmp-`)) return Promise.reject(new Error('临时文件清理失败'))
+        return fspReal.rm(...args)
+      })
 
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('重命名失败')
 
-      const [tempPath, options] = mockFsRm.mock.calls[0] as [string, { force?: boolean }]
+      const targetCall = mockFsRm.mock.calls.find(([target]) => String(target).includes(`${out}.tmp-`)) as [string, { force?: boolean }]
+      expect(targetCall).toBeTruthy()
+      const [tempPath, options] = targetCall
       expect(tempPath).toContain(`${out}.tmp-`)
       expect(options).toEqual({ force: true })
       expect(existsSync(out)).toBe(false)

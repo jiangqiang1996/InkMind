@@ -471,6 +471,40 @@ BGM：鼓点逼近
     expect(again.scenes.map(shapeOf)).toEqual(doc.scenes.map(shapeOf))
   })
 
+  it('制作级要素（美术/灯光、造型/声线、道具、特效）识别为结构化块并保留原始标签往返', () => {
+    const doc = parseScript(`〔集〕第1集 夜雨
+
+场1 内景 老宅书房 夜
+人物：沈砚、管家
+美术：民国书房，深色木窗，煤油灯暖黄侧光
+灯光：雨夜冷光从窗缝透入
+造型：沈砚，二十多岁，清瘦，深灰长衫，声线低沉
+声线：管家，沙哑缓慢
+道具：煤油灯，铜座玻璃罩，灯芯半干
+特效：灯焰骤亮，火星四散后收回
+镜头：中景 沈砚坐在黑暗里
+> 雨点砸在窗棂上。
+`)
+    expect(doc.scenes[0].blocks.map(block => block.type)).toEqual(['art', 'art', 'styling', 'styling', 'prop', 'vfx', 'shot', 'action'])
+    expect(doc.scenes[0].blocks[0]).toMatchObject({ type: 'art', label: '美术', text: '民国书房，深色木窗，煤油灯暖黄侧光' })
+    expect(doc.scenes[0].blocks[1]).toMatchObject({ type: 'art', label: '灯光', text: '雨夜冷光从窗缝透入' })
+    expect(doc.scenes[0].blocks[3]).toMatchObject({ type: 'styling', label: '声线', text: '管家，沙哑缓慢' })
+    expect(doc.scenes[0].blocks[4]).toMatchObject({ type: 'prop', label: '道具', text: '煤油灯，铜座玻璃罩，灯芯半干' })
+    expect(doc.scenes[0].blocks[5]).toMatchObject({ type: 'vfx', label: '特效', text: '灯焰骤亮，火星四散后收回' })
+    // 制作级标签不得被误判成对白角色或触发格式警告
+    expect(doc.issues.filter(issue => issue.severity === 'error')).toEqual([])
+    const text = serializeScript(doc)
+    expect(text).toContain('美术：民国书房，深色木窗，煤油灯暖黄侧光')
+    expect(text).toContain('灯光：雨夜冷光从窗缝透入')
+    expect(text).toContain('声线：管家，沙哑缓慢')
+    expect(text).toContain('道具：煤油灯，铜座玻璃罩，灯芯半干')
+    expect(text).toContain('特效：灯焰骤亮，火星四散后收回')
+    const again = parseScript(text)
+    expect(again.scenes[0].blocks.map(block => [block.type, block.label, block.text]))
+      .toEqual(doc.scenes[0].blocks.map(block => [block.type, block.label, block.text]))
+    expect(doc.stats.actionWords).toBeGreaterThan(0)
+  })
+
   it('粘贴稿宽容：旧符号动作/转场仍可解析，落盘归一为文字标签', () => {
     const doc = parseScript(`〔集〕第1集 旧稿
 
