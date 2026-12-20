@@ -28,7 +28,6 @@ import { tmpdir } from 'node:os'
 import YAML from 'yaml'
 import { launchElectronSession, closeElectronSession, e2eResultsRoot, setViewport, type ElectronSession } from './helpers/electron-session'
 import { mockAuthMap } from './helpers/mock-credentials'
-import { novelDir } from './helpers/workspace'
 import { readFactoryJson, factoryToolBindingsWith } from './fixtures/factory-json'
 import { writeAgentPresetsFixture } from './helpers/agent-presets'
 
@@ -56,13 +55,6 @@ const SETTLE_PREFIX: Record<string, string> = {
   web_search: '联网搜索完成',
   mcp__probe__echo: 'MCP 回显确认',
 }
-/** 同工具多剧本时的按剧本判据（get_current_file：选中态要求可用；删除后要求不可用——
- *  若删除后仍返回 dataUsable=true，说明工具把已删文件当成了当前文件，用例以 TOOL-ERROR 暴露） */
-const SCRIPT_SETTLE: Record<string, { needle: string; prefix: string }> = {
-  '【剧本:gcf-选中】': { needle: '"dataUsable":true', prefix: '选中文件裁决' },
-  '【剧本:gcf-已删】': { needle: '"dataUsable":false', prefix: '删除后裁决' },
-}
-
 /** 剧本内的单次工具调用形状 */
 interface ScriptedCall { name: string; args: Record<string, unknown> }
 
@@ -72,15 +64,11 @@ const SCRIPTS: Record<string, ScriptedCall> = {
   '【剧本:subagent】': { name: 'subagent', args: { description: '子代理探针', prompt: '回复一句话：子代理收到。' } },
   '【剧本:web】': { name: 'web_search', args: { queries: ['墨灵 测试查询'] } },
   '【剧本:mcp】': { name: 'mcp__probe__echo', args: { message: '墨灵MCP探针' } },
-  '【剧本:gcf-选中】': { name: 'get_current_file', args: {} },
-  '【剧本:gcf-已删】': { name: 'get_current_file', args: {} },
 }
-/** 工具结果回传后的收束回复：OK/TOOL-ERROR 由真实工具结果内容是否含特征子串决定
- *  （剧本级判据优先于工具名级：同工具不同剧本的期望各不相同） */
-function settleText(toolName: string, toolText: string, scriptKey?: string): string {
-  const scripted = scriptKey ? SCRIPT_SETTLE[scriptKey] : undefined
-  const prefix = scripted?.prefix ?? SETTLE_PREFIX[toolName] ?? '剧本收束'
-  const needle = scripted?.needle ?? SETTLE_NEEDLES[toolName]
+/** 工具结果回传后的收束回复：OK/TOOL-ERROR 由真实工具结果内容是否含特征子串决定 */
+function settleText(toolName: string, toolText: string): string {
+  const prefix = SETTLE_PREFIX[toolName] ?? '剧本收束'
+  const needle = SETTLE_NEEDLES[toolName]
   const verdict = needle && toolText.includes(needle) ? 'OK' : 'TOOL-ERROR'
   // 失败时把工具结果头部带入回复：UI 快照即排障证据，免二次复跑
   const excerpt = verdict === 'OK' ? '' : `（工具结果：${toolText.slice(0, 120)}）`
@@ -182,7 +170,7 @@ function startMockServer(): Promise<http.Server> {
             : completionNotice
               ? `子代理任务完成：${lastUserText.includes('自我介绍') ? 'OK' : 'TOOL-ERROR'}。`
               : key
-                ? settleText(calledName || SCRIPTS[key].name, toolTexts, key)
+                ? settleText(calledName || SCRIPTS[key].name, toolTexts)
                 : userText.includes('【剧本:bulk】')
                   ? '批量载荷文本，用于构造可压缩历史。'.repeat(3000)
                   : hasHistory ? 'CONTEXT_OK：上下文延续确认。' : '这是墨灵 mock 模型的回复（含自我介绍）。'
@@ -443,43 +431,6 @@ test('S7 MCP official-direct：mcp__ 工具直注并回显收束', async () => {
   await waitForTurnSettled(panel)
   const content = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
   expect(content).toContain('MCP 回显确认：OK')
-})
-
-test('S9 当前选中文件删除后：工具按实盘裁决，绝不把已删文件报成可用', async () => {
-  // 新书目录树初始为空：落盘一个待选文件并经 fs watcher 推送上树
-  const outlineDir = join(novelDir(session, novelName), '总纲')
-  const outlinePath = join(outlineDir, '00-总纲.md')
-  await mkdir(outlineDir, { recursive: true })
-  await writeFile(outlinePath, '# 总纲\n\nS9 预置：待删除的选中文件。', 'utf-8')
-  const sidebar = workspace.locator('.workspace-sidebar')
-  const fileNode = sidebar.locator('.file-tree-name', { hasText: '00-总纲.md' }).first()
-  // 目录树默认折叠：先等「总纲」目录节点上树，未展开时展开一次（已展开则文件节点直接可见）
-  const dirNode = sidebar.locator('.file-tree-node.is-directory', { hasText: '总纲' }).first()
-  await expect(dirNode).toBeVisible({ timeout: 20_000 })
-  if (!(await fileNode.isVisible().catch(() => false))) await dirNode.click()
-  await expect(fileNode).toBeVisible({ timeout: 20_000 })
-  await fileNode.click()
-
-  // ① 选中态：模型调 get_current_file → dataUsable=true（确立工具链真的有数据可取，用例才有判别力）
-  await sendChat('【剧本:gcf-选中】请读取当前选中文件。')
-  let content = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
-  expect(content, `选中态应先给出可用裁决：${content.slice(0, 200)}`).toContain('选中文件裁决：OK')
-
-  // ② 树内删除（右键菜单「删除」→ 确认对话框）：渲染层可能留陈旧选中，工具必须按磁盘实盘裁决
-  await fileNode.click({ button: 'right' })
-  const menu = workspace.locator('.tree-context-menu')
-  await expect(menu).toBeVisible({ timeout: 10_000 })
-  await menu.getByRole('menuitem', { name: '删除' }).click()
-  const dialog = workspace.locator('.n-dialog')
-  await expect(dialog).toBeVisible({ timeout: 10_000 })
-  await dialog.getByRole('button', { name: '删除', exact: true }).click()
-  await expect(fileNode).toHaveCount(0, { timeout: 10_000 })
-  expect(existsSync(outlinePath), '删除应已落盘（磁盘上没有该文件）').toBe(false)
-
-  // ③ 已删态：同一工具再调 → dataUsable=false（缺失或未选中皆可，但绝不能是可用的已删文件）
-  await sendChat('【剧本:gcf-已删】请再次读取当前选中文件。')
-  content = (await workspace.locator('.chat-message.assistant').last().locator('.message-content').allTextContents()).join('')
-  expect(content, `删除后必须裁决为不可用：${content.slice(0, 200)}`).toContain('删除后裁决：OK')
 })
 
 test('S8 全程无渲染进程报错', async () => {

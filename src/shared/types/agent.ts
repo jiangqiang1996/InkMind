@@ -255,21 +255,6 @@ export interface ResolveByPathResponse {
   matchedPrefix: string | null
 }
 
-/**
- * 渲染层上报当前选中项（小说窗口的目录树选中项）。
- *
- * path 为工作空间相对路径；目录以尾斜杠结尾（树节点口径）。
- * null 表示用户明确未选中任何条目——与「尚未上报过」区分，两者对工具的语义不同。
- */
-export interface CurrentFileSetRequest {
-  path: string | null
-}
-
-/** 上报是否被接受（形状非法时 accepted=false 且不覆盖既有值） */
-export interface CurrentFileSetResponse {
-  accepted: boolean
-}
-
 export interface AgentListResponse {
   agents: AgentMeta[]
 }

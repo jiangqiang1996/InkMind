@@ -79,8 +79,6 @@ import type {
   AgentClearSessionResponse,
   ResolveByPathRequest,
   ResolveByPathResponse,
-  CurrentFileSetRequest,
-  CurrentFileSetResponse,
   AgentListResponse,
   AgentErrorPayload,
   TextDeltaPayload,
@@ -300,9 +298,6 @@ declare global {
       /** 回退到已生效消息（fork atSeq）：渲染层随后截断本地对话，下一条消息从回退点继续 */
       forkSession: (data: AgentForkRequest) => Promise<AgentForkResponse>
       resolveByPath: (data: ResolveByPathRequest) => Promise<ResolveByPathResponse>
-      /** 上报当前选中项（工作台目录树选中变化时调用；path 为 null 表示用户未选中任何条目）。
-       *  accepted=false 表示路径形状非法且既有值未被覆盖（渲染层据此留痕） */
-      setCurrentFile: (data: CurrentFileSetRequest) => Promise<CurrentFileSetResponse>
       /** 查询代理生效模型（会话前上下文用量条预览）；未绑定且无全局默认时 model 为 null。
        *  modelId 传入临时覆盖时返回该模型的展示元数据（预览口径与请求装配同源） */
       effectiveModel: (data: { agentId: string; modelId?: string }) => Promise<EffectiveModelResponse>

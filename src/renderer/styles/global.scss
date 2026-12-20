@@ -218,9 +218,14 @@ select {
   transition: all var(--ink-duration-fast);
 }
 
-.ink-scope-action:hover {
+.ink-scope-action:hover:not(:disabled) {
   background: var(--ink-accent-soft);
   border-color: var(--ink-accent);
+}
+
+.ink-scope-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 // ── 列表页头部「导入小说」来源下拉的选项（AppHeader.vue 自绘节点）──

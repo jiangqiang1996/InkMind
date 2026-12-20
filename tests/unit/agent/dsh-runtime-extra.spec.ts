@@ -612,6 +612,7 @@ const {
   mockRegisterInkMindGlobalTools,
   mockSetAgentIdentity,
   mockInjectDirectoryGuide,
+  mockInjectTaskScopePolicy,
   mockInjectReadPolicy,
   mockInjectWordCountPolicy,
   mockBuildWordCountPolicy,
@@ -644,6 +645,7 @@ const {
       h.state.identities.set(agent, identity)
     }),
     mockInjectDirectoryGuide: vi.fn(),
+    mockInjectTaskScopePolicy: vi.fn(),
     mockInjectReadPolicy: vi.fn(),
     mockInjectWordCountPolicy: vi.fn(),
     // 字数约束文本：桩镜像真实契约——区间缺失时返回 null（不注入）
@@ -777,6 +779,7 @@ import { identityForSignal } from '../../../src/main/agent/fs-context'
 
 vi.mock('../../../src/main/agent/workspace-context', () => ({
   injectDirectoryGuide: mockInjectDirectoryGuide,
+  injectTaskScopePolicy: mockInjectTaskScopePolicy,
   injectReadPolicy: mockInjectReadPolicy,
   injectWordCountPolicy: mockInjectWordCountPolicy,
   injectWritingPolicy: vi.fn(),
@@ -2127,7 +2130,12 @@ describe('createDshSession 装配', () => {
       onWrite,
       directoryGuide: '目录指南文本',
     })
-    // 读取范围段先于目录指南注入（系统提示词硬边界；工具权限不变）
+    // 任务范围与读取范围段先于目录指南注入（系统提示词硬边界；工具权限不变）
+    expect(mockInjectTaskScopePolicy).toHaveBeenCalledWith(
+      agentCtx.systemPrompt,
+      expect.stringContaining('【任务范围｜硬边界】'),
+    )
+    expect(identity.taskScopePolicyText).toContain('引用当前文件')
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(
       agentCtx.systemPrompt,
       expect.stringContaining('【默认读取域｜小说正文】'),
@@ -3078,7 +3086,9 @@ describe('官方子代理身份桥', () => {
       taskId: 't1',
     }))
     expect(mockInjectDirectoryGuide).toHaveBeenCalledWith(childCtx.systemPrompt, '目录指南文本')
-    // 读取范围随父身份继承（同一 agentId 的委派会话同一边界）
+    // 任务范围与读取范围随父身份继承（同一 agentId 的委派会话同一边界）
+    expect(childIdentity.taskScopePolicyText).toContain('【任务范围｜硬边界】')
+    expect(mockInjectTaskScopePolicy).toHaveBeenCalledWith(childCtx.systemPrompt, childIdentity.taskScopePolicyText)
     expect(childIdentity.readPolicyText).toContain('【默认读取域｜小说正文】')
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(childCtx.systemPrompt, childIdentity.readPolicyText)
     // 子代理字数口径随父代理（同一份已组装文本，不再二次读写作参数设置）

@@ -518,6 +518,11 @@ interface UiConfig {
   }
   /** 上下文挂载入口文案（小说窗口右栏与列表窗全局助手共用同一组标签与无障碍名） */
   contextScopeBar: {
+    currentFileLabel: string
+    currentFileAria: string
+    currentFileTitle: string
+    currentFileAttachedTitle: string
+    currentFileUnavailableTitle: string
     workspaceLabel: string
     workspaceAria: string
     workspaceTitle: string
@@ -768,8 +773,6 @@ export interface IpcChannelNames {
   AGENT_NEW_SESSION: string
   AGENT_ABORT: string
   AGENT_RESOLVE_BY_PATH: string
-  /** 渲染层上报当前选中项（get_current_file 工具的数据源） */
-  AGENT_CURRENT_FILE_SET: string
   AGENT_LIST: string
   AGENT_TEXT_DELTA: string
   AGENT_REASONING: string
@@ -1039,6 +1042,18 @@ interface AgentReadPolicyConfig {
   scriptContextAgentIds: AgentId[]
 }
 
+/** 任务范围策略（系统提示词硬边界；决定任务对象与候选范围，不改变读取权限） */
+interface AgentTaskScopePolicyConfig {
+  /** 由内容类型推断范围时，候选数超过该阈值先向用户确认是否全部处理 */
+  confirmFileThreshold: number
+  /** 交互会话的任务范围规则 */
+  rules: string
+  /** 无人值守会话的范围规则（不向用户提问） */
+  unattendedRules: string
+  /** 浮窗绑定文件上下文模板（{path} 为宿主绑定文件路径） */
+  floatingBindingTemplate: string
+}
+
 interface AgentRegistryConfig {
   /** 小说通用代理 ID（小说领域技能全集豁免） */
   novelGeneralId: AgentId
@@ -1089,6 +1104,8 @@ interface AgentRegistryConfig {
   delegationToolNames: string[]
   /** 读取范围策略（系统提示词硬边界；不改变工具权限） */
   readPolicy: AgentReadPolicyConfig
+  /** 任务范围策略（系统提示词硬边界；决定未点名请求的候选范围与批量确认阈值） */
+  taskScopePolicy: AgentTaskScopePolicyConfig
   /** 工具绑定面板的说明文案（绑定即授权，未绑定对代理完全不可见） */
   bindingNote: string
   /** 系统命令工具的风险提示文案 */
@@ -1412,6 +1429,8 @@ interface LimitsConfig {
   thinkCloseTags: string[]
   /** 系统提示词注入排序（目录指南注入位置契约） */
   directoryGuideOrder: number
+  /** 任务范围系统提示段排序（persona 之后、读取范围之前） */
+  taskScopePolicyOrder: number
   /** 读取范围系统提示段排序（persona 之后、官方 plan/tool 段之前） */
   readPolicyOrder: number
   /** 章节字数硬约束注入排序（目录指南之后的系统提示上下文优先级） */
@@ -3044,14 +3063,6 @@ interface SettingsFormText {
   envValuePlaceholder: string
   envAdd: string
 }
-/** 当前选中文件工具（get_current_file）的回话术：三种「拿不到」各有各的原因与话术 */
-interface CurrentFileMessages {
-  noSelection: string
-  directorySelected: string
-  missing: string
-  channelNotReady: string
-}
-
 /** 设置窗口段（界面文案 + 供应商表单文案 + 官方目录覆盖层） */
 interface SettingsConfig {
   ui: SettingsUiText
@@ -3398,8 +3409,6 @@ export interface AppConstants {
   novelImport: NovelImportConfig
   /** 图像生成段（封面图片生成） */
   imageGeneration: ImageGenerationConfig
-  /** 当前选中文件工具的「拿不到」话术（真源 defaults/constants.json currentFile） */
-  currentFile: CurrentFileMessages
   /** 设置窗口段（界面文案/供应商表单文案单源） */
   settings: SettingsConfig
   /** 版本预览段（diff 上下文与行数缺省） */

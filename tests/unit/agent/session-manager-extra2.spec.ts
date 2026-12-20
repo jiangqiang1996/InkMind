@@ -947,6 +947,32 @@ describe('runChat 装配与守卫', () => {
     expect(lastSessionOptions!.agentId).toBe('novel-character')
   })
 
+  it('浮窗对话注入绑定文件上下文：宿主直接给出路径，不依赖当前文件工具', async () => {
+    captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
+    const { taskId } = await chatN(manager, 'novel1', {
+      agentId: WRITER,
+      text: '优化台词',
+      sourcePath: '正文/a.txt',
+      floating: true,
+    })
+    await waitForDone(wm, taskId)
+    const prefix = (lastSessionOptions!.persona as { prefix?: string } | undefined)?.prefix ?? ''
+    expect(prefix).toContain('【浮窗绑定文件】')
+    expect(prefix).toContain('正文/a.txt')
+  })
+
+  it('右栏对话即使带打开文件 sourcePath 也不注入浮窗绑定上下文', async () => {
+    captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
+    const { taskId } = await chatN(manager, 'novel1', {
+      agentId: WRITER,
+      text: '优化正文台词',
+      sourcePath: '正文/a.txt',
+    })
+    await waitForDone(wm, taskId)
+    const prefix = (lastSessionOptions!.persona as { prefix?: string } | undefined)?.prefix ?? ''
+    expect(prefix).not.toContain('【浮窗绑定文件】')
+  })
+
   it('浮窗 + 选中文本：选区随会话装配传递', async () => {
     captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
     const { taskId } = await chatN(manager, 'novel1', {

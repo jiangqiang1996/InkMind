@@ -9,7 +9,6 @@ import { listCustomAgents } from '../fs/custom-agent-store.js'
 import type { SupportedActionType, PendingDelivery } from '../../shared/types/index.js'
 import type { VersionListItem } from '../../shared/types/version.js'
 import { SessionManager } from '../agent/session-manager.js'
-import { clearCurrentFile, reportCurrentFile } from '../agent/current-file.js'
 import { writeLog } from '../logger.js'
 import { loadDshRuntime } from '../agent/dsh-runtime-loader.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
@@ -222,11 +221,6 @@ export function registerAgentIpc(windowManager: WindowManager): void {
   attachApprovalWindowManager(windowManager)
   windowManager.onNovelWindowClosed(cancelApprovalsForNovel)
 
-  // 当前选中文件镜像随窗释放：窗口关掉后不存在「用户正在看哪个文件」，
-  // 留着残值会让关窗期间在途的后台任务（委派/工作流）读到一条已无对应的选中项。
-  // 重开窗口时渲染层 onMounted 会补报一次，值只来自新会话的真实操作。
-  windowManager.onNovelWindowClosed(clearCurrentFile)
-
   // 问答卡作答回填：requestId 归属必须是发送方窗口对应小说（防跨窗代答他会话提问）
   ipcMain.handle(C().ipcChannels.AGENT_QUESTION_ANSWER, async (event, data: unknown) => {
     const input = requireRecord(data, '问答作答参数无效')
@@ -433,17 +427,6 @@ export function registerAgentIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.AGENT_RESOLVE_BY_PATH, async (event, data: unknown) => {
     const input = requireRecord(data, '路径解析参数无效')
     return sessionManager.resolveByPath(requireNovelId(windowManager, event), requireWorkspacePath(input.path, '路径无效'))
-  })
-
-  // 当前选中文件上报：渲染层目录树选中变化时推一次（切标签 / 点树都会推）。
-  // 形状非法时 accepted=false 且不覆盖既有值（脏上报不得清掉合法选中），
-  // 渲染层据此留痕；不抛错——上报是背景同步，失败不该打断用户手上的编辑动作。
-  ipcMain.handle(C().ipcChannels.AGENT_CURRENT_FILE_SET, (event, data: unknown) => {
-    const novelId = requireNovelId(windowManager, event)
-    const input = optionalRecord(data, '当前文件上报参数无效')
-    const accepted = reportCurrentFile(novelId, input?.path ?? null)
-    if (!accepted) writeLog('warn', 'main', `[agent] 当前选中文件上报被拒（路径形状非法）: novel=${novelId}`)
-    return { accepted }
   })
 
   ipcMain.handle(C().ipcChannels.AGENT_LIST, async (event) => {

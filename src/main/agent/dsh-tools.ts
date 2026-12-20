@@ -8,7 +8,7 @@
 // 不存在第三套按代理区分的路径或工具规则。
 import { existsSync, realpathSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
-import { basename, join, relative, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import type { Stats } from 'node:fs'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { createGetSelectionTool } from './selection-tool.js'
@@ -27,7 +27,6 @@ import { isSafeRelativePath } from '../../shared/rel-path.js'
 import { inspectBody, type FlavorLexicon } from '../../shared/body-inspect.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
 import { pathIsWithin, toNativePosix, validatePath, WorkspaceBoundaryError, type FencedPath } from '../fs/path-fence.js'
-import { getCurrentFile } from './current-file.js'
 import { checkChapterTitles, checkWorkspaceChapterTitles } from '../fs/chapter-title-check.js'
 import type { ChapterTitleScope } from '../../shared/chapter-title-uniqueness.js'
 import { writeLog } from '../logger.js'
@@ -205,6 +204,8 @@ export interface AgentIdentity {
   fileOutputInstructionText?: string
   /** 预构建的读取范围系统提示段（按代理默认域 + 会话交互性生成）。子会话经身份桥继承同一份 */
   readPolicyText?: string
+  /** 预构建的任务范围系统提示段（按会话交互性生成）。子会话经身份桥继承同一份 */
+  taskScopePolicyText?: string
   /** 预构建的目录指南文本（系统提示词注入；无文件能力时为 undefined） */
   directoryGuide?: string
   /** 预构建的章节字数硬约束文本（静态政策：区间由 count_words 与写入回执自动核对；
@@ -425,7 +426,6 @@ export function registerInkMindGlobalTools(ctx: {
   // 系统命令工具族（shell）由官方插件直注（dsh-pwsh-local/dsh-tool-pwsh 或 bash 对）：
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
-  disposers.push(ctx.tools.register(createGetCurrentFileTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
   // 写作参数已融入具体工具（count_words / 章节事务 / script（action=inspect）），不再有独立读取工具。
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
@@ -1944,58 +1944,6 @@ export function createCheckChapterTitlesTool() {
       } catch (error) {
         return errorText('EAGENT_MODEL', `${messages.failureMessage}: ${errorMessageOf(error)}`)
       }
-    },
-  })
-}
-
-/**
- * 当前选中文件（get_current_file）
- *
- * 解决的问题：模型在对话里看不到「用户现在在看哪个文件」。「帮我改一下当前正文」
- * 这类请求缺少指称对象，模型只能反问，或凭文件名/章节序号瞎猜一个。
- * 选中项（editor.selectedPath）只存在于渲染层 Pinia，主进程读不到，
- * 故由渲染层在选中变化时上报一次（agent:current-file-set），本工具读主进程镜像。
- *
- * 触发条件写进本工具的 description（与技能同一套做法：触发面在描述里，方法留正文）：
- * 用户说「当前内容 / 当前正文 / 当前大纲 / 当前设定…」这类指向手边正在看的内容时，
- * 先调本工具确定指称对象。用户没说具体文件名时，一律以本工具的返回为准。
- *
- * 判据顺序（每一步都给模型可直接转述给用户的中文原因，不把基础设施问题说成用户操作问题）：
- * 1. 通道未上报 → 窗口刚开/刚恢复，尚未收到选中项；
- * 2. 用户明确未选中 → 没有指称对象；
- * 3. 实盘核验（stat 走 identity.cwd）：路径已消失（外部删除/移动）或选中的是目录
- *    → 都不是「一个可处理的当前文件」，同样要用户确认。
- *    这两条不是额外功能：树节点的 path 对目录不带尾斜杠、外部可删文件，
- *    不核验就会把目录或死路径当成「当前文件」报出去，那是把缺陷当答案交出去。
- * 4. 命中文件 → 给出 path/name。
- *
- * 查看 diff 对比不影响本项：渲染层只上报目录树选中项，打开 diff 标签不改动它。
- */
-export function createGetCurrentFileTool() {
-  const messages = C().currentFile
-  return defineTool({
-    name: 'get_current_file',
-    description: '读取用户当前在小说工作台左侧目录树中选中的文件（工作空间相对路径）。触发条件：用户说「当前内容」「当前正文」「当前章节」「当前大纲」「当前设定」「当前档案」「当前这个文件」「这一章」「这段」「手边这份」等指向正在看的内容的说法，或任何没点名具体文件却要求处理/分析/改写/检测的请求时，必须先调用本工具确定指称对象，再据此读取与分析；绝不凭文件名或章节序号猜测。返回的 dataUsable 为 false 表示当前没有可用的当前文件（用户未选中任何条目、选中的是目录、或路径已失效），此时必须向用户确认具体文件或拒绝执行，不要自行挑选文件。查看 diff 对比不会改变该选中项。',
-    parameters: {},
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
-    async execute(_args, exec) {
-      const identity = getAgentIdentity(exec.agent)
-      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
-      const { path, initialized } = getCurrentFile(identity.scope.novelId)
-      if (!initialized) return result(JSON.stringify({ dataUsable: false, reason: 'channel_not_ready', message: messages.channelNotReady }))
-      if (!path) return result(JSON.stringify({ dataUsable: false, reason: 'no_current_file', message: messages.noSelection }))
-      // 实盘核验：树节点的 path 对目录不带尾斜杠，形状上与文件无从区分，唯一真源是磁盘
-      const absolute = resolve(identity.cwd, path)
-      let stats: Stats
-      try {
-        stats = await stat(absolute)
-      } catch {
-        return result(JSON.stringify({ dataUsable: false, reason: 'missing', path, message: messages.missing }))
-      }
-      if (stats.isDirectory()) {
-        return result(JSON.stringify({ dataUsable: false, reason: 'directory_selected', path, message: messages.directorySelected }))
-      }
-      return result(JSON.stringify({ dataUsable: true, path, name: basename(path) }))
     },
   })
 }
