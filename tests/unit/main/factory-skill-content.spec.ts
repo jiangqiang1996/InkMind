@@ -878,3 +878,93 @@ describe('技能合并与下线的出厂形态', () => {
     expect(paths).toContain('scripts/style-fingerprint.mjs')
   })
 })
+
+describe('角色设定必含年龄、性别与音色分类', () => {
+  const voiceRequired = ['男声/女声', '儿童/青少年/青年/中年/老年', '极低音/低音/中音/高音/极高音']
+
+  it('小说角色技能：年龄、性别必写，声线含三类分类且不再把年龄列为时变禁写项', async () => {
+    const { fields, body } = await readSkill('build-character')
+    expect(body).toContain('## 角色设定必含元素')
+    for (const term of ['年龄', '性别', ...voiceRequired]) expect(body, `build-character 应含「${term}」`).toContain(term)
+    expect(fields.description).toContain('年龄')
+    expect(fields.description).toContain('男声/女声')
+    expect(body).not.toContain('不该写进来**：随剧情推进会变的东西——年龄')
+  })
+
+  it('剧本角色技能与设定技能：角色表每名角色必须写明年龄、性别与完整声线', async () => {
+    for (const id of ['build-script-character', 'build-script-setting']) {
+      const { body } = await readSkill(id)
+      for (const term of ['年龄', '性别', ...voiceRequired]) {
+        expect(body, `${id} 应含「${term}」`).toContain(term)
+      }
+    }
+  })
+
+  it('视觉资产提取与外形规范：角色字段含年龄、性别与音色三项分类', async () => {
+    const { body } = await readSkill('extract-visual-assets')
+    const ref = (await readFile(join(skillsDir, 'extract-visual-assets', 'references', '资产外形规范.md'), 'utf-8')).replaceAll('\r\n', '\n')
+    for (const [label, text] of [['extract-visual-assets', body], ['资产外形规范', ref]] as const) {
+      for (const term of ['年龄', '性别', ...voiceRequired]) {
+        expect(text, `${label} 应含「${term}」`).toContain(term)
+      }
+    }
+  })
+
+  it('剧本写作、改编与体检技能同口径：造型写清年龄、性别与完整声线', async () => {
+    for (const id of ['write-script', 'adapt-to-script', 'script-doctor']) {
+      const { body } = await readSkill(id)
+      for (const term of ['年龄', '性别', ...voiceRequired]) {
+        expect(body, `${id} 应含「${term}」`).toContain(term)
+      }
+    }
+  })
+
+  it('宿主注入规则与项目指令同口径：角色设定与剧本造型都带年龄、性别和音色要求', async () => {
+    const novelSeed = C().paths.workspaceInstructionsSeedTemplates.novel
+    const screenplaySeed = C().paths.workspaceInstructionsSeedTemplates.screenplay
+    const scriptWhole = C().fileOutputInstructions.scriptWhole
+    const policy = C().writing.screenplayWritingPolicyInstruction
+    for (const [label, text] of [
+      ['小说项目指令', novelSeed],
+      ['剧本项目指令', screenplaySeed],
+      ['剧本写入规则', scriptWhole],
+      ['剧本宿主硬规则', policy],
+    ] as const) {
+      expect(text, `${label} 应含年龄`).toContain('年龄')
+      expect(text, `${label} 应含性别`).toContain('性别')
+      for (const term of voiceRequired) expect(text, `${label} 应含「${term}」`).toContain(term)
+    }
+    for (const text of [screenplaySeed, scriptWhole, policy]) expect(text).toContain('造型：')
+    const template = C().screenplay.characterTemplate
+    for (const term of ['年龄', '性别', ...voiceRequired]) expect(template, `角色表模板应含「${term}」`).toContain(term)
+  })
+
+  it('外部接入角色提示词与工作流节点同口径携带年龄、性别和音色要求', async () => {
+    const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
+    for (const file of [
+      'build-characters.md',
+      'character-card.md',
+      'create-screenplay.md',
+      'build-script-characters.md',
+      'build-screenplay-setting.md',
+      'write-script.md',
+      'adapt-screenplay.md',
+      'check-screenplay.md',
+    ]) {
+      const text = (await readFile(join(promptsDir, file), 'utf-8')).replaceAll('\r\n', '\n')
+      expect(text, `${file} 应含年龄`).toContain('年龄')
+      expect(text, `${file} 应含性别`).toContain('性别')
+      for (const term of voiceRequired) expect(text, `${file} 应含「${term}」`).toContain(term)
+    }
+    const externalInstructions = (await readFile(join(repoRoot, 'defaults', 'external-mcp', 'instructions.md'), 'utf-8')).replaceAll('\r\n', '\n')
+    expect(externalInstructions).toContain('年龄')
+    expect(externalInstructions).toContain('性别')
+    for (const term of voiceRequired) expect(externalInstructions, `外部 instructions 应含「${term}」`).toContain(term)
+    for (const rel of [['src', 'shared', 'workflow', 'templates.ts'], ['src', 'shared', 'workflow', 'presets.ts']]) {
+      const text = await readFile(join(repoRoot, ...rel), 'utf-8')
+      expect(text).toContain('年龄')
+      expect(text).toContain('性别')
+      for (const term of voiceRequired) expect(text, `${rel.join('/')} 应含「${term}」`).toContain(term)
+    }
+  })
+})
