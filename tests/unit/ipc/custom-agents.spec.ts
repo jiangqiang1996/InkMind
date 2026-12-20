@@ -117,7 +117,7 @@ function workflowDefinitionJson(name: string | undefined, agentId: string): stri
     graph: {
       nodes: [
         { kind: 'prompt', id: 'p-1', title: '执行', agentId },
-        { kind: 'review', id: 'r-1', title: '审查', agentId: C().workflow.defaultReviewerAgentId },
+        { kind: 'decision', id: 'd-1', title: '判断', instruction: '判断通过', agentId: C().agents.novelGeneralId },
       ],
     },
   })
@@ -174,7 +174,7 @@ describe('settings:customagent:save', () => {
   })
 
   it('ID 撞内置代理时拒绝落盘并回传 store 中文原因', async () => {
-    const result = await saveAgent({ agent: draft({ id: C().agents.generalId }) })
+    const result = await saveAgent({ agent: draft({ id: C().agents.novelGeneralId }) })
     expect(result).toEqual({ success: false, reason: MESSAGES().duplicateId })
     expect(broadcast).not.toHaveBeenCalled()
     expect((await listAgents()).agents).toEqual([])
@@ -244,7 +244,7 @@ describe('settings:customagent:delete', () => {
     const dir = await seedWorkflowDir('小说壬')
     await writeFile(join(dir, '嵌套.json'), JSON.stringify({
       name: '嵌套工作流',
-      graph: { nodes: [{ kind: 'prompt', agentId: 'general' }, { kind: 'review', agentId: 'my-agent' }] },
+      graph: { nodes: [{ kind: 'prompt', agentId: 'novel-general' }, { kind: 'decision', agentId: 'my-agent' }] },
     }), 'utf-8')
 
     const result = await deleteAgent({ id: 'my-agent' })
@@ -286,7 +286,7 @@ describe('settings:customagent:delete', () => {
   })
 
   it('系统预设代理不可删除', async () => {
-    await expect(deleteAgent({ id: C().agents.generalId }))
+    await expect(deleteAgent({ id: C().agents.novelGeneralId }))
       .resolves.toEqual({ success: false, reason: MESSAGES().builtinDeleteRejected })
     expect(broadcast).not.toHaveBeenCalled()
   })

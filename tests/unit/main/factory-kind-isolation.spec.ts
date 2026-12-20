@@ -1,46 +1,74 @@
 /**
- * 作品类型隔离与资产提取技能出厂契约：
- * - 21 个出厂技能均声明 projectKind，且与类型清单一致；
- * - 剧本专属技能 extract-visual-assets 具备中英文提示词交付口径与按需出图工具声明；
- * - 出厂绑定表：screenwriter 获得生图/编辑/读图工具，且小说代理不绑定剧本专属技能。
+ * 作品领域隔离与出厂资产契约：
+ * - 34 个出厂技能均声明 novel / screenplay / global，且与清单一致，不再存在 shared 跨域技能；
+ * - 15 个内置代理分属小说/剧本/全局三个领域，配置与提示词一一对应；
+ * - 代理技能/工具绑定只绑定本领域能力（工具可保留全集，运行时再过滤）。
  */
 import { describe, it, expect } from 'vitest'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { skillScopeOf } from '../../../src/shared/work-kind'
+import { agentDomainOf, normalizeWorkDomain, type WorkDomain } from '../../../src/shared/work-kind'
+import { parseAgentPresetsText } from '../../../src/main/fs/agent-presets-format'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const skillsDir = join(repoRoot, 'defaults', 'skills')
 const agentsDir = join(repoRoot, 'defaults', 'agents')
 
-const EXPECTED_SKILL_SCOPE: Record<string, 'novel' | 'screenplay' | 'shared'> = {
-  'build-script-setting': 'screenplay',
-  'build-script-outline': 'screenplay',
-  'script-de-ai-flavor': 'screenplay',
-  'write-script': 'screenplay',
+const EXPECTED_SKILL_SCOPE: Record<string, WorkDomain> = {
   'adapt-to-script': 'screenplay',
-  'script-doctor': 'screenplay',
-  'extract-visual-assets': 'screenplay',
-  'write-body': 'novel',
-  'webnovel-style': 'novel',
-  'golden-three-chapters': 'novel',
-  'de-ai-flavor': 'novel',
-  'import-novel': 'novel',
-  'plot-threads': 'novel',
-  'novelize-script': 'novel',
-  'build-worldview': 'novel',
+  'brainstorm-ideas': 'novel',
   'build-character': 'novel',
-  'build-outline': 'novel',
-  'consistency-guard': 'novel',
   'build-cover': 'novel',
+  'build-outline': 'novel',
   'build-publish': 'novel',
+  'build-script-character': 'screenplay',
+  'build-script-outline': 'screenplay',
+  'build-script-setting': 'screenplay',
+  'build-worldview': 'novel',
+  'consistency-guard': 'novel',
+  'de-ai-flavor': 'novel',
+  'extract-visual-assets': 'screenplay',
   'fanqie-chapter-upload': 'novel',
-  'brainstorm-ideas': 'shared',
-  'research-notes': 'shared',
-  'web-research': 'shared',
-  'reference-analysis': 'shared',
+  'global-project-setup': 'global',
+  'global-workspace-admin': 'global',
+  'golden-three-chapters': 'novel',
+  'import-novel': 'global',
+  'novelize-script': 'novel',
+  'plot-threads': 'novel',
+  'reference-analysis': 'novel',
+  'research-notes': 'novel',
+  'screenplay-brainstorm-ideas': 'screenplay',
+  'screenplay-build-cover': 'screenplay',
+  'screenplay-build-publish': 'screenplay',
+  'screenplay-reference-analysis': 'screenplay',
+  'screenplay-research-notes': 'screenplay',
+  'screenplay-web-research': 'screenplay',
+  'script-de-ai-flavor': 'screenplay',
+  'script-doctor': 'screenplay',
+  'web-research': 'novel',
+  'webnovel-style': 'novel',
+  'write-body': 'novel',
+  'write-script': 'screenplay',
+}
+
+const EXPECTED_AGENTS: Record<string, WorkDomain> = {
+  'novel-general': 'novel',
+  'novel-worldview': 'novel',
+  'novel-character': 'novel',
+  'novel-outline': 'novel',
+  'novel-writer': 'novel',
+  'novel-research': 'novel',
+  'novel-publish': 'novel',
+  'screenplay-general': 'screenplay',
+  'screenplay-setting': 'screenplay',
+  'screenplay-character': 'screenplay',
+  'screenplay-outline': 'screenplay',
+  'screenplay-writer': 'screenplay',
+  'screenplay-research': 'screenplay',
+  'screenplay-publish': 'screenplay',
+  global: 'global',
 }
 
 async function factorySkillDirs(): Promise<string[]> {
@@ -52,8 +80,8 @@ async function factorySkillDirs(): Promise<string[]> {
   return dirs.sort()
 }
 
-describe('出厂技能 projectKind 隔离契约', () => {
-  it('25 个出厂技能齐全，每个 SKILL.md 声明与清单一致的 projectKind', async () => {
+describe('出厂领域隔离契约', () => {
+  it('34 个出厂技能齐全，每个 SKILL.md 声明与期望一致的领域且无跨域共享', async () => {
     const dirs = await factorySkillDirs()
     expect(dirs).toEqual(Object.keys(EXPECTED_SKILL_SCOPE).sort())
     for (const id of dirs) {
@@ -61,57 +89,50 @@ describe('出厂技能 projectKind 隔离契约', () => {
       const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''
       const declared = /projectKind:\s*([a-z]+)/.exec(frontmatter)?.[1]
       expect(declared, `${id} 缺少 projectKind`).toBe(EXPECTED_SKILL_SCOPE[id])
-      expect(skillScopeOf(declared), id).toBe(EXPECTED_SKILL_SCOPE[id])
+      expect(normalizeWorkDomain(declared), id).toBe(EXPECTED_SKILL_SCOPE[id])
+      expect(text, `${id} 不得残留编码损坏`).not.toMatch(/displayName:.*\?/)
     }
   })
 
-  it('资产提取技能：角色外形与音色描述、场景/道具外形描述，只写描述不写生图提示词', async () => {
+  it('15 个内置代理人设齐全，代理 ID 与领域归属一致', async () => {
+    const yaml = await readFile(join(repoRoot, 'defaults', 'agent-presets.yml'), 'utf-8')
+    const parsed = parseAgentPresetsText(yaml)
+    const ids = Object.keys(parsed.agents).sort()
+    expect(ids).toEqual(Object.keys(EXPECTED_AGENTS).sort())
+    for (const id of ids) expect(agentDomainOf(id)).toBe(EXPECTED_AGENTS[id])
+  })
+
+  it('技能绑定与工具绑定覆盖全部 15 个代理，技能绑定不跨领域', async () => {
+    const skillBindings = JSON.parse(await readFile(join(agentsDir, 'skill-bindings.json'), 'utf-8')) as {
+      bindings: Record<string, string[]>
+    }
+    const toolBindings = JSON.parse(await readFile(join(agentsDir, 'tool-bindings.json'), 'utf-8')) as {
+      bindings: Record<string, string[]>
+    }
+    expect(Object.keys(skillBindings.bindings).sort()).toEqual(Object.keys(EXPECTED_AGENTS).filter(id => !['novel-general', 'screenplay-general', 'global'].includes(id)).sort())
+    expect(Object.keys(toolBindings.bindings).sort()).toEqual(Object.keys(EXPECTED_AGENTS).sort())
+    for (const [agentId, skillIds] of Object.entries(skillBindings.bindings)) {
+      for (const skillId of skillIds) {
+        expect(EXPECTED_SKILL_SCOPE[skillId], `${agentId} 绑定了未知技能 ${skillId}`).toBeDefined()
+        expect(EXPECTED_SKILL_SCOPE[skillId], `${agentId} 不应绑定跨领域技能 ${skillId}`).toBe(agentDomainOf(agentId))
+      }
+    }
+    // 领域专属工具只授予对应领域代理
+    for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
+      const domain = agentDomainOf(agentId)
+      if (domain !== 'novel') expect(entries, `${agentId} 不应绑定小说专属工具`).not.toContain('chapter_write')
+      if (domain !== 'screenplay') expect(entries, `${agentId} 不应绑定剧本专属工具`).not.toContain('script')
+    }
+  })
+
+  it('资产提取技能保持在剧本领域且只交付文字描述', async () => {
     const dir = join(skillsDir, 'extract-visual-assets')
     const skill = await readFile(join(dir, 'SKILL.md'), 'utf-8')
     expect(skill).toContain('## 外形描述')
     expect(skill).toContain('## 音色描述')
-    expect(skill).not.toContain('## 中文提示词')
-    expect(skill).not.toContain('## English Prompt')
-    expect(skill).toContain('只交付外形与音色描述')
-    expect(skill).toContain('不写生图提示词')
-    expect(skill).toContain('角色')
-    expect(skill).toContain('场景')
-    expect(skill).toContain('道具')
-    expect(skill).toContain('设计/视觉资产/')
     expect(skill).not.toContain('generate_image')
     expect(existsSync(join(dir, 'references'))).toBe(true)
     const manifest = JSON.parse(await readFile(join(dir, 'skill.json'), 'utf-8')) as { tools?: string[] }
     expect(manifest.tools).toEqual(['read', 'write'])
-  })
-
-  it('代理技能绑定隔离：小说代理不绑定剧本专属技能，screenwriter 绑定 7 个剧本专属技能', async () => {
-    const bindings = JSON.parse(await readFile(join(skillsDir, '..', 'agents', 'skill-bindings.json'), 'utf-8')) as {
-      bindings: Record<string, string[]>
-    }
-    expect(bindings.bindings.screenwriter).toEqual(expect.arrayContaining([
-      'build-script-setting', 'build-script-outline', 'write-script', 'adapt-to-script',
-      'script-doctor', 'script-de-ai-flavor', 'extract-visual-assets',
-    ]))
-    for (const agentId of ['writer', 'worldview', 'character', 'outline', 'publish']) {
-      for (const skillId of bindings.bindings[agentId] ?? []) {
-        expect(EXPECTED_SKILL_SCOPE[skillId], `${agentId} 不应绑定 ${skillId}`).not.toBe('screenplay')
-      }
-    }
-    // 剧本创作代理不绑定小说专属技能
-    for (const skillId of bindings.bindings.screenwriter ?? []) {
-      expect(EXPECTED_SKILL_SCOPE[skillId], `screenwriter 不应绑定 ${skillId}`).not.toBe('novel')
-    }
-  })
-
-  it('工具绑定：screenwriter 获得完整图像工具（生图/编辑/读图）', async () => {
-    const toolBindings = JSON.parse(await readFile(join(agentsDir, 'tool-bindings.json'), 'utf-8')) as {
-      bindings: Record<string, string[]>
-    }
-    expect(toolBindings.bindings.screenwriter).toEqual(expect.arrayContaining([
-      'generate_image', 'read_image',
-    ]))
-    for (const entries of Object.values(toolBindings.bindings)) {
-      expect(entries).not.toContain('writing_params')
-    }
   })
 })

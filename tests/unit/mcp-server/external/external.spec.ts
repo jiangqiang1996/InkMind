@@ -147,7 +147,7 @@ describe('外部驱动模式能力集', () => {
     expect(screenplay.kind).toBe('screenplay')
     expect(existsSync(join(screenplay.novelPath, '正文'))).toBe(true)
     expect(existsSync(join(screenplay.novelPath, '剧本'))).toBe(false)
-    expect(existsSync(join(screenplay.novelPath, '资料库', '来源小说'))).toBe(true)
+    expect(existsSync(join(screenplay.novelPath, '资料库', '来源参考'))).toBe(true)
     // 剧本布局按剧本目录枚举（与小说同构：设计/总纲/集纲/正文/伏笔/资料库）
     await mkdir(join(screenplay.novelPath, '正文'), { recursive: true })
     await writeFile(join(screenplay.novelPath, '正文', '0007-夜雨.script'), '〔集〕第7集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n', 'utf-8')
@@ -178,7 +178,7 @@ describe('外部驱动模式能力集', () => {
       name: '单元测试小说化', kind: 'novel', sourceNovelId: screenplay.novelId,
     }) as { novelId: string; novelPath: string; kind: string }
     expect(novelized.kind).toBe('novel')
-    expect(existsSync(join(novelized.novelPath, '资料库', '来源剧本'))).toBe(true)
+    expect(existsSync(join(novelized.novelPath, '资料库', '来源参考'))).toBe(true)
     expect(existsSync(created.projectInstructionsPath)).toBe(true)
 
     const list = await tool('list_novels').run({}) as Array<{ id: string }>

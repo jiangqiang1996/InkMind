@@ -49,7 +49,7 @@ async function seedRealProviderConfig() {
   // 目录映射沿用种子副本（defaults/agents/directory-mapping.json 已含 正文/→writer），无需夹具。
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词', factoryAgents: true })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: ['read', 'write', 'get_selection'] }),
+    await factoryToolBindingsWith({ 'novel-writer': ['read', 'write', 'get_selection'] }),
     null, 2), 'utf-8')
 }
 
@@ -155,7 +155,7 @@ test('R1: 悬浮窗打开绑定，真实模型对话流式渲染', async () => {
   await expect(dock).toBeVisible()
   // 绑定状态渲染：正文目录映射为写作代理
   await expect(dock.locator('.bound-file')).toContainText(`${CHAPTER}.txt`)
-  await expect(dock.locator('.bound-agent')).toContainText(AGENT.writer)
+  await expect(dock.locator('.bound-agent')).toContainText(AGENT['novel-writer'])
 
   // 普通对话：真实模型流式回复，消息气泡渲染且内容非空
   await dock.locator('.dock-input textarea').fill('用一句话概括写作助手的用途。')

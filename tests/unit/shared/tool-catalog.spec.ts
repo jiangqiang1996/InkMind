@@ -10,10 +10,15 @@ import {
   filterToolsForDomain,
   isListOnlyTool,
   listOnlyToolGroups,
+  toolAllowedForDomain,
   toolGroupOf,
 } from '../../../src/shared/tool-catalog'
 
 describe('工具作用域分层（listOnlyToolGroups）', () => {
+  it('未知领域（undefined）对全部工具放行', () => {
+    expect(toolAllowedForDomain('read', undefined)).toBe(true)
+    expect(toolAllowedForDomain('script', undefined)).toBe(true)
+  })
   it('分组真源从 constants.agents.listOnlyToolGroups 读取', () => {
     expect(listOnlyToolGroups()).toEqual(C().agents.listOnlyToolGroups)
     expect(listOnlyToolGroups().length).toBeGreaterThan(0)

@@ -1,6 +1,6 @@
 ---
 name: brainstorm-ideas
-projectKind: shared
+projectKind: novel
 displayName: 创意发散
 version: 1.2.1
 description: 在既有资料约束下提供有实质差异的创意方向：常规脑暴、剧情急救（卡文/崩剧情）与书名候选三类场景的方案规格。需要脑暴、解决卡文或给书名候选时使用。书名按作者选定的风格给，不默认套爽文。

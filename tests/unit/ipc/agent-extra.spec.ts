@@ -131,7 +131,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('sourcePath 与 floating=true 合法时透传给 chat', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', sourcePath: '正文/a.md', floating: true,
+        agentId: 'novel-general', text: 'hi', sourcePath: '正文/a.md', floating: true,
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         sourcePath: '正文/a.md',
@@ -141,14 +141,14 @@ describe('registerAgentIpc 补充覆盖', () => {
 
     it('floating 非布尔时拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', floating: 'x',
+        agentId: 'novel-general', text: 'hi', floating: 'x',
       })).rejects.toThrow('浮动助手参数无效')
       expect(mockSessionManager.chat).not.toHaveBeenCalled()
     })
 
     it('floating=true 但缺少 sourcePath 时拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', floating: true,
+        agentId: 'novel-general', text: 'hi', floating: true,
       })).rejects.toThrow('浮动助手必须指定源文件')
       expect(mockSessionManager.chat).not.toHaveBeenCalled()
     })
@@ -158,7 +158,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('selectionId 透传并消费主进程票据', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: { id: 9 } }, {
-        agentId: 'general', text: 'hi', selectionId: 'ticket-1',
+        agentId: 'novel-general', text: 'hi', selectionId: 'ticket-1',
       })
       expect(mockConsumeSelectionTicket).toHaveBeenCalledWith('ticket-1', 9, 'novel-1')
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
@@ -171,41 +171,41 @@ describe('registerAgentIpc 补充覆盖', () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       const literal = '  第一段\n    缩进行  '
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectedText: literal,
+        agentId: 'novel-general', text: 'hi', selectedText: literal,
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ selectedText: literal }))
 
       mockSessionManager.chat.mockClear()
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectedText: '   ',
+        agentId: 'novel-general', text: 'hi', selectedText: '   ',
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ selectedText: '   ' }))
 
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectedText: 42,
+        agentId: 'novel-general', text: 'hi', selectedText: 42,
       })).rejects.toThrow('选中文本无效')
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectedText: 'x'.repeat(C().validation.chatTextMaxLength + 1),
+        agentId: 'novel-general', text: 'hi', selectedText: 'x'.repeat(C().validation.chatTextMaxLength + 1),
       })).rejects.toThrow('选中文本无效')
     })
 
     it('userContextFiles 裸路径拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: { id: 9 } }, {
-        agentId: 'general', text: 'hi', userContextFiles: ['a.md', 'b.md'],
+        agentId: 'novel-general', text: 'hi', userContextFiles: ['a.md', 'b.md'],
       })).rejects.toThrow('上下文文件必须通过选择票据提交')
       expect(mockSessionManager.chat).not.toHaveBeenCalled()
     })
 
     it('旧 userContextFiles 非数组同样拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: { id: 9 } }, {
-        agentId: 'general', text: 'hi', userContextFiles: 'nope',
+        agentId: 'novel-general', text: 'hi', userContextFiles: 'nope',
       })).rejects.toThrow('上下文文件必须通过选择票据提交')
     })
 
     it('skillIds 通道已移除：请求载荷里的 skillIds 一律忽略，正文逐字透传（官方手势入口）', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: '/de-ai-flavor 处理第三章', skillIds: ['de-ai-flavor'],
+        agentId: 'novel-general', text: '/de-ai-flavor 处理第三章', skillIds: ['de-ai-flavor'],
       })
       // 技能正文由官方 dsh-tool-skill 手势监听器按注册表注入，主进程不接收技能清单
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
@@ -220,7 +220,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('合法选区透传', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: { startLine: 1, endLine: 3 },
+        agentId: 'novel-general', text: 'hi', selectionRange: { startLine: 1, endLine: 3 },
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         selectionRange: { startLine: 1, endLine: 3 },
@@ -229,31 +229,31 @@ describe('registerAgentIpc 补充覆盖', () => {
 
     it('非对象选区拒绝（requireRecord）', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: 'x',
+        agentId: 'novel-general', text: 'hi', selectionRange: 'x',
       })).rejects.toThrow('选区范围无效')
     })
 
     it('startLine 非整数拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: { startLine: 1.5, endLine: 2 },
+        agentId: 'novel-general', text: 'hi', selectionRange: { startLine: 1.5, endLine: 2 },
       })).rejects.toThrow('选区范围无效')
     })
 
     it('endLine 非整数拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: { startLine: 1, endLine: 1.5 },
+        agentId: 'novel-general', text: 'hi', selectionRange: { startLine: 1, endLine: 1.5 },
       })).rejects.toThrow('选区范围无效')
     })
 
     it('startLine 小于 1 拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: { startLine: 0, endLine: 1 },
+        agentId: 'novel-general', text: 'hi', selectionRange: { startLine: 0, endLine: 1 },
       })).rejects.toThrow('选区范围无效')
     })
 
     it('endLine 小于 startLine 拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', selectionRange: { startLine: 2, endLine: 1 },
+        agentId: 'novel-general', text: 'hi', selectionRange: { startLine: 2, endLine: 1 },
       })).rejects.toThrow('选区范围无效')
     })
   })
@@ -262,7 +262,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('合法 actionType 透传', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', actionType: 'rewrite',
+        agentId: 'novel-general', text: 'hi', actionType: 'rewrite',
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         actionType: 'rewrite',
@@ -271,13 +271,13 @@ describe('registerAgentIpc 补充覆盖', () => {
 
     it('白名单外的字符串 actionType 拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', actionType: 'bogus',
+        agentId: 'novel-general', text: 'hi', actionType: 'bogus',
       })).rejects.toThrow('操作类型无效')
     })
 
     it('非字符串 actionType 拒绝', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', actionType: 123,
+        agentId: 'novel-general', text: 'hi', actionType: 123,
       })).rejects.toThrow('操作类型无效')
     })
   })
@@ -311,7 +311,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('合法 modelId 透传给 chat', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', modelId: 'deepseek:deepseek-chat',
+        agentId: 'novel-general', text: 'hi', modelId: 'deepseek:deepseek-chat',
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         modelId: 'deepseek:deepseek-chat',
@@ -320,7 +320,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('合法 thinkingLevel 透传给 chat（会话临时变体不静默丢弃）', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', thinkingLevel: 'high',
+        agentId: 'novel-general', text: 'hi', thinkingLevel: 'high',
       })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         thinkingLevel: 'high',
@@ -328,7 +328,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     })
     it('缺省 modelId 与 thinkingLevel 时透传 undefined（走生效绑定逻辑）', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
-      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi' })
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'novel-general', text: 'hi' })
       const payload = mockSessionManager.chat.mock.calls.at(-1)![1] as Record<string, unknown>
       expect(payload.modelId).toBeUndefined()
       expect(payload.thinkingLevel).toBeUndefined()
@@ -341,7 +341,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       ['超长', `${'p'.repeat(100)}:${'m'.repeat(200)}`],
     ])('非法 modelId 拒绝：%s', async (_label, modelId) => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', modelId,
+        agentId: 'novel-general', text: 'hi', modelId,
       })).rejects.toThrow('临时模型参数无效')
       expect(mockSessionManager.chat).not.toHaveBeenCalled()
     })
@@ -352,7 +352,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       ['空白串', '   '],
     ])('非法 thinkingLevel 拒绝：%s', async (_label, thinkingLevel) => {
       await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, {
-        agentId: 'general', text: 'hi', thinkingLevel,
+        agentId: 'novel-general', text: 'hi', thinkingLevel,
       })).rejects.toThrow('思考档位参数无效')
       expect(mockSessionManager.chat).not.toHaveBeenCalled()
     })
@@ -363,21 +363,21 @@ describe('registerAgentIpc 补充覆盖', () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockDescribeEffectiveModel.mockResolvedValue({ model: null })
       await getHandler(C().ipcChannels.AGENT_EFFECTIVE_MODEL)({ sender: {} }, {
-        agentId: 'general', modelId: 'deepseek:deepseek-chat',
+        agentId: 'novel-general', modelId: 'deepseek:deepseek-chat',
       })
-      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.any(String), 'general', 'deepseek:deepseek-chat')
+      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.any(String), 'novel-general', 'deepseek:deepseek-chat')
     })
 
     it('缺省 modelId 时覆盖参为 undefined（按生效绑定预览）', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockDescribeEffectiveModel.mockResolvedValue({ model: null })
-      await getHandler(C().ipcChannels.AGENT_EFFECTIVE_MODEL)({ sender: {} }, { agentId: 'general' })
-      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.any(String), 'general', undefined)
+      await getHandler(C().ipcChannels.AGENT_EFFECTIVE_MODEL)({ sender: {} }, { agentId: 'novel-general' })
+      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.any(String), 'novel-general', undefined)
     })
 
     it('非法 modelId 拒绝且不触达 describeEffectiveModel', async () => {
       await expect(getHandler(C().ipcChannels.AGENT_EFFECTIVE_MODEL)({ sender: {} }, {
-        agentId: 'general', modelId: 'nocolon',
+        agentId: 'novel-general', modelId: 'nocolon',
       })).rejects.toThrow('临时模型参数无效')
       expect(mockDescribeEffectiveModel).not.toHaveBeenCalled()
     })
@@ -469,7 +469,7 @@ describe('registerAgentIpc 补充覆盖', () => {
         mockSessionManager.getLiveSession.mockReturnValue(undefined)
         getNovelCwd.mockReturnValue('/novel')
         mockGetWorkspaceRoot.mockResolvedValue('/ws')
-        mockSessionManager.resolveSessionAgent.mockReturnValue('writer')
+        mockSessionManager.resolveSessionAgent.mockReturnValue('novel-writer')
         mockSessionManager.createCommandSession.mockRejectedValue(new Error('模型供应商未配置'))
         await expect(run(base)).resolves.toEqual({ success: false, error: '模型供应商未配置' })
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('[agent:command-run]'), expect.any(Error))
@@ -487,9 +487,9 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('批量生成消费 selectionId，裸上下文路径拒绝', async () => {
       getNovelCwd.mockReturnValue('/novel')
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
-      await batch({ agentId: 'general', targets: [{ path: '设定/人物.md' }], selectionId: 'batch-ticket' })
+      await batch({ agentId: 'novel-general', targets: [{ path: '设定/人物.md' }], selectionId: 'batch-ticket' })
       expect(mockConsumeSelectionTicket).toHaveBeenCalledWith('batch-ticket', 9, 'novel-1')
-      await expect(batch({ agentId: 'general', targets: [{ path: '设定/人物.md' }], userContextFiles: ['裸路径.md'] }))
+      await expect(batch({ agentId: 'novel-general', targets: [{ path: '设定/人物.md' }], userContextFiles: ['裸路径.md'] }))
         .rejects.toThrow('上下文文件必须通过选择票据提交')
     })
 
@@ -497,7 +497,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       getNovelCwd.mockReturnValue('/novel')
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       const targets = [{ path: '设定/人物.md' }, { path: `${mainText}/第一章.md` }, { path: `${mainText}/第二章.md` }]
-      await batch({ agentId: 'general', targets })
+      await batch({ agentId: 'novel-general', targets })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
         batchTargets: targets.map(target => ({ path: target.path })),
       }))
@@ -505,7 +505,7 @@ describe('registerAgentIpc 补充覆盖', () => {
     it('文章重写消费 selectionId，拒绝裸上下文路径', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       const result = await getHandler(C().ipcChannels.AGENT_ARTICLE_REWRITE)({ sender: { id: 9 } }, {
-        agentId: 'general',
+        agentId: 'novel-general',
         sourcePath: '正文/第一章.md',
         options: { style: 'preserve', perspective: 'preserve', tense: 'preserve', lengthControl: 'preserve' },
         selectionId: 'rewrite-ticket',
@@ -513,7 +513,7 @@ describe('registerAgentIpc 补充覆盖', () => {
       expect(result).toEqual({ accepted: true })
       expect(mockConsumeSelectionTicket).toHaveBeenCalledWith('rewrite-ticket', 9, 'novel-1')
       await expect(getHandler(C().ipcChannels.AGENT_ARTICLE_REWRITE)({ sender: { id: 9 } }, {
-        agentId: 'general',
+        agentId: 'novel-general',
         sourcePath: '正文/第一章.md',
         options: { style: 'preserve', perspective: 'preserve', tense: 'preserve', lengthControl: 'preserve' },
         userContextFiles: ['裸路径.md'],
@@ -524,11 +524,11 @@ describe('registerAgentIpc 补充覆盖', () => {
   describe('agent:chat 投递方式与待送达管理', () => {
     it('delivery 合法值透传（steer/queue/after）；非法值在入口拒绝', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
-      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'queue' })
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'novel-general', text: 'hi', delivery: 'queue' })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ delivery: 'queue' }))
-      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'after' })
+      await getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'novel-general', text: 'hi', delivery: 'after' })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ delivery: 'after' }))
-      await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'general', text: 'hi', delivery: 'now' }))
+      await expect(getHandler(C().ipcChannels.AGENT_CHAT)({ sender: {} }, { agentId: 'novel-general', text: 'hi', delivery: 'now' }))
         .rejects.toThrow('投递方式无效')
     })
 

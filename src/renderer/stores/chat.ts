@@ -102,10 +102,15 @@ export const useChatStore = defineStore('chat', () => {
     contextUsage.value = null
   }
   function defaultAgent(): AgentMeta | null {
-    return agents.value.find(agent => agent.agentId === C().agents.generalId)
-      || agents.value.find(agent => agent.agentId === C().agents.writerId)
+    return agents.value.find(agent => agent.agentId === C().agents.novelGeneralId || agent.agentId === C().agents.screenplayGeneralId)
+      || agents.value.find(agent => agent.agentId === C().agents.novelWriterId || agent.agentId === C().agents.screenplayWriterId)
       || agents.value[0]
       || null
+  }
+  function fallbackAgentId(): string {
+    return currentAgent.value?.agentId
+      ?? agents.value[0]?.agentId
+      ?? C().agents.novelGeneralId
   }
 
   /** 宿主注入小说 id 后重载会话标识（同一 store 实例服务单一小说窗口，只发生一次有效切换） */
@@ -119,6 +124,14 @@ export const useChatStore = defineStore('chat', () => {
     novelId.value = id
     contextSelectionId.value = undefined
     pendingQueue.value = []
+    pendingHandoff.value = null
+    sessionModelId.value = null
+    sessionThinkingLevel.value = null
+    fileScope.value = []
+    contextUsage.value = null
+    currentAgent.value = null
+    activeTaskId.value = null
+    chatState.value = 'idle'
     sessionId.value = loadPersistedSessionId()
     rememberRestoredAgentIdentity()
     // 转录回填：模型上下文由主进程持久会话延续，转录按会话 ID 分槽（历史台账），恢复上次可见历史。
@@ -152,7 +165,7 @@ export const useChatStore = defineStore('chat', () => {
   function persistTranscriptNow(): void {
     transcriptDirty = false
     const outcome = saveSessionRecord(sessionStorageKey(), sessionId.value, {
-      agentId: currentAgent.value?.agentId ?? C().agents.generalId,
+      agentId: fallbackAgentId(),
       agentLabel: currentAgent.value?.label ?? '',
     }, messages.value)
     if (outcome.evicted.length > 0) void discardHistorySessions(outcome.evicted)
@@ -162,6 +175,10 @@ export const useChatStore = defineStore('chat', () => {
       transcriptDirty = true
       console.warn('[chat] 会话转录落盘失败，已保留在内存等待下次落盘')
     }
+  }
+  /** 外部就地修改消息（如写入后回填 fileChanges）时显式标脏，触发防抖落盘 */
+  function markTranscriptDirty(): void {
+    schedulePersistTranscript()
   }
   /** 关窗/切会话前的防抖尾部冲刷：历史槽是旧会话唯一的可见回看处，尾部不得丢 */
   function flushPersistTranscript(): void {
@@ -1108,12 +1125,17 @@ export const useChatStore = defineStore('chat', () => {
     const index = messages.value.findIndex(m => m.id === message.id)
     const targetId = message.forkTargetId
     if (index === -1 || !targetId) return false
+    const sessionAtFork = sessionId.value
     if (!await invokeFork(targetId)) return false
+    // fork 在途期间用户切换了会话/新建会话：不得截断或改写当前会话
+    if (sessionId.value !== sessionAtFork) return false
     // 新文本取代原消息：先截到目标之前，再由 sendMessage 推入新文本与助手占位
     const tail = messages.value.slice(index)
     settleAfterRewind(index)
+    const sessionAtResend = sessionId.value
     const accepted = await sendMessage(text, message.sourcePath ? { sourcePath: message.sourcePath } : {}, undefined, false, 'steer', true)
     if (!accepted) {
+      if (sessionId.value !== sessionAtResend) return false
       messages.value = [...messages.value, ...tail]
       persistTranscriptNow()
       return false
@@ -1242,7 +1264,7 @@ export const useChatStore = defineStore('chat', () => {
   function fallbackRetryContext(text: string): ChatRetryContext {
     return {
       text,
-      agentId: currentAgent.value?.agentId ?? C().agents.generalId,
+      agentId: fallbackAgentId(),
       sessionId: sessionId.value,
       fileScope: fileScope.value.map(file => ({ ...file })),
       options: {
@@ -1474,6 +1496,7 @@ export const useChatStore = defineStore('chat', () => {
     removeHistorySession,
     clearHistoryAll,
     flushPersistTranscript,
+    markTranscriptDirty,
     addFileScope,
     setContextSelectionId,
     replaceFileScope,

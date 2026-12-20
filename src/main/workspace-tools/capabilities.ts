@@ -33,7 +33,7 @@ import { resolveAgentAllowedTools } from '../agent/tool-binding.js'
 import { buildAgentPersona } from '../agent/agent-presets.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
 import { detectProjectKind } from '../fs/project-kind.js'
-import { agentMatchesKind } from '../../shared/work-kind.js'
+import { isGeneralAgentId, normalizeWorkDomain } from '../../shared/work-kind.js'
 import { sendRendererEvent } from '../renderer-events.js'
 import { PUBLIC_SETTINGS_SECTION_NAMES, getPublicSettingsSection, savePublicSettingsSection } from '../settings/runtime-settings.js'
 import { listCustomAgents, saveCustomAgent } from '../fs/custom-agent-store.js'
@@ -143,11 +143,12 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
     scope => scope === 'novel' || scope === 'both',
     () => ({ directory: null, trigger: 'manual' as const }),
   )
-  if (!agents.some(agent => agent.agentId === input.agentId)) {
-    throw new Error(`代理「${input.agentId}」不可在小说工作台使用`)
+  const projectKind = detectProjectKind(cwd) ?? 'novel'
+  const targetAgent = agents.find(agent => agent.agentId === input.agentId)
+  if (!targetAgent) {
+    throw new Error(`代理「${input.agentId}」不可在工作台使用`)
   }
-  const projectKind = detectProjectKind(cwd)
-  if (projectKind && !agentMatchesKind(input.agentId, projectKind)) {
+  if (targetAgent.domain !== projectKind) {
     throw new Error(`代理「${input.agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
   }
   const historyKey = input.sessionId ?? `${C().paths.agentSessionPrefix}${input.agentId}`
@@ -435,7 +436,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       if (novelId) {
         const { cwd } = await novelContext(novelId)
         const kind = detectProjectKind(cwd)
-        if (kind) agents = agents.filter(agent => agentMatchesKind(agent.agentId, kind))
+        if (kind) agents = agents.filter(agent => agent.domain === kind)
       }
       return agents.map(agent => ({ id: agent.agentId, label: agent.label }))
     },
@@ -580,7 +581,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'list_custom_agents',
     title: '列出自定义代理',
-    description: '列出工作空间里用户自定义的代理（id、名称、说明、绑定工具与技能、作用域）。',
+    description: '列出工作空间里用户自定义的代理（id、名称、说明、绑定工具与技能、领域）。',
     parameters: {},
     mutation: 'direct',
     run: async () => {
@@ -591,7 +592,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
         description: agent.description,
         tools: agent.tools,
         skills: agent.skills,
-        scope: agent.scope ?? 'novel',
+        domain: agent.domain,
       }))
     },
   },
@@ -604,14 +605,16 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       ...req('name', '代理名称'),
       ...opt('description', '代理说明'),
       ...req('instructions', '代理指令正文'),
-      tools: { type: 'array', items: { type: 'string' }, description: '该代理可见的工具清单（留空表示不绑定）' },
-      skills: { type: 'array', items: { type: 'string' }, description: '该代理绑定的技能清单' },
-      scope: { type: 'string', enum: ['list', 'novel', 'both'], description: '作用域（缺省 novel）' },
+      tools: { type: 'array', items: { type: 'string' }, description: '该代理可见的工具清单（留空表示不绑定；设置/绑定保留全部，运行时按领域过滤）' },
+      skills: { type: 'array', items: { type: 'string' }, description: '该代理绑定的技能清单（运行时按领域过滤）' },
+      ...req('domain', '代理领域：novel / screenplay / global'),
       ...opt('originalId', '更新既有代理时指定其原 ID（不填=新建）'),
     },
     mutation: 'confirm',
     run: async (args) => {
       const { agentDir } = await requireWorkspace()
+      const domain = normalizeWorkDomain(args.domain)
+      if (!domain) throw new Error('domain 必须是 novel / screenplay / global 之一')
       const record = await saveCustomAgent(
         agentDir,
         {
@@ -621,12 +624,14 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
           instructions: String(args.instructions),
           ...(Array.isArray(args.tools) ? { tools: args.tools.map(String) } : {}),
           ...(Array.isArray(args.skills) ? { skills: args.skills.map(String) } : {}),
-          ...(args.scope !== undefined ? { scope: args.scope as 'list' | 'novel' | 'both' } : {}),
+          domain,
         },
         typeof args.originalId === 'string' && args.originalId ? args.originalId : undefined,
       )
+      const { invalidateSkillCatalog } = await import('../skills/skill-provider.js')
+      invalidateSkillCatalog()
       broadcastConfigChanged('customAgents')
-      return { id: record.id, name: record.name }
+      return { id: record.id, name: record.name, domain: record.domain }
     },
   },
   {
@@ -693,6 +698,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       + 'scripts/ 下的 .mjs/.js/.cjs 自动登记为可执行脚本）；可同时把新技能绑定给若干代理——一次完成「建技能 + 绑定」。',
     parameters: {
       ...req('id', '技能 ID（kebab-case）'),
+      ...req('projectKind', '技能分类：novel / screenplay / global'),
       ...opt('name', '技能展示名'),
       ...req('description', '技能描述（写清什么情况下应使用该技能）'),
       ...req('content', 'SKILL.md 正文（不含 frontmatter）'),
@@ -716,14 +722,17 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       const binds = [...new Set((Array.isArray(args.bindAgentIds) ? args.bindAgentIds : []).map(agentId => String(agentId).trim()).filter(Boolean))]
       const builtin = agentLabels()
       for (const agentId of binds) {
-        if (agentId === C().agents.generalId) throw new Error('通用代理的技能绑定不可配置（恒为全部技能）')
+        if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
         if (Object.hasOwn(builtin, agentId)) continue
         const custom = (await listCustomAgents(agentDir)).find(agent => agent.id === agentId)
         if (custom) throw new Error(`自定义代理「${custom.name}」的技能集在「设置 → 自定义代理」中维护，创建技能时只能绑定内置代理`)
         throw new Error(`代理 ID 无效: ${agentId}`)
       }
+      const projectKind = normalizeWorkDomain(args.projectKind)
+      if (!projectKind) throw new Error('projectKind 必须是 novel / screenplay / global 之一')
       const created = await createSkill(agentDir, {
         id: String(args.id),
+        projectKind,
         ...(args.name !== undefined ? { name: String(args.name) } : {}),
         ...(args.description !== undefined ? { description: String(args.description) } : {}),
         content: String(args.content),
@@ -798,7 +807,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     description: '在工作空间创建一个新作品项目（生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
       + 'kind 可选 novel（缺省，小说项目）或 screenplay（剧本项目，等同 create_screenplay）；'
       + 'name 为书名/剧本名，author 为作者名（都可留空）；'
-      + 'sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：系统只读源项目并把必要产物复制到新项目 资料库/来源小说/ 或 资料库/来源剧本/ 作为参考，绝不修改源项目；同类型来源会被拒绝。',
+      + 'sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：系统只读源项目并把必要产物复制到新项目 资料库/来源参考/ 或 资料库/来源参考/ 作为参考，绝不修改源项目；同类型来源会被拒绝。',
     parameters: {
       ...opt('name', '书名/剧本名'),
       ...opt('author', '作者名'),
@@ -824,11 +833,11 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     title: '创建剧本',
     description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构（设计/总纲/集纲/正文/伏笔/资料库，无顶层 剧本/），生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
       + 'name 为剧本名，author 为作者名（都可留空）；'
-      + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源小说/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝。',
+      + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源参考/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝。',
     parameters: {
       ...opt('name', '剧本名'),
       ...opt('author', '作者名'),
-      ...opt('sourceNovelId', '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源小说/，不修改原小说）'),
+      ...opt('sourceNovelId', '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源参考/，不修改原小说）'),
     },
     mutation: 'direct',
     run: async (args) => {

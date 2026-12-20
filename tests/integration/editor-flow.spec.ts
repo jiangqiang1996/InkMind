@@ -162,7 +162,7 @@ describe('写入 → 落盘 → 版本记录（直写车道，无提案队列）
     await writeFile(join(novelDir, '伏笔', '第一章.md'), '原始', 'utf-8')
     const written = await writeAgentFile({
       cwd: novelDir, novelId: '小说B', relPath: '伏笔/第一章.md',
-      content: 'AI 改写', agentId: 'writer', taskId: 't1', baseline: '原始',
+      content: 'AI 改写', agentId: 'novel-writer', taskId: 't1', baseline: '原始',
     })
     // 无需任何确认：落盘即最终态
     expect(await readFile(join(novelDir, '伏笔', '第一章.md'), 'utf-8')).toBe('AI 改写')
@@ -180,7 +180,7 @@ describe('写入 → 落盘 → 版本记录（直写车道，无提案队列）
     await h('editor:write-file')(ev, { filePath: '伏笔/第一章.md', content: '第一行\n原稿\n最后一行\n' })
     await writeAgentFile({
       cwd: novelDir, novelId: '小说B', relPath: '伏笔/第一章.md',
-      content: '第一行\nAI 改稿\n最后一行\n', agentId: 'writer', taskId: 't2',
+      content: '第一行\nAI 改稿\n最后一行\n', agentId: 'novel-writer', taskId: 't2',
       baseline: '第一行\n原稿\n最后一行\n',
     })
     const versions = await new VersionRepository(novelDir, '小说B').listVersions()
@@ -198,7 +198,7 @@ describe('写入 → 落盘 → 版本记录（直写车道，无提案队列）
     await writeFile(join(novelDir, '伏笔', '第一章.md'), '用户手动改了', 'utf-8')
     await expect(writeAgentFile({
       cwd: novelDir, novelId: '小说B', relPath: '伏笔/第一章.md',
-      content: 'AI 过期内容', agentId: 'writer', taskId: 't3', baseline: '原始',
+      content: 'AI 过期内容', agentId: 'novel-writer', taskId: 't3', baseline: '原始',
     })).rejects.toThrow(C().uiMessages.writeConflictDetected)
     expect(await readFile(join(novelDir, '伏笔', '第一章.md'), 'utf-8')).toBe('用户手动改了')
     expect((await new VersionRepository(novelDir, '小说B').listVersions()).items).toHaveLength(before)
@@ -207,8 +207,8 @@ describe('写入 → 落盘 → 版本记录（直写车道，无提案队列）
   it('并发写同一目标：共享基线只有一次落盘', async () => {
     await writeFile(join(novelDir, '伏笔', '并发.md'), '初始内容', 'utf-8')
     const results = await Promise.allSettled([
-      writeAgentFile({ cwd: novelDir, novelId: '小说B', relPath: '伏笔/并发.md', content: '第一个写入', agentId: 'writer', taskId: 'first', baseline: '初始内容' }),
-      writeAgentFile({ cwd: novelDir, novelId: '小说B', relPath: '伏笔/并发.md', content: '第二个写入', agentId: 'writer', taskId: 'second', baseline: '初始内容' }),
+      writeAgentFile({ cwd: novelDir, novelId: '小说B', relPath: '伏笔/并发.md', content: '第一个写入', agentId: 'novel-writer', taskId: 'first', baseline: '初始内容' }),
+      writeAgentFile({ cwd: novelDir, novelId: '小说B', relPath: '伏笔/并发.md', content: '第二个写入', agentId: 'novel-writer', taskId: 'second', baseline: '初始内容' }),
     ])
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.filter(result => result.status === 'rejected')).toHaveLength(1)

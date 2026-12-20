@@ -1,5 +1,5 @@
 // 跨类型创作补偿：新建剧本项目时基于已有小说（或新建小说项目时基于已有剧本），
-// 把源项目的必要产物复制到新项目的 资料库/来源小说 或 资料库/来源剧本 作为参考；
+// 把源项目的必要产物复制到新项目的 资料库/来源参考 作为参考；
 // 只读源项目、绝不修改源项目，复制跳过符号链接与配置目录。
 import { copyFile, lstat, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -10,7 +10,7 @@ const MAX_REFERENCE_FILES = 10000
 const MAX_REFERENCE_BYTES = 512 * 1024 * 1024
 
 export interface ReferenceCopyResult {
-  /** 复制目标：相对新项目根的目录（如 资料库/来源小说） */
+  /** 复制目标：相对新项目根的目录（如 资料库/来源参考） */
   targetDir: string
   copiedFiles: number
   copiedBytes: number
@@ -54,9 +54,9 @@ async function copyTreeSafe(
 
 /**
  * 复制来源作品必要产物到新项目的参考资料目录：
- * - 剧本 ← 小说：复制小说的 设计/总纲/卷纲/章纲/正文/伏笔 到 资料库/来源小说/ 下；
+ * - 剧本 ← 小说：复制小说的 设计/总纲/卷纲/章纲/正文/伏笔 到 资料库/来源参考/ 下；
  * - 小说 ← 剧本：复制剧本项目的顶层产物（设计/总纲/集纲/正文/伏笔；与小说目录同构，
- *   没有 剧本/ 一层）到 资料库/来源剧本/ 对应目录。
+ *   没有 剧本/ 一层）到 资料库/来源参考/ 对应目录。
  * 同时写入 资料库/来源说明.md 记录来源与用途。
  */
 export async function copySourceProjectReference(input: {
@@ -77,7 +77,7 @@ export async function copySourceProjectReference(input: {
       await copyTreeSafe(input.sourcePath, targetAbs, dir, dir, counters)
     }
   } else if (input.sourceKind === 'screenplay' && input.targetKind === 'novel') {
-    // 源剧本项目顶层目录（与小说同构）整体复制到 资料库/来源剧本/ 对应位置
+    // 源剧本项目顶层目录（与小说同构）整体复制到 资料库/来源参考/ 对应位置
     for (const dir of [dirs.design, dirs.mainOutline, dirs.screenplayOutline, dirs.screenplayBody, dirs.foreshadow]) {
       await copyTreeSafe(input.sourcePath, targetAbs, dir, dir, counters)
     }

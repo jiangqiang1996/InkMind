@@ -137,7 +137,7 @@ afterEach(() => {
 
 function makeIdentity(cwd: string, overrides: Partial<AgentIdentity> = {}): AgentIdentity {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: 'n-dsh', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -272,7 +272,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     it('绑定清单含该工具即放行，不含即拒绝（唯一授权面）', () => {
       expect(deny('read')).toBeUndefined()
       expect(deny('read', { allowedTools: ['write'] }))
-        .toBe('EAGENT_PERM: 代理 writer 未绑定工具 read')
+        .toBe('EAGENT_PERM: 代理 novel-writer 未绑定工具 read')
     })
 
     it('绑定表 × 注册表求交：指向未注册工具的条目静默失效，MCP 通配按服务器展开', () => {
@@ -283,7 +283,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       // 求交后的清单直接进 guard：命中的通配展开项放行，未注册项对模型根本不存在
       expect(deny('mcp__probe__echo', { allowedTools: allowed })).toBeUndefined()
       expect(deny('mcp__probe__exec', { allowedTools: allowed }))
-        .toBe('EAGENT_PERM: 代理 writer 未绑定工具 mcp__probe__exec')
+        .toBe('EAGENT_PERM: 代理 novel-writer 未绑定工具 mcp__probe__exec')
       // 未注册工具名落在同一份清单上时静默失效，不产生「配置里配了但模型看不到」的反向错觉
       expect(resolveAllowedTools(['不存在的工具'], registered)).toEqual([])
     })
@@ -291,7 +291,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     it('write 与正文事务四动词按自身名判定绑定：未绑定即拒，绑定即放行', () => {
       const denied = ['read']
       for (const name of ['write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort']) {
-        expect(deny(name, { allowedTools: denied }), name).toBe(`EAGENT_PERM: 代理 writer 未绑定工具 ${name}`)
+        expect(deny(name, { allowedTools: denied }), name).toBe(`EAGENT_PERM: 代理 novel-writer 未绑定工具 ${name}`)
       }
       const granted = ['write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort']
       for (const name of granted) {
@@ -304,7 +304,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       const allDelegation = [...C().agents.delegationToolNames]
       for (const name of allDelegation) {
         expect(deny(name, { allowedTools: allDelegation }), name).toBeUndefined()
-        expect(deny(name, { allowedTools: ['read'] }), name).toBe(`EAGENT_PERM: 代理 writer 未绑定工具 ${name}`)
+        expect(deny(name, { allowedTools: ['read'] }), name).toBe(`EAGENT_PERM: 代理 novel-writer 未绑定工具 ${name}`)
       }
     })
 
@@ -312,7 +312,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       // 联网搜索无全局总开关（工具栈常驻挂载），能否联网只由绑定清单逐项勾选决定
       const withoutWeb = { allowedTools: ['read'] }
       for (const name of C().agents.webToolNames) {
-        expect(deny(name, withoutWeb), name).toBe(`EAGENT_PERM: 代理 writer 未绑定工具 ${name}`)
+        expect(deny(name, withoutWeb), name).toBe(`EAGENT_PERM: 代理 novel-writer 未绑定工具 ${name}`)
       }
       const withWeb = { allowedTools: ['read', ...C().agents.webToolNames] }
       for (const name of C().agents.webToolNames) {
@@ -325,7 +325,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       // guard 按名字单调裁决（与官方工具注册名 pwsh/bash 逐字一致）
       const without = { allowedTools: ['read'] }
       for (const name of C().agents.shellToolNames) {
-        expect(deny(name, without), name).toBe(`EAGENT_PERM: 代理 writer 未绑定工具 ${name}`)
+        expect(deny(name, without), name).toBe(`EAGENT_PERM: 代理 novel-writer 未绑定工具 ${name}`)
       }
       const platformName = process.platform === 'win32' ? 'pwsh' : 'bash'
       expect(deny(platformName, { allowedTools: ['read', platformName] })).toBeUndefined()
@@ -333,8 +333,8 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
 
     it('MCP 工具不再有独立能力开关：通配展开后的名字按绑定清单判定', () => {
       const off = { allowedTools: ['read'] }
-      expect(deny('mcp__probe__echo', off)).toBe('EAGENT_PERM: 代理 writer 未绑定工具 mcp__probe__echo')
-      expect(deny('web_search', off)).toBe('EAGENT_PERM: 代理 writer 未绑定工具 web_search')
+      expect(deny('mcp__probe__echo', off)).toBe('EAGENT_PERM: 代理 novel-writer 未绑定工具 mcp__probe__echo')
+      expect(deny('web_search', off)).toBe('EAGENT_PERM: 代理 novel-writer 未绑定工具 web_search')
       const on = { allowedTools: ['mcp__probe__echo'] }
       expect(deny('mcp__probe__echo', on)).toBeUndefined()
     })
@@ -371,7 +371,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
     })
 
     it('工作流会话白名单硬执法：profile 之外一律 EWORKFLOW_TOOL_DENIED，绑定再宽也不能绕过', () => {
-      const scope = { runId: 'r1', nodeId: 'p1', visit: 1, attempt: 1, profile: 'review' as const }
+      const scope = { runId: 'r1', nodeId: 'p1', visit: 1, attempt: 1, profile: 'decision' as const }
       const granted = [...DEFAULT_TOOLS, 'chapter_write', 'script', 'ask_user_question', 'delegate_task', 'web_search', 'run_skill_script', 'mcp__demo__x', C().dsh.workflow.toolName]
       for (const name of ['write', 'ask_user_question', 'delegate_task', 'web_search', 'skill', 'run_skill_script', 'mcp__demo__x', C().dsh.workflow.toolName]) {
         expect(deny(name, { allowedTools: granted, workflowScope: scope }), name)
@@ -380,7 +380,7 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
       // 白名单内工具仍需通过绑定授权
       expect(deny('read', { allowedTools: granted, workflowScope: scope })).toBeUndefined()
       expect(deny('read', { allowedTools: [], workflowScope: scope }))
-        .toBe('EAGENT_PERM: 代理 writer 未绑定工具 read')
+        .toBe('EAGENT_PERM: 代理 novel-writer 未绑定工具 read')
       // prompt-write 白名单放行 write，但 shell/委派/嵌套 workflow 与未声明产物路径一律拒绝
       const writeScope = {
         ...scope, profile: 'prompt-write' as const, allowedWrites: ['资料/片段.md'],
@@ -423,7 +423,7 @@ describe('run_skill_script 工具补充分支', () => {
     await writeFile(join(agentDir, C().paths.skillsDir, 'escape.mjs'), 'console.log(2)', 'utf-8')
     // 绑定门控（run_skill_script 第二道执法）：writer 绑定 test-skill 后才可执行其脚本
     await mkdir(join(agentDir, C().paths.agentDir), { recursive: true })
-    await writeFile(join(agentDir, C().paths.agentDir, C().paths.skillBindingsFile), JSON.stringify({ bindings: { writer: ['test-skill'] } }), 'utf-8')
+    await writeFile(join(agentDir, C().paths.agentDir, C().paths.skillBindingsFile), JSON.stringify({ bindings: { 'novel-writer': ['test-skill'] } }), 'utf-8')
   })
 
   afterEach(async () => {
@@ -524,7 +524,7 @@ describe('run_skill_script 工具补充分支', () => {
     ) as string)
     expect(parsed.code).toBe('EAGENT_PERM')
     expect(parsed.message).toContain('路径越出当前文件域: ../越界.md')
-    expect(parsed.details).toMatchObject({ agentId: 'writer', tool: 'run_skill_script' })
+    expect(parsed.details).toMatchObject({ agentId: 'novel-writer', tool: 'run_skill_script' })
   })
 
   it('.inkmind 路径参数 → EAGENT_PERM（脚本不能成为配置旁路）', async () => {
@@ -559,7 +559,7 @@ describe('run_skill_script 工具补充分支', () => {
 
   it('未绑定技能 → EAGENT_PERM 且运行器不被调用（绑定门控第二道）', async () => {
     mockRunSkillScript.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' })
-    const agent = bindAgent(wsRoot, { agentId: 'research' })
+    const agent = bindAgent(wsRoot, { agentId: 'novel-research' })
     const text = await skillTool.execute({ skillId: 'test-skill', script: 'scripts/ok.mjs' } as never, execWith(agent)) as string
     const parsed = await parseError(text)
     expect(parsed.code).toBe('EAGENT_PERM')

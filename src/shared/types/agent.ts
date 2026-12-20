@@ -1,16 +1,23 @@
 // 代理 ID 枚举（03 api.md §4.1 AgentId 真源）
 import { C } from '../app-config.js'
 import type { PendingDelivery, SupportedActionType } from './index.js'
+import type { WorkDomain } from '../work-kind.js'
 
 export type AgentId =
-  | 'general'
-  | 'worldview'
-  | 'character'
-  | 'outline'
-  | 'writer'
-  | 'screenwriter'
-  | 'research'
-  | 'publish'
+  | 'novel-general'
+  | 'novel-worldview'
+  | 'novel-character'
+  | 'novel-outline'
+  | 'novel-writer'
+  | 'novel-research'
+  | 'novel-publish'
+  | 'screenplay-general'
+  | 'screenplay-setting'
+  | 'screenplay-character'
+  | 'screenplay-outline'
+  | 'screenplay-writer'
+  | 'screenplay-research'
+  | 'screenplay-publish'
   | 'global'
 
 /** 代理展示标签（取值真源 defaults/constants.json agents.labels；冻结快照直读） */
@@ -58,6 +65,8 @@ export interface AgentMeta {
   trigger: 'auto' | 'manual'
   /** 代理来源：builtin=系统预设（不可删除），custom=用户自定义 */
   kind: 'builtin' | 'custom'
+  /** 领域归属：novel / screenplay / global */
+  domain: WorkDomain
 }
 
 // 代理错误码枚举（03 api.md §4.1 AgentErrorCode）

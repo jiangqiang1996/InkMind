@@ -204,7 +204,7 @@ async function seedProviderConfig() {
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, 'mock'), null, 2), 'utf-8')
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词' })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: ['read', 'write', 'get_selection'] }),
+    await factoryToolBindingsWith({ 'novel-writer': ['read', 'write', 'get_selection'] }),
     null, 2), 'utf-8')
 }
 
@@ -343,7 +343,7 @@ test('A2: 打开正文文件后悬浮窗自动绑定写作代理', async () => {
   await prepareChapter('0001', INITIAL_CONTENT)
   const dock = workspace.locator('.floating-assistant')
   await expect(dock.locator('.bound-file')).toContainText('0001.txt')
-  await expect(dock.locator('.bound-agent')).toContainText(AGENT.writer)
+  await expect(dock.locator('.bound-agent')).toContainText(AGENT['novel-writer'])
   await expect(dock.locator('.dock-input textarea')).toBeEnabled()
 })
 

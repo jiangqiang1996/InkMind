@@ -87,7 +87,7 @@ let warnSpy: MockInstance
 
 function makeIdentity(overrides: Partial<AgentIdentity> = {}): AgentIdentity {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, '.inkmind'),
     scope: { novelId: NOVEL_ID, sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -613,7 +613,7 @@ describe('chapter_abort', () => {
     const id = await draftId(agent)
     await runAppend(agent, { draft_id: id, blocks: ['第1章 起', '段落。'] })
     const inFlight = commitChapterDraft(id, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: 't1',
       owner: { novelId: NOVEL_ID, cwd, ownerTaskId: 't1' },
     })

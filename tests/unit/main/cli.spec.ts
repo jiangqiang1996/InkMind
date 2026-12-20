@@ -211,9 +211,9 @@ beforeEach(() => {
 
 describe('解析与用法面', () => {
   it('parseCliArgs 分离位置参数与 --键 值/--开关', () => {
-    const parsed = parseCliArgs(['run', '写点东西', '--agent', 'writer', '--json'])
+    const parsed = parseCliArgs(['run', '写点东西', '--agent', 'novel-writer', '--json'])
     expect(parsed.positional).toEqual(['run', '写点东西'])
-    expect(parsed.flags.get('agent')).toBe('writer')
+    expect(parsed.flags.get('agent')).toBe('novel-writer')
     expect(parsed.flags.get('json')).toBe(true)
   })
 
@@ -379,13 +379,13 @@ describe('run 一次性任务', () => {
     expect(options.cwd).toBe('C:/ws/nv-1')
     // 观察台账语义：未观察 → 基线 null（既有文件按「必须仍不存在」裁决）
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBeNull()
-    const written = await options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文', agentId: 'general', taskId: 't' })
+    const written = await options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文', agentId: 'novel-general', taskId: 't' })
     expect(written.filePath).toBe('novel/正文/0001-开端.txt')
     expect(writeAgentFile).toHaveBeenCalledWith(expect.objectContaining({ baseline: null, relPath: '正文/0001-开端.txt' }))
     // 写成功后按落盘事实回填台账（落盘文件不存在时回落请求内容），下一次写入基线跟着走；
     // onRead 观察同样入台账并覆盖先写（最近一次胜出）
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBe('正文')
-    await options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文二', agentId: 'general', taskId: 't' })
+    await options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文二', agentId: 'novel-general', taskId: 't' })
     expect(writeAgentFile).toHaveBeenLastCalledWith(expect.objectContaining({ baseline: '正文', relPath: '正文/0001-开端.txt' }))
     options.onRead({ relPath: '正文/0001-开端.txt', content: '模型刚读到的' })
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBe('模型刚读到的')
@@ -401,7 +401,7 @@ describe('run 一次性任务', () => {
       getWriteBaseline: (relPath: string) => Promise<string | null>
     }
     // 非法路径在触 writeAgentFile 前拒绝（不产生任何落盘）
-    await expect(options.onWrite({ relPath: '../escape.txt', content: 'x', agentId: 'general', taskId: 't' }))
+    await expect(options.onWrite({ relPath: '../escape.txt', content: 'x', agentId: 'novel-general', taskId: 't' }))
       .rejects.toThrow('写入目标路径无效')
     expect(writeAgentFile).not.toHaveBeenCalled()
 
@@ -412,7 +412,7 @@ describe('run 一次性任务', () => {
     // 写成功但落盘事实回读失败：按请求内容回填台账并照常返回（回读失败只留痕不冒泡）
     vi.mocked(writeAgentFile).mockResolvedValueOnce(okResult as never)
     mockReadText.throwOnce = true
-    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文A', agentId: 'general', taskId: 't' }))
+    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文A', agentId: 'novel-general', taskId: 't' }))
       .resolves.toEqual({ filePath: okResult.filePath })
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBe('正文A')
     // 部分成功（磁盘已落、仅历史提交失败）：回读落盘事实回填基线后原样上抛。
@@ -423,7 +423,7 @@ describe('run 一次性任务', () => {
       { cwd: okResult.cwd, fileChange: okResult.fileChange },
     )
     vi.mocked(writeAgentFile).mockRejectedValueOnce(whf)
-    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文B', agentId: 'general', taskId: 't' }))
+    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文B', agentId: 'novel-general', taskId: 't' }))
       .rejects.toThrow('历史提交失败（测试）')
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBe('正文B')
     // 部分成功且回读也失败：按请求内容兜底（不把陈旧基线留给下一次写入）
@@ -433,7 +433,7 @@ describe('run 一次性任务', () => {
         { cwd: okResult.cwd, fileChange: okResult.fileChange },
       ))
     mockReadText.throwOnce = true
-    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文C', agentId: 'general', taskId: 't' }))
+    await expect(options.onWrite({ relPath: '正文/0001-开端.txt', content: '正文C', agentId: 'novel-general', taskId: 't' }))
       .rejects.toThrow('历史提交失败（测试二）')
     await expect(options.getWriteBaseline('正文/0001-开端.txt')).resolves.toBe('正文C')
   })
@@ -483,17 +483,17 @@ describe('run 一次性任务', () => {
 
   it('run 走小说域作用域/作品类型裁决：按目标小说 kind 校验；无小说走列表域裁决', async () => {
     mockListNovels.mockResolvedValue([{ id: 'nv-1', name: '剧本甲', chapterCount: 0, path: 'C:/ws/nv-1', kind: 'screenplay' }])
-    expect(await runCli(['run', '任务', '--agent', 'writer'], makeIo().io)).toBe(0)
-    expect(mockAssertAgentScopeForNovel).toHaveBeenLastCalledWith('writer', 'screenplay')
+    expect(await runCli(['run', '任务', '--agent', 'novel-writer'], makeIo().io)).toBe(0)
+    expect(mockAssertAgentScopeForNovel).toHaveBeenLastCalledWith('novel-writer', 'screenplay')
 
     mockAssertAgentScopeForNovel.mockRejectedValueOnce(new Error('代理「写作」不适用于当前剧本项目'))
     const denied = makeIo()
-    expect(await runCli(['run', '任务', '--agent', 'writer'], denied.io)).toBe(1)
+    expect(await runCli(['run', '任务', '--agent', 'novel-writer'], denied.io)).toBe(1)
     expect(denied.stderr[0]).toContain('不适用于当前剧本项目')
 
     mockListNovels.mockResolvedValue([])
     expect(await runCli(['run', '任务'], makeIo().io)).toBe(0)
-    expect(mockAssertAgentScopeForList).toHaveBeenLastCalledWith(C().agents.generalId)
+    expect(mockAssertAgentScopeForList).toHaveBeenLastCalledWith(C().globalAssistant.agentId)
     mockAssertAgentScopeForList.mockRejectedValueOnce(new Error('代理「全局助手」不可在列表页使用'))
     const listDenied = makeIo()
     expect(await runCli(['run', '任务'], listDenied.io)).toBe(1)

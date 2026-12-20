@@ -31,7 +31,7 @@ const change = (over: Partial<FileChangeSummary>): FileChangeSummary => ({
 const card = (over: Partial<SubSessionCard>): SubSessionCard => ({
   subTaskId: 'sub-1',
   taskId: 'task-1',
-  agentId: 'writer',
+  agentId: 'novel-writer',
   status: 'done',
   text: '写完了',
   ...over,
@@ -58,13 +58,13 @@ describe('renderTranscriptHandoff', () => {
   it('落盘/子会话/截断/中止/失败都转成一行摘要', () => {
     const text = renderTranscriptHandoff([
       msg({ content: '改完了', fileChanges: [change({ filePath: '正文/0001-开端.txt' }), change({ filePath: '总纲/00-总纲.md', operation: 'append' })] }),
-      msg({ content: '委派出去了', subSessions: [card({}), card({ agentId: 'research', status: 'error', text: '查不到' })] }),
+      msg({ content: '委派出去了', subSessions: [card({}), card({ agentId: 'novel-research', status: 'error', text: '查不到' })] }),
       msg({ content: '写到这里', truncated: true }),
       msg({ content: '被打断', aborted: true }),
       msg({ content: '炸了', failureReason: '模型调用失败' }),
     ])
     expect(text).toContain('（本轮落盘：正文/0001-开端.txt｜替换；总纲/00-总纲.md｜追加）')
-    expect(text).toContain('（委派子会话 2 个：writer 已完成：写完了；research 失败：查不到）')
+    expect(text).toContain('（委派子会话 2 个：novel-writer 已完成：写完了；novel-research 失败：查不到）')
     expect(text).toContain('（该轮输出因长度上限被截断）')
     expect(text).toContain('（该轮被用户中止）')
     expect(text).toContain('（该轮失败：模型调用失败）')

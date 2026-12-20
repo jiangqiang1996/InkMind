@@ -211,10 +211,10 @@ function createTestManager(): { wm: MockWindowManager; manager: SessionManager }
 describe('registerCommandSession', () => {
   it('登记会话代理与稳定持久键，currentPersistKey 读出稳定键且不重复覆盖', async () => {
     const { manager } = createTestManager()
-    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'general')
+    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'novel-general')
     await expect(manager.currentPersistKey('novel-cmd', 'cmd-session-1')).resolves.toContain('cmd-session-1')
     // 已登记稳定键的会话再次登记不覆盖原有持久键
-    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'writer')
+    manager.registerCommandSession('novel-cmd', 'cmd-session-1', '/fake/cwd', 'novel-writer')
     await expect(manager.currentPersistKey('novel-cmd', 'cmd-session-1')).resolves.toContain('cmd-session-1')
   })
 })
@@ -312,16 +312,16 @@ describe('SessionManager newSession', () => {
   })
 
   it('有状态无活动任务时正常轮换', async () => {
-    await manager.switchAgent('novel1', 'writer' as AgentId)
-    const result = await manager.newSession('novel1', 'writer' as AgentId)
+    await manager.switchAgent('novel1', 'novel-writer' as AgentId)
+    const result = await manager.newSession('novel1', 'novel-writer' as AgentId)
     expect(result.rotated).toBe(true)
-    expect(result.agentId).toBe('writer')
+    expect(result.agentId).toBe('novel-writer')
   })
 
   it('有活动任务时返回 task_running', async () => {
     const { promise: promptPromise, resolve: promptResolve } = Promise.withResolvers<{ text: string; interrupted: boolean }>()
     mockCreateDshSession.mockResolvedValue(makeDshSession({ promptImpl: async () => promptPromise }))
-    const chatResult = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const chatResult = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
     const result = await manager.newSession('novel1')
     expect(result.rotated).toBe(false)
     expect(result.reason).toBe('task_running')
@@ -333,22 +333,22 @@ describe('SessionManager newSession', () => {
   })
 
   it('不传 agentId 时使用 currentAgent 轮换', async () => {
-    await manager.switchAgent('novel1', 'writer' as AgentId)
+    await manager.switchAgent('novel1', 'novel-writer' as AgentId)
     const result = await manager.newSession('novel1')
     expect(result.rotated).toBe(true)
-    expect(result.agentId).toBe('writer')
+    expect(result.agentId).toBe('novel-writer')
   })
 
   it('轮换不修剪任何持久会话产物（含 floating: 前缀键与右侧面板键）', async () => {
     // 会话轮换只换标识：旧会话沉淀为历史条目，切回即 resume 原上下文，产物不得删除
     mockCreateDshSession.mockResolvedValue(makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
-    await manager.chat('novel1', { agentId: 'writer' as AgentId, text: 'hi', sessionId: 'floating:正文/a.txt', floating: true, sourcePath: '正文/a.txt' })
+    await manager.chat('novel1', { agentId: 'novel-writer' as AgentId, text: 'hi', sessionId: 'floating:正文/a.txt', floating: true, sourcePath: '正文/a.txt' })
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.anything())
     }, { timeout: 60000 })
     mockPrunePersistedSession.mockClear()
-    await manager.switchAgent('novel1', 'character' as AgentId)
-    const result = await manager.newSession('novel1', 'writer' as AgentId)
+    await manager.switchAgent('novel1', 'novel-character' as AgentId)
+    const result = await manager.newSession('novel1', 'novel-writer' as AgentId)
     expect(result.rotated).toBe(true)
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
   })
@@ -373,7 +373,7 @@ describe('SessionManager runChat 错误传播', () => {
     session.lastRunError.mockReturnValue({ message: 'rate limited' })
     mockCreateDshSession.mockResolvedValue(session)
 
-    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_ERROR, expect.objectContaining({
@@ -407,7 +407,7 @@ describe('SessionManager runChat max-tokens 截断续写', () => {
     session.lastTurnEndReason.mockReturnValueOnce('max-tokens').mockReturnValue('completed')
     mockCreateDshSession.mockResolvedValue(session)
 
-    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop' }))
@@ -436,7 +436,7 @@ describe('SessionManager runChat max-tokens 截断续写', () => {
     session.lastTurnEndReason.mockReturnValue('max-tokens')
     mockCreateDshSession.mockResolvedValue(session)
 
-    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_ERROR, expect.objectContaining({
@@ -453,7 +453,7 @@ describe('SessionManager runChat max-tokens 截断续写', () => {
     session.lastTurnEndReason.mockReturnValue('max-tokens')
     mockCreateDshSession.mockResolvedValue(session)
 
-    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop', truncated: true }))
@@ -468,7 +468,7 @@ describe('SessionManager runChat max-tokens 截断续写', () => {
     session.lastTurnEndReason.mockReturnValue('max-tokens')
     mockCreateDshSession.mockResolvedValue(session)
 
-    const { taskId } = await chatN(manager, 'novel1', { agentId: 'writer' as AgentId, text: 'hello' })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: 'novel-writer' as AgentId, text: 'hello' })
 
     await vi.waitFor(() => {
       expect(wm.send).toHaveBeenCalledWith(IPC_CHANNELS.AGENT_DONE, expect.objectContaining({ taskId, finishReason: 'stop', truncated: true }))

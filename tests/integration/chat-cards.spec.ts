@@ -146,7 +146,7 @@ describe('卡片事件载荷集成', () => {
       async () => ({ text: '已完成读取', interrupted: false }),
     ))
 
-    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'general', text: '读取文件', sessionId: 's1' })
+    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'novel-general', text: '读取文件', sessionId: 's1' })
     await waitDone()
 
     const toolEvents = sent.filter(s => s.channel === IPC_CHANNELS.AGENT_TOOL_EVENT).map(s => s.payload) as Array<Record<string, unknown>>
@@ -161,18 +161,18 @@ describe('卡片事件载荷集成', () => {
       return makeMockSession(
         (cb) => { emit = cb; return () => {} },
         async () => {
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'start' })
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'reasoning', delta: '分析章节结构' })
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'tool', tool: 'write', toolPhase: 'start', callId: 'c1', paramsSummary: '第一章.txt' })
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'tool', tool: 'write', toolPhase: 'end', callId: 'c1', resultSummary: '已写入', success: true })
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'delta', delta: '第一章草稿完成' })
-          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'general', phase: 'done', summary: '第一章草稿完成' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'start' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'reasoning', delta: '分析章节结构' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'tool', tool: 'write', toolPhase: 'start', callId: 'c1', paramsSummary: '第一章.txt' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'tool', tool: 'write', toolPhase: 'end', callId: 'c1', resultSummary: '已写入', success: true })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'delta', delta: '第一章草稿完成' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-1', agentId: 'novel-general', phase: 'done', summary: '第一章草稿完成' })
           return { text: '委派完成', interrupted: false }
         },
       )
     })
 
-    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'general', text: '委派起草', sessionId: 's2' })
+    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'novel-general', text: '委派起草', sessionId: 's2' })
     await waitDone()
 
     const subEvents = sent.filter(s => s.channel === IPC_CHANNELS.AGENT_SUB_SESSION_EVENT).map(s => s.payload) as Array<Record<string, unknown>>
@@ -195,14 +195,14 @@ describe('卡片事件载荷集成', () => {
       return makeMockSession(
         (cb) => { emit = cb; return () => {} },
         async () => {
-          emit?.({ type: 'sub_session', subTaskId: 'child-e', agentId: 'general', phase: 'start' })
-          emit?.({ type: 'sub_session', subTaskId: 'child-e', agentId: 'general', phase: 'error', error: '子会话结束：max_turn_requests' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-e', agentId: 'novel-general', phase: 'start' })
+          emit?.({ type: 'sub_session', subTaskId: 'child-e', agentId: 'novel-general', phase: 'error', error: '子会话结束：max_turn_requests' })
           return { text: '委派失败', interrupted: false }
         },
       )
     })
 
-    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'general', text: '委派起草', sessionId: 's-err' })
+    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'novel-general', text: '委派起草', sessionId: 's-err' })
     await waitDone()
 
     const subEvents = sent.filter(s => s.channel === IPC_CHANNELS.AGENT_SUB_SESSION_EVENT).map(s => s.payload) as Array<Record<string, unknown>>
@@ -222,7 +222,7 @@ describe('卡片事件载荷集成', () => {
       async () => ({ text: '尝试失败', interrupted: false }),
     ))
 
-    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'general', text: '写文件', sessionId: 's3' })
+    await h(IPC_CHANNELS.AGENT_CHAT)(sender, { agentId: 'novel-general', text: '写文件', sessionId: 's3' })
     await waitDone()
 
     const end = sent.filter(s => s.channel === IPC_CHANNELS.AGENT_TOOL_EVENT).map(s => s.payload).find(e => (e as Record<string, unknown>).phase === 'end') as Record<string, unknown> | undefined

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../../helpers/cleanup.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
-import type { WorkflowGraph, WorkflowPromptNode, WorkflowReviewNode, WorkflowRun } from '../../../src/shared/types/workflow.js'
+import type { WorkflowGraph, WorkflowPromptNode, WorkflowRun } from '../../../src/shared/types/workflow.js'
 
 const mocks = vi.hoisted(() => ({
   writeLog: vi.fn(),
@@ -58,10 +58,11 @@ import { starterWorkflowGraph } from '../../../src/shared/workflow/graph.js'
 const original = structuredClone(C())
 let root = ''
 let cwd = ''
+let agentDir = ''
 
 function makeRun(runId: string, startedAt: string, extra: Partial<WorkflowRun> = {}): WorkflowRun {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId,
     workflowId: 'wf-1',
     novelId: 'nv-1',
@@ -72,6 +73,7 @@ function makeRun(runId: string, startedAt: string, extra: Partial<WorkflowRun> =
     currentNodeId: 'p-1',
     nodeStates: {},
     transitions: [],
+    loopStack: [],
     stats: { nodeRuns: 0, attempts: 0 },
     ...extra,
   }
@@ -82,6 +84,7 @@ beforeEach(async () => {
   mocks.failNextRm = null
   root = await mkdtemp(join(tmpdir(), 'inkmind-wf-store-'))
   cwd = join(root, 'novel')
+  agentDir = join(root, '.inkmind')
   await mkdir(join(cwd, '.inkmind'), { recursive: true })
   await mkdir(join(root, '.inkmind', 'agents'), { recursive: true })
 })
@@ -113,7 +116,7 @@ describe('run-store：路径与运行记录', () => {
     expect(await readRun(cwd, 'nv-1', 'run-a')).toBeNull()
     expect(mocks.writeLog).toHaveBeenCalledWith('warn', 'workflow', expect.stringContaining('run_read_failed'))
     // 结构不合法（schemaVersion 不匹配）返回 null
-    await writeFile(join(runDir(cwd, 'run-a'), 'run.json'), JSON.stringify({ ...run, schemaVersion: 2 }), 'utf-8')
+    await writeFile(join(runDir(cwd, 'run-a'), 'run.json'), JSON.stringify({ ...run, schemaVersion: 1 }), 'utf-8')
     expect(await readRun(cwd, 'nv-1', 'run-a')).toBeNull()
     await expect(readRun(cwd, 'nv-1', '../bad')).rejects.toThrow('工作流运行 ID 无效')
   })
@@ -260,25 +263,24 @@ describe('run-store：路径与运行记录', () => {
 
 describe('definition-store：定义 CRUD / 落盘校验', () => {
   it('createWorkflow：校验名称/描述并写入初始图与视口', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '  我的工作流  ', description: '说明' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '  我的工作流  ', description: '说明' })
     expect(created).toMatchObject({
-      schemaVersion: 1, novelId: 'nv-1', name: '我的工作流', description: '说明',
-      viewport: { x: 0, y: 0, zoom: 1 },
+      schemaVersion: 2, novelId: 'nv-1', name: '我的工作流', description: '说明',
     })
     expect(workflowsDir(cwd)).toBe(join(cwd, '.inkmind', C().paths.workflowsDir))
     expect(await getWorkflow(cwd, 'nv-1', created.id)).toEqual(created)
     expect(JSON.parse(await readFile(join(workflowsDir(cwd), `${created.id}.json`), 'utf-8'))).toMatchObject({ id: created.id })
     for (const bad of ['', '   ', 'x'.repeat(C().workflow.nameMaxLength + 1), 'a\0b']) {
-      await expect(createWorkflow(cwd, { novelId: 'nv-1', name: bad })).rejects.toThrow('工作流名称无效')
+      await expect(createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: bad })).rejects.toThrow('工作流名称无效')
     }
-    await expect(createWorkflow(cwd, {
+    await expect(createWorkflow(cwd, { projectKind: 'novel', agentDir,
       novelId: 'nv-1', name: 'ok', description: 'x'.repeat(C().workflow.descriptionMaxLength + 1),
     })).rejects.toThrow('工作流描述无效')
   })
 
   it('listWorkflows：按 updatedAt 降序，跳过损坏/模式不符/ID 不匹配/图非法/视口非法文件', async () => {
-    const a = await createWorkflow(cwd, { novelId: 'nv-1', name: 'A' })
-    const b = await createWorkflow(cwd, { novelId: 'nv-1', name: 'B' })
+    const a = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: 'A' })
+    const b = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: 'B' })
     await updateWorkflow(cwd, { novelId: 'nv-1', workflowId: a.id, name: 'A2' })
     const dir = workflowsDir(cwd)
     await writeFile(join(dir, 'corrupt.json'), '{bad', 'utf-8')
@@ -312,7 +314,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 
   it('listWorkflows：记录字段校验抛错（非法名称/描述）记录警告并忽略', async () => {
-    const base = await createWorkflow(cwd, { novelId: 'nv-1', name: '基准' })
+    const base = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '基准' })
     const dir = workflowsDir(cwd)
     await writeFile(join(dir, 'bad-name.json'), JSON.stringify({ ...base, id: 'bad-name', name: '   ' }), 'utf-8')
     await writeFile(join(dir, 'bad-desc.json'), JSON.stringify({ ...base, id: 'bad-desc', description: 123 }), 'utf-8')
@@ -330,7 +332,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 
   it('updateWorkflow：名称/描述/图/视口更新与非法输入拒绝；缺失定义拒绝', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '原名' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '原名' })
     const nextGraph: WorkflowGraph = { ...created.graph }
     nextGraph.nodes[0] = { ...(nextGraph.nodes[0] as WorkflowPromptNode), title: '改过的执行节点' }
     const updated = await updateWorkflow(cwd, {
@@ -341,7 +343,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
     expect(updated.graph.nodes[0]!.title).toBe('改过的执行节点')
     expect(updated.updatedAt >= created.updatedAt).toBe(true)
     await expect(updateWorkflow(cwd, { novelId: 'nv-1', workflowId: created.id, graph: { nodes: [], edges: [] } }))
-      .rejects.toThrow('工作流至少需要一个执行节点')
+      .rejects.toThrow('工作流至少需要一个节点')
     await expect(updateWorkflow(cwd, { novelId: 'nv-1', workflowId: created.id, viewport: { x: 0, y: 0, zoom: 0 } }))
       .rejects.toThrow('画布视口无效')
     await expect(updateWorkflow(cwd, { novelId: 'nv-1', workflowId: created.id, name: '  ' }))
@@ -351,7 +353,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 
   it('并发更新按定义串行化，最终文件完整可解析', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '初始' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '初始' })
     await Promise.all([
       updateWorkflow(cwd, { novelId: 'nv-1', workflowId: created.id, name: '甲' }),
       updateWorkflow(cwd, { novelId: 'nv-1', workflowId: created.id, name: '乙' }),
@@ -361,7 +363,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 
   it('deleteWorkflow：存在删除 true，二次/缺失 false；非法 ID 抛错', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '待删' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '待删' })
     expect(await deleteWorkflow(cwd, 'nv-1', created.id)).toBe(true)
     expect(await deleteWorkflow(cwd, 'nv-1', created.id)).toBe(false)
     expect(await getWorkflow(cwd, 'nv-1', created.id)).toBeNull()
@@ -369,7 +371,7 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 
   it('deleteWorkflow：删除文件失败时记录警告并返回 false，文件保留', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '删除失败' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '删除失败' })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       mocks.failNextRm = new Error('删除被占用')
@@ -383,53 +385,70 @@ describe('definition-store：定义 CRUD / 落盘校验', () => {
   })
 })
 
-describe('assertWorkflowAgentsRegistered：代理成员资格与作用域裁决', () => {
-  const baseNode: WorkflowGraph = starterWorkflowGraph()
+describe('assertWorkflowAgentsRegistered：代理成员资格、领域与作用域裁决', () => {
+  const baseNode: WorkflowGraph = starterWorkflowGraph('novel')
 
-  it('内置 novel/both 作用域代理通过；未知代理与仅列表页代理拒绝', async () => {
-    const agentDir = join(root, '.inkmind')
+  it('内置同领域代理通过；未知代理、跨领域代理与全局助手拒绝', async () => {
     const valid: WorkflowGraph = {
       ...baseNode,
       entryNodeId: 'p-1',
       nodes: [
-        { ...(baseNode.nodes[0] as WorkflowPromptNode), id: 'p-1', agentId: 'writer' },
-        { ...(baseNode.nodes[1] as WorkflowReviewNode), id: 'r-1', agentId: 'general' },
+        { ...(baseNode.nodes[0] as WorkflowPromptNode), id: 'p-1', agentId: 'novel-writer' },
+        { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: 'ok', agentId: 'novel-general' },
       ],
-      edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+      edges: [{ id: 'e-1', from: 'p-1', to: 'd-1', when: 'always' }],
     }
-    await expect(assertWorkflowAgentsRegistered(agentDir, valid)).resolves.toBeUndefined()
+    await expect(assertWorkflowAgentsRegistered(agentDir, valid, 'novel')).resolves.toBeUndefined()
+    // 缺省判断代理按领域解析也合法
+    const defaultDecision: WorkflowGraph = {
+      ...valid,
+      nodes: [valid.nodes[0]!, { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: 'ok' }],
+    }
+    await expect(assertWorkflowAgentsRegistered(agentDir, defaultDecision, 'novel')).resolves.toBeUndefined()
 
     const unknown: WorkflowGraph = {
       ...valid,
       nodes: [{ ...(valid.nodes[0] as WorkflowPromptNode), agentId: 'ghost-agent' }, valid.nodes[1]!],
     }
-    await expect(assertWorkflowAgentsRegistered(agentDir, unknown)).rejects.toThrow('的代理无效：ghost-agent')
+    await expect(assertWorkflowAgentsRegistered(agentDir, unknown, 'novel')).rejects.toThrow('的代理无效：ghost-agent')
 
-    const listOnly: WorkflowGraph = {
+    const crossDomain: WorkflowGraph = {
+      ...valid,
+      nodes: [{ ...(valid.nodes[0] as WorkflowPromptNode), agentId: 'screenplay-writer' }, valid.nodes[1]!],
+    }
+    await expect(assertWorkflowAgentsRegistered(agentDir, crossDomain, 'novel')).rejects.toThrow('不适用于当前小说项目：screenplay-writer')
+
+    const globalAgent: WorkflowGraph = {
       ...valid,
       nodes: [{ ...(valid.nodes[0] as WorkflowPromptNode), agentId: C().globalAssistant.agentId }, valid.nodes[1]!],
     }
-    await expect(assertWorkflowAgentsRegistered(agentDir, listOnly)).rejects.toThrow('不可用于工作流')
+    await expect(assertWorkflowAgentsRegistered(agentDir, globalAgent, 'novel')).rejects.toThrow('不适用于当前小说项目：global')
+
+    // 作用域被改成 list 的同领域代理也拒绝
+    await writeFile(join(agentDir, 'agents', 'scope-matrix.json'), JSON.stringify({ 'novel-writer': 'list' }), 'utf-8')
+    await expect(assertWorkflowAgentsRegistered(agentDir, valid, 'novel')).rejects.toThrow('不适用于当前小说项目：novel-writer')
+    await writeFile(join(agentDir, 'agents', 'scope-matrix.json'), '{}', 'utf-8')
   })
 
-  it('自定义代理：已注册且作用域可用时通过；仅列表页作用域拒绝', async () => {
-    const agentDir = join(root, '.inkmind')
+  it('自定义代理：领域与作品一致时通过；跨领域/全局领域拒绝', async () => {
     const customPath = join(agentDir, 'agents', 'custom-agents.json')
     await writeFile(customPath, JSON.stringify({
       agents: [
-        { id: 'my-agent', name: '我的代理', instructions: '执行任务', scope: 'novel' },
-        { id: 'list-agent', name: '列表代理', instructions: '列表任务', scope: 'list' },
+        { id: 'my-agent', name: '我的代理', instructions: '执行任务', scope: 'novel', domain: 'novel' },
+        { id: 'other-domain', name: '剧本代理', instructions: '任务', scope: 'novel', domain: 'screenplay' },
+        { id: 'list-agent', name: '列表代理', instructions: '列表任务', scope: 'list', domain: 'global' },
       ],
     }), 'utf-8')
     const makeGraph = (agentId: string): WorkflowGraph => ({
       entryNodeId: 'p-1',
       nodes: [
         { ...(baseNode.nodes[0] as WorkflowPromptNode), id: 'p-1', agentId },
-        { ...(baseNode.nodes[1] as WorkflowReviewNode), id: 'r-1', agentId: 'general' },
+        { id: 'd-1', kind: 'decision', title: '判断', position: { x: 0, y: 0 }, instruction: 'ok', agentId: 'novel-general' },
       ],
-      edges: [{ id: 'e-1', from: 'p-1', to: 'r-1', when: 'always' }],
+      edges: [{ id: 'e-1', from: 'p-1', to: 'd-1', when: 'always' }],
     })
-    await expect(assertWorkflowAgentsRegistered(agentDir, makeGraph('my-agent'))).resolves.toBeUndefined()
-    await expect(assertWorkflowAgentsRegistered(agentDir, makeGraph('list-agent'))).rejects.toThrow('不可用于工作流：list-agent')
+    await expect(assertWorkflowAgentsRegistered(agentDir, makeGraph('my-agent'), 'novel')).resolves.toBeUndefined()
+    await expect(assertWorkflowAgentsRegistered(agentDir, makeGraph('other-domain'), 'novel')).rejects.toThrow('不适用于当前小说项目：other-domain')
+    await expect(assertWorkflowAgentsRegistered(agentDir, makeGraph('list-agent'), 'novel')).rejects.toThrow('不适用于当前小说项目：list-agent')
   })
 })

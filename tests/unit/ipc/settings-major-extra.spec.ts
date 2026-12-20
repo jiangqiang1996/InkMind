@@ -204,7 +204,7 @@ import { registerMcpServerIpc } from '../../../src/main/ipc/mcp-server.js'
 import { defaultScopeFor } from '../../../src/main/fs/agent-config.js'
 
 const CH = () => C().ipcChannels
-const WRITER = C().agents.writerId
+const WRITER = C().agents.novelWriterId
 
 const { mockGetWebContents, mockCloseNovelWindow, mockWaitForWindowClosed } = vi.hoisted(() => ({
   mockGetWebContents: vi.fn(),
@@ -341,7 +341,7 @@ describe('settings:toolbindings get/save（逐代理工具绑定：绑定表 × 
 
     const result = await getBindings()
 
-    const general = result.agents.find(row => row.agentId === C().agents.generalId)!
+    const general = result.agents.find(row => row.agentId === C().agents.novelGeneralId)!
     // 出厂清单里委派族与技能族工具逐项在册，可勾选也可取消
     expect(general.bindings).toEqual(expect.arrayContaining(['delegate_task', 'subagent', 'fork_subagent']))
     expect(general.factoryBindings).toEqual(expect.arrayContaining(['delegate_task', 'subagent', 'fork_subagent']))
@@ -402,18 +402,12 @@ describe('settings:toolbindings get/save（逐代理工具绑定：绑定表 × 
     expect(mockPersistToolBindings).not.toHaveBeenCalled()
   })
 
-  it('SAVE：列表页专用工具授予小说作用域代理即拒绝（作用域硬闸，装配期不再兜底）', async () => {
+  it('SAVE：保存时不做领域/作用域裁剪，列表页专用工具原样落盘（运行时按领域过滤）', async () => {
     seedRegistry(['read', 'create_novel'])
     mockGetMcpServers.mockResolvedValue({})
-    const message = C().agents.bindingRejectListOnly.replace('{tool}', 'create_novel')
-    // writer 是 novel 作用域：绑 create_novel 直接被拒
-    await expect(saveBindings({ rows: [{ agentId: WRITER, bindings: ['read', 'create_novel'] }] }))
-      .rejects.toThrow(message)
-    expect(mockPersistToolBindings).not.toHaveBeenCalled()
-    // 列表页/双端作用域的代理不受限
-    mockEffectiveScopes.mockResolvedValue({ [WRITER]: 'both' })
     await expect(saveBindings({ rows: [{ agentId: WRITER, bindings: ['read', 'create_novel'] }] }))
       .resolves.toEqual({ success: true })
+    expect(mockPersistToolBindings).toHaveBeenCalledWith(expect.any(String), { [WRITER]: ['read', 'create_novel'] })
   })
 
   it('SAVE：存量废弃条目（工作空间快照里已退役的自研 shell）静默剔除，平台对侧名按双名语义保留', async () => {
@@ -498,10 +492,10 @@ describe('settings:toolbindings get/save（逐代理工具绑定：绑定表 × 
     seedRegistry(['read', 'delegate_task'])
     mockEffectiveToolBindings.mockResolvedValue({ [WRITER]: ['read'] })
     // general 收窄勾选面一样落盘：代理之间没有豁免差别
-    await expect(saveBindings({ rows: [{ agentId: C().agents.generalId, bindings: ['delegate_task'] }] }))
+    await expect(saveBindings({ rows: [{ agentId: C().agents.novelGeneralId, bindings: ['delegate_task'] }] }))
       .resolves.toEqual({ success: true })
     const written = mockPersistToolBindings.mock.calls[0][1] as Record<string, string[]>
-    expect(written[C().agents.generalId]).toEqual(['delegate_task'])
+    expect(written[C().agents.novelGeneralId]).toEqual(['delegate_task'])
     // 未提交的代理保持现值（整表覆盖不抹掉其它行）
     expect(written[WRITER]).toEqual(['read'])
   })
@@ -526,7 +520,7 @@ describe('settings:scopes get/save（作用域矩阵）', () => {
 
     expect(rows).toHaveLength(defaultAgentBindings().length)
     expect(rows.find(row => row.agentId === WRITER)?.scope).toBe('list')
-    expect(rows.find(row => row.agentId === C().agents.generalId)?.scope).toBe(defaultScopeFor(C().agents.generalId))
+    expect(rows.find(row => row.agentId === C().agents.novelGeneralId)?.scope).toBe(defaultScopeFor(C().agents.novelGeneralId))
   })
 
   it('SAVE：rows 非数组或行 agentId 非法时拒绝且不落盘', async () => {
@@ -750,7 +744,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
         defaultModelId: 'p2:m2',
         defaultThinkingLevel: 'high',
         bindings: [
-          { agentId: 'writer', modelId: 'p1:m1', thinkingLevel: 'off' },
+          { agentId: 'novel-writer', modelId: 'p1:m1', thinkingLevel: 'off' },
           { agentId: 'cover', modelId: 'p2:m2', thinkingLevel: 'low' }
         ]
       }
@@ -763,7 +757,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
     expect(written?.defaultModelId).toBe('p2:m2')
     expect(written?.defaultThinkingLevel).toBe('high')
     expect(written?.bindings).toEqual([
-      { agentId: 'writer', modelId: null },
+      { agentId: 'novel-writer', modelId: null },
       { agentId: 'cover', modelId: 'p2:m2', thinkingLevel: 'low' }
     ])
   })
@@ -775,7 +769,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
       [bindingsSuffix()]: {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'high',
-        bindings: [{ agentId: 'writer', modelId: 'p1:m1', thinkingLevel: 'off' }]
+        bindings: [{ agentId: 'novel-writer', modelId: 'p1:m1', thinkingLevel: 'off' }]
       }
     })
     mockListCustomAgents.mockResolvedValue([])
@@ -785,7 +779,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
     const written = writtenTo<WrittenBindings>(bindingsSuffix())
     expect(written?.defaultModelId).toBeNull()
     expect(written !== undefined && 'defaultThinkingLevel' in written).toBe(false)
-    expect(written?.bindings).toEqual([{ agentId: 'writer', modelId: null }])
+    expect(written?.bindings).toEqual([{ agentId: 'novel-writer', modelId: null }])
   })
 
   it('删除官方目录供应商：目录模型不在 models 字段也要解绑（否则后续保存被悬空引用整笔拒绝）', async () => {
@@ -797,7 +791,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
       [authSuffix()]: {},
       [bindingsSuffix()]: {
         defaultModelId: modelRef,
-        bindings: [{ agentId: 'writer', modelId: modelRef }]
+        bindings: [{ agentId: 'novel-writer', modelId: modelRef }]
       }
     })
     mockListCustomAgents.mockResolvedValue([])
@@ -806,7 +800,7 @@ describe('settings:provider 删除的绑定文件思考偏好口径', () => {
 
     const written = writtenTo<WrittenBindings>(bindingsSuffix())
     expect(written?.defaultModelId).toBeNull()
-    expect(written?.bindings).toEqual([{ agentId: 'writer', modelId: null }])
+    expect(written?.bindings).toEqual([{ agentId: 'novel-writer', modelId: null }])
   })
 })
 

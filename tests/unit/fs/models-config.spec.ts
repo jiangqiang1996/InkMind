@@ -144,10 +144,10 @@ describe('readBindingsFile strict', () => {
     await expect(readBindingsFile(join(dir, 'missing-bindings.json'), { strict: true }))
       .resolves.toEqual({ defaultModelId: null, bindings: [] })
     const valid = await writeRaw('strict-bindings-ok.json', JSON.stringify({
-      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }],
+      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'novel-writer', modelId: 'p1:m1' }],
     }))
     await expect(readBindingsFile(valid, { strict: true })).resolves.toEqual({
-      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'writer', modelId: 'p1:m1' }],
+      defaultModelId: 'p1:m1', defaultThinkingLevel: 'high', bindings: [{ agentId: 'novel-writer', modelId: 'p1:m1' }],
     })
     await expect(readBindingsFile(await writeRaw('strict-bindings-broken.json', '{bad'), { strict: true }))
       .rejects.toThrow('model-bindings.json 损坏或无法读取')
@@ -177,22 +177,22 @@ describe('readBindingsFile', () => {
 
     const withNulls = await writeRaw('b2.json', JSON.stringify({
       defaultModelId: 'm1',
-      bindings: [null, 'bad', { agentId: 'writer', modelId: 'm1', thinkingLevel: 'high' }],
+      bindings: [null, 'bad', { agentId: 'novel-writer', modelId: 'm1', thinkingLevel: 'high' }],
     }))
     await expect(readBindingsFile(withNulls)).resolves.toEqual({
       defaultModelId: 'm1',
-      bindings: [{ agentId: 'writer', modelId: 'm1', thinkingLevel: 'high' }],
+      bindings: [{ agentId: 'novel-writer', modelId: 'm1', thinkingLevel: 'high' }],
     })
   })
 
   it('合法文件透传；解绑条目 modelId 为 null 是合法形态', async () => {
     const file = await writeRaw('bindings.json', JSON.stringify({
       defaultModelId: null,
-      bindings: [{ agentId: 'general', modelId: null }],
+      bindings: [{ agentId: 'novel-general', modelId: null }],
     }))
     await expect(readBindingsFile(file)).resolves.toEqual({
       defaultModelId: null,
-      bindings: [{ agentId: 'general', modelId: null }],
+      bindings: [{ agentId: 'novel-general', modelId: null }],
     })
   })
 })

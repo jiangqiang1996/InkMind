@@ -47,7 +47,7 @@ vi.mock('../../../src/main/fs/agent-config.js', () => ({
 
 vi.mock('../../../src/main/fs/agent-labels.js', () => ({
   resolveAgentLabel: vi.fn(async (_dir: string, id: string) => (
-    id === 'general' ? '通用代理' : id === 'my-agent' ? '我的代理' : null
+    id === 'novel-general' ? '通用代理' : id === 'my-agent' ? '我的代理' : null
   )),
 }))
 
@@ -74,35 +74,35 @@ describe('工具绑定归一入口（取数 + 归一）', () => {
   })
 
   it('注册表内的普通工具原样保留', async () => {
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['read', 'write'])
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['read', 'write'])
     expect(normalized).toEqual(['read', 'write'])
   })
 
   it('内置工具未注册时照常保存（宿主自实现，意图不因未注册而丢）', async () => {
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['humanize_text'])
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['humanize_text'])
     expect(normalized).toEqual(['humanize_text'])
   })
 
   it('MCP 精确条目：服务器已连通时须命中注册表；未连通时按拼写放行', async () => {
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['mcp__srv__tool'])
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__srv__tool'])
     expect(normalized).toEqual(['mcp__srv__tool'])
   })
 
   it('MCP 整台通配：服务器须在已知清单内', async () => {
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['mcp__srv__*'])
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__srv__*'])
     expect(normalized).toEqual(['mcp__srv__*'])
-    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['mcp__nope__*']))
+    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__nope__*']))
       .rejects.toThrow('MCP 服务器不存在')
   })
 
   it('未知工具：既不在注册表也不在存量 → 拒绝（中文原因）', async () => {
-    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['nope_tool']))
+    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['nope_tool']))
       .rejects.toThrow('工具不存在或当前不可用')
   })
 
   it('注册表可用时未注册的存量条目静默剔除（服务器下线 / 工具退役都不阻断整行保存）', async () => {
-    h.existing = { general: ['mcp__gone__tool', 'retired_tool'] }
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['mcp__gone__tool', 'retired_tool'])
+    h.existing = { 'novel-general': ['mcp__gone__tool', 'retired_tool'] }
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['mcp__gone__tool', 'retired_tool'])
     expect(normalized).toEqual([])
   })
 
@@ -110,12 +110,12 @@ describe('工具绑定归一入口（取数 + 归一）', () => {
     // 设置页可能先于运行时引导打开：注册表为空不等于工具退役。
     // 归一化若把它们当「未知」丢弃，保存一次 prompt 就会让代理失去 read/write/chapter_* 全部能力。
     h.runtimeToolNames = []
-    h.existing = { general: ['read', 'write', 'retired_tool', 'mcp__srv__tool'] }
+    h.existing = { 'novel-general': ['read', 'write', 'retired_tool', 'mcp__srv__tool'] }
     const entries = ['read', 'write', 'retired_tool', 'mcp__srv__tool']
-    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'general', entries)
+    const normalized = await normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', entries)
     expect(normalized).toEqual(entries)
     // 新出现的未知条目仍拒绝（注册表不可用时不能凭空授予不存在的工具）
-    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'general', ['read', 'nope_tool']))
+    await expect(normalizeAgentToolBindings('/tmp/agent-dir', 'novel-general', ['read', 'nope_tool']))
       .rejects.toThrow('工具不存在或当前不可用')
   })
 
@@ -138,23 +138,22 @@ describe('工具绑定写入编排（落点分权）', () => {
   })
 
   it('内置代理：归一后写绑定矩阵并返回真实展示名', async () => {
-    const updated = await updateAgentToolBindings('/tmp/agent-dir', 'general', ['read', 'write'])
+    const updated = await updateAgentToolBindings('/tmp/agent-dir', 'novel-general', ['read', 'write'])
     expect(updated).toEqual({
-      agentId: 'general',
+      agentId: 'novel-general',
       label: '通用代理',
       toolNames: ['read', 'write'],
       target: 'builtin',
     })
-    expect(h.persistBindings).toHaveBeenCalledWith('/tmp/agent-dir', { general: ['read', 'write'] })
+    expect(h.persistBindings).toHaveBeenCalledWith('/tmp/agent-dir', { 'novel-general': ['read', 'write'] })
     expect(h.updateCustomTools).not.toHaveBeenCalled()
   })
 
-  it('内置代理：作用域硬闸拒绝列表页专用工具（不落盘）', async () => {
-    h.scopes = { general: 'novel' }
+  it('内置代理：保存时不做领域裁剪，列表页专用工具原样落盘（运行时按领域过滤）', async () => {
     h.runtimeToolNames = ['read', 'create_novel']
-    await expect(updateAgentToolBindings('/tmp/agent-dir', 'general', ['read', 'create_novel']))
-      .rejects.toThrow('create_novel')
-    expect(h.persistBindings).not.toHaveBeenCalled()
+    const updated = await updateAgentToolBindings('/tmp/agent-dir', 'novel-general', ['read', 'create_novel'])
+    expect(updated.toolNames).toEqual(['read', 'create_novel'])
+    expect(h.persistBindings).toHaveBeenCalledWith('/tmp/agent-dir', { 'novel-general': ['read', 'create_novel'] })
   })
 
   it('自定义代理：写注册表记录（tools），不碰绑定矩阵', async () => {

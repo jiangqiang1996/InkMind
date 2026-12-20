@@ -537,6 +537,23 @@ function onMarkLabelInput(mark: TimelineMark, event: Event): void {
   }
   schedulePersist()
 }
+/** 持久化前把正在输入的刻度名收口为合法标签，避免 Ctrl+S/关窗把空标签写入磁盘 */
+function normalizeEditingMark(): void {
+  const mark = editingMark
+  if (!mark) return
+  editingMark = null
+  const trimmed = mark.label.trim()
+  if (trimmed !== '') {
+    mark.label = trimmed
+    markLabelBackups.set(mark.id, trimmed)
+    return
+  }
+  const fallback = markLabelBackups.get(mark.id)
+  mark.label = fallback ?? '新刻度'
+  markLabelBackups.set(mark.id, mark.label)
+  discreteMessage.warning('刻度名称不能为空')
+}
+
 function commitMarkLabel(mark: TimelineMark): void {
   if (editingMark === mark) editingMark = null
   const trimmed = mark.label.trim()
@@ -853,11 +870,12 @@ function validateSource(value: string): void {
 }
 function onSourceInput(value: string): void {
   validateSource(value)
+  window.clearTimeout(saveTimer)
+  saveTimer = undefined
   if (sourceErrors.value.length === 0 && value !== sourceBaseline.value) {
     // 合法即自动落盘（走源码采纳通道，绝不回写旧模型）；非法停在草稿态并显式报错
     saveState.value = 'dirty'
-    window.clearTimeout(saveTimer)
-    saveTimer = window.setTimeout(() => { void saveSource() }, C().editor.saveDebounceMs)
+    saveTimer = window.setTimeout(() => { saveTimer = undefined; void saveSource() }, C().editor.saveDebounceMs)
   }
 }
 async function saveSource(): Promise<boolean> {
@@ -921,8 +939,11 @@ function revealContent(): void {
   canvasRef.value?.revealSlot(minStart === -1 ? 0 : minStart)
 }
 function discardSource(): void {
+  window.clearTimeout(saveTimer)
+  saveTimer = undefined
   sourceDraft.value = sourceBaseline.value
   validateSource(sourceDraft.value)
+  sourceErrors.value = []
   saveState.value = 'clean'
 }
 function switchToCanvas(): void {
@@ -985,7 +1006,7 @@ async function load(preserveMode = false): Promise<void> {
 
 function schedulePersist(): void {
   window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => { void persist(serializeTimeline(doc.value)) }, C().editor.saveDebounceMs)
+  saveTimer = window.setTimeout(() => { saveTimer = undefined; void persist(serializeTimeline(doc.value)) }, C().editor.saveDebounceMs)
 }
 
 /** 落盘串行队列（与 MindmapEditor 共用 useOutlineCasPersist）：并发写入（防抖保存 + 手动保存 +
@@ -1003,10 +1024,10 @@ const { persist, waitIdle } = useOutlineCasPersist({
     }
     return serializeTimeline(doc.value)
   },
-  reloadKeepMode: () => load(true),
   error,
 })
 async function saveActive(): Promise<void> {
+  normalizeEditingMark()
   if (mode.value === 'source') await saveSource()
   else await persist(serializeTimeline(doc.value))
 }
@@ -1016,6 +1037,7 @@ const hasUnsavedOutline = (): boolean =>
 
 /** 立即落盘并等待在途队列收口（关窗/切书探针）；返回是否已无待保存内容 */
 async function flushOutlineNow(): Promise<boolean> {
+  normalizeEditingMark()
   if (mode.value === 'source') {
     if (sourceDirty.value && !(await saveSource())) return false
   } else if (saveState.value === 'dirty') {
@@ -1111,7 +1133,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unregisterPendingSave()
   // 未失焦的刻度改名先规范化提交（修剪/空名回退），再走下面的补落盘
-  if (editingMark) commitMarkLabel(editingMark)
+  normalizeEditingMark()
   // 卸载前补一次在途防抖落盘（best-effort）：切标签/切文件让组件卸载时，防抖窗口内的改动
   // 别无触发点——只清定时器等于把「编辑即保存」降级为「编辑或丢」（与 cgraph 面板同口径）
   if (mode.value === 'source') {

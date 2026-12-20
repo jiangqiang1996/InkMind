@@ -43,7 +43,7 @@ async function seedModelConfig(root: string) {
   if (!realModel) return
   const agentDir = join(root, '.inkmind')
   await writeRealModelBindings(agentDir, realModel, {
-    agentIds: ['general', 'worldview', 'character', 'outline', 'writer', 'research', 'publish'],
+    agentIds: ['novel-general', 'novel-worldview', 'novel-character', 'novel-outline', 'novel-writer', 'novel-research', 'novel-publish'],
   })
   await seedRealModelProvider(agentDir, realModel, plain => encryptTestSecret(app, plain))
 }
@@ -85,7 +85,7 @@ async function launchWorkspace(name: string) {
   }
   await expect(workspace.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
   await workspace.waitForFunction(
-    () => document.querySelector('.agent-select')?.textContent?.includes('通用代理'),
+    () => document.querySelector('.agent-select')?.textContent?.includes('小说通用代理'),
     { timeout: 20_000 },
   )
 }

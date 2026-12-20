@@ -25,6 +25,7 @@ import { listBundledSkills, readBundledSkillBindings, readBundledToolBindings, r
 import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { copyTree } from './tree-copy.js'
 import { persistSkillBindings, persistToolBindings } from './agent-config.js'
+import { removeSkillsFromCustomAgents } from './custom-agent-store.js'
 import { withSettingsFileLock } from '../settings/settings-write-queue.js'
 import { readJson, writeJson, writeTextAtomically } from './json-ops.js'
 import { assertCanonicalPathWithinRoot } from './workspace-path-guard.js'
@@ -306,7 +307,14 @@ async function retireFactorySkills(
       console.warn(`[workspace-seed] 下线技能回收失败（保留现状，下次启动重试）: ${id}`, err)
     }
   }
-  if (removed.length > 0) await pruneBindingsForRetiredSkills(inkmindDir, removed)
+  if (removed.length > 0) {
+    await pruneBindingsForRetiredSkills(inkmindDir, removed)
+    try {
+      await removeSkillsFromCustomAgents(inkmindDir, removed)
+    } catch (err) {
+      console.warn('[workspace-seed] 已下线技能的自定义代理引用摘除失败（下次启动重试）:', err)
+    }
+  }
   return removed
 }
 

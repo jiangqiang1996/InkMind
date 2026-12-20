@@ -89,12 +89,15 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     // 工作空间级代理指令种子到工作空间根（AGENTS.md 指令插件的项目根基线）
     expect(existsSync(join(wsRoot, 'AGENTS.md'))).toBe(true)
     const instructions = await readFile(join(wsRoot, 'AGENTS.md'), 'utf-8')
-    // 初始内容必须承载「设定够用即好」与章号契约；三层规划的写法已归技能正文，不再由工作空间指令重复
-    expect(instructions).toContain('设定够用即好')
-    expect(instructions).toContain('规划与章号契约')
-    expect(instructions).toContain('章号全书连续')
-    expect(instructions).toContain('缺省即缺省')
-    expect(instructions).not.toContain('篇幅与层级')
+    // 工作空间根指令保持领域中立；小说专属的设定/章号契约在项目级模板中交付
+    expect(instructions).toContain('三类技能严格隔离')
+    expect(instructions).toContain('全局助手')
+    const novelTemplate = C().paths.workspaceInstructionsSeedTemplates.novel
+    expect(novelTemplate).toContain('设定够用即好')
+    expect(novelTemplate).toContain('规划与章号契约')
+    expect(novelTemplate).toContain('章号全书连续')
+    expect(novelTemplate).toContain('缺省即缺省')
+    expect(novelTemplate).not.toContain('篇幅与层级')
     // 种子标记落盘：后续启动据此跳过种子
     expect(existsSync(seedMarkerPath(inkmindDir))).toBe(true)
 
@@ -162,7 +165,7 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
 
     const factory = await readBundledToolBindings()
-    expect(factory[C().agents.generalId]).toBeDefined()
+    expect(factory[C().agents.novelGeneralId]).toBeDefined()
     // 种子副本 = 出厂整表（general 行在内）
     const seeded = JSON.parse(await readFile(toolBindingsPath(), 'utf-8')) as { bindings: Record<string, string[]> }
     expect(seeded.bindings).toEqual(factory)
@@ -171,7 +174,7 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     expect(marker.seededTools).toEqual(factory)
     // 生效读取（运行时真源）保留 general 行：通用代理按绑定表 × 注册表拿工具，不再被削空
     const effective = await effectiveToolBindings(inkmindDir)
-    expect(effective[C().agents.generalId]).toEqual(factory[C().agents.generalId])
+    expect(effective[C().agents.novelGeneralId]).toEqual(factory[C().agents.novelGeneralId])
   }, 60_000)
 })
 
@@ -196,14 +199,14 @@ describe('出厂技能增量交付（升级路径）', () => {
     // 工作空间绑定里也去掉 write-body：验证交付后出厂绑定被合并回来
     const bindingsPath = join(inkmindDir, 'agents', 'skill-bindings.json')
     const bindingsFile = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    bindingsFile.bindings.writer = bindingsFile.bindings.writer.filter(id => id !== 'write-body')
+    bindingsFile.bindings['novel-writer'] = bindingsFile.bindings['novel-writer'].filter(id => id !== 'write-body')
     await writeFile(bindingsPath, JSON.stringify(bindingsFile, null, 2), 'utf-8')
 
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
 
     expect(existsSync(join(inkmindDir, 'skills', 'write-body', 'SKILL.md'))).toBe(true)
     const after = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(after.bindings.writer).toContain('write-body')
+    expect(after.bindings['novel-writer']).toContain('write-body')
     const markerAfter = await readMarker()
     expect(markerAfter.seededSkills!.sort()).toEqual(BUNDLED_SKILLS.map(s => s.id).sort())
   }, 60_000)
@@ -233,11 +236,11 @@ describe('出厂工具绑定增量交付（升级路径）', () => {
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
     const factory = await readBundledToolBindings()
     // 取一条当前出厂确实授予 worldview 的非 read 绑定项作样本
-    const sample = factory['worldview']!.find(tool => tool !== 'read')!
+    const sample = factory['novel-worldview']!.find(tool => tool !== 'read')!
     expect(sample).toBeTruthy()
     // 模拟旧形状工作空间：worldview 条目缺该出厂绑定项
     const bindings = await readBindings()
-    bindings['worldview'] = bindings['worldview']!.filter(tool => tool !== sample)
+    bindings['novel-worldview'] = bindings['novel-worldview']!.filter(tool => tool !== sample)
     await writeBindings(bindings)
     // 模拟旧版标记：剥离 seededTools 台账
     const marker = await readMarker()
@@ -246,7 +249,7 @@ describe('出厂工具绑定增量交付（升级路径）', () => {
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
 
     const after = await readBindings()
-    expect(after['worldview']).toContain(sample)
+    expect(after['novel-worldview']).toContain(sample)
     const markerAfter = await readMarker()
     expect(markerAfter.seededTools).toEqual(factory)
   }, 60_000)
@@ -254,15 +257,15 @@ describe('出厂工具绑定增量交付（升级路径）', () => {
   it('台账内的绑定项被用户显式移除后不复活（增量只补台账外新增）', async () => {
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
     const factory = await readBundledToolBindings()
-    const sample = factory['worldview']!.find(tool => tool !== 'read')!
+    const sample = factory['novel-worldview']!.find(tool => tool !== 'read')!
     const bindings = await readBindings()
-    bindings['worldview'] = bindings['worldview']!.filter(tool => tool !== sample)
+    bindings['novel-worldview'] = bindings['novel-worldview']!.filter(tool => tool !== sample)
     await writeBindings(bindings)
 
     await seedWorkspaceDefaults(wsRoot, inkmindDir)
 
     const after = await readBindings()
-    expect(after['worldview']).not.toContain(sample)
+    expect(after['novel-worldview']).not.toContain(sample)
   }, 60_000)
 })
 

@@ -93,7 +93,7 @@ test.beforeAll(async () => {
 
   session = await launchElectronSession('auto-review-real')
   await createNovelViaUI(session.page, NOVEL)
-  await seedRealModelConfig(session, realModel!, { agentIds: ['general', 'writer'] })
+  await seedRealModelConfig(session, realModel!, { agentIds: ['novel-general', 'novel-writer'] })
 
   const opened = session.app.waitForEvent('window')
   await session.page.locator('.novel-card').filter({ hasText: NOVEL }).getByRole('button', { name: '打开' }).click()

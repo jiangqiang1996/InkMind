@@ -81,7 +81,7 @@ beforeEach(() => {
   wm.getWebContents.mockReturnValue(novelWc)
   wm.getNovelCwdByEvent.mockReturnValue('/novel')
   mockGetAgentIdentity.mockReturnValue({
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd: '/novel',
     agentDir: '/novel/.inkmind',
     scope: { novelId: 'novel-1', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

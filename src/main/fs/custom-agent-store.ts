@@ -8,8 +8,9 @@ import { createSerialQueue } from './serial-queue.js'
 import { assertCanonicalPathWithinRoot } from './workspace-path-guard.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { normalizeAgentTemperature } from '../../shared/model-temperature.js'
-import { isBindableToolName, assertToolsAllowedForScope } from '../../shared/tool-catalog.js'
+import { isBindableToolName } from '../../shared/tool-catalog.js'
 import { agentIds, isAgentScope, type AgentScope } from '../../shared/types/agent.js'
+import { normalizeWorkDomain, type WorkDomain } from '../../shared/work-kind.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import type { CustomAgentDraft, CustomAgentRecord } from '../../shared/types/plan-features.js'
 import { writeLog } from '../logger.js'
@@ -18,7 +19,11 @@ import { writeLog } from '../logger.js'
 const DEFAULT_SCOPE: AgentScope = 'novel'
 
 /** 写侧严格读取与草稿校验的产出：scope 恒已归一为具体作用域（记录类型里它是可选字段） */
-type StoredCustomAgentRecord = CustomAgentRecord & { scope: AgentScope }
+type StoredCustomAgentRecord = CustomAgentRecord & { scope: AgentScope; domain: WorkDomain }
+
+function normalizeDomain(value: unknown, scope: AgentScope): WorkDomain {
+  return normalizeWorkDomain(value) ?? (scope === 'list' ? 'global' : 'novel')
+}
 
 
 /** custom-agents.json 文件结构（工作空间 .inkmind/agents/ 下） */
@@ -118,6 +123,7 @@ function normalizeRecord(raw: unknown): CustomAgentRecord | null {
   const tools = strings(r.tools, cfg.maxTools).filter(isBindableToolName)
   const meta = r.metadata && typeof r.metadata === 'object' && !Array.isArray(r.metadata) ? r.metadata as { createdAt?: unknown; updatedAt?: unknown } : {}
   const now = new Date().toISOString()
+  const scope: AgentScope = isAgentScope(r.scope) ? r.scope : DEFAULT_SCOPE
   return {
     id,
     name,
@@ -127,7 +133,8 @@ function normalizeRecord(raw: unknown): CustomAgentRecord | null {
     skills: strings(r.skills, cfg.maxSkills),
     model: { id: typeof model.id === 'string' && model.id.trim() ? model.id.trim() : null },
     ...(temperature === undefined ? {} : { temperature }),
-    scope: isAgentScope(r.scope) ? r.scope : DEFAULT_SCOPE,
+    scope,
+    domain: normalizeDomain(r.domain, scope),
     metadata: {
       createdAt: typeof meta.createdAt === 'string' ? meta.createdAt : now,
       updatedAt: typeof meta.updatedAt === 'string' ? meta.updatedAt : now,
@@ -172,12 +179,14 @@ function normalizeStoredRecordStrict(raw: unknown): StoredCustomAgentRecord {
   const temperature = normalizeAgentTemperature(record.temperature)
   if (record.temperature !== undefined && temperature === undefined) malformedStoredRecord('temperature 无效')
   if (record.scope !== undefined && !isAgentScope(record.scope)) malformedStoredRecord('scope 无效')
+  if (record.domain !== undefined && normalizeWorkDomain(record.domain) === null) malformedStoredRecord('domain 无效')
   const metadataRaw = record.metadata
   if (metadataRaw !== undefined && (!metadataRaw || typeof metadataRaw !== 'object' || Array.isArray(metadataRaw))) malformedStoredRecord('metadata 必须是对象')
   const metadata = (metadataRaw ?? {}) as Record<string, unknown>
   if (metadata.createdAt !== undefined && typeof metadata.createdAt !== 'string') malformedStoredRecord('metadata.createdAt 无效')
   if (metadata.updatedAt !== undefined && typeof metadata.updatedAt !== 'string') malformedStoredRecord('metadata.updatedAt 无效')
   const now = new Date().toISOString()
+  const scope: AgentScope = isAgentScope(record.scope) ? record.scope : DEFAULT_SCOPE
   return {
     id,
     name,
@@ -187,7 +196,8 @@ function normalizeStoredRecordStrict(raw: unknown): StoredCustomAgentRecord {
     skills,
     model: { id: typeof model.id === 'string' ? model.id.trim() : null },
     ...(temperature === undefined ? {} : { temperature }),
-    scope: isAgentScope(record.scope) ? record.scope : DEFAULT_SCOPE,
+    scope,
+    domain: normalizeDomain(record.domain, scope),
     metadata: {
       createdAt: typeof metadata.createdAt === 'string' ? metadata.createdAt : now,
       updatedAt: typeof metadata.updatedAt === 'string' ? metadata.updatedAt : now,
@@ -276,11 +286,22 @@ function validateDraft(existing: readonly CustomAgentRecord[], draft: CustomAgen
       '{max}', String(C().agents.temperature.max),
     ))
   }
-  const scope: AgentScope = isAgentScope(draft.scope) ? draft.scope : DEFAULT_SCOPE
-  // 作用域硬闸（自定义代理同款）：小说作用域不得绑定列表页专用工具组。
-  // 装配期按会话域再滤一遍（tool-binding.filterToolsForDomain），这里先拒绝，
-  // 避免用户以为勾上就能用。裁决与设置页保存、对话执行器、对外 MCP 能力同一实现。
-  assertToolsAllowedForScope(scope, tools)
+  let domainInput: WorkDomain
+  if (draft.domain !== undefined) {
+    const normalized = normalizeWorkDomain(draft.domain)
+    if (!normalized) throw new Error(msg.invalidInput)
+    domainInput = normalized
+  } else {
+    domainInput = (isAgentScope(draft.scope) && draft.scope === 'list') ? 'global' : 'novel'
+  }
+  const scopeInput: AgentScope = isAgentScope(draft.scope) ? draft.scope : DEFAULT_SCOPE
+  if (domainInput === 'global' && (scopeInput === 'novel' || scopeInput === 'both') && draft.scope !== undefined) {
+    throw new Error(msg.invalidInput)
+  }
+  if (domainInput !== 'global' && scopeInput === 'list' && draft.scope !== undefined) {
+    throw new Error(msg.invalidInput)
+  }
+  const scope: AgentScope = domainInput === 'global' ? 'list' : 'novel'
   const now = new Date().toISOString()
   return {
     id,
@@ -292,6 +313,7 @@ function validateDraft(existing: readonly CustomAgentRecord[], draft: CustomAgen
     model: { id: modelId },
     ...(temperature === undefined ? {} : { temperature }),
     scope,
+    domain: domainInput,
     metadata: { createdAt: prior?.metadata.createdAt ?? now, updatedAt: now },
   }
 }
@@ -339,8 +361,6 @@ export async function updateCustomAgentTools(
     const index = current.findIndex(item => item.id === target)
     if (index < 0) throw new Error(msg.notFound)
     const record = current[index]
-    // 作用域硬闸的作用域真源 = 记录内 scope（内置代理才走作用域矩阵）
-    assertToolsAllowedForScope(record.scope, nextTools)
     const updated: StoredCustomAgentRecord = {
       ...record,
       tools: nextTools,
@@ -354,6 +374,30 @@ export async function updateCustomAgentTools(
     assertCanonicalPathWithinRoot(inkmindDir, filePath, { kind: 'file', blockConfig: false })
     writeLog('info', 'main', `[custom-agent] 工具绑定已更新 id=${target} tools=${nextTools.length}`)
     return updated
+  })
+}
+
+/** 技能卸载/下线时摘除自定义代理记录里的技能引用：写锁内重读，仅命中条目写盘。返回受影响代理数。 */
+export async function removeSkillsFromCustomAgents(inkmindDir: string, skillIds: readonly string[]): Promise<number> {
+  const removed = new Set(skillIds)
+  if (removed.size === 0) return 0
+  return withWriteLock(async () => {
+    const current = await readCustomAgentsForWrite(inkmindDir)
+    const updatedAt = new Date().toISOString()
+    let affected = 0
+    const next = current.map(record => {
+      const kept = record.skills.filter(id => !removed.has(id))
+      if (kept.length === record.skills.length) return record
+      affected += 1
+      return { ...record, skills: kept, metadata: { ...record.metadata, updatedAt } }
+    })
+    if (affected === 0) return 0
+    const filePath = customAgentsPath(inkmindDir)
+    assertCanonicalPathWithinRoot(inkmindDir, filePath, { allowMissing: true, blockConfig: false })
+    await writeJson(filePath, { agents: next })
+    assertCanonicalPathWithinRoot(inkmindDir, filePath, { kind: 'file', blockConfig: false })
+    writeLog('info', 'main', `[custom-agent] 已摘除失效技能引用 skills=${[...removed].join(',')} 受影响代理数=${affected}`)
+    return affected
   })
 }
 

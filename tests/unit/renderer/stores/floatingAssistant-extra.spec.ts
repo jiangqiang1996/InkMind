@@ -49,7 +49,7 @@ async function fresh(agentOverrides: Partial<AgentIpcMock> = {}, opts: { bindPat
   const agent: AgentIpcMock = {
     chat: vi.fn().mockResolvedValue({ taskId: 'f1' }),
     abort: vi.fn().mockResolvedValue({ aborted: true }),
-    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'writer', matchedPrefix: '正文/' }),
+    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
     effectiveModel: vi.fn().mockResolvedValue({ model: null }),
     updatePending: vi.fn().mockResolvedValue({ updated: true }),
@@ -104,7 +104,7 @@ describe('floatingAssistant store — 补充', () => {
       resolveByPath: vi.fn().mockResolvedValue({ agentId: null, matchedPrefix: null }),
     })
     await store.bindToTab('正文/无匹配.txt')
-    expect(store.boundAgent?.agentId).toBe('general')
+    expect(store.boundAgent?.agentId).toBe('novel-general')
     expect(store.boundAgent?.locked).toBe(false)
   })
 
@@ -238,8 +238,8 @@ describe('floatingAssistant store — 补充', () => {
   it('appendSubSessionEvent：tool 阶段创建新工具', async () => {
     const { store } = await fresh()
     await store.send('编排')
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
     const sub = store.messages.find(m => m.taskId === 'f1')?.subSessions?.[0]
     expect(sub?.toolEvents).toHaveLength(1)
     expect(sub?.toolEvents?.[0].loading).toBe(true)
@@ -248,9 +248,9 @@ describe('floatingAssistant store — 补充', () => {
   it('appendSubSessionEvent：tool 阶段更新已有工具为 end', async () => {
     const { store } = await fresh()
     await store.send('编排')
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
     const sub = store.messages.find(m => m.taskId === 'f1')?.subSessions?.[0]
     expect(sub?.toolEvents?.[0].loading).toBe(false)
     expect(sub?.toolEvents?.[0].phase).toBe('end')
@@ -553,7 +553,7 @@ describe('floatingAssistant store — 补充', () => {
     const effectiveModel = previewModelMock()
     const { store } = await fresh({ effectiveModel })
     await vi.waitFor(() => expect(store.displayedContextUsage).not.toBeNull())
-    expect(effectiveModel).toHaveBeenCalledWith({ agentId: 'writer' })
+    expect(effectiveModel).toHaveBeenCalledWith({ agentId: 'novel-writer' })
     expect(store.displayedContextUsage).toEqual({
       taskId: 'model-preview',
       provider: 'provider-1',

@@ -758,7 +758,7 @@
 
     <ArticleRewriteDialog v-if="stickyMounted.articleRewrite" />
     <BatchGenerateDialog v-if="stickyMounted.batchGenerate" />
-    <WorkflowStudio v-if="stickyMounted.workflow" :novel-id="novelId" />
+    <WorkflowStudio v-if="stickyMounted.workflow" :novel-id="novelId" :project-kind="projectKind" />
     <!-- Floating Writing Assistant：悬浮于编辑区中央的迷你对话框，与当前文件绑定。
          diff 审阅标签激活期隐藏：diff 标签占据编辑面且浮窗覆盖层会遮挡其头部操作按钮；
          工作流抽屉打开期同理隐藏（双 z-modal 恒序覆盖，浮窗拖拽手柄全部失效于抽屉之下）；
@@ -946,7 +946,7 @@ import { useWritingStore } from '../../stores/writing'
 import { useChatStore } from '../../stores/chat'
 import { useQuestionsStore } from '../../stores/questions'
 import { useApprovalStore } from '../../stores/approval'
-import { flushPendingSaveForPath, flushPendingSaves, hasPendingSaveForPath, hasPendingSaves } from '../../utils/pending-saves'
+import { flushPendingSaveForPath, flushPendingSaves, flushPendingSavesUnder, hasPendingSaveForPath, hasPendingSaves } from '../../utils/pending-saves'
 import { remapEditorSessionState } from '../../utils/editor-view-session'
 import { baseName } from '../../utils/editor-paths'
 import { useFloatingAssistantStore } from '../../stores/floatingAssistant'
@@ -1024,7 +1024,7 @@ const panelSuggestions = computed(() => agentSuggestionsStore.suggestionsFor(cha
 const { theme, toggleTheme } = useTheme()
 
 const editorCanvasRef = ref<EditorCanvasController | null>(null)
-const scriptBlockEditorRef = ref<{ focusScene: (index: number) => void; focusLine: (line: number) => void } | null>(null)
+const scriptBlockEditorRef = ref<{ focusScene: (index: number) => void; focusLine: (line: number) => void; appendScene: () => void } | null>(null)
 const sidebarOpen = ref(true)
 const panelOpen = ref(false)
 // ── 底部栏两态：常态折叠（44px 摘要条，把垂直空间还给正文），点开才展开到记忆高度。
@@ -1544,6 +1544,15 @@ const novelDisplayName = ref(C().app.untitledNovelName)
 /** 作品类型创建后固化：供底栏文案/命令面板过滤/新建落点按小说或剧本区分 */
 const projectKind = ref<WorkTrack>('novel')
 const isScreenplayProject = computed(() => projectKind.value === 'screenplay')
+watch(projectKind, kind => floating.setProjectKind(kind), { immediate: true })
+// 同一工作台组件在 /novel/:id 切换作品时同步会话域（store 单例不能沿用上一部作品的会话状态）
+watch(novelId, id => {
+  if (!id) return
+  chat.setNovelId(id)
+  workflow.selectNovel(id)
+  void loadNovelDisplayName()
+  void chat.loadAgents()
+})
 let unsubscribeNovelsChanged: (() => void) | undefined
 async function loadNovelDisplayName(): Promise<void> {
   if (!novelId.value) return
@@ -1609,6 +1618,10 @@ function handleScriptLineFocus(line: number): void {
 }
 function handleScriptInsert(text: string): void {
   if (!text) return
+  if (structureMode.value) {
+    scriptBlockEditorRef.value?.appendScene()
+    return
+  }
   editorCanvasRef.value?.insertText(text)
 }
 
@@ -1955,30 +1968,35 @@ function openGlobalSearch(mode: 'find' | 'replace') {
   pendingGlobalSearch = { mode, prefill }
 }
 
-/** 单击命中：编辑器内预览（开标签 + 按文件偏移选中命中区间），面板保持打开 */
-async function handleSearchPreview(payload: { path: string; match: SearchMatch }) {
+/** 单击命中：编辑器内预览（开标签 + 按文件偏移选中命中区间），面板保持打开；返回是否成功定位 */
+async function handleSearchPreview(payload: { path: string; match: SearchMatch }): Promise<boolean> {
   try {
-    await ensureTabForPath(payload.path)
+    const opened = await ensureTabForPath(payload.path)
+    if (!opened) {
+      message.warning(`文件「${payload.path}」保存失败，已取消打开`)
+      return false
+    }
   } catch (error) {
     message.error(`打开文件失败：${describeThrown(error)}`)
-    return
+    return false
   }
-  // markdown 预览态无 CM 视图，revealMatchRange 静默 return——用户点击命中项看似无反应：
-  // 先退出预览/分屏回编辑态再选中滚动
+  // 命中偏移针对源码：剧本结构模式与 Markdown 预览态都先切到源码/编辑视图
+  if (activeScriptTab.value && scriptEditorMode.value === 'structure') setScriptEditorMode('source')
   markdownViewMode.value = 'edit'
   await nextTick()
   editorCanvasRef.value?.revealMatchRange(payload.match.from, payload.match.to)
+  return true
 }
 
 /** Enter/双击命中：跳转并关闭面板（IDEA 同）；revealPathInTree 展开祖先目录并滚动定位，选中态同步 */
 async function handleSearchJump(payload: { path: string; match: SearchMatch }) {
-  await handleSearchPreview(payload)
-  revealPathInTree(payload.path)
+  if (await handleSearchPreview(payload)) revealPathInTree(payload.path)
 }
 
 /** 面板关闭（Esc/✕/跳转）：焦点归还编辑区。
  *  面板是普通浮层（非 naive 模态），没有焦点还原；不归还时焦点落在 body，用户接着打字全部丢失 */
 function handleGlobalSearchClosed(): void {
+  if (structureMode.value) return
   void nextTick(() => { editorCanvasRef.value?.focusEditor() })
 }
 
@@ -2152,7 +2170,8 @@ function openSettings() {
  *  其余读盘失败（权限/占用等）仍走可见提示（ensureTabForPath 已回滚新开标签） */
 async function handleViewCurrent(path: string) {
   try {
-    await ensureTabForPath(path, { missingAsEmpty: true })
+    const opened = await ensureTabForPath(path, { missingAsEmpty: true })
+    if (!opened) message.warning(`文件「${path}」保存失败，已取消打开`)
   } catch (error) {
     message.error(`打开文件失败：${describeThrown(error)}`)
   }
@@ -2263,6 +2282,11 @@ async function handleFileMove(sourcePath: string, targetDirPath: string) {
   // 在途保存守卫：writeTab 正以旧路径 await 落盘时移动会让旧路径文件被复活且标签卡死 saving（见 hasSavingTabUnder）
   if (hasSavingTabUnder(sourcePath)) {
     message.warning(saveBusyMessage('移动'))
+    return
+  }
+  // 画布编辑器（.mind/.tl/.rel）先收口防抖保存与源码草稿：移动后组件按新键重建，旧路径保存会丢失修改
+  if (!(await flushPendingSavesUnder(sourcePath))) {
+    message.warning('文件保存失败，已取消移动')
     return
   }
   // 移动前取目录标记：移动成功后树会刷新，旧路径将无法再定位（remapTabPath 需显式 isDirectory）
@@ -2476,6 +2500,10 @@ async function handlePasteEntry(nodeArg?: FileTreeNodeData) {
   }
   if (hasSavingTabUnder(clip.path)) {
     message.warning(saveBusyMessage('粘贴'))
+    return
+  }
+  if (clip.isCut && !(await flushPendingSavesUnder(clip.path))) {
+    message.warning('文件保存失败，已取消移动')
     return
   }
   const isDirectory = clip.isCut ? findTreeNode(clip.path, editor.fileTree)?.type === 'directory' : false
@@ -3802,6 +3830,10 @@ async function handleRenameEntry() {
     message.warning(saveBusyMessage('重命名'))
     return
   }
+  if (oldPath && !(await flushPendingSavesUnder(oldPath))) {
+    message.warning('文件保存失败，已取消重命名')
+    return
+  }
   // node 缺失兜底为文件语义：重命名菜单由节点存在门控（canRenameEntry），node 为 null 属异常态，
   // 此时 oldPath 亦为空、被上方守卫统一拒绝，不会发生目录迁移
   const isDirectory = node?.type === 'directory'
@@ -3945,6 +3977,8 @@ async function handleFileChange(payload: FileChangePayload) {
     if (index !== -1) existing[index] = payload
     else existing.push(payload)
     chatMessage.fileChanges = existing
+    // 就地回填 fileChanges 不改变消息数组长度，必须显式标脏才会落盘转录
+    chat.markTranscriptDirty()
   }
   else if (payload.restoredFromVersionId) floating.appendRollbackChange(payload.restoredFromVersionId, payload)
   else if (payload.taskId) {

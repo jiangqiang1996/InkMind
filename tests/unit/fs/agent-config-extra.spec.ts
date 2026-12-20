@@ -95,10 +95,10 @@ describe('effectiveScopes', () => {
   })
 
   it('条目级非法值回退该代理的出厂值，合法条目原样生效（单条改坏不整体失效）', async () => {
-    await writeScopeFile({ writer: 'everywhere', general: 'both' })
-    await expect(effectiveScopes(dir)).resolves.toEqual({ writer: 'novel', general: 'both' })
+    await writeScopeFile({ 'novel-writer': 'everywhere', 'novel-general': 'both' })
+    await expect(effectiveScopes(dir)).resolves.toEqual({ 'novel-writer': 'novel', 'novel-general': 'both' })
     // warn 留痕带上非法条目定位信息
-    expect(vi.mocked(console.warn).mock.calls.some(call => call.includes('writer') && call.includes('everywhere'))).toBe(true)
+    expect(vi.mocked(console.warn).mock.calls.some(call => call.includes('novel-writer') && call.includes('everywhere'))).toBe(true)
   })
 
   it('非法值且出厂无该条目时回退 defaultScopeFor（global=list、其余=novel）', async () => {

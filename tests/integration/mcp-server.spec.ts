@@ -180,7 +180,7 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
           name: '外接编剧',
           instructions: '你是外接 AI 软件派来的编剧。',
           tools: ['read', 'write'],
-          scope: 'novel',
+          domain: 'novel',
         },
       })
       const agentOut = toolJson<{ id: string }>(agent)
@@ -194,14 +194,15 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
         name: 'create_skill',
         arguments: {
           id: 'mcp-skill',
+          projectKind: 'novel',
           name: '外接技能',
           description: '外部 MCP 客户端创建的示例技能',
           content: '# 外接技能\n\n由外部 AI 软件创建。',
-          bindAgentIds: ['writer'],
+          bindAgentIds: ['novel-writer'],
         },
       })
       const skillOut = toolJson<{ id: string; boundAgents: string[] }>(skill)
-      expect(skillOut).toMatchObject({ id: 'mcp-skill', boundAgents: ['writer'] })
+      expect(skillOut).toMatchObject({ id: 'mcp-skill', boundAgents: ['novel-writer'] })
       const skillList = await client.callTool({ name: 'list_skills', arguments: {} })
       const skills = toolJson<Array<{ id: string }>>(skillList)
       expect(skills.map(item => item.id)).toContain('mcp-skill')
@@ -251,7 +252,7 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
       // 非法载荷按中文原因拒绝（不是协议层 500，也不是静默成功）
       const badNovel = await client.callTool({
         name: 'chat',
-        arguments: { novelId: 'not-exist', agentId: 'writer', text: '写第一章' },
+        arguments: { novelId: 'not-exist', agentId: 'novel-writer', text: '写第一章' },
       })
       expect(toolText(badNovel)).toContain('不存在')
       // 未知 taskId 同样中文拒绝
@@ -273,7 +274,7 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
     }
     const createSkill = tools.find((tool: { name: string }) => tool.name === 'create_skill')
     expect(Object.keys(createSkill?.inputSchema.properties ?? {}).sort())
-      .toEqual(['bindAgentIds', 'content', 'description', 'files', 'id', 'name'])
+      .toEqual(['bindAgentIds', 'content', 'description', 'files', 'id', 'name', 'projectKind'])
     await client.close()
   }, 60000)
 
@@ -296,7 +297,7 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
   const settings = JSON.parse(text(await client.callTool({ name: 'get_settings', arguments: { namespace: 'writing' } })))
   const skill = JSON.parse(text(await client.callTool({
     name: 'create_skill',
-    arguments: { id: 'external-skill', name: '外接技能', description: '外部进程创建的示例技能', content: '# 外接技能\\n\\n由外部进程创建。', bindAgentIds: ['writer'] },
+    arguments: { id: 'external-skill', projectKind: 'novel', name: '外接技能', description: '外部进程创建的示例技能', content: '# 外接技能\\n\\n由外部进程创建。', bindAgentIds: ['novel-writer'] },
   })))
   const installed = JSON.parse(text(await client.callTool({
     name: 'install_plugin',
@@ -344,7 +345,7 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
       removed: { success: boolean }
     }
     expect(report.names).toContain('install_plugin')
-    expect(report.skill).toMatchObject({ id: 'external-skill', boundAgents: ['writer'] })
+    expect(report.skill).toMatchObject({ id: 'external-skill', boundAgents: ['novel-writer'] })
     expect(report.installed.name).toBe('external-demo')
     expect(report.plugins.plugins.map(plugin => plugin.name)).toContain('external-demo')
     expect(report.removed).toEqual({ success: true, name: 'external-demo' })

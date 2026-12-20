@@ -103,7 +103,7 @@ async function seedProviderConfig() {
   }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'model-bindings.json'), JSON.stringify({
     defaultModelId: `${PROVIDER_ID}:${GENERAL_MODEL}`,
-    bindings: [{ agentId: 'writer', agentName: AGENT.writer, modelId: `${PROVIDER_ID}:${WRITER_MODEL}` }],
+    bindings: [{ agentId: 'novel-writer', agentName: AGENT['novel-writer'], modelId: `${PROVIDER_ID}:${WRITER_MODEL}` }],
   }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, PROVIDER_ID)), 'utf-8')
 }
@@ -193,13 +193,13 @@ test('切换代理后预览按绑定模型刷新，未绑定代理回退全局�
   const panel = workspace.locator('.workspace-panel.open')
   const usage = panel.locator('.context-usage')
 
-  await pickAgent(AGENT.writer)
+  await pickAgent(AGENT['novel-writer'])
   // 写作代理绑定 writer-model：预览整体替换（模型与窗口同步变化，证明切换触发了重新解析）
   await expect(usage.locator('.context-usage-model')).toHaveText(`预览供应商 / ${WRITER_MODEL}`)
   await expect(usage.locator('.context-usage-value')).toContainText(`0 / ${WRITER_WINDOW.toLocaleString('en-US')}`)
   await expect(usage).toContainText('输入 0')
 
-  await pickAgent('通用代理')
+  await pickAgent('小说通用代理')
   // 通用代理无绑定 → 全局默认模型（与最终生效模型同一条解析链）
   await expect(usage.locator('.context-usage-model')).toHaveText(`预览供应商 / ${GENERAL_MODEL}`)
   await expect(usage.locator('.context-usage-value')).toContainText(`0 / ${GENERAL_WINDOW.toLocaleString('en-US')}`)

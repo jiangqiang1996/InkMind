@@ -625,13 +625,13 @@ describe('跨形态残留清理', () => {
 describe('uninstallSkill 补充', () => {
   it('清单 id 与目录名不同时按清单 id 定位卸载并清理绑定引用', async () => {
     await writeSkillWithManifestId(skillsDir, 'folder-u', 'manifest-u')
-    await saveSkillBindings(agentDir, { writer: ['manifest-u', 'other'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['manifest-u', 'other'] })
 
     await uninstallSkill(agentDir, 'manifest-u')
 
     // list 报告的 id（清单 id）总能卸载到实际目录（目录名不同也能定位）
     expect(await readdir(skillsDir)).not.toContain('folder-u')
-    expect((await loadSkillBindings(agentDir)).writer).toEqual(['other'])
+    expect((await loadSkillBindings(agentDir))['novel-writer']).toEqual(['other'])
   })
 
   it('同 id 目录与单文件双形态并存时一并删除', async () => {
@@ -876,12 +876,12 @@ describe('技能变更监听者异常隔离', () => {
     const bad = onSkillsChanged(() => { throw new Error('监听者故障') })
     const good = onSkillsChanged(() => { calls.push('good') })
     try {
-      await saveSkillBindings(agentDir, { writer: ['alpha'] })
+      await saveSkillBindings(agentDir, { 'novel-writer': ['alpha'] })
 
       expect(calls).toEqual(['good'])
       expect(warnSpy.mock.calls.some(call => String(call[0]).includes('技能变更监听者异常'))).toBe(true)
       // 绑定已落盘：监听者异常只留痕，不回滚已完成写操作
-      expect((await loadSkillBindings(agentDir)).writer).toEqual(['alpha'])
+      expect((await loadSkillBindings(agentDir))['novel-writer']).toEqual(['alpha'])
     } finally {
       bad()
       good()
@@ -907,14 +907,14 @@ describe('resolveSkillsForAgent 自定义代理技能集', () => {
 
   it('内置代理未绑定任何技能：可见集为空（不回落为「全部可见」）', async () => {
     await writeSkill(skillsDir, 'unbound-skill')
-    await saveSkillBindings(agentDir, { writer: ['alpha'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['alpha'] })
     // writer 的绑定指向未安装技能 → 交集为空；未装技能不得因「无匹配」而被放行
-    expect(await resolveSkillsForAgent(agentDir, 'writer')).toEqual([])
+    expect(await resolveSkillsForAgent(agentDir, 'novel-writer')).toEqual([])
   })
 
   it('读取代理工具绑定抛错：联网检索技能按不可见裁决（其余技能不受牵连）', async () => {
     await writeSkill(skillsDir, 'offline-skill')
-    await saveSkillBindings(agentDir, { writer: ['offline-skill', 'web-research'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['offline-skill', 'web-research'] })
     // 工具绑定表读取故障 → 无法证明该代理绑过联网工具：web-research 按不可见裁决，
     // 普通技能照常可见（不整条链路带崩）
     rules.push({
@@ -923,7 +923,7 @@ describe('resolveSkillsForAgent 自定义代理技能集', () => {
       error: errno('EIO'),
       once: true,
     })
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(skill => skill.id)).toEqual(['offline-skill'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(skill => skill.id)).toEqual(['offline-skill'])
   })
 })
 
@@ -952,7 +952,7 @@ describe('安装临时路径唯一化', () => {
 describe('卸载后绑定清理失败降级', () => {
   it('绑定写盘失败时卸载仍成功返回，绑定文件保留陈旧引用', async () => {
     await writeSkill(skillsDir, 'bindfail')
-    await saveSkillBindings(agentDir, { writer: ['bindfail', 'other'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['bindfail', 'other'] })
     const bindingsDir = join(agentDir, C().paths.agentDir)
     rules.push({
       method: 'writeFile',
@@ -965,7 +965,7 @@ describe('卸载后绑定清理失败降级', () => {
     await expect(uninstallSkill(agentDir, 'bindfail')).resolves.toBeUndefined()
 
     expect(await readdir(skillsDir)).toEqual([])
-    expect((await loadSkillBindings(agentDir)).writer).toEqual(['bindfail', 'other'])
+    expect((await loadSkillBindings(agentDir))['novel-writer']).toEqual(['bindfail', 'other'])
   })
 
   it('停用清单清理写盘失败：卸载仍成功返回，停用条目按原样留在清单里', async () => {
@@ -988,6 +988,22 @@ describe('卸载后绑定清理失败降级', () => {
     expect(await readdir(skillsDir)).toEqual([])
     // 清理失败的直接后果：停用条目仍在清单里（下次重装仍按关停态起步，直到用户或下一次卸载重试）
     expect(await loadDisabledSkills(agentDir)).toEqual(['disfail'])
+  })
+
+  it('自定义代理技能引用清理写盘失败：卸载仍成功返回并留痕', async () => {
+    await writeSkill(skillsDir, 'customfail')
+    await saveCustomAgent(agentDir, {
+      id: 'custom-skill-owner', name: '自定义代理', instructions: '你是自定义代理', domain: 'novel', skills: ['customfail'],
+    } as never)
+    const agentsDir = join(agentDir, C().paths.agentDir)
+    rules.push({
+      method: 'writeFile',
+      match: args => dirname(String(args[0])) === agentsDir && basename(String(args[0])).startsWith(C().paths.atomicWriteTmpPrefix),
+      error: errno('EPERM'),
+      once: true,
+    })
+    await expect(uninstallSkill(agentDir, 'customfail')).resolves.toBeUndefined()
+    expect(await readdir(skillsDir)).not.toContain('customfail')
   })
 })
 
@@ -1024,7 +1040,7 @@ describe('onSkillsChanged 变更通知', () => {
     await uninstallSkill(agentDir, 'notify-a')
     expect(calls).toHaveLength(2)
 
-    await saveSkillBindings(agentDir, { writer: ['notify-a'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['notify-a'] })
     expect(calls).toHaveLength(3)
 
     unsubscribe()
@@ -1331,11 +1347,11 @@ describe('技能树围栏补边', () => {
   })
 
   it('保存绑定时 general 键一律剥除：通用代理走全集豁免，文件不存其行', async () => {
-    await saveSkillBindings(agentDir, { [C().agents.generalId]: ['gen-skill'], writer: ['w-skill'] })
+    await saveSkillBindings(agentDir, { [C().agents.novelGeneralId]: ['gen-skill'], 'novel-writer': ['w-skill'] })
     // general 走已安装技能全集豁免：提交含它也剥掉，避免与豁免口径双写漂移
-    expect(await loadSkillBindings(agentDir)).toEqual({ writer: ['w-skill'] })
-    await saveSkillBindings(agentDir, { writer: ['w-skill'] })
-    expect(await loadSkillBindings(agentDir)).toEqual({ writer: ['w-skill'] })
+    expect(await loadSkillBindings(agentDir)).toEqual({ 'novel-writer': ['w-skill'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['w-skill'] })
+    expect(await loadSkillBindings(agentDir)).toEqual({ 'novel-writer': ['w-skill'] })
   })
 
   it('源目录无可安装条目（只有杂项文件）：按中文错误拒绝，不静默返回空结果', async () => {

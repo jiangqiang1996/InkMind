@@ -45,7 +45,8 @@ import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-man
 import { abandonStagedImport, assertActiveImport, stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
 import { capabilityOf, createGlobalCapabilityTools } from './global-capability-tools.js'
-import { agentMatchesKind, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, normalizeWorkDomain, type WorkKind } from '../../shared/work-kind.js'
+import { findCustomAgent } from '../fs/custom-agent-store.js'
 import type { NovelItem } from '../../shared/types/index.js'
 
 import { describeError } from '../../shared/error-text.js'
@@ -220,14 +221,14 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
     description: isScreenplayTool
       ? '创建新剧本项目（短剧/剧集/电影/舞台剧；生成确认卡，用户确认后在全局助手内直做到完成：建剧本项目+后置任务，不开窗，完成后告知项目名、用户在剧本列表手动进入）。'
         + 'name 为剧本名（可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；author 为作者名（可留空，使用全局默认作者名）；'
-        + 'sourceNovelId 可选，为已有【小说项目】ID（把该小说转换为剧本 / 基于已有小说创作剧本时填）：系统会新建剧本项目并把来源小说的设计、大纲、正文等必要产物复制到新项目的 资料库/来源小说/ 作为只读参考，绝不修改原小说；'
+        + 'sourceNovelId 可选，为已有【小说项目】ID（把该小说转换为剧本 / 基于已有小说创作剧本时填）：系统会新建剧本项目并把来源小说的设计、大纲、正文等必要产物复制到新项目的 资料库/来源参考/ 作为只读参考，绝不修改原小说；'
         + 'drafts 为此前 save_draft 保存的草稿 → 新剧本项目内相对路径映射（如 设计/剧本设定/00-剧本设定.md、集纲/0001-第1集.md），无草稿传空数组；'
-        + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为剧本域代理 ID 如 screenwriter、general，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。'
+        + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为剧本域代理 ID（如 screenplay-general、screenplay-writer、screenplay-outline），task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。'
       : '创建新作品项目（默认小说项目；也可传 kind=screenplay 创建剧本项目，或直接用 create_screenplay 创建剧本）。'
         + '生成确认卡，用户确认后在全局助手内直做到完成：建项目+后置任务，不开窗，完成后告知作品名、用户在对应列表手动进入。'
         + 'name 为书名（默认网文风格：短而有冲击力、直给类型关键词与核心卖点；用户明确要求文艺/实体出版风格时用简短实体书名；可留空，进入工作台后再命名；允许重名，底层目录 ID 由系统随机生成）；'
         + 'author 为作者名（可留空，使用全局默认作者名）；kind 可选取 novel / screenplay（缺省 novel； screenplay 等同新建剧本项目）；'
-        + 'sourceNovelId 可选，为已有【另一类型项目】ID（如基于已有剧本创建小说时填剧本项目 ID）：系统会新建作品并把来源的设定、大纲、剧本正文等必要产物复制到新项目的 资料库/来源剧本/ 或 资料库/来源小说/ 作为只读参考，绝不修改源作品；'
+        + 'sourceNovelId 可选，为已有【另一类型项目】ID（如基于已有剧本创建小说时填剧本项目 ID）：系统会新建作品并把来源的设定、大纲、剧本正文等必要产物复制到新项目的 资料库/来源参考/ 作为只读参考，绝不修改源作品；'
         + 'drafts 为此前 save_draft 保存的草稿 → 新项目内相对路径映射（targetPath 如 设计/世界观/核心设定.md、总纲/00-总纲.md），无草稿传空数组；'
         + 'initialTask 可选（用户要求建项目后接着写东西时填：agentId 为对应作品域的代理 ID，task 为具体写作要求，skillIds 为预载技能 ID，确认后直做到完成）。',
     parameters: {
@@ -239,8 +240,8 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
       sourceNovelId: {
         type: 'string',
         description: isScreenplayTool
-          ? '来源小说项目 ID（可选；把已有小说转为剧本/基于小说改编时填：新建剧本并把来源复制到 资料库/来源小说/，不修改原小说）'
-          : '来源作品 ID（可选；跨类型参考时填：新建小说可基于已有剧本，或新建剧本可基于已有小说；来源只读并复制到 资料库/来源剧本/ 或 资料库/来源小说/）',
+          ? '来源小说项目 ID（可选；把已有小说转为剧本/基于小说改编时填：新建剧本并把来源复制到 资料库/来源参考/，不修改原小说）'
+          : '来源作品 ID（可选；跨类型参考时填：新建小说可基于已有剧本，或新建剧本可基于已有小说；来源只读并复制到 资料库/来源参考/）',
       },
       drafts: {
         type: 'array',
@@ -262,8 +263,8 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
             type: 'string',
             required: true,
             description: isScreenplayTool
-              ? '剧本域代理 ID（如 screenwriter、general、research）'
-              : '对应作品域的代理 ID（小说域如 general、writer、worldview、outline；剧本项目如 screenwriter）',
+              ? '剧本域代理 ID（如 screenplay-general、screenplay-writer、screenplay-outline、screenplay-research）'
+              : '对应作品域的代理 ID（小说域如 novel-general、novel-writer、novel-worldview、novel-outline；剧本项目如 screenplay-general、screenplay-writer）',
           },
           task: { type: 'string', required: true, description: '建项目后直做的具体要求（如撰写总纲/前三章/分集大纲）' },
           skillIds: { type: 'array', items: { type: 'string' }, description: '预载技能 ID（可选）' },
@@ -344,8 +345,9 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
           if (!taskAgentId) return errorText('EAGENT_MODEL', 'initialTask 缺 agentId 参数')
           if (typeof taskRaw.task !== 'string' || !taskRaw.task.trim()) return errorText('EAGENT_MODEL', 'initialTask.task 不能为空')
           if (taskRaw.task.length > C().validation.chatTextMaxLength) return errorText('EAGENT_MODEL', 'initialTask.task 超出长度上限')
-          if (!agentMatchesKind(taskAgentId, kind)) {
-            return errorText('EAGENT_MODEL', `代理「${taskAgentId}」不适用于${kind === 'screenplay' ? '剧本' : '小说'}项目；请改选${kind === 'screenplay' ? 'screenwriter / general' : '小说域代理（如 general / writer / outline）'}`)
+          const taskAgentDomain = agentDomainOf(taskAgentId) ?? (await findCustomAgent(identity.agentDir, taskAgentId).catch(() => null))?.domain
+          if (taskAgentDomain !== kind) {
+            return errorText('EAGENT_MODEL', `代理「${taskAgentId}」不适用于${kind === 'screenplay' ? '剧本' : '小说'}项目；请改选${kind === 'screenplay' ? 'screenplay-general 或剧本专职代理' : 'novel-general 或小说专职代理'}`)
           }
           const taskSkillIds: string[] = []
           if (taskRaw.skillIds !== undefined) {
@@ -369,7 +371,7 @@ function createProjectCardTool(options: CreateProjectCardOptions) {
         }
         const isScreenplay = kind === 'screenplay'
         const sourceRefLine = sourceInfo
-          ? `来源参考：${sourceInfo.sourceKind === 'novel' ? '小说' : '剧本'}《${sourceInfo.source.name}》（复制到 资料库/${sourceInfo.sourceKind === 'novel' ? '来源小说' : '来源剧本'}/，源作品只读）`
+          ? `来源参考：${sourceInfo.sourceKind === 'novel' ? '小说' : '剧本'}《${sourceInfo.source.name}》（复制到 资料库/来源参考/，源作品只读）`
           : null
         const card = saveGlobalAction({
           kind: isScreenplay ? 'createScreenplay' : 'createNovel',
@@ -555,10 +557,11 @@ export function createUpdateMcpConfigTool() {
 export function createManageSkillsTool() {
   return defineTool({
     name: 'manage_skills',
-    description: '技能管理（生成确认卡，用户确认后执行）。operation=install：从本会话已挂载的外部目录安装技能包（sourceDir 为已挂载目录绝对路径，目录内须含 SKILL.md 指令文件的技能文件夹，skill.json 清单可选）；operation=uninstall：卸载已安装技能（skillId）；operation=bind：全量设置某代理的技能绑定（agentId + skillIds 数组）；operation=create：按用户口述的新建一个技能（id 为 kebab-case 技能 ID，content 为 SKILL.md 正文且不含 frontmatter，name 可选、description 必填——写清什么情况下应使用该技能；files 为技能包内附加文件数组，每项 {path, content}，用于 references/、scripts/ 等多文件结构——SKILL.md 与 skill.json 由宿主生成，不得放进 files；scripts/ 下 .mjs/.js/.cjs 会自动登记为可执行脚本；bindAgentIds 可同时把新技能绑定给指定代理，一次完成「建技能 + 绑定」）。',
+    description: '技能管理（生成确认卡，用户确认后执行）。operation=install：从本会话已挂载的外部目录安装技能包（sourceDir 为已挂载目录绝对路径，目录内须含 SKILL.md 指令文件的技能文件夹，skill.json 清单可选）；operation=uninstall：卸载已安装技能（skillId）；operation=bind：全量设置某代理的技能绑定（agentId + skillIds 数组）；operation=create：按用户口述的新建一个技能（id 为 kebab-case 技能 ID，projectKind 为 novel / screenplay / global 分类，content 为 SKILL.md 正文且不含 frontmatter，name 可选、description 必填——写清什么情况下应使用该技能；files 为技能包内附加文件数组，每项 {path, content}，用于 references/、scripts/ 等多文件结构——SKILL.md 与 skill.json 由宿主生成，不得放进 files；scripts/ 下 .mjs/.js/.cjs 会自动登记为可执行脚本；bindAgentIds 可同时把新技能绑定给指定代理，一次完成「建技能 + 绑定」）。',
     parameters: {
       operation: { type: 'string', required: true, description: 'install / uninstall / bind / create' },
       sourceDir: { type: 'string', description: 'install：已挂载的技能源目录绝对路径' },
+      projectKind: { type: 'string', description: 'create：技能分类，novel / screenplay / global 之一' },
       skillId: { type: 'string', description: 'uninstall：技能 ID' },
       agentId: { type: 'string', description: 'bind：代理 ID' },
       skillIds: { type: 'array', items: { type: 'string' }, description: 'bind：技能 ID 全量列表' },
@@ -590,7 +593,7 @@ export function createManageSkillsTool() {
       try {
         const raw = args as {
           operation?: unknown; sourceDir?: unknown; skillId?: unknown; agentId?: unknown; skillIds?: unknown
-          id?: unknown; name?: unknown; description?: unknown; content?: unknown; files?: unknown; bindAgentIds?: unknown
+          id?: unknown; projectKind?: unknown; name?: unknown; description?: unknown; content?: unknown; files?: unknown; bindAgentIds?: unknown
         }
         const operation = requireStringParam(raw.operation)
         if (operation !== 'install' && operation !== 'uninstall' && operation !== 'bind' && operation !== 'create') {
@@ -610,6 +613,8 @@ export function createManageSkillsTool() {
           // 描述是模型侧唯一触发条件：缺失的技能在官方目录里只剩名字，永远无法按需加载。
           const description = requireStringParam(raw.description)
           if (!description) return errorText('EAGENT_MODEL', '缺少 description 参数（写清什么情况下应使用该技能）')
+          const projectKind = normalizeWorkDomain(raw.projectKind)
+          if (!projectKind) return errorText('EAGENT_MODEL', 'projectKind 必须是 novel / screenplay / global 之一')
           // 绑定清单元素形态：非字符串条目整体拒绝（静默过滤会把绑定目标悄悄丢掉）
           const parsedBindAgents = parseSkillIdsParam(raw.bindAgentIds ?? [])
           if ('error' in parsedBindAgents) {
@@ -622,13 +627,14 @@ export function createManageSkillsTool() {
           params = {
             operation,
             id,
+            projectKind,
             ...(raw.name !== undefined ? { name: String(raw.name) } : {}),
             description,
             content,
             ...(parsedFiles.files.length > 0 ? { files: parsedFiles.files } : {}),
             ...(parsedBindAgents.items.length > 0 ? { bindAgentIds: parsedBindAgents.items as AgentId[] } : {}),
           }
-          preview = [`新建技能：${id}（${String(raw.name ?? id)}）`]
+          preview = [`新建技能：${id}（${String(raw.name ?? id)}，分类：${projectKind}）`]
           if (parsedBindAgents.items.length > 0) preview.push(`并绑定到代理：${parsedBindAgents.items.join('、')}`)
           if (parsedFiles.files.length > 0) {
             const names = parsedFiles.files.slice(0, 5).map(file => file.path)

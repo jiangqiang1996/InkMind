@@ -76,25 +76,25 @@ describe('工具依赖闸门（技能正文引用的工具必须已授权）', (
 
   it('依赖工具未授权：整个技能对该代理不注入（不出现「看得到、用不了」）', async () => {
     await writeSkillWithTools('needs-read', ['read'])
-    await saveSkillBindings(agentDir, { writer: ['needs-read'] })
-    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { writer: ['write'] } }), 'utf-8')
-    expect(await resolveSkillsForAgent(agentDir, 'writer')).toEqual([])
+    await saveSkillBindings(agentDir, { 'novel-writer': ['needs-read'] })
+    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['write'] } }), 'utf-8')
+    expect(await resolveSkillsForAgent(agentDir, 'novel-writer')).toEqual([])
   })
 
   it('依赖工具均已授权：技能照常注入', async () => {
     await writeSkillWithTools('needs-read', ['read', 'write'])
-    await saveSkillBindings(agentDir, { writer: ['needs-read'] })
-    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { writer: ['read', 'write'] } }), 'utf-8')
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(skill => skill.id)).toEqual(['needs-read'])
+    await saveSkillBindings(agentDir, { 'novel-writer': ['needs-read'] })
+    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['read', 'write'] } }), 'utf-8')
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(skill => skill.id)).toEqual(['needs-read'])
   })
 
   it('会话级 deny 命中技能依赖的工具：技能不注入（只读单元不得看到写作指令）', async () => {
     await writeSkillWithTools('needs-write', ['write'])
-    await saveSkillBindings(agentDir, { writer: ['needs-write'] })
-    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { writer: ['read', 'write'] } }), 'utf-8')
+    await saveSkillBindings(agentDir, { 'novel-writer': ['needs-write'] })
+    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['read', 'write'] } }), 'utf-8')
     // 绑定表允许，但本会话 deny 了 write（只读工作流单元/核验会话）：技能必须整组消失
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(skill => skill.id)).toEqual(['needs-write'])
-    expect(await resolveSkillsForAgent(agentDir, 'writer', { deniedTools: ['write'] })).toEqual([])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(skill => skill.id)).toEqual(['needs-write'])
+    expect(await resolveSkillsForAgent(agentDir, 'novel-writer', { deniedTools: ['write'] })).toEqual([])
   })
 
   it('通用代理取已安装技能全集，但工具依赖闸门对它同样生效（工具面是普通一行）', async () => {
@@ -102,8 +102,8 @@ describe('工具依赖闸门（技能正文引用的工具必须已授权）', (
     await writeSkillWithTools('needs-ghost', ['ghost_tool'])
     await mkdir(join(agentDir, 'agents'), { recursive: true })
     // general 的工具技能侧豁免仍在（无需 skill-bindings 行），工具面仍按 tool-bindings.json 逐项裁决
-    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { general: ['read', 'write'] } }), 'utf-8')
-    expect((await resolveSkillsForAgent(agentDir, 'general')).map(skill => skill.id)).toEqual(['needs-read'])
+    await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({ bindings: { 'novel-general': ['read', 'write'] } }), 'utf-8')
+    expect((await resolveSkillsForAgent(agentDir, 'novel-general')).map(skill => skill.id)).toEqual(['needs-read'])
   })
 })
 
@@ -159,44 +159,44 @@ describe('resolveSkillsForAgent', () => {
     await writeSkill(skillsDir, 'a')
     await writeSkill(skillsDir, 'b')
     await writeSkill(skillsDir, 'third-party')
-    await saveSkillBindings(agentDir, { writer: ['a'] })
-    const skills = await resolveSkillsForAgent(agentDir, 'general')
+    await saveSkillBindings(agentDir, { 'novel-writer': ['a'] })
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-general')
     expect(skills.map(s => s.id).sort()).toEqual(['a', 'b', 'third-party'])
   })
 
   it('无任何技能时 general 也返回空数组', async () => {
-    expect(await resolveSkillsForAgent(agentDir, 'general')).toEqual([])
+    expect(await resolveSkillsForAgent(agentDir, 'novel-general')).toEqual([])
   })
 
   it('普通代理只返回绑定的技能', async () => {
     await writeSkill(skillsDir, 'a')
     await writeSkill(skillsDir, 'b')
-    await saveSkillBindings(agentDir, { writer: ['a'] })
-    const skills = await resolveSkillsForAgent(agentDir, 'writer')
+    await saveSkillBindings(agentDir, { 'novel-writer': ['a'] })
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-writer')
     expect(skills.map(s => s.id)).toEqual(['a'])
   })
 
   it('无绑定的代理返回空列表', async () => {
     await writeSkill(skillsDir, 'a')
-    expect(await resolveSkillsForAgent(agentDir, 'consistency')).toEqual([])
+    expect(await resolveSkillsForAgent(agentDir, 'novel-character')).toEqual([])
   })
 
   it('该代理未绑定任一联网工具时不发布声明了联网工具的技能（技能正文不得引导不可见工具）', async () => {
     await writeSkill(skillsDir, 'web-research', '联网研究', undefined, ['read', 'web_search', 'web_fetch'])
     await writeSkill(skillsDir, 'plain')
-    await saveSkillBindings(agentDir, { writer: ['web-research', 'plain'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['web-research', 'plain'] })
     // 绑定表只有读写工具：webToolsUnbound 命中，联网检索技能整条不注入系统
-    await writeToolBindings({ writer: ['read', 'write'] })
+    await writeToolBindings({ 'novel-writer': ['read', 'write'] })
 
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(s => s.id)).toEqual(['plain'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(s => s.id)).toEqual(['plain'])
   })
 
   it('代理绑定任一联网工具后发布联网技能（门控面 = 工具绑定表，无全局总开关）', async () => {
     await writeSkill(skillsDir, 'web-research', '联网研究', undefined, ['read', 'web_search'])
-    await saveSkillBindings(agentDir, { writer: ['web-research'] })
-    await writeToolBindings({ writer: ['read', 'web_search'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['web-research'] })
+    await writeToolBindings({ 'novel-writer': ['read', 'web_search'] })
 
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(s => s.id)).toEqual(['web-research'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(s => s.id)).toEqual(['web-research'])
   })
 
   it('联网族名以 constants.agents.webToolNames 为准：勾任一族名都算已绑定联网工具', async () => {
@@ -204,28 +204,28 @@ describe('resolveSkillsForAgent', () => {
     // 技能声明该族名，绑定表也勾它，两道闸门都应放行
     const injected = C().agents.webToolNames.at(-1)!
     await writeSkill(skillsDir, 'web-research', '联网研究', undefined, ['read', injected])
-    await saveSkillBindings(agentDir, { writer: ['web-research'] })
-    await writeToolBindings({ writer: ['read', injected] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['web-research'] })
+    await writeToolBindings({ 'novel-writer': ['read', injected] })
 
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(s => s.id)).toEqual(['web-research'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(s => s.id)).toEqual(['web-research'])
   })
 
   it('通用代理未绑定联网工具时同样不发布联网技能（工具门控对 general 一致生效）', async () => {
     await writeSkill(skillsDir, 'web-research', '联网研究', undefined, ['read', 'web_search'])
-    await saveSkillBindings(agentDir, { writer: ['web-research'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['web-research'] })
     // 技能侧豁免只免绑定，不免工具面：general 的工具勾选表就是普通一行
-    await writeToolBindings({ general: ['read'] })
+    await writeToolBindings({ 'novel-general': ['read'] })
 
-    expect(await resolveSkillsForAgent(agentDir, 'general')).toEqual([])
+    expect(await resolveSkillsForAgent(agentDir, 'novel-general')).toEqual([])
   })
 
   it('通用代理勾上任一联网工具后发布联网技能（与领域代理同口径）', async () => {
     const injected = C().agents.webToolNames.at(-1)!
     await writeSkill(skillsDir, 'web-research', '联网研究', undefined, ['read', injected])
-    await saveSkillBindings(agentDir, { writer: ['web-research'] })
-    await writeToolBindings({ general: ['read', 'write', 'run_skill_script', injected] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['web-research'] })
+    await writeToolBindings({ 'novel-general': ['read', 'write', 'run_skill_script', injected] })
 
-    expect((await resolveSkillsForAgent(agentDir, 'general')).map(s => s.id)).toEqual(['web-research'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-general')).map(s => s.id)).toEqual(['web-research'])
   })
 })
 
@@ -336,22 +336,22 @@ describe('installSkillsFromDirectory', () => {
     expect(result.skipped).toHaveLength(0)
     expect(await readFile(join(skillsDir, 'seed-skill', 'SKILL.md'), 'utf-8')).toBe('升级指令')
     // 覆盖安装后可照常卸载并清理绑定引用
-    await saveSkillBindings(agentDir, { writer: ['seed-skill'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['seed-skill'] })
     await uninstallSkill(agentDir, 'seed-skill')
     expect(await listSkillFiles(agentDir)).toEqual([])
-    expect((await loadSkillBindings(agentDir)).writer).toEqual([])
+    expect((await loadSkillBindings(agentDir))['novel-writer']).toEqual([])
   })
 })
 
 describe('uninstallSkill', () => {
   it('卸载技能并清理绑定引用', async () => {
     await writeSkill(skillsDir, 'gone')
-    await saveSkillBindings(agentDir, { writer: ['gone', 'keep'], reader: ['gone'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['gone', 'keep'], 'novel-research': ['gone'] })
     await uninstallSkill(agentDir, 'gone')
     expect(await listSkillFiles(agentDir)).toEqual([])
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toEqual(['keep'])
-    expect(bindings.reader).toEqual([])
+    expect(bindings['novel-writer']).toEqual(['keep'])
+    expect(bindings['novel-research']).toEqual([])
   })
 
   it('卸载不存在的技能抛错', async () => {
@@ -363,10 +363,10 @@ describe('uninstallSkill', () => {
 
   it('卸载单文件 .md 形态技能', async () => {
     await writeFile(join(skillsDir, 'solo.md'), '单文件指令', 'utf-8')
-    await saveSkillBindings(agentDir, { writer: ['solo'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['solo'] })
     await uninstallSkill(agentDir, 'solo')
     expect(await listSkillFiles(agentDir)).toEqual([])
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toEqual([])
+    expect(bindings['novel-writer']).toEqual([])
   })
 })

@@ -61,7 +61,7 @@ async function seedProviderConfig() {
   await writeFile(join(agentDir, 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, 'mock'), null, 2), 'utf-8')
   await writeAgentPresetsFixture(agentDir, { base: '测试基座提示词' })
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ general: ['read', 'write'] }),
+    await factoryToolBindingsWith({ 'novel-general': ['read', 'write'] }),
     null, 2), 'utf-8')
 }
 
@@ -174,18 +174,18 @@ test('N4: tool-bindings 返回逐代理绑定与求交后的可见工具，保�
     }
   }
   // 通用代理行在表内且含委派族（可逐项增删，授权能力不再有旁路）
-  const general = rows.agents.find((agent: { agentId: string }) => agent.agentId === 'general')
+  const general = rows.agents.find((agent: { agentId: string }) => agent.agentId === 'novel-general')
   expect(general).toBeDefined()
   expect(general!.factoryBindings).toContain('delegate_task')
 
   // 保存：精确工具名必须命中本次注册表，未注册名整行拒绝且不落盘
   // （按通用代理自身生效清单原样回写，避免改动共享绑定表影响后续用例）
   const accepted = await workspace.evaluate(async (bindings: string[]) => window.inkmind.settings.toolBindingsSave({
-    rows: [{ agentId: 'general', bindings }],
+    rows: [{ agentId: 'novel-general', bindings }],
   }), general!.bindings)
   expect(accepted).toMatchObject({ success: true })
   const notRegistered = await workspace.evaluate(async () => window.inkmind.settings.toolBindingsSave({
-    rows: [{ agentId: 'writer', bindings: ['no_such_tool'] }],
+    rows: [{ agentId: 'novel-writer', bindings: ['no_such_tool'] }],
   }).catch((err: Error) => err.message))
   expect(JSON.stringify(notRegistered)).toContain('no_such_tool')
 })

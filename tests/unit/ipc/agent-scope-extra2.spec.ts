@@ -74,24 +74,24 @@ describe('domainOfSender 域推断', () => {
 
 describe('assertAgentScopeForNovel（CLI run 小说域裁决）', () => {
   it('novel 域代理放行；列表专用代理拒绝', async () => {
-    expect(BUILTIN_IDS).toContain('writer')
-    expect(BUILTIN_IDS).toContain('screenwriter')
-    await expect(assertAgentScopeForNovel('writer', 'novel')).resolves.toBeUndefined()
+    expect(BUILTIN_IDS).toContain('novel-writer')
+    expect(BUILTIN_IDS).toContain('screenplay-writer')
+    await expect(assertAgentScopeForNovel('novel-writer', 'novel')).resolves.toBeUndefined()
     await expect(assertAgentScopeForNovel(GLOBAL_ID, 'novel')).rejects.toThrow(/不可在小说工作台使用/)
   })
 
   it('按作品类型隔离：小说专属代理不可用于剧本项目，剧本专属代理不可用于小说项目', async () => {
-    await expect(assertAgentScopeForNovel('writer', 'screenplay')).rejects.toThrow(/不适用于当前剧本项目/)
-    await expect(assertAgentScopeForNovel('screenwriter', 'novel')).rejects.toThrow(/不适用于当前小说项目/)
-    await expect(assertAgentScopeForNovel('screenwriter', 'screenplay')).resolves.toBeUndefined()
+    await expect(assertAgentScopeForNovel('novel-writer', 'screenplay')).rejects.toThrow(/不适用于当前剧本项目/)
+    await expect(assertAgentScopeForNovel('screenplay-writer', 'novel')).rejects.toThrow(/不适用于当前小说项目/)
+    await expect(assertAgentScopeForNovel('screenplay-writer', 'screenplay')).resolves.toBeUndefined()
     // 类型缺省（旧记录未解析）只做作用域裁决
-    await expect(assertAgentScopeForNovel('writer', undefined)).resolves.toBeUndefined()
+    await expect(assertAgentScopeForNovel('novel-writer', undefined)).resolves.toBeUndefined()
   })
 
-  it('自定义代理 scope=both 可用于小说域', async () => {
-    mockListCustomAgents.mockResolvedValue([{ id: 'custom-both', name: '双域代理', scope: 'both' }])
+  it('自定义代理按领域隔离：scope=both 只放行所属领域', async () => {
+    mockListCustomAgents.mockResolvedValue([{ id: 'custom-both', name: '双域代理', scope: 'both', domain: 'novel' }])
     await expect(assertAgentScopeForNovel('custom-both', 'novel')).resolves.toBeUndefined()
-    await expect(assertAgentScopeForNovel('custom-both', 'screenplay')).resolves.toBeUndefined()
+    await expect(assertAgentScopeForNovel('custom-both', 'screenplay')).rejects.toThrow(/不适用于当前剧本项目/)
   })
 })
 
@@ -120,8 +120,8 @@ describe('作用域矩阵读取失败回退', () => {
         ...windowManager,
         getNovelCwd: (novelId: string) => (novelId === 'novel-1' ? screenplayDir : null),
       } as unknown as WindowManager
-      await expect(assertAgentScopeForSender(scopedWindowManager, { sender: novelWc as never }, 'writer'))
-        .rejects.toThrow(`代理「${agentLabels().writer}」不适用于当前剧本项目`)
+      await expect(assertAgentScopeForSender(scopedWindowManager, { sender: novelWc as never }, 'novel-writer'))
+        .rejects.toThrow(`代理「${agentLabels()['novel-writer']}」不适用于当前剧本项目`)
     } finally {
       await rm(screenplayDir, { recursive: true, force: true })
     }
@@ -130,7 +130,7 @@ describe('作用域矩阵读取失败回退', () => {
 
 describe('自定义代理解析', () => {
   it('注册记录命中：取记录内 scope 与 name（不读内置矩阵）', async () => {
-    mockListCustomAgents.mockResolvedValue([{ id: 'custom-a', name: '自定义甲', scope: 'list' }])
+    mockListCustomAgents.mockResolvedValue([{ id: 'custom-a', name: '自定义甲', scope: 'list', domain: 'global' }])
     await expect(assertAgentScopeForList('custom-a')).resolves.toBeUndefined()
     await expect(assertAgentScopeForSender(windowManager, { sender: novelWc as never }, 'custom-a'))
       .rejects.toThrow(`代理「自定义甲」不可在${C().agents.scopeLabels.novel}使用`)
@@ -138,7 +138,7 @@ describe('自定义代理解析', () => {
   })
 
   it('注册记录缺省 scope 按 novel 裁决', async () => {
-    mockListCustomAgents.mockResolvedValue([{ id: 'custom-b', name: '自定义乙' }])
+    mockListCustomAgents.mockResolvedValue([{ id: 'custom-b', name: '自定义乙', domain: 'novel' }])
     await expect(assertAgentScopeForList('custom-b')).rejects.toThrow('代理「自定义乙」不可在列表页使用')
   })
 
@@ -156,8 +156,8 @@ describe('listScopedAgents 清单过滤', () => {
   it('内置按生效矩阵过滤并注入目录映射，自定义按记录 scope 入选（缺省 novel）', async () => {
     mockEffectiveScopes.mockResolvedValue({ [GLOBAL_ID]: 'both', [WRITER_ID]: 'novel' })
     mockListCustomAgents.mockResolvedValue([
-      { id: 'custom-list', name: '列表自定义', scope: 'list' },
-      { id: 'custom-default', name: '缺省自定义' },
+      { id: 'custom-list', name: '列表自定义', scope: 'list', domain: 'global' },
+      { id: 'custom-default', name: '缺省自定义', domain: 'novel' },
     ])
     const agents = await listScopedAgents(scope => scope !== 'list', decorate)
     const byId = new Map(agents.map(agent => [agent.agentId, agent]))
@@ -169,6 +169,7 @@ describe('listScopedAgents 清单过滤', () => {
       directory: `目录/${GLOBAL_ID}`,
       trigger: 'manual',
       kind: 'builtin',
+      domain: 'global',
     })
     expect(byId.get(WRITER_ID)).toMatchObject({ kind: 'builtin', directory: `目录/${WRITER_ID}` })
     // 自定义缺省 scope=novel：不过滤，kind 与展示名取注册记录
@@ -178,6 +179,7 @@ describe('listScopedAgents 清单过滤', () => {
       directory: '目录/custom-default',
       trigger: 'manual',
       kind: 'custom',
+      domain: 'novel',
     })
   })
 

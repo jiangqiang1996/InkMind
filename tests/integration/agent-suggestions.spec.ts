@@ -68,15 +68,15 @@ describe('代理空态快捷建议 IPC', () => {
   it('未配置时 get 返回整表默认建议', async () => {
     const get = handlers.get('settings:agent-suggestions:get')!
     const result = await get() as { suggestions: AgentSuggestionsMap }
-    expect(result.suggestions.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
-    expect(result.suggestions['outline']).toEqual(DEFAULT_AGENT_SUGGESTIONS['outline'])
+    expect(result.suggestions['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
+    expect(result.suggestions['novel-outline']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-outline'])
   })
 
   it('save 持久化后 get 返回保存的配置（单代理覆盖、其余代理保持默认）', async () => {
     const save = handlers.get('settings:agent-suggestions:save')!
     const get = handlers.get('settings:agent-suggestions:get')!
     const payload = defaultAgentSuggestionsMap()
-    payload.writer = [
+    payload['novel-writer'] = [
       { id: 'custom-1', text: '用武侠风格续写' },
       { id: 'builtin-writer-polish', text: '极简化润色' },
     ]
@@ -84,35 +84,35 @@ describe('代理空态快捷建议 IPC', () => {
     expect(saved.success).toBe(true)
 
     const result = await get() as { suggestions: AgentSuggestionsMap }
-    expect(result.suggestions.writer).toHaveLength(2)
-    expect(result.suggestions.writer[0]).toMatchObject({ id: 'custom-1', text: '用武侠风格续写' })
-    expect(result.suggestions.writer[1]).toMatchObject({ id: 'builtin-writer-polish', text: '极简化润色' })
-    expect(result.suggestions.general).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(result.suggestions['novel-writer']).toHaveLength(2)
+    expect(result.suggestions['novel-writer'][0]).toMatchObject({ id: 'custom-1', text: '用武侠风格续写' })
+    expect(result.suggestions['novel-writer'][1]).toMatchObject({ id: 'builtin-writer-polish', text: '极简化润色' })
+    expect(result.suggestions['novel-general']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
 
     // 真实落盘验证
     const onDisk = JSON.parse(await readFile(join(root, '.inkmind', 'agent-suggestions.json'), 'utf-8')) as AgentSuggestionsMap
-    expect(onDisk.writer).toHaveLength(2)
-    expect(onDisk.writer[0].text).toBe('用武侠风格续写')
+    expect(onDisk['novel-writer']).toHaveLength(2)
+    expect(onDisk['novel-writer'][0].text).toBe('用武侠风格续写')
   })
 
   it('save 过滤非法项（空白文案）并逐代理归一', async () => {
     const save = handlers.get('settings:agent-suggestions:save')!
     const result = await save(null, {
       suggestions: {
-        writer: [
+        'novel-writer': [
           { id: 'ok', text: '有效' },
           { id: 'bad', text: '   ' },
         ],
       },
     }) as { suggestions: AgentSuggestionsMap }
-    expect(result.suggestions.writer).toHaveLength(1)
-    expect(result.suggestions.writer[0].id).toBe('ok')
+    expect(result.suggestions['novel-writer']).toHaveLength(1)
+    expect(result.suggestions['novel-writer'][0].id).toBe('ok')
   })
 
   it('save 单代理全空时该代理回退默认配置', async () => {
     const save = handlers.get('settings:agent-suggestions:save')!
-    const result = await save(null, { suggestions: { writer: [{ text: '' }] } }) as { suggestions: AgentSuggestionsMap }
-    expect(result.suggestions.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    const result = await save(null, { suggestions: { 'novel-writer': [{ text: '' }] } }) as { suggestions: AgentSuggestionsMap }
+    expect(result.suggestions['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
   })
 
   it('自定义代理键随注册表存续：save 保留已注册键并落盘，get 原样返回', async () => {
@@ -121,7 +121,7 @@ describe('代理空态快捷建议 IPC', () => {
     const get = handlers.get('settings:agent-suggestions:get')!
     // 尚未配置过的新注册代理：get 按通用代理种子补齐（键集 = 内置 ∪ 注册表），用户打开面板即有可编辑起点
     const seeded = await get() as { suggestions: AgentSuggestionsMap }
-    expect(seeded.suggestions['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(seeded.suggestions['my-agent']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
 
     const saved = await save(null, {
       suggestions: { ...defaultAgentSuggestionsMap(), 'my-agent': [{ id: 'c1', text: '按我的规格改写' }] },
@@ -166,7 +166,7 @@ describe('代理空态快捷建议 IPC', () => {
     await writeFile(join(root, '.inkmind', 'agent-suggestions.json'), 'not-json{{', 'utf-8')
     const get = handlers.get('settings:agent-suggestions:get')!
     const result = await get() as { suggestions: AgentSuggestionsMap }
-    expect(result.suggestions.general).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(result.suggestions['novel-general']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
   })
 
   it('无工作空间时 get 与 save 均抛错（口径统一，避免可编辑不可保存的死路）', async () => {

@@ -29,7 +29,7 @@ describe('findWorkflowReferences 图形态容错', () => {
     await mkdir(workflows, { recursive: true })
     await writeFile(join(workflows, 'no-ref.json'), JSON.stringify({
       name: '无关工作流',
-      graph: { nodes: [{ kind: 'prompt', agentId: 'other' }] },
+      graph: { nodes: [{ kind: 'prompt', agentId: 'other' }, { kind: 'loop', items: ['a'] }] },
     }), 'utf-8')
     await writeFile(join(workflows, 'missing-graph.json'), JSON.stringify({ name: '缺图' }), 'utf-8')
     await writeFile(join(workflows, 'bad-nodes.json'), JSON.stringify({ name: '坏节点表', graph: { nodes: 'x' } }), 'utf-8')

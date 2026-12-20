@@ -65,7 +65,7 @@ beforeEach(async () => {
   await mkdir(join(agentDir, 'agents'), { recursive: true })
   await writeFile(join(cwd, CHAPTER), ORIGINAL_BODY, 'utf-8')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
-    bindings: { ...factoryBindings, writer: ['read', 'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch'] },
+    bindings: { ...factoryBindings, 'novel-writer': ['read', 'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch'] },
   }), 'utf-8')
   await writeFile(join(agentDir, 'agent-presets.yml'), serializeAgentPresets({ base: '你是小说写作助手。', agents: factoryPresets.agents }), 'utf-8')
 }, 120_000)
@@ -91,12 +91,12 @@ async function runUnattended(
   tag: string,
 ): Promise<string[]> {
   mockServer = await createScriptedModelServer(script)
-  await seedTestModel(join(root, '.inkmind'), mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['writer'] })
+  await seedTestModel(join(root, '.inkmind'), mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['novel-writer'] })
 
   const session = await createDshSession({
     agentDir: join(root, '.inkmind'),
     cwd,
-    agentId: 'writer',
+    agentId: 'novel-writer',
     // 身份登记（无 scope 的会话不注册身份，全部工具被 guard 拒；产品全部建会话入口都带它）
     // novelId 逐用例隔离：章节草稿按 novelId+路径全局登记，共用会让上一个用例的在途草稿
     // 挡住下一个用例的整篇写入（与权限模式无关）

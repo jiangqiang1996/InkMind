@@ -72,7 +72,7 @@ test.beforeAll(async () => {
     id: 'e2e-usage-seed',
     at: RECORD_AT,
     feature: 'chat',
-    agentId: 'general',
+    agentId: 'novel-general',
     parentAgentId: null,
     delegatedByAgentId: null,
     novelId: NOVEL_ID,

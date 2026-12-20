@@ -110,7 +110,7 @@ async function chatOnce(historyKey: string): Promise<{
   state: WhiteboxState
 }> {
   const session = installSession()
-  const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '先聊一下', sessionId: historyKey })
+  const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '先聊一下', sessionId: historyKey })
   await waitForDone((task as { taskId: string }).taskId)
   return { session, state: whitebox(NOVEL) }
 }
@@ -187,7 +187,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
     const result = await manager.listAgents('novel')
     expect(Array.isArray(result.agents)).toBe(true)
     expect(result.agents.length).toBeGreaterThan(0)
-    expect(result.agents.some(agent => agent.agentId === C().agents.generalId)).toBe(true)
+    expect(result.agents.some(agent => agent.agentId === C().agents.novelGeneralId)).toBe(true)
   })
 
   it('createCommandSession：未初始化空间拒绝；完整装配 scope/直写车道并登记归属，释放清理引用', async () => {
@@ -196,7 +196,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
       novelId: NOVEL,
       sessionId: 'cmd-no-root',
       cwd: novelDir,
-      agentId: C().agents.generalId,
+      agentId: C().agents.novelGeneralId,
       persistentId: 'persist-0',
       sandboxMode: 'workspace-write',
     })).rejects.toThrow('工作空间未初始化')
@@ -208,7 +208,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
       novelId: NOVEL,
       sessionId: 'cmd-session-1',
       cwd: novelDir,
-      agentId: C().agents.generalId,
+      agentId: C().agents.novelGeneralId,
       persistentId: 'persist-1',
       sandboxMode: 'workspace-write',
     })
@@ -230,7 +230,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
     expect(options).toMatchObject({
       agentDir: join(root, '.inkmind'),
       cwd: novelDir,
-      agentId: C().agents.generalId,
+      agentId: C().agents.novelGeneralId,
       persistentId: 'persist-1',
       sandboxMode: 'workspace-write',
       trackSandboxMode: false,
@@ -249,7 +249,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
     const writeResult = await options.onWrite({
       relPath: '角色/命令会话.md',
       content: '# 角色\n\n命令会话写入。\n',
-      agentId: C().agents.generalId,
+      agentId: C().agents.novelGeneralId,
     })
     expect(writeResult.filePath).toContain('角色/命令会话.md')
     expect(state.fileChanges.get(taskId)?.length).toBeGreaterThan(0)
@@ -266,7 +266,7 @@ describe('空闲保留句柄与命令面临时会话', () => {
   it('runChat 补投待送达对账失败：只留痕，不阻断宿主轮与任务终态', async () => {
     const session = installSession()
     ;(session.handle.pending as ReturnType<typeof vi.fn>).mockImplementation(() => { throw new Error('inbox 读取失败') })
-    const task = await manager.chat(NOVEL, { agentId: C().agents.generalId, text: '你好', sessionId: 'slot-reconcile-fail' })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '你好', sessionId: 'slot-reconcile-fail' })
     await waitForDone((task as { taskId: string }).taskId)
     expect(sent.some(item => item.channel === C().ipcChannels.AGENT_DONE && item.payload.taskId === (task as { taskId: string }).taskId)).toBe(true)
   })

@@ -69,7 +69,7 @@ let agentDir = ''
 
 function makeRun(runId: string, graph: WorkflowGraph, extra: Partial<WorkflowRun> = {}): WorkflowRun {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId,
     workflowId: 'wf-1',
     novelId: 'nv-1',
@@ -80,6 +80,7 @@ function makeRun(runId: string, graph: WorkflowGraph, extra: Partial<WorkflowRun
     entryNodeId: graph.entryNodeId,
     nodeStates: {},
     transitions: [],
+    loopStack: [],
     stats: { nodeRuns: 0, attempts: 0 },
     ...extra,
   }
@@ -108,7 +109,7 @@ function installFakeEngine(): void {
   })
 }
 
-const context = () => ({ windowManager, cwd, novelId: 'nv-1', agentDir })
+const context = () => ({ windowManager, cwd, novelId: 'nv-1', agentDir, projectKind: 'novel' as const })
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -130,7 +131,7 @@ afterEach(async () => {
 
 describe('startWorkflow / ensureWorkflowStartAllowed', () => {
   it('正常启动：校验定义与代理、落图快照与运行记录、登记活动运行并裁剪入参', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '工作流甲' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '工作流甲' })
     const started = await startWorkflow(context(), { workflowId: created.id, input: '  写雨夜第一章  ' })
     expect(started.runId).toMatch(/^run-/)
     expect(hasActiveWorkflowRun('nv-1')).toBe(true)
@@ -139,7 +140,7 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
     expect(engineInput).toMatchObject({
       windowManager, cwd, novelId: 'nv-1', agentDir, fresh: true,
     })
-    expect(engineInput.graph.nodes).toHaveLength(2)
+    expect(engineInput.graph.nodes).toHaveLength(1)
     expect(engineInput.run).toMatchObject({
       runId: started.runId, workflowId: created.id, novelId: 'nv-1', workflowName: '工作流甲',
       input: '写雨夜第一章', status: 'pending', entryNodeId: created.graph.entryNodeId,
@@ -153,7 +154,7 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
   })
 
   it('空白输入归一为未提供；非法 workflowId/输入/不存在定义/导入中分别拒绝', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '工作流乙' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '工作流乙' })
     const started = await startWorkflow(context(), { workflowId: created.id, input: '   ' })
     const engineInput = mocks.engineStart.mock.calls[0]![0] as { run: WorkflowRun }
     expect(engineInput.run).not.toHaveProperty('input')
@@ -181,10 +182,9 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
       ...base,
       nodes: [
         { ...(base.nodes[0] as WorkflowPromptNode), agentId: 'ghost-agent' },
-        base.nodes[1]!,
       ],
     }
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '坏代理' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '坏代理' })
     const now = new Date().toISOString()
     await writeFile(join(workflowsDir(cwd), `${created.id}.json`), JSON.stringify({
       ...created, graph, updatedAt: now,
@@ -194,7 +194,7 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
   })
 
   it('同书并发启动只放行一条（受理锁覆盖异步窗口）', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '并发流' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '并发流' })
     const results = await Promise.allSettled([
       startWorkflow(context(), { workflowId: created.id }),
       startWorkflow(context(), { workflowId: created.id }),
@@ -206,7 +206,7 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
   })
 
   it('pruneOldRuns 失败写警告日志且不影响启动结果', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '清理失败' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '清理失败' })
     mocks.pruneOldRuns.mockRejectedValueOnce(new Error('磁盘只读'))
     const started = await startWorkflow(context(), { workflowId: created.id })
     expect(started.runId).toMatch(/^run-/)
@@ -275,7 +275,7 @@ describe('run-registry：按工作流/小说查询与外部中止', () => {
 
 describe('abortWorkflow / 实时运行查询', () => {
   it('中止活动运行返回 true 并调用 entry.abort；重复/未知/非法 ID 返回 false 或抛错', async () => {
-    const created = await createWorkflow(cwd, { novelId: 'nv-1', name: '待中止' })
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '待中止' })
     const { runId } = await startWorkflow(context(), { workflowId: created.id })
     const entry = mocks.entries[0]!
     expect(await abortWorkflow({ novelId: 'nv-1' }, runId)).toBe(true)
@@ -356,7 +356,7 @@ describe('resumeWorkflow', () => {
     await expect(resumeWorkflow(context(), 'run-bad-snap')).resolves.toBeNull()
     const bad = await readRun(cwd, 'nv-1', 'run-bad-snap')
     expect(bad).toMatchObject({ status: 'failed' })
-    expect(bad!.terminalReason).toContain('运行图快照无效：工作流至少需要一个执行节点')
+    expect(bad!.terminalReason).toContain('运行图快照无效：工作流至少需要一个节点')
     expect(mocks.engineStart).not.toHaveBeenCalled()
   })
 
@@ -401,7 +401,6 @@ describe('resumeWorkflow', () => {
       ...base,
       nodes: [
         { ...(base.nodes[0] as WorkflowPromptNode), agentId: 'ghost-agent' },
-        base.nodes[1]!,
       ],
     }
     await writeRun(cwd, makeRun('run-ghost', graph, { status: 'running' }))

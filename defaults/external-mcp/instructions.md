@@ -15,7 +15,7 @@
 ## 硬规则
 
 1. **作品级操作必须显式带 `novelId`。** 缺省时先调用 `list_novels` 或 `resolve_novel` 让用户选择；创建小说用 `create_novel`，创建剧本用 `create_screenplay`（或 `create_novel` + `kind: "screenplay"`），导入用 `import_novel`。不要猜作品，也不要沿用上一本书的 id。
-   跨类型转换参考：把已有小说转成剧本 / 基于已有小说创作剧本时，用 `create_screenplay({ sourceNovelId })` 新建剧本项目（系统把来源小说复制到新项目 `资料库/来源小说/`，**绝不修改原小说**）；基于已有剧本创建小说时用 `create_novel({ kind: "novel", sourceNovelId })`（复制到 `资料库/来源剧本/`，**绝不修改原剧本**）。
+   跨类型转换参考：把已有小说转成剧本 / 基于已有小说创作剧本时，用 `create_screenplay({ sourceNovelId })` 新建剧本项目（系统把来源小说复制到新项目 `资料库/来源参考/`，**绝不修改原小说**）；基于已有剧本创建小说时用 `create_novel({ kind: "novel", sourceNovelId })`（复制到 `资料库/来源参考/`，**绝不修改原剧本**）。
 2. **AGENTS.md 由工具读取。** 布局回执会内联有界的全局/项目 AGENTS.md 摘要（`instructions`）；需要最新全文或摘要被截断时调用 `get_instructions`（缺省附带内容）或用你自己的文件工具读取。流程提示词不内联指令全文。优先级：用户当轮指令 > 项目 AGENTS.md > 全局 AGENTS.md。
 3. **内容文件由你创建/编辑；需要宿主事务闸门时可用 `script` / `chapter_write` / `chapter_patch`。** 墨灵不提供通用内容文件的读写工具；用你自己的文件工具写设计、大纲、思维导图、时间轴、角色卡与关系图。剧本 `.script` 正文可用 `script`（write/patch/inspect）走宿主格式归一、场号重排、字符完整性闸门与版本快照；章节正文可用 `chapter_write` / `chapter_patch` 走宿主装配闸门。导入搬运由 `import_place` 按你写的计划逐字复制原稿（不生成、不改写），原稿保留在资料库。
 4. **格式先用 `get_format_spec` 查规范。** 思维导图 `.mind`、时间轴 `.tl`、关系图 `.rel`、角色卡 `.md` 都必须落到软件能解析的目录与结构；正文落盘前可先用 `check_body_text` 做写前体检（返回装配后的期望全文），写完调用 `validate_file`，有错误就修正再校验；发布前可用 `inspect_body`（mode: `flavor`）自查 AI 味，返回 `unavailable: true` 时不下 AI 味结论。

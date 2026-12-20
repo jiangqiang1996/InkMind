@@ -40,7 +40,7 @@ test.beforeAll(async () => {
   // 真实模型播种（与设置页落盘同源）：供应商条目 + 凭据（主进程真 safeStorage 密文）+ 绑定
   const agentDir = join(session.workspaceRoot, '.inkmind')
   await mkdir(agentDir, { recursive: true })
-  await writeRealModelBindings(agentDir, target, { agentIds: ['general'] })
+  await writeRealModelBindings(agentDir, target, { agentIds: ['novel-general'] })
   await seedRealModelProvider(agentDir, target, plain => mockAuthMap(session.app, REAL_TEST_PROVIDER_ID, plain).then(map => map[REAL_TEST_PROVIDER_ID]!))
 })
 

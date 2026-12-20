@@ -63,7 +63,7 @@ function commitOptions(extra: Record<string, unknown> = {}): {
   range?: { min: number; max: number } | null
   owner: { novelId: string; cwd: string; ownerTaskId: string }
 } {
-  return { agentId: 'writer', taskId: 't1', owner: identity(), ...extra }
+  return { agentId: 'novel-writer', taskId: 't1', owner: identity(), ...extra }
 }
 
 beforeEach(async () => {
@@ -574,7 +574,7 @@ describe('chapter_patch 定向修补（正文第五动词）', () => {
   const P1 = 3
   const P2 = 4
   const P3 = 5
-  const OPTIONS = { agentId: 'writer', taskId: 't' }
+  const OPTIONS = { agentId: 'novel-writer', taskId: 't' }
 
   beforeEach(async () => {
     await writeFile(join(cwd, BODY), ASSEMBLED, 'utf-8')
@@ -754,7 +754,7 @@ describe('chapter_patch 定向修补（正文第五动词）', () => {
 })
 
 describe('writeWholeChapter 整篇写入（chapter_write 的宿主实现）', () => {
-  const OPTIONS = { agentId: 'writer', taskId: 't' }
+  const OPTIONS = { agentId: 'novel-writer', taskId: 't' }
 
   it('整章文本一次落盘：标题与逐行段落自动装配缩进空行，字数走平台口径', async () => {
     const written = await writeWholeChapter(identity(), BODY, '第1章 起风\n第一段。\n\n第二段。', OPTIONS)
@@ -848,7 +848,7 @@ describe('writeWholeChapter 整篇写入（chapter_write 的宿主实现）', ()
  * 先发起」的方式把调用停在首个 await 处，验证占位在真实并发窗口内生效。
  */
 describe('目标写入互斥（草稿 × 直写 / 直写 × 直写）', () => {
-  const OPTIONS = { agentId: 'writer', taskId: 't1' }
+  const OPTIONS = { agentId: 'novel-writer', taskId: 't1' }
 
   it('整篇写入在途时 begin 被拒，落盘收口后占位释放', async () => {
     const inFlight = writeWholeChapter(identity(), BODY, '第1章 起风\n第一段。', OPTIONS)
@@ -895,7 +895,7 @@ describe('目标写入互斥（草稿 × 直写 / 直写 × 直写）', () => {
  * 再次提交，两次落盘互相覆盖。故 commit 同步独占草稿，收口（成功或失败）释放。
  */
 describe('提交在途的目标独占', () => {
-  const OPTIONS = { agentId: 'writer', taskId: 't1' }
+  const OPTIONS = { agentId: 'novel-writer', taskId: 't1' }
 
   it('提交在途时追加/放弃/重置/再次提交全部被拒，落盘照常完成', async () => {
     const draftId = begin()

@@ -380,7 +380,7 @@ describe('ChatRetryContext', () => {
   it('完整重试上下文', () => {
     const ctx: ChatRetryContext = {
       text: '重新生成',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       sessionId: 'sess-001',
       fileScope: [
         {
@@ -398,7 +398,7 @@ describe('ChatRetryContext', () => {
         selectionRange: { startLine: 1, endLine: 10 },
       },
     }
-    expect(ctx.agentId).toBe('writer')
+    expect(ctx.agentId).toBe('novel-writer')
     expect(ctx.fileScope).toHaveLength(1)
   })
 })
@@ -533,7 +533,7 @@ describe('ProviderModelTree', () => {
 describe('AgentModelBinding', () => {
   it('已绑定模型且指定思考档位', () => {
     const b: AgentModelBinding = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       agentName: '写作代理',
       modelId: 'gpt-4',
       thinkingLevel: 'high',
@@ -544,7 +544,7 @@ describe('AgentModelBinding', () => {
 
   it('未绑定模型且不思考', () => {
     const b: AgentModelBinding = {
-      agentId: 'research',
+      agentId: 'novel-research',
       agentName: '创意研究代理',
       modelId: null,
       thinkingLevel: 'off',
@@ -597,7 +597,7 @@ describe('ToolBindingMcpRow', () => {
 describe('ToolBindingAgentRow / ToolBindingsResponse', () => {
   it('代理行同时带出厂清单与生效勾选；通用代理与其余代理同表逐项维护', () => {
     const row: ToolBindingAgentRow = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       agentName: '正文创作代理',
       factoryBindings: ['read', 'write'],
       bindings: ['read'],
@@ -609,7 +609,7 @@ describe('ToolBindingAgentRow / ToolBindingsResponse', () => {
 
     // 通用代理（general）不再有工具侧全集豁免：它与其余内置代理一样逐项维护勾选清单
     const general: ToolBindingAgentRow = {
-      agentId: 'general',
+      agentId: 'novel-general',
       agentName: '通用代理',
       factoryBindings: ['read', 'write', 'subagent', 'fork_subagent', 'delegate_task'],
       bindings: ['read', 'subagent', 'fork_subagent', 'delegate_task'],
@@ -624,18 +624,15 @@ describe('ToolBindingAgentRow / ToolBindingsResponse', () => {
       tools: [],
       mcpServers: [],
       groups: { files: '文件读写' },
-      listOnlyGroups: [],
       bindingNote: '说明',
       bindingNoteShell: '说明',
-      bindingNoteListOnly: '说明',
       agents: [row, general],
     }
     expect(response.agents).toHaveLength(2)
-    expect(response.listOnlyGroups).toEqual([])
   })
 
   it('保存请求逐行给勾选清单', () => {
-    const req: ToolBindingsSaveRequest = { rows: [{ agentId: 'writer', bindings: ['read', 'mcp__files__*'] }] }
+    const req: ToolBindingsSaveRequest = { rows: [{ agentId: 'novel-writer', bindings: ['read', 'mcp__files__*'] }] }
     expect(req.rows[0].bindings).toContain('mcp__files__*')
   })
 })

@@ -51,7 +51,7 @@ describe('floatingAssistant store — bindToTab 世代失效', () => {
     const stale = Promise.withResolvers<{ agentId: string | null; matchedPrefix: string | null }>()
     const agent = setupEnv(vi.fn()
       .mockReturnValueOnce(stale.promise)
-      .mockResolvedValueOnce({ agentId: 'writer', matchedPrefix: '正文/' }))
+      .mockResolvedValueOnce({ agentId: 'novel-writer', matchedPrefix: '正文/' }))
     const store = useFloatingAssistantStore()
 
     const first = store.bindToTab(PATH_A)
@@ -60,11 +60,11 @@ describe('floatingAssistant store — bindToTab 世代失效', () => {
     await expect(first).resolves.toBeUndefined()
     await second
     expect(store.boundPath).toBe(PATH_B)
-    expect(store.boundAgent?.agentId).toBe('writer')
+    expect(store.boundAgent?.agentId).toBe('novel-writer')
 
-    stale.resolve({ agentId: C().agents.generalId, matchedPrefix: null })
+    stale.resolve({ agentId: C().agents.novelGeneralId, matchedPrefix: null })
     await Promise.resolve()
-    expect(store.boundAgent?.agentId).toBe('writer')
+    expect(store.boundAgent?.agentId).toBe('novel-writer')
     expect(agent.resolveByPath).toHaveBeenCalledTimes(2)
   })
 
@@ -75,12 +75,12 @@ describe('floatingAssistant store — bindToTab 世代失效', () => {
 
     const binding = store.bindToTab(PATH_A)
     await store.newSession()
-    gate.resolve({ agentId: 'writer', matchedPrefix: '正文/' })
+    gate.resolve({ agentId: 'novel-writer', matchedPrefix: '正文/' })
     await binding
 
-    expect(store.boundAgent?.agentId).toBe('writer')
+    expect(store.boundAgent?.agentId).toBe('novel-writer')
     expect(await store.send('继续')).toBe(true)
-    expect(agent.chat).toHaveBeenCalledWith(expect.objectContaining({ sourcePath: PATH_A, agentId: 'writer' }))
+    expect(agent.chat).toHaveBeenCalledWith(expect.objectContaining({ sourcePath: PATH_A, agentId: 'novel-writer' }))
   })
 
   it('resolveByPath 同步抛错：兜底通用代理并留痕', async () => {
@@ -88,7 +88,7 @@ describe('floatingAssistant store — bindToTab 世代失效', () => {
     const store = useFloatingAssistantStore()
 
     await store.bindToTab(PATH_A)
-    expect(store.boundAgent).toMatchObject({ agentId: C().agents.generalId, locked: false })
+    expect(store.boundAgent).toMatchObject({ agentId: C().agents.novelGeneralId, locked: false })
     expect(console.warn).toHaveBeenCalledWith(
       '[floatingAssistant] 目录映射解析失败，已兜底通用代理:',
       '同步通道故障',

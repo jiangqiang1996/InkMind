@@ -78,7 +78,7 @@ test.beforeAll(async () => {
   toolLabels = factory.agents.toolLabels
   session = await launchElectronSession('global-config-conversation-real')
   // 全局助手是列表页缺省代理；通用代理供对话驱动的全局能力/工作流节点复用
-  await seedRealModelConfig(session, target, { agentIds: ['global', 'general'] })
+  await seedRealModelConfig(session, target, { agentIds: ['global', 'novel-general'] })
   panel = await openGlobalPanel(session.page)
 })
 

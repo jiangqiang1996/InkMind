@@ -135,26 +135,26 @@ describe('AGENT_SWITCH / AGENT_CHAT 作用域裁决（小说窗 sender）', () =
   })
 
   it('矩阵把 writer 收窄为 list 域：小说窗同样拒绝（双向裁决同源）', async () => {
-    await seedScopeMatrix({ writer: 'list' })
+    await seedScopeMatrix({ 'novel-writer': 'list' })
     const handler = getHandler(C().ipcChannels.AGENT_SWITCH)
-    await expect(handler(novelWindowEvent, { agentId: 'writer' }))
-      .rejects.toThrow(`代理「${C().agents.labels.writer}」不可在${C().agents.scopeLabels.novel}使用`)
+    await expect(handler(novelWindowEvent, { agentId: 'novel-writer' }))
+      .rejects.toThrow(`代理「${C().agents.labels['novel-writer']}」不可在${C().agents.scopeLabels.novel}使用`)
     expect(mockSessionManager.switchAgent).not.toHaveBeenCalled()
   })
 
   it('AGENT_SWITCH 传 novel 域代理 writer：放行到 switchAgent', async () => {
     mockSessionManager.switchAgent.mockResolvedValue({ success: true })
     const handler = getHandler(C().ipcChannels.AGENT_SWITCH)
-    const result = await handler(novelWindowEvent, { agentId: 'writer' })
+    const result = await handler(novelWindowEvent, { agentId: 'novel-writer' })
     expect(result).toEqual({ success: true })
-    expect(mockSessionManager.switchAgent).toHaveBeenCalledWith('novel-1', 'writer', undefined)
+    expect(mockSessionManager.switchAgent).toHaveBeenCalledWith('novel-1', 'novel-writer', undefined)
   })
 
   it('AGENT_CHAT 传 novel 域代理 writer：放行到 chat（不报作用域错）', async () => {
     mockSessionManager.chat.mockResolvedValue({ accepted: true })
     const handler = getHandler(C().ipcChannels.AGENT_CHAT)
-    await handler(novelWindowEvent, { agentId: 'writer', text: 'hello' })
-    expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ agentId: 'writer' }))
+    await handler(novelWindowEvent, { agentId: 'novel-writer', text: 'hello' })
+    expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ agentId: 'novel-writer' }))
   })
 
   it('出厂矩阵默认 list：小说窗 AGENT_SWITCH 拒 global（无工作空间副本时回退出厂）', async () => {
@@ -164,11 +164,10 @@ describe('AGENT_SWITCH / AGENT_CHAT 作用域裁决（小说窗 sender）', () =
     expect(mockSessionManager.switchAgent).not.toHaveBeenCalled()
   })
 
-  it('矩阵覆盖 global=both：小说窗 AGENT_SWITCH 放行 global（工作空间矩阵真源生效）', async () => {
+  it('矩阵覆盖 global=both 也不能进入作品工作台：领域隔离优先于作用域矩阵', async () => {
     await seedScopeMatrix({ [GLOBAL_ID]: 'both' })
-    mockSessionManager.switchAgent.mockResolvedValue({ success: true })
     const handler = getHandler(C().ipcChannels.AGENT_SWITCH)
-    await handler(novelWindowEvent, { agentId: GLOBAL_ID })
-    expect(mockSessionManager.switchAgent).toHaveBeenCalledWith('novel-1', GLOBAL_ID, undefined)
+    await expect(handler(novelWindowEvent, { agentId: GLOBAL_ID })).rejects.toThrow(DENY_MESSAGE)
+    expect(mockSessionManager.switchAgent).not.toHaveBeenCalled()
   })
 })

@@ -35,7 +35,7 @@ describe('copySourceProjectReference 边界', () => {
       sourceId: 'src-1',
       targetKind: 'novel',
     })
-    expect(result).toEqual({ targetDir: '资料库/来源剧本', copiedFiles: 0, copiedBytes: 0 })
+    expect(result).toEqual({ targetDir: '资料库/来源参考', copiedFiles: 0, copiedBytes: 0 })
   })
 
   it('来源文件体积超过上限（512MB）时拒绝复制', async () => {

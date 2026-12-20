@@ -230,7 +230,7 @@ async function resolveAgentForPath(path: string): Promise<string> {
   } catch (e) {
     console.warn('[ArticleRewrite] 目录映射解析失败，回退通用代理:', e)
   }
-  return C().agents.generalId
+  return C().agents.novelGeneralId
 }
 
 /** 「任务已提交但绑定窗口内切换了文件」的用户可见提示：

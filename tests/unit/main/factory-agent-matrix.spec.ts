@@ -47,7 +47,8 @@ const toolBindings = await readJson<{ bindings: Record<string, string[]> }>('too
 const skillBindings = await readJson<{ bindings: Record<string, string[]>; disabled: string[] }>('skill-bindings.json')
 const scopeMatrix = await readJson<Record<string, string>>('scope-matrix.json')
 const skillIds = await factorySkillIds()
-const generalId = C().agents.generalId
+const generalId = C().agents.novelGeneralId
+const screenplayGeneralId = C().agents.screenplayGeneralId
 const globalId = C().globalAssistant.agentId
 const delegationToolNames = [...C().agents.delegationToolNames] as string[]
 const skillToolNames = [...C().agents.skillToolNames] as string[]
@@ -130,14 +131,15 @@ describe('工具绑定表形状契约', () => {
 })
 
 describe('委派工具族的授予面', () => {
-  it('委派族只授予通用代理（同表显式勾选）与列表窗全局助手，其余内置代理恒无', () => {
+  it('委派族只授予各领域通用代理与列表窗全局助手，其余内置代理恒无', () => {
     expect(delegationToolNames.length).toBeGreaterThan(0)
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
-      if (agentId === globalId || agentId === generalId) continue
+      if (agentId === globalId || agentId === generalId || agentId === screenplayGeneralId) continue
       for (const name of delegationToolNames) expect(entries, `${agentId} 不该持有 ${name}`).not.toContain(name)
     }
-    // 通用代理：跨领域编排与验收收敛到它一处，委派族随绑定表显式授予（不再有全集豁免旁路）
-    for (const name of delegationToolNames) expect(toolBindings.bindings[generalId], '通用代理缺委派工具').toContain(name)
+    // 通用代理：跨领域编排与验收收敛到它们，委派族随绑定表显式授予（不再有全集豁免旁路）
+    for (const name of delegationToolNames) expect(toolBindings.bindings[generalId], '小说通用代理缺委派工具').toContain(name)
+    for (const name of delegationToolNames) expect(toolBindings.bindings[screenplayGeneralId], '剧本通用代理缺委派工具').toContain(name)
     for (const name of delegationToolNames) expect(toolBindings.bindings[globalId], '全局助手缺委派工具').toContain(name)
   })
 
@@ -179,10 +181,9 @@ describe('只读执行单元的工具面（auditOnly）', () => {
 describe('按交付范围差异化的工具授予面', () => {
   const CHAPTER_TOOLS = ['chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort']
 
-  it('正文事务族只授予 general/writer/global：域代理不写正文（正文唯一车道是章节事务）', () => {
-    //     // 域代理拿到 chapter_* 只会鼓励越出交付范围写正文；委派正文应路由到 writer
+  it('小说正文事务族只授予小说通用代理与小说正文：其他域代理不写正文，全局助手也不得持有', () => {
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
-      if (agentId === generalId || agentId === globalId || agentId === 'writer') {
+      if (agentId === generalId || agentId === 'novel-writer') {
         for (const name of CHAPTER_TOOLS) expect(entries, `${agentId} 缺章节事务工具 ${name}`).toContain(name)
         continue
       }
@@ -190,9 +191,9 @@ describe('按交付范围差异化的工具授予面', () => {
     }
   })
 
-  it('出图只授予 general/publish/global；读图跟随出图面（生成后可核对产物）', () => {
+  it('出图只授予各领域通用代理与发版代理及全局助手；读图跟随出图面（生成后可核对产物）', () => {
     for (const [agentId, entries] of Object.entries(toolBindings.bindings)) {
-      const expected = ['general', 'screenwriter', 'publish', 'global'].includes(agentId)
+      const expected = ['novel-general', 'screenplay-general', 'novel-publish', 'screenplay-publish', 'global'].includes(agentId)
       expect(entries.includes('generate_image'), `${agentId} 的 generate_image 授予面不符`).toBe(expected)
       if (expected) expect(entries, `${agentId} 能出图就必须能读图`).toContain('read_image')
     }
@@ -232,9 +233,9 @@ describe('技能绑定只引用已安装的出厂技能', () => {
     expect(skillBindings.disabled).toEqual([])
   })
 
-  it('技能绑定键集 = 工具绑定键集去掉 general（技能侧仍走已安装全集豁免）', () => {
+  it('技能绑定键集 = 工具绑定键集去掉三个领域通用代理（技能侧仍走本领域已安装全集豁免）', () => {
     expect(Object.keys(skillBindings.bindings).sort()).toEqual(
-      Object.keys(toolBindings.bindings).filter(id => id !== generalId).sort(),
+      Object.keys(toolBindings.bindings).filter(id => id !== generalId && id !== screenplayGeneralId && id !== globalId).sort(),
     )
   })
 

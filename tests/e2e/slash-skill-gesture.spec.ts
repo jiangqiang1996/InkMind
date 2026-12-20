@@ -136,7 +136,7 @@ async function seedProviderConfig(cipher: string): Promise<void> {
   // （missing=chapter_patch,inspect_body）对 writer 停用，反向闸门与对照同时失效。
   const baseBindings = await readFactoryJson<{ bindings: Record<string, string[]> }>('agents/tool-bindings.json')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify(
-    await factoryToolBindingsWith({ writer: [...new Set([...baseBindings.bindings.writer, ...factory.agents.skillToolNames])] }),
+    await factoryToolBindingsWith({ 'novel-writer': [...new Set([...baseBindings.bindings['novel-writer'], ...factory.agents.skillToolNames])] }),
     null, 2), 'utf-8')
   // 技能绑定同样显式落出厂副本：writer 默认已绑 de-ai-flavor、未绑 build-cover，
   // 这是本组「同一代理下绑定技能注入 / 未绑定技能不注入」两条断言的前提。
@@ -168,7 +168,7 @@ async function openWorkspace(): Promise<void> {
   }
   await expect(workspace.locator('.workspace-panel.open')).toBeVisible({ timeout: 10_000 })
   await workspace.waitForFunction(
-    () => document.querySelector('.agent-select')?.textContent?.includes('通用代理'),
+    () => document.querySelector('.agent-select')?.textContent?.includes('小说通用代理'),
     { timeout: 20_000 },
   )
 }
@@ -282,7 +282,7 @@ test('右侧对话面板：斜杠手势触发官方技能正文注入', async ()
 
 test('右侧对话面板：未绑定技能的手势不注入（注册表按代理绑定门控）', async () => {
   // 通用代理走已安装技能全集豁免，任何手势都能注入——反向闸门必须切到有明确绑定的写作代理
-  await selectAgent(AGENT.writer)
+  await selectAgent(AGENT['novel-writer'])
   await sendInPanel(`/${UNBOUND_SKILL} 生成封面提示词`)
   const userText = userTextsOf(requestMessages.at(-1) ?? [])
   const context = injectionContext()
@@ -293,7 +293,7 @@ test('右侧对话面板：未绑定技能的手势不注入（注册表按代�
   await sendInPanel(`/${TARGET_SKILL} 处理第一章`)
   const boundText = userTextsOf(requestMessages.at(-1) ?? [])
   expect(boundText, `写作代理绑定技能应注入。${injectionContext()}`).toContain(`<skill_content name="${TARGET_SKILL}">`)
-  await selectAgent('通用代理')
+  await selectAgent('小说通用代理')
 })
 
 test('右侧对话面板：中文展示名输入归一为 id 后同样触发注入', async () => {
@@ -326,7 +326,7 @@ test('悬浮写作助手：斜杠手势同样触发官方注入', async () => {
   }
   await workspace.getByTitle('写作助手（绑定当前文件）').click()
   const dock = workspace.locator('.floating-assistant')
-  await expect(dock.locator('.bound-agent')).toContainText(AGENT.writer, { timeout: 15_000 })
+  await expect(dock.locator('.bound-agent')).toContainText(AGENT['novel-writer'], { timeout: 15_000 })
   await expect(dock.locator('.dock-input textarea')).toBeEnabled({ timeout: 15_000 })
 
   requestMessages.length = 0

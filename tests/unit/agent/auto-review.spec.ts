@@ -31,7 +31,7 @@ function streamOf(chunks: Array<Record<string, unknown>>) {
 /** 官方形状的文本增量（index 恒 0：审查只有一段正文） */
 const textDelta = (text: string) => ({ type: 'text-delta', index: 0, text })
 
-const SUBJECT = { toolName: 'write', workspaceRoot: 'C:/novel', agentId: 'writer' }
+const SUBJECT = { toolName: 'write', workspaceRoot: 'C:/novel', agentId: 'novel-writer' }
 
 afterEach(() => {
   resetAutoReviewForTests()

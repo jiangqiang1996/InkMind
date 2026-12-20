@@ -78,7 +78,8 @@ export async function resolveAgentAllowedTools(
   agentId: string,
   registered: readonly string[],
   domain?: ToolDomain,
+  projectKind?: 'novel' | 'screenplay' | null,
 ): Promise<string[]> {
   const allowed = resolveAllowedTools(await loadAgentToolBindings(inkmindDir, agentId), registered)
-  return domain === undefined ? allowed : filterToolsForDomain(allowed, domain)
+  return domain === undefined ? allowed : filterToolsForDomain(allowed, domain, projectKind)
 }

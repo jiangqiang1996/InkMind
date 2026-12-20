@@ -43,8 +43,8 @@ import { C } from '../../../src/shared/app-config.js'
 import type { WindowManager } from '../../../src/main/window-manager.js'
 
 const NOVEL = '台账与对账契约小说'
-const GENERAL = C().agents.generalId as AgentId
-const WRITER = C().agents.writerId as AgentId
+const GENERAL = C().agents.novelGeneralId as AgentId
+const WRITER = C().agents.novelWriterId as AgentId
 let root = ''
 let novelDir = ''
 let manager: SessionManager
@@ -231,11 +231,11 @@ describe('SessionManager 目标覆盖', () => {
     const second = await manager.chat(NOVEL, { agentId: GENERAL, text: '切代理', sessionId: 'restart-key' })
     await waitForDone((second as { taskId: string }).taskId)
     expect((mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }).persistentId)
-      .toContain('::general')
+      .toContain('::novel-general')
 
     await vi.waitFor(async () => {
       const raw = await readLedger()
-      expect(raw['restart-key']?.persistKey).toBe(`inkmind:${NOVEL}::restart-key::general`)
+      expect(raw['restart-key']?.persistKey).toBe(`inkmind:${NOVEL}::restart-key::novel-general`)
       expect(raw['restart-key']?.agentId).toBe(GENERAL)
     }, { timeout: 10_000 })
 
@@ -246,7 +246,7 @@ describe('SessionManager 目标覆盖', () => {
       const third = await restarted.chat(NOVEL, { agentId: GENERAL, text: '重启后继续', sessionId: 'restart-key' })
       await waitForDone((third as { taskId: string }).taskId)
       const options = mockSdk.createDshSession.mock.calls.at(-1)?.[0] as { persistentId?: string }
-      expect(options.persistentId).toBe(`inkmind:${NOVEL}::restart-key::general`)
+      expect(options.persistentId).toBe(`inkmind:${NOVEL}::restart-key::novel-general`)
     } finally {
       restarted.dispose(NOVEL)
     }

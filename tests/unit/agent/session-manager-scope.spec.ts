@@ -88,17 +88,17 @@ describe('listAgents 作用域过滤（小说窗选择器只收 scope ∈ {novel
     const ids = agents.map(agent => agent.agentId)
     // 出厂矩阵：global=list（全局助手只在列表页），其余内置代理=novel
     expect(ids).not.toContain(C().globalAssistant.agentId)
-    expect(ids).toContain('writer')
-    expect(ids).toContain('general')
+    expect(ids).toContain('novel-writer')
+    expect(ids).toContain('novel-general')
   })
 
   it('矩阵覆盖 writer=list：writer 缺席小说窗清单', async () => {
-    await seedScopeMatrix({ writer: 'list' })
+    await seedScopeMatrix({ 'novel-writer': 'list' })
     const { agents } = await manager.listAgents()
     const ids = agents.map(agent => agent.agentId)
-    expect(ids).not.toContain('writer')
+    expect(ids).not.toContain('novel-writer')
     // 未覆盖条目不受牵连
-    expect(ids).toContain('general')
+    expect(ids).toContain('novel-general')
   })
 
   it('矩阵覆盖 global=both：global 进入小说窗清单', async () => {
@@ -109,10 +109,10 @@ describe('listAgents 作用域过滤（小说窗选择器只收 scope ∈ {novel
 
   it('工作空间矩阵损坏（非法值条目）：该条目回退出厂默认域，不整体失效', async () => {
     // writer 非法值回退出厂 novel（在场）；global 非法值回退出厂 list（缺席）
-    await seedScopeMatrix({ writer: 'everywhere', [C().globalAssistant.agentId]: 'everywhere' })
+    await seedScopeMatrix({ 'novel-writer': 'everywhere', [C().globalAssistant.agentId]: 'everywhere' })
     const { agents } = await manager.listAgents()
     const ids = agents.map(agent => agent.agentId)
-    expect(ids).toContain('writer')
+    expect(ids).toContain('novel-writer')
     expect(ids).not.toContain(C().globalAssistant.agentId)
   })
 })

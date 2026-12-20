@@ -50,7 +50,7 @@
           :data-testid="`novel-create-source-${form.kind}`"
         />
         <template #feedback>
-          选择后会新建一个{{ form.kind === 'screenplay' ? '剧本' : '小说' }}项目，并把来源{{ form.kind === 'screenplay' ? '小说' : '剧本' }}的设计、大纲与正文等必要产物复制到新项目 资料库/{{ form.kind === 'screenplay' ? '来源小说' : '来源剧本' }}/ 作为创作参考；原作品不会被修改。
+          选择后会新建一个{{ form.kind === 'screenplay' ? '剧本' : '小说' }}项目，并把来源{{ form.kind === 'screenplay' ? '小说' : '剧本' }}的设计、大纲与正文等必要产物复制到新项目 资料库/来源参考/ 作为创作参考；原作品不会被修改。
         </template>
       </n-form-item>
       <n-form-item label="作者名" path="author">

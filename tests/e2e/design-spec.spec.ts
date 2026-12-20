@@ -172,18 +172,18 @@ test('PAGE-003: settings uses the approved navigation and workspace default', as
   await expect(agentsPanel.locator('.agent-list-item')).toHaveCount(Object.keys(factory.agents.labels).length + 1)
   await expect(agentsPanel.locator('.agent-list-item').filter({ hasText: '全局基础提示词' })).toBeVisible()
   // general 弹窗：技能走已启用全集豁免（只给说明不给勾选面）；工具绑定逐项可勾选
-  // （绑定表是工具能力的唯一真源，全部内置代理同权），列表页专用分组对小说域代理整组隐藏
-  await agentsPanel.locator('.agent-list-item').filter({ hasText: '通用代理' }).getByRole('button', { name: '设置' }).click()
+  // （绑定表是工具能力的唯一真源，全部内置代理同权），设置页展示全部工具分组
+  await agentsPanel.locator('.agent-list-item').filter({ hasText: '小说通用代理' }).getByRole('button', { name: '设置' }).click()
   const configModal = session.page.locator('.agent-config-modal')
   await expect(configModal).toBeVisible()
-  await expect(configModal).toContainText('通用代理自动使用全部已启用技能，无需配置')
+  await expect(configModal).toContainText('领域通用代理自动使用本领域全部已启用技能，无需配置')
   await expect(configModal.locator('.tool-group').first()).toBeVisible()
-  await expect(configModal.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(0)
-  await expect(configModal).toContainText('「工作空间操作」分组是列表页专用能力')
+  await expect(configModal.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(1)
+  await expect(configModal).toContainText('设置页展示全部工具')
   await configModal.getByRole('button', { name: '完成' }).click()
   await expect(configModal).toBeHidden()
   // 非 general 代理弹窗：同款工具分组勾选区（research/publish/outline/writer 等同样可逐项取消出厂绑定）
-  await agentsPanel.locator('.agent-list-item').filter({ hasText: '世界观设计代理' }).getByRole('button', { name: '设置' }).click()
+  await agentsPanel.locator('.agent-list-item').filter({ hasText: '世界观设计' }).getByRole('button', { name: '设置' }).click()
   await expect(configModal).toBeVisible()
   await expect(configModal.locator('.tool-group').first()).toBeVisible()
   await expect(configModal.getByRole('checkbox').first()).toBeVisible()

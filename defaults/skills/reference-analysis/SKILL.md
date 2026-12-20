@@ -1,6 +1,6 @@
 ---
 name: reference-analysis
-projectKind: shared
+projectKind: novel
 displayName: 参考作品分析
 version: 1.2.1
 description: 分析参考作品的叙事技法与语言质感，产出可复用的拆书报告（含定量统计脚本用法与原创性边界）。用户要拆解参考作品、学叙事结构或文风时使用。拆书报告落 资料库/拆书/，文风指纹数值随报告落地、供作者维护进工作空间指令的文风基线。只读分析参考文本，情节与设定一律原创。

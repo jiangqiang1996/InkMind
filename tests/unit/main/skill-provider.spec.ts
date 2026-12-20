@@ -25,10 +25,10 @@ beforeEach(async () => {
   skillsDir = join(agentDir, 'skills')
   await mkdir(join(agentDir, 'agents'), { recursive: true })
   await mkdir(skillsDir, { recursive: true })
-  await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { writer: ['alpha', 'solo'], general: ['alpha', 'solo', 'ghost'] } }), 'utf-8')
+  await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['alpha', 'solo'], 'novel-general': ['alpha', 'solo', 'ghost'] } }), 'utf-8')
   // 工具绑定表：writer 勾了一个联网工具（联网检索技能据此解封），reader 只勾读写
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
-    bindings: { writer: ['read', 'write', 'web_search'], reader: ['read', 'write'] },
+    bindings: { 'novel-writer': ['read', 'write', 'web_search'], 'novel-research': ['read', 'write'] },
   }), 'utf-8')
   // 目录形态技能（带 references 引用文件）
   await mkdir(join(skillsDir, 'alpha', 'references'), { recursive: true })
@@ -45,7 +45,7 @@ afterEach(async () => {
   await rmWithRetry(workDir)
 })
 
-function makeAgent(agentId = 'writer', allowedTools: string[] = ['skill', 'run_skill_script'], novelId = 'n'): Agent {
+function makeAgent(agentId = 'novel-writer', allowedTools: string[] = ['skill', 'run_skill_script'], novelId = 'n'): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
     agentId,
@@ -105,7 +105,7 @@ describe('skill-provider get() resourceBase 契约', () => {
 
   it('列表页会话加载技能追加路径前缀说明（小说相对路径需加 <小说目录>/）', async () => {
     const provider = createInkMindSkillProvider({ invalidate() {} })
-    const agent = makeAgent('writer', ['skill', 'run_skill_script'], C().globalAssistant.sessionId)
+    const agent = makeAgent('novel-writer', ['skill', 'run_skill_script'], C().globalAssistant.sessionId)
     const def = await provider.get(candidateOf('alpha'), { scope: agent })
     expect(def?.content).toContain(C().dsh.skillCatalog.listSurfacePathNote)
   })
@@ -114,10 +114,10 @@ describe('skill-provider get() resourceBase 契约', () => {
     await mkdir(join(skillsDir, 'web-research'), { recursive: true })
     await writeFile(join(skillsDir, 'web-research', 'SKILL.md'), '联网技能正文', 'utf-8')
     await writeFile(join(skillsDir, 'web-research', 'skill.json'), JSON.stringify({ tools: ['read', 'web_search'] }), 'utf-8')
-    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { writer: ['web-research'] } }), 'utf-8')
+    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['web-research'] } }), 'utf-8')
     const provider = createInkMindSkillProvider({ invalidate() {} })
     // beforeEach 的工具绑定表给 writer 勾了 web_search → 技能绑定即发布（无全局总开关）
-    const agent = makeAgent('writer', ['skill', 'run_skill_script', 'read', 'write', 'web_search'])
+    const agent = makeAgent('novel-writer', ['skill', 'run_skill_script', 'read', 'write', 'web_search'])
     expect((await provider.list({ scope: agent })).map(candidate => candidate.name)).toEqual(['web-research'])
     expect(await provider.get(candidateOf('web-research'), { scope: agent })).toBeTruthy()
   })
@@ -127,7 +127,7 @@ describe('skill-provider get() resourceBase 契约', () => {
     await writeFile(join(skillsDir, 'web-research', 'SKILL.md'), '联网技能正文', 'utf-8')
     await writeFile(join(skillsDir, 'web-research', 'skill.json'), JSON.stringify({ tools: ['read', 'web_search'] }), 'utf-8')
     // reader 的工具绑定只有读写：webToolsUnbound 命中，技能不发布（避免引导模型调用不可见工具）
-    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { reader: ['web-research'] } }), 'utf-8')
+    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-research': ['web-research'] } }), 'utf-8')
     const provider = createInkMindSkillProvider({ invalidate() {} })
     const agent = makeAgent('reader', ['skill', 'run_skill_script', 'read', 'write'])
     expect((await provider.list({ scope: agent })).map(candidate => candidate.name)).not.toContain('web-research')
@@ -144,7 +144,7 @@ describe('skill-provider get() resourceBase 契约', () => {
 
   it('通用代理按显式绑定加载技能，目录形态带 resourceBase', async () => {
     const provider = createInkMindSkillProvider({ invalidate() {} })
-    const agent = makeAgent('general')
+    const agent = makeAgent('novel-general')
     const def = await provider.get(candidateOf('ghost'), { scope: agent })
     expect(def?.resourceBase).toEqual({ kind: 'directory', path: join(skillsDir, 'ghost') })
   })
@@ -171,7 +171,7 @@ describe('候选过滤与无身份会话', () => {
 
     const provider = createInkMindSkillProvider({ invalidate() {} })
     // 通用代理也只消费显式绑定；ghost 在 beforeEach 的 general 绑定中
-    const candidates = await provider.list({ scope: makeAgent('general') })
+    const candidates = await provider.list({ scope: makeAgent('novel-general') })
     // 被剔除的只有上面两个非法候选
     expect(candidates.map(candidate => candidate.name)).toEqual(['alpha', 'ghost', 'solo'])
   })

@@ -336,7 +336,7 @@ try {
   await call('list_agents', {}, (payload) => {
     if (!Array.isArray(payload) || payload.length === 0) throw new Error('list_agents 未回执代理清单')
   })
-  const chatTask = await call('chat', { novelId, agentId: 'writer', text: '请只回复两个字：收到' }, (payload) => {
+  const chatTask = await call('chat', { novelId, agentId: 'novel-writer', text: '请只回复两个字：收到' }, (payload) => {
     if (!payload?.taskId) throw new Error(`chat 未回执 taskId：${JSON.stringify(payload)}`)
   })
   if (chatTask?.taskId) {
@@ -397,7 +397,7 @@ try {
     name: 'MCP 验收代理',
     instructions: '对外 MCP 验收用代理',
     tools: ['read'],
-    scope: 'novel',
+    domain: 'novel',
   }, (payload) => {
     if (!payload?.id) throw new Error(`save_custom_agent 未回执 id：${JSON.stringify(payload)}`)
   })
@@ -418,10 +418,11 @@ try {
   })
   const skillCreated = await call('create_skill', {
     id: SKILL_ID,
+    projectKind: 'novel',
     name: 'MCP 验收技能',
     description: '对外 MCP 验收用技能',
     content: '# MCP 验收技能\n\n验收用技能正文。\n',
-    bindAgentIds: ['writer'],
+    bindAgentIds: ['novel-writer'],
   }, (payload) => {
     if (payload?.id !== SKILL_ID) throw new Error(`create_skill 未回执 id：${JSON.stringify(payload)}`)
   })

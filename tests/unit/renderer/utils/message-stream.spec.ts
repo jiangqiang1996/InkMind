@@ -30,8 +30,8 @@ function messageWithRunningSub(): ChatMessage {
     timestamp: new Date().toISOString(),
     streamState: 'streaming',
     subSessions: [
-      { subTaskId: 's1', taskId: 'subagent:s1', agentId: 'general', status: 'running', text: '' },
-      { subTaskId: 's2', taskId: 'subagent:s2', agentId: 'general', status: 'done', text: '完成' },
+      { subTaskId: 's1', taskId: 'subagent:s1', agentId: 'novel-general', status: 'running', text: '' },
+      { subTaskId: 's2', taskId: 'subagent:s2', agentId: 'novel-general', status: 'done', text: '完成' },
     ],
   }
 }
@@ -79,7 +79,7 @@ describe('消息流收尾时子会话加载态清理', () => {
       content: '',
       timestamp: new Date().toISOString(),
       streamState: 'streaming',
-      subSessions: [{ subTaskId: 's1', taskId: 'subagent:s1', agentId: 'general', status: 'done', text: '子代理完成' }],
+      subSessions: [{ subTaskId: 's1', taskId: 'subagent:s1', agentId: 'novel-general', status: 'done', text: '子代理完成' }],
     }
     finishMessageStream(msg, 'stop')
     expect(msg.streamState).toBe('done')
@@ -144,7 +144,7 @@ describe('steer 插话送达时的消息流穿插', () => {
     return [
       { id: 'u1', role: 'user', content: '第一条', timestamp: 't0', streamState: 'done' },
       host,
-      { id: 'steer', role: 'user', content: '插话', timestamp: 't9', streamState: 'done', retryContext: { text: '插话', agentId: 'general', sessionId: 's1', fileScope: [], options: {} } },
+      { id: 'steer', role: 'user', content: '插话', timestamp: 't9', streamState: 'done', retryContext: { text: '插话', agentId: 'novel-general', sessionId: 's1', fileScope: [], options: {} } },
     ]
   }
 
@@ -177,7 +177,7 @@ describe('steer 插话送达时的消息流穿插', () => {
 
   it('插话气泡无重试上下文（存量转录形态）时回落宿主轮上下文：续段仍可重试', () => {
     const messages = turn('先答一半')
-    messages[1].retryContext = { text: '第一条', agentId: 'general', sessionId: 's1', fileScope: [], options: {} }
+    messages[1].retryContext = { text: '第一条', agentId: 'novel-general', sessionId: 's1', fileScope: [], options: {} }
     delete messages[2].retryContext
     expect(interleaveSteerMessage(messages, 'steer', 't1')).toBe(true)
     expect(messages[3].retryContext?.text).toBe('第一条')
@@ -294,7 +294,7 @@ describe('时间线执行顺序', () => {
     applyToolEventToMessage(msg, { taskId: 't', tool: 'read', phase: 'start', callId: 'c1' })
     applyToolEventToMessage(msg, { taskId: 't', tool: 'read', phase: 'end', callId: 'c1', success: true })
     appendTextToMessage(msg, '正文B')
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'start' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'start' })
 
     const kinds = (msg.timeline ?? []).map(item => item.kind)
     expect(kinds).toEqual(['reasoning', 'text', 'tool', 'text', 'sub'])
@@ -312,12 +312,12 @@ describe('时间线执行顺序', () => {
       timestamp: new Date().toISOString(),
       streamState: 'streaming',
     }
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'start' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'reasoning', delta: '先想' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'k1' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'delta', delta: '后说' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'done', summary: '' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'start' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'reasoning', delta: '先想' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'k1' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'delta', delta: '后说' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'done', summary: '' })
 
     const subItem = msg.timeline?.find(item => item.kind === 'sub')
     expect(subItem?.kind).toBe('sub')
@@ -340,8 +340,8 @@ describe('子会话事件可选字段缺省', () => {
 
   it('思考增量缺省按空串追加，既有思考卡合并、无则新开', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'reasoning' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'reasoning', delta: '续' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'reasoning' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'reasoning', delta: '续' })
     const sub = subOf(msg)
     expect((sub.timeline ?? []).map(item => item.kind)).toEqual(['reasoning'])
     expect(sub.reasoning?.content).toBe('续')
@@ -349,8 +349,8 @@ describe('子会话事件可选字段缺省', () => {
 
   it('正文增量缺省按空串追加，既有文本行合并、无则新开', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'delta' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'delta', delta: '有' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'delta' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'delta', delta: '有' })
     const sub = subOf(msg)
     expect(sub.text).toBe('有')
     expect((sub.timeline ?? []).filter(item => item.kind === 'text')).toHaveLength(1)
@@ -358,7 +358,7 @@ describe('子会话事件可选字段缺省', () => {
 
   it('工具事件：toolPhase 缺省落 end 且非 loading，tool 缺省回退通用名', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool' })
     const sub = subOf(msg)
     expect(sub.toolEvents).toHaveLength(1)
     expect(sub.toolEvents?.[0].phase).toBe('end')
@@ -370,9 +370,9 @@ describe('子会话事件可选字段缺省', () => {
 
   it('工具事件可选摘要字段：缺省不挂键、存在则落卡', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
     applySubSessionEventToMessage(msg, {
-      taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'k1',
+      taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'k1',
       paramsSummary: 'p', resultSummary: 'r', success: true,
     })
     const tool = subOf(msg).toolEvents?.[0]
@@ -381,7 +381,7 @@ describe('子会话事件可选字段缺省', () => {
     expect(tool?.success).toBe(true)
 
     const bare = freshMessage()
-    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's2', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k2' })
+    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's2', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k2' })
     const bareTool = subOf(bare).toolEvents?.[0]
     expect(bareTool?.paramsSummary).toBeUndefined()
     expect(bareTool?.resultSummary).toBeUndefined()
@@ -390,14 +390,14 @@ describe('子会话事件可选字段缺省', () => {
 
   it('error 相位错误文案缺省回退默认提示', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'error' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'error' })
     expect(subOf(msg).error).toBe('子会话执行失败')
   })
 
   it('done 相位清除先前失败标记（中止收尾后子代理又正常完成）', () => {
     const msg = freshMessage()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'error', error: '子会话随任务结束' })
-    applySubSessionEventToMessage(msg, { taskId: 't2', subTaskId: 's1', agentId: 'general', phase: 'done', summary: '完成' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'error', error: '子会话随任务结束' })
+    applySubSessionEventToMessage(msg, { taskId: 't2', subTaskId: 's1', agentId: 'novel-general', phase: 'done', summary: '完成' })
     const sub = subOf(msg)
     expect(sub.status).toBe('done')
     expect(sub.error).toBeUndefined()
@@ -407,7 +407,7 @@ describe('子会话事件可选字段缺省', () => {
 describe('消息收尾的时间线子会话镜像', () => {
   it('仅时间线持有子会话（无 legacy 镜像）时中止收尾同样定格为 error', () => {
     const msg: ChatMessage = { id: 'm-tl', role: 'assistant', content: '正文', timestamp: '2026-01-01T00:00:00Z', streamState: 'streaming' }
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'start' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'start' })
     // 卡片与 legacy 镜像共享引用：删除镜像后仅时间线一路可见
     delete msg.subSessions
     finishMessageStream(msg, 'aborted')
@@ -526,22 +526,22 @@ describe('子会话合并相位与收尾补齐', () => {
 
   it('思考合并相位：增量缺省按空串追加', () => {
     const msg = subMsg()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'reasoning', delta: '先' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'reasoning' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'reasoning', delta: '先' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'reasoning' })
     expect(subOf(msg).reasoning?.content).toBe('先')
   })
 
   it('正文合并相位：增量缺省按空串追加', () => {
     const msg = subMsg()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'delta', delta: '有' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'delta' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'delta', delta: '有' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'delta' })
     expect(subOf(msg).text).toBe('有')
   })
 
   it('工具 end 缺 callId：回退配对子时间线同工具名 running 行', () => {
     const msg = subMsg()
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
-    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'tool', tool: 'read', success: true })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'k1' })
+    applySubSessionEventToMessage(msg, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'tool', tool: 'read', success: true })
     const tools = subOf(msg).toolEvents ?? []
     expect(tools).toHaveLength(1)
     expect(tools[0].phase).toBe('end')
@@ -551,8 +551,8 @@ describe('子会话合并相位与收尾补齐', () => {
 
   it('done 相位空正文：summary 回填正文并入子时间线，done 载荷无需提案路径', () => {
     const bare = subMsg()
-    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'start' })
-    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's1', agentId: 'general', phase: 'done', summary: '概要' })
+    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'start' })
+    applySubSessionEventToMessage(bare, { taskId: 't', subTaskId: 's1', agentId: 'novel-general', phase: 'done', summary: '概要' })
     const bareSub = subOf(bare)
     expect(bareSub.text).toBe('概要')
     expect((bareSub.timeline ?? []).map(item => item.kind)).toEqual(['text'])
@@ -560,8 +560,8 @@ describe('子会话合并相位与收尾补齐', () => {
     expect(bareSub).not.toHaveProperty('proposalPaths')
 
     const withTimeline = subMsg()
-    applySubSessionEventToMessage(withTimeline, { taskId: 't', subTaskId: 's2', agentId: 'general', phase: 'reasoning', delta: '想' })
-    applySubSessionEventToMessage(withTimeline, { taskId: 't', subTaskId: 's2', agentId: 'general', phase: 'done', summary: '概要二' })
+    applySubSessionEventToMessage(withTimeline, { taskId: 't', subTaskId: 's2', agentId: 'novel-general', phase: 'reasoning', delta: '想' })
+    applySubSessionEventToMessage(withTimeline, { taskId: 't', subTaskId: 's2', agentId: 'novel-general', phase: 'done', summary: '概要二' })
     const sub = subOf(withTimeline)
     expect(sub.text).toBe('概要二')
     expect((sub.timeline ?? []).map(item => item.kind)).toEqual(['reasoning', 'text'])
@@ -594,7 +594,7 @@ describe('流事件缓冲 flush', () => {
   it('子会话早到事件入队后按 taskId 回放给 subSession 处理器', () => {
     const buffers = createStreamEventBuffers()
     const subSession = vi.fn()
-    buffers.pushSubSession({ taskId: 't1', subTaskId: 's1', agentId: 'general', phase: 'start' })
+    buffers.pushSubSession({ taskId: 't1', subTaskId: 's1', agentId: 'novel-general', phase: 'start' })
     buffers.flush('t1', { delta: vi.fn(), reasoning: vi.fn(), tool: vi.fn(), subSession })
     expect(subSession).toHaveBeenCalledWith(expect.objectContaining({ taskId: 't1', subTaskId: 's1', phase: 'start' }))
   })

@@ -4,7 +4,7 @@
  * 「模型永远无法静默改全局配置」这条产品姿态的执行半边——建卡后由用户确认，
  * 执行器在确认时刻才落盘/创建/清除。本文件钉住九类变更型执行器的行为：
  *   · 参数非法 → 执行失败（failed + 中文原因），不落盘；
- *   · 作用域硬闸（列表页专用工具不得授予非列表作用域代理）；
+ *   · 执行器失败（错误原样上报，不广播刷新）；
  *   · 成功 → 落盘/创建 + 广播（技能绑定 / 模型清单）；
  *   · 忙判定（工作流在途 / 导入在途 → 恢复出厂被拒）。
  *
@@ -14,7 +14,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { tmpdir } from 'node:os'
 import { mkdtemp, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { C } from '@shared/app-config'
 import type { GlobalActionCard, GlobalActionKind } from '@shared/types/global-assistant'
 
 const h = vi.hoisted(() => ({
@@ -26,7 +25,7 @@ const h = vi.hoisted(() => ({
   })),
   updateToolBindings: vi.fn(async (_dir: string, agentId: string, entries: readonly string[]) => ({
     agentId,
-    label: agentId === 'general' ? '通用代理' : '我的代理',
+    label: agentId === 'novel-general' ? '通用代理' : '我的代理',
     toolNames: [...entries],
     target: 'builtin' as 'builtin' | 'custom',
   })),
@@ -144,7 +143,7 @@ beforeEach(async () => {
   h.novel = { id: 'nv-1', name: '书甲', path: join(h.root, 'nv-1') }
   h.updateToolBindings.mockImplementation(async (_dir: string, agentId: string, entries: readonly string[]) => ({
     agentId,
-    label: agentId === 'general' ? '通用代理' : '我的代理',
+    label: agentId === 'novel-general' ? '通用代理' : '我的代理',
     toolNames: [...entries],
     target: 'builtin' as 'builtin' | 'custom',
   }))
@@ -172,9 +171,9 @@ describe('确认卡执行器 · 工具权限（updateToolBindings）', () => {
   })
 
   it('成功：委派统一编排器并按落点广播（绑定矩阵 ↔ 自定义代理注册表）', async () => {
-    const card = await confirmAndRun('updateToolBindings', { agentId: 'general', toolNames: ['read', 'write'] })
+    const card = await confirmAndRun('updateToolBindings', { agentId: 'novel-general', toolNames: ['read', 'write'] })
     expect(card.status).toBe('executed')
-    expect(h.updateToolBindings).toHaveBeenCalledWith(join(h.root, '.inkmind'), 'general', ['read', 'write'])
+    expect(h.updateToolBindings).toHaveBeenCalledWith(join(h.root, '.inkmind'), 'novel-general', ['read', 'write'])
     expect(card.result?.message).toContain('通用代理')
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'skillBindings' })
   })
@@ -189,11 +188,9 @@ describe('确认卡执行器 · 工具权限（updateToolBindings）', () => {
     expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'customAgents' })
   })
 
-  it('作用域硬闸：列表页专用工具不得授予非列表作用域代理（错误原样上报）', async () => {
-    h.updateToolBindings.mockRejectedValueOnce(
-      new Error(C().agents.bindingRejectListOnly.replace('{tool}', 'list_novels')),
-    )
-    const card = await confirmAndRun('updateToolBindings', { agentId: 'general', toolNames: ['list_novels'] })
+  it('工具绑定保存失败：错误原样上报，不广播刷新', async () => {
+    h.updateToolBindings.mockRejectedValueOnce(new Error('工具不存在或当前不可用: list_novels'))
+    const card = await confirmAndRun('updateToolBindings', { agentId: 'novel-general', toolNames: ['list_novels'] })
     expect(card.status).toBe('failed')
     expect(card.result?.message).toContain('list_novels')
     expect(mockWindowManager.broadcastRendererConfigChanged).not.toHaveBeenCalled()
@@ -234,7 +231,7 @@ describe('确认卡执行器 · 建作品（createNovel / createScreenplay）', 
       '/cfg/app.json',
     )
     expect(card.result?.message).toContain('剧本「改编剧本」已创建')
-    expect(card.result?.message).toContain('来源小说《书甲》参考已复制到 资料库/来源小说/')
+    expect(card.result?.message).toContain('来源小说《书甲》参考已复制到 资料库/来源参考/')
     expect(mockWindowManager.broadcastNovelsChanged).toHaveBeenCalledTimes(1)
     expect(mockWindowManager.broadcastRendererConfigChanged).not.toHaveBeenCalled()
   })

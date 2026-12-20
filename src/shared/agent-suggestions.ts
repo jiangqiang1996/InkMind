@@ -24,7 +24,7 @@ export function isBuiltinAgentId(agentId: string): agentId is AgentId {
 
 /** 自定义代理的建议出厂种子：内置「通用代理」表（自定义代理无出厂专属表，取通用表作可编辑起点） */
 function customAgentSeed(): readonly AgentSuggestionConfig[] {
-  return defaultSuggestionsTable()[C().agents.generalId] ?? []
+  return defaultSuggestionsTable()[C().agents.novelGeneralId] ?? []
 }
 
 /** 默认配置的元素级拷贝（仅浅拷贝数组会让消费方原地修改污染配置快照；

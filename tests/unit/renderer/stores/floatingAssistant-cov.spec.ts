@@ -65,7 +65,7 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const agent = {
     chat: vi.fn().mockImplementation(async () => ({ taskId: `f-${++taskSeq}` })),
     abort: vi.fn().mockResolvedValue({ aborted: true, taskIds: [] }),
-    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'writer', matchedPrefix: '正文/' }),
+    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
     // 会话销毁响应回显本次请求键（浮窗按「是否真的销毁」判定墓碑清理，缺键视同未销毁）
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
     effectiveModel: vi.fn().mockResolvedValue({ model: null }),
@@ -91,6 +91,13 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('setProjectKind 记录当前作品类型', () => {
+    const store = useFloatingAssistantStore()
+    expect(store.projectKind).toBe('novel')
+    store.setProjectKind('screenplay')
+    expect(store.projectKind).toBe('screenplay')
   })
 
   // ── bindToTab 早退、兜底与竞态 ─────────────────────────────────────────
@@ -148,16 +155,16 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
       const mock = setupInkmindMock({
         resolveByPath: vi.fn()
           .mockResolvedValueOnce({ agentId: null, matchedPrefix: null })
-          .mockResolvedValueOnce({ agentId: 'writer', matchedPrefix: '正文/' }),
+          .mockResolvedValueOnce({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
       })
       const store = useFloatingAssistantStore()
       await store.bindToTab(PATH_A)
-      expect(store.boundAgent?.agentId).toBe(C().agents.generalId)
+      expect(store.boundAgent?.agentId).toBe(C().agents.novelGeneralId)
       expect(store.boundAgent?.locked).toBe(false)
       // 同路径重绑：兜底态不早退、重解析（且不清 selection/contextUsage）
       await store.bindToTab(PATH_A)
       expect(mock.agent.resolveByPath).toHaveBeenCalledTimes(2)
-      expect(store.boundAgent).toMatchObject({ agentId: 'writer', locked: true })
+      expect(store.boundAgent).toMatchObject({ agentId: 'novel-writer', locked: true })
     })
 
     it('resolveByPath 失败时留痕并兜底通用代理（locked=false，可重解析）', async () => {
@@ -165,27 +172,27 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
       const mock = setupInkmindMock({ resolveByPath: vi.fn().mockRejectedValue(new Error('IPC 通道故障')) })
       const store = useFloatingAssistantStore()
       await store.bindToTab(PATH_A)
-      expect(store.boundAgent?.agentId).toBe(C().agents.generalId)
+      expect(store.boundAgent?.agentId).toBe(C().agents.novelGeneralId)
       expect(store.boundAgent?.locked).toBe(false)
       expect(store.boundAgent?.matchedPrefix).toBeNull()
       // 静默兜底会让「代理与目录映射不符」无从归因：必须 console 留痕
       expect(warn).toHaveBeenCalledWith('[floatingAssistant] 目录映射解析失败，已兜底通用代理:', 'IPC 通道故障')
       // 兜底代理同样触发技能重载与预览刷新
-      expect(mock.skills.forAgent).toHaveBeenCalledWith({ agentId: C().agents.generalId })
+      expect(mock.skills.forAgent).toHaveBeenCalledWith({ agentId: C().agents.novelGeneralId })
     })
 
     it('解析失败后重选同一路径可重新解析（兜底态早退例外）', async () => {
       const mock = setupInkmindMock({
         resolveByPath: vi.fn()
           .mockRejectedValueOnce(new Error('瞬时故障'))
-          .mockResolvedValueOnce({ agentId: 'writer', matchedPrefix: '正文/' }),
+          .mockResolvedValueOnce({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
       })
       const store = useFloatingAssistantStore()
       await store.bindToTab(PATH_A)
       expect(store.boundAgent?.locked).toBe(false)
       await store.bindToTab(PATH_A)
       expect(mock.agent.resolveByPath).toHaveBeenCalledTimes(2)
-      expect(store.boundAgent).toMatchObject({ agentId: 'writer', locked: true })
+      expect(store.boundAgent).toMatchObject({ agentId: 'novel-writer', locked: true })
     })
     it('绑定结果在落地瞬间被同步清空：跳过技能加载与预览刷新（防御分支）', async () => {
       const mock = setupInkmindMock()
@@ -277,7 +284,7 @@ describe('floatingAssistant store — 覆盖率补齐', () => {
       expect(mock.agent.chat).not.toHaveBeenCalled()
       expect(store.messages).toEqual([])
       expect(discreteWarnThrottled).toHaveBeenCalledWith('floating-binding', C().uiMessages.aiMutexBusy)
-      resolve({ agentId: 'writer', matchedPrefix: '正文/' })
+      resolve({ agentId: 'novel-writer', matchedPrefix: '正文/' })
       await pending
       // 解析落定后恢复可发送（boundPath 已是 B）
       expect(await store.send('再试一次')).toBe(true)

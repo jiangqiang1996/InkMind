@@ -296,7 +296,7 @@ function seedDraft(draftName: string, fileName: string, content = '草稿正文'
 }
 
 // 可配置绑定的非 general 代理（技能 bind 用例）
-const BINDABLE_AGENT = Object.keys(agentLabels()).find(id => id !== C().agents.generalId)!
+const BINDABLE_AGENT = Object.keys(agentLabels()).find(id => id !== C().agents.novelGeneralId)!
 
 let novelWindowClosedCb: (novelId: string) => void
 
@@ -402,7 +402,7 @@ describe('global:chat 入口约束', () => {
   })
 
   it.each([
-    ['作用域外代理（writer 仅小说工作台）', { agentId: 'writer', text: 'hi' }, '不可在列表页使用'],
+    ['作用域外代理（writer 仅小说工作台）', { agentId: 'novel-writer', text: 'hi' }, '不可在列表页使用'],
     ['非字符串代理', { agentId: 7, text: 'hi' }, '全局助手代理无效'],
     ['空文本', { text: '   ' }, '对话内容无效'],
     ['超长文本', { text: 'x'.repeat(C().validation.chatTextMaxLength + 1) }, '对话内容无效'],
@@ -458,7 +458,7 @@ describe('会话控制通道', () => {
     const result = await getHandler(C().ipcChannels.GLOBAL_SWITCH_AGENT)({ sender: LIST_SENDER } as never, { agentId: GLOBAL_AGENT })
     expect(result).toEqual({ ok: true })
     expect(mockSessionManager.switchAgent).toHaveBeenCalledWith(GLOBAL_SESSION, GLOBAL_AGENT, undefined)
-    await expect(getHandler(C().ipcChannels.GLOBAL_SWITCH_AGENT)({ sender: LIST_SENDER } as never, { agentId: 'writer' })).rejects.toThrow('不可在列表页使用')
+    await expect(getHandler(C().ipcChannels.GLOBAL_SWITCH_AGENT)({ sender: LIST_SENDER } as never, { agentId: 'novel-writer' })).rejects.toThrow('不可在列表页使用')
     await expect(getHandler(C().ipcChannels.GLOBAL_SWITCH_AGENT)({ sender: LIST_SENDER } as never, 'x')).rejects.toThrow('切换代理参数无效')
   })
 
@@ -490,7 +490,7 @@ describe('会话控制通道', () => {
     await getHandler(C().ipcChannels.GLOBAL_NEW_SESSION)({ sender: LIST_SENDER } as never, undefined)
     expect(mockSessionManager.newSession).toHaveBeenCalledWith(GLOBAL_SESSION, undefined, undefined)
     await expect(getHandler(C().ipcChannels.GLOBAL_NEW_SESSION)({ sender: LIST_SENDER } as never, 'x')).rejects.toThrow('新会话参数无效')
-    await expect(getHandler(C().ipcChannels.GLOBAL_NEW_SESSION)({ sender: LIST_SENDER } as never, { agentId: 'writer' })).rejects.toThrow('不可在列表页使用')
+    await expect(getHandler(C().ipcChannels.GLOBAL_NEW_SESSION)({ sender: LIST_SENDER } as never, { agentId: 'novel-writer' })).rejects.toThrow('不可在列表页使用')
   })
 
   it('global:list-agents 非列表窗 sender 拒绝（fail-closed，与其他全局 handler 同姿态）', async () => {
@@ -708,7 +708,7 @@ describe('global:import-start 弹窗导入（登记授权 + 发起一轮等价�
 
 describe('执行器：createNovel（对话建书）', () => {
   it('放弃执行中卡片同步中止委派执行（建书后置任务仍委派）', async () => {
-    const card = propose('createNovel', { name: '中止书', drafts: [], initialTask: { agentId: 'writer', task: '写' } })
+    const card = propose('createNovel', { name: '中止书', drafts: [], initialTask: { agentId: 'novel-writer', task: '写' } })
     const discard = getHandler(C().ipcChannels.GLOBAL_ACTION_DISCARD)
     await discard({ sender: LIST_SENDER } as never, { actionId: card.id })
     expect(mockAbortDelegatedRun).toHaveBeenCalledWith(card.id)
@@ -866,12 +866,12 @@ describe('执行器：createNovel（对话建书）', () => {
     mockRunDelegatedNovelTask.mockResolvedValue({ text: '总纲已写完', fileChanges: [{ filePath: '总纲/00-总纲.md', operation: 'create' }], truncated: false })
     const card = propose('createNovel', {
       name: '新书', drafts: [],
-      initialTask: { agentId: 'writer', task: '撰写总纲', skillIds: ['plot'] },
+      initialTask: { agentId: 'novel-writer', task: '撰写总纲', skillIds: ['plot'] },
     })
     const result = await confirmCard(card.id)
     expect(result.status).toBe('executed')
     expect(mockRunDelegatedNovelTask).toHaveBeenCalledWith({
-      novelId: 'n1', agentId: 'writer', task: '撰写总纲', skillIds: ['plot'], abortKey: card.id,
+      novelId: 'n1', agentId: 'novel-writer', task: '撰写总纲', skillIds: ['plot'], abortKey: card.id,
       // 确认卡委派进度中继：子会话事件进列表窗全局对话 SubAgentCard（原先只走日志）
       onSubSessionEvent: expect.any(Function),
     })
@@ -887,7 +887,7 @@ describe('执行器：createNovel（对话建书）', () => {
     mockCreateNovel.mockResolvedValue({ id: 'n1', name: '新书', path: join('/root', '新书') })
     mockRunDelegatedNovelTask.mockRejectedValue(new Error('模型不可用'))
     const result = await confirmCard(propose('createNovel', {
-      name: '新书', drafts: [], initialTask: { agentId: 'writer', task: '撰写总纲' },
+      name: '新书', drafts: [], initialTask: { agentId: 'novel-writer', task: '撰写总纲' },
     }).id)
     expect(result.status).toBe('failed')
     expect(result.result?.message).toContain('小说已创建，但后置任务失败：模型不可用')
@@ -1254,7 +1254,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
   it.each([
     ['缺代理 ID', { operation: 'bind', skillIds: ['s1'] }, '缺少代理 ID 或技能列表'],
     ['缺技能列表', { operation: 'bind', agentId: BINDABLE_AGENT }, '缺少代理 ID 或技能列表'],
-    ['通用代理不可配置', { operation: 'bind', agentId: C().agents.generalId, skillIds: ['s1'] }, '通用代理的技能绑定不可配置（恒为全部技能）'],
+    ['通用代理不可配置', { operation: 'bind', agentId: C().agents.novelGeneralId, skillIds: ['s1'] }, '领域通用代理的技能绑定不可配置（恒为全部本领域技能）'],
   ])('绑定拒绝：%s', async (_label, params, message) => {
     const result = await confirmCard(propose('manageSkills', params).id)
     expect(result.status).toBe('failed')
@@ -1293,6 +1293,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
     const params: ManageSkillsActionParams = {
       operation: 'create',
       id: 'plot-doctor',
+      projectKind: 'novel',
       name: '情节体检',
       description: '检查情节漏洞',
       content: '# 情节体检\n\n逐章检查因果链。',
@@ -1311,7 +1312,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
   })
 
   it('建技能不绑定时只创建（回执无绑定段）', async () => {
-    const result = await confirmCard(propose('manageSkills', { operation: 'create', id: 'solo', content: '正文' }).id)
+    const result = await confirmCard(propose('manageSkills', { operation: 'create', id: 'solo', projectKind: 'novel', content: '正文' }).id)
     expect(result.status).toBe('executed')
     expect(mockCreateSkill).toHaveBeenCalledWith(agentDir, expect.not.objectContaining({ bindAgentIds: expect.anything() }))
     expect(result.result?.message).toBe('技能「solo」已创建')
@@ -1323,7 +1324,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
       { path: 'scripts/token.mjs', content: 'console.log("TOKEN")\n' },
     ]
     const result = await confirmCard(propose('manageSkills', {
-      operation: 'create', id: 'multi-file', content: '正文', files,
+      operation: 'create', id: 'multi-file', projectKind: 'novel', content: '正文', files,
     }).id)
     expect(result.status).toBe('executed')
     expect(mockCreateSkill).toHaveBeenCalledWith(agentDir, expect.objectContaining({ id: 'multi-file', files }))
@@ -1332,7 +1333,7 @@ describe('执行器：manageSkills（安装/卸载/绑定）', () => {
   it.each([
     ['缺 id', { operation: 'create', content: '正文' }, '缺少技能 ID 或正文'],
     ['缺正文', { operation: 'create', id: 'x' }, '缺少技能 ID 或正文'],
-    ['绑定通用代理', { operation: 'create', id: 'x', content: '正文', bindAgentIds: [C().agents.generalId] }, '通用代理的技能绑定不可配置（恒为全部技能）'],
+    ['绑定通用代理', { operation: 'create', id: 'x', content: '正文', bindAgentIds: [C().agents.novelGeneralId] }, '领域通用代理的技能绑定不可配置（恒为全部本领域技能）'],
   ])('建技能拒绝：%s', async (_label, params, message) => {
     const result = await confirmCard(propose('manageSkills', params).id)
     expect(result.status).toBe('failed')
@@ -1436,10 +1437,10 @@ describe('委派进度中继（合成宿主 SubAgentCard 与主通道流式事�
   async function runCreateNovelWithEvents(events: SubSessionInternalEvent[]): Promise<GlobalActionCard> {
     mockCreateNovel.mockResolvedValue({ id: 'n1', name: '新书', path: join('/root', '新书') })
     mockRunDelegatedNovelTask.mockImplementation(async (input: RelayInput) => {
-      for (const event of events) input.onSubSessionEvent('sub-1', 'writer', event)
+      for (const event of events) input.onSubSessionEvent('sub-1', 'novel-writer', event)
       return { text: '', fileChanges: [], truncated: false }
     })
-    const card = propose('createNovel', { name: '新书', drafts: [], initialTask: { agentId: 'writer', task: '写' } })
+    const card = propose('createNovel', { name: '新书', drafts: [], initialTask: { agentId: 'novel-writer', task: '写' } })
     expect((await confirmCard(card.id)).status).toBe('executed')
     return card
   }
@@ -1462,17 +1463,17 @@ describe('委派进度中继（合成宿主 SubAgentCard 与主通道流式事�
     const taskId = syntheticTaskId(card.id)
     const label = '建书后置任务「新书」执行中'
     expect(subSessionPushes()).toEqual([
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'start', label, depth: 2 },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'start', label },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: '正文' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning', delta: '思考' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: '{}' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'c1', resultSummary: 'ok', success: true },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'write', toolPhase: 'end' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: '完成' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'done' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'error', error: '模型不可用' },
-      { taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'error' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start', label, depth: 2 },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start', label },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: '正文' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: '思考' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: '{}' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end', callId: 'c1', resultSummary: 'ok', success: true },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'write', toolPhase: 'end' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: '完成' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'error', error: '模型不可用' },
+      { taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'error' },
     ])
     // 收尾：合成宿主以 AGENT_DONE 定格（成功路径）
     expect(pushesOn(C().ipcChannels.AGENT_DONE).at(-1)).toEqual({ taskId, finishReason: 'stop' })
@@ -1501,12 +1502,12 @@ describe('委派进度中继（合成宿主 SubAgentCard 与主通道流式事�
   it('委派期间列表窗关闭：收尾静默返回，执行器照常落终态', async () => {
     mockCreateNovel.mockResolvedValue({ id: 'n1', name: '新书', path: join('/root', '新书') })
     mockRunDelegatedNovelTask.mockImplementation(async (input: RelayInput) => {
-      input.onSubSessionEvent('sub-1', 'writer', { type: 'text_delta', delta: 'y' })
+      input.onSubSessionEvent('sub-1', 'novel-writer', { type: 'text_delta', delta: 'y' })
       // 委派在途时列表窗关闭：收尾无宿主可定格（settle 早退），不抛错
       mockWindowManager.getListWebContents.mockReturnValue(null)
       return { text: '', fileChanges: [], truncated: false }
     })
-    const card = propose('createNovel', { name: '新书', drafts: [], initialTask: { agentId: 'writer', task: '写' } })
+    const card = propose('createNovel', { name: '新书', drafts: [], initialTask: { agentId: 'novel-writer', task: '写' } })
 
     expect((await confirmCard(card.id)).status).toBe('executed')
     expect(mockListSend).not.toHaveBeenCalledWith(C().ipcChannels.AGENT_DONE, expect.anything())
@@ -1539,7 +1540,7 @@ describe('global:list-agents 代理清单与技能参数上限', () => {
     const ids = result.agents.map(agent => agent.agentId)
     expect(ids).toContain(GLOBAL_AGENT)
     // novel 域代理不入列表页清单（与 global:chat 的作用域裁决同源）
-    expect(ids).not.toContain(C().agents.writerId)
+    expect(ids).not.toContain(C().agents.novelWriterId)
     expect(result.agents.every(agent => agent.directory === null && agent.trigger === 'manual')).toBe(true)
   })
 

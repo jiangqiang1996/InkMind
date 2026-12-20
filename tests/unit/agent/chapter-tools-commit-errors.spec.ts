@@ -60,7 +60,7 @@ let cwd = ''
 function bindAgent(): Agent {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, '.inkmind'),
     scope: { novelId: NOVEL_ID, sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

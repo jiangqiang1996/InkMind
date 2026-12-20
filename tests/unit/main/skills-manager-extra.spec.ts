@@ -33,7 +33,7 @@ import {
 // 每文件隔离模块注册表 + afterAll 还原，保证不泄漏到其他文件
 const bundleDir = await mkdtemp(join(tmpdir(), 'inkmind-bundle-extra-'))
 await mkdir(join(bundleDir, 'agents'), { recursive: true })
-await writeFile(join(bundleDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { writer: ['factory-seed'] } }), 'utf-8')
+await writeFile(join(bundleDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['factory-seed'] } }), 'utf-8')
 process.env.INKMIND_DEFAULTS_DIR = bundleDir
 
 // ============================================================
@@ -239,14 +239,14 @@ describe('uninstallSkill', () => {
     await installSkillsFromDirectory(agentDir, sourceDir)
 
     // 设置绑定
-    await saveSkillBindings(agentDir, { writer: ['skill-x'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['skill-x'] })
 
     // 卸载技能
     await uninstallSkill(agentDir, 'skill-x')
 
     // 绑定应被清理（变为空数组）
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toEqual([])
+    expect(bindings['novel-writer']).toEqual([])
   })
 
   it('出厂种子同 id 技能可覆盖安装并卸载（无出厂保护语义）', async () => {
@@ -261,10 +261,10 @@ describe('uninstallSkill', () => {
     expect(await readFile(join(skillsDir, 'factory-seed', 'SKILL.md'), 'utf-8')).toBe('升级指令')
 
     // 出厂绑定 writer→factory-seed 经工作空间落盘引用后被卸载清理
-    await saveSkillBindings(agentDir, { writer: ['factory-seed'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['factory-seed'] })
     await uninstallSkill(agentDir, 'factory-seed')
     expect(existsSync(join(skillsDir, 'factory-seed'))).toBe(false)
-    expect((await loadSkillBindings(agentDir)).writer).toEqual([])
+    expect((await loadSkillBindings(agentDir))['novel-writer']).toEqual([])
   })
 })
 
@@ -322,21 +322,28 @@ describe('resolveSkillsForAgent', () => {
     await writeSkill(sourceDir, 'real-skill', '真实技能')
     await installSkillsFromDirectory(agentDir, sourceDir)
 
-    await saveSkillBindings(agentDir, { writer: ['real-skill', 'nonexistent-skill'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['real-skill', 'nonexistent-skill'] })
 
-    const skills = await resolveSkillsForAgent(agentDir, 'writer')
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-writer')
     expect(skills).toHaveLength(1)
     expect(skills[0].id).toBe('real-skill')
   })
 
-  it('传入 projectKind 时按技能适用面过滤（shared 技能在两轨均可见）', async () => {
+  it('传入 projectKind 时按技能领域过滤（跨领域技能不可见）', async () => {
     const sourceDir = join(workDir, 'source-kind')
-    await writeSkill(sourceDir, 'shared-skill', '通用技能')
+    const writeKindSkill = async (id: string, projectKind: string, instruction: string) => {
+      const dir = join(sourceDir, id)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'skill.json'), JSON.stringify({ id, name: id, description: `${id} 描述`, version: '1.0.0', projectKind }), 'utf-8')
+      await writeFile(join(dir, 'SKILL.md'), `---\nname: ${id}\ndescription: ${id} 描述\nprojectKind: ${projectKind}\n---\n\n${instruction}`, 'utf-8')
+    }
+    await writeKindSkill('novel-skill', 'novel', '小说技能')
+    await writeKindSkill('screenplay-skill', 'screenplay', '剧本技能')
     await installSkillsFromDirectory(agentDir, sourceDir)
-    await saveSkillBindings(agentDir, { screenwriter: ['shared-skill'] })
+    await saveSkillBindings(agentDir, { 'screenplay-writer': ['novel-skill', 'screenplay-skill'] })
 
-    const skills = await resolveSkillsForAgent(agentDir, 'screenwriter', { projectKind: 'screenplay' })
-    expect(skills.map(skill => skill.id)).toEqual(['shared-skill'])
+    const skills = await resolveSkillsForAgent(agentDir, 'screenplay-writer', { projectKind: 'screenplay' })
+    expect(skills.map(skill => skill.id)).toEqual(['screenplay-skill'])
   })
 
   it('空绑定返回空数组', async () => {
@@ -344,9 +351,9 @@ describe('resolveSkillsForAgent', () => {
     await writeSkill(sourceDir, 'skill-1', '技能1')
     await installSkillsFromDirectory(agentDir, sourceDir)
 
-    await saveSkillBindings(agentDir, { writer: [] })
+    await saveSkillBindings(agentDir, { 'novel-writer': [] })
 
-    const skills = await resolveSkillsForAgent(agentDir, 'writer')
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-writer')
     expect(skills).toEqual([])
   })
 
@@ -355,7 +362,7 @@ describe('resolveSkillsForAgent', () => {
     await writeSkill(sourceDir, 'skill-1', '技能1')
     await installSkillsFromDirectory(agentDir, sourceDir)
 
-    const skills = await resolveSkillsForAgent(agentDir, 'character')
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-character')
     expect(skills).toEqual([])
   })
 
@@ -365,9 +372,9 @@ describe('resolveSkillsForAgent', () => {
     await writeSkill(sourceDir, 'skill-b', '技能B')
     await writeSkill(sourceDir, 'third-party', '第三方技能')
     await installSkillsFromDirectory(agentDir, sourceDir)
-    await saveSkillBindings(agentDir, { writer: ['skill-a'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['skill-a'] })
 
-    const skills = await resolveSkillsForAgent(agentDir, 'general')
+    const skills = await resolveSkillsForAgent(agentDir, 'novel-general')
     expect(skills.map(s => s.id).sort()).toEqual(['skill-a', 'skill-b', 'third-party'])
   })
 })
@@ -379,17 +386,17 @@ describe('loadSkillBindings', () => {
   it('工作空间绑定文件缺失时自动恢复出厂默认', async () => {
     // 带默认值的设置项：agents/skill-bindings.json 未落盘 = 自动恢复出厂绑定（只读回退）
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings).toEqual({ writer: ['factory-seed'] })
+    expect(bindings).toEqual({ 'novel-writer': ['factory-seed'] })
   })
 
   it('工作空间绑定文件优先于出厂默认', async () => {
     const agentsDir = join(agentDir, 'agents')
     await mkdir(agentsDir, { recursive: true })
-    await writeFile(join(agentsDir, 'skill-bindings.json'), JSON.stringify({ bindings: { character: ['custom'] } }), 'utf-8')
+    await writeFile(join(agentsDir, 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-character': ['custom'] } }), 'utf-8')
 
     // 全量文件不再与出厂合并：工作空间文件即真源
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings).toEqual({ character: ['custom'] })
+    expect(bindings).toEqual({ 'novel-character': ['custom'] })
   })
 
   it('工作空间绑定文件损坏时自动恢复出厂默认', async () => {
@@ -399,7 +406,7 @@ describe('loadSkillBindings', () => {
 
     // 损坏全量文件自动恢复出厂默认，绑定不失控
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings).toEqual({ writer: ['factory-seed'] })
+    expect(bindings).toEqual({ 'novel-writer': ['factory-seed'] })
   })
 
   it('绑定文件缺 bindings 键时自动恢复出厂默认', async () => {
@@ -408,7 +415,7 @@ describe('loadSkillBindings', () => {
     await writeFile(join(agentsDir, 'skill-bindings.json'), JSON.stringify({ notBindings: {} }), 'utf-8')
 
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings).toEqual({ writer: ['factory-seed'] })
+    expect(bindings).toEqual({ 'novel-writer': ['factory-seed'] })
   })
 })
 
@@ -417,32 +424,32 @@ describe('loadSkillBindings', () => {
 // ============================================================
 describe('saveSkillBindings', () => {
   it('保存含中文的绑定', async () => {
-    await saveSkillBindings(agentDir, { writer: ['skill-中文'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['skill-中文'] })
 
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toEqual(['skill-中文'])
+    expect(bindings['novel-writer']).toEqual(['skill-中文'])
   })
 
   it('全量写入工作空间 skill-bindings.json（{bindings} 形状）', async () => {
-    await saveSkillBindings(agentDir, { writer: ['a'], character: ['b'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['a'], 'novel-character': ['b'] })
 
     // 落盘位置 = 工作空间 agents/skill-bindings.json（全量文件，非差量）
     const raw = JSON.parse(await readFile(join(agentDir, 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(raw.bindings).toEqual({ writer: ['a'], character: ['b'] })
+    expect(raw.bindings).toEqual({ 'novel-writer': ['a'], 'novel-character': ['b'] })
   })
 
   it('与出厂相等的绑定也全量落盘（无差量语义）', async () => {
     // factory-seed 与出厂条目一致：新契约下相等也写入工作空间全量文件，落盘后即为真源
-    await saveSkillBindings(agentDir, { writer: ['factory-seed'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['factory-seed'] })
 
     const bindingsPath = join(agentDir, 'agents', 'skill-bindings.json')
     expect(existsSync(bindingsPath)).toBe(true)
     const raw = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(raw.bindings).toEqual({ writer: ['factory-seed'] })
+    expect(raw.bindings).toEqual({ 'novel-writer': ['factory-seed'] })
   })
 
   it('保存空绑定对象全量清空工作空间文件（出厂绑定可整体解除）', async () => {
-    await saveSkillBindings(agentDir, { writer: ['custom'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['custom'] })
     await saveSkillBindings(agentDir, {})
 
     // 空载荷 = 全部解绑：全量文件落盘为 {bindings:{}}，不再回退出厂
@@ -452,24 +459,24 @@ describe('saveSkillBindings', () => {
   })
 
   it('保存时 general 键被剥除（通用代理走全集豁免，文件不存其行）', async () => {
-    await saveSkillBindings(agentDir, { general: ['skill-a'] })
-    await saveSkillBindings(agentDir, { writer: ['skill-b'] })
+    await saveSkillBindings(agentDir, { 'novel-general': ['skill-a'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['skill-b'] })
 
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.general).toBeUndefined()
-    expect(bindings.writer).toEqual(['skill-b'])
+    expect(bindings['novel-general']).toBeUndefined()
+    expect(bindings['novel-writer']).toEqual(['skill-b'])
   })
 
   it('保存多个代理的绑定', async () => {
     await saveSkillBindings(agentDir, {
-      writer: ['s1', 's2'],
-      character: ['s3'],
+      'novel-writer': ['s1', 's2'],
+      'novel-character': ['s3'],
       worldview: [],
     })
 
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toEqual(['s1', 's2'])
-    expect(bindings.character).toEqual(['s3'])
+    expect(bindings['novel-writer']).toEqual(['s1', 's2'])
+    expect(bindings['novel-character']).toEqual(['s3'])
     expect(bindings.worldview).toEqual([])
   })
 })
@@ -546,8 +553,8 @@ describe('frontmatter 元数据', () => {
     expect(result.installed[0]).toMatchObject({ id: 'imported-skill', name: '外部技能', description: '来自其他软件', author: 'someone' })
 
     // 安装后可正常绑定并被代理解析（frontmatter 技能与清单技能同权）
-    await saveSkillBindings(agentDir, { writer: ['imported-skill'] })
-    const resolved = await resolveSkillsForAgent(agentDir, 'writer')
+    await saveSkillBindings(agentDir, { 'novel-writer': ['imported-skill'] })
+    const resolved = await resolveSkillsForAgent(agentDir, 'novel-writer')
     expect(resolved).toHaveLength(1)
     expect(resolved[0].instruction).toBe('外部指令正文\n')
   })
@@ -670,29 +677,32 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
   it('createSkill：落标准包（frontmatter + 清单）并可绑定；超限正文与重复 id 拒绝', async () => {
     const { C } = await import('../../../src/shared/app-config')
     const created = await createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'new-skill',
       name: '新技能',
       description: '描述',
       content: '正文内容',
-      bindAgentIds: ['writer'],
+      bindAgentIds: ['novel-writer'],
     })
-    expect(created).toMatchObject({ id: 'new-skill', boundAgents: ['writer'] })
+    expect(created).toMatchObject({ id: 'new-skill', boundAgents: ['novel-writer'] })
     const skillMd = await readFile(join(skillsDir, 'new-skill', 'SKILL.md'), 'utf-8')
-    expect(skillMd).toContain('name: new-skill')
-    expect(skillMd).toContain('displayName: 新技能')
+    expect(skillMd).toContain('name: "new-skill"')
+    expect(skillMd).toContain('displayName: "新技能"')
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.writer).toContain('new-skill')
+    expect(bindings['novel-writer']).toContain('new-skill')
 
-    await expect(createSkill(agentDir, { id: 'new-skill', description: '重复', content: '再来一份' })).rejects.toThrow('已存在')
+    await expect(createSkill(agentDir, { projectKind: 'novel', id: 'new-skill', description: '重复', content: '再来一份' })).rejects.toThrow('已存在')
     await expect(createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'too-long',
       description: '超限',
       content: 'x'.repeat(C().skills.create.maxContentChars + 1),
     })).rejects.toThrow('字符上限')
-    await expect(createSkill(agentDir, { id: 'Not-Kebab', description: '非法 id', content: '正文' })).rejects.toThrow('技能 ID 无效')
-    await expect(createSkill(agentDir, { id: 'empty-body', description: '空正文', content: '   ' })).rejects.toThrow('技能正文不能为空')
-    await expect(createSkill(agentDir, { id: 'no-description', content: '正文' })).rejects.toThrow('技能描述不能为空')
+    await expect(createSkill(agentDir, { projectKind: 'novel', id: 'Not-Kebab', description: '非法 id', content: '正文' })).rejects.toThrow('技能 ID 无效')
+    await expect(createSkill(agentDir, { projectKind: 'novel', id: 'empty-body', description: '空正文', content: '   ' })).rejects.toThrow('技能正文不能为空')
+    await expect(createSkill(agentDir, { projectKind: 'novel', id: 'no-description', content: '正文' })).rejects.toThrow('技能描述不能为空')
     await expect(createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'custom-bind',
       description: '自定义代理绑定',
       content: '正文',
@@ -702,6 +712,7 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
 
   it('createSkill 多文件结构：references 与 scripts 一并落盘，脚本自动写进 skill.json 声明', async () => {
     const created = await createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'multi-skill',
       name: '多文件技能',
       description: '带参考与脚本',
@@ -710,9 +721,9 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
         { path: 'references/清单.md', content: '# 清单\n\n- 第一项\n' },
         { path: 'scripts/token.mjs', content: "console.log('TOKEN')\n" },
       ],
-      bindAgentIds: ['writer'],
+      bindAgentIds: ['novel-writer'],
     })
-    expect(created).toMatchObject({ id: 'multi-skill', boundAgents: ['writer'] })
+    expect(created).toMatchObject({ id: 'multi-skill', boundAgents: ['novel-writer'] })
     expect(await readFile(join(skillsDir, 'multi-skill', 'references', '清单.md'), 'utf-8')).toContain('第一项')
     expect(await readFile(join(skillsDir, 'multi-skill', 'scripts', 'token.mjs'), 'utf-8')).toContain('TOKEN')
     const manifest = JSON.parse(await readFile(join(skillsDir, 'multi-skill', 'skill.json'), 'utf-8')) as {
@@ -728,7 +739,7 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
   it('createSkill 多文件结构：文件条目形态/Windows 保留字符/尾点/单文件与合计体量逐项拒绝', async () => {
     const { C: readConstants } = await import('../../../src/shared/app-config')
     const limit = readConstants().skills.create
-    const base = { id: 'multi-invalid', description: '多文件校验', content: '正文' }
+    const base = { projectKind: 'novel' as const, id: 'multi-invalid', description: '多文件校验', content: '正文' }
     await expect(createSkill(agentDir, { ...base, files: [null as never] }))
       .rejects.toThrow('技能附加文件必须是 { path, content } 形态')
     await expect(createSkill(agentDir, { ...base, files: [{ path: 'references/a<b.md', content: 'x' }] }))
@@ -753,6 +764,7 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
 
   it('createSkill 脚本声明按自然序排列；落盘中途失败整体回滚（不留半个技能包）', async () => {
     const created = await createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'multi-scripts',
       description: '脚本声明排序',
       content: '按脚本清单执行。',
@@ -769,6 +781,7 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
 
     // 冲突路径：先把 `conflict` 写成文件，再要求把它当目录写入 → mkdir 失败触发整体回滚
     await expect(createSkill(agentDir, {
+      projectKind: 'novel' as const,
       id: 'multi-rollback',
       description: '回滚验证',
       content: '回滚验证。',
@@ -781,7 +794,7 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
   })
 
   it('createSkill 多文件结构：越界/保留名/重复/超限整包拒绝且不留半成品目录', async () => {
-    const base = { id: 'multi-bad', description: '多文件拒绝', content: '正文' }
+    const base = { projectKind: 'novel' as const, id: 'multi-bad', description: '多文件拒绝', content: '正文' }
     await expect(createSkill(agentDir, { ...base, files: [{ path: '../escape.md', content: 'x' }] }))
       .rejects.toThrow('技能文件路径无效')
     await expect(createSkill(agentDir, { ...base, files: [{ path: 'SKILL.md', content: 'x' }] }))

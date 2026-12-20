@@ -12,7 +12,7 @@
 // 落点（写入侧）：内置代理的绑定存工作空间 tool-bindings.json 矩阵，自定义代理的绑定存
 // 注册表记录内 tools——运行时 loadAgentToolBindings 对两族各读各的落点，写错一侧等于静默
 // 不生效，故写入入口一律经 updateAgentToolBindings 编排，不各自拼落盘逻辑。
-import { isMcpWildcard, mcpServerOf, assertToolsAllowedForScope } from '../../shared/tool-catalog.js'
+import { isMcpWildcard, mcpServerOf } from '../../shared/tool-catalog.js'
 import { C } from '../../shared/app-config.js'
 
 /** 归一上下文（调用方负责取数：本模块零 IO、零全局依赖，可单测） */
@@ -137,15 +137,14 @@ interface AgentToolBindingUpdate {
  *
  * 内置代理写 tool-bindings.json 矩阵（并入设置共享写队列，避免与设置页保存互相覆盖），
  * 自定义代理写注册表记录内 tools（运行时只读记录，矩阵里的行永远不会被消费）。
- * 作用域以各自真源裁决：内置代理取作用域矩阵，自定义代理取记录内 scope（在写锁内按
- * 磁盘现值裁决，与落盘同一份基线）。
+ * 保存时不做领域裁剪，实际会话装配时按代理领域与作用域过滤不可用工具。
  */
 export async function updateAgentToolBindings(
   inkmindDir: string,
   agentId: string,
   entries: readonly string[],
 ): Promise<AgentToolBindingUpdate> {
-  const [{ agentIds }, { resolveAgentLabel }, { updateCustomAgentTools }, { effectiveScopes, defaultScopeFor, effectiveToolBindings, persistToolBindings }, { withSettingsFileLock }, { invalidateSkillCatalog }] = await Promise.all([
+  const [{ agentIds }, { resolveAgentLabel }, { updateCustomAgentTools }, { effectiveToolBindings, persistToolBindings }, { withSettingsFileLock }, { invalidateSkillCatalog }] = await Promise.all([
     import('../../shared/types/agent.js'),
     import('./agent-labels.js'),
     import('./custom-agent-store.js'),
@@ -159,8 +158,6 @@ export async function updateAgentToolBindings(
   if (!label) throw new Error(`代理 ID 无效: ${id}`)
   const normalized = await normalizeAgentToolBindings(inkmindDir, id, entries)
   if (agentIds().has(id)) {
-    const scopes = await effectiveScopes(inkmindDir)
-    assertToolsAllowedForScope(scopes[id] ?? defaultScopeFor(id), normalized)
     await withSettingsFileLock(async () => {
       const current = await effectiveToolBindings(inkmindDir, { strict: true })
       current[id] = normalized

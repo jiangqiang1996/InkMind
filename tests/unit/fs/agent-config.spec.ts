@@ -43,8 +43,8 @@ const FACTORY_BINDINGS = { bindings: { writer: ['factory-skill'] } }
 /** 取一个真实代理 ID（agentIds() 真源派生，不硬编码） */
 // 取 general 之外的首个内置代理：技能侧 general 走全集豁免（技能绑定文件不存其行），
 // 工具绑定侧 general 与其余代理同表维护（另见 effectiveToolBindings 的保留用例）
-const KNOWN_AGENT = [...agentIds()].find(id => id !== C().agents.generalId) as AgentId
-const FACTORY_MAPPING = { '正文/': KNOWN_AGENT }
+const KNOWN_AGENT = [...agentIds()].find(id => id !== C().agents.novelGeneralId) as AgentId
+const FACTORY_MAPPING = { novel: { '正文/': KNOWN_AGENT }, screenplay: {} }
 
 async function writeBundleFile(fileName: string, content: unknown): Promise<void> {
   await writeFile(join(bundleDir, C().paths.agentDir, fileName), JSON.stringify(content), 'utf-8')
@@ -94,12 +94,12 @@ describe('effectiveToolBindings', () => {
       bindings: {
         [KNOWN_AGENT]: ['read', 42],
         坏条目: '不是数组',
-        [C().agents.generalId]: ['read'],
+        [C().agents.novelGeneralId]: ['read'],
       },
     })
     await expect(effectiveToolBindings(dir)).resolves.toEqual({
       [KNOWN_AGENT]: ['read'],
-      [C().agents.generalId]: ['read'],
+      [C().agents.novelGeneralId]: ['read'],
     })
     expect(console.warn).not.toHaveBeenCalled()
   })
@@ -139,7 +139,7 @@ describe('effectiveSkillBindings', () => {
     // 技能侧 general 走已安装技能全集豁免（skills-manager 的 general 分支）：
     // 文件里出现 general 行按普通代理处理并在归一器剔除，避免与豁免口径双写漂移
     await writeAgentFile(C().paths.skillBindingsFile, {
-      bindings: { [KNOWN_AGENT]: ['sk-1', null], 坏条目: '不是数组', [C().agents.generalId]: ['sk-1'] },
+      bindings: { [KNOWN_AGENT]: ['sk-1', null], 坏条目: '不是数组', [C().agents.novelGeneralId]: ['sk-1'] },
     })
     await expect(effectiveSkillBindings(dir)).resolves.toEqual({ [KNOWN_AGENT]: ['sk-1'] })
   })
@@ -172,16 +172,34 @@ describe('effectiveSkillBindings', () => {
 describe('effectiveDirectoryMapping', () => {
   it('工作空间文件存在且合法时以文件为真源；未知/非法 agentId 条目丢弃并留痕', async () => {
     await writeAgentFile(C().paths.directoryMappingFile, {
-      '正文/': KNOWN_AGENT,
-      '废弃目录/': '不存在的代理',
-      '数字值/': 42,
+      novel: {
+        '正文/': KNOWN_AGENT,
+        '废弃目录/': '不存在的代理',
+        '数字值/': 42,
+      },
+      screenplay: {},
     })
-    await expect(effectiveDirectoryMapping(dir)).resolves.toEqual({ '正文/': KNOWN_AGENT })
+    await expect(effectiveDirectoryMapping(dir)).resolves.toEqual({
+      novel: { '正文/': KNOWN_AGENT },
+      screenplay: {},
+    })
     expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining('目录映射含无效代理 ID'), '废弃目录/', '不存在的代理'
+      expect.stringContaining('目录映射含无效代理 ID'), 'novel', '废弃目录/', '不存在的代理'
     )
     expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining('目录映射含无效代理 ID'), '数字值/', 42
+      expect.stringContaining('目录映射含无效代理 ID'), 'novel', '数字值/', 42
+    )
+  })
+
+  it('代理领域与映射段不一致的条目丢弃并留痕', async () => {
+    const screenplayAgent = [...agentIds()].find(id => id.startsWith('screenplay-')) ?? 'screenplay-writer'
+    await writeAgentFile(C().paths.directoryMappingFile, {
+      novel: { '错配目录/': screenplayAgent },
+      screenplay: {},
+    })
+    await expect(effectiveDirectoryMapping(dir)).resolves.toEqual({ novel: {}, screenplay: {} })
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('目录映射代理与作品领域不匹配'), 'novel', '错配目录/', screenplayAgent
     )
   })
 

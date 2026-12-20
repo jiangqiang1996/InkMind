@@ -4,6 +4,7 @@ import { C, compiledRegex } from '../../shared/app-config.js'
 import { listSkillFiles, listSkillTree, readSkillFileText, loadSkillBindings, loadDisabledSkills, saveSkillBindings, installSkillsFromDirectory, uninstallSkill, resolveSkillsForAgent, resolveSkillEnableStates, setSkillDisabled } from '../skills/skills-manager.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { agentLabels, type AgentId } from '../../shared/types/agent.js'
+import { isGeneralAgentId } from '../../shared/work-kind.js'
 import { findCustomAgent } from '../fs/custom-agent-store.js'
 import type { WindowManager } from '../window-manager.js'
 import { requireRecord, requireString } from './validation.js'
@@ -172,7 +173,7 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     const unavailable = new Set([...states].filter(([, state]) => !state.enabled).map(([id]) => id))
     const next: Record<string, string[]> = {}
     for (const [agentId, skillIds] of Object.entries(bindings)) {
-      if (agentId === C().agents.generalId) continue
+      if (isGeneralAgentId(agentId)) continue
       requireAgentId(agentId, '技能绑定格式无效')
       // 单代理条数上限取 validation.maxSkillIds：绑定经 persistSkillBindings
       // 原样落盘、每次配置读取全量解析（normalizeStringArrayMap 不裁剪条数），无界条目会持续膨胀

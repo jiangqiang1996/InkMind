@@ -130,7 +130,7 @@ beforeEach(async () => {
   await writeFile(join(novelDir, '资料库', '参考资料', '题材.md'), ORIGINAL, 'utf-8')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     // 工具面：writer 只有 read、write 与章节整写（其余工具一律不绑定，确保链路最短且可判读）
-    bindings: { ...factoryBindings, writer: ['read', 'write', 'chapter_write'] },
+    bindings: { ...factoryBindings, 'novel-writer': ['read', 'write', 'chapter_write'] },
   }), 'utf-8')
   await writeFile(join(agentDir, 'agent-presets.yml'), serializeAgentPresets({ base: '你是小说写作助手。', agents: factoryPresets.agents }), 'utf-8')
 
@@ -157,7 +157,7 @@ afterEach(async () => {
 async function startScriptedModel(script: MockModelScript): Promise<void> {
   mockServer = await createScriptedModelServer(script)
   const agentDir = join(root, '.inkmind')
-  await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['writer'] })
+  await seedTestModel(agentDir, mockModelTarget(mockServer.url), plain => Buffer.from(plain, 'utf-8').toString('base64'), { agentIds: ['novel-writer'] })
 }
 
 /** 等待指定任务的 DONE/ERROR 终态 */
@@ -178,7 +178,7 @@ describe('观察台账全链（读过的既有文件可写）', () => {
     await startScriptedModel(makeScript())
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'read-then-write',
+      agentId: 'novel-writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'read-then-write',
     }) as { taskId: string }
     await waitDone(taskId)
 
@@ -198,7 +198,7 @@ describe('观察台账全链（读过的既有文件可写）', () => {
     await startScriptedModel(makeScript({ skipRead: true }))
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'write-without-read',
+      agentId: 'novel-writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'write-without-read',
     }) as { taskId: string }
     await waitDone(taskId)
 
@@ -212,7 +212,7 @@ describe('观察台账全链（读过的既有文件可写）', () => {
     await startScriptedModel(makeChapterWriteScript())
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer', text: `使用 chapter_write 创建 ${CHAPTER_TARGET}`, sessionId: 'auto-workspace-write',
+      agentId: 'novel-writer', text: `使用 chapter_write 创建 ${CHAPTER_TARGET}`, sessionId: 'auto-workspace-write',
     }) as { taskId: string }
     await waitDone(taskId)
 
@@ -241,7 +241,7 @@ describe('权限模式的沙箱轴（文件沙箱模式执法）', () => {
     await startScriptedModel(makeScript())
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'sandbox-read-only',
+      agentId: 'novel-writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'sandbox-read-only',
     }) as { taskId: string }
     await waitDone(taskId)
 
@@ -256,7 +256,7 @@ describe('权限模式的沙箱轴（文件沙箱模式执法）', () => {
     await startScriptedModel(makeScript())
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
-      agentId: 'writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'sandbox-workspace-write',
+      agentId: 'novel-writer', text: '把这个资料文件改写一下写回原路径', sessionId: 'sandbox-workspace-write',
     }) as { taskId: string }
     await waitDone(taskId)
 

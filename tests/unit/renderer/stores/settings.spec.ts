@@ -30,8 +30,8 @@ function makeModel(overrides: Partial<Model> = {}): Model {
 
 function makeBinding(overrides: Partial<AgentModelBinding> = {}): AgentModelBinding {
   return {
-    agentId: 'worldview',
-    agentName: 'worldview',
+    agentId: 'novel-worldview',
+    agentName: 'novel-worldview',
     modelId: 'prov-1:gpt-4',
     ...overrides
   }
@@ -39,8 +39,8 @@ function makeBinding(overrides: Partial<AgentModelBinding> = {}): AgentModelBind
 
 function makeToolBindingRow(overrides: Partial<ToolBindingAgentRow> = {}): ToolBindingAgentRow {
   return {
-    agentId: 'worldview',
-    agentName: 'worldview',
+    agentId: 'novel-worldview',
+    agentName: 'novel-worldview',
     factoryBindings: ['read', 'write'],
     bindings: ['read', 'write'],
     allowedTools: ['read', 'write'],
@@ -57,10 +57,8 @@ function makeToolBindingsResponse(overrides: Partial<ToolBindingsResponse> = {})
     ],
     mcpServers: [{ name: 'docs', wildcard: 'mcp__docs__*', tools: ['mcp__docs__search'], connected: true }],
     groups: { files: '文件读写' },
-    listOnlyGroups: ['global'],
     bindingNote: '未勾选的工具对该代理完全不可见',
     bindingNoteShell: '系统命令工具可以让模型执行任意本机命令',
-    bindingNoteListOnly: '列表页专用工具组不向小说工作台内的代理展示',
     agents: [makeToolBindingRow()],
     ...overrides
   }
@@ -773,7 +771,7 @@ describe('settings store', () => {
       expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: null,
         defaultThinkingLevel: null,
-        bindings: [{ agentId: 'worldview', agentName: 'worldview', modelId: null }]
+        bindings: [{ agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: null }]
       })
     })
 
@@ -831,7 +829,7 @@ describe('settings store', () => {
       expect(settingsMock().bindingSave).toHaveBeenCalledWith({
         defaultModelId: 'p1:m1-new',
         defaultThinkingLevel: null,
-        bindings: [{ agentId: 'worldview', agentName: 'worldview', modelId: 'p1:m1-new' }]
+        bindings: [{ agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: 'p1:m1-new' }]
       })
     })
 
@@ -984,7 +982,7 @@ describe('settings store', () => {
     it('handles bindings array response', async () => {
       setupWindowMock()
       const bindings: AgentModelBinding[] = [
-        makeBinding({ agentId: 'worldview', modelId: 'p1:m1' })
+        makeBinding({ agentId: 'novel-worldview', modelId: 'p1:m1' })
       ]
       settingsMock().bindingGet.mockResolvedValue({
         defaultModelId: 'p1:m1',
@@ -1008,7 +1006,7 @@ describe('settings store', () => {
       settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
-      const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'worldview', modelId: 'p1:m1' })]
+      const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'novel-worldview', modelId: 'p1:m1' })]
 
       await store.saveBindings(bindings, 'p1:m1')
 
@@ -1016,7 +1014,7 @@ describe('settings store', () => {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
-          { agentId: 'worldview', agentName: 'worldview', modelId: 'p1:m1' }
+          { agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: 'p1:m1' }
         ]
       })
       expect(store.defaultModelId).toBe('p1:m1')
@@ -1073,8 +1071,8 @@ describe('settings store', () => {
       const bindings: AgentModelBinding[] = [
         makeBinding({ thinkingLevel: 'off' }),
         // 旧磁盘数据/手工构造可能缺字段（undefined）：序列化按「仅显式 false 视为关闭」归一
-        makeBinding({ agentId: 'writer', agentName: '正文创作代理', modelId: null, thinkingLevel: 'auto' }),
-        makeBinding({ agentId: 'general', agentName: '通用代理', modelId: null })
+        makeBinding({ agentId: 'novel-writer', agentName: '正文创作代理', modelId: null, thinkingLevel: 'auto' }),
+        makeBinding({ agentId: 'novel-general', agentName: '通用代理', modelId: null })
       ]
 
       await store.saveBindings(bindings, 'p1:m1')
@@ -1083,9 +1081,9 @@ describe('settings store', () => {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
-          { agentId: 'worldview', agentName: 'worldview', modelId: 'prov-1:gpt-4', thinkingLevel: 'off' },
-          { agentId: 'writer', agentName: '正文创作代理', modelId: null },
-          { agentId: 'general', agentName: '通用代理', modelId: null }
+          { agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: 'prov-1:gpt-4', thinkingLevel: 'off' },
+          { agentId: 'novel-writer', agentName: '正文创作代理', modelId: null },
+          { agentId: 'novel-general', agentName: '通用代理', modelId: null }
         ]
       })
     })
@@ -1096,11 +1094,11 @@ describe('settings store', () => {
 
       const store = useSettingsStore()
       const bindings: AgentModelBinding[] = [
-        makeBinding({ agentId: 'writer', agentName: '正文创作代理', modelId: 'p1:m1', temperature: 0.7 }),
+        makeBinding({ agentId: 'novel-writer', agentName: '正文创作代理', modelId: 'p1:m1', temperature: 0.7 }),
         // 未自选模型同样下发：温度是代理级采样配置，不像变体那样悬空即清
-        makeBinding({ agentId: 'general', agentName: '通用代理', modelId: null, temperature: 1.5 }),
-        makeBinding({ agentId: 'outline', agentName: '大纲代理', modelId: null, temperature: 99 }),
-        makeBinding({ agentId: 'publish', agentName: '发版与封面代理', modelId: null }),
+        makeBinding({ agentId: 'novel-general', agentName: '通用代理', modelId: null, temperature: 1.5 }),
+        makeBinding({ agentId: 'novel-outline', agentName: '大纲代理', modelId: null, temperature: 99 }),
+        makeBinding({ agentId: 'novel-publish', agentName: '发版与封面代理', modelId: null }),
       ]
 
       await store.saveBindings(bindings, 'p1:m1')
@@ -1109,10 +1107,10 @@ describe('settings store', () => {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: null,
         bindings: [
-          { agentId: 'writer', agentName: '正文创作代理', modelId: 'p1:m1', temperature: 0.7 },
-          { agentId: 'general', agentName: '通用代理', modelId: null, temperature: 1.5 },
-          { agentId: 'outline', agentName: '大纲代理', modelId: null },
-          { agentId: 'publish', agentName: '发版与封面代理', modelId: null },
+          { agentId: 'novel-writer', agentName: '正文创作代理', modelId: 'p1:m1', temperature: 0.7 },
+          { agentId: 'novel-general', agentName: '通用代理', modelId: null, temperature: 1.5 },
+          { agentId: 'novel-outline', agentName: '大纲代理', modelId: null },
+          { agentId: 'novel-publish', agentName: '发版与封面代理', modelId: null },
         ],
       })
     })
@@ -1127,7 +1125,7 @@ describe('settings store', () => {
       settingsMock().bindingSave.mockResolvedValue(undefined)
 
       const store = useSettingsStore()
-      const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'worldview' })]
+      const bindings: AgentModelBinding[] = [makeBinding({ agentId: 'novel-worldview' })]
       store.agentBindings = bindings
 
       await store.setDefaultModel('p1:new-default')
@@ -1136,7 +1134,7 @@ describe('settings store', () => {
         defaultModelId: 'p1:new-default',
         defaultThinkingLevel: null,
         bindings: [
-          { agentId: 'worldview', agentName: 'worldview', modelId: 'prov-1:gpt-4' }
+          { agentId: 'novel-worldview', agentName: 'novel-worldview', modelId: 'prov-1:gpt-4' }
         ]
       })
       expect(store.defaultModelId).toBe('p1:new-default')
@@ -1203,7 +1201,7 @@ describe('settings store', () => {
 
       const store = useSettingsStore()
       await store.loadToolBindings()
-      const rows = [{ agentId: 'worldview', bindings: ['read'] }]
+      const rows = [{ agentId: 'novel-worldview', bindings: ['read'] }]
 
       const ok = await store.saveToolBindings(rows)
 
@@ -1224,7 +1222,7 @@ describe('settings store', () => {
       await store.loadToolBindings()
 
       // Should not throw, saving should be reset，勾选态保持原值不回写
-      expect(await store.saveToolBindings([{ agentId: 'worldview', bindings: [] }])).toBe(false)
+      expect(await store.saveToolBindings([{ agentId: 'novel-worldview', bindings: [] }])).toBe(false)
       expect(store.error).toBe('工具绑定写入失败')
       expect(store.toolBindingAgents[0].bindings).toEqual(['read', 'write'])
       expect(store.saving).toBe(false)

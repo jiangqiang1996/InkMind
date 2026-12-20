@@ -735,8 +735,6 @@ let discoverInFlight: Promise<Model[]> | null = null
   const toolBindingGroups = ref<Record<string, string>>({})
   const toolBindingNote = ref<string>(C().agents.bindingNote)
   const toolBindingNoteShell = ref<string>(C().agents.bindingNoteShell)
-  const toolBindingNoteListOnly = ref<string>(C().agents.bindingNoteListOnly)
-  const toolBindingListOnlyGroups = ref<string[]>([])
   const toolBindingsState = ref<ListState>('loading')
   /** 工具目录按分组归拢（分组名真源 C().agents.toolGroups；MCP 组由面板单独整台勾选，不在此列出） */
   const toolBindingToolsByGroup = computed(() => {
@@ -771,8 +769,6 @@ let discoverInFlight: Promise<Model[]> | null = null
       toolBindingGroups.value = result.groups ?? {}
       toolBindingNote.value = result.bindingNote
       toolBindingNoteShell.value = result.bindingNoteShell
-      toolBindingNoteListOnly.value = result.bindingNoteListOnly ?? C().agents.bindingNoteListOnly
-      toolBindingListOnlyGroups.value = [...(result.listOnlyGroups ?? [])]
       toolBindingsState.value = 'loaded'
     } catch (e) {
       if (version !== toolBindingsLoadVersion) return
@@ -1096,8 +1092,6 @@ let discoverInFlight: Promise<Model[]> | null = null
     toolBindingGroups,
     toolBindingNote,
     toolBindingNoteShell,
-    toolBindingNoteListOnly,
-    toolBindingListOnlyGroups,
     toolBindingsState,
     toolBindingToolsByGroup,
     scopeRows,

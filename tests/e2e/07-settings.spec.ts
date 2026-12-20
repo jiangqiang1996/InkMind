@@ -21,10 +21,8 @@ type ToolBindingAgentRow = { agentId: string; agentName: string; factoryBindings
 type ToolBindingsResponse = {
   tools: ToolBindingToolRow[]
   groups: Record<string, string>
-  listOnlyGroups: string[]
   bindingNote: string
   bindingNoteShell: string
-  bindingNoteListOnly: string
   agents: ToolBindingAgentRow[]
 }
 type SettingsWindow = {
@@ -243,19 +241,20 @@ test.describe('TC-07-SC3: 工具绑定表读写', () => {
     expect(result.bindingNoteShell.length).toBeGreaterThan(0)
     expect(result.agents.length).toBeGreaterThan(0)
     // 通用代理与其余内置代理同表逐项维护：绑定表是工具能力的唯一真源，无注册表全集豁免旁路
-    const general = result.agents.find((agent) => agent.agentId === 'general')
+    const general = result.agents.find((agent) => agent.agentId === 'novel-general')
     expect(general).toBeDefined()
     expect(general!.factoryBindings).toContain('delegate_task')
     expect(general!.allowedTools).toContain('read')
-    // 列表页专用分组：小说域代理整组不可绑定，面板据此隐藏
-    expect(result.listOnlyGroups).toContain('global')
+    // 面板提示文案随响应下发
+    expect(result.bindingNote.length).toBeGreaterThan(0)
+    expect(result.bindingNoteShell.length).toBeGreaterThan(0)
   })
 
   test('SC3-002: toolBindingsSave-保存后回读生效，未注册工具名被拒', async () => {
     const before = await ctx.page.evaluate(async () => {
       return await (window as unknown as SettingsWindow).inkmind.settings.toolBindingsGet()
     })
-    const worldview = before.agents.find((agent) => agent.agentId === 'worldview')
+    const worldview = before.agents.find((agent) => agent.agentId === 'novel-worldview')
     expect(worldview).toBeDefined()
     // 系统命令工具族平台双名（pwsh/bash）按出厂语义整对保留：本平台对侧名不在注册表但保存不剔除
     const next = worldview!.bindings.filter((name) => name !== 'web_search')
@@ -263,17 +262,17 @@ test.describe('TC-07-SC3: 工具绑定表读写', () => {
     const result = await ctx.page.evaluate(async (rows) => {
       const w = window as unknown as SettingsWindow
       return await w.inkmind.settings.toolBindingsSave({ rows })
-    }, [{ agentId: 'worldview', bindings: next }])
+    }, [{ agentId: 'novel-worldview', bindings: next }])
     expect(result.success).toBe(true)
 
     const after = await ctx.page.evaluate(async () => {
       return await (window as unknown as SettingsWindow).inkmind.settings.toolBindingsGet()
     })
-    expect(after.agents.find((agent) => agent.agentId === 'worldview')?.bindings).toEqual(next)
+    expect(after.agents.find((agent) => agent.agentId === 'novel-worldview')?.bindings).toEqual(next)
     // 未注册工具名整行拒绝：配置指向不存在的工具会让用户误信已授权
     const rejected = await ctx.page.evaluate(async () => {
       const w = window as unknown as SettingsWindow
-      return await w.inkmind.settings.toolBindingsSave({ rows: [{ agentId: 'worldview', bindings: ['no_such_tool'] }] })
+      return await w.inkmind.settings.toolBindingsSave({ rows: [{ agentId: 'novel-worldview', bindings: ['no_such_tool'] }] })
         .then(() => null, (error: Error) => error.message)
     })
     expect(rejected).toContain('no_such_tool')

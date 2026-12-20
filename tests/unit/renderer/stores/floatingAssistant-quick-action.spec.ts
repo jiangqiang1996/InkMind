@@ -32,7 +32,7 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const agent = {
     chat: vi.fn().mockResolvedValue({ taskId: 'f-1' }),
     abort: vi.fn().mockResolvedValue({ aborted: true, taskIds: [] }),
-    resolveByPath: vi.fn().mockResolvedValue({ agentId: C().agents.writerId, matchedPrefix: '正文/' }),
+    resolveByPath: vi.fn().mockResolvedValue({ agentId: C().agents.novelWriterId, matchedPrefix: '正文/' }),
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
     effectiveModel: vi.fn().mockResolvedValue({ model: null }),
     ...overrides,

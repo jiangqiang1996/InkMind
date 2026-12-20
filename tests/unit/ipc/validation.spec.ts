@@ -220,8 +220,8 @@ describe('optionalModelRef', () => {
 describe('optionalHandoff', () => {
   it('缺省返回 undefined；内置代理 id + 文字稿原样通过', () => {
     expect(optionalHandoff(undefined)).toBeUndefined()
-    expect(optionalHandoff({ fromAgentId: 'writer', text: '用户：看看第三章' }))
-      .toEqual({ fromAgentId: 'writer', text: '用户：看看第三章' })
+    expect(optionalHandoff({ fromAgentId: 'novel-writer', text: '用户：看看第三章' }))
+      .toEqual({ fromAgentId: 'novel-writer', text: '用户：看看第三章' })
   })
 
   it('自定义代理 id 形态同样通过（切换前的身份可能是自定义代理）', () => {
@@ -240,9 +240,9 @@ describe('optionalHandoff', () => {
 
   it('非对象 / 文字稿缺失 / 超长拒绝', () => {
     expect(() => optionalHandoff('nope')).toThrow('上下文交接参数无效')
-    expect(() => optionalHandoff({ fromAgentId: 'writer' })).toThrow('上下文交接内容无效')
+    expect(() => optionalHandoff({ fromAgentId: 'novel-writer' })).toThrow('上下文交接内容无效')
     const over = 'x'.repeat(C().limits.agentHandoffMaxChars + 1)
-    expect(() => optionalHandoff({ fromAgentId: 'writer', text: over })).toThrow('上下文交接内容无效')
+    expect(() => optionalHandoff({ fromAgentId: 'novel-writer', text: over })).toThrow('上下文交接内容无效')
   })
 })
 

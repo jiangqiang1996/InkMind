@@ -36,7 +36,7 @@ describe('check_chapter_titles 异常收口', () => {
       mockCheckChapterTitles.mockRejectedValueOnce(new Error('EIO 读盘失败'))
       const agent = {} as Agent
       setAgentIdentity(agent, {
-        agentId: 'outline',
+        agentId: 'novel-outline',
         cwd,
         agentDir: join(cwd, '.inkmind'),
         scope: { novelId: 'n-title-err', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },

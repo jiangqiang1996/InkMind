@@ -9,7 +9,7 @@ import type { AgentIdentity } from '../../../src/main/agent/dsh-tools'
 
 function identityOf(cwd: string): AgentIdentity {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: `${cwd}/.inkmind`,
     scope: { novelId: 'n', sessionId: 's', taskId: 't', hostSurface: 'novel' },

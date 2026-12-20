@@ -26,7 +26,7 @@ function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const agentMock = {
     chat: vi.fn().mockResolvedValue({ taskId: 'ftask-1' }),
     abort: vi.fn().mockResolvedValue({ aborted: true }),
-    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'writer', matchedPrefix: '正文/' }),
+    resolveByPath: vi.fn().mockResolvedValue({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
     clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
     effectiveModel: vi.fn().mockResolvedValue({ model: null }),
     ...overrides,
@@ -73,14 +73,14 @@ describe('floatingAssistant store', () => {
       const store = useFloatingAssistantStore()
       await store.bindToTab('正文/第一章.txt')
       expect(mock.agent.resolveByPath).toHaveBeenCalledWith({ path: '正文/第一章.txt' })
-      expect(store.boundAgent).toMatchObject({ agentId: 'writer', matchedPrefix: '正文/', locked: true })
+      expect(store.boundAgent).toMatchObject({ agentId: 'novel-writer', matchedPrefix: '正文/', locked: true })
     })
 
     it('目录未映射时兜底为通用代理（locked=false）', async () => {
       setupInkmindMock({ resolveByPath: vi.fn().mockResolvedValue({ agentId: null, matchedPrefix: null }) })
       const store = useFloatingAssistantStore()
       await store.bindToTab('AGENTS.md')
-      expect(store.boundAgent?.agentId).toBe('general')
+      expect(store.boundAgent?.agentId).toBe('novel-general')
       expect(store.boundAgent?.locked).toBe(false)
     })
 
@@ -98,7 +98,7 @@ describe('floatingAssistant store', () => {
       const store = useFloatingAssistantStore()
       await store.bindToTab('正文/第一章.txt')
       // 技能加载结果的行为观测由「斜杠技能」用例覆盖（skillsForAgent 为内部状态，不再导出）
-      expect(mock.skills.forAgent).toHaveBeenCalledWith({ agentId: 'writer' })
+      expect(mock.skills.forAgent).toHaveBeenCalledWith({ agentId: 'novel-writer' })
     })
   })
 
@@ -109,7 +109,7 @@ describe('floatingAssistant store', () => {
       await store.bindToTab('正文/第一章.txt')
       await store.send('帮我润色这一段')
       expect(mock.agent.chat).toHaveBeenCalledWith(expect.objectContaining({
-        agentId: 'writer',
+        agentId: 'novel-writer',
         // 会话键为「前缀:文件路径:UUID」单文件单键形态：同文件复用、跨文件隔离
         sessionId: sessionKey('正文/第一章.txt', '00000000-0000-4000-8000-000000000001'),
         sourcePath: '正文/第一章.txt',
@@ -191,7 +191,7 @@ describe('floatingAssistant store', () => {
       const store = useFloatingAssistantStore()
       await store.bindToTab('正文/第一章.txt')
       await store.send('编排任务')
-      store.appendSubSessionEvent({ taskId: 'ftask-1', subTaskId: 'sub-2', agentId: 'writer', phase: 'error', error: '子会话执行失败' })
+      store.appendSubSessionEvent({ taskId: 'ftask-1', subTaskId: 'sub-2', agentId: 'novel-writer', phase: 'error', error: '子会话执行失败' })
       expect(store.messages[1].subSessions?.[0]).toMatchObject({ status: 'error', error: '子会话执行失败' })
     })
 

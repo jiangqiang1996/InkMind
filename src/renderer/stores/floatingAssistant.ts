@@ -37,13 +37,17 @@ interface FloatingBinding {
 // 悬浮助手会话 ID 前缀单一来源 C().paths.floatingSessionPrefix（与主进程 session-manager 隔离判定同源，
 // 消除双端字面量漂移破坏「浮窗历史仅由 clearSession 清理」契约的风险）
 
-/** 目录未映射或映射解析失败时的兜底绑定：通用代理、不锁定 */
-function fallbackBinding(): FloatingBinding {
-  return { agentId: C().agents.generalId, label: agentLabels()[C().agents.generalId], matchedPrefix: null, locked: false }
-}
-
 export const useFloatingAssistantStore = defineStore('floatingAssistant', () => {
   const aiMode = useAiModeStore()
+  const projectKind = ref<'novel' | 'screenplay'>('novel')
+  function setProjectKind(kind: 'novel' | 'screenplay'): void {
+    projectKind.value = kind
+  }
+  /** 目录未映射或映射解析失败时的兜底绑定：当前作品领域的通用代理、不锁定 */
+  function fallbackBinding(): FloatingBinding {
+    const agentId = projectKind.value === 'screenplay' ? C().agents.screenplayGeneralId : C().agents.novelGeneralId
+    return { agentId, label: agentLabels()[agentId], matchedPrefix: null, locked: false }
+  }
 
   const open = ref(false)
   const boundPath = ref<string | null>(null)
@@ -989,6 +993,8 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
 
   return {
     open,
+    projectKind,
+    setProjectKind,
     boundPath,
     boundAgent,
     selection,

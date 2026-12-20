@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   broadcastNovels: vi.fn(),
   updateToolBindings: vi.fn(async (_dir: string, agentId: string, entries: readonly string[]) => ({
     agentId,
-    label: agentId === 'general' ? '通用代理' : '我的代理',
+    label: agentId === 'novel-general' ? '通用代理' : '我的代理',
     toolNames: [...entries],
     target: 'builtin' as 'builtin' | 'custom',
   })),
@@ -63,7 +63,7 @@ describe('能力清单 · 变更类执行体', () => {
     h.updateToolBindings.mockClear()
     h.updateToolBindings.mockImplementation(async (_dir: string, agentId: string, entries: readonly string[]) => ({
       agentId,
-      label: agentId === 'general' ? '通用代理' : '我的代理',
+      label: agentId === 'novel-general' ? '通用代理' : '我的代理',
       toolNames: [...entries],
       target: 'builtin' as 'builtin' | 'custom',
     }))
@@ -125,10 +125,10 @@ describe('能力清单 · 变更类执行体', () => {
   it('update_tool_bindings：委派统一编排器并广播工具绑定变更', async () => {
     const capability = capabilityOf('update_tool_bindings')
     expect(capability).toBeTruthy()
-    const result = await capability!.run({ agentId: 'general', toolNames: ['read', 'write'] }) as { agentId: string; toolNames: string[] }
-    expect(h.updateToolBindings).toHaveBeenCalledWith(join('/ws', '.inkmind'), 'general', ['read', 'write'])
+    const result = await capability!.run({ agentId: 'novel-general', toolNames: ['read', 'write'] }) as { agentId: string; toolNames: string[] }
+    expect(h.updateToolBindings).toHaveBeenCalledWith(join('/ws', '.inkmind'), 'novel-general', ['read', 'write'])
     expect(h.broadcastConfig).toHaveBeenCalledWith('skillBindings')
-    expect(result).toEqual({ agentId: 'general', toolNames: ['read', 'write'] })
+    expect(result).toEqual({ agentId: 'novel-general', toolNames: ['read', 'write'] })
   })
 
   it('update_tool_bindings：自定义代理按 customAgents 广播（面板刷新域不同）', async () => {
@@ -150,9 +150,9 @@ describe('能力清单 · 变更类执行体', () => {
 
   it('update_tool_bindings：缺 toolNames / 非字符串数组即拒绝（不得静默清空该代理绑定）', async () => {
     const capability = capabilityOf('update_tool_bindings')
-    await expect(capability!.run({ agentId: 'general' })).rejects.toThrow(/工具名清单无效/)
-    await expect(capability!.run({ agentId: 'general', toolNames: 'read' })).rejects.toThrow(/工具名清单无效/)
-    await expect(capability!.run({ agentId: 'general', toolNames: ['read', 1] })).rejects.toThrow(/工具名清单无效/)
+    await expect(capability!.run({ agentId: 'novel-general' })).rejects.toThrow(/工具名清单无效/)
+    await expect(capability!.run({ agentId: 'novel-general', toolNames: 'read' })).rejects.toThrow(/工具名清单无效/)
+    await expect(capability!.run({ agentId: 'novel-general', toolNames: ['read', 1] })).rejects.toThrow(/工具名清单无效/)
     expect(h.updateToolBindings).not.toHaveBeenCalled()
   })
 

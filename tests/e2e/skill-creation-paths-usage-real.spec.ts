@@ -134,7 +134,7 @@ test.beforeAll(async () => {
   if (!target) return
   session = await launchElectronSession('skill-creation-paths-usage-real')
   // 通用代理恒可见全部技能（手动投放与安装途径据此可用）
-  await seedRealModelConfig(session, target, { agentIds: ['global', 'general'] })
+  await seedRealModelConfig(session, target, { agentIds: ['global', 'novel-general'] })
   listPage = session.page
   await createNovelViaUI(listPage, NOVEL)
   const opening = session.app.waitForEvent('window')

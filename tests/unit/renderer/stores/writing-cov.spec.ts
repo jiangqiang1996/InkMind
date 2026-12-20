@@ -98,7 +98,7 @@ describe('writing store — 覆盖率补充', () => {
     const store = useWritingStore()
     store.batchTargets = [{ path: 'a.txt', checked: true }]
     mockBatchGenerate.mockResolvedValue({ taskId, accepted: true })
-    expect(await store.startBatch('writer', '生成')).toBe('accepted')
+    expect(await store.startBatch('novel-writer', '生成')).toBe('accepted')
     return store
   }
 
@@ -128,7 +128,7 @@ describe('writing store — 覆盖率补充', () => {
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockResolvedValue(null)
 
-      expect(await store.startBatch('writer', '生成')).toBe('rejected')
+      expect(await store.startBatch('novel-writer', '生成')).toBe('rejected')
 
       expect(store.batchError).toBe(C().uiMessages.batchMissingTaskId)
       expect(store.isBatchRunning).toBe(false)
@@ -142,7 +142,7 @@ describe('writing store — 覆盖率补充', () => {
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockResolvedValue({})
 
-      expect(await store.startBatch('writer', '生成')).toBe('rejected')
+      expect(await store.startBatch('novel-writer', '生成')).toBe('rejected')
 
       expect(store.batchError).toBe(C().uiMessages.batchMissingTaskId)
       expect(store.isBatchRunning).toBe(false)
@@ -155,7 +155,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
 
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       // 终态帧早于 invoke 响应：暂存待绑定，batchTaskId 仍为 null
       progressCallback!(makeProgress({ settled: true, completedFiles: 5, totalFiles: 5 }))
@@ -180,7 +180,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
 
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       progressCallback!(makeProgress({ taskId: 'ghost-task', completedFiles: 3, totalFiles: 5 }))
 
@@ -201,7 +201,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
 
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       progressCallback!(makeProgress({ taskId: 'ghost-task', settled: true, completedFiles: 5, totalFiles: 5 }))
 
@@ -227,7 +227,7 @@ describe('writing store — 覆盖率补充', () => {
       // 下一轮受理窗口内：已归档 ID 的帧不得再被当作本轮早到帧
       const nextGate = Promise.withResolvers<{ taskId: string; accepted: true }>()
       mockBatchGenerate.mockReturnValue(nextGate.promise)
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       progressCallback!(makeProgress({ taskId: 'task-1', completedFiles: 1, totalFiles: 5 }))
       expect(store.batchProgress).toBeNull()
@@ -246,7 +246,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
 
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       expect(store.batchTaskId).toBeNull()
 
@@ -274,7 +274,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
 
-      const pending = store.startBatch('writer', '生成')
+      const pending = store.startBatch('novel-writer', '生成')
       await vi.waitFor(() => expect(store.isBatchRunning).toBe(true))
       await store.cancelBatch()
 
@@ -495,7 +495,7 @@ describe('writing store — 覆盖率补充', () => {
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockResolvedValue({ taskId: 'task-1', accepted: true })
 
-      await expect(store.startBatch('writer', '生成')).resolves.toBe('accepted')
+      await expect(store.startBatch('novel-writer', '生成')).resolves.toBe('accepted')
 
       // 任务绑定留痕已发生（控制台不落盘时也能凭日志文件定位）
       expect(logWrite).toHaveBeenCalledWith('warn', expect.stringContaining('任务已绑定'), 'writing-store')
@@ -510,7 +510,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockResolvedValue({ taskId: 'task-1', accepted: true })
-      await expect(store.startBatch('writer', '生成')).resolves.toBe('accepted')
+      await expect(store.startBatch('novel-writer', '生成')).resolves.toBe('accepted')
 
       // 中止响应被卡住：模拟主进程迟迟不确认
       const abortGate = Promise.withResolvers<{ aborted: boolean }>()
@@ -536,7 +536,7 @@ describe('writing store — 覆盖率补充', () => {
       const store = useWritingStore()
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockResolvedValue({ taskId: 'task-2', accepted: true })
-      await expect(store.startBatch('writer', '生成')).resolves.toBe('accepted')
+      await expect(store.startBatch('novel-writer', '生成')).resolves.toBe('accepted')
 
       const abortGate = Promise.withResolvers<{ aborted: boolean }>()
       mockAgentAbort.mockReturnValue(abortGate.promise)
@@ -563,7 +563,7 @@ describe('writing store — 覆盖率补充', () => {
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockRejectedValueOnce(new Error('批量通道断开'))
 
-      expect(await store.startBatch('writer', '旧任务')).toBe('rejected')
+      expect(await store.startBatch('novel-writer', '旧任务')).toBe('rejected')
 
       expect(store.batchError).toBe('批量通道断开')
       expect(store.isBatchRunning).toBe(false)
@@ -576,7 +576,7 @@ describe('writing store — 覆盖率补充', () => {
       store.batchTargets = [{ path: 'a.txt', checked: true }]
       mockBatchGenerate.mockRejectedValueOnce('裸字符串抛值')
 
-      expect(await store.startBatch('writer', '任务')).toBe('rejected')
+      expect(await store.startBatch('novel-writer', '任务')).toBe('rejected')
 
       expect(store.batchError).toBe('裸字符串抛值')
       expect(store.isBatchRunning).toBe(false)

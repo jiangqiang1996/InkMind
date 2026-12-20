@@ -28,7 +28,7 @@ vi.mock('../../../../src/renderer/composables/discrete', () => ({
 
 // 会话键前缀与默认代理 id（取值真源 defaults/constants.json；setup 已填充出厂常量）
 const SESSION_PREFIX = C().storageKeys.chatSessionPrefix
-const GENERAL_ID = C().agents.generalId
+const GENERAL_ID = C().agents.novelGeneralId
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface StorageStub {
@@ -50,7 +50,14 @@ function createStorageStub(): StorageStub {
 let storage: StorageStub
 
 function makeAgent(agentId: AgentId): AgentMeta {
-  return { agentId, label: agentId, directory: null, trigger: 'manual', kind: 'builtin' }
+  return {
+    agentId,
+    label: agentId,
+    directory: null,
+    trigger: 'manual',
+    kind: 'builtin',
+    domain: agentId.startsWith('screenplay-') ? 'screenplay' : agentId === 'global' ? 'global' : 'novel',
+  }
 }
 
 let msgSeq = 0
@@ -70,7 +77,7 @@ function sessionIdOf(payload: unknown): string {
 function stubInkmind(agentOverrides: Record<string, unknown> = {}) {
   const inkmind = {
     agent: {
-      list: vi.fn().mockResolvedValue({ agents: [makeAgent('general'), makeAgent('writer'), makeAgent('character')] }),
+      list: vi.fn().mockResolvedValue({ agents: [makeAgent('novel-general'), makeAgent('novel-writer'), makeAgent('novel-character')] }),
       chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 't1', accepted: true }),
       switch: vi.fn().mockImplementation(async (req: { agentId: AgentId }) => ({ switched: true, agentId: req.agentId })),
       abort: vi.fn().mockResolvedValue({ aborted: true }),
@@ -79,7 +86,7 @@ function stubInkmind(agentOverrides: Record<string, unknown> = {}) {
       effectiveModel: vi.fn().mockResolvedValue({ model: null }),
       ...agentOverrides,
     },
-    skills: { forAgent: vi.fn().mockResolvedValue({ skills: [{ id: 'outline', name: '大纲', description: '' }] }) },
+    skills: { forAgent: vi.fn().mockResolvedValue({ skills: [{ id: 'novel-outline', name: '大纲', description: '' }] }) },
     workspace: {
       prepareContextSelection: vi.fn(async ({ paths }: { paths: string[] }) => ({ files: paths, skipped: [], selectionId: 'selection-1' })),
     },
@@ -213,7 +220,7 @@ describe('chat store — 代理/技能加载补充', () => {
 
   it('reloadSkills：重载当前代理技能并覆盖旧列表', async () => {
     const { store, inkmind } = await freshChat()
-    expect(store.skillsForAgent).toEqual([{ id: 'outline', name: '大纲', description: '' }])
+    expect(store.skillsForAgent).toEqual([{ id: 'novel-outline', name: '大纲', description: '' }])
 
     const rebound = [{ id: 'foreshadow', name: '伏笔', description: '' }]
     inkmind.skills.forAgent = vi.fn().mockResolvedValue({ skills: rebound })
@@ -403,35 +410,35 @@ describe('chat store — newSession/switchAgent 拒绝与世代守卫', () => {
   it('快速连切代理：陈旧成功响应经世代守卫丢弃，仅最新切换落地', async () => {
     const { store, inkmind } = await freshChat()
 
-    const p1 = store.switchAgent('writer')
-    const p2 = store.switchAgent('character')
+    const p1 = store.switchAgent('novel-writer')
+    const p2 = store.switchAgent('novel-character')
     await Promise.all([p1, p2])
 
     expect(inkmind.agent.switch).toHaveBeenCalledTimes(2)
     // 陈旧响应不得把 currentAgent 回写为 writer
-    expect(store.currentAgent?.agentId).toBe('character')
+    expect(store.currentAgent?.agentId).toBe('novel-character')
   })
 
   it('快速连切代理：陈旧切换失败不弹错，避免误导用户', async () => {
     const { store, inkmind } = await freshChat()
     let rejectWriter: ((e: Error) => void) | undefined
     inkmind.agent.switch = vi.fn((req: { agentId: AgentId }) => {
-      if (req.agentId !== 'writer') return Promise.resolve({ switched: true, agentId: req.agentId })
+      if (req.agentId !== 'novel-writer') return Promise.resolve({ switched: true, agentId: req.agentId })
       // 陈旧请求门闩：待最新切换落地后由测试主体手动置败
       const gate = Promise.withResolvers<{ switched: boolean; agentId: AgentId }>()
       rejectWriter = gate.reject
       return gate.promise
     })
 
-    const p1 = store.switchAgent('writer')
-    const p2 = store.switchAgent('character')
+    const p1 = store.switchAgent('novel-writer')
+    const p2 = store.switchAgent('novel-character')
     await p2
     // 最新切换已落地后，陈旧请求才失败
     rejectWriter!(new Error('ipc down'))
     await p1
 
     expect(discreteMessage.error).not.toHaveBeenCalled()
-    expect(store.currentAgent?.agentId).toBe('character')
+    expect(store.currentAgent?.agentId).toBe('novel-character')
   })
 })
 
@@ -484,7 +491,7 @@ describe('chat store — 诊断日志门控与防御分支', () => {
     const { store, inkmind } = await freshChat()
     inkmind.agent.switch = vi.fn().mockResolvedValue({ switched: false, reason: 'workspace_locked' })
 
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
 
     // reason 缺失或未知拒绝原因兜底：切换失败必须可见（点了没反应即误导）
     expect(discreteMessage.error).toHaveBeenCalledWith(C().uiMessages.switchAgentFailed)
@@ -540,6 +547,7 @@ describe('chat store — 内置命令互斥槽', () => {
   it('命令在途：sendMessage 被节流提示拒绝，不发起对话 IPC', async () => {
     const { store, inkmind } = await freshChat()
     store.setNovelId('novel-cmd')
+    await store.loadAgents()
     store.beginCommand()
 
     expect(await store.sendMessage('你好')).toBe(false)
@@ -551,6 +559,7 @@ describe('chat store — 内置命令互斥槽', () => {
   it('命令在途：newSession 与 switchAgent 均以可见提示拒绝且不动现场', async () => {
     const { store, inkmind } = await freshChat()
     store.setNovelId('novel-cmd2')
+    await store.loadAgents()
     const persisted = storage.map.get(`${SESSION_PREFIX}novel-cmd2`)
     store.messages = [makeMessage('user', '保留我')]
     store.beginCommand()
@@ -560,7 +569,7 @@ describe('chat store — 内置命令互斥槽', () => {
     expect(store.messages).toHaveLength(1)
     expect(storage.map.get(`${SESSION_PREFIX}novel-cmd2`)).toBe(persisted)
 
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     expect(discreteMessage.warning).toHaveBeenCalledWith('当前命令仍在执行，完成后再切换代理。')
     expect(store.currentAgent?.agentId).toBe(GENERAL_ID)
     expect(inkmind.agent.switch).not.toHaveBeenCalled()
@@ -667,6 +676,22 @@ describe('chat store — 选区 ticket 与历史产物销毁', () => {
 
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
     expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('历史会话产物销毁失败'))).toBe(true)
+  })
+
+  it('markTranscriptDirty 标脏并触发当前会话防抖落盘', async () => {
+    const { store } = await freshChat()
+    store.setNovelId('novel-dirty')
+    await store.loadAgents()
+    storage.setItem.mockClear()
+    vi.useFakeTimers()
+    try {
+      store.messages = [makeMessage('user', '需要落盘的内容')]
+      store.markTranscriptDirty()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(storage.setItem).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('openHistory 未绑定小说时早退：不打开历史面板', async () => {
@@ -799,6 +824,7 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     const forkSession = vi.fn().mockResolvedValue({ success: true, boundary: 0 })
     const { store, inkmind } = await freshChat({ forkSession })
     store.setNovelId('novel-act-edit')
+    await store.loadAgents()
     const first = makeMessage('user', '旧文本', { forkTargetId: 'p-1' })
     const answer = makeMessage('assistant', '旧回答', { taskId: 't-old' })
     store.messages = [first, answer]
@@ -847,6 +873,7 @@ describe('chat store — 消息操作（回退 / 编辑 / 重新生成 / 分支 
     const forkSession = vi.fn().mockResolvedValue({ success: true, boundary: -1 })
     const { store, inkmind } = await freshChat({ forkSession })
     store.setNovelId('novel-act-regenerate')
+    await store.loadAgents()
     const first = makeMessage('user', '  保留首尾空格的原文  ', { forkTargetId: 'p-1' })
     const answer = makeMessage('assistant', '旧回答', { taskId: 't-old' })
     store.messages = [first, answer]
@@ -1309,6 +1336,7 @@ describe('chat store — 会话轮换闸', () => {
   it('newSession 在途：发送/切历史/切代理均被轮换闸拒绝并提示', async () => {
     const { store, inkmind } = await freshChat()
     store.setNovelId('novel-rot-gate')
+    await store.loadAgents()
     store.messages = [makeMessage('user', '旧消息')]
     store.flushPersistTranscript()
     const oldId = store.sessionId
@@ -1319,7 +1347,7 @@ describe('chat store — 会话轮换闸', () => {
     const clearing = store.newSession()
     expect(await store.sendMessage('新输入')).toBe(false)
     expect(await store.switchHistorySession(oldId)).toBe(false)
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     await store.newSession()
 
     expect(discreteWarnThrottled).toHaveBeenCalledWith('chat-rotating', C().uiMessages.aiMutexBusy)

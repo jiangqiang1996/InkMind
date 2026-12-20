@@ -170,7 +170,7 @@ describe('generate_image 工具绑定执法（guard 第二道）', () => {
     const guard = captureGuard()
     const agent = {} as Agent
     setAgentIdentity(agent, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd: '/ws/我的小说',
       agentDir: '/ws/我的小说/.inkmind',
       scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
@@ -268,7 +268,7 @@ function runEdit(
 ): Promise<string> {
   const agent = {} as Agent
   setAgentIdentity(agent, {
-    agentId: 'screenwriter',
+    agentId: 'screenplay-writer',
     cwd: process.cwd(),
     agentDir: '/ws/我的小说/.inkmind',
     scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
@@ -418,7 +418,7 @@ describe('generate_image image-edit mode', () => {
     })
     const agent = {} as Agent
     setAgentIdentity(agent, {
-      agentId: 'screenwriter',
+      agentId: 'screenplay-writer',
       cwd: '/ws/我的小说',
       agentDir: '/ws/我的小说/.inkmind',
       scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },
@@ -427,7 +427,7 @@ describe('generate_image image-edit mode', () => {
     expect(guard!({ name: 'generate_image', agent } as never)).toBeUndefined()
 
     setAgentIdentity(agent, {
-      agentId: 'screenwriter',
+      agentId: 'screenplay-writer',
       cwd: '/ws/我的小说',
       agentDir: '/ws/我的小说/.inkmind',
       scope: { novelId: 'n1', sessionId: 's', taskId: 't', hostSurface: 'novel' },

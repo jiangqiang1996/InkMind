@@ -34,14 +34,12 @@ function toolBindingsResponse(overrides: Partial<ToolBindingsResponse> = {}): To
     bindingNote: '未勾选的工具对该代理完全不可见',
     bindingNoteShell: '系统命令工具可以让模型执行任意本机命令',
     agents: [{
-      agentId: 'writer',
+      agentId: 'novel-writer',
       agentName: '正文创作代理',
       factoryBindings: ['read'],
       bindings: ['read'],
       allowedTools: ['read'],
     }],
-    listOnlyGroups: ['global'],
-    bindingNoteListOnly: '列表页专用工具组不向小说工作台内的代理展示',
     ...overrides,
   }
 }
@@ -109,7 +107,7 @@ describe('settings store：工具绑定与技能管理', () => {
     const { useSettingsStore } = await import('../../../../src/renderer/stores/settings')
     const store = useSettingsStore()
     await store.loadToolBindings()
-    const rows = [{ agentId: 'writer', bindings: ['read', 'write'] }]
+    const rows = [{ agentId: 'novel-writer', bindings: ['read', 'write'] }]
     expect(await store.saveToolBindings(rows)).toBe(true)
     // 保存成功按提交值回写勾选态
     expect(store.toolBindingAgents[0].bindings).toEqual(['read', 'write'])
@@ -164,7 +162,7 @@ describe('floatingAssistant store：错误与边界路径', () => {
       agent: {
         chat: vi.fn().mockResolvedValue({ taskId: 'f1' }),
         abort: vi.fn().mockResolvedValue({ aborted: true }),
-        resolveByPath: vi.fn().mockResolvedValue({ agentId: 'writer', matchedPrefix: '正文/' }),
+        resolveByPath: vi.fn().mockResolvedValue({ agentId: 'novel-writer', matchedPrefix: '正文/' }),
         effectiveModel: vi.fn().mockResolvedValue({ model: null }),
         ...overrides,
       },
@@ -210,7 +208,7 @@ describe('floatingAssistant store：错误与边界路径', () => {
     const { store } = await fresh()
     await store.send('hello')
     const before = JSON.stringify(store.messages)
-    store.appendSubSessionEvent({ taskId: 'unknown', subTaskId: 's', agentId: 'writer', phase: 'delta', delta: 'x' })
+    store.appendSubSessionEvent({ taskId: 'unknown', subTaskId: 's', agentId: 'novel-writer', phase: 'delta', delta: 'x' })
     expect(JSON.stringify(store.messages)).toBe(before)
   })
 
@@ -220,8 +218,8 @@ describe('floatingAssistant store：错误与边界路径', () => {
   it('子会话 done 前无文本时用 summary 填充', async () => {
     const { store } = await fresh()
     await store.send('编排')
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub', agentId: 'writer', phase: 'done', summary: '完整摘要' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'f1', subTaskId: 'sub', agentId: 'novel-writer', phase: 'done', summary: '完整摘要' })
     const card = store.messages[1].subSessions?.[0]
     expect(card?.status).toBe('done')
     expect(card?.text).toBe('完整摘要')
@@ -245,7 +243,7 @@ describe('floatingAssistant store：错误与边界路径', () => {
     // resolveByPath 挂起期间切走（绑定置空）
     await store2.bindToTab(null)
     // 晚到的解析结果在切走之后才到达
-    resolve({ agentId: 'writer', matchedPrefix: '正文/' })
+    resolve({ agentId: 'novel-writer', matchedPrefix: '正文/' })
     await pending
     expect(store2.boundPath).toBeNull()
     // 晚到的解析结果不得覆盖已切走的状态
@@ -257,9 +255,9 @@ describe('chat store：辅助路径', () => {
   function inkmindForChat() {
     return {
       agent: {
-        list: vi.fn().mockResolvedValue({ agents: [{ agentId: 'general', label: '通用代理', directory: null, trigger: 'manual' }] }),
+        list: vi.fn().mockResolvedValue({ agents: [{ agentId: 'novel-general', label: '通用代理', directory: null, trigger: 'manual' }] }),
         chat: vi.fn().mockResolvedValue({ taskId: 't1' }),
-        switch: vi.fn().mockResolvedValue({ agentId: 'writer', switched: true }),
+        switch: vi.fn().mockResolvedValue({ agentId: 'novel-writer', switched: true }),
         abort: vi.fn().mockResolvedValue({ aborted: true }),
         newSession: vi.fn().mockResolvedValue({ rotated: true }),
         clearSession: vi.fn().mockImplementation(async (data: { sessionId?: string }) => ({ discarded: data.sessionId ? [data.sessionId] : [] })),
@@ -285,7 +283,7 @@ describe('chat store：辅助路径', () => {
     expect(store.hasActiveChat).toBe(true)
     await store.newSession()
     expect(inkmind.agent.abort).toHaveBeenCalledWith({ taskId: 't1' })
-    expect(inkmind.agent.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'general', sessionId: expect.any(String) }))
+    expect(inkmind.agent.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'novel-general', sessionId: expect.any(String) }))
     expect(store.messages).toEqual([])
     expect(store.chatState).toBe('idle')
     expect(store.activeTaskId).toBeNull()

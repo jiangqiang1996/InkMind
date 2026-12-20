@@ -102,15 +102,15 @@ describe('registerAgentIpc', () => {
     it('novelId 为 null 时抛出异常', async () => {
       getNovelIdByWebContents.mockReturnValue(null)
       const handler = getHandler('agent:chat')
-      await expect(handler({ sender: {} }, { agentId: 'general', text: 'hello' })).rejects.toThrow('小说窗口未打开')
+      await expect(handler({ sender: {} }, { agentId: 'novel-general', text: 'hello' })).rejects.toThrow('小说窗口未打开')
     })
 
     it('验证并调用 sessionManager.chat', async () => {
       mockSessionManager.chat.mockResolvedValue({ reply: 'hi' })
       const handler = getHandler('agent:chat')
-      const result = await handler({ sender: {} }, { agentId: 'general', text: 'hello' })
+      const result = await handler({ sender: {} }, { agentId: 'novel-general', text: 'hello' })
       expect(result).toEqual({ reply: 'hi' })
-      expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ agentId: 'general', text: 'hello' }))
+      expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({ agentId: 'novel-general', text: 'hello' }))
     })
 
     it('从自定义代理切走后的 handoff 不在入口被拒（fromAgentId 为自定义代理 id 形态）', async () => {
@@ -119,7 +119,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.chat.mockResolvedValue({ reply: 'ok' })
       const handler = getHandler('agent:chat')
       await handler({ sender: {} }, {
-        agentId: 'writer',
+        agentId: 'novel-writer',
         text: '继续写',
         handoff: { fromAgentId: 'my-novel-coach', text: '用户：上一轮的对话\n\n助手：上一轮的回复' },
       })
@@ -134,16 +134,16 @@ describe('registerAgentIpc', () => {
     it('novelId 为 null 时抛出异常（窗口归属先于作用域裁决）', async () => {
       getNovelIdByWebContents.mockReturnValue(null)
       const handler = getHandler('agent:switch')
-      await expect(handler({ sender: {} }, { agentId: 'writer' })).rejects.toThrow('小说窗口未打开')
+      await expect(handler({ sender: {} }, { agentId: 'novel-writer' })).rejects.toThrow('小说窗口未打开')
       expect(mockSessionManager.switchAgent).not.toHaveBeenCalled()
     })
 
     it('调用 sessionManager.switchAgent', async () => {
       mockSessionManager.switchAgent.mockResolvedValue({ success: true })
       const handler = getHandler('agent:switch')
-      const result = await handler({ sender: {} }, { agentId: 'writer' })
+      const result = await handler({ sender: {} }, { agentId: 'novel-writer' })
       expect(result).toEqual({ success: true })
-      expect(mockSessionManager.switchAgent).toHaveBeenCalledWith('novel-1', 'writer', undefined)
+      expect(mockSessionManager.switchAgent).toHaveBeenCalledWith('novel-1', 'novel-writer', undefined)
     })
   })
 
@@ -151,9 +151,9 @@ describe('registerAgentIpc', () => {
     it('调用 sessionManager.newSession', async () => {
       mockSessionManager.newSession.mockResolvedValue({ sessionId: 's1' })
       const handler = getHandler('agent:new-session')
-      const result = await handler({ sender: {} }, { agentId: 'writer' })
+      const result = await handler({ sender: {} }, { agentId: 'novel-writer' })
       expect(result).toEqual({ sessionId: 's1' })
-      expect(mockSessionManager.newSession).toHaveBeenCalledWith('novel-1', 'writer', undefined)
+      expect(mockSessionManager.newSession).toHaveBeenCalledWith('novel-1', 'novel-writer', undefined)
     })
 
     it('agentId 可选', async () => {
@@ -215,10 +215,10 @@ describe('registerAgentIpc', () => {
 
   describe('agent:resolve-by-path', () => {
     it('调用 sessionManager.resolveByPath', async () => {
-      mockSessionManager.resolveByPath.mockResolvedValue({ agentId: 'writer' })
+      mockSessionManager.resolveByPath.mockResolvedValue({ agentId: 'novel-writer' })
       const handler = getHandler('agent:resolve-by-path')
       const result = await handler({ sender: {} }, { path: '正文/ch1.md' })
-      expect(result).toEqual({ agentId: 'writer' })
+      expect(result).toEqual({ agentId: 'novel-writer' })
       expect(mockSessionManager.resolveByPath).toHaveBeenCalledWith('novel-1', '正文/ch1.md')
     })
   })
@@ -272,7 +272,7 @@ describe('registerAgentIpc', () => {
 
   describe('agent:list', () => {
     it('调用 sessionManager.listAgents', async () => {
-      const agents = [{ agentId: 'writer', label: '写作代理' }]
+      const agents = [{ agentId: 'novel-writer', label: '写作代理' }]
       mockSessionManager.listAgents.mockResolvedValue(agents)
       const handler = getHandler('agent:list')
       const result = await handler({ sender: {} })
@@ -325,13 +325,13 @@ describe('registerAgentIpc', () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       // draftMode / autoConfirm 随审阅车道一并退役：即便请求携带也不得进入会话载荷
       const result = await getHandler('agent:batch-generate')({ sender: {} }, {
-        agentId: 'writer', targets: [{ path: `${C().dirNames.mainText}/ch1.md`, description: '第一章简介 $&' }], draftMode: true, autoConfirm: true,
+        agentId: 'novel-writer', targets: [{ path: `${C().dirNames.mainText}/ch1.md`, description: '第一章简介 $&' }], draftMode: true, autoConfirm: true,
       })
       expect(result).toEqual({ accepted: true })
       const payload = mockSessionManager.chat.mock.calls[0][1] as Record<string, unknown>
       expect(payload).not.toHaveProperty('draftMode')
       expect(payload).not.toHaveProperty('autoConfirm')
-      expect(payload).toMatchObject({ agentId: 'writer', actionType: 'generate', batchTargets: [{ path: `${C().dirNames.mainText}/ch1.md` }] })
+      expect(payload).toMatchObject({ agentId: 'novel-writer', actionType: 'generate', batchTargets: [{ path: `${C().dirNames.mainText}/ch1.md` }] })
       // 描述是自由文本：模板替换不得把 $& 当替换模式二次解释
       expect(String(payload.text)).toContain('第一章简介 $&')
     })
@@ -339,20 +339,20 @@ describe('registerAgentIpc', () => {
     it('设计目标同样直接受理（无任何章节级门禁）', async () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await expect(getHandler('agent:batch-generate')({ sender: {} }, {
-        agentId: 'writer', targets: [{ path: '设计/世界观.md' }],
+        agentId: 'novel-writer', targets: [{ path: '设计/世界观.md' }],
       })).resolves.toEqual({ accepted: true })
     })
 
     it('targets 为空时拒绝', async () => {
       const handler = getHandler('agent:batch-generate')
-      await expect(handler({ sender: {} }, { agentId: 'writer', instruction: 'x', targets: [] }))
+      await expect(handler({ sender: {} }, { agentId: 'novel-writer', instruction: 'x', targets: [] }))
         .rejects.toThrow('批量目标参数无效')
     })
 
     it('targets 超过 50 个时拒绝', async () => {
       const handler = getHandler('agent:batch-generate')
       const targets = Array.from({ length: 51 }, (_, i) => ({ path: `正文/ch${i}.md` }))
-      await expect(handler({ sender: {} }, { agentId: 'writer', instruction: 'x', targets }))
+      await expect(handler({ sender: {} }, { agentId: 'novel-writer', instruction: 'x', targets }))
         .rejects.toThrow('批量目标参数无效')
     })
 
@@ -364,7 +364,7 @@ describe('registerAgentIpc', () => {
       // 请求直接受理，两个退役字段既不校验也不透传
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       await expect(handler({ sender: {} }, {
-        agentId: 'writer', instruction: 'x',
+        agentId: 'novel-writer', instruction: 'x',
         targets: [{ path: '设计/世界观.md' }],
         autoConfirm: 'yes',
         draftMode: 'true',
@@ -380,7 +380,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       const handler = getHandler('agent:article-rewrite')
       const data = {
-        agentId: 'writer',
+        agentId: 'novel-writer',
         sourcePath: '正文/ch1.md',
         options: { style: 'preserve', perspective: 'preserve', tense: 'preserve', lengthControl: 'preserve' },
         instruction: 'rewrite article'
@@ -388,7 +388,7 @@ describe('registerAgentIpc', () => {
       const result = await handler({ sender: {} }, data)
       expect(result).toEqual({ accepted: true })
       expect(mockSessionManager.chat).toHaveBeenCalledWith('novel-1', expect.objectContaining({
-        agentId: 'writer',
+        agentId: 'novel-writer',
         actionType: 'rewrite',
         sourcePath: '正文/ch1.md',
         sessionId: 'rewrite:正文/ch1.md',
@@ -399,7 +399,7 @@ describe('registerAgentIpc', () => {
       mockSessionManager.chat.mockResolvedValue({ accepted: true })
       const handler = getHandler('agent:article-rewrite')
       const data = {
-        agentId: 'writer',
+        agentId: 'novel-writer',
         sourcePath: '正文/ch1.md',
         options: { style: 'ornate', perspective: 'first-person', tense: 'past', lengthControl: 'custom', customLengthPercent: 200 }
       }
@@ -413,7 +413,7 @@ describe('registerAgentIpc', () => {
 
     it('customLengthPercent 越界时拒绝（生效域 [50, 200]，与 UI 滑块一致）', async () => {
       const handler = getHandler('agent:article-rewrite')
-      const base = { agentId: 'writer', sourcePath: '正文/ch1.md', options: { style: 'preserve', perspective: 'preserve', tense: 'preserve', lengthControl: 'custom' } }
+      const base = { agentId: 'novel-writer', sourcePath: '正文/ch1.md', options: { style: 'preserve', perspective: 'preserve', tense: 'preserve', lengthControl: 'custom' } }
       await expect(handler({ sender: {} }, { ...base, options: { ...base.options, customLengthPercent: 49 } }))
         .rejects.toThrow('自定义长度参数无效')
       await expect(handler({ sender: {} }, { ...base, options: { ...base.options, customLengthPercent: 201 } }))
@@ -423,7 +423,7 @@ describe('registerAgentIpc', () => {
     it('非法枚举选项被拒绝', async () => {
       const handler = getHandler('agent:article-rewrite')
       await expect(handler({ sender: {} }, {
-        agentId: 'writer', sourcePath: '正文/ch1.md',
+        agentId: 'novel-writer', sourcePath: '正文/ch1.md',
         options: { style: 'invalid', perspective: 'preserve', tense: 'preserve', lengthControl: 'preserve' },
       })).rejects.toThrow('文章重写选项无效')
     })
@@ -458,7 +458,7 @@ describe('registerAgentIpc', () => {
     it('无存活会话：经 SessionManager 完整装配临时会话执行后销毁并清理写入归属', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('writer')
+      mockSessionManager.resolveSessionAgent.mockReturnValue('novel-writer')
       const runCommand = vi.fn().mockResolvedValue({ success: true, output: '压缩完成' })
       const dispose = vi.fn().mockResolvedValue(undefined)
       mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose })
@@ -468,13 +468,13 @@ describe('registerAgentIpc', () => {
       // 建临时会话前先释放同键空闲保留句柄（否则 resume/create 同名冲突）
       expect(mockSessionManager.releaseRetainedSession).toHaveBeenCalledWith('novel-1', 's1')
       // 首个交互就是命令时也登记持久键，之后切代理不会 resume 到旧稳定键
-      expect(mockSessionManager.registerCommandSession).toHaveBeenCalledWith('novel-1', 's1', '/novel', 'writer')
+      expect(mockSessionManager.registerCommandSession).toHaveBeenCalledWith('novel-1', 's1', '/novel', 'novel-writer')
       // 完整身份装配（scope/身份/直写车道）交给 SessionManager，不在 IPC 层裸建会话
       expect(mockSessionManager.createCommandSession).toHaveBeenCalledWith(expect.objectContaining({
         novelId: 'novel-1',
         sessionId: 's1',
         cwd: '/novel',
-        agentId: 'writer',
+        agentId: 'novel-writer',
         persistentId: 'inkmind:novel-1::s1',
         sandboxMode: expect.any(String),
       }))
@@ -502,7 +502,7 @@ describe('registerAgentIpc', () => {
     it('命令执行失败仍即时销毁临时会话并清理写入归属', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
+      mockSessionManager.resolveSessionAgent.mockReturnValue('novel-general')
       const dispose = vi.fn().mockResolvedValue(undefined)
       mockSessionManager.createCommandSession.mockResolvedValue({
         runCommand: vi.fn().mockResolvedValue({ success: false, error: '没有可压缩的历史' }),
@@ -518,7 +518,7 @@ describe('registerAgentIpc', () => {
     it('建会话失败不留下写入归属，也不销毁未建成的会话', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
+      mockSessionManager.resolveSessionAgent.mockReturnValue('novel-general')
       mockSessionManager.createCommandSession.mockRejectedValueOnce(new Error('模型供应商未配置'))
       const handler = getHandler('agent:command-run')
       const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact' })
@@ -529,7 +529,7 @@ describe('registerAgentIpc', () => {
     it('无存活会话时 resume 的是当前生效持久键（切代理/回退后的键，不是稳定键）', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockSessionManager.getLiveSession.mockReturnValue(undefined)
-      mockSessionManager.resolveSessionAgent.mockReturnValue('general')
+      mockSessionManager.resolveSessionAgent.mockReturnValue('novel-general')
       // 切代理后当前生效键已旋转；命令面若从 sessionId 反推稳定键，会 resume 旧身份的日志
       mockSessionManager.currentPersistKey.mockReturnValueOnce('inkmind:novel-1::s1::general')
       const runCommand = vi.fn().mockResolvedValue({ success: true })
@@ -548,21 +548,21 @@ describe('registerAgentIpc', () => {
       const model = { providerId: 'p1', providerName: '深度求索', modelId: 'm1', contextWindow: 128000 }
       mockDescribeEffectiveModel.mockResolvedValue(model)
       const handler = getHandler('agent:effective-model')
-      await expect(handler({ sender: {} }, { agentId: 'general' })).resolves.toEqual({ model })
-      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.stringContaining('.inkmind'), 'general', undefined)
+      await expect(handler({ sender: {} }, { agentId: 'novel-general' })).resolves.toEqual({ model })
+      expect(mockDescribeEffectiveModel).toHaveBeenCalledWith(expect.stringContaining('.inkmind'), 'novel-general', undefined)
     })
 
     it('未绑定且无全局默认模型时 model 为 null', async () => {
       mockGetWorkspaceRoot.mockResolvedValue('/ws')
       mockDescribeEffectiveModel.mockResolvedValue(null)
       const handler = getHandler('agent:effective-model')
-      await expect(handler({ sender: {} }, { agentId: 'general' })).resolves.toEqual({ model: null })
+      await expect(handler({ sender: {} }, { agentId: 'novel-general' })).resolves.toEqual({ model: null })
     })
 
     it('工作空间未初始化时抛出中文错误', async () => {
       mockGetWorkspaceRoot.mockResolvedValue(null)
       const handler = getHandler('agent:effective-model')
-      await expect(handler({ sender: {} }, { agentId: 'general' })).rejects.toThrow('工作空间未初始化')
+      await expect(handler({ sender: {} }, { agentId: 'novel-general' })).rejects.toThrow('工作空间未初始化')
     })
 
     it('非法代理 ID 被拒绝', async () => {

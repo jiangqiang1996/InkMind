@@ -83,46 +83,46 @@ afterEach(async () => {
 
 describe('代理采样温度链路', () => {
   it('设置 → 落盘 → BINDING_GET 回读一致', async () => {
-    await expect(saveBindings([{ agentId: 'general', modelId: 'go:m1', temperature: 0.6 }])).resolves.toEqual({ success: true })
+    await expect(saveBindings([{ agentId: 'novel-general', modelId: 'go:m1', temperature: 0.6 }])).resolves.toEqual({ success: true })
     expect((await readBindingsFile()).bindings[0].temperature).toBe(0.6)
     const readBack = await handler(CH.SETTINGS_BINDING_GET)() as { bindings: Array<{ agentId: string; temperature?: number }> }
-    expect(readBack.bindings.find(binding => binding.agentId === 'general')?.temperature).toBe(0.6)
+    expect(readBack.bindings.find(binding => binding.agentId === 'novel-general')?.temperature).toBe(0.6)
   })
 
   it('未设置温度时不落该键（不设置不传入）', async () => {
-    await expect(saveBindings([{ agentId: 'general', modelId: 'go:m1' }])).resolves.toEqual({ success: true })
+    await expect(saveBindings([{ agentId: 'novel-general', modelId: 'go:m1' }])).resolves.toEqual({ success: true })
     expect('temperature' in (await readBindingsFile()).bindings[0]).toBe(false)
     const readBack = await handler(CH.SETTINGS_BINDING_GET)() as { bindings: Array<{ agentId: string; temperature?: number }> }
-    expect('temperature' in readBack.bindings.find(binding => binding.agentId === 'general')!).toBe(false)
+    expect('temperature' in readBack.bindings.find(binding => binding.agentId === 'novel-general')!).toBe(false)
   })
 
   it('越界温度中文拒绝且不清掉已落盘的配置', async () => {
     const { min, max } = C().agents.temperature
     // 先落一个合法值：拒绝必须只拒这次的坏值，不得把已有配置一并清掉
-    await saveBindings([{ agentId: 'general', modelId: 'go:m1', temperature: 0.6 }])
+    await saveBindings([{ agentId: 'novel-general', modelId: 'go:m1', temperature: 0.6 }])
     for (const bad of [min - 0.01, max + 0.01, Number.NaN]) {
-      await expect(saveBindings([{ agentId: 'general', modelId: 'go:m1', temperature: bad }]))
+      await expect(saveBindings([{ agentId: 'novel-general', modelId: 'go:m1', temperature: bad }]))
         .rejects.toThrow(C().settings.ui.temperatureInvalid)
     }
     expect((await readBindingsFile()).bindings[0].temperature).toBe(0.6)
   })
 
   it('清除（null）落盘即省略键', async () => {
-    await saveBindings([{ agentId: 'general', modelId: 'go:m1', temperature: 1.4 }])
-    await expect(saveBindings([{ agentId: 'general', modelId: 'go:m1', temperature: null }])).resolves.toEqual({ success: true })
+    await saveBindings([{ agentId: 'novel-general', modelId: 'go:m1', temperature: 1.4 }])
+    await expect(saveBindings([{ agentId: 'novel-general', modelId: 'go:m1', temperature: null }])).resolves.toEqual({ success: true })
     expect('temperature' in (await readBindingsFile()).bindings[0]).toBe(false)
   })
 
   it('模型增删不抹代理温度（与变体的悬空清除规则不同）', async () => {
     await saveBindings([
-      { agentId: 'general', modelId: 'go:m1', temperature: 0.3 },
-      { agentId: 'writer', modelId: null, temperature: 1.2 },
+      { agentId: 'novel-general', modelId: 'go:m1', temperature: 0.3 },
+      { agentId: 'novel-writer', modelId: null, temperature: 1.2 },
     ])
     // 删掉 m2（幸存 m1）：绑定条目被重写，温度按原值透传
     await expect(handler(CH.SETTINGS_MODEL_SAVE)({}, { providerId: 'go', models: [{ id: 'm1', name: 'M1' }], replace: true }))
       .resolves.toMatchObject({ success: true })
     const bindings = (await readBindingsFile()).bindings
-    expect(bindings.find(binding => binding.agentId === 'general')?.temperature).toBe(0.3)
-    expect(bindings.find(binding => binding.agentId === 'writer')?.temperature).toBe(1.2)
+    expect(bindings.find(binding => binding.agentId === 'novel-general')?.temperature).toBe(0.3)
+    expect(bindings.find(binding => binding.agentId === 'novel-writer')?.temperature).toBe(1.2)
   })
 })

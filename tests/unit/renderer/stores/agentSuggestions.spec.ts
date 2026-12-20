@@ -51,7 +51,7 @@ function mockFailingGet(error: Error): void {
 /** 仅覆盖 writer 代理的自定义表，其余代理留空验证逐代理归一 */
 function customMap(): AgentSuggestionsMap {
   const map = defaultAgentSuggestionsMap()
-  map.writer = [{ id: 'custom-w', text: '用武侠风格续写' }]
+  map['novel-writer'] = [{ id: 'custom-w', text: '用武侠风格续写' }]
   return map
 }
 
@@ -64,7 +64,7 @@ describe('代理空态快捷建议 store', () => {
     mockIpc({ suggestions: customMap() })
     const store = useAgentSuggestionsStore()
     expect(store.loadedOnce).toBe(false)
-    expect(store.suggestions.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    expect(store.suggestions['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
   })
 
   it('load 拉取并归一化远端整表，翻转 loadedOnce', async () => {
@@ -72,9 +72,9 @@ describe('代理空态快捷建议 store', () => {
     const store = useAgentSuggestionsStore()
     await store.load()
     expect(store.loadedOnce).toBe(true)
-    expect(store.suggestions.writer).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
+    expect(store.suggestions['novel-writer']).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
     // 未覆盖的代理回退默认
-    expect(store.suggestions.general).toEqual(DEFAULT_AGENT_SUGGESTIONS.general)
+    expect(store.suggestions['novel-general']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-general'])
   })
 
   it('load 失败降级默认整表并记录错误，loadedOnce 不置位（允许重试）', async () => {
@@ -83,7 +83,7 @@ describe('代理空态快捷建议 store', () => {
     await store.load()
     expect(store.loadedOnce).toBe(false)
     expect(store.error).toBe('IPC 断开')
-    expect(store.suggestions.writer).toEqual(DEFAULT_AGENT_SUGGESTIONS.writer)
+    expect(store.suggestions['novel-writer']).toEqual(DEFAULT_AGENT_SUGGESTIONS['novel-writer'])
   })
 
   it('load 非法响应归一化回退默认（自愈）', async () => {
@@ -100,7 +100,7 @@ describe('代理空态快捷建议 store', () => {
     const ok = await store.save(remote)
     expect(ok).toBe(true)
     expect(saveMock).toHaveBeenCalledWith({ suggestions: remote })
-    expect(store.suggestions.writer).toEqual(remote.writer)
+    expect(store.suggestions['novel-writer']).toEqual(remote['novel-writer'])
   })
 
   it('save 失败：记录错误返回 false，保持原配置', async () => {
@@ -131,7 +131,7 @@ describe('代理空态快捷建议 store', () => {
     mockIpc({ suggestions: customMap() })
     const store = useAgentSuggestionsStore()
     await store.load()
-    expect(store.suggestionsFor('writer')).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
+    expect(store.suggestionsFor('novel-writer')).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
     expect(store.suggestionsFor(null)).toEqual([])
   })
 
@@ -143,7 +143,7 @@ describe('代理空态快捷建议 store', () => {
     await store.load()
     expect(store.suggestionsFor('my-agent')).toEqual([{ id: 'c1', text: '按我的规格改写' }])
     // 与内置代理互不串台：换回内置代理仍是自己的集合
-    expect(store.suggestionsFor('writer')).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
+    expect(store.suggestionsFor('novel-writer')).toEqual([{ id: 'custom-w', text: '用武侠风格续写' }])
   })
 
   it('load 在途期间 save 成功：迟到的 load 响应过期丢弃，不覆盖已保存的表', async () => {
@@ -161,7 +161,7 @@ describe('代理空态快捷建议 store', () => {
     // load 响应迟到：返回过期旧表
     resolveGet!({ suggestions: defaultAgentSuggestionsMap() })
     await loading
-    expect(store.suggestions.writer).toEqual(saved.writer)
+    expect(store.suggestions['novel-writer']).toEqual(saved['novel-writer'])
     expect(store.loadedOnce).toBe(true)
     expect(store.loading).toBe(false)
   })
@@ -182,7 +182,7 @@ describe('代理空态快捷建议 store', () => {
     // 版本守卫（C11）：save 已推进 saveVersion，在途 load 的失败属过期请求——
     // 置 error 会把「保存成功」的面板打回错误态，降级默认表会覆盖用户刚保存的表
     expect(store.error).toBeNull()
-    expect(store.suggestions.writer).toEqual(saved.writer)
+    expect(store.suggestions['novel-writer']).toEqual(saved['novel-writer'])
     expect(store.loading).toBe(false)
   })
 })

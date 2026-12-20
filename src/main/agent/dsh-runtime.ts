@@ -45,7 +45,7 @@ import { findCustomAgent } from '../fs/custom-agent-store.js'
 import { createSerialQueue } from '../fs/serial-queue.js'
 import { resolveAgentAllowedTools } from './tool-binding.js'
 import { filterToolsForDomain, IMAGE_TOOL_NAMES, type ToolDomain } from '../../shared/tool-catalog.js'
-import { agentMatchesKind } from '../../shared/work-kind.js'
+import { agentDomainOf } from '../../shared/work-kind.js'
 import { detectProjectKind } from '../fs/project-kind.js'
 import { stripThinkTags, ThinkTagSplitter } from './think-splitter.js'
 import { installReadToolLimitClamp } from './read-limit.js'
@@ -2252,8 +2252,13 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const { agentDir, cwd, agentId, scope } = options
   if (scope && !agentId) throw new Error('带工具的会话必须指定代理')
   const projectKind = detectProjectKind(cwd)
-  if (projectKind && agentId && !agentMatchesKind(agentId, projectKind)) {
-    throw new Error(`代理「${agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+  if (projectKind && agentId) {
+    const builtinMatches = agentDomainOf(agentId) === projectKind
+    const customDomain = builtinMatches ? undefined : (await findCustomAgent(agentDir, agentId))?.domain
+    const matched = builtinMatches || customDomain === projectKind
+    if (!matched) {
+      throw new Error(`代理「${agentId}」不适用于当前${projectKind === 'screenplay' ? '剧本' : '小说'}项目`)
+    }
   }
   const modelCall = await resolveAgentModelCall(agentDir, agentId, options.errors, options.modelOverride)
   const providers = await loadProviderConfigs(agentDir)
@@ -2344,17 +2349,17 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   // 绑定表怎么写都拿不到——「小说内的代理不能创建新书」在这一层收口。
   const sessionDomain: ToolDomain = options.domain ?? (options.scope?.hostSurface === 'list' ? 'list' : 'novel')
   const resolvedAllowedTools: string[] = options.allowedTools
-    ? filterToolsForDomain([...options.allowedTools], sessionDomain)
+    ? filterToolsForDomain([...options.allowedTools], sessionDomain, projectKind ?? null)
     : agentId
-      ? await resolveAgentAllowedTools(agentDir, agentId, runtimeToolNames(), sessionDomain).catch((error: unknown) => {
+      ? await resolveAgentAllowedTools(agentDir, agentId, runtimeToolNames(), sessionDomain, projectKind ?? null).catch((error: unknown) => {
         console.warn('[dsh-runtime] 工具绑定解析失败，按零工具处理:', error)
         return [] as string[]
       })
       : []
   if (options.workflow) {
     const tools = C().workflow.tools
-    const allow = new Set(options.workflow.profile === 'review'
-      ? tools.review
+    const allow = new Set(options.workflow.profile === 'decision'
+      ? tools.decision
       : options.workflow.profile === 'prompt-readonly'
         ? tools.promptReadonly
         : tools.promptWrite)
@@ -2381,7 +2386,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     : null
   // 章节字数硬约束：count_words 未授权时注入点收 null（原文案会教授工具用法，
   // 属越权感知）。文本本身恒组装（调用形状稳定，便于诊断与测试），是否进系统提示由工具面裁决。
-  const rawWordCountPolicy = buildWordCountPolicy()
+  const rawWordCountPolicy = buildWordCountPolicy(projectKind ?? null)
   const wordCountPolicyText = promptTools.includes('count_words')
     ? rawWordCountPolicy
     : null
@@ -2396,6 +2401,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const directoryGuide = await buildDirectoryGuide(cwd, {
     allowedTools: promptTools,
     surface: sessionDomain === 'list' ? 'list' : 'novel',
+    ...(projectKind ? { projectKind } : {}),
   })
     .catch((error: unknown) => {
       console.warn('[dsh-runtime] 目录指南构建失败，会话将以无目录指南继续:', error)
@@ -2599,7 +2605,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         // 读取范围先行：persona 之后、目录指南与工具段之前的硬边界；工具权限不变
         injectReadPolicy(agentCtx.systemPrompt, readPolicyText)
         // 正文格式与产物冲突优先级：宿主常量承载的硬规则，覆盖存量工作空间（AGENTS.md 不再随包更新）
-        injectWritingPolicy(agentCtx.systemPrompt)
+        injectWritingPolicy(agentCtx.systemPrompt, projectKind ?? null)
         // AGENTS.md 指令（全局 + 项目级）由 agent-instructions 插件注入（agent/pre-step 基线），
         // session.header.cwd（agents.create 的 meta.cwd）即插件的项目根定位起点
         injectDirectoryGuide(agentCtx.systemPrompt, directoryGuide)

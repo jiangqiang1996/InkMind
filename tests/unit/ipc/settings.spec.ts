@@ -893,7 +893,7 @@ describe('registerSettingsIpc', () => {
         .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1', name: 'Model1' }] }] })
         .mockResolvedValueOnce({
           defaultModelId: 'p1:stale',
-          bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: 'p1:stale' }]
+          bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: 'p1:stale' }]
         })
       const handler = getHandler('settings:model:save')
       const result = await handler({}, {
@@ -917,7 +917,7 @@ describe('registerSettingsIpc', () => {
           defaultModelId: 'p1:m2',
           defaultThinkingLevel: 'high',
           bindings: [
-            { agentId: 'writer', modelId: 'p1:stale', thinkingLevel: 'off' },
+            { agentId: 'novel-writer', modelId: 'p1:stale', thinkingLevel: 'off' },
             { agentId: 'cover', modelId: 'p1:m2', thinkingLevel: 'low' }
           ]
         })
@@ -934,7 +934,7 @@ describe('registerSettingsIpc', () => {
       }
       expect(bindingArg.defaultModelId).toBe('p1:m2')
       expect(bindingArg.defaultThinkingLevel).toBe('high')
-      expect(bindingArg.bindings.find(b => b.agentId === 'writer')).toEqual({ agentId: 'writer', modelId: null })
+      expect(bindingArg.bindings.find(b => b.agentId === 'novel-writer')).toEqual({ agentId: 'novel-writer', modelId: null })
       expect(bindingArg.bindings.find(b => b.agentId === 'cover')).toEqual({ agentId: 'cover', modelId: 'p1:m2', thinkingLevel: 'low' })
     })
 
@@ -944,8 +944,8 @@ describe('registerSettingsIpc', () => {
         .mockResolvedValueOnce({
           defaultModelId: 'p1:m1',
           bindings: [
-            { agentId: 'writer', modelId: 'p1:stale', thinkingLevel: 'off', temperature: 0.6 },
-            { agentId: 'general', modelId: 'p1:m1', temperature: 1.2 }
+            { agentId: 'novel-writer', modelId: 'p1:stale', thinkingLevel: 'off', temperature: 0.6 },
+            { agentId: 'novel-general', modelId: 'p1:m1', temperature: 1.2 }
           ]
         })
       const handler = getHandler('settings:model:save')
@@ -958,8 +958,8 @@ describe('registerSettingsIpc', () => {
         bindings: Array<{ agentId: string; modelId: string | null; temperature?: number }>
       }
       // 被解绑（modelId 归 null）的条目变体清掉、温度保留
-      expect(bindingArg.bindings.find(b => b.agentId === 'writer')).toEqual({ agentId: 'writer', modelId: null, temperature: 0.6 })
-      expect(bindingArg.bindings.find(b => b.agentId === 'general')).toEqual({ agentId: 'general', modelId: 'p1:m1', temperature: 1.2 })
+      expect(bindingArg.bindings.find(b => b.agentId === 'novel-writer')).toEqual({ agentId: 'novel-writer', modelId: null, temperature: 0.6 })
+      expect(bindingArg.bindings.find(b => b.agentId === 'novel-general')).toEqual({ agentId: 'novel-general', modelId: 'p1:m1', temperature: 1.2 })
     })
 
     it('默认模型被删清空时同步清除默认级变体偏好（悬空偏好不落盘）', async () => {
@@ -968,7 +968,7 @@ describe('registerSettingsIpc', () => {
         .mockResolvedValueOnce({
           defaultModelId: 'p1:gone',
           defaultThinkingLevel: 'high',
-          bindings: [{ agentId: 'writer', modelId: 'p1:gone', thinkingLevel: 'off' }]
+          bindings: [{ agentId: 'novel-writer', modelId: 'p1:gone', thinkingLevel: 'off' }]
         })
       const handler = getHandler('settings:model:save')
       await expect(handler({}, {
@@ -983,7 +983,7 @@ describe('registerSettingsIpc', () => {
       }
       expect(bindingArg.defaultModelId).toBeNull()
       expect('defaultThinkingLevel' in bindingArg).toBe(false)
-      expect(bindingArg.bindings).toEqual([{ agentId: 'writer', modelId: null }])
+      expect(bindingArg.bindings).toEqual([{ agentId: 'novel-writer', modelId: null }])
     })
   })
 
@@ -995,7 +995,7 @@ describe('registerSettingsIpc', () => {
     })
 
     it('返回绑定配置', async () => {
-      mockReadJson.mockResolvedValue({ defaultModelId: 'p1:gpt-4', bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: 'p1:gpt-4' }] })
+      mockReadJson.mockResolvedValue({ defaultModelId: 'p1:gpt-4', bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: 'p1:gpt-4' }] })
       const handler = getHandler('settings:binding:get')
       const result = await handler()
       expect(result.defaultModelId).toBe('p1:gpt-4')
@@ -1007,16 +1007,16 @@ describe('registerSettingsIpc', () => {
       mockReadJson.mockResolvedValue({
         defaultModelId: 'p1:gpt-4',
         bindings: [
-          { agentId: 'writer', modelId: 'p1:gpt-4', temperature: 0.3 },
-          { agentId: 'general', modelId: 'p1:gpt-4', temperature: 99 },
-          { agentId: 'outline', modelId: 'p1:gpt-4' }
+          { agentId: 'novel-writer', modelId: 'p1:gpt-4', temperature: 0.3 },
+          { agentId: 'novel-general', modelId: 'p1:gpt-4', temperature: 99 },
+          { agentId: 'novel-outline', modelId: 'p1:gpt-4' }
         ]
       })
       const handler = getHandler('settings:binding:get')
       const result = await handler()
-      expect(result.bindings.find((b: { agentId: string }) => b.agentId === 'writer').temperature).toBe(0.3)
-      expect('temperature' in result.bindings.find((b: { agentId: string }) => b.agentId === 'general')).toBe(false)
-      expect('temperature' in result.bindings.find((b: { agentId: string }) => b.agentId === 'outline')).toBe(false)
+      expect(result.bindings.find((b: { agentId: string }) => b.agentId === 'novel-writer').temperature).toBe(0.3)
+      expect('temperature' in result.bindings.find((b: { agentId: string }) => b.agentId === 'novel-general')).toBe(false)
+      expect('temperature' in result.bindings.find((b: { agentId: string }) => b.agentId === 'novel-outline')).toBe(false)
     })
   })
 
@@ -1046,7 +1046,7 @@ describe('registerSettingsIpc', () => {
       const handler = getHandler('settings:binding:save')
       const result = await handler({}, {
         defaultModelId: 'p1:gpt-4',
-        bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: 'p1:gpt-4' }]
+        bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: 'p1:gpt-4' }]
       })
       expect(result).toEqual({ success: true })
     })
@@ -1061,7 +1061,7 @@ describe('registerSettingsIpc', () => {
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: fullRef,
-        bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: fullRef }],
+        bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: fullRef }],
       })).resolves.toEqual({ success: true })
 
       const bindingArg = mockWriteJson.mock.calls
@@ -1089,20 +1089,20 @@ describe('registerSettingsIpc', () => {
       setup({ defaultModelId: null, bindings: [] })
       await expect(handler({}, { defaultModelId: 'openrouter:or-1', bindings: [] })).rejects.toThrow(disabled)
 
-      setup({ defaultModelId: 'off:m', bindings: [{ agentId: 'writer', modelId: 'off:m' }] })
+      setup({ defaultModelId: 'off:m', bindings: [{ agentId: 'novel-writer', modelId: 'off:m' }] })
       await expect(handler({}, {
         defaultModelId: 'off:m',
-        bindings: [{ agentId: 'writer', modelId: 'off:m', temperature: 0.7 }],
+        bindings: [{ agentId: 'novel-writer', modelId: 'off:m', temperature: 0.7 }],
       })).resolves.toEqual({ success: true })
-      setup({ defaultModelId: null, bindings: [{ agentId: 'general', modelId: 'openrouter:or-1' }] })
+      setup({ defaultModelId: null, bindings: [{ agentId: 'novel-general', modelId: 'openrouter:or-1' }] })
       await expect(handler({}, {
-        bindings: [{ agentId: 'general', modelId: 'openrouter:or-1', temperature: 0.7 }],
+        bindings: [{ agentId: 'novel-general', modelId: 'openrouter:or-1', temperature: 0.7 }],
       })).resolves.toEqual({ success: true })
 
       setup({ defaultModelId: null, bindings: [] })
-      await expect(handler({}, { bindings: [{ agentId: 'writer', modelId: 'off:m' }] })).rejects.toThrow(disabled)
-      setup({ defaultModelId: null, bindings: [{ agentId: 'writer', modelId: 'on:m' }] })
-      await expect(handler({}, { bindings: [{ agentId: 'writer', modelId: 'off:m' }] })).rejects.toThrow(disabled)
+      await expect(handler({}, { bindings: [{ agentId: 'novel-writer', modelId: 'off:m' }] })).rejects.toThrow(disabled)
+      setup({ defaultModelId: null, bindings: [{ agentId: 'novel-writer', modelId: 'on:m' }] })
+      await expect(handler({}, { bindings: [{ agentId: 'novel-writer', modelId: 'off:m' }] })).rejects.toThrow(disabled)
     })
 
     it('温度合法时落盘，未自选模型同样保留（温度与模型绑定解耦）', async () => {
@@ -1112,16 +1112,16 @@ describe('registerSettingsIpc', () => {
       await expect(handler({}, {
         defaultModelId: 'p1:gpt-4',
         bindings: [
-          { agentId: 'writer', modelId: 'p1:gpt-4', temperature: 0.7 },
-          { agentId: 'general', modelId: null, temperature: 1.5 }
+          { agentId: 'novel-writer', modelId: 'p1:gpt-4', temperature: 0.7 },
+          { agentId: 'novel-general', modelId: null, temperature: 1.5 }
         ]
       })).resolves.toEqual({ success: true })
       const bindingArg = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))?.[1] as {
         bindings: Array<{ agentId: string; temperature?: number }>
       }
-      expect(bindingArg.bindings.find(b => b.agentId === 'writer')?.temperature).toBe(0.7)
+      expect(bindingArg.bindings.find(b => b.agentId === 'novel-writer')?.temperature).toBe(0.7)
       // modelId=null 的回退默认模型条目不清温度：温度是代理级采样配置，不像变体那样悬空
-      expect(bindingArg.bindings.find(b => b.agentId === 'general')?.temperature).toBe(1.5)
+      expect(bindingArg.bindings.find(b => b.agentId === 'novel-general')?.temperature).toBe(1.5)
     })
 
     it('未传温度的条目不落该键（不设置不传入）', async () => {
@@ -1129,7 +1129,7 @@ describe('registerSettingsIpc', () => {
       mockReadJson.mockResolvedValueOnce({ providers: [] })
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
-        bindings: [{ agentId: 'writer', modelId: null }]
+        bindings: [{ agentId: 'novel-writer', modelId: null }]
       })).resolves.toEqual({ success: true })
       const bindingArg = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))?.[1] as {
         bindings: Array<{ agentId: string; temperature?: number }>
@@ -1144,12 +1144,12 @@ describe('registerSettingsIpc', () => {
       const { min, max } = C().agents.temperature
       for (const bad of [min - 0.1, max + 0.1, Number.NaN, '0.5', true]) {
         await expect(handler({}, {
-          bindings: [{ agentId: 'writer', modelId: null, temperature: bad }]
+          bindings: [{ agentId: 'novel-writer', modelId: null, temperature: bad }]
         })).rejects.toThrow(C().settings.ui.temperatureInvalid)
       }
       // null 是清除语义：放行且不落键
       await expect(handler({}, {
-        bindings: [{ agentId: 'writer', modelId: null, temperature: null }]
+        bindings: [{ agentId: 'novel-writer', modelId: null, temperature: null }]
       })).resolves.toEqual({ success: true })
       const bindingArg = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))?.[1] as {
         bindings: Array<{ agentId: string; temperature?: number }>
@@ -1303,7 +1303,7 @@ describe('registerSettingsIpc', () => {
       mockReadJson
         .mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
         .mockResolvedValueOnce({})
-        .mockResolvedValueOnce({ defaultModelId: null, bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: 'p1:m1' }] })
+        .mockResolvedValueOnce({ defaultModelId: null, bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: 'p1:m1' }] })
       const handler = getHandler('settings:provider:delete')
       const result = await handler({}, { id: 'p1' })
       expect(result.success).toBe(true)
@@ -1319,7 +1319,7 @@ describe('registerSettingsIpc', () => {
         .mockResolvedValueOnce({})
         .mockResolvedValueOnce({
           defaultModelId: fullRef,
-          bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: fullRef }],
+          bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: fullRef }],
         })
       const handler = getHandler('settings:provider:delete')
       await expect(handler({}, { id: 'p1' })).resolves.toMatchObject({ success: true })
@@ -1338,7 +1338,7 @@ describe('registerSettingsIpc', () => {
         .mockResolvedValueOnce({})
         .mockResolvedValueOnce({
           defaultModelId: 'p10:x:free',
-          bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: 'p10:x:free' }],
+          bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: 'p10:x:free' }],
         })
       const handler = getHandler('settings:provider:delete')
       await expect(handler({}, { id: 'p1' })).resolves.toMatchObject({ success: true })
@@ -1570,7 +1570,7 @@ describe('registerSettingsIpc', () => {
       stubBindingDisk({ defaultModelId: null, bindings: [] })
       mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'p1', models: [{ id: 'm1' }] }] })
       const handler = getHandler('settings:binding:save')
-      await expect(handler({}, { defaultModelId: 'p1:nonexistent', bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: null }] })).rejects.toThrow('默认模型不存在')
+      await expect(handler({}, { defaultModelId: 'p1:nonexistent', bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: null }] })).rejects.toThrow('默认模型不存在')
     })
 
     it('显式传 null 清除磁盘默认模型', async () => {
@@ -1628,20 +1628,20 @@ describe('registerSettingsIpc', () => {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'high',
         bindings: [
-          { agentId: 'writer', agentName: '正文创作代理', modelId: 'p1:m1', thinkingLevel: 'off' },
-          { agentId: 'research', agentName: '创意研究代理', modelId: 'p1:m1', thinkingLevel: 'auto' },
+          { agentId: 'novel-writer', agentName: '正文创作代理', modelId: 'p1:m1', thinkingLevel: 'off' },
+          { agentId: 'novel-research', agentName: '创意研究代理', modelId: 'p1:m1', thinkingLevel: 'auto' },
           // 未自选模型却带着变体：悬空偏好，落盘即清（变体随默认模型）
-          { agentId: 'publish', agentName: '发版与封面代理', modelId: null, thinkingLevel: 'high' }
+          { agentId: 'novel-publish', agentName: '发版与封面代理', modelId: null, thinkingLevel: 'high' }
         ]
       })
       const writeCall = mockWriteJson.mock.calls.find((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))
       // mockWriteJson 入参签名为 unknown，此处已知为 binding:save 的落盘结构
       const written = writeCall?.[1] as { defaultThinkingLevel?: string; bindings: Array<{ agentId: string; thinkingLevel?: string }> }
       expect(written.defaultThinkingLevel).toBe('high')
-      expect(written.bindings.find(b => b.agentId === 'writer')?.thinkingLevel).toBe('off')
+      expect(written.bindings.find(b => b.agentId === 'novel-writer')?.thinkingLevel).toBe('off')
       // auto 与缺失一律归一到「未设置」：不得把 auto 当成具体档位搬进文件
-      expect('thinkingLevel' in (written.bindings.find(b => b.agentId === 'research') ?? {})).toBe(false)
-      expect('thinkingLevel' in (written.bindings.find(b => b.agentId === 'publish') ?? {})).toBe(false)
+      expect('thinkingLevel' in (written.bindings.find(b => b.agentId === 'novel-research') ?? {})).toBe(false)
+      expect('thinkingLevel' in (written.bindings.find(b => b.agentId === 'novel-publish') ?? {})).toBe(false)
     })
 
     it('显式 null 清除磁盘默认变体（缺键才保留旧值）', async () => {
@@ -1686,7 +1686,7 @@ describe('registerSettingsIpc', () => {
       const handler = getHandler('settings:binding:save')
       await expect(handler({}, {
         defaultModelId: null,
-        bindings: [{ agentId: 'writer', agentName: '写作代理', modelId: null, thinkingLevel: 'turbo' }]
+        bindings: [{ agentId: 'novel-writer', agentName: '写作代理', modelId: null, thinkingLevel: 'turbo' }]
       })).rejects.toThrow('思考档位设置无效')
       const bindingWrites = mockWriteJson.mock.calls.filter((c: unknown[]) => String(c[0]).endsWith('model-bindings.json'))
       expect(bindingWrites).toHaveLength(0)
@@ -1700,17 +1700,17 @@ describe('registerSettingsIpc', () => {
         defaultModelId: 'p1:m1',
         defaultThinkingLevel: 'high',
         bindings: [
-          { agentId: 'writer', agentName: '正文创作代理', modelId: 'p1:m1', thinkingLevel: 'off' },
-          { agentId: 'publish', agentName: '发版与封面代理', modelId: 'p1:m1', thinkingLevel: 'turbo' }
+          { agentId: 'novel-writer', agentName: '正文创作代理', modelId: 'p1:m1', thinkingLevel: 'off' },
+          { agentId: 'novel-publish', agentName: '发版与封面代理', modelId: 'p1:m1', thinkingLevel: 'turbo' }
         ]
       })
       const handler = getHandler('settings:binding:get')
       // handler 返回值在测试中按已知响应结构消费
       const result = await handler() as { defaultThinkingLevel?: string; bindings: Array<{ agentId: string; thinkingLevel?: string }> }
       expect(result.defaultThinkingLevel).toBe('high')
-      expect(result.bindings.find(b => b.agentId === 'writer')?.thinkingLevel).toBe('off')
-      expect('thinkingLevel' in (result.bindings.find(b => b.agentId === 'publish') ?? {})).toBe(false)
-      expect('thinkingLevel' in (result.bindings.find(b => b.agentId === 'research') ?? {})).toBe(false)
+      expect(result.bindings.find(b => b.agentId === 'novel-writer')?.thinkingLevel).toBe('off')
+      expect('thinkingLevel' in (result.bindings.find(b => b.agentId === 'novel-publish') ?? {})).toBe(false)
+      expect('thinkingLevel' in (result.bindings.find(b => b.agentId === 'novel-research') ?? {})).toBe(false)
     })
   })
 
@@ -1986,7 +1986,7 @@ describe('settings 官方目录供应商（catalog）', () => {
         { id: 'p1', baseUrl: 'https://x', api: 'openai-completions', models: [{ id: 'm1' }] },
         { id: 'openrouter', catalog: true },
       ] })
-      .mockResolvedValueOnce({ defaultModelId: 'openrouter:or-1', bindings: [{ agentId: 'general', modelId: 'openrouter:or-1' }] })
+      .mockResolvedValueOnce({ defaultModelId: 'openrouter:or-1', bindings: [{ agentId: 'novel-general', modelId: 'openrouter:or-1' }] })
     await handler({}, { providerId: 'p1', models: [{ id: 'm2', name: 'M2' }] })
     const binding = writtenFile(C().paths.modelBindingsFile)
     expect(binding).toMatchObject({ defaultModelId: 'openrouter:or-1' })
@@ -1996,7 +1996,7 @@ describe('settings 官方目录供应商（catalog）', () => {
     const handler = getHandler('settings:binding:save')
     stubBindingDisk({ defaultModelId: null, bindings: [] })
     mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
-    await expect(handler({}, { defaultModelId: 'openrouter:or-1', bindings: [{ agentId: 'general', modelId: 'openrouter:or-1' }] }))
+    await expect(handler({}, { defaultModelId: 'openrouter:or-1', bindings: [{ agentId: 'novel-general', modelId: 'openrouter:or-1' }] }))
       .resolves.toEqual({ success: true })
     stubBindingDisk({ defaultModelId: null, bindings: [] })
     mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })

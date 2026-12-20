@@ -1,16 +1,26 @@
 {
-  "设计/世界观/": "worldview",
-  "设计/角色设计/": "character",
-  "设计/封面设计/": "publish",
-  "设计/发版介绍/": "publish",
-  "设计/剧本设定/": "screenwriter",
-  "设计/视觉资产/": "screenwriter",
-  "设计/角色设计/角色表.md": "screenwriter",
-  "伏笔/": "outline",
-  "总纲/": "outline",
-  "卷纲/": "outline",
-  "章纲/": "outline",
-  "集纲/": "screenwriter",
-  "正文/": "writer",
-  "资料库/": "research"
+  "novel": {
+    "设计/世界观/": "novel-worldview",
+    "设计/角色设计/": "novel-character",
+    "设计/封面设计/": "novel-publish",
+    "设计/发版介绍/": "novel-publish",
+    "总纲/": "novel-outline",
+    "卷纲/": "novel-outline",
+    "章纲/": "novel-outline",
+    "伏笔/": "novel-outline",
+    "正文/": "novel-writer",
+    "资料库/": "novel-research"
+  },
+  "screenplay": {
+    "设计/剧本设定/": "screenplay-setting",
+    "设计/角色设计/": "screenplay-character",
+    "设计/视觉资产/": "screenplay-character",
+    "设计/封面设计/": "screenplay-publish",
+    "设计/发版介绍/": "screenplay-publish",
+    "总纲/": "screenplay-outline",
+    "集纲/": "screenplay-outline",
+    "伏笔/": "screenplay-outline",
+    "正文/": "screenplay-writer",
+    "资料库/": "screenplay-research"
+  }
 }

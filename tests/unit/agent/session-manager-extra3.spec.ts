@@ -210,18 +210,18 @@ beforeEach(() => {
 
 describe('resolveUsageFeature 三分支（createDshSession feature 参数）', () => {
   it('rewrite 前缀会话键 → feature=rewrite', async () => {
-    const result = acceptedChat(await manager.chat('n1', { agentId: 'writer', text: '改', sessionId: `${C().paths.rewriteSessionPrefix}正文/a.md` } as never))
+    const result = acceptedChat(await manager.chat('n1', { agentId: 'novel-writer', text: '改', sessionId: `${C().paths.rewriteSessionPrefix}正文/a.md` } as never))
     expect(result.accepted).toBe(true)
     await vi.waitFor(() => expect(mockCreateDshSession).toHaveBeenCalled())
     expect(mockCreateDshSession.mock.calls[0][0].feature).toBe('rewrite')
   })
 
   it('浮窗会话 → feature=floating；普通右侧对话 → feature=chat', async () => {
-    acceptedChat(await manager.chat('n1', { agentId: 'writer', text: '改', floating: true, sourcePath: '正文/a.md' } as never))
+    acceptedChat(await manager.chat('n1', { agentId: 'novel-writer', text: '改', floating: true, sourcePath: '正文/a.md' } as never))
     await vi.waitFor(() => expect(mockCreateDshSession).toHaveBeenCalledTimes(1))
     expect(mockCreateDshSession.mock.calls[0][0].feature).toBe('floating')
     mockCreateDshSession.mockClear()
-    acceptedChat(await manager.chat('n1', { agentId: 'writer', text: '聊' } as never))
+    acceptedChat(await manager.chat('n1', { agentId: 'novel-writer', text: '聊' } as never))
     await vi.waitFor(() => expect(mockCreateDshSession).toHaveBeenCalledTimes(1))
     expect(mockCreateDshSession.mock.calls[0][0].feature).toBe('chat')
   })
@@ -231,7 +231,7 @@ describe('abort 跳过修剪占位', () => {
   it('prune 在途时 abort 全量枚举跳过占位（占位保留至收口）', async () => {
     const { promise: pruneGate, resolve: releasePrune } = Promise.withResolvers<void>()
     mockPrunePersistedSession.mockImplementation(() => pruneGate)
-    const switching = manager.switchAgent('n1', C().agents.writerId)
+    const switching = manager.switchAgent('n1', C().agents.novelWriterId)
     // 占位登记是同步的：等一个微任务批次后 abort 必命中占位枚举
     await new Promise(resolve => setTimeout(resolve, 20))
     const aborted = await manager.abort('n1')

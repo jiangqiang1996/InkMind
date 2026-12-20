@@ -477,9 +477,19 @@ const excluded = ref<string[]>([])
 const excludeOpen = ref(false)
 const panelCard = ref<PanelDraft | null>(null)
 const panelError = ref('')
-const panelPending = ref(false)
+/** 待写回的角色卡路径集合：所有权与面板选中解耦，切换节点/关闭面板后失败仍可重试 */
+const panelPendingPaths = ref<Set<string>>(new Set())
 const panelOwnerPath = ref<string | null>(null)
 const panelSaveLabel = ref('')
+function isPanelPending(path: string | null | undefined): boolean {
+  return path !== null && path !== undefined && panelPendingPaths.value.has(path)
+}
+function setPanelPending(path: string, pending: boolean): void {
+  const next = new Set(panelPendingPaths.value)
+  if (pending) next.add(path)
+  else next.delete(path)
+  panelPendingPaths.value = next
+}
 const focusedRelationId = ref<string | null>(null)
 /** 点边聚焦时只渲染这一条关系；普通点节点时渲染该卡全部关系 */
 const visibleRelations = computed(() => {
@@ -506,7 +516,10 @@ const sourceDirty = computed(() => mode.value === 'source' && sourceDraft.value 
 const sourceHint = computed(() => `${sourceDirty.value ? '有未保存的源码草稿' : '与磁盘一致'} · 此文件只记录取景与 exclude，人物关系写在角色卡 front matter`)
 
 let panelTimer: number | undefined
+let panelFlushInFlight: Promise<boolean> | null = null
 let viewTimer: number | undefined
+let pendingView: { x: number; y: number; zoom: number } | null = null
+let viewSavesInFlight = 0
 /** 源码自动落盘独立防抖：与取景保存分属两条车道，共用一个定时器会让「刚敲完就平移画布」取消源码保存 */
 let sourceTimer: number | undefined
 let reloadTimer: number | undefined
@@ -755,7 +768,7 @@ function activeStageIndexOf(relationId: string): number {
 async function load(preserve = false): Promise<void> {
   // 源码面存在未保存草稿或面板在编时推迟整次重读：广播触发的重读会在编辑中途覆盖用户改动
   if (preserve && mode.value === 'source' && sourceDirty.value) return
-  if (preserve && panelPending.value) return
+  if (preserve && panelPendingPaths.value.size > 0) return
   // 在途卡片写入期间同样推迟（有界重试）：此刻磁盘可能尚未落盘，读到的旧内容会把
   // 节点对象与版本戳整体换回旧值——在编改动与后续写入的 CAS 基线一起被推翻
   if (preserve && writesInFlight > 0) {
@@ -808,10 +821,9 @@ async function load(preserve = false): Promise<void> {
     if (selectedPath.value && !nodes.value.some(node => node.path === selectedPath.value)) {
       selectedPath.value = null
       panelCard.value = null
-      panelPending.value = false
       panelOwnerPath.value = null
       focusedRelationId.value = null
-    } else if (selectedPath.value && !panelPending.value) {
+    } else if (selectedPath.value && !isPanelPending(selectedPath.value)) {
       syncPanelDraft()
     }
     if (!cursorReady.value) {
@@ -874,7 +886,7 @@ async function doWriteCard(node: CharacterGraphCardNode): Promise<boolean> {
   } catch (cause) {
     if (isStaleError(cause)) {
       discreteMessage.warning(C().uiMessages.outlineStaleConflict)
-      await load(true)
+      error.value = C().uiMessages.outlineStaleConflict
     } else {
       error.value = `写入失败：${describeThrown(cause)}`
     }
@@ -936,8 +948,8 @@ async function doPersistGraphContent(content: string): Promise<boolean> {
     return true
   } catch (cause) {
     if (isStaleError(cause)) {
-      discreteMessage.warning('关系图文件已被其他位置修改，已重新加载')
-      await load(true)
+      discreteMessage.warning(C().uiMessages.outlineStaleConflict)
+      error.value = C().uiMessages.outlineStaleConflict
     } else {
       error.value = `写入失败：${describeThrown(cause)}`
     }
@@ -949,6 +961,8 @@ async function doPersistGraphContent(content: string): Promise<boolean> {
 
 // ── 画布交互 ──
 function onNodeClick(payload: { node: { id: string } }): void {
+  // 当前面板草稿校验未通过且要切到别的节点：保留当前输入等待修正，不静默丢弃
+  if (panelOwnerPath.value && selectedPath.value !== payload.node.id && panelError.value) return
   void flushPanel()
   selectedPath.value = payload.node.id
   panelError.value = ''
@@ -960,8 +974,8 @@ function onPaneClick(): void {
   void flushPanel()
   selectedPath.value = null
   panelCard.value = null
-  panelPending.value = false
   panelOwnerPath.value = null
+  panelSaveLabel.value = ''
   panelError.value = ''
   focusedRelationId.value = null
   menu.value = null
@@ -975,6 +989,7 @@ function clearRelationFocus(): void {
 function onEdgeClick(payload: { edge: Edge }): void {
   const data = payload.edge.data as { relationId?: string; sourcePath?: string } | undefined
   if (!data?.relationId || !data.sourcePath) return
+  if (panelOwnerPath.value && selectedPath.value !== data.sourcePath && panelError.value) return
   void flushPanel()
   selectedPath.value = data.sourcePath
   panelError.value = ''
@@ -1038,6 +1053,8 @@ async function confirmConnect(): Promise<void> {
   }
   const edgeId = createRelationId()
   const stage: RelationStage = { since: sinceAnchor, until: null, type, note: connectNote.value.trim() }
+  const sourceRelations = snapshotRelations(source.card.relations)
+  const targetRelations = snapshotRelations(target.card.relations)
   upsertCharacterRelation(source.card, { id: edgeId, to: target.card.id, stages: [stage] })
   const symmetric = isSymmetricRelationType(type)
   if (symmetric) {
@@ -1046,8 +1063,12 @@ async function confirmConnect(): Promise<void> {
   connectDraft.value = null
   const sourceOk = await writeCard(source)
   const targetOk = symmetric ? await writeCard(target) : true
-  if (!sourceOk || !targetOk) discreteMessage.warning('关系写入不完整，请核对两张卡后重试')
-  else if (panelCard.value && selectedNode.value) syncPanelDraft()
+  if (!sourceOk || !targetOk) {
+    // 落盘失败回滚内存关系，避免界面显示已连接而磁盘未写入、后续其它写入把失败变更顺带落盘
+    source.card.relations = sourceRelations
+    if (symmetric) target.card.relations = targetRelations
+    discreteMessage.warning('关系写入失败，已撤销本次连接，请核对两张卡后重试')
+  } else if (panelCard.value && selectedNode.value) syncPanelDraft()
 }
 
 /**
@@ -1091,22 +1112,44 @@ async function deleteRelation(relationId: string, sourcePath = ''): Promise<void
       return signatureOf(relation.stages) !== targetSignature
     })
     if (next.length === node.card.relations.length) continue
+    const before = snapshotRelations(node.card.relations)
     node.card.relations = next
-    if (!(await writeCard(node))) failed += 1
+    if (!(await writeCard(node))) {
+      // 写盘失败恢复该卡内存关系，避免磁盘与界面分叉并被后续写入顺带覆盖
+      node.card.relations = before
+      failed += 1
+    }
   }
-  if (failed > 0) discreteMessage.warning(`有 ${failed} 张卡写入失败，请核对后重试`)
+  if (failed > 0) discreteMessage.warning(`有 ${failed} 张卡写入失败，已撤销这些卡的删除，请核对后重试`)
   if (selectedNode.value) syncPanelDraft()
   focusedRelationId.value = null
 }
 
 function onViewportChangeEnd(viewport: { x: number; y: number; zoom: number }): void {
   if (mode.value !== 'map') return
+  pendingView = viewport
   window.clearTimeout(viewTimer)
-  viewTimer = window.setTimeout(() => { void saveViewNow(viewport) }, saveDebounceMs)
+  viewTimer = window.setTimeout(() => {
+    viewTimer = undefined
+    const next = pendingView
+    pendingView = null
+    void saveViewNow(next)
+  }, saveDebounceMs)
 }
 async function saveViewNow(viewport: { x: number; y: number; zoom: number } | null): Promise<boolean> {
+  if (viewTimer !== undefined) {
+    window.clearTimeout(viewTimer)
+    viewTimer = undefined
+  }
+  const target = viewport ?? pendingView
+  pendingView = null
   if (!graphStamp.value) return false
-  return enqueueGraphWrite(() => doSaveViewNow(viewport))
+  viewSavesInFlight += 1
+  try {
+    return await enqueueGraphWrite(() => doSaveViewNow(target))
+  } finally {
+    viewSavesInFlight -= 1
+  }
 }
 async function doSaveViewNow(viewport: { x: number; y: number; zoom: number } | null): Promise<boolean> {
   const current = viewport ?? { x: flow.viewport?.value?.x ?? 0, y: flow.viewport?.value?.y ?? 0, zoom: flow.viewport?.value?.zoom ?? 1 }
@@ -1205,7 +1248,7 @@ function handleGraphKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
   const target = event.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-  if (event.key === 'F' && event.shiftKey) {
+  if (event.key === 'F' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     fitCanvas()
     event.preventDefault()
     return
@@ -1403,6 +1446,7 @@ function syncPanelDraft(): void {
   }
   panelOwnerPath.value = node.path
   panelError.value = ''
+  panelSaveLabel.value = isPanelPending(node.path) ? '未保存' : ''
 }
 /** 校验并应用草稿到模型；失败只报第一个错误且不改模型 */
 function applyPanelDraft(): boolean {
@@ -1454,38 +1498,60 @@ function applyPanelDraft(): boolean {
   node.card.relations = relations
   return true
 }
+function snapshotRelations(relations: readonly CharacterRelation[]): CharacterRelation[] {
+  return relations.map(relation => ({
+    ...relation,
+    stages: relation.stages.map(stage => ({ ...stage })),
+  }))
+}
 function onPanelInput(): void {
   if (!applyPanelDraft()) return
-  panelPending.value = true
+  const owner = panelOwnerPath.value
+  if (!owner) return
+  setPanelPending(owner, true)
   panelSaveLabel.value = '未保存'
   window.clearTimeout(panelTimer)
   panelTimer = window.setTimeout(() => { void flushPanel() }, saveDebounceMs)
 }
-/** 立即写回在编面板（切换选中/关闭画布前调用；卡片模型此前已由 applyPanelDraft 更新） */
+/** 立即写回所有待保存面板（切换选中/关闭画布前调用；卡片模型此前已由 applyPanelDraft 更新） */
 async function flushPanel(): Promise<boolean> {
   window.clearTimeout(panelTimer)
-  if (!panelPending.value) return true
-  const ownerPath = panelOwnerPath.value
-  const owner = ownerPath ? nodes.value.find(node => node.path === ownerPath) : null
-  if (!owner) {
-    panelPending.value = false
-    return true
+  if (panelFlushInFlight) await panelFlushInFlight.catch(() => false)
+  if (panelPendingPaths.value.size === 0) return true
+  panelFlushInFlight = (async () => {
+    let allOk = true
+    while (panelPendingPaths.value.size > 0) {
+      const ownerPath = [...panelPendingPaths.value][0]!
+      const owner = nodes.value.find(node => node.path === ownerPath)
+      if (!owner) {
+        setPanelPending(ownerPath, false)
+        continue
+      }
+      if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '保存中…'
+      const ok = await writeCard(owner)
+      if (ok) {
+        setPanelPending(ownerPath, false)
+        if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '已保存'
+      } else {
+        allOk = false
+        if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '写入失败'
+        break
+      }
+    }
+    return allOk
+  })()
+  try {
+    return await panelFlushInFlight
+  } finally {
+    panelFlushInFlight = null
   }
-  panelPending.value = false
-  panelSaveLabel.value = '保存中…'
-  const ok = await writeCard(owner)
-  // 写入期间可能已切到新选中节点：失败态与文案只回写给原 owner，不能错挂到新节点
-  if (panelOwnerPath.value === ownerPath) {
-    if (!ok) panelPending.value = true
-    panelSaveLabel.value = ok ? '已保存' : '写入失败'
-  }
-  return ok
 }
 function closePanel(): void {
   void flushPanel()
   selectedPath.value = null
   panelCard.value = null
   panelOwnerPath.value = null
+  panelSaveLabel.value = ''
   panelError.value = ''
   focusedRelationId.value = null
 }
@@ -1504,10 +1570,12 @@ function removeStage(relation: RelationDraft, index: number): void {
 }
 
 // ── AI / 打开源文件 ──
-function openSource(node: CharacterGraphCardNode): void {
-  // 防抖窗口内的在编改动先落盘：本函数让父组件切走活动标签，本组件随之卸载
-  // （onBeforeUnmount 只清定时器不再有机会触发），不先 flush 会静默丢弃「编辑即保存」承诺
-  void flushPanel()
+async function openSource(node: CharacterGraphCardNode): Promise<void> {
+  // 切走活动标签会导致本组件卸载：先等待在编面板落盘，失败时取消打开保留本地修改
+  if (!(await flushPanel())) {
+    discreteMessage.warning('角色卡写入失败，已取消打开源文件')
+    return
+  }
   emit('open-file', node.path)
 }
 function askAiForNode(node: CharacterGraphCardNode): void {
@@ -1523,9 +1591,12 @@ function validateSource(value: string): void {
   const parsed = parseCharacterGraph(value)
   sourceErrors.value = parsed.ok ? [] : parsed.errors
 }
-function switchToSource(): void {
+async function switchToSource(): Promise<void> {
   if (mode.value === 'source') return
-  void flushPanel()
+  if (!(await flushPanel())) {
+    discreteMessage.warning('角色卡写入失败，请重试后再切换到源码')
+    return
+  }
   menu.value = null
   layoutOpen.value = false
   excludeOpen.value = false
@@ -1536,9 +1607,10 @@ function switchToSource(): void {
 }
 function onSourceInput(value: string): void {
   validateSource(value)
+  window.clearTimeout(sourceTimer)
+  sourceTimer = undefined
   if (sourceErrors.value.length === 0 && value !== sourceBaseline.value) {
-    window.clearTimeout(sourceTimer)
-    sourceTimer = window.setTimeout(() => { void saveSource() }, saveDebounceMs)
+    sourceTimer = window.setTimeout(() => { sourceTimer = undefined; void saveSource() }, saveDebounceMs)
   }
 }
 async function saveSource(): Promise<boolean> {
@@ -1580,6 +1652,8 @@ async function applySourceAndReturn(): Promise<void> {
   await load(true)
 }
 function discardSource(): void {
+  window.clearTimeout(sourceTimer)
+  sourceTimer = undefined
   sourceDraft.value = sourceBaseline.value
   validateSource(sourceDraft.value)
 }
@@ -1638,12 +1712,13 @@ async function restoreExcluded(path: string): Promise<void> {
 
 // 关窗/切书前的统一落盘探针（宿主 EditorLayout 在 beforeunload / 路由离开时调用）
 const unregisterPendingSave = registerPendingSave({
-  hasPending: () => sourceDirty.value || panelPending.value,
+  hasPending: () => sourceDirty.value || panelPendingPaths.value.size > 0 || viewTimer !== undefined || pendingView !== null || viewSavesInFlight > 0,
   flush: async () => {
     let ok = true
     if (mode.value === 'source' && sourceDirty.value) ok = await saveSource()
     if (ok) ok = await flushPanel()
-    return ok && !sourceDirty.value && !panelPending.value
+    if (ok && (viewTimer !== undefined || pendingView !== null)) ok = await saveViewNow(null)
+    return ok && !sourceDirty.value && panelPendingPaths.value.size === 0 && viewTimer === undefined && pendingView === null && viewSavesInFlight === 0
   },
   path: () => props.path,
 })
@@ -1696,7 +1771,7 @@ onMounted(() => {
     if (!filePath.endsWith('.md') && filePath !== props.path) return
     // 未保存草稿/拖拽在途时跳过（防覆盖本地编辑）；写盘在途不跳过——
     // 自身写入的广播重读为无害（磁盘即新状态），跳过反而会吞掉真正的外部修改
-    if (sourceDirty.value || panelPending.value || dragging.value) return
+    if (sourceDirty.value || panelPendingPaths.value.size > 0 || dragging.value) return
     scheduleReload()
   })
   // 目录树变更（改名/移动/删除/新建，来自主进程 fs watcher）：图文件与卡片都在监视范围内时同步重读
@@ -1708,7 +1783,7 @@ onMounted(() => {
       return graphDir.value === '.' || normalized === props.path || normalized.startsWith(`${graphDir.value}/`)
     })
     if (!inScope) return
-    if (sourceDirty.value || panelPending.value || dragging.value) return
+    if (sourceDirty.value || panelPendingPaths.value.size > 0 || dragging.value) return
     scheduleReload()
   })
 })
@@ -1724,7 +1799,7 @@ onBeforeUnmount(() => {
   void flushPanel()
   // 取景防抖窗口内切标签/切文件：卸载前补一次落盘（与面板/源码面同口径，
   // 「取景宁重写不可丢」不能只覆盖定时器已触发的路径）。
-  if (viewTimer !== undefined) void saveViewNow(null)
+  if (viewTimer !== undefined || pendingView !== null) void saveViewNow(null)
   window.clearTimeout(panelTimer)
   window.clearTimeout(viewTimer)
   window.clearTimeout(sourceTimer)

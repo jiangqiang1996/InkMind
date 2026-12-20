@@ -224,8 +224,8 @@ const INSTRUCTIONS_PATH = join(ROOT, C().paths.workspaceInstructionsFile)
 const MCP_PATH = join(ROOT, INKMIND_DIR, C().paths.settingsFile)
 const PROMPT_MAX = C().misc.promptMaxLength
 // 代理 ID 真源（agents.labels 键派生）：测试数据不硬编码字面量
-const WRITER = C().agents.writerId
-const GENERAL = C().agents.generalId
+const WRITER = C().agents.novelWriterId
+const GENERAL = C().agents.novelGeneralId
 
 // WindowManager 桩：每个用例重建，避免 mock 实现跨用例泄漏
 interface WindowManagerStub {

@@ -67,7 +67,7 @@ describe('commitChapterDraft CAS 冲突后的重读故障', () => {
     await writeFile(join(cwd, BODY), '第1章 外部风\n\n　　外部段。\n', 'utf-8')
     readState.failOn = 2
     await expect(commitChapterDraft(begun.draftId, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: 't1',
       owner: identity(),
     })).rejects.toThrow('读盘失败')

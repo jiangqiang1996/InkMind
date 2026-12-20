@@ -107,16 +107,16 @@ describe('skill:for-agent', () => {
     await writeSkill(join(agentDir, 'skills'), 's1')
     await writeSkill(join(agentDir, 'skills'), 's2')
     await writeSkill(join(agentDir, 'skills'), 'third-party')
-    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { writer: ['s1'] } }), 'utf-8')
-    const result = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'general' }) as { skills: Array<{ id: string }> }
+    await writeFile(join(agentDir, 'agents', 'skill-bindings.json'), JSON.stringify({ bindings: { 'novel-writer': ['s1'] } }), 'utf-8')
+    const result = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'novel-general' }) as { skills: Array<{ id: string }> }
     expect(result.skills.map(s => s.id).sort()).toEqual(['s1', 's2', 'third-party'])
   })
 
   it('按绑定过滤', async () => {
     await writeSkill(join(agentDir, 'skills'), 's1')
     await writeSkill(join(agentDir, 'skills'), 's2')
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['s1'] } })
-    const result = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'writer' }) as { skills: Array<{ id: string }> }
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['s1'] } })
+    const result = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'novel-writer' }) as { skills: Array<{ id: string }> }
     expect(result.skills.map(s => s.id)).toEqual(['s1'])
   })
 
@@ -132,12 +132,12 @@ describe('skill:for-agent', () => {
     // 无工作空间矩阵：出厂默认域裁决（global=list，general/writer=novel）
     await expect(handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'global' }))
       .rejects.toThrow('不可在小说工作台使用')
-    await expect(handler('skill:for-agent')(LIST_EVENT, { agentId: 'writer' }))
+    await expect(handler('skill:for-agent')(LIST_EVENT, { agentId: 'novel-writer' }))
       .rejects.toThrow('不可在列表页使用')
     // 矩阵覆盖 writer=both 后列表页放行（绑定 s1 以验证技能确实经裁决返回）
-    await writeFile(join(agentDir, 'agents', C().paths.scopeMatrixFile), JSON.stringify({ writer: 'both' }), 'utf-8')
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['s1'] } })
-    const both = await handler('skill:for-agent')(LIST_EVENT, { agentId: 'writer' }) as { skills: Array<{ id: string }> }
+    await writeFile(join(agentDir, 'agents', C().paths.scopeMatrixFile), JSON.stringify({ 'novel-writer': 'both' }), 'utf-8')
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['s1'] } })
+    const both = await handler('skill:for-agent')(LIST_EVENT, { agentId: 'novel-writer' }) as { skills: Array<{ id: string }> }
     expect(both.skills.map(s => s.id)).toEqual(['s1'])
   })
 })
@@ -162,17 +162,17 @@ describe('skill:install / skill:uninstall', () => {
 
 describe('skill:bindings:save', () => {
   it('全量落盘工作空间 skill-bindings.json 且 general 键被忽略', async () => {
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['a'], general: ['b'] } })
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['a'], 'novel-general': ['b'] } })
     // get 通道已删除：直接读盘验证持久化结果（新契约：全量写入工作空间 agents/skill-bindings.json，非差量）
     const raw = JSON.parse(await readFile(join(agentDir, 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(raw.bindings).toEqual({ writer: ['a'] })
+    expect(raw.bindings).toEqual({ 'novel-writer': ['a'] })
     // general 不可配置：保存时被忽略
-    expect(raw.bindings.general).toBeUndefined()
+    expect(raw.bindings['novel-general']).toBeUndefined()
   })
 
   it('拒绝未知代理和空技能 ID', async () => {
     await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'unknown-agent': ['x'] } })).rejects.toThrow('技能绑定格式无效')
-    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: [''] } })).rejects.toThrow('技能绑定格式无效')
+    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': [''] } })).rejects.toThrow('技能绑定格式无效')
   })
 
   it('保存时剔除已停用技能（绑定只是「已启用技能里挑哪些给这个代理」）', async () => {
@@ -181,20 +181,20 @@ describe('skill:bindings:save', () => {
     // s2 走显式停用（停用技能的绑定保存时被剔除）
     await handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 's2', disabled: true })
 
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['s1', 's2'] } })
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['s1', 's2'] } })
     const raw = JSON.parse(await readFile(join(agentDir, 'agents', 'skill-bindings.json'), 'utf-8')) as { bindings: Record<string, string[]> }
-    expect(raw.bindings.writer).toEqual(['s1'])
+    expect(raw.bindings['novel-writer']).toEqual(['s1'])
   })
 
   it('技能 ID 形状不符（空白/分隔符）与条目超限均被拒绝', async () => {
     // requireString 放行但 skillIdPattern 拒绝：形状真源必须挡住可落盘却永不可解析的 ID
-    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['bad id'] } })).rejects.toThrow('技能绑定格式无效')
-    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['a/b'] } })).rejects.toThrow('技能绑定格式无效')
+    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['bad id'] } })).rejects.toThrow('技能绑定格式无效')
+    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['a/b'] } })).rejects.toThrow('技能绑定格式无效')
     // 单代理条数上限（validation.maxSkillIds）：绑定原样落盘且全量解析，无界条目会持续膨胀
     const overflow = Array.from({ length: C().validation.maxSkillIds + 1 }, (_, index) => `s${index}`)
-    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: overflow } })).rejects.toThrow('技能绑定格式无效')
+    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': overflow } })).rejects.toThrow('技能绑定格式无效')
     // 非数组形态同拒（含字符串）
-    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: 's1' } })).rejects.toThrow('技能绑定格式无效')
+    await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': 's1' } })).rejects.toThrow('技能绑定格式无效')
   })
 })
 
@@ -202,7 +202,7 @@ describe('skill:disabled:set', () => {
   it('停用后技能从 skill:list 与该代理可见集消失，再启用即恢复', async () => {
     await writeSkill(join(agentDir, 'skills'), 's1')
     await writeSkill(join(agentDir, 'skills'), 's2')
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['s1', 's2'] } })
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['s1', 's2'] } })
 
     const result = await handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 's1', disabled: true })
     expect(result).toEqual({ success: true })
@@ -216,11 +216,11 @@ describe('skill:disabled:set', () => {
     expect(list.skills.find(s => s.id === 's1')).toMatchObject({ disabledState: 'off' })
     expect(list.skills.find(s => s.id === 's2')).toMatchObject({ disabledState: 'on' })
     // 停用技能的正文与包内资源对该代理彻底不可见（目录不发布，斜杠/脚本同口径）
-    const scoped = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'writer' }) as { skills: Array<{ id: string }> }
+    const scoped = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'novel-writer' }) as { skills: Array<{ id: string }> }
     expect(scoped.skills.map(s => s.id)).toEqual(['s2'])
 
     await handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 's1', disabled: false })
-    const restored = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'writer' }) as { skills: Array<{ id: string }> }
+    const restored = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'novel-writer' }) as { skills: Array<{ id: string }> }
     expect(restored.skills.map(s => s.id)).toEqual(['s1', 's2'])
   })
 
@@ -309,7 +309,7 @@ describe('sender 归属校验与自定义代理查询', () => {
       agents: [{ id: 'custom-cov', name: '自定义代理', instructions: '写章节', skills: ['s2'] }],
     }), 'utf-8')
     // 内置绑定表把 s1 绑给 writer：自定义代理不得继承内置键面的绑定
-    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { writer: ['s1'] } })
+    await handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['s1'] } })
     const result = await handler('skill:for-agent')(NOVEL_EVENT, { agentId: 'custom-cov' }) as { skills: Array<{ id: string }> }
     expect(result.skills.map(s => s.id)).toEqual(['s2'])
   })

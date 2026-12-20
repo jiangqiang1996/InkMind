@@ -64,7 +64,7 @@ const list = () => invoke<VersionListResponse>(IPC_CHANNELS.AGENT_VERSION_LIST)
 const save = (content: string) => invoke(IPC_CHANNELS.EDITOR_WRITE_FILE, { filePath, content })
 /** AI 直写车道（写入一律直写，审阅提案车道已退役）：与对话同一条 writeAgentFile */
 const agentWrite = (content: string, baseline: string | null) =>
-  writeAgentFile({ cwd, novelId, relPath: filePath, content, agentId: 'writer', taskId: 'ai-task', baseline })
+  writeAgentFile({ cwd, novelId, relPath: filePath, content, agentId: 'novel-writer', taskId: 'ai-task', baseline })
 const diff = (versionId: string) => invoke<VersionDiffResponse>(IPC_CHANNELS.AGENT_VERSION_DIFF, { versionId })
 const restore = (versionId: string, force = false, content?: string) => invoke<RollbackVersionResponse>(IPC_CHANNELS.AGENT_VERSION_ROLLBACK, { versionId, force, content })
 

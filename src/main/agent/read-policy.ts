@@ -22,9 +22,11 @@ export function buildReadPolicyText(agentId: string, options: ReadPolicyOptions 
   const policy = C().agents.readPolicy
   if (!policy) return ''
   const labels = C().agents.labels as Record<string, string>
-  const label = labels[agentId] ?? '当前代理'
-  const scope = policy.defaultScopes[agentId]
-    ?? (labels[agentId] ? policy.fallbackDefault : policy.customAgentDefault)
+  const isBuiltin = Object.hasOwn(labels, agentId)
+  const label = isBuiltin ? labels[agentId] : '当前代理'
+  const scope = Object.hasOwn(policy.defaultScopes, agentId)
+    ? policy.defaultScopes[agentId]
+    : (isBuiltin ? policy.fallbackDefault : policy.customAgentDefault)
   const rules = options.interactive === false ? policy.unattendedRules : policy.rules
   return `${rules}\n\n【默认读取域｜${label}】\n${scope}`
 }

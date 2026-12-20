@@ -207,7 +207,7 @@ test.beforeAll(async () => {
   await createNovelViaUI(session.page, NOVEL)
   cwd = novelDir(session, NOVEL)
   // 非 general 代理缺绑定会直接报「未绑定模型」：正文代理必须显式绑定
-  await seedRealModelConfig(session, realModel!, { agentIds: ['general', 'writer'] })
+  await seedRealModelConfig(session, realModel!, { agentIds: ['novel-general', 'novel-writer'] })
 
   const opening = session.app.waitForEvent('window')
   await session.page.locator('.novel-card').filter({ hasText: NOVEL }).getByRole('button', { name: '打开' }).click()
@@ -226,8 +226,8 @@ test.beforeEach(async () => {
 
 test('WR-01 正文创作代理一次写成第一章：格式契约 + 树节点 + 版本快照', async () => {
   // 1) 切到正文创作代理（清空对话后新建会话从零开始）
-  await selectAgent(AGENT.writer)
-  await expect.poll(async () => ((await page.locator('.workspace-panel.open .agent-select').textContent()) ?? '').includes(AGENT.writer), { timeout: 30_000, intervals: [1_000] }).toBe(true)
+  await selectAgent(AGENT['novel-writer'])
+  await expect.poll(async () => ((await page.locator('.workspace-panel.open .agent-select').textContent()) ?? '').includes(AGENT['novel-writer']), { timeout: 30_000, intervals: [1_000] }).toBe(true)
 
   // 2) 一轮指令写整章（宿主装配标题行与缩进，模型只写标题本身与正文段落）
   const prompt = [

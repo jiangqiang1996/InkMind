@@ -28,9 +28,9 @@ vi.mock('../../../../src/renderer/composables/discrete', () => ({
 async function freshChat(overrides: Record<string, unknown> = {}) {
   const inkmindMock = {
     agent: {
-      list: vi.fn().mockResolvedValue({ agents: [{ agentId: 'general', label: '通用代理', directory: null, trigger: 'manual' }] }),
+      list: vi.fn().mockResolvedValue({ agents: [{ agentId: 'novel-general', label: '通用代理', directory: null, trigger: 'manual' }] }),
       chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 't1' }),
-      switch: vi.fn().mockResolvedValue({ agentId: 'writer', switched: true }),
+      switch: vi.fn().mockResolvedValue({ agentId: 'novel-writer', switched: true }),
       abort: vi.fn().mockResolvedValue({ aborted: true }),
       updatePending: vi.fn().mockResolvedValue({ ok: true }),
       newSession: vi.fn().mockResolvedValue({ rotated: true }),
@@ -39,7 +39,7 @@ async function freshChat(overrides: Record<string, unknown> = {}) {
       ...overrides,
     },
     skills: {
-      forAgent: vi.fn().mockResolvedValue({ skills: [{ id: 'outline', name: '大纲', description: '' }] }),
+      forAgent: vi.fn().mockResolvedValue({ skills: [{ id: 'novel-outline', name: '大纲', description: '' }] }),
     },
     workspace: {
       prepareContextSelection: vi.fn(async ({ paths }: { paths: string[] }) => ({ files: paths, skipped: [], selectionId: 'selection-1' })),
@@ -81,18 +81,18 @@ describe('chat store — 补充', () => {
   // ── sendMessage 斜杠命令（官方 dsh-tool-skill 手势入口）────────────────
   it('sendMessage：斜杠命令命中技能，手势逐字保留（官方监听器据此注入正文）', async () => {
     const { store, inkmind } = await freshChat()
-    await store.sendMessage('/outline 写第三章大纲')
+    await store.sendMessage('/novel-outline 写第三章大纲')
     expect(inkmind.agent.chat).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '/outline 写第三章大纲' }),
+      expect.objectContaining({ text: '/novel-outline 写第三章大纲' }),
     )
     expect(inkmind.agent.chat.mock.calls[0][0]).not.toHaveProperty('skillIds')
   })
 
   it('sendMessage：斜杠命令无参数时只发送手势本身', async () => {
     const { store, inkmind } = await freshChat()
-    await store.sendMessage('/outline')
+    await store.sendMessage('/novel-outline')
     expect(inkmind.agent.chat).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '/outline' }),
+      expect.objectContaining({ text: '/novel-outline' }),
     )
   })
 
@@ -109,9 +109,9 @@ describe('chat store — 补充', () => {
 
   it('sendMessage：斜杠命令大小写变体命中技能并归一为 manifest 精确 id', async () => {
     const { store, inkmind } = await freshChat()
-    await store.sendMessage('/OUTLINE 写第三章大纲')
+    await store.sendMessage('/NOVEL-OUTLINE 写第三章大纲')
     expect(inkmind.agent.chat).toHaveBeenCalledWith(
-      expect.objectContaining({ text: '/outline 写第三章大纲' }),
+      expect.objectContaining({ text: '/novel-outline 写第三章大纲' }),
     )
   })
 
@@ -415,7 +415,7 @@ describe('chat store — 补充', () => {
     const { store, inkmind } = await freshChat()
     const writing = useWritingStore()
     writing.batchTargets = [{ path: 'a.txt', checked: true }]
-    await writing.startBatch('writer', 'go')
+    await writing.startBatch('novel-writer', 'go')
     expect(writing.isBatchRunning).toBe(true)
 
     const accepted = await store.sendMessage('hi')
@@ -430,7 +430,7 @@ describe('chat store — 补充', () => {
     const { store, inkmind } = await freshChat()
     const writing = useWritingStore()
     writing.batchTargets = [{ path: 'a.txt', checked: true }]
-    await writing.startBatch('writer', 'go')
+    await writing.startBatch('novel-writer', 'go')
     // 防御守卫窗口：批量占用互斥期间 chatState 不应为 sending，直接构造以钉住守卫行为
     store.chatState = 'sending'
 
@@ -513,9 +513,9 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：delta 阶段追加文本', async () => {
     const { store } = await freshChat()
     await store.sendMessage('编排')
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'delta', delta: '章节内容' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'delta', delta: ' 续写' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'delta', delta: '章节内容' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'delta', delta: ' 续写' })
     const msg = store.messages.find(m => m.taskId === 't1')
     expect(msg?.subSessions?.[0].text).toBe('章节内容 续写')
   })
@@ -523,8 +523,8 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：tool 阶段创建新工具条目', async () => {
     const { store } = await freshChat()
     await store.sendMessage('编排')
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
     const msg = store.messages.find(m => m.taskId === 't1')
     expect(msg?.subSessions?.[0].toolEvents).toHaveLength(1)
     expect(msg?.subSessions?.[0].toolEvents?.[0].loading).toBe(true)
@@ -533,9 +533,9 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：tool 阶段更新已有工具（end）', async () => {
     const { store } = await freshChat()
     await store.sendMessage('编排')
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'tool', tool: 'read', toolPhase: 'end' })
     const msg = store.messages.find(m => m.taskId === 't1')
     expect(msg?.subSessions?.[0].toolEvents?.[0].loading).toBe(false)
     expect(msg?.subSessions?.[0].toolEvents?.[0].phase).toBe('end')
@@ -544,8 +544,8 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：done 阶段设置状态与 summary 兜底', async () => {
     const { store } = await freshChat()
     await store.sendMessage('编排')
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'done', summary: '已完成摘要' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'done', summary: '已完成摘要' })
     const sub = store.messages.find(m => m.taskId === 't1')?.subSessions?.[0]
     expect(sub?.status).toBe('done')
     expect(sub?.text).toBe('已完成摘要')
@@ -556,8 +556,8 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：error 阶段设置错误信息', async () => {
     const { store } = await freshChat()
     await store.sendMessage('编排')
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'writer', phase: 'error', error: '执行超时' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 't1', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'error', error: '执行超时' })
     const sub = store.messages.find(m => m.taskId === 't1')?.subSessions?.[0]
     expect(sub?.status).toBe('error')
     expect(sub?.error).toBe('执行超时')
@@ -566,8 +566,8 @@ describe('chat store — 补充', () => {
   it('appendSubSessionEvent：消息不存在时缓冲到 pending 并在消息创建后回放', async () => {
     const { store, inkmind } = await freshChat()
     // 先缓冲到未来 taskId（此时对应消息尚未创建）
-    store.appendSubSessionEvent({ taskId: 'buf-task', subTaskId: 'sub1', agentId: 'writer', phase: 'start' })
-    store.appendSubSessionEvent({ taskId: 'buf-task', subTaskId: 'sub1', agentId: 'writer', phase: 'delta', delta: '缓冲子会话' })
+    store.appendSubSessionEvent({ taskId: 'buf-task', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendSubSessionEvent({ taskId: 'buf-task', subTaskId: 'sub1', agentId: 'novel-writer', phase: 'delta', delta: '缓冲子会话' })
     // 让 chat mock 返回同名 taskId，使消息创建后冲刷该缓冲
     inkmind.agent.chat = vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'buf-task' })
     await store.sendMessage('编排')
@@ -637,16 +637,16 @@ describe('chat store — 补充', () => {
   // ── newSession with agentId ───────────────────────────────────────────
   it('newSession：传递 agentId 到后端', async () => {
     const { store, inkmind } = await freshChat()
-    store.currentAgent = { agentId: 'writer', label: '写作', directory: null, trigger: 'manual', kind: 'builtin' } as never
+    store.currentAgent = { agentId: 'novel-writer', label: '写作', directory: null, trigger: 'manual', kind: 'builtin' } as never
     await store.newSession()
-    expect(inkmind.agent.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'writer', sessionId: expect.any(String) }))
+    expect(inkmind.agent.newSession).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'novel-writer', sessionId: expect.any(String) }))
   })
 
   it('switchAgent：切换期间有活动任务先中止', async () => {
     const { store, inkmind } = await freshChat()
     await store.sendMessage('hi')
     expect(store.activeTaskId).not.toBeNull()
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     expect(inkmind.agent.abort).toHaveBeenCalled()
   })
 
@@ -655,23 +655,23 @@ describe('chat store — 补充', () => {
     await store.sendMessage('第一问')
     const sessionBefore = store.sessionId
     const messagesBefore = store.messages.length
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
 
     // 跨代理上下文接力：会话标识不轮换、消息流不清空（主进程据 handoff 重铸持久会话键）
     expect(store.sessionId).toBe(sessionBefore)
     expect(store.messages).toHaveLength(messagesBefore)
-    expect(store.currentAgent?.agentId).toBe('general')
+    expect(store.currentAgent?.agentId).toBe('novel-general')
 
     // 下一轮发送把已有对话转成文字稿随 handoff 上送（一次性，发送后即清）
     await store.sendMessage('接着改')
     expect(inkmind.agent.chat).toHaveBeenLastCalledWith(expect.objectContaining({
-      handoff: { fromAgentId: 'general', text: expect.stringContaining('用户：第一问') },
+      handoff: { fromAgentId: 'novel-general', text: expect.stringContaining('用户：第一问') },
     }))
   })
 
   it('switchAgent：空会话不产生 handoff（没有可交接的上下文）', async () => {
     const { store, inkmind } = await freshChat()
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     await store.sendMessage('新会话第一句')
 
     expect(inkmind.agent.chat).toHaveBeenCalledTimes(1)
@@ -681,7 +681,7 @@ describe('chat store — 补充', () => {
   it('switchAgent：handoff 上送前脱离响应式——消息上的非可枚举脏值不随之跨 IPC', async () => {
     const { store, inkmind } = await freshChat()
     await store.sendMessage('第一问')
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     // 污染源：消息对象被挂上函数型非可枚举值后，浅引用会让 ipcRenderer 的
     // 结构化克隆整笔失败（渲染层报「对象无法克隆」）。上送前必须净化。
     const polluted = store.messages[0] as unknown as Record<string, unknown>
@@ -693,19 +693,19 @@ describe('chat store — 补充', () => {
     const sent = inkmind.agent.chat.mock.calls.at(-1)?.[0] as { handoff: Record<string, unknown> }
     expect(sent).toHaveProperty('handoff')
     expect(Object.getOwnPropertyNames(sent.handoff).sort()).toEqual(['fromAgentId', 'text'])
-    expect(sent.handoff.fromAgentId).toBe('general')
+    expect(sent.handoff.fromAgentId).toBe('novel-general')
     expect(String(sent.handoff.text)).toContain('用户：第一问')
-    expect(JSON.parse(JSON.stringify(sent.handoff))).toEqual({ fromAgentId: 'general', text: sent.handoff.text })
+    expect(JSON.parse(JSON.stringify(sent.handoff))).toEqual({ fromAgentId: 'novel-general', text: sent.handoff.text })
   })
 
   it('switchAgent：发送 IPC 失败时 handoff 放回原位，重试仍携带且成功后不再重复上送', async () => {
     const { store, inkmind } = await freshChat()
     await store.sendMessage('第一问')
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     inkmind.agent.chat.mockRejectedValueOnce(new Error('网络抖动'))
     await store.sendMessage('接着改')
     const failed = inkmind.agent.chat.mock.calls.at(-1)?.[0] as { handoff?: { fromAgentId: string; text: string } }
-    expect(failed.handoff).toEqual({ fromAgentId: 'general', text: expect.stringContaining('用户：第一问') })
+    expect(failed.handoff).toEqual({ fromAgentId: 'novel-general', text: expect.stringContaining('用户：第一问') })
     // 失败后接力块仍在：下一次发送继续携带同一份（不丢上下文）
     await store.sendMessage('重试一次')
     const retried = inkmind.agent.chat.mock.calls.at(-1)?.[0] as { handoff?: unknown }
@@ -745,8 +745,8 @@ describe('chat store — 补充', () => {
   // ── 技能加载（loadSkillsForAgent 为内部实现，经 loadAgents 触发观测） ──
   it('loadAgents：触发技能加载并设置 skillsForAgent', async () => {
     const { store, inkmind } = await freshChat()
-    expect(inkmind.skills.forAgent).toHaveBeenCalledWith({ agentId: 'general' })
-    expect(store.skillsForAgent).toEqual([{ id: 'outline', name: '大纲', description: '' }])
+    expect(inkmind.skills.forAgent).toHaveBeenCalledWith({ agentId: 'novel-general' })
+    expect(store.skillsForAgent).toEqual([{ id: 'novel-outline', name: '大纲', description: '' }])
   })
 
   it('技能加载失败时置空数组', async () => {
@@ -785,7 +785,7 @@ describe('chat store — 补充', () => {
     store.setSessionModelId('p2:m-b')
     expect(store.contextUsage).toBeNull()
     await vi.waitFor(() => {
-      expect(inkmind.agent.effectiveModel).toHaveBeenCalledWith({ agentId: 'general', modelId: 'p2:m-b' })
+      expect(inkmind.agent.effectiveModel).toHaveBeenCalledWith({ agentId: 'novel-general', modelId: 'p2:m-b' })
     })
   })
 
@@ -800,7 +800,7 @@ describe('chat store — 补充', () => {
       taskId: 't-old',
       retryContext: {
         text: 'hi',
-        agentId: 'general',
+        agentId: 'novel-general',
         sessionId: store.sessionId,
         fileScope: [],
         options: { modelId: 'p1:m-a' },
@@ -826,7 +826,7 @@ describe('chat store — 补充', () => {
     // 换的是执笔身份不是对话本身，覆盖随之延续；会话结束才清除（newSession 已单独钉住）
     const { store } = await freshChat()
     store.setSessionModelId('p1:m-a')
-    await store.switchAgent('writer')
+    await store.switchAgent('novel-writer')
     expect(store.sessionId).not.toBeNull()
     expect(store.sessionModelId).toBe('p1:m-a')
 

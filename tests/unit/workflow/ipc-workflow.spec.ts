@@ -6,6 +6,9 @@ import type { WorkflowDefinition } from '../../../src/shared/types/workflow.js'
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, data: unknown) => Promise<unknown>>(),
   getWorkspaceRoot: vi.fn(async () => '/ws' as string | null),
+  getAppConfigPath: vi.fn(() => '/cfg/app.json'),
+  getNovelRecord: vi.fn(async () => ({ id: 'nv-1', name: '测试', path: '/ws/nv-1', kind: 'novel' })),
+  isWorkflowStartInProgress: vi.fn(() => false),
   requireInkmindDir: vi.fn(async () => '/ws/.inkmind'),
   writeLog: vi.fn(),
   listWorkflows: vi.fn(),
@@ -32,7 +35,8 @@ vi.mock('electron', () => ({
   },
 }))
 vi.mock('../../../src/main/ipc/workspace-dir.js', () => ({ requireInkmindDir: h.requireInkmindDir }))
-vi.mock('../../../src/main/fs/workspace-init.js', () => ({ getWorkspaceRoot: h.getWorkspaceRoot }))
+vi.mock('../../../src/main/fs/workspace-init.js', () => ({ getWorkspaceRoot: h.getWorkspaceRoot, getAppConfigPath: h.getAppConfigPath }))
+vi.mock('../../../src/main/fs/novel-ops.js', () => ({ getNovelRecord: h.getNovelRecord }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: h.writeLog }))
 vi.mock('../../../src/main/workflow/definition-store.js', () => ({
   listWorkflows: h.listWorkflows,
@@ -45,6 +49,7 @@ vi.mock('../../../src/main/workflow/definition-store.js', () => ({
 vi.mock('../../../src/main/workflow/run-registry.js', () => ({
   hasActiveWorkflowRun: h.hasActiveWorkflowRun,
   hasActiveWorkflowRunForWorkflow: h.hasActiveWorkflowRunForWorkflow,
+  isWorkflowStartInProgress: h.isWorkflowStartInProgress,
 }))
 vi.mock('../../../src/main/workflow/command-bus.js', () => ({
   startWorkflow: h.startWorkflow,
@@ -78,7 +83,7 @@ function handler(channel: string) {
 }
 
 const workflow: WorkflowDefinition = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   id: 'wf-1',
   novelId: 'nv-1',
   name: '测试工作流',
@@ -94,6 +99,7 @@ beforeEach(() => {
   h.requireInkmindDir.mockResolvedValue('/ws/.inkmind')
   h.hasActiveWorkflowRun.mockReturnValue(false)
   h.hasActiveWorkflowRunForWorkflow.mockReturnValue(false)
+  h.isWorkflowStartInProgress.mockReturnValue(false)
   h.startWorkflow.mockResolvedValue({ runId: 'run-1', handle: {} })
   h.abortWorkflow.mockResolvedValue(true)
   registerWorkflowIpc(windowManager)
@@ -140,11 +146,21 @@ describe('定义 CRUD 处理器', () => {
       .rejects.toThrow('工作流描述无效')
     h.createWorkflow.mockResolvedValueOnce(workflow)
     await expect(create(eventOf('nv-1'), { name: ' 新流 ', description: '描述' })).resolves.toEqual({ workflow })
-    expect(h.createWorkflow).toHaveBeenCalledWith('/ws/nv-1', { novelId: 'nv-1', name: '新流', description: '描述' })
+    expect(h.createWorkflow).toHaveBeenCalledWith('/ws/nv-1', { novelId: 'nv-1', name: '新流', projectKind: 'novel', agentDir: '/ws/.inkmind', description: '描述' })
 
     h.createWorkflow.mockResolvedValueOnce(workflow)
     await create(eventOf('nv-1'), { name: '无描述' })
-    expect(h.createWorkflow).toHaveBeenLastCalledWith('/ws/nv-1', { novelId: 'nv-1', name: '无描述' })
+    expect(h.createWorkflow).toHaveBeenLastCalledWith('/ws/nv-1', { novelId: 'nv-1', name: '无描述', projectKind: 'novel', agentDir: '/ws/.inkmind' })
+  })
+
+  it('CREATE：templateId 空白/含 NUL 拒绝，合法值去空白后透传', async () => {
+    const create = handler(C().ipcChannels.WORKFLOW_CREATE)
+    await expect(create(eventOf('nv-1'), { name: '模板流', templateId: 42 })).rejects.toThrow('工作流模板无效')
+    await expect(create(eventOf('nv-1'), { name: '模板流', templateId: '   ' })).rejects.toThrow('工作流模板无效')
+    await expect(create(eventOf('nv-1'), { name: '模板流', templateId: 'novel-short\0' })).rejects.toThrow('工作流模板无效')
+    h.createWorkflow.mockResolvedValueOnce(workflow)
+    await create(eventOf('nv-1'), { name: '模板流', templateId: ' novel-short ' })
+    expect(h.createWorkflow).toHaveBeenLastCalledWith('/ws/nv-1', expect.objectContaining({ templateId: 'novel-short' }))
   })
 
   it('UPDATE：名称/描述/图/视口更新；运行中拒绝改图；非法图/未注册代理拒绝', async () => {
@@ -154,10 +170,10 @@ describe('定义 CRUD 处理器', () => {
     await expect(update(eventOf('nv-1'), { workflowId: 'wf-1', graph: workflow.graph }))
       .rejects.toThrow('该工作流正在运行，请先中止运行再修改工作流定义')
     await expect(update(eventOf('nv-1'), { workflowId: 'wf-1', graph: { nodes: [], edges: [], entryNodeId: '' } }))
-      .rejects.toThrow('工作流至少需要一个执行节点')
+      .rejects.toThrow('工作流至少需要一个节点')
     h.assertWorkflowAgentsRegistered.mockRejectedValueOnce(new Error('未注册代理'))
     await expect(update(eventOf('nv-1'), { workflowId: 'wf-1', graph: workflow.graph })).rejects.toThrow('未注册代理')
-    expect(h.assertWorkflowAgentsRegistered).toHaveBeenCalledWith('/ws/.inkmind', expect.objectContaining({ entryNodeId: workflow.graph.entryNodeId }))
+    expect(h.assertWorkflowAgentsRegistered).toHaveBeenCalledWith('/ws/.inkmind', expect.objectContaining({ entryNodeId: workflow.graph.entryNodeId }), 'novel')
 
     h.updateWorkflow.mockResolvedValueOnce(workflow)
     await expect(update(eventOf('nv-1'), {
@@ -207,7 +223,7 @@ describe('运行与历史处理器', () => {
     h.getWorkflow.mockResolvedValueOnce(workflow)
     await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', input: '写第一章' })).resolves.toEqual({ runId: 'run-1', accepted: true })
     expect(h.startWorkflow).toHaveBeenCalledWith(
-      { windowManager, cwd: '/ws/nv-1', novelId: 'nv-1', agentDir: '/ws/.inkmind' },
+      { windowManager, cwd: '/ws/nv-1', novelId: 'nv-1', projectKind: 'novel', agentDir: '/ws/.inkmind' },
       { workflowId: 'wf-1', input: '写第一章' },
     )
     h.getWorkflow.mockResolvedValueOnce(workflow)

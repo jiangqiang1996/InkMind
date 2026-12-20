@@ -24,10 +24,17 @@ vi.mock('@/renderer/composables/discrete', () => ({
 }))
 
 const SESSION_PREFIX = C().storageKeys.chatSessionPrefix
-const GENERAL_ID = C().agents.generalId
+const GENERAL_ID = C().agents.novelGeneralId
 
 function makeAgent(agentId: AgentMeta['agentId']): AgentMeta {
-  return { agentId, label: (C().agents.labels as Record<string, string>)[agentId] ?? agentId, directory: null, trigger: 'manual', kind: 'builtin' }
+  return {
+    agentId,
+    label: (C().agents.labels as Record<string, string>)[agentId] ?? agentId,
+    directory: null,
+    trigger: 'manual',
+    kind: 'builtin',
+    domain: agentId.startsWith('screenplay-') ? 'screenplay' : agentId === 'global' ? 'global' : 'novel',
+  }
 }
 
 function makeMessage(role: 'user' | 'assistant', content: string): ChatMessage {
@@ -56,7 +63,7 @@ function createStorageStub(): StorageStub {
 function stubInkmind(overrides: Record<string, unknown> = {}) {
   const inkmind = {
     agent: {
-      list: vi.fn().mockResolvedValue({ agents: [makeAgent(GENERAL_ID), makeAgent(C().agents.writerId)] }),
+      list: vi.fn().mockResolvedValue({ agents: [makeAgent(GENERAL_ID), makeAgent(C().agents.novelWriterId)] }),
       chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 't1' }),
       abort: vi.fn().mockResolvedValue({ aborted: true }),
       newSession: vi.fn().mockResolvedValue({ rotated: true }),
@@ -128,12 +135,12 @@ describe('chat store — 转录与预填补充', () => {
     const now = new Date().toISOString()
     storage.map.set(`${SESSION_PREFIX}novel-r`, sid)
     storage.map.set(`${SESSION_PREFIX}novel-r:history-index`, JSON.stringify([{
-      sessionId: sid, agentId: C().agents.writerId, agentLabel: '执笔', title: '上次对话',
+      sessionId: sid, agentId: C().agents.novelWriterId, agentLabel: '执笔', title: '上次对话',
       createdAt: now, updatedAt: now, messageCount: 1,
     }]))
     const inkmind = stubInkmind({
       list: vi.fn().mockResolvedValue({
-        agents: [makeAgent(GENERAL_ID), makeAgent(C().agents.writerId)],
+        agents: [makeAgent(GENERAL_ID), makeAgent(C().agents.novelWriterId)],
       }),
     })
     const store = useChatStore()
@@ -142,7 +149,7 @@ describe('chat store — 转录与预填补充', () => {
     await store.loadAgents()
 
     expect(inkmind.agent.clearSession).not.toHaveBeenCalled()
-    expect(store.currentAgent?.agentId).toBe(C().agents.writerId)
+    expect(store.currentAgent?.agentId).toBe(C().agents.novelWriterId)
     expect(store.sessionId).toBe(sid)
   })
 
@@ -235,8 +242,8 @@ describe('chat store — 转录与预填补充', () => {
     store.flushPersistTranscript()
     const oldId = store.sessionId
     await store.newSession()
-    await store.switchAgent(C().agents.writerId)
-    expect(store.currentAgentId).toBe(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
+    expect(store.currentAgentId).toBe(C().agents.novelWriterId)
 
     store.openHistory()
     await expect(store.switchHistorySession(oldId)).resolves.toBe(true)
@@ -287,13 +294,13 @@ describe('chat store — 转录与预填补充', () => {
     store.flushPersistTranscript()
     const oldId = store.sessionId
 
-    await store.switchAgent(C().agents.writerId)
+    await store.switchAgent(C().agents.novelWriterId)
 
     // 跨代理上下文接力（handoff）：会话键不轮换、消息保留，历史条目归属当前执笔身份
     expect(store.sessionId).toBe(oldId)
     expect(store.messages.map(message => message.content)).toEqual(['第一轮提问'])
     store.openHistory()
-    expect(store.historyEntries.find(entry => entry.sessionId === oldId)?.agentId).toBe(C().agents.writerId)
+    expect(store.historyEntries.find(entry => entry.sessionId === oldId)?.agentId).toBe(C().agents.novelWriterId)
   })
 
   it('switchHistorySession：条目不在列表内或代理已删除时拒绝并给出可见原因', async () => {
@@ -494,7 +501,7 @@ describe('chat store — 会话模型与代理清单补充', () => {
 
   it('loadAgents：当前代理已不在注册表时回落默认代理（防选择器悬挂陈旧身份）', async () => {
     const { store } = await freshChat()
-    store.currentAgent = makeAgent(C().agents.writerId)
+    store.currentAgent = makeAgent(C().agents.novelWriterId)
     // 他窗删除自定义代理后广播重载：新清单不含当前选中代理
     const inkmind = stubInkmind({ list: vi.fn().mockResolvedValue({ agents: [makeAgent(GENERAL_ID)] }) })
 

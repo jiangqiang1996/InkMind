@@ -159,7 +159,7 @@ async function sendAndCapture(data: {
 
 describe('斜杠技能全链路：官方 dsh-tool-skill 手势注入契约（无模型）', () => {
   it('T1 渲染层：每个出厂技能的 id 与展示名都归一为官方手势文法可识别的 token', async () => {
-    const skills = await resolveSkillsForAgent(agentDir, C().agents.generalId)
+    const skills = await resolveSkillsForAgent(agentDir, C().agents.novelGeneralId)
     expect(skills.length).toBeGreaterThan(0)
     // 出厂技能 id 自身必须符合官方手势文法（kebab-case ASCII），否则敲出来官方不认
     const badIds = skills.filter(skill => !OFFICIAL_SKILL_GESTURE.test(`/${skill.id} 参数`)).map(skill => skill.id)
@@ -178,7 +178,7 @@ describe('斜杠技能全链路：官方 dsh-tool-skill 手势注入契约（无
 
   it('T2 会话层：本轮用户消息含官方手势 token，正文未被产品侧剥离', async () => {
     const { userPrompt } = await sendAndCapture({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '/de-ai-flavor 第三章',
       sessionId: 'slash-de-ai',
       sourcePath: CHAPTER_REL,
@@ -191,7 +191,7 @@ describe('斜杠技能全链路：官方 dsh-tool-skill 手势注入契约（无
   it('T3 注册表侧：provider 候选与定义均 userInvocable（官方手势注入的准入条件）', async () => {
     const agent = { id: 'slash-probe-agent' } as never
     setAgentIdentity(agent, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd: novelDir,
       agentDir,
       // 身份契约：文件可达范围 = 会话 cwd 围栏 + 用户选择票据（无路径权限字段），
@@ -214,7 +214,7 @@ describe('斜杠技能全链路：官方 dsh-tool-skill 手势注入契约（无
 
   it('T4 反向契约：产品侧不再自建系统层技能块（与官方 <skill_content> 渲染重复）', async () => {
     const { personaText } = await sendAndCapture({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '/de-ai-flavor 第三章',
       sessionId: 'slash-de-ai-sys',
       sourcePath: CHAPTER_REL,
@@ -225,7 +225,7 @@ describe('斜杠技能全链路：官方 dsh-tool-skill 手势注入契约（无
 
   it('T5 普通对话不含任何斜杠技能痕迹', async () => {
     const { personaText, userPrompt } = await sendAndCapture({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '第三章讲了什么',
       sessionId: 'plain-turn',
       sourcePath: CHAPTER_REL,

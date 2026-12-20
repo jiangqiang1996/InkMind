@@ -116,7 +116,7 @@ const cancel = (event: unknown, data: unknown) => getHandler(C().ipcChannels.AGE
 let taskSeq = 0
 async function startPending(questions: unknown[] = [{ id: 'q1', question: '选哪个？', options: [{ label: '甲' }, { label: '乙' }] }]) {
   const taskId = `t${++taskSeq}`
-  mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'novel' } })
+  mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'novel' } })
   novelWc.sent.length = 0
   const pending = askQuestion!({ questions, agent: { __agent: true } })
   pending.catch(() => undefined)
@@ -161,7 +161,7 @@ describe('agent:question-answer 归属裁决', () => {
 
   it('跨书委派的对话面在列表窗：问题推到列表窗，作答只认列表窗（小说窗已开也不得代答）', async () => {
     const taskId = `t${++taskSeq}`
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'list' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'list' } })
     listWc.sent.length = 0
     const pending = askQuestion!({
       questions: [{ id: 'q1', question: '选哪个？', options: [{ label: '甲' }] }],
@@ -196,7 +196,7 @@ describe('同一会话提问单飞门', () => {
   it('同一 novel+task 已有在途提问时新请求按 aiMutexBusy 拒绝且不重复推送 ASKED；结算释放单飞键后同会话可再提问', async () => {
     const { requestId, pending, taskId } = await startPending()
     // 同一会话再次提问：单飞门直接拒绝（不占位、不推送 ASKED），首个在途条目不受影响
-    mockGetAgentIdentity.mockReturnValue({ agentId: 'writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'novel' } })
+    mockGetAgentIdentity.mockReturnValue({ agentId: 'novel-writer', scope: { novelId: 'novel-1', taskId, hostSurface: 'novel' } })
     await expect(askQuestion!({ questions: [{ id: 'q2', question: '再选？' }], agent: { __agent: true } }))
       .rejects.toThrow(C().uiMessages.aiMutexBusy)
     expect(novelWc.sent.filter(item => item.channel === ASKED)).toHaveLength(1)

@@ -215,7 +215,7 @@ describe('readBundledAgentPresets', () => {
 describe('readBundledToolBindings 结构校验', () => {
   const rel = join(C().paths.agentDir, C().paths.toolBindingsFile)
   // 通用代理与其余内置代理同表逐项维护（绑定表是工具能力的唯一真源）：结构校验取首个内置代理
-  const agent = [...agentIds()].find(id => id !== C().agents.generalId)!
+  const agent = [...agentIds()].find(id => id !== C().agents.novelGeneralId)!
 
   it('顶层非对象 / bindings 缺失或非对象分别抛对应中文错误', async () => {
     const dir = await makeBundle({ [rel]: '[]' })
@@ -252,7 +252,7 @@ describe('readBundledToolBindings 结构校验', () => {
   })
 
   it('general 行是合法的出厂条目（通用代理与其余内置代理同表维护，读取器原样返回）', async () => {
-    const generalId = C().agents.generalId
+    const generalId = C().agents.novelGeneralId
     const dir = await makeBundle({ [rel]: JSON.stringify({ bindings: { [generalId]: ['read', 'write'] } }) })
     process.env[ENV_KEY] = dir
     const mod = await freshModule()
@@ -262,7 +262,7 @@ describe('readBundledToolBindings 结构校验', () => {
 
 describe('readBundledSkillBindings 结构校验', () => {
   // 通用代理走技能全集豁免，取 general 之外的首个内置代理做结构校验
-  const agent = [...agentIds()].find(id => id !== C().agents.generalId)!
+  const agent = [...agentIds()].find(id => id !== C().agents.novelGeneralId)!
   const rel = join(C().paths.agentDir, C().paths.skillBindingsFile)
 
   it('bindings 缺失或非对象抛中文错误', async () => {
@@ -290,11 +290,11 @@ describe('readBundledSkillBindings 结构校验', () => {
   })
 
   it('general 行按非法条目拒绝（通用代理走技能全集豁免，出厂不接受其行）', async () => {
-    const generalId = C().agents.generalId
+    const generalId = C().agents.novelGeneralId
     const dir = await makeBundle({ [rel]: JSON.stringify({ bindings: { [generalId]: ['skill-a'] } }) })
     process.env[ENV_KEY] = dir
     const mod = await freshModule()
-    await expect(mod.readBundledSkillBindings()).rejects.toThrow('通用代理走技能全集豁免，不接受 general 行')
+    await expect(mod.readBundledSkillBindings()).rejects.toThrow('领域通用代理走技能全集豁免，不接受通用代理行')
   })
 
   it('readBundledDisabledSkills：缺键回空清单、非字符串元素过滤、非数组抛错', async () => {
@@ -325,17 +325,22 @@ describe('readBundledDirectoryMapping 结构校验', () => {
     const mod = await freshModule()
     await expect(mod.readBundledDirectoryMapping()).rejects.toThrow(`内置默认值文件无效（${rel}）：必须是对象`)
 
-    const dir2 = await makeBundle({ [rel]: JSON.stringify({ '正文/': 7 }) })
+    const dir2 = await makeBundle({ [rel]: JSON.stringify({ novel: { '正文/': 7 }, screenplay: {} }) })
     process.env[ENV_KEY] = dir2
     const mod2 = await freshModule()
-    await expect(mod2.readBundledDirectoryMapping()).rejects.toThrow('正文/ 的代理 ID 必须是字符串')
+    await expect(mod2.readBundledDirectoryMapping()).rejects.toThrow('novel.正文/ 的代理 ID 必须是字符串')
+
+    const dir3 = await makeBundle({ [rel]: JSON.stringify({ novel: {} }) })
+    process.env[ENV_KEY] = dir3
+    const mod3 = await freshModule()
+    await expect(mod3.readBundledDirectoryMapping()).rejects.toThrow('缺少 screenplay 映射对象')
   })
 
   it('合法映射返回路径前缀到代理 ID 的记录', async () => {
-    const dir = await makeBundle({ [rel]: JSON.stringify({ '正文/': agent }) })
+    const dir = await makeBundle({ [rel]: JSON.stringify({ novel: { '正文/': agent }, screenplay: {} }) })
     process.env[ENV_KEY] = dir
     const mod = await freshModule()
-    expect(await mod.readBundledDirectoryMapping()).toEqual({ '正文/': agent })
+    expect(await mod.readBundledDirectoryMapping()).toEqual({ novel: { '正文/': agent }, screenplay: {} })
   })
 })
 
@@ -474,7 +479,7 @@ describe('危险键 fail-closed（DANGEROUS_KEYS）', () => {
 
   it('目录映射同样拒绝危险键（六读取器共享 assertSafeEntryKey 守卫）', async () => {
     const rel = join(C().paths.agentDir, C().paths.directoryMappingFile)
-    const dir = await makeBundle({ [rel]: JSON.stringify({ ['__proto__']: 'x' }) })
+    const dir = await makeBundle({ [rel]: JSON.stringify({ novel: { ['__proto__']: 'x' }, screenplay: {} }) })
     process.env[ENV_KEY] = dir
     const mod = await freshModule()
     await expect(mod.readBundledDirectoryMapping()).rejects.toThrow(`内置默认值文件无效（${rel}）：__proto__ 为危险键`)

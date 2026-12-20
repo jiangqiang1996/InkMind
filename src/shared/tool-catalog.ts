@@ -6,8 +6,6 @@
 // 2. `constants.agents.groupOf` 命中的内置与宿主工具 → 该表声明的组；
 // 3. 其余（官方栈插件、免密后端插件等）→ host 组（对用户而言就是「宿主提供的其它工具」）。
 import { C, compiledRegex } from './app-config.js'
-import { replacePlaceholder } from './text-template.js'
-import type { AgentScope } from './types/agent.js'
 
 type ToolGroupId = string
 
@@ -58,7 +56,7 @@ export function toolLabelOf(toolName: string): string {
   return C().agents.toolLabels[toolName] ?? toolName
 }
 
-/** 会话域：小说工作台（novel）或列表页（list）。列表页专用工具组在小说域一律剔除。 */
+/** 会话域：作品工作台（novel）或列表页（list）。列表页专用工具组在工作台会话一律剔除。 */
 export type ToolDomain = 'list' | 'novel'
 
 /**
@@ -77,20 +75,28 @@ export function isListOnlyTool(toolName: string): boolean {
   return listOnly.includes(toolGroupOf(toolName))
 }
 
-/**
- * 作用域硬闸（保存侧单一实现）：列表页专用工具只能授予作用域含 list 的代理。
- * 三个写入入口（设置页保存 / 对话确认卡执行器 / 对外 MCP 能力）共用本裁决，
- * 装配期还会按会话域再滤一遍——这里提前拒绝，避免用户/调用方误信「勾上就能用」。
- * 拒绝文案真源 constants.agents.bindingRejectListOnly。
- */
-export function assertToolsAllowedForScope(scope: AgentScope, toolNames: readonly string[]): void {
-  if (scope === 'list' || scope === 'both') return
-  const blocked = toolNames.find(name => isListOnlyTool(name))
-  if (blocked !== undefined) throw new Error(replacePlaceholder(C().agents.bindingRejectListOnly, '{tool}', blocked))
+/** 领域专属工具：小说正文事务族与章节标题检查只允许小说领域代理使用 */
+export const NOVEL_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort',
+  'check_chapter_titles',
+])
+
+/** 领域专属工具：剧本事务工具只允许剧本领域代理使用 */
+export const SCREENPLAY_ONLY_TOOLS: ReadonlySet<string> = new Set(['script'])
+
+/** 工具是否适用于指定领域（generic 工具双方可用；全局助手不带任何项目专属工具） */
+export function toolAllowedForDomain(toolName: string, domain: 'novel' | 'screenplay' | 'global' | undefined): boolean {
+  if (domain === 'novel') return !SCREENPLAY_ONLY_TOOLS.has(toolName) && !isListOnlyTool(toolName)
+  if (domain === 'screenplay') return !NOVEL_ONLY_TOOLS.has(toolName) && !isListOnlyTool(toolName)
+  if (domain === 'global') return !NOVEL_ONLY_TOOLS.has(toolName) && !SCREENPLAY_ONLY_TOOLS.has(toolName)
+  return true
 }
 
-/** 按会话域过滤工具面：小说域剔除列表页专用工具（fail-closed，手改配置也无效） */
-export function filterToolsForDomain(toolNames: readonly string[], domain: ToolDomain): string[] {
-  if (domain !== 'novel' || C().agents.listOnlyToolGroups.length === 0) return [...toolNames]
-  return toolNames.filter(name => !isListOnlyTool(name))
+/** 按会话域 + 作品类型过滤工具面（fail-closed，手改绑定配置也无效） */
+export function filterToolsForDomain(toolNames: readonly string[], domain: ToolDomain, projectKind?: 'novel' | 'screenplay' | null): string[] {
+  const effectiveDomain = projectKind ?? (domain === 'list' ? 'global' : undefined)
+  return toolNames.filter(name => {
+    if (domain === 'novel' && isListOnlyTool(name)) return false
+    return effectiveDomain ? toolAllowedForDomain(name, effectiveDomain) : true
+  })
 }

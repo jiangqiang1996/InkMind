@@ -30,6 +30,7 @@ interface AgentStub {
   agentId: string
   label: string
   scope: 'list' | 'novel' | 'both'
+  domain?: 'novel' | 'screenplay' | 'global'
 }
 
 interface WriteResultStub {
@@ -513,39 +514,37 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
 
   it('列代理按作用域过滤并透出 id 与名称', async () => {
     state.agents = [
-      { agentId: 'writer', label: '执笔', scope: 'novel' },
-      { agentId: 'global', label: '全局助手', scope: 'both' },
-      { agentId: 'clerk', label: '列表专属', scope: 'list' },
+      { agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' },
+      { agentId: 'global', label: '全局助手', scope: 'both', domain: 'global' },
+      { agentId: 'clerk', label: '列表专属', scope: 'list', domain: 'global' },
     ]
     expect(payload(await call('list_agents'))).toEqual([
-      { id: 'writer', label: '执笔' },
+      { id: 'novel-writer', label: '执笔' },
       { id: 'global', label: '全局助手' },
     ])
   })
 
   it('列代理传 novelId 时按作品类型过滤；chat 拒绝不适用于当前项目类型的代理', async () => {
     state.agents = [
-      { agentId: 'writer', label: '执笔', scope: 'novel' },
-      { agentId: 'screenwriter', label: '编剧', scope: 'novel' },
-      { agentId: 'global', label: '全局助手', scope: 'both' },
+      { agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' },
+      { agentId: 'screenplay-writer', label: '编剧', scope: 'novel', domain: 'screenplay' },
+      { agentId: 'global', label: '全局助手', scope: 'both', domain: 'global' },
     ]
-    // 小说项目：不出现剧本专属代理 screenwriter
+    // 小说项目：只出现小说领域代理（全局助手不进入作品工作台）
     expect(payload(await call('list_agents', { novelId: 'n1' }))).toEqual([
-      { id: 'writer', label: '执笔' },
-      { id: 'global', label: '全局助手' },
+      { id: 'novel-writer', label: '执笔' },
     ])
-    // 剧本项目：不出现小说专属代理 writer
+    // 剧本项目：只出现剧本领域代理
     const screenplayDir = join(root, 'sc-1')
     await mkdir(join(screenplayDir, '集纲'), { recursive: true })
     state.novelRecords.set('n2', { id: 'n2', name: '剧本甲', author: '', path: screenplayDir })
     expect(payload(await call('list_agents', { novelId: 'n2' }))).toEqual([
-      { id: 'screenwriter', label: '编剧' },
-      { id: 'global', label: '全局助手' },
+      { id: 'screenplay-writer', label: '编剧' },
     ])
-    expect(rejection(await call('chat', { novelId: 'n2', agentId: 'writer', text: '在吗' })))
-      .toBe('代理「writer」不适用于当前剧本项目')
-    expect(rejection(await call('chat', { novelId: 'n1', agentId: 'screenwriter', text: '在吗' })))
-      .toBe('代理「screenwriter」不适用于当前小说项目')
+    expect(rejection(await call('chat', { novelId: 'n2', agentId: 'novel-writer', text: '在吗' })))
+      .toBe('代理「novel-writer」不适用于当前剧本项目')
+    expect(rejection(await call('chat', { novelId: 'n1', agentId: 'screenplay-writer', text: '在吗' })))
+      .toBe('代理「screenplay-writer」不适用于当前小说项目')
   })
 
   it('列代理失败按拒绝文本回报', async () => {
@@ -561,13 +560,13 @@ describe('对外 MCP 工具：工作空间与文件面', () => {
 
 describe('对外 MCP 工具：对话任务', () => {
   it('chat 命中小说域代理即回执 taskId，后台跑完给出文本与终态', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     expect(payload(await call('chat_status', { taskId }))).toMatchObject({
       taskId,
       novelId: 'n1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       status: 'done',
       text: '模型答复',
     })
@@ -575,31 +574,31 @@ describe('对外 MCP 工具：对话任务', () => {
     // 会话面：绑定表工具面 × 运行注册表求交 + 代理 persona（经官方 persona 行聚合）+ 会话身份
     expect(state.toolCalls[0]).toMatchObject({
       inkmindDir: join(root, '.inkmind'),
-      agentId: 'writer',
+      agentId: 'novel-writer',
       registered: ['read', 'write', 'count_words'],
     })
-    expect(state.systemPrompts).toEqual([{ agentDir: join(root, '.inkmind'), agentId: 'writer' }])
+    expect(state.systemPrompts).toEqual([{ agentDir: join(root, '.inkmind'), agentId: 'novel-writer' }])
     expect(state.sessionOptions).toMatchObject({
       cwd: novelDir,
-      agentId: 'writer',
+      agentId: 'novel-writer',
       // 「同一 sessionId 续聊同一上下文」：persistentId 经 chat 能力专属前缀派生（不与渲染层会话键撞键）
-      persistentId: `inkmind:n1::${C().paths.chatCapabilitySessionPrefix}${C().paths.agentSessionPrefix}writer`,
-      scope: { novelId: 'n1', sessionId: `${C().paths.agentSessionPrefix}writer`, taskId, hostSurface: 'list' },
+      persistentId: `inkmind:n1::${C().paths.chatCapabilitySessionPrefix}${C().paths.agentSessionPrefix}novel-writer`,
+      scope: { novelId: 'n1', sessionId: `${C().paths.agentSessionPrefix}novel-writer`, taskId, hostSurface: 'list' },
       domain: 'novel',
-      persona: { prefix: '你是writer', suffix: '代理收尾段', complete: false, includeRuntimeContext: true },
+      persona: { prefix: '你是novel-writer', suffix: '代理收尾段', complete: false, includeRuntimeContext: true },
     })
     expect(state.promptCalls[0]?.text).toBe('写第一章')
     // 续接守卫：已有可见产出（流式文本）→ hasOutput 为真、未中止
     expect(state.guardProbe).toEqual({ hasOutput: true, aborted: false })
     expect(state.unsubscribed).toBe(1)
-    expect(state.logLines.some(line => line.message.includes('chat_start novel=n1 agent=writer tools=3'))).toBe(true)
+    expect(state.logLines.some(line => line.message.includes('chat_start novel=n1 agent=novel-writer tools=3'))).toBe(true)
   })
 
   it('chat 任务终态释放本任务名下的在途章节草稿（残留会让该章此后整篇写入被拒）', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     const scope = state.sessionOptions!.scope!
     expect(scope.taskId).toBe(taskId)
@@ -614,8 +613,8 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('chat 章节事务记账：未观察基线为 null，read 后建立观察台账', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     const options = state.sessionOptions!
     expect(await options.getWriteBaseline?.('正文/第1章.txt')).toBeNull()
@@ -644,8 +643,8 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('chat 同一 sessionId 续聊时沿用该会话键', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '继续', sessionId: 'inkmind:n1::续聊键' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '继续', sessionId: 'inkmind:n1::续聊键' })
     await flush()
     expect(state.sessionOptions?.scope?.sessionId).toBe('inkmind:n1::续聊键')
     expect(state.sessionOptions?.persistentId)
@@ -654,40 +653,40 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('chat 同一会话已有在途任务时拒绝并发（持久会话不容同键并跑），他键与收尾后不受影响', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
-    await startTask({ novelId: 'n1', agentId: 'writer', text: '第一轮', sessionId: 's1' })
+    await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '第一轮', sessionId: 's1' })
     await flush()
     // 同键在途：中文拒绝且不登记新任务
-    expect(rejection(await call('chat', { novelId: 'n1', agentId: 'writer', text: '插话', sessionId: 's1' })))
+    expect(rejection(await call('chat', { novelId: 'n1', agentId: 'novel-writer', text: '插话', sessionId: 's1' })))
       .toContain('已有在途对话任务')
     // 异键不受闸影响
-    const otherTask = await startTask({ novelId: 'n1', agentId: 'writer', text: '另一会话', sessionId: 's2' })
+    const otherTask = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '另一会话', sessionId: 's2' })
     expect(otherTask).toBeTruthy()
     // 在途任务收尾后同键可再次发起（续聊同一持久上下文）
     releasePrompt()
     await flush()
-    const resumedTaskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '第二轮', sessionId: 's1' })
+    const resumedTaskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '第二轮', sessionId: 's1' })
     await flush()
     expect(getMcpChatTask(resumedTaskId)?.status).toBe('done')
   })
 
   it('chat 的代理不在小说域时按中文原因拒绝，不登记任务', async () => {
-    state.agents = [{ agentId: 'clerk', label: '列表专属', scope: 'list' }]
+    state.agents = [{ agentId: 'clerk', label: '列表专属', scope: 'list', domain: 'global' }]
     expect(rejection(await call('chat', { novelId: 'n1', agentId: 'clerk', text: '在吗' })))
-      .toBe('代理「clerk」不可在小说工作台使用')
+      .toBe('代理「clerk」不可在工作台使用')
     expect(getMcpChatTask('mcp-task-999')).toBeUndefined()
   })
 
   it('chat 未命中小说与运行期失败分别落到拒绝与任务 error 终态', async () => {
-    expect(rejection(await call('chat', { novelId: 'nope', agentId: 'writer', text: '在吗' }))).toBe('小说不存在：nope')
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    expect(rejection(await call('chat', { novelId: 'nope', agentId: 'novel-writer', text: '在吗' }))).toBe('小说不存在：nope')
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     state.promptError = new Error('模型请求失败')
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     expect(payload(await call('chat_status', { taskId }))).toMatchObject({ status: 'error', error: '模型请求失败' })
-    expect(state.logLines.some(line => line.message.includes('chat_failed novel=n1 agent=writer: 模型请求失败'))).toBe(true)
+    expect(state.logLines.some(line => line.message.includes('chat_failed novel=n1 agent=novel-writer: 模型请求失败'))).toBe(true)
   })
 
   it('chat_status 对未知或已淘汰的任务给出过期文案', async () => {
@@ -695,14 +694,14 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('chat_abort 只对在途任务回执中止成功，终态任务回执 false', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     expect(payload(await call('chat_abort', { taskId: 'mcp-task-不存在' }))).toEqual({ aborted: false })
     expect(abortMcpChatTask('mcp-task-不存在')).toBe(false)
 
     // 在途任务：对话停在 prompt 闸门时中止，回执成功且终态为 aborted（不冒充完成）
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     expect(abortMcpChatTask(taskId)).toBe(true)
     // 中止必须真正落到在途会话（只设标志不会让挂起的模型调用返回）
@@ -716,10 +715,10 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('会话已销毁时中止抛错只留痕：任务仍按中止收口', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     state.abortError = true
     expect(abortMcpChatTask(taskId)).toBe(true)
@@ -731,11 +730,11 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('chat 中止与运行期失败同时发生时终态以中止为准（不冒充失败）', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
     state.promptError = new Error('模型请求失败')
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     expect(abortMcpChatTask(taskId)).toBe(true)
     releasePrompt()
@@ -744,13 +743,13 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('任务超过 chatTimeoutMs 自动中止并按超时错误收口（不永久占用任务表）', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     const previous = C()
     setAppConstants({ ...previous, mcpServer: { ...previous.mcpServer, chatTimeoutMs: 20 } })
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
     try {
-      const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+      const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
       await flush()
       await new Promise(resolve => setTimeout(resolve, 60))
       // 到点必须真正中止在途会话，否则挂起的调用永远不会返回
@@ -767,20 +766,20 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('会话销毁失败不外泄：任务终态照常落定', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     state.disposeError = new Error('销毁失败')
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     expect(payload(await call('chat_status', { taskId }))).toMatchObject({ status: 'done' })
   })
 
   it('任务表只保留最近若干条，超出上限的旧任务按 taskId 淘汰', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     const keep = C().mcpServer.chatTaskRetentionLimit
     const taskIds: string[] = []
     for (let index = 0; index <= keep; index += 1) {
       // 逐会话独立 sessionId：持久会话同键并发被并发闸拒绝（见 chat 并发闸用例），淘汰语义只看任务表
-      taskIds.push(await startTask({ novelId: 'n1', agentId: 'writer', text: `第${index}轮`, sessionId: `trim-${index}` }))
+      taskIds.push(await startTask({ novelId: 'n1', agentId: 'novel-writer', text: `第${index}轮`, sessionId: `trim-${index}` }))
     }
     await flush()
     expect(getMcpChatTask(taskIds[0]!)).toBeUndefined()
@@ -788,14 +787,14 @@ describe('对外 MCP 工具：对话任务', () => {
   })
 
   it('运行中的任务不淘汰：表暂时超限也保住控制面，全部终态后才按上限收口', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
     const keep = C().mcpServer.chatTaskRetentionLimit
     let releasePrompt!: () => void
     state.promptGate = new Promise<void>(resolve => { releasePrompt = resolve })
     const taskIds: string[] = []
     for (let index = 0; index <= keep; index += 1) {
       // 逐会话独立 sessionId：多个在途任务并存属不同会话，同键并发会被并发闸拒绝
-      taskIds.push(await startTask({ novelId: 'n1', agentId: 'writer', text: `第${index}轮`, sessionId: `retain-${index}` }))
+      taskIds.push(await startTask({ novelId: 'n1', agentId: 'novel-writer', text: `第${index}轮`, sessionId: `retain-${index}` }))
     }
     // 在途（prompt 闸未放行）：运行中的任务被裁掉会让外部客户端失去 abort/status 控制面
     for (const taskId of taskIds) expect(getMcpChatTask(taskId)?.status).toBe('running')
@@ -825,16 +824,16 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
   })
 
   it('chat 启动时后台登记 cwd，收尾时注销', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     expect(registeredCwds).toEqual([['n1', novelDir]])
     await flush()
     expect(unregisteredCwds).toEqual(['n1'])
   })
 
   it('直写车道按写入前存在性回执新建或覆盖，并向窗口推送文件变更', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     const onWrite = state.sessionOptions?.onWrite
     expect(onWrite).toBeTypeOf('function')
@@ -851,7 +850,7 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
       novelId: 'n1',
       relPath: '正文/第2章.txt',
       content: '第二章\n',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId,
       baseline: null,
     })
@@ -866,8 +865,8 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
   })
 
   it('直写车道未观察既有文件时拒绝覆盖，read 后允许写', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     const onWrite = state.sessionOptions?.onWrite!
     await expect(onWrite({ relPath: '正文/第1章.txt', content: '未观察覆盖\n' })).rejects.toThrow(C().uiMessages.writeTargetNotObserved)
@@ -877,8 +876,8 @@ describe('对外 MCP 工具：后台 cwd 登记与直写车道', () => {
   })
 
   it('直写车道在任务收尾之后仍可记账（写入清单按 taskId 归集）', async () => {
-    state.agents = [{ agentId: 'writer', label: '执笔', scope: 'novel' }]
-    const taskId = await startTask({ novelId: 'n1', agentId: 'writer', text: '写第一章' })
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
     await flush()
     sent.length = 0
     await state.sessionOptions?.onWrite!({ relPath: '正文/第3章.txt', content: '第三章\n' })

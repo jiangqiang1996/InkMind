@@ -1,5 +1,5 @@
 /**
- * 工作流画布 E2E：Vue Flow 工作台建流 / 节点属性编辑 / 自动保存 / 校验 / 历史与尝试详情。
+ * 工作流画布 E2E：模板库 / 节点库 / 属性编辑 / 自动保存 / 快捷键 / 校验 / 运行历史与尝试详情。
  *
  * 不依赖模型：运行历史由磁盘运行记录夹具驱动，验证 UI 读取与详情弹窗链路。
  */
@@ -12,7 +12,9 @@ import { createNovelViaUI, novelDir as resolveNovelDir, NOVEL_SETUP_TIMEOUT_MS }
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(NOVEL_SETUP_TIMEOUT_MS + 120_000)
 
-const NOVEL_NAME = `工作流画布验证-${Date.now()}`
+const NOVEL_NAME = `工作流画布验收-${Date.now()}`
+const TEMPLATE_WORKFLOW = '短篇模板验收'
+const BLANK_WORKFLOW = '空白画布验收'
 let session: ElectronSession
 let workspace: Page
 
@@ -35,6 +37,22 @@ async function readWorkflowFiles(): Promise<Array<Record<string, any>>> {
   return await Promise.all(files.map(async name => JSON.parse(await fs.readFile(join(dir, name), 'utf-8')) as Record<string, any>))
 }
 
+async function savedWorkflow(name: string): Promise<Record<string, any> | undefined> {
+  return (await readWorkflowFiles()).find(file => file.name === name)
+}
+
+async function createWorkflow(name: string, templateTestId: string): Promise<void> {
+  const studio = workspace.locator('[data-testid="workflow-studio"]')
+  await studio.locator('[data-testid="workflow-create"]').click()
+  const dialog = workspace.locator('.n-modal').filter({ hasText: '新建工作流' })
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await dialog.locator(`[data-testid="${templateTestId}"]`).click()
+  await dialog.locator('[data-testid="workflow-create-name"]').fill(name)
+  await dialog.locator('[data-testid="workflow-create-confirm"]').click()
+  await expect(dialog).toBeHidden({ timeout: 15_000 })
+  await expect(studio.locator('[data-testid="workflow-item"]').filter({ hasText: name })).toBeVisible({ timeout: 15_000 })
+}
+
 test.beforeAll(async () => {
   session = await launchElectronSession('workflow-canvas')
   await createNovelViaUI(session.page, NOVEL_NAME)
@@ -48,82 +66,145 @@ test.afterAll(async () => {
   await closeElectronSession(session)
 })
 
-test('WF-1 新建工作流、编辑节点属性、添加节点并自动保存校验通过', async () => {
+test('WF-1 模板库：小说短/中/长篇可选，选中短篇模板生成完整可编辑图并自动保存', async () => {
   await openStudio(workspace)
   const studio = workspace.locator('[data-testid="workflow-studio"]')
   await expect(studio).toContainText('还没有工作流')
 
-  await studio.getByRole('button', { name: '新建工作流' }).first().click()
-  await expect(studio.locator('[data-testid="workflow-item"]')).toHaveCount(1, { timeout: 20_000 })
-  await expect(studio.locator('.wf-node')).toHaveCount(2, { timeout: 20_000 })
-  await expect(studio.locator('.wf-node[data-node-kind="prompt"]')).toHaveCount(1)
-  await expect(studio.locator('.wf-node[data-node-kind="review"]')).toHaveCount(1)
+  await studio.locator('[data-testid="workflow-create"]').click()
+  const dialog = workspace.locator('.n-modal').filter({ hasText: '新建工作流' })
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  const templateList = dialog.locator('[data-testid="workflow-template-list"]')
+  await expect(templateList.locator('[data-testid="workflow-template-blank"]')).toBeVisible()
+  await expect(templateList.locator('[data-testid="workflow-template-novel-short"]')).toBeVisible()
+  await expect(templateList.locator('[data-testid="workflow-template-novel-medium"]')).toBeVisible()
+  await expect(templateList.locator('[data-testid="workflow-template-novel-long"]')).toBeVisible()
+  // 小说项目不出现剧本模板
+  await expect(templateList.locator('[data-testid="workflow-template-screenplay-full"]')).toHaveCount(0)
+  await templateList.locator('[data-testid="workflow-template-novel-short"]').click()
+  await dialog.locator('[data-testid="workflow-create-name"]').fill(TEMPLATE_WORKFLOW)
+  await dialog.locator('[data-testid="workflow-create-confirm"]').click()
+  await expect(dialog).toBeHidden({ timeout: 15_000 })
+
+  await expect.poll(async () => {
+    const file = await savedWorkflow(TEMPLATE_WORKFLOW)
+    return file && { schemaVersion: file.schemaVersion, name: file.name, nodes: file.graph?.nodes?.length }
+  }, { timeout: 15_000 }).toEqual({ schemaVersion: 2, name: TEMPLATE_WORKFLOW, nodes: 8 })
+
+  await expect(studio.locator('.wf-node')).toHaveCount(8, { timeout: 20_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="prompt"]')).toHaveCount(4)
+  await expect(studio.locator('.wf-node[data-node-kind="decision"]')).toHaveCount(4)
   await expect(studio.locator('[data-testid="workflow-validation"]')).toContainText('图结构校验通过')
 
-  // 等待首次创建落盘
-  await expect.poll(async () => (await readWorkflowFiles()).length, { timeout: 15_000 }).toBe(1)
-  expect((await readWorkflowFiles())[0]).toMatchObject({
-    schemaVersion: 1,
-    name: '未命名工作流',
-    graph: { nodes: expect.any(Array), edges: expect.any(Array) },
-  })
+  const workflow = (await savedWorkflow(TEMPLATE_WORKFLOW))!
+  expect(workflow.graph.nodes).toHaveLength(8)
+  expect(workflow.graph.edges).toHaveLength(11)
+  expect(workflow.graph.edges.filter((edge: { when: string }) => edge.when === 'pass')).toHaveLength(3)
+  expect(workflow.graph.edges.filter((edge: { when: string }) => edge.when === 'fail')).toHaveLength(4)
+  expect(workflow.graph.nodes.filter((node: { kind: string }) => node.kind === 'decision')).toHaveLength(4)
+})
 
-  // 选中执行节点，修改名称/指令
+test('WF-2 空白工作流：节点库添加/属性编辑/循环项/复制粘贴/删除/撤销重做与校验保存门控', async () => {
+  const studio = workspace.locator('[data-testid="workflow-studio"]')
+  await createWorkflow(BLANK_WORKFLOW, 'workflow-template-blank')
+  await expect(studio.locator('.wf-node')).toHaveCount(1, { timeout: 20_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="prompt"]')).toHaveCount(1)
+  await expect(studio.locator('[data-testid="workflow-validation"]')).toContainText('图结构校验通过')
+
+  // 修改执行节点名称与指令（合法图即时自动保存）
   await studio.locator('.wf-node[data-node-kind="prompt"]').click()
-  const properties = studio.locator('.wf-side-right .wf-panel-section').nth(1)
-  const titleField = properties.locator('.wf-field').filter({ hasText: '名称' }).locator('input')
-  await expect(titleField).toBeVisible()
-  await titleField.fill('写验收章节')
-  const instructionField = properties.locator('.wf-field').filter({ hasText: '节点指令' }).locator('textarea')
-  await instructionField.fill('按任务输入写一段验收内容')
+  await studio.locator('[data-testid="workflow-node-title-input"]').fill('写验收章节')
+  await studio.locator('[data-testid="workflow-node-instruction-input"]').fill('按任务输入写一段验收内容')
   await expect(studio.locator('.wf-node[data-node-kind="prompt"] .wf-node-title')).toHaveText('写验收章节')
   await expect.poll(async () => {
-    const files = await readWorkflowFiles()
-    return files[0]?.graph?.nodes?.find((node: { kind: string }) => node.kind === 'prompt')?.title
-  }, { timeout: 15_000 }).toBe('写验收章节')
+    const saved = await savedWorkflow(BLANK_WORKFLOW)
+    const node = saved?.graph?.nodes?.find((item: { kind: string }) => item.kind === 'prompt')
+    return node && { title: node.title, instruction: node.instruction, outputMode: node.outputMode }
+  }, { timeout: 15_000 }).toEqual({ title: '写验收章节', instruction: '按任务输入写一段验收内容', outputMode: 'readonly' })
 
-  // 添加第二对执行/审查节点，自动接在上一审查节点的通过边之后
-  await studio.locator('[data-testid="workflow-add-node"]').click()
+  // 节点库点击添加判断节点与循环节点
+  await studio.locator('[data-testid="workflow-palette-novel-decision-judge"]').click()
+  await expect(studio.locator('.wf-node')).toHaveCount(2, { timeout: 15_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="decision"]')).toHaveCount(1)
+  await studio.locator('[data-testid="workflow-decision-instruction-input"]').fill('判断正文是否满足要求')
+  await expect(studio.locator('[data-testid="workflow-decision-instruction-input"]')).toHaveValue('判断正文是否满足要求')
+  await studio.locator('[data-testid="workflow-palette-novel-loop-chapter"]').click()
+  await expect(studio.locator('.wf-node')).toHaveCount(3, { timeout: 15_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="loop"]')).toHaveCount(1)
+  await studio.locator('[data-testid="workflow-loop-items-input"]').fill('0001-开端\n0002-发展')
+  await expect(studio.locator('.wf-node[data-node-kind="loop"]')).toContainText('2 项')
+  // 未接线节点触发结构校验错误（循环节点缺循环体边 + 不可达），非法图不落盘
+  await expect(studio.locator('[data-testid="workflow-validation"]')).not.toContainText('图结构校验通过')
+  await expect(studio.locator('.wf-save-state')).toContainText('循环')
+
+  // 选中判断节点：Ctrl+C / Ctrl+V 复制粘贴（先点击画布空白失焦，再派发节点点击选中）
+  const blurCanvas = async (): Promise<void> => {
+    await studio.locator('[data-testid="workflow-canvas"]').click({ position: { x: 4, y: 4 } })
+  }
+  const selectNode = async (kind: string, which: 'first' | 'last' = 'first'): Promise<void> => {
+    const locator = studio.locator(`.wf-node[data-node-kind="${kind}"]`)
+    const target = which === 'last' ? locator.last() : locator.first()
+    await target.dispatchEvent('click', { bubbles: true })
+  }
+  await blurCanvas()
+  await selectNode('decision')
+  await workspace.keyboard.press('Control+c')
+  await workspace.keyboard.press('Control+v')
   await expect(studio.locator('.wf-node')).toHaveCount(4, { timeout: 15_000 })
-  await expect(studio.locator('[data-testid="workflow-validation"]')).toContainText('图结构校验通过')
-  await expect.poll(async () => {
-    const files = await readWorkflowFiles()
-    return files[0]?.graph?.nodes?.length
-  }, { timeout: 15_000 }).toBe(4)
-  const saved = (await readWorkflowFiles())[0]!
-  const promptNode = saved.graph.nodes.find((node: { kind: string }) => node.kind === 'prompt')
-  expect(promptNode).toMatchObject({ title: '写验收章节', instruction: '按任务输入写一段验收内容', outputMode: 'readonly' })
-  expect(saved.graph.nodes.filter((node: { kind: string }) => node.kind === 'review')).toHaveLength(2)
-  // 两对节点的配对边 + 各审查节点的未通过回环 + 审查1到执行2的通过边 = 5 条
-  expect(saved.graph.edges).toHaveLength(5)
-  expect(saved.graph.edges.filter((edge: { when: string }) => edge.when === 'pass')).toHaveLength(1)
-  expect(saved.graph.edges.filter((edge: { when: string }) => edge.when === 'fail')).toHaveLength(2)
-  await expect.poll(async () => await studio.locator('.wf-save-state').textContent(), { timeout: 15_000 }).toContain('已保存')
+  await expect(studio.locator('.wf-node[data-node-kind="decision"]')).toHaveCount(2)
 
-  // 运行输入可填写，运行按钮在无模型配置时仍可点击（此处不点击，避免真实调用）
+  // Ctrl+Z 撤销粘贴，Ctrl+Y 重做
+  await workspace.keyboard.press('Control+z')
+  await expect(studio.locator('.wf-node')).toHaveCount(3, { timeout: 15_000 })
+  await workspace.keyboard.press('Control+y')
+  await expect(studio.locator('.wf-node')).toHaveCount(4, { timeout: 15_000 })
+
+  // 删除循环节点与两个判断节点（Delete 快捷键），回到单节点合法图后恢复自动保存
+  await blurCanvas()
+  await selectNode('loop')
+  await workspace.keyboard.press('Delete')
+  await expect(studio.locator('.wf-node')).toHaveCount(3, { timeout: 15_000 })
+  await blurCanvas()
+  await selectNode('decision', 'last')
+  await workspace.keyboard.press('Delete')
+  await expect(studio.locator('.wf-node')).toHaveCount(2, { timeout: 15_000 })
+  await blurCanvas()
+  await selectNode('decision')
+  await workspace.keyboard.press('Delete')
+  await expect(studio.locator('.wf-node')).toHaveCount(1, { timeout: 15_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="prompt"]')).toHaveCount(1)
+  await expect(studio.locator('[data-testid="workflow-validation"]')).toContainText('图结构校验通过')
+  await expect.poll(async () => await studio.locator('.wf-save-state').textContent(), { timeout: 15_000 }).toContain('已保存')
+  await expect.poll(async () => (await savedWorkflow(BLANK_WORKFLOW))?.graph?.nodes?.length, { timeout: 15_000 }).toBe(1)
+  const saved = (await savedWorkflow(BLANK_WORKFLOW))!
+  expect(saved.graph.nodes[0]).toMatchObject({ kind: 'prompt', title: '写验收章节', instruction: '按任务输入写一段验收内容' })
+
+  // 合法图可运行：运行输入可见、运行按钮启用
   await expect(studio.locator('[data-testid="workflow-run-input"]')).toBeVisible()
   await expect(studio.locator('[data-testid="workflow-run"]')).toBeEnabled()
 })
 
-test('WF-2 运行历史与节点尝试详情弹窗（磁盘运行记录夹具）', async () => {
+test('WF-3 运行历史与节点尝试详情弹窗（磁盘运行记录夹具）', async () => {
   const studio = workspace.locator('[data-testid="workflow-studio"]')
-  const saved = (await readWorkflowFiles())[0]!
+  const saved = (await savedWorkflow(BLANK_WORKFLOW))!
   const workflowId = String(saved.id)
   const promptNode = saved.graph.nodes.find((node: { kind: string }) => node.kind === 'prompt') as { id: string; title: string }
   const now = new Date().toISOString()
   const runId = 'run-seed-e2e'
   const runDir = join(novelPath(), '.inkmind', 'workflow-runs', runId)
   await mkdir(join(runDir, 'nodes', promptNode.id), { recursive: true })
+  const configNovel = JSON.parse(await import('node:fs/promises').then(fs => fs.readFile(session.configFile, 'utf-8'))).novels.find((n: { name: string }) => n.name === NOVEL_NAME)
   await writeFile(join(runDir, 'run.json'), JSON.stringify({
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId,
     workflowId,
-    novelId: JSON.parse(await import('node:fs/promises').then(fs => fs.readFile(session.configFile, 'utf-8'))).novels.find((n: { name: string }) => n.name === NOVEL_NAME)?.id,
+    novelId: configNovel?.id,
     workflowName: saved.name,
     status: 'completed',
     startedAt: now,
     finishedAt: now,
     entryNodeId: saved.graph.entryNodeId,
+    loopStack: [],
     nodeStates: {
       [promptNode.id]: {
         nodeId: promptNode.id,
@@ -165,6 +246,8 @@ test('WF-2 运行历史与节点尝试详情弹窗（磁盘运行记录夹具）
     sessionKey: `wf:${runId}:${promptNode.id}:v1:a1:seed-session`,
   }), 'utf-8')
 
+  await studio.locator('[data-testid="workflow-item"]').filter({ hasText: BLANK_WORKFLOW }).click()
+  await expect(studio.locator('.wf-node')).toHaveCount(1, { timeout: 15_000 })
   await studio.locator('[data-testid="workflow-open-history"]').click()
   const runItem = studio.locator('[data-testid="workflow-run-item"]').first()
   await expect(runItem).toContainText('已完成', { timeout: 15_000 }).catch(async () => {
@@ -186,11 +269,14 @@ test('WF-2 运行历史与节点尝试详情弹窗（磁盘运行记录夹具）
   await expect(dialog).toBeHidden({ timeout: 10_000 })
 })
 
-test('WF-3 关闭重开画布保持已保存节点与属性', async () => {
+test('WF-4 关闭重开画布保持已保存节点与属性', async () => {
   const studio = workspace.locator('[data-testid="workflow-studio"]')
   await studio.locator('button[aria-label="关闭工作流画布"]').click()
   await expect(studio).toBeHidden({ timeout: 10_000 })
   await openStudio(workspace)
-  await expect(studio.locator('.wf-node')).toHaveCount(4, { timeout: 20_000 })
-  await expect(studio.locator('.wf-node[data-node-kind="prompt"]').first().locator('.wf-node-title')).toHaveText('写验收章节')
+  await studio.locator('[data-testid="workflow-item"]').filter({ hasText: BLANK_WORKFLOW }).click()
+  await expect(studio.locator('.wf-node')).toHaveCount(1, { timeout: 20_000 })
+  await expect(studio.locator('.wf-node[data-node-kind="prompt"] .wf-node-title')).toHaveText('写验收章节')
+  await studio.locator('.wf-node[data-node-kind="prompt"]').click()
+  await expect(studio.locator('[data-testid="workflow-node-instruction-input"]')).toHaveValue('按任务输入写一段验收内容')
 })

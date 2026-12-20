@@ -93,10 +93,10 @@ test.afterAll(async () => {
   await closeElectronSession(session)
 })
 
-test('代理配置：通用代理技能只给说明（全集豁免），工具绑定逐项可勾选且列表页分组不可见', async () => {
+test('代理配置：通用代理技能只给说明（全集豁免），工具绑定逐项可勾选且展示全部工具分组', async () => {
   await gotoPanel('代理配置', AGENTS_PANEL)
   const panel = settings.locator('.agents-prompt-panel')
-  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '通用代理' })
+  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '小说通用代理' })
   await expect(agentItem).toBeVisible({ timeout: 20_000 })
   await agentItem.getByRole('button', { name: '设置' }).click()
   const modal = settings.locator('.agent-config-modal')
@@ -104,13 +104,14 @@ test('代理配置：通用代理技能只给说明（全集豁免），工具�
 
   // 技能栏：只有一句说明，没有 n-select
   const skillField = modal.locator('.field').filter({ hasText: '启用技能' })
-  await expect(skillField.locator('.fixed-note')).toContainText('自动使用全部已启用技能')
+  await expect(skillField.locator('.fixed-note')).toContainText('自动使用本领域全部已启用技能')
   await expect(skillField.locator('.n-base-selection')).toHaveCount(0)
-  // 工具绑定栏：渲染逐项勾选面（绑定表是唯一真源），但列表页专用分组整组隐藏并给说明
+  // 工具绑定栏：设置页展示全部工具分组并逐项可勾选（运行时按代理领域过滤）
   const toolField = modal.locator('.field').filter({ hasText: '工具绑定' })
   await expect(toolField.locator('.tool-group').first()).toBeVisible()
-  await expect(toolField.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(0)
-  await expect(modal).toContainText('「工作空间操作」分组是列表页专用能力')
+  await expect(toolField.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(1)
+  await expect(modal).toContainText('设置页展示全部工具')
+  await expect(modal).not.toContainText('列表页专用')
 
   await modal.getByRole('button', { name: '完成' }).click()
   await expect(modal).toBeHidden()
@@ -129,7 +130,7 @@ test('代理配置：其余代理的技能多选里，已停用技能置灰且�
 
   await gotoPanel('代理配置', AGENTS_PANEL)
   const panel = settings.locator('.agents-prompt-panel')
-  const writerItem = panel.locator('.agent-list-item').filter({ hasText: AGENT.writer })
+  const writerItem = panel.locator('.agent-list-item').filter({ hasText: AGENT['novel-writer'] })
   await expect(writerItem).toBeVisible({ timeout: 20_000 })
   await writerItem.getByRole('button', { name: '设置' }).click()
   const modal = settings.locator('.agent-config-modal')

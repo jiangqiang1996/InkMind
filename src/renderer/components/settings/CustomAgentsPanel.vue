@@ -12,7 +12,7 @@
     <template v-else>
       <n-spin :show="store.state === 'loading'">
         <div v-if="store.agents.length === 0 && store.state === 'loaded'" class="custom-agents-empty">
-          <p>暂无自定义代理。新建代理后可在小说工作台与全局助手的代理选择器中使用。</p>
+          <p>暂无自定义代理。新建代理后可在对应领域的工作台或全局助手的代理选择器中使用。</p>
           <n-button type="primary" size="small" :disabled="store.saving" @click="openCreate">新建自定义代理</n-button>
         </div>
         <ul v-else class="custom-agents-list">
@@ -20,7 +20,7 @@
             <div class="custom-agent-main">
               <span class="custom-agent-name">{{ agent.name }}</span>
               <code class="custom-agent-id">{{ agent.id }}</code>
-              <n-tag size="tiny" :bordered="false">{{ SCOPE_LABELS[agent.scope ?? 'novel'] }}</n-tag>
+              <n-tag size="tiny" :bordered="false">{{ DOMAIN_LABELS[agent.domain] }}</n-tag>
             </div>
             <p v-if="agent.description" class="custom-agent-desc">{{ agent.description }}</p>
             <div class="custom-agent-actions">
@@ -121,12 +121,13 @@
           />
           <template #feedback>{{ settingsUi.temperatureHint }}</template>
         </n-form-item>
-        <n-form-item label="作用域">
-          <n-radio-group v-model:value="draft.scope">
-            <n-radio value="novel">仅{{ SCOPE_LABELS.novel }}</n-radio>
-            <n-radio value="list">仅{{ SCOPE_LABELS.list }}</n-radio>
-            <n-radio value="both">{{ SCOPE_LABELS.both }}</n-radio>
+        <n-form-item label="领域">
+          <n-radio-group v-model:value="draft.domain">
+            <n-radio value="novel">{{ DOMAIN_LABELS.novel }}代理</n-radio>
+            <n-radio value="screenplay">{{ DOMAIN_LABELS.screenplay }}代理</n-radio>
+            <n-radio value="global">{{ DOMAIN_LABELS.global }}助手</n-radio>
           </n-radio-group>
+          <template #feedback>{{ DOMAIN_DESCRIPTIONS[draft.domain] }}</template>
         </n-form-item>
       </n-form>
       <template #footer>
@@ -140,11 +141,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { NAlert, NIcon, useMessage } from 'naive-ui'
 import { Refresh } from '@vicons/ionicons5'
-import type { AgentScope } from '@shared/types/agent'
 import type { CustomAgentRecord } from '@shared/types/plan-features'
+import type { WorkDomain } from '@shared/work-kind'
 import { C } from '@shared/app-config'
 import { normalizeAgentTemperature } from '@shared/model-temperature'
 import { useCustomAgentsStore } from '../../stores/custom-agents'
@@ -152,11 +153,11 @@ import { useSettingsStore } from '../../stores/settings'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { skillSelectOptions } from '../../utils/skill-option'
 import { toolSelectOptions } from '../../utils/tool-options'
-import { pruneToolBindingsForScope } from '../../utils/tool-scope'
 import { usePanelDirtyFlag } from './useDraftPanel'
 
-// 作用域文案单一真源 C().agents.scopeLabels：列表 tag 与表单 radio 同口径派生，杜绝与常量表分叉
-const SCOPE_LABELS = C().agents.scopeLabels as Record<AgentScope, string>
+// 领域文案单一真源 C().agents.domainLabels/domainDescriptions
+const DOMAIN_LABELS = C().agents.domainLabels
+const DOMAIN_DESCRIPTIONS = C().agents.domainDescriptions
 // 界面文案真源：settings.ui（错误态动作）与 settings.form（表单按钮，与文本供应商表单同键）
 const settingsUi = C().settings.ui
 const FORM = C().settings.form
@@ -175,14 +176,11 @@ const TEMPERATURE_RANGE = C().agents.temperature
 
 // 工具选项：主进程下发的目录（分组 id + 展示名）经 renderer/utils/tool-options 分组，
 // MCP 服务器按整台通配项单列一项（服务器工具清单随外部进程版本漂移，逐工具登记会失配）
-// 工具选项：主进程下发的目录（分组 id + 展示名）经 renderer/utils/tool-options 分组，
-// MCP 服务器按整台通配项单列一项（服务器工具清单由外部进程版本漂移，逐工具登记会失配）。
-// 小说作用域的草稿不出现列表页专用分组（作用域硬闸展示侧，与内置代理面板同口径）。
+// 工具选项：设置页展示全部工具，运行时按代理领域过滤实际可用工具。
 const toolOptions = computed(() => toolSelectOptions(
   settings.toolBindingTools,
   settings.toolBindingMcpServers,
   settings.toolBindingGroups,
-  draft.value.scope === 'list' || draft.value.scope === 'both' ? [] : settings.toolBindingListOnlyGroups,
 ))
 /** 技能下拉项：已停用与缺密钥的技能置灰并带原因后缀。
  *  与内置代理配置面板共用 renderer/utils/skill-option.ts 的同一实现 */
@@ -203,22 +201,16 @@ interface DraftState {
   modelId: string | null
   /** 采样温度（undefined = 未设置，不注入 temperature） */
   temperature?: number
-  scope: AgentScope
+  domain: WorkDomain
 }
 
 function emptyDraft(): DraftState {
-  return { id: '', name: '', description: '', instructions: '', tools: [], skills: [], modelId: null, scope: 'novel' }
+  return { id: '', name: '', description: '', instructions: '', tools: [], skills: [], modelId: null, domain: 'novel' }
 }
 
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
 const draft = ref<DraftState>(emptyDraft())
-/** 作用域收窄时同步裁掉列表页专用工具：选项已整组隐藏，残留勾选会让保存被主进程拒绝，
- *  且用户无法在隐藏分组里取消它（与内置代理面板的 pruneToolBindingsForScope 同源口径）。 */
-watch(() => draft.value.scope, scope => {
-  const pruned = pruneToolBindingsForScope(draft.value.tools, scope)
-  if (pruned.length !== draft.value.tools.length) draft.value.tools = pruned
-})
 /** 打开时的表单快照：长人设指令/工具勾选误点 X/遮罩即丢，关闭前必须能看出「改过」 */
 let formBaseline = ''
 
@@ -263,7 +255,7 @@ function openEdit(agent: CustomAgentRecord) {
     skills: [...agent.skills],
     modelId: agent.model.id,
     temperature: agent.temperature,
-    scope: agent.scope ?? 'novel',
+    domain: agent.domain,
   }
   formBaseline = draftSignature()
   showForm.value = true
@@ -281,13 +273,13 @@ async function handleSave() {
     name: current.name,
     description: current.description,
     instructions: current.instructions,
-    // IPC 结构化克隆不接受 reactive 代理数组：展开为纯数组再跨进程（克隆失败的既有缺陷修复）；
-    // 提交前按作用域最终裁剪一次：打开既有卡时若 scope 未变化，watch 不触发，隐藏分组里的旧勾选仍可能残留
-    tools: pruneToolBindingsForScope(current.tools, current.scope),
+    // IPC 结构化克隆不接受 reactive 代理数组：展开为纯数组再跨进程
+    tools: [...current.tools],
     skills: [...current.skills],
     modelId: current.modelId,
     temperature: current.temperature,
-    scope: current.scope,
+    domain: current.domain,
+    scope: current.domain === 'global' ? 'list' : 'novel',
   }, editingId.value ?? undefined)
   if (reason) {
     message.error(reason)

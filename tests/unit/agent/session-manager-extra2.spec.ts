@@ -582,10 +582,10 @@ async function runChatToDone(wm: MockWindowManager, manager: SessionManager, dat
   return taskId
 }
 
-const WRITER = 'writer' as AgentId
-const GENERAL = 'general' as AgentId
-const CHARACTER = 'character' as AgentId
-const WORLDVIEW = 'worldview' as AgentId
+const WRITER = 'novel-writer' as AgentId
+const GENERAL = 'novel-general' as AgentId
+const CHARACTER = 'novel-character' as AgentId
+const WORLDVIEW = 'novel-worldview' as AgentId
 
 let warnSpy: MockInstance
 
@@ -616,9 +616,9 @@ describe('持久会话修剪链', () => {
   it('runChat 以稳定持久会话 ID 建会话（persistentId 契约）', async () => {
     captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'hello' })
-    expect(lastSessionOptions!.persistentId).toBe('inkmind:novel1::agent:writer')
+    expect(lastSessionOptions!.persistentId).toBe('inkmind:novel1::agent:novel-writer')
     // 会话键登记（回落共享键同样登记）：清理面枚举与命令面临时会话的代理解析共用
-    expect(sessionState(manager, 'novel1')!.sessionAgents.get('agent:writer')).toBe('writer')
+    expect(sessionState(manager, 'novel1')!.sessionAgents.get('agent:novel-writer')).toBe('novel-writer')
   })
 
   it('自定义 sessionId 派生持久会话 ID（不回落共享键）', async () => {
@@ -653,8 +653,8 @@ describe('持久会话修剪链', () => {
   it('switchAgent 只换代理身份，不修剪任何持久会话产物', async () => {
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'a' })
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'c', sessionId: 'floating:正文/f.txt' })
-    const result = await manager.switchAgent('novel1', 'character' as AgentId)
-    expect(result).toEqual({ agentId: 'character', switched: true })
+    const result = await manager.switchAgent('novel1', 'novel-character' as AgentId)
+    expect(result).toEqual({ agentId: 'novel-character', switched: true })
     // 旧会话沉淀为历史条目（可切回续聊），产物一律保留
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
   })
@@ -662,7 +662,7 @@ describe('持久会话修剪链', () => {
   it('newSession 只轮换会话标识，不修剪任何持久会话产物', async () => {
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'a' })
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'b', sessionId: 'panel-1' })
-    await runChatToDone(wm, manager, { agentId: 'character' as AgentId, text: 'x', sessionId: 'other-panel' })
+    await runChatToDone(wm, manager, { agentId: 'novel-character' as AgentId, text: 'x', sessionId: 'other-panel' })
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'c', sessionId: 'floating:正文/a.txt' })
     const result = await manager.newSession('novel1', WRITER)
     expect(result).toEqual({ agentId: WRITER, rotated: true })
@@ -681,7 +681,7 @@ describe('持久会话修剪链', () => {
     expect(await manager.discardSessions('novel1', ['busy'])).toEqual({ discarded: [] })
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
     expect(await manager.newSession('novel1')).toEqual({ agentId: WRITER, rotated: false, reason: 'task_running' })
-    expect(await manager.switchAgent('novel1', 'character' as AgentId)).toEqual({ agentId: 'character', switched: false, reason: 'task_running' })
+    expect(await manager.switchAgent('novel1', 'novel-character' as AgentId)).toEqual({ agentId: 'novel-character', switched: false, reason: 'task_running' })
     await manager.abort('novel1', taskId)
     promptGate.resolve({ text: '', interrupted: true })
     await waitForDone(wm, taskId)
@@ -740,7 +740,7 @@ describe('窗口关闭清理', () => {
     promptGate.resolve({ text: '', interrupted: true })
     await waitForDone(wm, taskId)
     // 会话句柄随任务收尾摘除：命令面不得复用已 dispose 的会话
-    expect(manager.getLiveSession('novel1', 'agent:writer')).toBeUndefined()
+    expect(manager.getLiveSession('novel1', 'agent:novel-writer')).toBeUndefined()
   })
 })
 
@@ -893,10 +893,10 @@ describe('resolveByPath 守卫', () => {
 
   it('最长前缀已命中时，后评估的更短匹配前缀不替换结果', async () => {
     stubReadFile([], {
-      'agents/directory-mapping.json': JSON.stringify({ '正文/卷1/': 'writer', '正文/': 'character' }),
+      'agents/directory-mapping.json': JSON.stringify({ novel: { '正文/卷1/': 'novel-writer', '正文/': 'novel-character' }, screenplay: {} }),
     })
     const result = await manager.resolveByPath('novel1', '正文/卷1/c.txt')
-    expect(result).toEqual({ agentId: 'writer', matchedPrefix: '正文/卷1/' })
+    expect(result).toEqual({ agentId: 'novel-writer', matchedPrefix: '正文/卷1/' })
   })
 })
 
@@ -921,7 +921,7 @@ describe('runChat 装配与守卫', () => {
   it('浮窗对话按目录映射改写代理并同步会话键归属', async () => {
     captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
     const { taskId } = await chatN(manager, 'novel1', {
-      agentId: 'character' as AgentId,
+      agentId: 'novel-character' as AgentId,
       text: 'fix',
       sourcePath: '正文/a.txt',
       floating: true,
@@ -929,22 +929,22 @@ describe('runChat 装配与守卫', () => {
     })
     await waitForDone(wm, taskId)
     // 客户端传值 character 被映射解析结果 writer 覆盖（会话键/人设/能力同源）
-    expect(lastSessionOptions!.agentId).toBe('writer')
+    expect(lastSessionOptions!.agentId).toBe('novel-writer')
     expect(lastSessionOptions!.persistentId).toBe('inkmind:novel1::floating:正文/a.txt')
-    expect(sessionState(manager, 'novel1')!.sessionAgents.get('floating:正文/a.txt')).toBe('writer')
+    expect(sessionState(manager, 'novel1')!.sessionAgents.get('floating:正文/a.txt')).toBe('novel-writer')
   })
 
   it('浮窗对话映射未命中时兜底客户端传值代理', async () => {
-    stubReadFile([], { 'agents/directory-mapping.json': '{}' })
+    stubReadFile([], { 'agents/directory-mapping.json': JSON.stringify({ novel: {}, screenplay: {} }) })
     captureSession(() => makeDshSession({ events: [{ type: 'text_delta', delta: 'ok' }] }))
     const { taskId } = await chatN(manager, 'novel1', {
-      agentId: 'character' as AgentId,
+      agentId: 'novel-character' as AgentId,
       text: 'fix',
       sourcePath: '正文/a.txt',
       floating: true,
     })
     await waitForDone(wm, taskId)
-    expect(lastSessionOptions!.agentId).toBe('character')
+    expect(lastSessionOptions!.agentId).toBe('novel-character')
   })
 
   it('浮窗 + 选中文本：选区随会话装配传递', async () => {
@@ -1046,15 +1046,15 @@ describe('runChat 事件转发矩阵', () => {
   it('sub_session 全相位转发：start 登记子任务，delta/reasoning/tool/done/error 载荷按需省略', async () => {
     captureSession(() => makeDshSession({
       events: [
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'start' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: 'd1' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'delta' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning', delta: 'r1' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read_file', toolPhase: 'start', callId: 'c1', paramsSummary: 'ps' },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read_file', toolPhase: 'end', resultSummary: 'rs', success: false },
-        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: 'sum' },
-        { type: 'sub_session', subTaskId: 'sub-2', agentId: 'writer', phase: 'error', error: 'boom' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: 'd1' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: 'r1' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read_file', toolPhase: 'start', callId: 'c1', paramsSummary: 'ps' },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read_file', toolPhase: 'end', resultSummary: 'rs', success: false },
+        { type: 'sub_session', subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: 'sum' },
+        { type: 'sub_session', subTaskId: 'sub-2', agentId: 'novel-writer', phase: 'error', error: 'boom' },
         { type: 'turn_end', reason: 'completed' },
         { type: 'text_delta', delta: 'ok' },
       ],
@@ -1062,16 +1062,16 @@ describe('runChat 事件转发矩阵', () => {
     const { taskId } = await chatN(manager, 'novel1', { agentId: WRITER, text: 'go' })
     await waitForDone(wm, taskId)
     const payloads = sendPayloads(wm.send.mock.calls, IPC.AGENT_SUB_SESSION_EVENT)
-    expect(payloads[0]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'start' })
-    expect(payloads[1]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'delta', delta: 'd1' })
-    expect(payloads[2]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'delta' })
-    expect(payloads[3]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning', delta: 'r1' })
-    expect(payloads[4]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'reasoning' })
-    expect(payloads[5]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read_file', toolPhase: 'start', callId: 'c1', paramsSummary: 'ps' })
-    expect(payloads[6]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'tool', tool: 'read_file', toolPhase: 'end', resultSummary: 'rs', success: false })
+    expect(payloads[0]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'start' })
+    expect(payloads[1]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta', delta: 'd1' })
+    expect(payloads[2]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'delta' })
+    expect(payloads[3]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning', delta: 'r1' })
+    expect(payloads[4]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'reasoning' })
+    expect(payloads[5]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read_file', toolPhase: 'start', callId: 'c1', paramsSummary: 'ps' })
+    expect(payloads[6]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'tool', tool: 'read_file', toolPhase: 'end', resultSummary: 'rs', success: false })
     // done 只带摘要（提案路径字段已随提案车道退役）
-    expect(payloads[7]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'writer', phase: 'done', summary: 'sum' })
-    expect(payloads[8]).toEqual({ taskId, subTaskId: 'sub-2', agentId: 'writer', phase: 'error', error: 'boom' })
+    expect(payloads[7]).toEqual({ taskId, subTaskId: 'sub-1', agentId: 'novel-writer', phase: 'done', summary: 'sum' })
+    expect(payloads[8]).toEqual({ taskId, subTaskId: 'sub-2', agentId: 'novel-writer', phase: 'error', error: 'boom' })
   })
 
   it('context_usage 最小形态：缺省字段一律省略，不伪造用量', async () => {
@@ -1586,7 +1586,7 @@ describe('写作上下文四件', () => {
       { includes: '0001-开端.txt', result: '来源章节内容' },
     ])
     const prompt = await promptOf({
-      agentId: 'screenwriter' as AgentId,
+      agentId: 'screenplay-writer' as AgentId,
       text: 'go',
       sourcePath: '正文/0001-夜雨.script',
     })
@@ -1642,14 +1642,14 @@ describe('写作上下文四件', () => {
       { includes: '0001-夜雨.script', result: '〔集〕第1集 夜雨\n〔改编自〕正文/9999-缺失.txt abc12345\n\n场1 内景 房间 夜\n△ 甲。\n' },
     ])
     const outlinePrompt = await promptOf({
-      agentId: 'screenwriter' as AgentId,
+      agentId: 'screenplay-writer' as AgentId,
       text: 'go',
       sourcePath: '集纲/0001-夜雨.md',
     })
     expect(outlinePrompt).toContain('【scriptNeighbors｜正文/0001-夜雨.script】')
 
     const missingPrompt = await promptOf({
-      agentId: 'screenwriter' as AgentId,
+      agentId: 'screenplay-writer' as AgentId,
       text: 'go',
       sourcePath: '正文/9999-不存在.script',
     })
@@ -1658,7 +1658,7 @@ describe('写作上下文四件', () => {
   })
 
   it('general 代理（读范围 *）注入创作宪章', async () => {
-    const prompt = await promptOf({ agentId: 'general' as AgentId, text: 'go' })
+    const prompt = await promptOf({ agentId: 'novel-general' as AgentId, text: 'go' })
     expect(prompt).toContain(`【charter｜设计/${C().dirNames.designCharterFile}】`)
   })
 
@@ -1790,7 +1790,7 @@ describe('写作上下文四件', () => {
       expect(prompt, `${agentId} 应注入前后章`).toContain('【bodyNeighbors｜')
       expect(prompt, `${agentId} 应注入创作宪章`).toContain('【charter｜')
     }
-    for (const agentId of [CHARACTER, WORLDVIEW, 'research' as AgentId, 'publish' as AgentId]) {
+    for (const agentId of [CHARACTER, WORLDVIEW, 'novel-research' as AgentId, 'novel-publish' as AgentId]) {
       const prompt = await promptOf({ agentId, text: 'go', sourcePath: anchor })
       expect(prompt, `${agentId} 不应注入写作上下文`).not.toContain('【mainOutline｜')
       expect(prompt, `${agentId} 不应注入写作上下文`).not.toContain('【chapterOutline｜')
@@ -2013,7 +2013,7 @@ describe('resolveSessionAgent 命令面代理解析', () => {
   })
 
   it('会话键登记映射优先，未登记会话回退当前代理，无状态回退通用代理', async () => {
-    expect(manager.resolveSessionAgent('ghost', 's1')).toBe(C().agents.generalId)
+    expect(manager.resolveSessionAgent('ghost', 's1')).toBe(C().agents.novelGeneralId)
     captureSession(() => makeDshSession({ finalText: 'ok' }))
     await runChatToDone(wm, manager, { agentId: WRITER, text: 'hi', sessionId: 'panel-1' })
     expect(manager.resolveSessionAgent('novel1', 'panel-1')).toBe(WRITER)
@@ -2446,7 +2446,7 @@ describe('临时读取授权创建失败', () => {
   it('建授权失败时身份回滚：会话不被静默切到失败请求的代理', async () => {
     wm.getNovelCwd.mockReturnValue('/fake/cwd-select')
     captureSession(() => makeDshSession({ finalText: '完成' }))
-    const general = await runChatToDone(wm, manager, { agentId: C().agents.generalId, text: '先说话', sessionId: 's-restore' })
+    const general = await runChatToDone(wm, manager, { agentId: C().agents.novelGeneralId, text: '先说话', sessionId: 's-restore' })
     expect(general).toBeTruthy()
     const malformed = { novelId: 'novel1', cwd: '/fake/cwd-select', entries: '非法载荷' } as unknown as Parameters<SessionManager['chat']>[1]['selection']
 
@@ -2461,8 +2461,8 @@ describe('临时读取授权创建失败', () => {
       currentAgent: string | null
       sessionAgents: Map<string, string>
     }
-    expect(state.currentAgent).toBe(C().agents.generalId)
-    expect(state.sessionAgents.get('s-restore')).toBe(C().agents.generalId)
+    expect(state.currentAgent).toBe(C().agents.novelGeneralId)
+    expect(state.sessionAgents.get('s-restore')).toBe(C().agents.novelGeneralId)
   })
 })
 
@@ -2623,17 +2623,20 @@ describe('目录映射的作用域过滤', () => {
   it('列表页作用域代理的映射条目被剔除，小说域条目照常命中', async () => {
     stubReadFile([], {
       'agents/directory-mapping.json': JSON.stringify({
-        [C().dirNames.mainText + '/']: C().globalAssistant.agentId,
-        [C().dirNames.mainText + '/卷1/']: 'writer',
+        novel: {
+          [C().dirNames.mainText + '/']: 'novel-writer',
+          [C().dirNames.mainText + '/卷1/']: 'novel-character',
+        },
+        screenplay: {},
       }),
-      'agents/scope-matrix.json': JSON.stringify({ [C().globalAssistant.agentId]: 'list' }),
+      'agents/scope-matrix.json': JSON.stringify({ 'novel-writer': 'list' }),
     })
     // 列表页代理不得被小说窗口的目录自动绑定消费面拉进来（映射条目按作用域剔除）
     await expect(manager.resolveByPath('novel1', C().dirNames.mainText + '/a.txt'))
       .resolves.toEqual({ agentId: null, matchedPrefix: null })
     // 同批次里小说域条目不受影响：过滤是逐条目而非整体回退
     await expect(manager.resolveByPath('novel1', C().dirNames.mainText + '/卷1/c.txt'))
-      .resolves.toEqual({ agentId: 'writer', matchedPrefix: C().dirNames.mainText + '/卷1/' })
+      .resolves.toEqual({ agentId: 'novel-character', matchedPrefix: C().dirNames.mainText + '/卷1/' })
   })
 })
 
@@ -2652,7 +2655,7 @@ describe('会话销毁空清单', () => {
     expect(mockPrunePersistedSession).not.toHaveBeenCalled()
     expect(prunedPayloads(wm)).toHaveLength(0)
     // 空清单不得误删任何会话登记
-    expect(sessionState(manager, 'novel1')!.sessionAgents.get('s1')).toBe('writer')
+    expect(sessionState(manager, 'novel1')!.sessionAgents.get('s1')).toBe('novel-writer')
     expect(await manager.discardSessions('novel1', [' s1 ', 's1'])).toEqual({ discarded: ['s1'] })
     expect(prunedIds()).toEqual(['inkmind:novel1::s1'])
     expect(prunedPayloads(wm)).toEqual([{ novelId: 'novel1', sessionId: 's1', reason: 'history-discard' }])
@@ -2668,7 +2671,7 @@ describe('resolveByPath 目标路径守卫', () => {
   })
 
   it('词法非法的目标一律同步拒绝，且拒绝发生在目录映射读取之前', async () => {
-    stubReadFile([], { 'agents/directory-mapping.json': JSON.stringify({ [C().dirNames.mainText + '/']: 'writer' }) })
+    stubReadFile([], { 'agents/directory-mapping.json': JSON.stringify({ [C().dirNames.mainText + '/']: 'novel-writer' }) })
     for (const bad of ['../越界.md', '/绝对路径.md', '正文/a.txt\u0000', C().dirNames.mainText + '/a.txt/']) {
       await expect(manager.resolveByPath('novel1', bad)).rejects.toThrow('路径必须是工作空间内的相对路径')
     }

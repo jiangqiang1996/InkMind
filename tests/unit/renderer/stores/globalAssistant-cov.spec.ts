@@ -39,7 +39,7 @@ const FACTORY = C()
 function setupInkmindMock(overrides: Record<string, unknown> = {}) {
   const globalAssistant = {
     chat: vi.fn().mockResolvedValue({ kind: 'chat', taskId: 'g-1', accepted: true }),
-    switchAgent: vi.fn().mockResolvedValue({ agentId: 'writer', switched: true }),
+    switchAgent: vi.fn().mockResolvedValue({ agentId: 'novel-writer', switched: true }),
     newSession: vi.fn().mockResolvedValue({ rotated: true }),
     forkSession: vi.fn().mockResolvedValue({ success: true, boundary: 0 }),
     abort: vi.fn().mockResolvedValue({ aborted: true, taskIds: [] }),
@@ -185,7 +185,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       })
       setAppConstants({
         ...FACTORY,
-        globalAssistant: { ...FACTORY.globalAssistant, agentId: 'writer' as AgentId },
+        globalAssistant: { ...FACTORY.globalAssistant, agentId: 'novel-writer' as AgentId },
       })
       const store = useGlobalAssistantStore()
       await store.loadAgents()
@@ -227,19 +227,19 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
-            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+            { agentId: 'novel-writer', label: C().agents.labels['novel-writer'], directory: null, trigger: 'manual' },
           ],
         }),
       })
       const store = useGlobalAssistantStore()
       await store.loadAgents()
-      await store.switchAgent('writer')
-      expect(store.currentAgent?.agentId).toBe('writer')
+      await store.switchAgent('novel-writer')
+      expect(store.currentAgent?.agentId).toBe('novel-writer')
 
       // 第二次加载：清单仍含 writer → 成员复核命中，保持用户选择不动
       await store.loadAgents()
 
-      expect(store.currentAgent?.agentId).toBe('writer')
+      expect(store.currentAgent?.agentId).toBe('novel-writer')
     })
 
     it('已选代理已从清单移除时回落默认代理（复核失配即裁决）', async () => {
@@ -247,14 +247,14 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
-            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+            { agentId: 'novel-writer', label: C().agents.labels['novel-writer'], directory: null, trigger: 'manual' },
           ],
         }),
       })
       const store = useGlobalAssistantStore()
       await store.loadAgents()
-      await store.switchAgent('writer')
-      expect(store.currentAgent?.agentId).toBe('writer')
+      await store.switchAgent('novel-writer')
+      expect(store.currentAgent?.agentId).toBe('novel-writer')
 
       // 清单刷新后 writer 被删除：旧身份不得残留，回落到配置的默认代理
       const listAgents = window.inkmind.globalAssistant.listAgents as ReturnType<typeof vi.fn>
@@ -731,7 +731,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
 
       const clearing = store.newSession()
       expect(await store.sendMessage('在途输入')).toBe(false)
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
 
       expect(discreteWarnThrottled).toHaveBeenCalledWith('chat-rotating', C().uiMessages.aiMutexBusy)
       expect(mock.globalAssistant.chat).not.toHaveBeenCalled()
@@ -760,7 +760,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       await store.loadAgents()
       await store.sendMessage('旧代理消息')
       const before = store.sessionId
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
 
       // 主进程未完成切换即失败：本地不得强切（后端会话未轮换，本地清空会与历史键断裂）
       expect(discreteMessage.error).toHaveBeenCalledWith('切换代理失败：任务运行中')
@@ -771,14 +771,14 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       expect(store.messages[0]).toMatchObject({ role: 'user', content: '旧代理消息' })
       expect(store.chatState).toBe('aborted')
       expect(store.currentAgent?.agentId).toBe(C().globalAssistant.agentId)
-      expect(mock.skills.forAgent).not.toHaveBeenCalledWith({ agentId: 'writer' })
+      expect(mock.skills.forAgent).not.toHaveBeenCalledWith({ agentId: 'novel-writer' })
     })
 
     it('流式进行中切换：先定向中止活动任务（消息现场保留给交接）', async () => {
       const mock = setupInkmindMock()
       const store = useGlobalAssistantStore()
       await sendStreaming(store)
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
       expect(mock.globalAssistant.abort).toHaveBeenCalledWith({ taskId: 'g-1' })
       expect(store.activeTaskId).toBeNull()
       // 切代理保留上下文：消息流不清空（下一轮转成 handoff 文字稿上送）
@@ -791,7 +791,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
-            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+            { agentId: 'novel-writer', label: C().agents.labels['novel-writer'], directory: null, trigger: 'manual' },
           ],
         }),
       })
@@ -801,12 +801,12 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       store.handleDone({ taskId: 'g-1', finishReason: 'stop' })
       const before = store.sessionId
 
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
 
       // 会话标识不轮换、消息不清空：主进程据此把交接块注入新身份首轮
       expect(store.sessionId).toBe(before)
       expect(store.messages).toHaveLength(2)
-      expect(store.currentAgent?.agentId).toBe('writer')
+      expect(store.currentAgent?.agentId).toBe('novel-writer')
     })
 
     it('目标代理在清单内时 currentAgent 更新为其元数据', async () => {
@@ -814,17 +814,17 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: 'global', label: C().agents.labels.global, directory: null, trigger: 'manual' },
-            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+            { agentId: 'novel-writer', label: C().agents.labels['novel-writer'], directory: null, trigger: 'manual' },
           ],
         }),
       })
       const store = useGlobalAssistantStore()
       await store.loadAgents()
-      expect(store.agents.map(a => a.agentId)).toEqual(['global', 'writer'])
-      await store.switchAgent('writer')
+      expect(store.agents.map(a => a.agentId)).toEqual(['global', 'novel-writer'])
+      await store.switchAgent('novel-writer')
       expect(store.currentAgent).toEqual({
-        agentId: 'writer',
-        label: C().agents.labels.writer,
+        agentId: 'novel-writer',
+        label: C().agents.labels['novel-writer'],
         directory: null,
         trigger: 'manual',
       })
@@ -1395,7 +1395,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       const second = message('user', '问二', { forkTargetId: 'p-2' })
       store.messages = [first, answer1, second]
       // 分支是换会话键：先经切代理产生一次性接线段，再确认分支后不把接线段/临时模型/档位/确认卡带进新会话
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
       store.sessionModelId = 'p1:m1'
       store.sessionThinkingLevel = 'high'
       store.actions = [{ id: 'a-old', kind: 'create-novel', label: '旧卡', preview: [], status: 'pending' } as never]
@@ -1431,7 +1431,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
         listAgents: vi.fn().mockResolvedValue({
           agents: [
             { agentId: C().globalAssistant.agentId, label: C().agents.labels.global, directory: null, trigger: 'manual' },
-            { agentId: 'writer', label: C().agents.labels.writer, directory: null, trigger: 'manual' },
+            { agentId: 'novel-writer', label: C().agents.labels['novel-writer'], directory: null, trigger: 'manual' },
           ],
         }),
         chat: vi.fn()
@@ -1443,7 +1443,7 @@ describe('globalAssistant store — 覆盖率补齐', () => {
       await store.loadAgents()
       await store.sendMessage('第一问')
       store.handleDone({ taskId: 'g-1', finishReason: 'stop' })
-      await store.switchAgent('writer')
+      await store.switchAgent('novel-writer')
 
       await store.sendMessage('接着改')
       const failed = globalAssistant.chat.mock.calls[1]?.[0] as { handoff?: { fromAgentId: string; text: string } }

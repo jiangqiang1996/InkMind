@@ -342,7 +342,7 @@ describeAgent('封面图生成 · 封面代理 generate_image 工具路径（真
     const textRef = `${TEXT_PROVIDER_ID}:${TEXT_MODEL_ID}`
     await writeFile(join(inkmindDir, C().paths.modelBindingsFile), JSON.stringify({
       defaultModelId: textRef,
-      bindings: [{ agentId: 'publish', modelId: textRef }]
+      bindings: [{ agentId: 'novel-publish', modelId: textRef }]
     }, null, 2), 'utf-8')
 
     windowManager = {
@@ -374,7 +374,7 @@ describeAgent('封面图生成 · 封面代理 generate_image 工具路径（真
   it('A1+A2：封面代理经 generate_image 出图，产物落 设计/封面设计/ 且书名作者名取记录有效值', { timeout: 600_000, retry: 2 }, async () => {
     const chat = handlers.get(IPC.AGENT_CHAT)!
     const { taskId } = await chat(EVENT, {
-      agentId: 'publish',
+      agentId: 'novel-publish',
       sessionId: 'real-cover-agent',
       // 显式要求不传 title/author：A2 由记录解析兜底——作者名门禁（authorRequiredMessage）会先于
       // 出图拒绝空作者名，产物落盘即证明 getEffectiveNovelMeta 从小说记录解析出了有效作者名；

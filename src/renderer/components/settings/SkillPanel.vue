@@ -28,85 +28,96 @@
       <p class="skill-empty-hint">{{ ui.emptyHint }}</p>
     </div>
     <div v-else class="skill-list">
-      <!-- 单行两态：启用（无提示）/ 用户关停（灰 + 一句说明） -->
-      <div
-        v-for="skill in store.skills"
-        :key="skill.id"
-        class="skill-item"
-        :class="{ 'skill-item-off': skill.disabledState === 'off' }"
-        :data-testid="`skill-row-${skill.id}`"
+      <!-- 按领域严格分组展示全部技能（设置页只分类展示，实际加载由运行时按代理领域隔离） -->
+      <section
+        v-for="section in groupedSkills"
+        :key="section.kind"
+        class="skill-category-section"
+        :data-testid="`skill-category-${section.kind}`"
       >
-        <div class="skill-info">
-          <div class="skill-name">
-            {{ skill.name }}
-            <span class="skill-id">{{ skill.id }}</span>
-            <n-tag v-if="skill.version" size="tiny" :bordered="false">v{{ skill.version }}</n-tag>
-          </div>
-          <div class="skill-desc">{{ skill.description || '（无描述）' }}</div>
+        <h3 class="skill-category-title">
+          {{ fill(ui.categoryCount, '{label}', ui.categories[section.kind]).replace('{count}', String(section.skills.length)) }}
+        </h3>
+        <p v-if="section.skills.length === 0" class="skill-category-empty">暂无{{ ui.categories[section.kind] }}</p>
+        <div
+          v-for="skill in section.skills"
+          :key="skill.id"
+          class="skill-item"
+          :class="{ 'skill-item-off': skill.disabledState === 'off' }"
+          :data-testid="`skill-row-${skill.id}`"
+        >
+          <div class="skill-info">
+            <div class="skill-name">
+              {{ skill.name }}
+              <span class="skill-id">{{ skill.id }}</span>
+              <n-tag v-if="skill.version" size="tiny" :bordered="false">v{{ skill.version }}</n-tag>
+            </div>
+            <div class="skill-desc">{{ skill.description || '（无描述）' }}</div>
 
-          <p v-if="skill.disabledState === 'off'" class="skill-state-hint">{{ ui.stateOff }}</p>
+            <p v-if="skill.disabledState === 'off'" class="skill-state-hint">{{ ui.stateOff }}</p>
 
-          <!-- 作用面相近的两个技能同时启用时给出收敛入口：点一下就关掉另一个 -->
-          <p v-if="overlapHint(skill)" class="skill-overlap-hint">
-            {{ fill(ui.overlapHint, '{other}', overlapHint(skill)!) }}
-            <n-button
-              size="tiny"
-              quaternary
-              type="warning"
-              :loading="overlapDisabling(skill)"
-              :disabled="overlapDisabling(skill)"
-              :data-testid="`skill-overlap-disable-${overlapTargetId(skill)}`"
-              @click="handleOverlapDisable(skill)"
-            >
-              {{ fill(ui.overlapAction, '{other}', overlapHint(skill) ?? '') }}
-            </n-button>
-          </p>
-        </div>
-
-        <div class="skill-actions">
-          <!-- 目录入口：弹窗内浏览该技能包的实时目录树与只读文件内容 -->
-          <n-button
-            size="small"
-            quaternary
-            :data-testid="`skill-browser-${skill.id}`"
-            @click="openBrowser(skill)"
-          >
-            {{ ui.browserButton }}
-          </n-button>
-          <!-- 开关即状态：关停的可以恢复启用，恢复即落盘（无凭据闸门） -->
-          <n-tooltip :disabled="skill.disabledState !== 'off'">
-            <template #trigger>
-              <span>
-                <n-switch
-                  :value="skill.disabledState === 'on'"
-                  :loading="store.disablingSkillIds.has(skill.id)"
-                  :disabled="store.disablingSkillIds.has(skill.id)"
-                  :aria-label="`${skill.name} 启用状态`"
-                  :data-testid="`skill-switch-${skill.id}`"
-                  @update:value="(value: boolean) => handleToggle(skill, value)"
-                />
-              </span>
-            </template>
-            {{ ui.stateOffTooltip }}
-          </n-tooltip>
-          <!-- 卸载恒开：装了就能删 -->
-          <n-popconfirm @positive-click="handleUninstall(skill)">
-            <template #trigger>
+            <!-- 作用面相近的两个技能同时启用时给出收敛入口：点一下就关掉另一个 -->
+            <p v-if="overlapHint(skill)" class="skill-overlap-hint">
+              {{ fill(ui.overlapHint, '{other}', overlapHint(skill)!) }}
               <n-button
-                size="small"
+                size="tiny"
                 quaternary
-                type="error"
-                :loading="uninstallingId === skill.id"
-                :disabled="uninstallingId !== null"
-                :data-testid="`skill-uninstall-${skill.id}`"
+                type="warning"
+                :loading="overlapDisabling(skill)"
+                :disabled="overlapDisabling(skill)"
+                :data-testid="`skill-overlap-disable-${overlapTargetId(skill)}`"
+                @click="handleOverlapDisable(skill)"
               >
-                {{ ui.uninstall }}
+                {{ fill(ui.overlapAction, '{other}', overlapHint(skill) ?? '') }}
               </n-button>
-            </template>
-            {{ fill(ui.uninstallConfirm, '{name}', skill.name) }}
-          </n-popconfirm>
+            </p>
+          </div>
+
+          <div class="skill-actions">
+            <!-- 目录入口：弹窗内浏览该技能包的实时目录树与只读文件内容 -->
+            <n-button
+              size="small"
+              quaternary
+              :data-testid="`skill-browser-${skill.id}`"
+              @click="openBrowser(skill)"
+            >
+              {{ ui.browserButton }}
+            </n-button>
+            <!-- 开关即状态：关停的可以恢复启用，恢复即落盘（无凭据闸门） -->
+            <n-tooltip :disabled="skill.disabledState !== 'off'">
+              <template #trigger>
+                <span>
+                  <n-switch
+                    :value="skill.disabledState === 'on'"
+                    :loading="store.disablingSkillIds.has(skill.id)"
+                    :disabled="store.disablingSkillIds.has(skill.id)"
+                    :aria-label="`${skill.name} 启用状态`"
+                    :data-testid="`skill-switch-${skill.id}`"
+                    @update:value="(value: boolean) => handleToggle(skill, value)"
+                  />
+                </span>
+              </template>
+              {{ ui.stateOffTooltip }}
+            </n-tooltip>
+            <!-- 卸载恒开：装了就能删 -->
+            <n-popconfirm @positive-click="handleUninstall(skill)">
+              <template #trigger>
+                <n-button
+                  size="small"
+                  quaternary
+                  type="error"
+                  :loading="uninstallingId === skill.id"
+                  :disabled="uninstallingId !== null"
+                  :data-testid="`skill-uninstall-${skill.id}`"
+                >
+                  {{ ui.uninstall }}
+                </n-button>
+              </template>
+              {{ fill(ui.uninstallConfirm, '{name}', skill.name) }}
+            </n-popconfirm>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <!-- 技能目录弹窗：入口在各技能行右侧「目录」，弹窗内左树右只读编辑器（IDEA 项目树形态）。
@@ -194,6 +205,12 @@ const toolbarCount = computed(() =>
   store.skillsState === 'loaded' ? fill(ui.count, '{count}', String(store.skills.length)) : ui.loading,
 )
 
+/** 技能按三类领域分组：设置页展示全部，不按当前作品过滤 */
+const groupedSkills = computed(() => (['novel', 'screenplay', 'global'] as const).map(kind => ({
+  kind,
+  skills: store.skills.filter(skill => (skill.projectKind ?? 'novel') === kind),
+})))
+
 /** 作用面相近的技能对：id → 提示里点名的另一个技能 id。
  *  数据源 = 各技能 description 里的能力声明（去AI味 / 模型腔 / AI 味），
  *  宿主不维护互斥关系表——用户自行关停是唯一裁决点，这里只负责把重复事实摆到眼前 */
@@ -210,8 +227,12 @@ function overlaps(skill: SkillManifest): boolean {
  *  返回 id 而非展示名：展示名可重复（外部技能包可自取同名），按名反查会关错对象 */
 function overlapTargetId(skill: SkillManifest): string | undefined {
   if (skill.disabledState !== 'on' || !overlaps(skill)) return undefined
+  const domain = skill.projectKind ?? 'novel'
   return store.skills.find(
-    other => other.id !== skill.id && other.disabledState === 'on' && overlaps(other),
+    other => other.id !== skill.id
+      && (other.projectKind ?? 'novel') === domain
+      && other.disabledState === 'on'
+      && overlaps(other),
   )?.id
 }
 
@@ -424,7 +445,10 @@ async function handleUninstall(skill: SkillManifest) {
 .skill-loading { padding: var(--ink-sp-2) 0; }
 .skill-error { display: grid; gap: var(--ink-sp-2); }
 .skill-empty { color: var(--ink-text-sub); font-size: var(--ink-fs-sm); display: grid; gap: var(--ink-sp-1); }
-.skill-list { display: grid; gap: var(--ink-sp-2); }
+.skill-list { display: grid; gap: var(--ink-sp-4); }
+.skill-category-section { display: grid; gap: var(--ink-sp-2); }
+.skill-category-title { margin: 0; font-size: var(--ink-font-md); font-weight: 600; color: var(--ink-text-secondary); }
+.skill-category-empty { margin: 0; padding: var(--ink-sp-2) var(--ink-sp-3); color: var(--ink-text-tertiary); font-size: var(--ink-font-sm); border: 1px dashed var(--ink-border-light); border-radius: var(--ink-radius-md); }
 .skill-item { display: flex; align-items: flex-start; gap: var(--ink-sp-3); padding: var(--ink-sp-3); border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); }
 /* 行整体不可点击（仅开关与行内控件可交互）：不设 hover 反馈（悬停态只属于可交互元素） */
 /* 关停态：整行弱化，开关位置不变 —— 停用态由开关视觉 + 说明行共同承载 */

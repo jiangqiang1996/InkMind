@@ -63,7 +63,7 @@ function commitOptions(extra: Record<string, unknown> = {}): {
   range?: { min: number; max: number } | null
   owner: { novelId: string; cwd: string; ownerTaskId: string }
 } {
-  return { agentId: 'writer', taskId: 'task-1', owner: draftOwner(), ...extra }
+  return { agentId: 'novel-writer', taskId: 'task-1', owner: draftOwner(), ...extra }
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -227,7 +227,7 @@ describe('章节事务 · 提交落盘', () => {
     const draftId = await beginOk()
     // 模型提交的块不带缩进与空行（宿主装配）
     appendChapterBlocks(draftId, ['第4章 二十六', '第一段内容。', '第二段内容。'], draftOwner())
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 'task-1'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 'task-1'  }))
     expect(committed.ok).toBe(true)
     expect(await readFile(BODY_ABS(), 'utf-8')).toBe(
       '第4章 二十六\n\n　　第一段内容。\n　　第二段内容。\n',
@@ -237,7 +237,7 @@ describe('章节事务 · 提交落盘', () => {
   it('提交后草稿即销毁（二次提交查无此草稿）', async () => {
     const draftId = await beginOk()
     appendChapterBlocks(draftId, ['第4章 二十六', '内容。'], draftOwner())
-    await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 'task-1'  }))
+    await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 'task-1'  }))
     expect(chapterDraftSnapshot(draftId)).toBeNull()
     expect(chapterDraftWriteTarget(draftId)).toBeNull()
   })
@@ -250,7 +250,7 @@ describe('章节事务 · 提交落盘', () => {
       '坏掉的段落有�字符。',
       '完好的第二段。',
     ], draftOwner())
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 'task-1'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 'task-1'  }))
     expect(committed.ok).toBe(true)
     const content = await readFile(BODY_ABS(), 'utf-8')
     expect(content).toContain('完好的第一段。')
@@ -263,7 +263,7 @@ describe('章节事务 · 提交落盘', () => {
     const previous = '第4章 二十六\n\n　　上一版。\n'
     await writeFile(BODY_ABS(), previous, 'utf-8')
     const draftId = await beginOk()
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 'task-1'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 'task-1'  }))
     expect(committed.ok).toBe(false)
     expect(await readFile(BODY_ABS(), 'utf-8')).toBe(previous)
   })
@@ -272,7 +272,7 @@ describe('章节事务 · 提交落盘', () => {
     const draftId = await beginOk()
     appendChapterBlocks(draftId, ['第4章 二十六', '短。'], draftOwner())
     const committed = await commitChapterDraft(draftId, commitOptions({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: 'task-1',
       range: { min: 2000, max: 2500 },
     }))
@@ -287,7 +287,7 @@ describe('章节事务 · 提交落盘', () => {
     const body = '字'.repeat(120)
     appendChapterBlocks(draftId, ['第4章 二十六', body], draftOwner())
     const committed = await commitChapterDraft(draftId, commitOptions({
-      agentId: 'writer',
+      agentId: 'novel-writer',
       taskId: 'task-1',
       range: { min: 100, max: 200 },
     }))
@@ -298,7 +298,7 @@ describe('章节事务 · 提交落盘', () => {
     const draftId = await beginOk()
     // 'abc def 2024。'：abc=1 def=1 2024=1 句号=1 → 4 字（全角空格与换行不计）
     appendChapterBlocks(draftId, ['第4章 二十六', 'abc def 2024。'], draftOwner())
-    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'writer', taskId: 'task-1'  }))
+    const committed = await commitChapterDraft(draftId, commitOptions({ agentId: 'novel-writer', taskId: 'task-1'  }))
     expect(committed.words).toBe(countWords('第4章 二十六\n\n　　abc def 2024。\n'))
   })
 })
@@ -322,7 +322,7 @@ describe('章节事务 · 幂等与收口', () => {
 
   it('查无此草稿时四个动词都给出中文原因而非抛栈', async () => {
     expect(appendChapterBlocks('missing-draft', ['段'], draftOwner()).ok).toBe(false)
-    const committed = await commitChapterDraft('missing-draft', commitOptions({ agentId: 'writer', taskId: 't' }))
+    const committed = await commitChapterDraft('missing-draft', commitOptions({ agentId: 'novel-writer', taskId: 't' }))
     expect(committed.ok).toBe(false)
     expect(committed.reason).toBe(C().uiMessages.chapterDraftNotFound)
     // abort 对不存在的草稿幂等（不抛、返回 false 让调用方给出可读原因）

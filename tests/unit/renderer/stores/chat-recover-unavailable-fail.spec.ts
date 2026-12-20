@@ -15,10 +15,10 @@ vi.mock('../../../../src/renderer/composables/discrete', () => ({
 }))
 
 const SESSION_PREFIX = C().storageKeys.chatSessionPrefix
-const GENERAL_ID = C().agents.generalId
+const GENERAL_ID = C().agents.novelGeneralId
 
 function makeAgent(agentId: AgentMeta['agentId']): AgentMeta {
-  return { agentId, label: agentId, directory: null, trigger: 'manual', kind: 'builtin' }
+  return { agentId, label: agentId, directory: null, trigger: 'manual', kind: 'builtin', domain: 'novel' }
 }
 
 interface StorageStub {

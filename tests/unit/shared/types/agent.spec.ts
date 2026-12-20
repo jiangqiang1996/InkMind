@@ -43,19 +43,25 @@ const AGENT_LABELS = agentLabels()
 
 describe('AgentId', () => {
   const allAgentIds: AgentId[] = [
-    'general',
-    'worldview',
-    'character',
-    'outline',
-    'writer',
-    'screenwriter',
-    'research',
-    'publish',
+    'novel-general',
+    'novel-worldview',
+    'novel-character',
+    'novel-outline',
+    'novel-writer',
+    'novel-research',
+    'novel-publish',
+    'screenplay-general',
+    'screenplay-setting',
+    'screenplay-character',
+    'screenplay-outline',
+    'screenplay-writer',
+    'screenplay-research',
+    'screenplay-publish',
     'global',
   ]
 
-  it('全部 9 个代理 ID', () => {
-    expect(allAgentIds).toHaveLength(9)
+  it('全部 15 个代理 ID（小说 7 + 剧本 7 + 全局 1）', () => {
+    expect(allAgentIds).toHaveLength(15)
   })
 
   it('AGENT_LABELS 涵盖全部 AgentId', () => {
@@ -71,35 +77,21 @@ describe('AgentId', () => {
 })
 
 describe('AGENT_LABELS', () => {
-  it('general → 通用代理', () => {
-    expect(AGENT_LABELS.general).toBe('通用代理')
-  })
-
-  it('worldview → 世界观设计代理', () => {
-    expect(AGENT_LABELS.worldview).toBe('世界观设计代理')
-  })
-
-  it('character → 角色设计代理', () => {
-    expect(AGENT_LABELS.character).toBe('角色设计代理')
-  })
-
-  it('outline → 大纲代理', () => {
-    expect(AGENT_LABELS.outline).toBe('大纲代理')
-  })
-
-  it('writer → 正文创作代理', () => {
-    expect(AGENT_LABELS.writer).toBe('正文创作代理')
-  })
-
-  it('research → 创意研究代理', () => {
-    expect(AGENT_LABELS.research).toBe('创意研究代理')
-  })
-
-  it('publish → 发版与封面代理', () => {
-    expect(AGENT_LABELS.publish).toBe('发版与封面代理')
-  })
-
-  it('global → 全局助手', () => {
+  it('小说与剧本代理标签按领域独立', () => {
+    expect(AGENT_LABELS['novel-general']).toBe('小说通用代理')
+    expect(AGENT_LABELS['novel-worldview']).toBe('世界观设计')
+    expect(AGENT_LABELS['novel-character']).toBe('角色设计')
+    expect(AGENT_LABELS['novel-outline']).toBe('小说大纲')
+    expect(AGENT_LABELS['novel-writer']).toBe('小说正文')
+    expect(AGENT_LABELS['novel-research']).toBe('小说研究')
+    expect(AGENT_LABELS['novel-publish']).toBe('小说发版与封面')
+    expect(AGENT_LABELS['screenplay-general']).toBe('剧本通用代理')
+    expect(AGENT_LABELS['screenplay-setting']).toBe('剧本设定')
+    expect(AGENT_LABELS['screenplay-character']).toBe('剧本角色')
+    expect(AGENT_LABELS['screenplay-outline']).toBe('剧本大纲')
+    expect(AGENT_LABELS['screenplay-writer']).toBe('剧本正文')
+    expect(AGENT_LABELS['screenplay-research']).toBe('剧本研究')
+    expect(AGENT_LABELS['screenplay-publish']).toBe('剧本发版与封面')
     expect(AGENT_LABELS.global).toBe('全局助手')
   })
 })
@@ -151,22 +143,24 @@ describe('AgentErrorCode', () => {
 describe('AgentMeta', () => {
   it('auto 触发', () => {
     const meta: AgentMeta = {
-      agentId: 'worldview',
+      agentId: 'novel-worldview',
       label: '世界观设计代理',
       directory: '设计/世界观',
       trigger: 'auto',
       kind: 'builtin',
+      domain: 'novel',
     }
     expect(meta.trigger).toBe('auto')
   })
 
   it('manual 触发无绑定目录', () => {
     const meta: AgentMeta = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       label: '写作代理',
       directory: null,
       trigger: 'manual',
       kind: 'builtin',
+      domain: 'novel',
     }
     expect(meta.directory).toBeNull()
     expect(meta.trigger).toBe('manual')
@@ -188,27 +182,27 @@ describe('AgentError', () => {
       message: '权限不足',
       details: {
         path: '/正文/ch01.txt',
-        agentId: 'writer',
+        agentId: 'novel-writer',
         tool: 'write',
       },
     }
     expect(err.details!.path).toBe('/正文/ch01.txt')
-    expect(err.details!.agentId).toBe('writer')
+    expect(err.details!.agentId).toBe('novel-writer')
   })
 })
 
 describe('AgentChatRequest', () => {
   it('最小请求', () => {
     const req: AgentChatRequest = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '写一章',
     }
-    expect(req.agentId).toBe('writer')
+    expect(req.agentId).toBe('novel-writer')
   })
 
   it('完整请求含选区', () => {
     const req: AgentChatRequest = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       text: '改写这段',
       sessionId: 'sess-001',
       selectionId: 'selection-001',
@@ -242,15 +236,15 @@ describe('AgentTurnResponse（可判别联合：主进程声明本轮实际做�
 
 describe('AgentSwitchRequest', () => {
   it('切换代理', () => {
-    const req: AgentSwitchRequest = { agentId: 'character' }
-    expect(req.agentId).toBe('character')
+    const req: AgentSwitchRequest = { agentId: 'novel-character' }
+    expect(req.agentId).toBe('novel-character')
   })
 })
 
 describe('AgentSwitchResponse', () => {
   it('切换成功', () => {
     const resp: AgentSwitchResponse = {
-      agentId: 'character',
+      agentId: 'novel-character',
       switched: true,
     }
     expect(resp.switched).toBe(true)
@@ -258,7 +252,7 @@ describe('AgentSwitchResponse', () => {
 
   it('切换失败只含唯一可恢复原因 task_running（校验类拒绝在校验阶段抛错）', () => {
     const resp: AgentSwitchResponse = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       switched: false,
       reason: 'task_running',
     }
@@ -268,8 +262,8 @@ describe('AgentSwitchResponse', () => {
 
 describe('AgentNewSessionRequest', () => {
   it('指定代理新建会话', () => {
-    const req: AgentNewSessionRequest = { agentId: 'writer' }
-    expect(req.agentId).toBe('writer')
+    const req: AgentNewSessionRequest = { agentId: 'novel-writer' }
+    expect(req.agentId).toBe('novel-writer')
   })
 
   it('不指定代理', () => {
@@ -281,7 +275,7 @@ describe('AgentNewSessionRequest', () => {
 describe('AgentNewSessionResponse', () => {
   it('新建成功', () => {
     const resp: AgentNewSessionResponse = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       rotated: true,
     }
     expect(resp.rotated).toBe(true)
@@ -362,10 +356,10 @@ describe('ResolveByPathRequest', () => {
 describe('ResolveByPathResponse', () => {
   it('匹配成功', () => {
     const resp: ResolveByPathResponse = {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       matchedPrefix: '/正文',
     }
-    expect(resp.agentId).toBe('writer')
+    expect(resp.agentId).toBe('novel-writer')
   })
 
   it('匹配失败', () => {
@@ -381,8 +375,8 @@ describe('AgentListResponse', () => {
   it('代理列表', () => {
     const resp: AgentListResponse = {
       agents: [
-        { agentId: 'writer', label: '写作代理', directory: '/正文', trigger: 'manual', kind: 'builtin' },
-        { agentId: 'my-helper', label: '自定义助手', directory: null, trigger: 'manual', kind: 'custom' },
+        { agentId: 'novel-writer', label: '写作代理', directory: '/正文', trigger: 'manual', kind: 'builtin', domain: 'novel' },
+        { agentId: 'my-helper', label: '自定义助手', directory: null, trigger: 'manual', kind: 'custom', domain: 'novel' },
       ],
     }
     expect(resp.agents).toHaveLength(2)
@@ -486,7 +480,7 @@ describe('AgentErrorPayload', () => {
       error: {
         code: 'EAGENT_TIMEOUT',
         message: '超时',
-        details: { agentId: 'writer' },
+        details: { agentId: 'novel-writer' },
       },
     }
     expect(p.error.code).toBe('EAGENT_TIMEOUT')
@@ -524,7 +518,7 @@ describe('SubSessionEventPayload', () => {
     const p: SubSessionEventPayload = {
       taskId: 'task-001',
       subTaskId: 'sub-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       phase: 'start',
     }
     expect(p.phase).toBe('start')
@@ -534,7 +528,7 @@ describe('SubSessionEventPayload', () => {
     const p: SubSessionEventPayload = {
       taskId: 'task-001',
       subTaskId: 'sub-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       phase: 'tool',
       tool: 'read',
       toolPhase: 'end',
@@ -551,7 +545,7 @@ describe('SubSessionEventPayload', () => {
     const p: SubSessionEventPayload = {
       taskId: 'task-001',
       subTaskId: 'sub-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       phase: 'done',
       summary: '已完成章节改写',
     }
@@ -563,7 +557,7 @@ describe('SubSessionEventPayload', () => {
     const p: SubSessionEventPayload = {
       taskId: 'task-001',
       subTaskId: 'sub-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       phase: 'error',
       error: '执行超时',
     }

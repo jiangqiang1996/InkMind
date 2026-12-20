@@ -3,17 +3,21 @@ import { randomUUID } from 'node:crypto'
 import type { FileChangeSummary, ToolEventSummary } from '../../shared/types/index.js'
 import type {
   WorkflowConversationMessage,
+  WorkflowDecisionVerdict,
   WorkflowHandoff,
   WorkflowNode,
-  WorkflowPromptNode,
-  WorkflowReviewVerdict,
   WorkflowSessionProfile,
 } from '../../shared/types/workflow.js'
 import { C } from '../../shared/app-config.js'
 import { describeError } from '../../shared/error-text.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
-import { buildPromptNodePrompt, buildReviewNodePrompt, summarizeOutput, type PromptIncomingContext } from '../../shared/workflow/handoff.js'
-import { parseReviewVerdict } from '../../shared/workflow/review.js'
+import {
+  buildDecisionNodePrompt,
+  buildPromptNodePrompt,
+  summarizeOutput,
+  type NodeIncomingContext,
+} from '../../shared/workflow/handoff.js'
+import { parseDecisionVerdict } from '../../shared/workflow/decision.js'
 import { promptWithContinuation } from '../agent/session-prompt.js'
 import type { DshSession } from '../agent/dsh-runtime.js'
 import { writeLog } from '../logger.js'
@@ -51,15 +55,12 @@ export interface ExecuteNodeAttemptInput {
   attempt: number
   signal: AbortSignal
   runInput?: string
-  /** 执行节点进入上下文（由调度器从当前运行交接链构建） */
-  promptIncoming?: PromptIncomingContext
-  /** 审查节点被审查对象与历史意见 */
-  reviewInput?: {
-    reviewedPrompt: WorkflowPromptNode
-    reviewedVisit: number
-    reviewedHandoff?: WorkflowHandoff
-    previousVerdicts?: WorkflowReviewVerdict[]
-  }
+  /** 上游交接与分支上下文（执行/判断节点共用） */
+  incoming?: NodeIncomingContext
+  /** 判断节点历史结论（用于失败后重判时参考） */
+  previousVerdicts?: WorkflowDecisionVerdict[]
+  /** 当前循环项（写入交接包供后续节点识别） */
+  loopItem?: string
   onProgress: (payload: NodeProgressSink) => void
 }
 
@@ -70,7 +71,7 @@ export interface NodeAttemptOutcome {
   output: string
   conversation: WorkflowConversationMessage[]
   fileChanges: FileChangeSummary[]
-  verdict?: WorkflowReviewVerdict
+  verdict?: WorkflowDecisionVerdict
   handoff?: WorkflowHandoff
   prompt: string
   sessionKey: string
@@ -137,26 +138,25 @@ async function withPromptWatchdog<T>(
 
 export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promise<NodeAttemptOutcome> {
   const { node, cwd, agentDir, runId, visit, attempt, signal } = input
+  if (node.kind === 'loop') throw new Error('循环节点不通过模型会话执行')
   const startedAt = new Date().toISOString()
   const sessionKey = workflowSessionKey(runId, node.id, visit, attempt)
-  const profile: WorkflowSessionProfile = node.kind === 'review'
-    ? 'review'
+  const profile: WorkflowSessionProfile = node.kind === 'decision'
+    ? 'decision'
     : node.outputMode === 'write' ? 'prompt-write' : 'prompt-readonly'
-  const agentId = node.kind === 'prompt' ? node.agentId : (node.agentId ?? C().workflow.defaultReviewerAgentId)
+  const agentId = node.kind === 'prompt' ? node.agentId : node.agentId
+  if (!agentId) throw new Error(`节点「${node.title}」缺少执行代理`)
   const declaredWrites = node.kind === 'prompt' && node.outputMode === 'write' ? node.writes : []
 
   let prompt: string
   if (node.kind === 'prompt') {
-    prompt = buildPromptNodePrompt({ node, runInput: input.runInput, incoming: input.promptIncoming })
+    prompt = buildPromptNodePrompt({ node, runInput: input.runInput, incoming: input.incoming })
   } else {
-    if (!input.reviewInput) throw new Error('审查节点缺少被审查节点上下文')
-    prompt = buildReviewNodePrompt({
-      reviewTitle: node.title,
-      criteria: node.criteria,
-      reviewedPrompt: input.reviewInput.reviewedPrompt,
-      reviewedVisit: input.reviewInput.reviewedVisit,
-      reviewedHandoff: input.reviewInput.reviewedHandoff,
-      previousVerdicts: input.reviewInput.previousVerdicts,
+    prompt = buildDecisionNodePrompt({
+      node,
+      ...(input.runInput !== undefined ? { runInput: input.runInput } : {}),
+      ...(input.incoming ? { incoming: input.incoming } : {}),
+      ...(input.previousVerdicts ? { previousVerdicts: input.previousVerdicts } : {}),
     })
   }
 
@@ -296,7 +296,6 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
       }
     })
     try {
-      pushMessage('user', prompt)
       markProgress()
       const result = await withPromptWatchdog(
         session,
@@ -317,7 +316,7 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         if (kind === 'config') throw new WorkflowInfraError('config', runError.message)
         throw new WorkflowInfraError(kind ?? 'provider', message)
       }
-      if (result.truncated && (node.kind === 'review' || node.outputMode === 'readonly')) {
+      if (result.truncated && (node.kind === 'decision' || (node.kind === 'prompt' && node.outputMode === 'readonly'))) {
         throw new Error('模型输出达到长度上限被截断，未能完整交付')
       }
       const output = result.text.trim()
@@ -351,18 +350,17 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
           status: 'completed',
           outputSummary: summarizeOutput(output),
           artifacts: facts,
+          ...(input.loopItem ? { loopItem: input.loopItem } : {}),
         }
         return snapshot('completed', undefined, { output, handoff })
       }
-      const parsed = parseReviewVerdict(result.text)
-      if (!parsed.ok) throw new Error(`审查结论无效：${parsed.error}`)
-      const reviewed = input.reviewInput!
-      const facts = reviewed.reviewedPrompt.outputMode === 'write'
-        ? await readArtifactFacts(cwd, reviewed.reviewedPrompt.writes)
-        : []
+      const parsed = parseDecisionVerdict(result.text)
+      if (!parsed.ok) throw new Error(`判断结论无效：${parsed.error}`)
+      const upstreamPaths = [...new Set((input.incoming?.sourceHandoff?.artifacts ?? []).map(item => item.path))]
+      const facts = upstreamPaths.length > 0 ? await readArtifactFacts(cwd, upstreamPaths) : []
       const handoff: WorkflowHandoff = {
         nodeId: node.id,
-        nodeKind: 'review',
+        nodeKind: 'decision',
         title: node.title,
         visit,
         attempt,
@@ -370,7 +368,8 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         status: 'completed',
         outputSummary: parsed.verdict.summary,
         artifacts: facts,
-        review: parsed.verdict,
+        verdict: parsed.verdict,
+        ...(input.loopItem ? { loopItem: input.loopItem } : {}),
       }
       return snapshot('completed', undefined, { output, verdict: parsed.verdict, handoff })
     } finally {

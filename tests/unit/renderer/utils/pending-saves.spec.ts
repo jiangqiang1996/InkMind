@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { flushPendingSaveForPath, flushPendingSaves, hasPendingSaveForPath, hasPendingSaves, registerPendingSave } from '../../../../src/renderer/utils/pending-saves.js'
+import {
+  flushPendingSaveForPath,
+  flushPendingSaves,
+  flushPendingSavesUnder,
+  hasPendingSaveForPath,
+  hasPendingSaves,
+  hasPendingSavesUnder,
+  registerPendingSave,
+} from '../../../../src/renderer/utils/pending-saves.js'
 
 describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
   it('无登记或无待落盘时不报待落盘、flush 不调用任何探针', async () => {
@@ -95,6 +103,36 @@ describe('pending-saves：关窗/离开路由前的编辑落盘登记', () => {
       offNoPath()
       offThrows()
       offFlushThrows()
+    }
+  })
+
+  it('按路径及子路径查询与收口：目录自身/子路径命中，其他前缀与抛错路径隔离', async () => {
+    let pendingSelf = true
+    let pendingChild = true
+    const flushSelf = vi.fn(async () => { pendingSelf = false })
+    const flushChild = vi.fn(async () => { pendingChild = false })
+    const offSelf = registerPendingSave({ hasPending: () => pendingSelf, flush: flushSelf, path: () => '正文' })
+    const offChild = registerPendingSave({ hasPending: () => pendingChild, flush: flushChild, path: () => '正文/a.mind' })
+    const offOther = registerPendingSave({ hasPending: () => true, flush: vi.fn(), path: () => '正文2/b.mind' })
+    const offThrows = registerPendingSave({ hasPending: () => true, flush: vi.fn(), path: () => { throw new Error('路径失效') } })
+    const offNoPath = registerPendingSave({ hasPending: () => true, flush: vi.fn() })
+    try {
+      expect(hasPendingSavesUnder('正文')).toBe(true)
+      expect(hasPendingSavesUnder('其它')).toBe(false)
+      await expect(flushPendingSavesUnder('正文')).resolves.toBe(true)
+      expect(flushSelf).toHaveBeenCalledTimes(1)
+      expect(flushChild).toHaveBeenCalledTimes(1)
+      expect(pendingSelf).toBe(false)
+      expect(pendingChild).toBe(false)
+      expect(hasPendingSavesUnder('正文')).toBe(false)
+      await expect(flushPendingSavesUnder('正文2')).resolves.toBe(false)
+      await expect(flushPendingSavesUnder('其它')).resolves.toBe(true)
+    } finally {
+      offSelf()
+      offChild()
+      offOther()
+      offThrows()
+      offNoPath()
     }
   })
 

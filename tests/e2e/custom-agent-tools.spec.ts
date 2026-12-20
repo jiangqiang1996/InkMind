@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   await writeFile(join(workspaceRoot, '.inkmind', 'local', 'auth.json'), JSON.stringify(await mockAuthMap(session.app, 'ca'), null, 2), 'utf-8')
   await writeFile(join(workspaceRoot, '.inkmind', 'model-bindings.json'), JSON.stringify({
     defaultModelId: 'ca:ca-model',
-    bindings: [{ agentId: 'writer', modelId: 'ca:ca-model' }],
+    bindings: [{ agentId: 'novel-writer', modelId: 'ca:ca-model' }],
   }, null, 2), 'utf-8')
 
   await createNovelViaUI(session.page, '工具多选验证')

@@ -1,7 +1,9 @@
-// 工作流执行引擎：单令牌顺序状态机
+// 工作流执行引擎：单令牌状态机（执行 / 判断 / 循环自由连线）
 // - 每次节点尝试都由 node-runner 新建独立会话；
-// - 节点结算后生成交接包；审查节点只输出 pass/fail 结论；
-// - 运行全程无人值守：自动重试、自动回退/前进、自动记录检查点，仅保留用户主动中止。
+// - 执行节点结算后沿唯一 always 出边前进，无出边即成功结束；
+// - 判断节点输出 pass/fail 结论，沿 pass/fail 边流转，无对应边时真=成功、假=失败；
+// - 循环节点按 items 逐项推进，沿 always 边进入循环体、pass 边离开循环，不限制循环次数；
+// - 运行全程无人值守：自动重试模型瞬时错误、自动记录检查点，仅保留用户主动中止。
 import type { WindowManager } from '../window-manager.js'
 import { C } from '../../shared/app-config.js'
 import { describeError } from '../../shared/error-text.js'
@@ -11,18 +13,28 @@ import type {
   WorkflowAttemptDetail,
   WorkflowAttemptSummary,
   WorkflowAttemptStatus,
-  WorkflowEdge,
+  WorkflowDecisionNode,
+  WorkflowDecisionVerdict,
   WorkflowEdgeWhen,
+  WorkflowGraph,
   WorkflowHandoff,
+  WorkflowLoopFrame,
+  WorkflowLoopProgress,
   WorkflowNode,
   WorkflowPromptNode,
-  WorkflowReviewVerdict,
+  WorkflowNodeRunState,
   WorkflowRun,
   WorkflowVisitSummary,
 } from '../../shared/types/workflow.js'
 import { WORKFLOW_SCHEMA_VERSION } from '../../shared/types/workflow.js'
-import { pairedReviewNode, reviewOutgoingEdge, reviewedPromptNode } from '../../shared/workflow/graph.js'
-import type { PromptIncomingContext } from '../../shared/workflow/handoff.js'
+import type { WorkKind } from '../../shared/work-kind.js'
+import {
+  hasWorkflowItemPlaceholder,
+  normalizeArtifactTemplatePath,
+  outgoingEdge,
+  resolveWorkflowItemTemplate,
+} from '../../shared/workflow/graph.js'
+import type { NodeIncomingContext } from '../../shared/workflow/handoff.js'
 import { executeNodeAttempt, type NodeAttemptOutcome } from './node-runner.js'
 import {
   appendWorkflowEvent,
@@ -45,43 +57,46 @@ export interface WorkflowEngineInput {
   run: WorkflowRun
   graph: WorkflowGraph
   fresh: boolean
+  /** 当前作品领域：判断节点缺省代理与校验按领域选择 */
+  projectKind: WorkKind
 }
 
-interface WorkflowGraph {
-  entryNodeId: string
-  nodes: WorkflowNode[]
-  edges: WorkflowEdge[]
+interface LoopContext {
+  item: string
+  index: number
+  total: number
+  loopNodeId: string
+  loopTitle: string
 }
 
 function now(): string {
   return new Date().toISOString()
 }
 
-function nodeAgentId(node: WorkflowNode): string {
-  return node.kind === 'prompt' ? node.agentId : (node.agentId ?? C().workflow.defaultReviewerAgentId)
+function nodeAgentId(node: WorkflowPromptNode | WorkflowDecisionNode, projectKind: WorkKind): string {
+  if (node.kind === 'prompt') return node.agentId
+  return node.agentId ?? (projectKind === 'screenplay' ? C().agents.screenplayGeneralId : C().agents.novelGeneralId)
 }
 
 const CRASH_INTERRUPTED_ERROR = '进程中断，本次尝试作废'
+const MAX_PREVIOUS_VERDICTS = 5
 
 function countedAttempts(visit: WorkflowVisitSummary): number {
   return visit.attempts.filter(attempt => attempt.error !== CRASH_INTERRUPTED_ERROR).length
 }
 
-function nodeVisitLimit(graph: WorkflowGraph, node: WorkflowNode): number {
-  if (node.kind === 'prompt') return node.maxVisits ?? C().workflow.defaultMaxVisits
-  return reviewedPromptNode(graph, node.id)?.maxVisits ?? C().workflow.defaultMaxVisits
-}
-
-function latestCompletedHandoff(run: WorkflowRun, nodeId: string): WorkflowHandoff | undefined {
+function latestCompletedHandoff(run: WorkflowRun, nodeId: string, loopItem?: string): WorkflowHandoff | undefined {
   const visits = run.nodeStates[nodeId]?.visits ?? []
   for (let i = visits.length - 1; i >= 0; i -= 1) {
     const visit = visits[i]!
-    if (visit.status === 'completed' && visit.handoff) return visit.handoff
+    if (visit.status !== 'completed' || !visit.handoff) continue
+    if (loopItem !== undefined && visit.handoff.loopItem !== loopItem) continue
+    return visit.handoff
   }
   return undefined
 }
 
-function latestReviewVerdict(run: WorkflowRun, nodeId: string): WorkflowReviewVerdict | undefined {
+function latestCompletedVerdict(run: WorkflowRun, nodeId: string): WorkflowDecisionVerdict | undefined {
   const visits = run.nodeStates[nodeId]?.visits ?? []
   for (let i = visits.length - 1; i >= 0; i -= 1) {
     const visit = visits[i]!
@@ -90,9 +105,13 @@ function latestReviewVerdict(run: WorkflowRun, nodeId: string): WorkflowReviewVe
   return undefined
 }
 
-function latestVisitNumber(run: WorkflowRun, nodeId: string): number {
+function completedVerdicts(run: WorkflowRun, nodeId: string, loopItem?: string): WorkflowDecisionVerdict[] {
   const visits = run.nodeStates[nodeId]?.visits ?? []
-  return visits.length
+  const verdicts = visits
+    .filter(visit => loopItem === undefined || visit.handoff?.loopItem === loopItem)
+    .map(visit => visit.verdict)
+    .filter((verdict): verdict is WorkflowDecisionVerdict => verdict !== undefined)
+  return verdicts.slice(-MAX_PREVIOUS_VERDICTS)
 }
 
 export class WorkflowEngine {
@@ -115,6 +134,7 @@ export class WorkflowEngine {
     this.settledPromise = new Promise<void>(resolve => { this.resolveSettled = resolve })
     if (input.fresh) {
       this.run.currentNodeId = input.graph.entryNodeId
+      if (!Array.isArray(this.run.loopStack)) this.run.loopStack = []
       for (const node of input.graph.nodes) this.ensureNodeState(node)
     }
     // 跨进程删除/迁移守卫：活动运行期间持有小说目录任务租约，终态统一释放
@@ -142,15 +162,19 @@ export class WorkflowEngine {
     this.controller.abort()
   }
 
-  private ensureNodeState(node: WorkflowNode): void {
-    if (this.run.nodeStates[node.id]) return
-    this.run.nodeStates[node.id] = {
-      nodeId: node.id,
-      kind: node.kind,
-      title: node.title,
-      status: 'pending',
-      visits: [],
+  private ensureNodeState(node: WorkflowNode): WorkflowNodeRunState {
+    let state = this.run.nodeStates[node.id]
+    if (!state) {
+      state = {
+        nodeId: node.id,
+        kind: node.kind,
+        title: node.title,
+        status: 'pending',
+        visits: [],
+      }
+      this.run.nodeStates[node.id] = state
     }
+    return state
   }
 
   private send(channel: string, payload: unknown): void {
@@ -192,24 +216,81 @@ export class WorkflowEngine {
     }
   }
 
+  private currentLoopContext(): LoopContext | undefined {
+    const stack = this.run.loopStack
+    const top = stack[stack.length - 1]
+    if (!top) return undefined
+    const node = this.byId.get(top.nodeId)
+    if (!node || node.kind !== 'loop') return undefined
+    const item = node.items[top.index]
+    if (item === undefined) return undefined
+    return { item, index: top.index + 1, total: node.items.length, loopNodeId: node.id, loopTitle: node.title }
+  }
+
+  /** 将 {{item}} 解析为当前循环项；不在循环中却使用该占位符时确定性失败 */
+  private materializeNode(node: WorkflowPromptNode | WorkflowDecisionNode, loop: LoopContext | undefined): WorkflowPromptNode | WorkflowDecisionNode {
+    const resolveText = (text: string, field: string): string => {
+      if (!hasWorkflowItemPlaceholder(text)) return text
+      if (!loop) throw new Error(`节点「${node.title}」的${field}使用了 {{item}}，但当前不在循环中`)
+      return resolveWorkflowItemTemplate(text, loop.item)
+    }
+    if (node.kind === 'decision') {
+      return {
+        ...node,
+        instruction: resolveText(node.instruction, '判断提示词'),
+        agentId: node.agentId ?? nodeAgentId(node, this.input.projectKind),
+      }
+    }
+    const instruction = resolveText(node.instruction, '指令')
+    let writes = node.writes
+    if (node.outputMode === 'write') {
+      const resolved: string[] = []
+      for (const write of node.writes) {
+        if (hasWorkflowItemPlaceholder(write) && !loop) {
+          throw new Error(`节点「${node.title}」的写入路径使用了 {{item}}，但当前不在循环中`)
+        }
+        const path = hasWorkflowItemPlaceholder(write) ? resolveWorkflowItemTemplate(write, loop!.item) : write
+        const normalized = normalizeArtifactTemplatePath(path)
+        if ('error' in normalized) throw new Error(`节点「${node.title}」的写入路径无效：${write}（${normalized.error}）`)
+        resolved.push(normalized.path)
+      }
+      writes = [...new Set(resolved)]
+    }
+    return { ...node, instruction, writes }
+  }
+
   private async runLoop(): Promise<void> {
     for (;;) {
+      if (this.controller.signal.aborted) {
+        await this.finalize('aborted', '工作流已中止')
+        return
+      }
       const currentId = this.run.currentNodeId
       if (!currentId) {
         await this.finalize('completed')
         return
       }
-      if (this.controller.signal.aborted) {
-        await this.finalize('aborted', '工作流已中止')
-        return
-      }
-      const node = this.byId.get(currentId)
-      if (!node) {
+      const graphNode = this.byId.get(currentId)
+      if (!graphNode) {
         await this.finalize('failed', '当前节点不存在')
         return
       }
-      this.ensureNodeState(node)
-      const state = this.run.nodeStates[node.id]!
+      const state = this.ensureNodeState(graphNode)
+      if (graphNode.kind === 'loop') {
+        await this.executeLoopNode(graphNode, state)
+        if (this.finished) return
+        continue
+      }
+      const loop = this.currentLoopContext()
+      let node: WorkflowPromptNode | WorkflowDecisionNode
+      try {
+        node = this.materializeNode(graphNode, loop)
+      } catch (error) {
+        state.status = 'failed'
+        await this.persist()
+        await this.finalize('failed', describeError(error))
+        return
+      }
       let visit = state.visits[state.visits.length - 1]
       // 已完成但尚未处理出边的访问（崩溃续跑检查点）：只补做转移，不重复执行节点
       if (visit && visit.status === 'completed' && !visit.transitioned) {
@@ -221,15 +302,8 @@ export class WorkflowEngine {
         await this.finalize(visit.status === 'aborted' ? 'aborted' : 'failed', visit.error ?? '节点执行失败')
         return
       }
-      // 新进入节点（首访、条件边回退或完成后的再次访问）：一律创建全新访问记录
+      // 新进入节点（首访、分支回退或循环重入）：一律创建全新访问记录，不设次数上限
       if (!visit || visit.status !== 'running') {
-        const limit = nodeVisitLimit(this.graph, node)
-        if (state.visits.length >= limit) {
-          state.status = 'failed'
-          await this.persist()
-          await this.finalize('failed', `节点「${node.title}」达到最大访问次数 ${limit}`)
-          return
-        }
         visit = { visit: state.visits.length + 1, status: 'running', startedAt: now(), attempts: [] }
         state.visits.push(visit)
         state.status = 'running'
@@ -249,36 +323,135 @@ export class WorkflowEngine {
         }
       }
       if (hadRunningAttempt) await this.persist()
-      const completed = await this.runVisit(node, state, visit)
+      const completed = await this.runVisit(node, state, visit, loop)
       if (!completed) return
     }
   }
 
-  private buildPromptIncoming(node: WorkflowPromptNode): PromptIncomingContext | undefined {
+  private buildIncomingContext(node: WorkflowNode, loop: LoopContext | undefined): NodeIncomingContext | undefined {
     const transitions = this.run.transitions
     const transition = transitions[transitions.length - 1]
-    if (!transition || transition.to !== node.id) return undefined
-    if (transition.when === 'always') {
-      // 执行节点的唯一 always 入边只会来自配对审查节点（流程上不会直接进入这里；兜底忽略）
+    const loopFields = loop
+      ? { loopItem: loop.item, loopIndex: loop.index, loopTotal: loop.total }
+      : {}
+    if (!transition || transition.to !== node.id) {
+      return loop ? { when: 'always', sourceKind: 'loop', sourceTitle: loop.loopTitle, ...loopFields } : undefined
     }
     const source = this.byId.get(transition.from)
-    if (!source || source.kind !== 'review') return undefined
-    const reviewed = reviewedPromptNode(this.graph, source.id)
-    const reviewedHandoff = reviewed ? latestCompletedHandoff(this.run, reviewed.id) : undefined
-    const targetLastHandoff = latestCompletedHandoff(this.run, node.id)
+    const sourceHandoff = source && source.kind !== 'loop' ? latestCompletedHandoff(this.run, source.id, loop?.item) : undefined
+    const verdict = source?.kind === 'decision' ? latestCompletedVerdict(this.run, source.id) : undefined
+    const targetLastHandoff = node.kind === 'prompt' ? latestCompletedHandoff(this.run, node.id, loop?.item) : undefined
     return {
       when: transition.when,
-      reviewTitle: source.title,
-      ...(latestReviewVerdict(this.run, source.id) ? { verdict: latestReviewVerdict(this.run, source.id)! } : {}),
-      ...(reviewed ? { reviewedNodeTitle: reviewed.title } : {}),
-      ...(reviewedHandoff ? { reviewedHandoff } : {}),
+      ...(source ? { sourceId: source.id, sourceTitle: source.title, sourceKind: source.kind } : {}),
+      ...(verdict ? { verdict } : {}),
+      ...(sourceHandoff ? { sourceHandoff } : {}),
       ...(targetLastHandoff ? { targetLastHandoff } : {}),
+      ...loopFields,
     }
   }
 
-  private async runVisit(node: WorkflowNode, state: WorkflowRun['nodeStates'][string], visit: WorkflowVisitSummary): Promise<boolean> {
+  private async sendLoopProgress(nodeId: string, frame: WorkflowLoopFrame, node: Extract<WorkflowNode, { kind: 'loop' }>): Promise<void> {
+    const item = node.items[frame.index]
+    if (item === undefined) return
+    const loop: WorkflowLoopProgress = { current: frame.index + 1, total: node.items.length, item }
+    this.send(C().ipcChannels.WORKFLOW_NODE_PROGRESS, {
+      runId: this.run.runId,
+      nodeId,
+      visit: frame.visit,
+      attempt: frame.index + 1,
+      loop,
+    })
+    await this.event({ type: 'loop-progress', nodeId, visit: frame.visit, index: frame.index, total: node.items.length, item })
+  }
+
+  private async executeLoopNode(node: Extract<WorkflowNode, { kind: 'loop' }>, state: WorkflowNodeRunState): Promise<void> {
+    if (this.controller.signal.aborted) {
+      await this.finalize('aborted', '工作流已中止')
+      return
+    }
+    const stack = this.run.loopStack
+    let frame = stack[stack.length - 1]
+    const returning = !!frame && frame.nodeId === node.id
+    let freshStart = false
+    if (returning) {
+      frame!.index += 1
+    } else {
+      freshStart = true
+      const visitNo = state.visits.length + 1
+      const visit: WorkflowVisitSummary = { visit: visitNo, status: 'running', startedAt: now(), attempts: [] }
+      state.visits.push(visit)
+      state.status = 'running'
+      frame = { nodeId: node.id, index: 0, visit: visitNo }
+      stack.push(frame)
+      this.run.stats.nodeRuns += 1
+    }
+    const currentFrame = frame!
+    const loopVisit = state.visits.find(item => item.visit === currentFrame.visit)
+
+    if (currentFrame.index >= node.items.length) {
+      stack.pop()
+      if (loopVisit) {
+        loopVisit.status = 'completed'
+        loopVisit.finishedAt = now()
+      }
+      state.status = 'completed'
+      const payloadBase = {
+        runId: this.run.runId, workflowId: this.run.workflowId, nodeId: node.id,
+        kind: 'loop' as const, title: node.title, visit: currentFrame.visit, attempt: 1,
+      }
+      this.send(C().ipcChannels.WORKFLOW_NODE_SETTLED, { ...payloadBase, status: 'completed' })
+      const exitEdge = outgoingEdge(this.graph, node.id, 'pass')
+      if (exitEdge) {
+        this.run.currentNodeId = exitEdge.to
+        this.appendTransition(node.id, 'pass', exitEdge.to, exitEdge.id)
+        await this.persist()
+        await this.emitTransition(node.id, exitEdge.to, 'pass', exitEdge.id)
+      } else {
+        this.run.currentNodeId = undefined
+        this.appendTransition(node.id, 'pass')
+        await this.emitTransition(node.id, undefined, 'pass')
+        await this.finalize('completed')
+      }
+      return
+    }
+
+    const bodyEdge = outgoingEdge(this.graph, node.id, 'always')
+    if (!bodyEdge) {
+      if (loopVisit) {
+        loopVisit.status = 'failed'
+        loopVisit.finishedAt = now()
+        loopVisit.error = `循环节点「${node.title}」缺少循环体连线`
+      }
+      state.status = 'failed'
+      await this.persist()
+      await this.finalize('failed', `循环节点「${node.title}」缺少循环体连线`)
+      return
+    }
+    this.run.currentNodeId = bodyEdge.to
+    this.appendTransition(node.id, 'always', bodyEdge.to, bodyEdge.id)
+    await this.persist()
+    if (freshStart) {
+      const payloadBase = {
+        runId: this.run.runId, workflowId: this.run.workflowId, nodeId: node.id,
+        kind: 'loop' as const, title: node.title, visit: currentFrame.visit, attempt: 1, agentId: '',
+      }
+      this.send(C().ipcChannels.WORKFLOW_NODE_START, payloadBase)
+      await this.event({ type: 'node-enter', nodeId: node.id, visit: currentFrame.visit, loopTotal: node.items.length })
+    }
+    await this.sendLoopProgress(node.id, currentFrame, node)
+    await this.emitTransition(node.id, bodyEdge.to, 'always', bodyEdge.id)
+  }
+
+  private async runVisit(
+    node: WorkflowPromptNode | WorkflowDecisionNode,
+    state: WorkflowNodeRunState,
+    visit: WorkflowVisitSummary,
+    loop: LoopContext | undefined,
+  ): Promise<boolean> {
     const limit = C().workflow.attemptLimit
-    const incoming = node.kind === 'prompt' ? this.buildPromptIncoming(node) : undefined
+    const incoming = this.buildIncomingContext(node, loop)
+    const previousVerdicts = node.kind === 'decision' ? completedVerdicts(this.run, node.id, loop?.item) : undefined
     for (;;) {
       if (this.controller.signal.aborted) {
         visit.status = 'aborted'
@@ -313,7 +486,7 @@ export class WorkflowEngine {
         visit: visit.visit,
         attempt: attemptNo,
       }
-      this.send(C().ipcChannels.WORKFLOW_NODE_START, { ...payloadBase, agentId: nodeAgentId(node) })
+      this.send(C().ipcChannels.WORKFLOW_NODE_START, { ...payloadBase, agentId: nodeAgentId(node, this.input.projectKind) })
       await this.event({ type: 'attempt-started', nodeId: node.id, visit: visit.visit, attempt: attemptNo })
 
       let outcome: NodeAttemptOutcome
@@ -328,10 +501,9 @@ export class WorkflowEngine {
           attempt: attemptNo,
           signal: this.controller.signal,
           ...(this.run.input !== undefined ? { runInput: this.run.input } : {}),
-          ...(incoming ? { promptIncoming: incoming } : {}),
-          ...(node.kind === 'review'
-            ? { reviewInput: this.buildReviewInput(node) }
-            : {}),
+          ...(incoming ? { incoming } : {}),
+          ...(node.kind === 'decision' && previousVerdicts ? { previousVerdicts } : {}),
+          ...(loop ? { loopItem: loop.item } : {}),
           onProgress: payload => {
             if (this.finished) return
             this.send(C().ipcChannels.WORKFLOW_NODE_PROGRESS, {
@@ -365,7 +537,7 @@ export class WorkflowEngine {
       const detail: WorkflowAttemptDetail = {
         runId: this.run.runId,
         nodeId: node.id,
-        kind: node.kind,
+        kind: node.kind === 'decision' ? 'decision' : 'prompt',
         title: node.title,
         visit: visit.visit,
         attempt: attemptNo,
@@ -442,7 +614,7 @@ export class WorkflowEngine {
         await this.finalize('failed', visit.error)
         return false
       }
-      // 所有失败尝试均按退避序列等待后重试（无人值守：不等待用户决策）
+      // 模型瞬时错误按退避序列等待后重试（与流程循环次数无关）
       const backoff = C().workflow.retryBackoffMs
       const waitMs = backoff[Math.min(attemptNo - 1, backoff.length - 1)] ?? 1000
       const completedDelay = await this.delayAbortable(waitMs)
@@ -454,26 +626,6 @@ export class WorkflowEngine {
         await this.finalize('aborted', '工作流已中止')
         return false
       }
-    }
-  }
-
-  private buildReviewInput(node: Extract<WorkflowNode, { kind: 'review' }>): {
-    reviewedPrompt: WorkflowPromptNode
-    reviewedVisit: number
-    reviewedHandoff?: WorkflowHandoff
-    previousVerdicts?: WorkflowReviewVerdict[]
-  } {
-    const reviewed = reviewedPromptNode(this.graph, node.id)
-    if (!reviewed) throw new Error('审查节点缺少被审查的执行节点')
-    const reviewedHandoff = latestCompletedHandoff(this.run, reviewed.id)
-    const previousVerdicts = (this.run.nodeStates[node.id]?.visits ?? [])
-      .map(visit => visit.verdict)
-      .filter((verdict): verdict is WorkflowReviewVerdict => verdict !== undefined)
-    return {
-      reviewedPrompt: reviewed,
-      reviewedVisit: Math.max(1, latestVisitNumber(this.run, reviewed.id)),
-      ...(reviewedHandoff ? { reviewedHandoff } : {}),
-      ...(previousVerdicts.length > 0 ? { previousVerdicts } : {}),
     }
   }
 
@@ -502,25 +654,31 @@ export class WorkflowEngine {
   private async processTransition(node: WorkflowNode, visit: WorkflowVisitSummary): Promise<void> {
     visit.transitioned = true
     if (node.kind === 'prompt') {
-      const review = pairedReviewNode(this.graph, node.id)
-      const edge = this.graph.edges.find(item => item.from === node.id && item.to === review?.id && item.when === 'always')
-      if (!review || !edge) {
-        await this.finalize('failed', `执行节点「${node.title}」缺少配套审查节点`)
+      const edge = outgoingEdge(this.graph, node.id, 'always')
+      if (edge) {
+        this.run.currentNodeId = edge.to
+        this.appendTransition(node.id, 'always', edge.to, edge.id)
+        await this.persist()
+        await this.emitTransition(node.id, edge.to, 'always', edge.id)
         return
       }
-      this.run.currentNodeId = review.id
-      this.appendTransition(node.id, 'always', review.id, edge.id)
-      await this.persist()
-      await this.emitTransition(node.id, review.id, 'always', edge.id)
+      this.run.currentNodeId = undefined
+      this.appendTransition(node.id, 'always')
+      await this.emitTransition(node.id, undefined, 'always')
+      await this.finalize('completed')
+      return
+    }
+    if (node.kind !== 'decision') {
+      await this.finalize('failed', `节点「${node.title}」不是可流转的执行/判断节点`)
       return
     }
     const verdict = visit.verdict
     if (!verdict) {
-      await this.finalize('failed', `审查节点「${node.title}」缺少审查结论`)
+      await this.finalize('failed', `判断节点「${node.title}」缺少判断结论`)
       return
     }
     if (verdict.pass) {
-      const passEdge = reviewOutgoingEdge(this.graph, node.id, 'pass')
+      const passEdge = outgoingEdge(this.graph, node.id, 'pass')
       if (passEdge) {
         this.run.currentNodeId = passEdge.to
         this.appendTransition(node.id, 'pass', passEdge.to, passEdge.id)
@@ -534,7 +692,7 @@ export class WorkflowEngine {
       await this.finalize('completed')
       return
     }
-    const failEdge = reviewOutgoingEdge(this.graph, node.id, 'fail')
+    const failEdge = outgoingEdge(this.graph, node.id, 'fail')
     if (failEdge) {
       this.run.currentNodeId = failEdge.to
       this.appendTransition(node.id, 'fail', failEdge.to, failEdge.id)
@@ -545,7 +703,7 @@ export class WorkflowEngine {
     this.run.currentNodeId = undefined
     this.appendTransition(node.id, 'fail')
     await this.emitTransition(node.id, undefined, 'fail')
-    await this.finalize('failed', `审查节点「${node.title}」未通过：${verdict.summary}`)
+    await this.finalize('failed', `判断节点「${node.title}」未通过：${verdict.summary}`)
   }
 
   private async delayAbortable(ms: number): Promise<boolean> {
@@ -564,10 +722,28 @@ export class WorkflowEngine {
 
   private async finalize(status: 'completed' | 'failed' | 'aborted', terminalReason?: string): Promise<void> {
     if (this.finished) return
+    const finishedAt = now()
     this.run.status = status
-    this.run.finishedAt = now()
+    this.run.finishedAt = finishedAt
     if (terminalReason) this.run.terminalReason = terminalReason
     this.run.currentNodeId = undefined
+    if (status !== 'completed') {
+      for (const state of Object.values(this.run.nodeStates)) {
+        if (state.status === 'running') state.status = status
+        for (const visit of state.visits) {
+          if (visit.status !== 'running') continue
+          visit.status = status
+          visit.finishedAt = finishedAt
+          if (!visit.error && terminalReason) visit.error = terminalReason
+          for (const attempt of visit.attempts) {
+            if (attempt.status !== 'running') continue
+            attempt.status = status
+            attempt.finishedAt = finishedAt
+            if (!attempt.error && terminalReason) attempt.error = terminalReason
+          }
+        }
+      }
+    }
     await this.persist()
     await this.event({ type: 'run-finished', status, ...(terminalReason ? { terminalReason } : {}) })
     this.send(C().ipcChannels.WORKFLOW_COMPLETE, {
@@ -613,6 +789,7 @@ export function createFreshRun(params: {
     entryNodeId: params.graph.entryNodeId,
     nodeStates,
     transitions: [],
+    loopStack: [],
     stats: { nodeRuns: 0, attempts: 0 },
   }
 }

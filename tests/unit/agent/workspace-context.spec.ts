@@ -43,7 +43,7 @@ describe('contextPathKey 去重键', () => {
 
 describe('buildWordCountPolicy（章节字数硬约束注入）', () => {
   it('静态文案不再携带区间数值，改为指引 count_words 与写入回执自动核对', () => {
-    const text = buildWordCountPolicy()
+    const text = buildWordCountPolicy('novel')
     expect(text).not.toBeNull()
     expect(text).not.toContain('writing_params')
     expect(text).toContain('count_words')
@@ -51,9 +51,13 @@ describe('buildWordCountPolicy（章节字数硬约束注入）', () => {
     expect(text).not.toContain('{userVar}')
   })
 
-  it('注入与代理身份无关：同一份静态文本重复求值恒等（是否进系统提示由工具面在 dsh-runtime 裁决）', () => {
-    const first = buildWordCountPolicy()
-    expect(first).not.toBeNull()
-    expect(buildWordCountPolicy()).toBe(first)
+  it('按作品领域分离：小说与剧本使用各自文案，非作品会话（global/列表）不注入', () => {
+    const novel = buildWordCountPolicy('novel')
+    const screenplay = buildWordCountPolicy('screenplay')
+    expect(novel).not.toBeNull()
+    expect(screenplay).not.toBeNull()
+    expect(screenplay).not.toBe(novel)
+    expect(screenplay).toContain('script')
+    expect(buildWordCountPolicy(null)).toBeNull()
   })
 })

@@ -460,7 +460,7 @@ describe('create_novel 建书确认卡', () => {
 
   it('initialTask.skillIds 元素非字符串/空白即拒；合法元素去空白入卡，空数组不落键', async () => {
     const agent = globalAgent()
-    const initialTask = { agentId: 'writer', task: '撰写总纲' }
+    const initialTask = { agentId: 'novel-writer', task: '撰写总纲' }
     for (const skillIds of [[42, 'outline'], ['  ']]) {
       const out = parsed(await run(createNovelTool, { initialTask: { ...initialTask, skillIds } }, agent))
       expect(out).toEqual({ code: 'EAGENT_MODEL', message: 'initialTask.skillIds 含非字符串或空白条目' })
@@ -780,9 +780,10 @@ describe('manage_skills 技能管理确认卡', () => {
     const out = parsed(await run(skillsTool, {
       operation: 'create',
       id: 'ok-id',
+      projectKind: 'novel',
       description: '测试技能',
       content: '正文',
-      bindAgentIds: ['writer', 42],
+      bindAgentIds: ['novel-writer', 42],
     }, agent))
     expect(out).toEqual({ code: 'EAGENT_MODEL', message: 'bindAgentIds 必须是字符串数组' })
   })
@@ -792,17 +793,18 @@ describe('manage_skills 技能管理确认卡', () => {
     const out = parsed(await run(skillsTool, {
       operation: 'create',
       id: 'plot-doctor',
+      projectKind: 'novel',
       name: '情节体检',
       description: '逐章检查因果链时使用',
       content: '逐章检查因果链。',
-      bindAgentIds: ['writer'],
+      bindAgentIds: ['novel-writer'],
     }, agent))
     expect(out.ok).toBe(true)
     const card = getGlobalAction(out.actionId as string)
-    expect(card?.params).toMatchObject({ operation: 'create', id: 'plot-doctor', name: '情节体检', bindAgentIds: ['writer'] })
+    expect(card?.params).toMatchObject({ operation: 'create', id: 'plot-doctor', name: '情节体检', bindAgentIds: ['novel-writer'] })
     expect(card?.preview).toEqual([
-      '新建技能：plot-doctor（情节体检）',
-      '并绑定到代理：writer',
+      '新建技能：plot-doctor（情节体检，分类：novel）',
+      '并绑定到代理：novel-writer',
       '正文长度：8 字符',
     ])
   })
@@ -812,6 +814,7 @@ describe('manage_skills 技能管理确认卡', () => {
     const out = parsed(await run(skillsTool, {
       operation: 'create',
       id: 'multi-file-skill',
+      projectKind: 'novel',
       name: '多文件技能',
       description: '多文件技能示例',
       content: '按 references/清单.md 执行，并运行 scripts/token.mjs。',
@@ -836,7 +839,7 @@ describe('manage_skills 技能管理确认卡', () => {
 
   it('create files 参数形态与路径越界一律在建卡前拒绝（不浪费确认卡）', async () => {
     const agent = globalAgent()
-    const base = { operation: 'create', id: 'bad-files', description: '文件校验', content: '正文' }
+    const base = { operation: 'create', id: 'bad-files', projectKind: 'novel', description: '文件校验', content: '正文' }
     const cases: Array<[unknown, string]> = [
       ['not-array', 'files 必须是 {path, content} 数组'],
       [[42], 'files[0] 必须是 {path, content} 对象'],
@@ -953,7 +956,7 @@ describe('manage_skills 技能管理确认卡', () => {
     expect(parsed(await run(skillsTool, { operation: 'bind' }, agent)))
       .toEqual({ code: 'EAGENT_MODEL', message: '缺少 agentId 参数' })
     for (const skillIds of ['不是数组', undefined]) {
-      const out = parsed(await run(skillsTool, { operation: 'bind', agentId: 'writer', skillIds }, agent))
+      const out = parsed(await run(skillsTool, { operation: 'bind', agentId: 'novel-writer', skillIds }, agent))
       expect(out).toEqual({ code: 'EAGENT_MODEL', message: 'skillIds 必须是字符串数组（空数组 = 全部解绑）' })
     }
   })
@@ -963,30 +966,30 @@ describe('manage_skills 技能管理确认卡', () => {
     // 静默过滤会把 [42] 转译成空数组 = 全量解绑（破坏性语义转译）：形态不符即拒
     expect(parsed(await run(skillsTool, {
       operation: 'bind',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       skillIds: [42, 'pack-a'],
     }, agent))).toEqual({ code: 'EAGENT_MODEL', message: 'skillIds 含非字符串或空白条目，请核对技能 ID 清单' })
     expect(parsed(await run(skillsTool, {
       operation: 'bind',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       skillIds: ['  ', 'pack-a'],
     }, agent))).toEqual({ code: 'EAGENT_MODEL', message: 'skillIds 含非字符串或空白条目，请核对技能 ID 清单' })
     const out = parsed(await run(skillsTool, {
       operation: 'bind',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       skillIds: [' pack-a ', 'pack-b'],
     }, agent))
     const card = getGlobalAction(out.actionId as string)
-    expect(card?.params).toEqual({ operation: 'bind', agentId: 'writer', skillIds: ['pack-a', 'pack-b'] })
-    expect(card?.preview).toEqual(['代理 writer 的技能绑定设为：pack-a、pack-b'])
+    expect(card?.params).toEqual({ operation: 'bind', agentId: 'novel-writer', skillIds: ['pack-a', 'pack-b'] })
+    expect(card?.preview).toEqual(['代理 novel-writer 的技能绑定设为：pack-a、pack-b'])
   })
 
   it('bind 空数组成功：preview 呈现「全部解绑」', async () => {
     const agent = globalAgent()
-    const out = parsed(await run(skillsTool, { operation: 'bind', agentId: 'writer', skillIds: [] }, agent))
+    const out = parsed(await run(skillsTool, { operation: 'bind', agentId: 'novel-writer', skillIds: [] }, agent))
     const card = getGlobalAction(out.actionId as string)
-    expect(card?.params).toEqual({ operation: 'bind', agentId: 'writer', skillIds: [] })
-    expect(card?.preview).toEqual(['代理 writer 的技能绑定设为：（全部解绑）'])
+    expect(card?.params).toEqual({ operation: 'bind', agentId: 'novel-writer', skillIds: [] })
+    expect(card?.preview).toEqual(['代理 novel-writer 的技能绑定设为：（全部解绑）'])
   })
 
   it('确认卡存储故障按 Error 与非 Error 两形态回报', async () => {

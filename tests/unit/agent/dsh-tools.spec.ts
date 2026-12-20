@@ -136,12 +136,12 @@ describe('run_skill_script 工作空间技能脚本可执行（种子工作空�
   async function runAsWriter(params: Record<string, unknown>): Promise<string> {
     const agent = {} as Agent
     setAgentIdentity(agent, {
-      agentId: 'writer',
+      agentId: 'novel-writer',
       cwd: workspaceRoot,
       agentDir,
       scope: { novelId: 'n', sessionId: 's', taskId: 't', hostSurface: 'novel' },
       // 技能依赖闸门按会话最终工具面裁决：plot-threads 声明 read/write/run_skill_script，三者都要在
-      allowedTools: await resolveAllowedTools(await loadAgentToolBindings(agentDir, 'writer'), ['read', 'write', 'run_skill_script']),
+      allowedTools: await resolveAllowedTools(await loadAgentToolBindings(agentDir, 'novel-writer'), ['read', 'write', 'run_skill_script']),
     })
     return tool.execute(params, { agent } as unknown as ToolRunContext) as Promise<string>
   }
@@ -151,7 +151,7 @@ describe('run_skill_script 工作空间技能脚本可执行（种子工作空�
     await seedWorkspaceDefaults(workspaceRoot, agentDir)
     // 委派权限收敛：writer 属非委派代理，委派工具族一律不在绑定清单内（通用代理以外恒无）
     for (const name of C().agents.delegationToolNames) {
-      expect([...(await loadAgentToolBindings(agentDir, 'writer'))]).not.toContain(name)
+      expect([...(await loadAgentToolBindings(agentDir, 'novel-writer'))]).not.toContain(name)
     }
     const text = await runAsWriter({ skillId: 'plot-threads', script: 'scripts/ledger-check.mjs', args: [] })
     const outcome = JSON.parse(text) as { exitCode: number | null }

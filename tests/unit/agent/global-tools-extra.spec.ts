@@ -223,7 +223,7 @@ describe('list_novels 只读直调', () => {
 
 describe('delegate_task 委派直调', () => {
   const tool = createDelegateTaskTool() as unknown as RawTool
-  const base = { novelId: 'nv-1', agentId: 'writer', task: '续写第一章' }
+  const base = { novelId: 'nv-1', agentId: 'novel-writer', task: '续写第一章' }
 
   // 工具侧只校验 agentId/task/skillIds 三项自身参数；novelId 的目标定位与域裁决在执行器
   // （global-delegate：列表域缺 novelId 拒绝、小说域传 novelId 一律拒绝），由该模块单测覆盖
@@ -246,7 +246,7 @@ describe('delegate_task 委派直调', () => {
     // 调用方上下文（agentId/域/当前书/工具面快照）随任务一起交给执行器：域裁决与能力复核都在那里做
     expect(holders.delegated).toMatchObject({
       novelId: 'nv-1',
-      agentId: 'writer',
+      agentId: 'novel-writer',
       task: '续写第一章',
       skillIds: ['import-novel'],
       callerAgentId: C().globalAssistant.agentId,
@@ -257,22 +257,22 @@ describe('delegate_task 委派直调', () => {
   })
 
   it('列表域不传 novelId：工具不代填空值，目标定位交由执行器', async () => {
-    const out = parsed(await run(tool, { agentId: 'writer', task: '续写第一章' }))
+    const out = parsed(await run(tool, { agentId: 'novel-writer', task: '续写第一章' }))
     expect(out.ok).toBe(true)
     // 缺省即缺省：不塞空串/占位 id，执行器按「列表域必须有 novelId」拒绝
     expect(holders.delegated).not.toHaveProperty('novelId')
   })
 
   it('小说工作台内调用：目标域与当前书进调用上下文，不夹带 novelId（跨书由执行器拒绝）', async () => {
-    const agent = agentOf('nv-1', 'novel', 'writer')
-    const out = parsed(await runAs(tool, { agentId: 'writer', task: '续写第一章' }, agent))
+    const agent = agentOf('nv-1', 'novel', 'novel-writer')
+    const out = parsed(await runAs(tool, { agentId: 'novel-writer', task: '续写第一章' }, agent))
     expect(out.ok).toBe(true)
     expect(holders.delegated).toMatchObject({ callerDomain: 'novel', callerNovelId: 'nv-1' })
     expect(holders.delegated).not.toHaveProperty('novelId')
   })
 
   it('小说工作台内显式传 novelId：工具原样透传，跨书拒绝由执行器裁决', async () => {
-    const agent = agentOf('nv-1', 'novel', 'writer')
+    const agent = agentOf('nv-1', 'novel', 'novel-writer')
     const out = parsed(await runAs(tool, { ...base }, agent))
     expect(out.ok).toBe(true)
     expect(holders.delegated).toMatchObject({ novelId: 'nv-1', callerDomain: 'novel', callerNovelId: 'nv-1' })
@@ -632,20 +632,36 @@ describe('create_novel initialTask 后置任务', () => {
   it.each([
     ['非对象', { ...base, initialTask: '写' }, 'initialTask 必须是对象'],
     ['缺 agentId', { ...base, initialTask: { task: '写总纲' } }, 'initialTask 缺 agentId 参数'],
-    ['空 task', { ...base, initialTask: { agentId: 'writer', task: ' ' } }, 'initialTask.task 不能为空'],
-    ['task 超限', { ...base, initialTask: { agentId: 'writer', task: 'x'.repeat(C().validation.chatTextMaxLength + 1) } }, 'initialTask.task 超出长度上限'],
-    ['skillIds 非数组', { ...base, initialTask: { agentId: 'writer', task: '写', skillIds: 1 } }, 'initialTask.skillIds 必须是字符串数组'],
+    ['空 task', { ...base, initialTask: { agentId: 'novel-writer', task: ' ' } }, 'initialTask.task 不能为空'],
+    ['task 超限', { ...base, initialTask: { agentId: 'novel-writer', task: 'x'.repeat(C().validation.chatTextMaxLength + 1) } }, 'initialTask.task 超出长度上限'],
+    ['skillIds 非数组', { ...base, initialTask: { agentId: 'novel-writer', task: '写', skillIds: 1 } }, 'initialTask.skillIds 必须是字符串数组'],
   ])('形态校验：%s', async (_label, args, message) => {
     expect(parsed(await run(tool, args))).toEqual({ code: 'EAGENT_MODEL', message })
     expect(listGlobalActions()).toEqual([])
   })
 
   it('合法后置任务入卡并进预览', async () => {
-    const out = parsed(await run(tool, { ...base, name: '新书', initialTask: { agentId: 'writer', task: '撰写总纲' } }))
+    const out = parsed(await run(tool, { ...base, name: '新书', initialTask: { agentId: 'novel-writer', task: '撰写总纲' } }))
     expect(out.ok).toBe(true)
     const [card] = listGlobalActions()
-    expect(card.params).toMatchObject({ initialTask: { agentId: 'writer', task: '撰写总纲' } })
-    expect(card.preview.some(line => line.includes('后置任务（writer）'))).toBe(true)
+    expect(card.params).toMatchObject({ initialTask: { agentId: 'novel-writer', task: '撰写总纲' } })
+    expect(card.preview.some(line => line.includes('后置任务（novel-writer）'))).toBe(true)
+  })
+
+  it('后置任务自定义代理查询失败按未知领域拒绝', async () => {
+    const agent = {} as Agent
+    setAgentIdentity(agent, {
+      agentId: C().globalAssistant.agentId,
+      cwd: workspaceRoot,
+      agentDir: join(agentDir, 'missing-root'),
+      scope: { novelId: C().globalAssistant.sessionId, sessionId: SESSION, taskId: 'task-1', hostSurface: 'list' },
+      allowedTools: [],
+    })
+    const out = parsed(await runAs(tool, {
+      ...base, name: '新书', initialTask: { agentId: 'custom-unknown', task: '撰写总纲' },
+    }, agent))
+    expect(out.code).toBe('EAGENT_MODEL')
+    expect(String(out.message)).toContain('不适用于小说项目')
   })
 })
 
@@ -672,7 +688,7 @@ describe('create_screenplay 建剧本与跨类型参考', () => {
     const [card] = listGlobalActions()
     expect(card.params).toEqual({ name: '改编剧本', kind: 'screenplay', sourceNovelId: 'nv-src', drafts: [] })
     expect(card.preview.some(line => line.includes('来源参考：小说《源小说》'))).toBe(true)
-    expect(card.preview.some(line => line.includes('资料库/来源小说/'))).toBe(true)
+    expect(card.preview.some(line => line.includes('资料库/来源参考/'))).toBe(true)
     expect(card.preview.some(line => line.includes('源作品只读'))).toBe(true)
   })
 
@@ -684,7 +700,7 @@ describe('create_screenplay 建剧本与跨类型参考', () => {
     expect(card.kind).toBe('createNovel')
     expect(card.params).toEqual({ name: '小说化', sourceNovelId: 'sp-src', drafts: [] })
     expect(card.preview.some(line => line.includes('来源参考：剧本《源剧本》'))).toBe(true)
-    expect(card.preview.some(line => line.includes('资料库/来源剧本/'))).toBe(true)
+    expect(card.preview.some(line => line.includes('资料库/来源参考/'))).toBe(true)
   })
 
   it('同类型来源与不存在的来源均拒绝建卡', async () => {
@@ -721,12 +737,12 @@ describe('create_screenplay 建剧本与跨类型参考', () => {
     expect(explicitNovel.ok).toBe(true)
     clearGlobalActions()
     const rejected = parsed(await run(screenplayTool, {
-      name: '短剧', drafts: [], initialTask: { agentId: 'writer', task: '写分集大纲' },
+      name: '短剧', drafts: [], initialTask: { agentId: 'novel-writer', task: '写分集大纲' },
     }))
     expect(rejected.code).toBe('EAGENT_MODEL')
     expect(String(rejected.message)).toContain('不适用于剧本项目')
     const ok = parsed(await run(screenplayTool, {
-      name: '短剧', drafts: [], initialTask: { agentId: 'screenwriter', task: '写分集大纲', skillIds: ['write-script'] },
+      name: '短剧', drafts: [], initialTask: { agentId: 'screenplay-writer', task: '写分集大纲', skillIds: ['write-script'] },
     }))
     expect(ok.ok).toBe(true)
     const [card] = listGlobalActions()
@@ -734,7 +750,7 @@ describe('create_screenplay 建剧本与跨类型参考', () => {
     expect(card.params).toMatchObject({
       name: '短剧',
       kind: 'screenplay',
-      initialTask: { agentId: 'screenwriter', task: '写分集大纲', skillIds: ['write-script'] },
+      initialTask: { agentId: 'screenplay-writer', task: '写分集大纲', skillIds: ['write-script'] },
     })
   })
 })

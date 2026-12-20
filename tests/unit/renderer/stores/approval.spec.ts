@@ -69,7 +69,7 @@ function payload(overrides: Partial<ApprovalAskedPayload> = {}): ApprovalAskedPa
   return {
     requestId: 'req-1',
     taskId: 't-1',
-    agentId: 'writer',
+    agentId: 'novel-writer',
     hostSurface: 'novel',
     ownerNovelId: 'nv-1',
     toolName: 'write',

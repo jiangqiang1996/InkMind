@@ -40,7 +40,7 @@ export interface ScriptContextInput {
   hasCharacterFile?: boolean
   /** 伏笔/连续性台账.md 是否存在 */
   hasContinuityFile?: boolean
-  /** 剧本材料根前缀（小说化项目读来源副本时为 `资料库/来源剧本`；缺省作品根） */
+  /** 剧本材料根前缀（小说化项目读来源副本时为 `资料库/来源参考`；缺省作品根） */
   rootPrefix?: string
 }
 

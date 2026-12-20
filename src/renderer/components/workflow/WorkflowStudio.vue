@@ -1,12 +1,11 @@
 <script setup lang="ts">
-// 工作流画布工作台：左侧工作流列表 + 中央 Vue Flow 画布 + 右侧属性/校验面板
+// 工作流画布工作台：工作流列表 + 可拖拽节点库 + 自由连线画布 + 属性/校验面板
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   NAlert,
   NButton,
   NInput,
-  NInputNumber,
   NModal,
   NPopconfirm,
   NSelect,
@@ -37,19 +36,23 @@ import type {
   WorkflowGraph,
   WorkflowNode,
   WorkflowPromptNode,
-  WorkflowReviewNode,
+  WorkflowDecisionNode,
   WorkflowRun,
   WorkflowRunStatus,
 } from '@shared/types/workflow'
+import type { WorkKind } from '@shared/work-kind'
 import { C } from '@shared/app-config'
 import {
-  appendPromptPair,
+  autoLayoutWorkflowGraph,
+  cloneWorkflowNode,
   newWorkflowUid,
-  pairedReviewNode,
-  removePromptPair,
-  reviewedPromptNode,
-  validateWorkflowGraph,
+  parseWorkflowGraph,
+  removeWorkflowEdges,
+  removeWorkflowNodes,
+  workflowDefaultAgentId,
 } from '@shared/workflow/graph'
+import { createWorkflowNodeFromPreset, getWorkflowNodePreset, listWorkflowNodePresets, type WorkflowNodePreset } from '@shared/workflow/presets'
+import { listWorkflowTemplates, type WorkflowTemplate } from '@shared/workflow/templates'
 import { useWorkflowStore } from '../../stores/workflow'
 import { registerEscapeLayer } from '../../utils/escape-layers'
 import { registerPendingSave } from '../../utils/pending-saves'
@@ -57,14 +60,19 @@ import { describeThrown } from '../../utils/errors'
 import WorkflowNodeCard, { type WorkflowNodeCardData } from './WorkflowNodeCard.vue'
 import WorkflowAttemptDialog from './WorkflowAttemptDialog.vue'
 
-const props = defineProps<{ novelId: string }>()
+const props = defineProps<{ novelId: string; projectKind?: WorkKind }>()
 const ui = C().workflow.ui
 const config = C().workflow
+const kind = computed<WorkKind>(() => props.projectKind ?? 'novel')
 const message = useMessage()
 const store = useWorkflowStore()
-const { workflows, runs, activeRun, hasActiveRun, loading, panelOpen, nodeProgress, error: storeError } = storeToRefs(store)
+const {
+  workflows, runs, activeRun, hasActiveRun, loading, panelOpen, nodeProgress,
+  error: storeError, runsError,
+} = storeToRefs(store)
 
 const agents = ref<AgentMeta[]>([])
+const agentLoadError = ref('')
 const selectedWorkflowId = ref<string | null>(null)
 const draftWorkflowId = ref<string | null>(null)
 const draftGraph = ref<WorkflowGraph | null>(null)
@@ -73,6 +81,7 @@ const draftDescription = ref('')
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
 const writesDraft = ref('')
+const loopItemsDraft = ref('')
 const saveState = ref<'saved' | 'saving' | 'error'>('saved')
 const saveError = ref('')
 const runInput = ref('')
@@ -83,6 +92,30 @@ const showRunDialog = ref(false)
 const attemptDialogShow = ref(false)
 const attemptDialogLoading = ref(false)
 const attemptDetail = ref<WorkflowAttemptDetail | null>(null)
+
+const createDialogShow = ref(false)
+const createTemplateId = ref<string | null>(null)
+const createName = ref('')
+const createNameTouched = ref(false)
+const createSubmitting = ref(false)
+const clipboardHasNode = ref(false)
+const canUndo = ref(false)
+const canRedo = ref(false)
+const draggingPresetId = ref<string | null>(null)
+const canvasRef = ref<HTMLElement | null>(null)
+
+const templates = computed(() => listWorkflowTemplates(kind.value).map(template => ({
+  template,
+  nodeCount: template.buildGraph().nodes.length,
+})))
+const selectedTemplate = computed<WorkflowTemplate | null>(() =>
+  templates.value.find(item => item.template.id === createTemplateId.value)?.template ?? null)
+const palettePresets = computed(() => listWorkflowNodePresets(kind.value))
+const paletteGroups = computed(() => ([
+  { kind: 'prompt' as const, label: ui.promptKindLabel, presets: palettePresets.value.filter(item => item.kind === 'prompt') },
+  { kind: 'decision' as const, label: ui.decisionKindLabel, presets: palettePresets.value.filter(item => item.kind === 'decision') },
+  { kind: 'loop' as const, label: ui.loopKindLabel, presets: palettePresets.value.filter(item => item.kind === 'loop') },
+]).filter(group => group.presets.length > 0))
 
 const flowId = `wf-${Math.random().toString(36).slice(2, 10)}`
 const flow = useVueFlow(flowId)
@@ -98,6 +131,11 @@ let unregisterEscape: (() => void) | null = null
 let unregisterPendingSave: (() => void) | null = null
 let attemptRequestVersion = 0
 let runDialogRequestVersion = 0
+let undoStack: WorkflowGraph[] = []
+let redoStack: WorkflowGraph[] = []
+let lastHistoryKey = ''
+let lastHistoryAt = 0
+let clipboardNodeText = ''
 
 const selectedWorkflow = computed<WorkflowDefinition | null>(() =>
   workflows.value.find(item => item.id === selectedWorkflowId.value) ?? null)
@@ -123,11 +161,7 @@ const selectedEdgeToTitle = computed(() => {
   if (!edge || !graph) return ''
   return graph.nodes.find(node => node.id === edge.to)?.title ?? edge.to
 })
-const selectedEdgeLabel = computed(() => {
-  const edge = selectedEdge.value
-  if (!edge) return ''
-  return edge.when === 'always' ? '配套边' : edge.when === 'pass' ? ui.edgePassLabel : ui.edgeFailLabel
-})
+const selectedEdgeLabel = computed(() => selectedEdge.value ? edgeLabel(selectedEdge.value) : '')
 const activeWorkflowId = computed(() => hasActiveRun.value ? activeRun.value?.workflowId ?? null : null)
 const editingLocked = computed(() => activeWorkflowId.value === selectedWorkflowId.value && selectedWorkflowId.value !== null)
 const runDisabled = computed(() => !selectedWorkflowId.value || !draftGraph.value || validationErrors.value.length > 0 || hasActiveRun.value || loading.value)
@@ -147,13 +181,16 @@ const validationErrors = computed<string[]>(() => {
   if (!draftGraph.value) {
     errors.push('请选择或新建一条工作流')
   } else {
-    errors.push(...validateWorkflowGraph(draftGraph.value))
+    const parsed = parseWorkflowGraph(draftGraph.value)
+    if (!parsed.graph) errors.push(...parsed.errors)
   }
   return errors
 })
 
+const defaultDecisionAgentId = computed(() => workflowDefaultAgentId(kind.value))
+
 function agentLabel(agentId: string | undefined): string {
-  if (!agentId) return '（默认审查代理）'
+  if (!agentId) return '（默认判断代理）'
   return agents.value.find(agent => agent.agentId === agentId)?.label ?? agentId
 }
 
@@ -161,11 +198,17 @@ function cloneGraph(graph: WorkflowGraph): WorkflowGraph {
   return JSON.parse(JSON.stringify(graph)) as WorkflowGraph
 }
 
+function nodeTitleForAgent(node: WorkflowNode): string {
+  if (node.kind === 'prompt') return node.agentId
+  if (node.kind === 'decision') return node.agentId ?? defaultDecisionAgentId.value
+  return ''
+}
+
 function flowNodeData(node: WorkflowNode): WorkflowNodeCardData {
   const runtime = canvasNodeStates.value[node.id]
   return {
     node,
-    agentLabel: agentLabel(node.kind === 'prompt' ? node.agentId : (node.agentId ?? config.defaultReviewerAgentId)),
+    agentLabel: node.kind === 'loop' ? '' : agentLabel(nodeTitleForAgent(node)),
     entry: draftGraph.value?.entryNodeId === node.id,
     ...(runtime ? { runtime: { status: runtime.status, visits: runtime.visits } } : {}),
     ...(nodeProgress.value[node.id] ? { progress: nodeProgress.value[node.id] } : {}),
@@ -181,45 +224,72 @@ const flowNodes = computed<Node[]>(() => {
     type: 'workflow',
     position: { x: node.position.x, y: node.position.y },
     data: flowNodeData(node) as unknown as Record<string, unknown>,
+    selected: selectedNodeId.value === node.id,
     draggable: !editingLocked.value,
     connectable: !editingLocked.value,
     selectable: true,
   }))
 })
 
-function edgeColor(when: WorkflowEdgeWhen): string {
-  if (when === 'pass') return 'var(--ink-success)'
-  if (when === 'fail') return 'var(--ink-error)'
-  return 'var(--ink-text-sub)'
+function edgeTone(edge: WorkflowEdge, source: WorkflowNode | undefined): 'next' | 'true' | 'false' | 'loop' | 'exit' {
+  if (source?.kind === 'loop') return edge.when === 'always' ? 'loop' : 'exit'
+  if (source?.kind === 'decision') return edge.when === 'pass' ? 'true' : 'false'
+  return 'next'
+}
+
+function edgeColor(edge: WorkflowEdge, source: WorkflowNode | undefined): string {
+  const tone = edgeTone(edge, source)
+  if (tone === 'true') return 'var(--ink-cat-green)'
+  if (tone === 'false') return 'var(--ink-cat-red)'
+  if (tone === 'loop') return 'var(--ink-cat-violet)'
+  if (tone === 'exit') return 'var(--ink-cat-teal)'
+  return 'var(--ink-cat-blue)'
+}
+
+function edgeLabel(edge: WorkflowEdge): string {
+  const graph = draftGraph.value
+  const source = graph?.nodes.find(node => node.id === edge.from)
+  if (source?.kind === 'loop') return edge.when === 'always' ? ui.loopBodyEdgeLabel : ui.loopExitEdgeLabel
+  if (source?.kind === 'decision') return edge.when === 'pass' ? ui.decisionTrueLabel : ui.decisionFalseLabel
+  return ui.edgeNextLabel
 }
 
 const flowEdges = computed<Edge[]>(() => {
   const graph = draftGraph.value
   if (!graph) return []
   return graph.edges.map(edge => {
+    const source = graph.nodes.find(node => node.id === edge.from)
     const taken = takenEdgeIds.value.has(edge.id)
+    const tone = edgeTone(edge, source)
+    const sourceHandle = source?.kind === 'prompt'
+      ? 'next'
+      : source?.kind === 'decision'
+        ? edge.when
+        : edge.when === 'always' ? 'body' : 'exit'
     return {
       id: edge.id,
       source: edge.from,
       target: edge.to,
-      sourceHandle: edge.when === 'always' ? 'pair' : edge.when,
+      sourceHandle,
       targetHandle: 'in',
       type: 'default',
-      ...(edge.when === 'pass' ? { label: ui.edgePassLabel } : edge.when === 'fail' ? { label: ui.edgeFailLabel } : {}),
+      label: edgeLabel(edge),
+      labelStyle: { fill: edgeColor(edge, source), fontSize: '10px', fontWeight: '600' },
+      labelBgStyle: { fill: 'var(--ink-panel)', fillOpacity: 0.88 },
       markerEnd: MarkerType.ArrowClosed,
-      class: `wf-edge wf-edge--${edge.when}${taken ? ' is-taken' : ''}${selectedEdgeId.value === edge.id ? ' is-selected' : ''}`,
+      class: `wf-edge wf-edge--${tone}${taken ? ' is-taken' : ''}${selectedEdgeId.value === edge.id ? ' is-selected' : ''}`,
       style: {
-        stroke: edgeColor(edge.when),
-        strokeWidth: taken ? 2.6 : 1.5,
-        ...(edge.when === 'fail' ? { strokeDasharray: '6 4' } : {}),
+        stroke: edgeColor(edge, source),
+        strokeWidth: taken ? 2.8 : 1.7,
+        ...(tone === 'false' || tone === 'exit' ? { strokeDasharray: '6 4' } : {}),
       },
     }
   })
 })
 
 const agentOptions = computed(() => agents.value.map(agent => ({ label: agent.label, value: agent.agentId })))
-const reviewerOptions = computed(() => [
-  { label: `默认（${agentLabel(config.defaultReviewerAgentId)}）`, value: '__default__' },
+const decisionAgentOptions = computed(() => [
+  { label: `默认（${agentLabel(defaultDecisionAgentId.value)}）`, value: '__default__' },
   ...agentOptions.value,
 ])
 
@@ -237,6 +307,34 @@ function nodeStatusText(status: string): string {
   if (status === 'failed') return ui.statusFailed
   if (status === 'aborted') return ui.statusAborted
   return ui.statusPending
+}
+
+function updateHistoryFlags(): void {
+  canUndo.value = undoStack.length > 0
+  canRedo.value = redoStack.length > 0
+}
+
+function resetHistory(): void {
+  undoStack = []
+  redoStack = []
+  lastHistoryKey = ''
+  lastHistoryAt = 0
+  updateHistoryFlags()
+}
+
+function beginHistory(key: string): void {
+  if (!draftGraph.value) return
+  const now = Date.now()
+  if (key !== '' && key === lastHistoryKey && now - lastHistoryAt < 600) {
+    lastHistoryAt = now
+    return
+  }
+  undoStack.push(cloneGraph(draftGraph.value))
+  if (undoStack.length > 50) undoStack.shift()
+  redoStack = []
+  lastHistoryKey = key
+  lastHistoryAt = now
+  updateHistoryFlags()
 }
 
 async function handleSelectWorkflow(workflowId: string): Promise<void> {
@@ -257,6 +355,7 @@ function selectWorkflow(workflowId: string): void {
   pendingViewport = null
   editRevision = 0
   lastSavedRevision = 0
+  resetHistory()
   selectedWorkflowId.value = workflow.id
   draftWorkflowId.value = workflow.id
   draftGraph.value = cloneGraph(workflow.graph)
@@ -268,9 +367,7 @@ function selectWorkflow(workflowId: string): void {
   saveError.value = ''
   void nextTick(() => {
     if (workflow.viewport) void flow.setViewport({ ...workflow.viewport })
-    else {
-      flow.fitView({ padding: 0.2, duration: 0 })
-    }
+    else flow.fitView({ padding: 0.2, duration: 0 })
   })
 }
 
@@ -362,11 +459,19 @@ function handleMoveEnd(): void {
 }
 
 function handleNodeDragStop(event: NodeDragEvent): void {
-  if (!draftGraph.value || editingLocked.value) return
-  const node = draftGraph.value.nodes.find(item => item.id === event.node.id)
-  if (!node) return
-  node.position = { x: event.node.position.x, y: event.node.position.y }
-  scheduleSave()
+  const graph = draftGraph.value
+  if (!graph || editingLocked.value) return
+  const dragged = (event as unknown as { nodes?: Array<{ id: string; position: { x: number; y: number } }> }).nodes ?? [event.node]
+  let moved = false
+  for (const item of dragged) {
+    const node = graph.nodes.find(candidate => candidate.id === item.id)
+    if (!node) continue
+    if (node.position.x === item.position.x && node.position.y === item.position.y) continue
+    if (!moved) beginHistory(`move:${item.id}`)
+    moved = true
+    node.position = { x: item.position.x, y: item.position.y }
+  }
+  if (moved) scheduleSave()
 }
 
 function handleNodeClick(event: NodeMouseEvent): void {
@@ -390,61 +495,29 @@ function handleConnect(connection: Connection): void {
   const source = graph.nodes.find(node => node.id === connection.source)
   const target = graph.nodes.find(node => node.id === connection.target)
   if (!source || !target) return
-  if (connection.sourceHandle === 'pair') {
-    if (source.kind !== 'prompt' || target.kind !== 'review') {
-      message.warning('执行节点只能连接到审查节点')
-      return
-    }
-    const existing = graph.edges.find(edge => edge.from === source.id && edge.when === 'always')
-    if (existing?.to === target.id) return
-    const targetIncoming = graph.edges.find(edge => edge.to === target.id && edge.when === 'always')
-    if (targetIncoming && targetIncoming.from !== source.id) {
-      message.warning('该审查节点已配对其它执行节点')
-      return
-    }
-    if (existing) graph.edges = graph.edges.filter(edge => edge.id !== existing.id)
-    graph.edges = [...graph.edges, { id: newWorkflowUid('e'), from: source.id, to: target.id, when: 'always' }]
+  if (source.id === target.id) {
+    message.warning(ui.cannotConnectSelf)
+    return
+  }
+  let when: WorkflowEdgeWhen
+  if (source.kind === 'prompt') {
+    if (connection.sourceHandle !== 'next') return
+    when = 'always'
+  } else if (source.kind === 'decision') {
+    if (connection.sourceHandle === 'pass') when = 'pass'
+    else if (connection.sourceHandle === 'fail') when = 'fail'
+    else { message.warning(ui.connectHint); return }
   } else {
-    const when: 'pass' | 'fail' | null = connection.sourceHandle === 'pass' ? 'pass' : connection.sourceHandle === 'fail' ? 'fail' : null
-    if (!when || source.kind !== 'review' || target.kind !== 'prompt') {
-      message.warning(ui.connectHint)
-      return
-    }
-    graph.edges = graph.edges.filter(edge => !(edge.from === source.id && edge.when === when))
-    graph.edges = [...graph.edges, { id: newWorkflowUid('e'), from: source.id, to: target.id, when }]
+    if (connection.sourceHandle === 'body') when = 'always'
+    else if (connection.sourceHandle === 'exit') when = 'pass'
+    else { message.warning(ui.connectHint); return }
   }
-  scheduleSave()
-}
-
-function addNode(): void {
-  const graph = draftGraph.value
-  if (!graph || editingLocked.value) return
-  const promptCount = graph.nodes.filter(node => node.kind === 'prompt').length
-  const number = promptCount + 1
-  const selected = selectedNode.value
-  let tailReviewId: string | undefined
-  if (selected) {
-    if (selected.kind === 'review') tailReviewId = selected.id
-    else tailReviewId = pairedReviewNode(graph, selected.id)?.id
-  }
-  if (!tailReviewId) {
-    const openReview = graph.nodes.find(node =>
-      node.kind === 'review' && !graph.edges.some(edge => edge.from === node.id && edge.when === 'pass'))
-    tailReviewId = openReview?.id
-  }
-  const maxX = graph.nodes.reduce((max, node) => Math.max(max, node.position.x), 0)
-  const result = appendPromptPair(graph, {
-    title: ui.defaultNextPromptTitle.replace('{n}', String(number)),
-    instruction: ui.defaultNextPromptInstruction,
-    agentId: config.defaultAgentId,
-    criteria: ui.defaultReviewCriteria,
-    reviewerAgentId: config.defaultReviewerAgentId,
-    position: { x: maxX + 300, y: 160 },
-    ...(tailReviewId ? { tailReviewId } : {}),
-  })
-  draftGraph.value = result.graph
-  selectedNodeId.value = result.promptId
-  selectedEdgeId.value = null
+  const existing = graph.edges.find(edge => edge.from === source.id && edge.when === when)
+  if (existing?.to === target.id) return
+  beginHistory(`connect:${source.id}:${target.id}:${when}`)
+  const edges = existing ? graph.edges.filter(edge => edge.id !== existing.id) : [...graph.edges]
+  edges.push({ id: newWorkflowUid('e'), from: source.id, to: target.id, when })
+  draftGraph.value = { ...graph, edges }
   scheduleSave()
 }
 
@@ -452,14 +525,12 @@ function deleteSelectedNode(): void {
   const graph = draftGraph.value
   const node = selectedNode.value
   if (!graph || !node || editingLocked.value) return
-  const promptCount = graph.nodes.filter(item => item.kind === 'prompt').length
-  if (promptCount <= 1) {
-    message.warning('工作流至少需要保留一个执行节点')
+  if (graph.nodes.length <= 1) {
+    message.warning(ui.cannotDeleteLastNode)
     return
   }
-  const promptId = node.kind === 'prompt' ? node.id : reviewedPromptNode(graph, node.id)?.id
-  if (!promptId) return
-  draftGraph.value = removePromptPair(graph, promptId)
+  beginHistory(`delete-node:${node.id}`)
+  draftGraph.value = removeWorkflowNodes(graph, [node.id])
   selectedNodeId.value = null
   selectedEdgeId.value = null
   scheduleSave()
@@ -467,100 +538,267 @@ function deleteSelectedNode(): void {
 
 function deleteSelectedEdge(): void {
   const graph = draftGraph.value
-  if (!graph || !selectedEdgeId.value || editingLocked.value) return
-  graph.edges = graph.edges.filter(edge => edge.id !== selectedEdgeId.value)
+  const edge = selectedEdge.value
+  if (!graph || !edge || editingLocked.value) return
+  beginHistory(`delete-edge:${edge.id}`)
+  draftGraph.value = removeWorkflowEdges(graph, [edge.id])
   selectedEdgeId.value = null
   scheduleSave()
 }
 
-function patchNode(patch: Record<string, unknown>): void {
+function patchNode(patch: Record<string, unknown>, key: string): void {
   const node = selectedNode.value
   if (!node || editingLocked.value) return
+  beginHistory(key)
   Object.assign(node, patch)
   scheduleSave()
 }
 
 function setEntry(): void {
   const node = selectedNode.value
-  if (!node || node.kind !== 'prompt' || !draftGraph.value || editingLocked.value) return
-  draftGraph.value.entryNodeId = node.id
+  const graph = draftGraph.value
+  if (!node || !graph || editingLocked.value) return
+  beginHistory(`entry:${node.id}`)
+  graph.entryNodeId = node.id
   scheduleSave()
 }
 
-function updatePromptTitle(title: string): void {
-  patchNode({ title })
+function updatePromptTitle(value: string): void {
+  const node = selectedNode.value
+  if (!node) return
+  patchNode({ title: value }, `node:${node.id}:title`)
 }
-function updatePromptInstruction(instruction: string): void {
-  patchNode({ instruction })
+function updatePromptInstruction(value: string): void {
+  const node = selectedNode.value
+  if (!node) return
+  patchNode({ instruction: value }, `node:${node.id}:instruction`)
 }
 function updatePromptAgent(agentId: string): void {
-  patchNode({ agentId })
+  const node = selectedNode.value
+  if (!node) return
+  patchNode({ agentId }, `node:${node.id}:agent`)
 }
 function updatePromptOutputMode(mode: 'write' | 'readonly'): void {
   const node = selectedNode.value
   if (!node || node.kind !== 'prompt') return
   if (mode === 'readonly') {
     writesDraft.value = ''
-    patchNode({ outputMode: 'readonly', writes: [] })
+    patchNode({ outputMode: 'readonly', writes: [] }, `node:${node.id}:outputMode`)
   } else {
     writesDraft.value = node.writes.join('\n')
-    patchNode({ outputMode: 'write', writes: node.writes.length > 0 ? node.writes : [] })
+    patchNode({ outputMode: 'write', writes: node.writes.length > 0 ? node.writes : [] }, `node:${node.id}:outputMode`)
   }
 }
 function updatePromptWrites(text: string): void {
-  // 保留输入框原始文本（含末尾换行与空行），只在落盘字段里裁剪为有效路径行
+  const node = selectedNode.value
+  if (!node) return
   writesDraft.value = text
   const writes = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  patchNode({ writes })
+  patchNode({ writes }, `node:${node.id}:writes`)
 }
-function updatePromptMaxVisits(value: number | null): void {
-  patchNode({ maxVisits: value === null || value === undefined ? undefined : value })
+function updateDecisionInstruction(value: string): void {
+  const node = selectedNode.value
+  if (!node) return
+  patchNode({ instruction: value }, `node:${node.id}:decision-instruction`)
 }
-function updateReviewCriteria(criteria: string): void {
-  patchNode({ criteria })
+function updateDecisionAgent(value: string | null): void {
+  const node = selectedNode.value
+  if (!node) return
+  patchNode({ agentId: value === null || value === '__default__' ? undefined : value }, `node:${node.id}:decision-agent`)
 }
-function updateReviewAgent(value: string | null): void {
-  patchNode({ agentId: value === null || value === '__default__' ? undefined : value })
+function updateLoopItems(text: string): void {
+  const node = selectedNode.value
+  if (!node || node.kind !== 'loop') return
+  loopItemsDraft.value = text
+  const items = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  patchNode({ items }, `node:${node.id}:loop-items`)
+}
+
+function ensureNodeLimit(graph: WorkflowGraph): boolean {
+  if (graph.nodes.length < config.nodesMaxLength) return true
+  message.warning(ui.nodesLimitReached.replace('{max}', String(config.nodesMaxLength)))
+  return false
+}
+
+function selectNodeFromPalette(preset: WorkflowNodePreset, position?: { x: number; y: number }): void {
+  const graph = draftGraph.value
+  if (!graph || editingLocked.value) return
+  if (!ensureNodeLimit(graph)) return
+  let target = position
+  if (!target) {
+    const bounds = canvasRef.value?.getBoundingClientRect()
+    if (bounds && bounds.width > 0 && bounds.height > 0) {
+      target = flow.screenToFlowCoordinate({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 })
+    } else {
+      target = { x: 120, y: 120 }
+    }
+    const offset = (graph.nodes.length % 5) * 24
+    const base = { x: target.x + offset, y: target.y + offset }
+    const slots = [[0, 0], [300, 0], [0, 190], [300, 190], [-300, 0], [-300, 190], [0, -190], [300, -190]]
+    const collides = (point: { x: number; y: number }): boolean => graph.nodes.some(node =>
+      Math.abs(node.position.x - point.x) < 220 && Math.abs(node.position.y - point.y) < 130)
+    target = slots.map(([dx, dy]) => ({ x: base.x + (dx ?? 0), y: base.y + (dy ?? 0) })).find(point => !collides(point)) ?? base
+  }
+  const node = createWorkflowNodeFromPreset(preset, target)
+  beginHistory(`add:${node.id}`)
+  draftGraph.value = {
+    ...graph,
+    entryNodeId: graph.entryNodeId || node.id,
+    nodes: [...graph.nodes, node],
+  }
+  selectedNodeId.value = node.id
+  selectedEdgeId.value = null
+  scheduleSave()
+}
+
+function onPaletteDragStart(event: DragEvent, preset: WorkflowNodePreset): void {
+  if (editingLocked.value) {
+    event.preventDefault()
+    return
+  }
+  draggingPresetId.value = preset.id
+  event.dataTransfer?.setData('application/x-inkmind-workflow-node', preset.id)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'
+}
+
+function onCanvasDragOver(event: DragEvent): void {
+  if (editingLocked.value || !draggingPresetId.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+}
+
+function onCanvasDrop(event: DragEvent): void {
+  event.preventDefault()
+  const presetId = event.dataTransfer?.getData('application/x-inkmind-workflow-node') || draggingPresetId.value
+  draggingPresetId.value = null
+  if (!presetId || editingLocked.value) return
+  const preset = palettePresets.value.find(item => item.id === presetId) ?? getWorkflowNodePreset(presetId)
+  if (!preset) return
+  const position = flow.screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+  selectNodeFromPalette(preset, position)
+}
+
+function copySelectedNode(notifyUser = true): boolean {
+  const node = selectedNode.value
+  if (!node || !draftGraph.value) return false
+  clipboardNodeText = JSON.stringify(node)
+  clipboardHasNode.value = true
+  if (notifyUser) message.success(ui.nodeCopied)
+  return true
+}
+
+function pasteNode(notifyUser = true): void {
+  const graph = draftGraph.value
+  if (!graph || editingLocked.value) return
+  if (!ensureNodeLimit(graph)) return
+  if (!clipboardNodeText) {
+    message.warning(ui.clipboardEmpty)
+    return
+  }
+  let source: WorkflowNode
+  try {
+    source = JSON.parse(clipboardNodeText) as WorkflowNode
+  } catch {
+    message.warning(ui.clipboardEmpty)
+    return
+  }
+  const node = cloneWorkflowNode(source, { x: 40, y: 40 })
+  source.position = { x: node.position.x, y: node.position.y }
+  clipboardNodeText = JSON.stringify(source)
+  beginHistory(`paste:${node.id}`)
+  draftGraph.value = { ...graph, nodes: [...graph.nodes, node] }
+  selectedNodeId.value = node.id
+  selectedEdgeId.value = null
+  if (notifyUser) message.success(ui.nodePasted)
+  scheduleSave()
+}
+
+function cutSelectedNode(): void {
+  if (!copySelectedNode(false)) return
+  deleteSelectedNode()
+}
+
+function duplicateSelectedNode(): void {
+  const graph = draftGraph.value
+  const node = selectedNode.value
+  if (!graph || !node || editingLocked.value) return
+  if (!ensureNodeLimit(graph)) return
+  const copy = cloneWorkflowNode(node, { x: 40, y: 40 })
+  beginHistory(`duplicate:${copy.id}`)
+  draftGraph.value = { ...graph, nodes: [...graph.nodes, copy] }
+  selectedNodeId.value = copy.id
+  selectedEdgeId.value = null
+  scheduleSave()
+}
+
+function undo(): void {
+  if (!draftGraph.value || editingLocked.value || undoStack.length === 0) return
+  redoStack.push(cloneGraph(draftGraph.value))
+  draftGraph.value = undoStack.pop()!
+  if (selectedNodeId.value && !draftGraph.value.nodes.some(node => node.id === selectedNodeId.value)) selectedNodeId.value = null
+  if (selectedEdgeId.value && !draftGraph.value.edges.some(edge => edge.id === selectedEdgeId.value)) selectedEdgeId.value = null
+  lastHistoryKey = ''
+  updateHistoryFlags()
+  scheduleSave()
+}
+
+function redo(): void {
+  if (!draftGraph.value || editingLocked.value || redoStack.length === 0) return
+  undoStack.push(cloneGraph(draftGraph.value))
+  draftGraph.value = redoStack.pop()!
+  if (selectedNodeId.value && !draftGraph.value.nodes.some(node => node.id === selectedNodeId.value)) selectedNodeId.value = null
+  if (selectedEdgeId.value && !draftGraph.value.edges.some(edge => edge.id === selectedEdgeId.value)) selectedEdgeId.value = null
+  lastHistoryKey = ''
+  updateHistoryFlags()
+  scheduleSave()
 }
 
 function autoLayout(): void {
   const graph = draftGraph.value
   if (!graph || editingLocked.value) return
-  let index = 0
-  const placed = new Set<string>()
-  for (const node of graph.nodes) {
-    if (node.kind !== 'prompt' || placed.has(node.id)) continue
-    const review = pairedReviewNode(graph, node.id)
-    node.position = { x: 80 + index * 560, y: 160 }
-    placed.add(node.id)
-    if (review) {
-      review.position = { x: 80 + index * 560 + 280, y: 160 }
-      placed.add(review.id)
-    }
-    index += 1
-  }
-  let extra = index
-  for (const node of graph.nodes) {
-    if (placed.has(node.id)) continue
-    node.position = { x: 80 + extra * 280, y: 460 }
-    extra += 1
-  }
+  beginHistory('auto-layout')
+  draftGraph.value = autoLayoutWorkflowGraph(graph)
   scheduleSave()
   void nextTick(() => flow.fitView({ padding: 0.2, duration: 150 }))
 }
 
-async function handleCreateWorkflow(): Promise<void> {
-  if (!(await flushSave())) {
-    message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
+function openCreateDialog(): void {
+  createTemplateId.value = null
+  createName.value = ui.newWorkflowName
+  createNameTouched.value = false
+  createDialogShow.value = true
+}
+
+function chooseTemplate(template: WorkflowTemplate | null): void {
+  createTemplateId.value = template?.id ?? null
+  if (!createNameTouched.value) createName.value = template ? template.name : ui.newWorkflowName
+}
+
+async function confirmCreateWorkflow(): Promise<void> {
+  if (createSubmitting.value) return
+  if (!createName.value.trim()) {
+    message.warning(ui.workflowNamePlaceholder)
     return
   }
-  await flushViewportSave()
+  createSubmitting.value = true
   try {
-    const workflow = await store.createWorkflow(props.novelId, ui.newWorkflowName)
+    if (!(await flushSave())) {
+      message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
+      return
+    }
+    await flushViewportSave()
+    const workflow = await store.createWorkflow(
+      props.novelId,
+      createName.value.trim(),
+      createTemplateId.value ? { templateId: createTemplateId.value } : {},
+    )
+    createDialogShow.value = false
     selectWorkflow(workflow.id)
     message.success(ui.newWorkflowCreated.replace('{name}', workflow.name))
   } catch (err) {
     message.error(describeThrown(err, '新建工作流失败'))
+  } finally {
+    createSubmitting.value = false
   }
 }
 
@@ -639,7 +877,7 @@ async function openRunDialog(runId: string): Promise<void> {
   try {
     const result = await window.inkmind.workflow.runDetail({ novelId: props.novelId, runId })
     if (version !== runDialogRequestVersion) return
-    if (result.run) viewedRun.value = result.run
+    viewedRun.value = result.run ?? null
   } catch (err) {
     if (version === runDialogRequestVersion) message.error(describeThrown(err, '运行详情加载失败'))
   } finally {
@@ -665,17 +903,83 @@ function formatTime(value: string | undefined): string {
 }
 
 async function loadAgents(): Promise<void> {
+  agentLoadError.value = ''
   try {
     const result = await window.inkmind.agent.list()
     agents.value = result.agents
-  } catch {
+  } catch (err) {
     agents.value = []
+    agentLoadError.value = describeThrown(err, ui.agentsLoadFailed)
+    console.warn('[workflow] 代理列表加载失败:', err)
   }
 }
 
 function openHistory(): void {
   historyOpen.value = !historyOpen.value
   if (historyOpen.value) void store.loadRuns(props.novelId)
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null
+  if (!element) return false
+  const tag = element.tagName?.toLowerCase()
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable
+    || !!element.closest?.('.n-modal, .n-dialog, .n-popover, .n-select-menu')
+}
+
+function handleWorkflowKeydown(event: KeyboardEvent): void {
+  if (!panelOpen.value || createDialogShow.value || attemptDialogShow.value || showRunDialog.value) return
+  if (isTypingTarget(event.target)) return
+  const mod = event.ctrlKey || event.metaKey
+  const key = event.key.toLowerCase()
+  if (mod && key === 'c') {
+    if (selectedNode.value) {
+      event.preventDefault()
+      copySelectedNode()
+    }
+    return
+  }
+  if (mod && key === 'v') {
+    if (clipboardHasNode.value) {
+      event.preventDefault()
+      pasteNode()
+    }
+    return
+  }
+  if (mod && key === 'x') {
+    if (selectedNode.value) {
+      event.preventDefault()
+      cutSelectedNode()
+    }
+    return
+  }
+  if (mod && key === 'd') {
+    if (selectedNode.value) {
+      event.preventDefault()
+      duplicateSelectedNode()
+    }
+    return
+  }
+  if (mod && key === 'z') {
+    event.preventDefault()
+    if (event.shiftKey) redo()
+    else undo()
+    return
+  }
+  if (mod && key === 'y') {
+    event.preventDefault()
+    redo()
+    return
+  }
+  if (!mod && (key === 'delete' || key === 'backspace')) {
+    if (selectedNode.value) {
+      event.preventDefault()
+      deleteSelectedNode()
+    } else if (selectedEdge.value) {
+      event.preventDefault()
+      deleteSelectedEdge()
+    }
+  }
 }
 
 watch(panelOpen, open => {
@@ -694,6 +998,7 @@ watch(panelOpen, open => {
 
 watch(() => selectedNode.value, node => {
   writesDraft.value = node?.kind === 'prompt' ? node.writes.join('\n') : ''
+  loopItemsDraft.value = node?.kind === 'loop' ? node.items.join('\n') : ''
 })
 
 watch(() => workflows.value, list => {
@@ -710,12 +1015,13 @@ watch(() => workflows.value, list => {
 
 onMounted(() => {
   void loadAgents()
+  document.addEventListener('keydown', handleWorkflowKeydown)
   if (panelOpen.value) {
     if (!selectedWorkflowId.value && workflows.value.length > 0) selectWorkflow(workflows.value[0]!.id)
   }
   unregisterEscape = registerEscapeLayer(() => {
     if (!panelOpen.value) return false
-    if (attemptDialogShow.value || showRunDialog.value) return false
+    if (attemptDialogShow.value || showRunDialog.value || createDialogShow.value) return false
     void flushSave()
     void flushViewportSave()
     store.setPanelOpen(false)
@@ -736,6 +1042,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', handleWorkflowKeydown)
   unregisterPendingSave?.()
   unregisterPendingSave = null
   void flushSave()
@@ -764,7 +1071,8 @@ onUnmounted(() => {
           </span>
         </div>
         <div class="wf-studio-header-spacer" />
-        <NButton size="small" quaternary data-testid="workflow-add-node" :disabled="!selectedWorkflowId || editingLocked" @click="addNode">{{ ui.addPromptPair }}</NButton>
+        <NButton size="small" quaternary data-testid="workflow-undo" :disabled="!canUndo || editingLocked" title="撤销 (Ctrl+Z)" @click="undo">↶</NButton>
+        <NButton size="small" quaternary data-testid="workflow-redo" :disabled="!canRedo || editingLocked" title="重做 (Ctrl+Y)" @click="redo">↷</NButton>
         <NButton size="small" quaternary data-testid="workflow-auto-layout" :disabled="!selectedWorkflowId || editingLocked" @click="autoLayout">{{ ui.autoLayout }}</NButton>
         <NButton size="small" quaternary data-testid="workflow-open-history" @click="openHistory">{{ ui.openHistory }} ({{ runs.length }})</NButton>
         <NButton size="small" quaternary aria-label="关闭工作流画布" @click="store.setPanelOpen(false)">✕</NButton>
@@ -772,46 +1080,76 @@ onUnmounted(() => {
 
       <div class="wf-studio-body">
         <aside class="wf-side wf-side-left">
-          <div class="wf-side-head">
-            <span>{{ ui.workflowListTitle }}</span>
-            <NButton size="tiny" type="primary" secondary data-testid="workflow-create" @click="handleCreateWorkflow">{{ ui.newWorkflow }}</NButton>
-          </div>
-          <div v-if="loading" class="wf-side-empty"><NSpin size="small" /></div>
-          <div v-else-if="workflows.length === 0" class="wf-side-empty">
-            <p>{{ ui.emptyWorkflowList }}</p>
-            <p class="wf-hint">{{ ui.emptyWorkflowListHint }}</p>
-          </div>
-          <ul v-else class="wf-workflow-list">
-            <li v-for="workflow in workflows" :key="workflow.id">
+          <section class="wf-panel-section">
+            <div class="wf-side-head">
+              <span>{{ ui.workflowListTitle }}</span>
+              <NButton size="tiny" type="primary" secondary data-testid="workflow-create" @click="openCreateDialog">{{ ui.newWorkflow }}</NButton>
+            </div>
+            <div v-if="loading" class="wf-side-empty"><NSpin size="small" /></div>
+            <div v-else-if="workflows.length === 0" class="wf-side-empty">
+              <p>{{ ui.emptyWorkflowList }}</p>
+              <p class="wf-hint">{{ ui.emptyWorkflowListHint }}</p>
+            </div>
+            <ul v-else class="wf-workflow-list">
+              <li v-for="workflow in workflows" :key="workflow.id">
+                <button
+                  type="button"
+                  class="wf-workflow-item"
+                  data-testid="workflow-item"
+                  :data-workflow-id="workflow.id"
+                  :class="{ active: workflow.id === selectedWorkflowId }"
+                  @click="handleSelectWorkflow(workflow.id)"
+                >
+                  <span class="wf-workflow-name">{{ workflow.name }}</span>
+                  <span v-if="activeRun?.workflowId === workflow.id && !['completed', 'failed', 'aborted'].includes(activeRun.status)" class="wf-workflow-running">{{ ui.runningBadge }}</span>
+                </button>
+              </li>
+            </ul>
+            <NAlert v-if="storeError" type="error" size="small" class="wf-side-alert">{{ storeError }}</NAlert>
+            <div v-if="historyOpen" class="wf-history-list">
+              <div class="wf-side-head"><span>{{ ui.runHistoryTitle }}</span></div>
+              <NAlert v-if="runsError" type="error" size="small" class="wf-side-alert">{{ runsError }}</NAlert>
+              <p v-else-if="runs.length === 0" class="wf-hint">{{ ui.noRuns }}</p>
               <button
+                v-for="run in runs"
+                :key="run.runId"
                 type="button"
-                class="wf-workflow-item"
-                data-testid="workflow-item"
-                :data-workflow-id="workflow.id"
-                :class="{ active: workflow.id === selectedWorkflowId }"
-                @click="handleSelectWorkflow(workflow.id)"
+                class="wf-history-item"
+                data-testid="workflow-run-item"
+                @click="openRunDialog(run.runId)"
               >
-                <span class="wf-workflow-name">{{ workflow.name }}</span>
-                <span v-if="activeRun?.workflowId === workflow.id && !['completed', 'failed', 'aborted'].includes(activeRun.status)" class="wf-workflow-running">{{ ui.runningBadge }}</span>
+                <span>{{ run.workflowName }}</span>
+                <span class="wf-history-sub">{{ runStatusText(run.status) }} · {{ formatTime(run.startedAt) }}</span>
               </button>
-            </li>
-          </ul>
-          <NAlert v-if="storeError" type="error" size="small" class="wf-side-alert">{{ storeError }}</NAlert>
-          <div v-if="historyOpen" class="wf-history-list">
-            <div class="wf-side-head"><span>{{ ui.runHistoryTitle }}</span></div>
-            <p v-if="runs.length === 0" class="wf-hint">{{ ui.noRuns }}</p>
-            <button
-              v-for="run in runs"
-              :key="run.runId"
-              type="button"
-              class="wf-history-item"
-              data-testid="workflow-run-item"
-              @click="openRunDialog(run.runId)"
-            >
-              <span>{{ run.workflowName }}</span>
-              <span class="wf-history-sub">{{ runStatusText(run.status) }} · {{ formatTime(run.startedAt) }}</span>
-            </button>
-          </div>
+            </div>
+          </section>
+
+          <section class="wf-panel-section wf-node-library" data-testid="workflow-node-library">
+            <div class="wf-side-head"><span>{{ ui.nodeLibraryTitle }}</span></div>
+            <p class="wf-hint">{{ ui.nodeLibraryHint }}</p>
+            <div v-for="group in paletteGroups" :key="group.kind" class="wf-palette-group">
+              <div class="wf-palette-group-title">{{ group.label }}</div>
+              <button
+                v-for="preset in group.presets"
+                :key="preset.id"
+                type="button"
+                class="wf-palette-item"
+                :class="`wf-palette-item--${preset.kind}`"
+                :data-testid="`workflow-palette-${preset.id}`"
+                :draggable="!editingLocked"
+                :disabled="editingLocked"
+                :title="preset.description"
+                @dragstart="onPaletteDragStart($event, preset)"
+                @click="selectNodeFromPalette(preset)"
+              >
+                <span class="wf-palette-dot" aria-hidden="true" />
+                <span class="wf-palette-text">
+                  <span class="wf-palette-label">{{ preset.label }}</span>
+                  <span class="wf-palette-desc">{{ preset.description }}</span>
+                </span>
+              </button>
+            </div>
+          </section>
         </aside>
 
         <main class="wf-main">
@@ -841,7 +1179,13 @@ onUnmounted(() => {
               <span v-if="hasActiveRun" class="wf-running-hint">{{ ui.runningBadge }}</span>
             </div>
           </div>
-          <div class="wf-canvas">
+          <div
+            ref="canvasRef"
+            class="wf-canvas"
+            data-testid="workflow-canvas"
+            @dragover="onCanvasDragOver"
+            @drop="onCanvasDrop"
+          >
             <VueFlow
               v-if="draftGraph"
               :id="flowId"
@@ -854,6 +1198,7 @@ onUnmounted(() => {
               :nodes-connectable="!editingLocked"
               :edges-updatable="false"
               :delete-key-code="null"
+              :selection-key-code="null"
               fit-view-on-init
               @connect="handleConnect"
               @node-click="handleNodeClick"
@@ -864,11 +1209,11 @@ onUnmounted(() => {
             />
             <div v-else class="wf-canvas-empty">
               <p>{{ ui.emptyWorkflowList }}</p>
-              <NButton type="primary" @click="handleCreateWorkflow">{{ ui.newWorkflow }}</NButton>
+              <NButton type="primary" @click="openCreateDialog">{{ ui.newWorkflow }}</NButton>
             </div>
           </div>
           <div v-if="draftGraph" class="wf-canvas-foot">
-            <span>{{ ui.connectHint }}</span>
+            <span class="wf-shortcut-hint">{{ ui.shortcutHint }}</span>
             <span v-if="runForCanvas" class="wf-canvas-run-status">
               {{ runStatusText(runForCanvas.status) }}<template v-if="runForCanvas.terminalReason">：{{ runForCanvas.terminalReason }}</template>
             </span>
@@ -912,9 +1257,9 @@ onUnmounted(() => {
               <h3>{{ ui.propertiesTitle }}</h3>
               <p v-if="!selectedNode && !selectedEdge" class="wf-hint">{{ ui.selectNodeHint }}</p>
               <template v-if="selectedNode">
-                <div class="wf-node-badge">
-                  {{ selectedNode.kind === 'prompt' ? ui.promptKindLabel : ui.reviewKindLabel }}
-                  <NTag v-if="selectedNode.kind === 'prompt' && draftGraph.entryNodeId === selectedNode.id" size="tiny" type="info">{{ ui.entryBadge }}</NTag>
+                <div class="wf-node-badge" :class="`wf-node-badge--${selectedNode.kind}`">
+                  {{ selectedNode.kind === 'prompt' ? ui.promptKindLabel : selectedNode.kind === 'decision' ? ui.decisionKindLabel : ui.loopKindLabel }}
+                  <NTag v-if="draftGraph.entryNodeId === selectedNode.id" size="tiny" type="info">{{ ui.entryBadge }}</NTag>
                 </div>
                 <label class="wf-field">
                   <span>{{ ui.titleLabel }}</span>
@@ -934,7 +1279,7 @@ onUnmounted(() => {
                       type="textarea"
                       size="small"
                       data-testid="workflow-node-instruction-input"
-                      :autosize="{ minRows: 4, maxRows: 10 }"
+                      :autosize="{ minRows: 4, maxRows: 12 }"
                       :placeholder="ui.instructionPlaceholder"
                       :disabled="editingLocked"
                       @update:value="updatePromptInstruction"
@@ -967,68 +1312,65 @@ onUnmounted(() => {
                       :value="writesDraft"
                       type="textarea"
                       size="small"
-                      :autosize="{ minRows: 3, maxRows: 8 }"
+                      :autosize="{ minRows: 3, maxRows: 10 }"
                       :placeholder="ui.writesPlaceholder"
                       :disabled="editingLocked"
                       @update:value="updatePromptWrites"
                     />
                   </label>
+                </template>
+                <template v-else-if="selectedNode.kind === 'decision'">
                   <label class="wf-field">
-                    <span>{{ ui.maxVisitsLabel }}</span>
-                    <NInputNumber
-                      :value="(selectedNode as WorkflowPromptNode).maxVisits ?? null"
+                    <span>{{ ui.decisionInstructionLabel }}</span>
+                    <NInput
+                      :value="(selectedNode as WorkflowDecisionNode).instruction"
+                      type="textarea"
                       size="small"
-                      :min="1"
-                      :max="config.maxVisitsLimit"
-                      :placeholder="String(config.defaultMaxVisits)"
+                      data-testid="workflow-decision-instruction-input"
+                      :autosize="{ minRows: 5, maxRows: 14 }"
+                      :placeholder="ui.decisionInstructionPlaceholder"
                       :disabled="editingLocked"
-                      @update:value="updatePromptMaxVisits"
+                      @update:value="updateDecisionInstruction"
                     />
-                    <span class="wf-hint">{{ ui.maxVisitsHint.replace('{default}', String(config.defaultMaxVisits)) }}</span>
                   </label>
-                  <div class="wf-node-actions">
-                    <NButton v-if="draftGraph.entryNodeId !== selectedNode.id" size="tiny" secondary :disabled="editingLocked" @click="setEntry">{{ ui.entryBadge }}</NButton>
-                    <NPopconfirm @positive-click="deleteSelectedNode">
-                      <template #trigger>
-                        <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
-                      </template>
-                      删除该执行节点及其配对的审查节点？删除后可重新保存工作流恢复。
-                    </NPopconfirm>
-                  </div>
+                  <label class="wf-field">
+                    <span>{{ ui.decisionAgentLabel }}</span>
+                    <NSelect
+                      :value="(selectedNode as WorkflowDecisionNode).agentId ?? '__default__'"
+                      size="small"
+                      :options="decisionAgentOptions"
+                      :placeholder="ui.decisionAgentPlaceholder"
+                      :disabled="editingLocked"
+                      @update:value="updateDecisionAgent"
+                    />
+                  </label>
+                  <p class="wf-hint">{{ ui.connectHint }}</p>
                 </template>
                 <template v-else>
                   <label class="wf-field">
-                    <span>{{ ui.criteriaLabel }}</span>
+                    <span>{{ ui.loopItemsLabel }}</span>
                     <NInput
-                      :value="(selectedNode as WorkflowReviewNode).criteria"
+                      :value="loopItemsDraft"
                       type="textarea"
                       size="small"
-                      data-testid="workflow-review-criteria-input"
-                      :autosize="{ minRows: 4, maxRows: 10 }"
-                      :placeholder="ui.criteriaPlaceholder"
+                      data-testid="workflow-loop-items-input"
+                      :autosize="{ minRows: 5, maxRows: 14 }"
+                      :placeholder="ui.loopItemsPlaceholder"
                       :disabled="editingLocked"
-                      @update:value="updateReviewCriteria"
+                      @update:value="updateLoopItems"
                     />
                   </label>
-                  <label class="wf-field">
-                    <span>{{ ui.reviewerAgentLabel }}</span>
-                    <NSelect
-                      :value="(selectedNode as WorkflowReviewNode).agentId ?? '__default__'"
-                      size="small"
-                      :options="reviewerOptions"
-                      :disabled="editingLocked"
-                      @update:value="updateReviewAgent"
-                    />
-                  </label>
-                  <div class="wf-node-actions">
-                    <NPopconfirm @positive-click="deleteSelectedNode">
-                      <template #trigger>
-                        <NButton size="tiny" type="error" secondary :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
-                      </template>
-                      删除该审查节点后，关联的执行节点可重新连接其它审查节点。确定删除吗？
-                    </NPopconfirm>
-                  </div>
+                  <p class="wf-hint">{{ ui.loopItemsHint }}</p>
                 </template>
+                <div class="wf-node-actions">
+                  <NButton v-if="draftGraph.entryNodeId !== selectedNode.id" size="tiny" secondary :disabled="editingLocked" @click="setEntry">{{ ui.entryBadge }}</NButton>
+                  <NPopconfirm @positive-click="deleteSelectedNode">
+                    <template #trigger>
+                      <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
+                    </template>
+                    确定删除节点「{{ selectedNode.title }}」及其全部连线吗？可使用 Ctrl+Z 撤销。
+                  </NPopconfirm>
+                </div>
               </template>
               <template v-else-if="selectedEdge">
                 <p class="wf-hint">{{ selectedEdgeLabel }}：{{ selectedEdgeFromTitle }} → {{ selectedEdgeToTitle }}</p>
@@ -1036,10 +1378,12 @@ onUnmounted(() => {
                   <template #trigger>
                     <NButton size="tiny" type="error" secondary :disabled="editingLocked">删除连线</NButton>
                   </template>
-                  确定删除这条连线吗？
+                  确定删除这条连线吗？可使用 Ctrl+Z 撤销。
                 </NPopconfirm>
               </template>
             </section>
+
+            <NAlert v-if="agentLoadError" type="warning" size="small" class="wf-side-alert">{{ agentLoadError }}</NAlert>
 
             <section class="wf-panel-section wf-validation" data-testid="workflow-validation">
               <h3>{{ ui.validationTitle }}</h3>
@@ -1054,6 +1398,57 @@ onUnmounted(() => {
           </div>
         </aside>
       </div>
+
+      <NModal
+        :show="createDialogShow"
+        preset="card"
+        :title="ui.templateDialogTitle"
+        style="width: min(760px, 92vw)"
+        :bordered="false"
+        @update:show="value => { createDialogShow = value }"
+      >
+        <div class="wf-template-dialog">
+          <label class="wf-field">
+            <span>{{ ui.templateNameLabel }}</span>
+            <NInput :value="createName" data-testid="workflow-create-name" :maxlength="config.nameMaxLength" @update:value="value => { createName = value; createNameTouched = true }" />
+          </label>
+          <p class="wf-hint">{{ ui.templateUseHint }}</p>
+          <div class="wf-template-grid" data-testid="workflow-template-list">
+            <button
+              type="button"
+              class="wf-template-card wf-template-card--blank"
+              :class="{ selected: createTemplateId === null }"
+              data-testid="workflow-template-blank"
+              @click="chooseTemplate(null)"
+            >
+              <strong>{{ ui.templateBlankName }}</strong>
+              <span>{{ ui.templateBlankDescription }}</span>
+            </button>
+            <button
+              v-for="item in templates"
+              :key="item.template.id"
+              type="button"
+              class="wf-template-card"
+              :class="{ selected: createTemplateId === item.template.id }"
+              :data-testid="`workflow-template-${item.template.id}`"
+              @click="chooseTemplate(item.template)"
+            >
+              <span class="wf-template-badge">{{ item.template.badge }}</span>
+              <strong>{{ item.template.name }}</strong>
+              <span>{{ item.template.description }}</span>
+              <em>{{ ui.templateStepCount.replace('{count}', String(item.nodeCount)) }}</em>
+            </button>
+            <p v-if="templates.length === 0" class="wf-hint">{{ ui.templateEmpty }}</p>
+          </div>
+          <div v-if="selectedTemplate" class="wf-template-summary">{{ selectedTemplate.description }}</div>
+        </div>
+        <template #footer>
+          <div class="wf-dialog-footer">
+            <NButton @click="createDialogShow = false">{{ ui.templateCancel }}</NButton>
+            <NButton type="primary" data-testid="workflow-create-confirm" :loading="createSubmitting" :disabled="createSubmitting" @click="confirmCreateWorkflow">{{ ui.templateCreate }}</NButton>
+          </div>
+        </template>
+      </NModal>
 
       <NModal
         :show="showRunDialog"
@@ -1085,7 +1480,7 @@ onUnmounted(() => {
                 {{ visit.verdict.pass ? ui.verdictPass : ui.verdictFail }}
               </span>
               <span v-if="visit.error" class="wf-fail">{{ visit.error }}</span>
-              <div class="wf-run-attempts">
+              <div v-if="state.kind !== 'loop' && visit.attempts.length > 0" class="wf-run-attempts">
                 <NButton
                   v-for="attempt in visit.attempts"
                   :key="attempt.attempt"
@@ -1135,18 +1530,45 @@ onUnmounted(() => {
 .wf-save-state.is-error { color: var(--ink-error); }
 .wf-studio-header-spacer { flex: 1; }
 .wf-studio-body { flex: 1; min-height: 0; display: flex; }
-.wf-side { width: 260px; flex-shrink: 0; border-right: 1px solid var(--ink-border); background: var(--ink-panel); padding: 12px; overflow: auto; }
-.wf-side-right { width: 320px; border-right: none; border-left: 1px solid var(--ink-border); }
+.wf-side { width: 280px; flex-shrink: 0; border-right: 1px solid var(--ink-border); background: var(--ink-panel); padding: 12px; overflow: auto; }
+.wf-side-right { width: 340px; border-right: none; border-left: 1px solid var(--ink-border); }
 .wf-side-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
 .wf-side-empty { padding: 20px 8px; color: var(--ink-text-sub); font-size: 12px; text-align: center; }
 .wf-hint { font-size: 11px; color: var(--ink-text-sub); line-height: 1.5; margin: 4px 0; }
-.wf-workflow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.wf-workflow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
 .wf-workflow-item { width: 100%; border: 1px solid transparent; background: transparent; border-radius: var(--ink-radius-sm); padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left; font-size: 12px; color: var(--ink-text); }
 .wf-workflow-item:hover { background: var(--ink-surface-hover); }
 .wf-workflow-item.active { background: var(--ink-accent-soft); border-color: var(--ink-accent-line); color: var(--ink-accent); }
 .wf-workflow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-workflow-running { font-size: 10px; color: var(--ink-warning); white-space: nowrap; }
 .wf-side-alert { margin-top: 8px; }
+.wf-node-library { margin-top: 4px; }
+.wf-palette-group { margin-bottom: 10px; }
+.wf-palette-group-title { font-size: 10px; color: var(--ink-text-sub); margin: 4px 0 5px; }
+.wf-palette-item {
+  --wf-item-color: var(--ink-cat-blue);
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 8px;
+  margin-bottom: 5px;
+  border: 1px solid var(--ink-border-light);
+  border-left: 3px solid var(--wf-item-color);
+  border-radius: var(--ink-radius-sm);
+  background: var(--ink-surface-card);
+  color: var(--ink-text);
+  text-align: left;
+  cursor: grab;
+}
+.wf-palette-item:hover { border-color: var(--wf-item-color); box-shadow: var(--ink-shadow-sm); }
+.wf-palette-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.wf-palette-item--decision { --wf-item-color: var(--ink-cat-amber); }
+.wf-palette-item--loop { --wf-item-color: var(--ink-cat-violet); }
+.wf-palette-dot { width: 7px; height: 7px; margin-top: 4px; border-radius: 999px; background: var(--wf-item-color); flex-shrink: 0; }
+.wf-palette-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wf-palette-label { font-size: 12px; font-weight: 600; color: var(--wf-item-color); }
+.wf-palette-desc { font-size: 10px; line-height: 1.35; color: var(--ink-text-sub); }
 .wf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .wf-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--ink-border); background: var(--ink-panel); }
 .wf-toolbar-group { display: flex; align-items: center; gap: 6px; }
@@ -1156,18 +1578,33 @@ onUnmounted(() => {
 .wf-canvas :deep(.vue-flow) { width: 100%; height: 100%; }
 .wf-canvas-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--ink-text-sub); }
 .wf-canvas-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--ink-border); background: var(--ink-panel); font-size: 11px; color: var(--ink-text-sub); }
-.wf-canvas-run-status { color: var(--ink-accent); }
+.wf-shortcut-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-canvas-run-status { color: var(--ink-accent); white-space: nowrap; }
 .wf-panel-section { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--ink-border-light); }
 .wf-panel-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; }
 .wf-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 11px; color: var(--ink-text-sub); }
-.wf-node-badge { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 10px; }
+.wf-node-badge { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 10px; padding: 4px 8px; border-radius: var(--ink-radius-sm); background: var(--ink-cat-blue-soft); color: var(--ink-cat-blue); }
+.wf-node-badge--decision { background: var(--ink-cat-amber-soft); color: var(--ink-cat-amber); }
+.wf-node-badge--loop { background: var(--ink-cat-violet-soft); color: var(--ink-cat-violet); }
 .wf-node-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .wf-validation-list { margin: 0; padding-left: 16px; font-size: 11px; color: var(--ink-error); line-height: 1.6; }
 .wf-valid-ok { margin: 0; font-size: 11px; color: var(--ink-success); }
-.wf-history-list { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ink-border-light); }
+.wf-history-list { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ink-border-light); }
 .wf-history-item { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; margin-bottom: 4px; border: 1px solid transparent; border-radius: var(--ink-radius-sm); background: transparent; cursor: pointer; font-size: 12px; color: var(--ink-text); text-align: left; }
 .wf-history-item:hover { background: var(--ink-surface-hover); }
 .wf-history-sub { font-size: 10px; color: var(--ink-text-sub); }
+.wf-template-dialog { display: flex; flex-direction: column; gap: 10px; }
+.wf-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-height: 52vh; overflow: auto; }
+.wf-template-card { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 12px; border: 1.5px solid var(--ink-border); border-radius: var(--ink-radius-md); background: var(--ink-surface-card); color: var(--ink-text); text-align: left; cursor: pointer; }
+.wf-template-card:hover { border-color: var(--ink-accent-line); }
+.wf-template-card.selected { border-color: var(--ink-accent); background: var(--ink-accent-soft); box-shadow: var(--ink-focus); }
+.wf-template-card strong { font-size: 13px; }
+.wf-template-card span { font-size: 11px; line-height: 1.5; color: var(--ink-text-sub); }
+.wf-template-card em { font-size: 10px; font-style: normal; color: var(--ink-accent); }
+.wf-template-card--blank { border-style: dashed; justify-content: center; }
+.wf-template-badge { padding: 1px 7px; border-radius: var(--ink-radius-pill); background: var(--ink-surface-tint); color: var(--ink-accent); font-size: 10px !important; }
+.wf-template-summary { padding: 8px 10px; border-radius: var(--ink-radius-sm); background: var(--ink-panel-sub); color: var(--ink-text-sub); font-size: 11px; line-height: 1.5; }
+.wf-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; }
 .wf-dialog-loading { display: flex; justify-content: center; padding: 20px; }
 .wf-run-detail { display: flex; flex-direction: column; gap: 10px; max-height: 64vh; overflow: auto; font-size: 12px; }
 .wf-run-detail-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -1180,10 +1617,10 @@ onUnmounted(() => {
 @media (max-width: 1100px) {
   .wf-studio-header { padding: 8px 10px; gap: 6px; flex-wrap: wrap; }
   .wf-name-input { width: 160px; }
-  .wf-side { width: 210px; padding: 8px; }
-  .wf-side-right { width: 250px; }
+  .wf-side { width: 220px; padding: 8px; }
+  .wf-side-right { width: 270px; }
+  .wf-template-grid { grid-template-columns: 1fr; }
 }
 .wf-studio-enter-active, .wf-studio-leave-active { transition: opacity var(--ink-duration-fast) var(--ink-ease-out); }
 .wf-studio-enter-from, .wf-studio-leave-to { opacity: 0; }
 </style>
-

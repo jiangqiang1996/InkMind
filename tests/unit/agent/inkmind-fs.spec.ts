@@ -77,7 +77,7 @@ vi.mock('../../../src/main/agent/novel-path.js', () => ({
 
 function makeIdentity(cwd: string, overrides: Partial<AgentIdentity> = {}): AgentIdentity {
   return {
-    agentId: 'writer',
+    agentId: 'novel-writer',
     cwd,
     agentDir: join(cwd, INKMIND_DIR),
     scope: { novelId: 'n-fs', sessionId: 's1', taskId: 't1', hostSurface: 'novel' },
@@ -636,7 +636,7 @@ describe('InkMindFileSystem.writeText（写执法与直写车道）', () => {
     expect(created.after).toBe('第一版')
     expect(typeof created.version).toBe('string')
     expect(created.version).toBeTruthy()
-    expect(calls).toEqual([{ relPath: '卷纲/新章.md', content: '第一版', agentId: 'writer', taskId: 't1' }])
+    expect(calls).toEqual([{ relPath: '卷纲/新章.md', content: '第一版', agentId: 'novel-writer', taskId: 't1' }])
 
     const updateTarget = await fs.resolve('卷纲/新章.md', { cwd, signal })
     const updated = await fs.writeText(updateTarget, '第二版', undefined, signal)
@@ -1092,7 +1092,7 @@ describe('fs-access 守卫与容错', () => {
   it('绑定清单内技能目录缺失时跳过该技能（其余绑定技能仍可读）', async () => {
     const bindingsPath = join(agentDir, 'agents', 'skill-bindings.json')
     const raw = JSON.parse(await readFile(bindingsPath, 'utf-8')) as { bindings: Record<string, string[]> }
-    raw.bindings.writer = ['ghost-skill', ...raw.bindings.writer]
+    raw.bindings['novel-writer'] = ['ghost-skill', ...(raw.bindings['novel-writer'] ?? [])]
     await writeFile(bindingsPath, JSON.stringify(raw), 'utf-8')
     const resolved = await locateBoundSkillResource(makeIdentity(workspaceRoot), referenceRel)
     expect(resolved).not.toBeNull()

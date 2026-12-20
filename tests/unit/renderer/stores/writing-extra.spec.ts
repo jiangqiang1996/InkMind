@@ -72,7 +72,7 @@ describe('writing store — 补充', () => {
     store.batchTargets = [{ path: 'a.txt', checked: true }]
     mockBatchGenerate.mockResolvedValue({ taskId, accepted: true })
     // 三态受理：任务在途 → accepted 档
-    expect(await store.startBatch('writer', 'go')).toBe('accepted')
+    expect(await store.startBatch('novel-writer', 'go')).toBe('accepted')
     return store
   }
 
@@ -87,7 +87,7 @@ describe('writing store — 补充', () => {
     const gate = Promise.withResolvers<{ taskId: string; accepted: boolean }>()
     mockBatchGenerate.mockImplementation(() => gate.promise)
     store.batchTargets = [{ path: 'a.txt', checked: true }]
-    const pending = store.startBatch('writer', 'go')
+    const pending = store.startBatch('novel-writer', 'go')
     expect(store.isBatchRunning).toBe(true)
     expect(store.batchTaskId).toBeNull()
     expect(store.batchProgress).toBeNull()
@@ -117,7 +117,7 @@ describe('writing store — 补充', () => {
     mockBatchGenerate.mockRejectedValue(new Error('模型不可用'))
 
     // 三态受理：受理窗口内抛错属未受理 → rejected 档
-    expect(await store.startBatch('writer', 'go')).toBe('rejected')
+    expect(await store.startBatch('novel-writer', 'go')).toBe('rejected')
     // 原因可见、运行态复位、互斥槽释放（否则全部 AI 入口被永久锁死）
     expect(store.batchError).toContain('模型不可用')
     expect(store.isBatchRunning).toBe(false)

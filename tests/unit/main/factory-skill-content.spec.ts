@@ -253,7 +253,7 @@ describe('图格式选用判据按内容形态、不绑目录（三个领域技�
   })
 
   it('工作空间指令的「文件格式」段按内容形态选图格式，不绑目录', async () => {
-    const instructions = await readBundleText(C().paths.workspaceInstructionsFile)
+    const instructions = C().paths.workspaceInstructionsSeedTemplates.novel
     expect(instructions).toContain('选哪种看内容长什么样，不看它落在哪个目录')
     expect(instructions).toContain('思维导图 `.mind`')
     expect(instructions).toContain('时间轴 `.tl`')
@@ -315,7 +315,7 @@ describe('build-worldview 只交付最核心设定并与规划分工', () => {
   })
 
   it('工作空间指令：正文只留标题后一个空行，产物冲突按优先级裁决', async () => {
-    const instructions = await readBundleText(C().paths.workspaceInstructionsFile)
+    const instructions = C().paths.workspaceInstructionsSeedTemplates.novel
     expect(instructions).toContain('段落之间不得出现任何空白行')
     expect(instructions).toContain('一方有、另一方未涉及不算冲突')
     expect(instructions).toContain('世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔')
@@ -331,23 +331,23 @@ describe('build-worldview 只交付最核心设定并与规划分工', () => {
     expect(presets.base).not.toContain('「某」字占位')
     // 人设只承载身份与品味：世界观代理只留「含糊与自相矛盾」的品味判断，
     // 「可判定 / 边界与代价」这类方法条款归技能正文
-    expect(presets.agents.worldview!.prefix).toContain('含糊与自相矛盾')
-    expect(presets.agents.worldview!.prefix).not.toContain('边界与代价')
+    expect(presets.agents['novel-worldview']!.prefix).toContain('含糊与自相矛盾')
+    expect(presets.agents['novel-worldview']!.prefix).not.toContain('边界与代价')
     // 人设只立身份/品味：流程与产物契约归技能正文，人设不再承载「来源标注」「核心人物补建」等流程口径
-    expect(presets.agents.worldview!.prefix).not.toContain('标注来源')
-    expect(presets.agents.character!.prefix).toContain('骨相')
-    expect(presets.agents.character!.prefix).not.toContain('动机、缺陷')
-    expect(presets.agents.character!.prefix).not.toContain('按需补建')
+    expect(presets.agents['novel-worldview']!.prefix).not.toContain('标注来源')
+    expect(presets.agents['novel-character']!.prefix).toContain('骨相')
+    expect(presets.agents['novel-character']!.prefix).not.toContain('动机、缺陷')
+    expect(presets.agents['novel-character']!.prefix).not.toContain('按需补建')
     // 大纲代理只立身份与品味：层级结构（总纲/卷纲/章纲）与写法由技能承载，人设不定义大纲结构
-    expect(presets.agents.outline!.prefix).not.toContain('总纲')
-    expect(presets.agents.outline!.prefix).not.toContain('卷纲')
-    expect(presets.agents.outline!.prefix).not.toContain('章纲')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('总纲')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('卷纲')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('章纲')
     // 内置人设只立角色：预估/推荐等做法归技能流程，人设不承载
-    expect(presets.agents.outline!.prefix).not.toContain('预估')
-    expect(presets.agents.outline!.prefix).not.toContain('推荐')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('预估')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('推荐')
     // 产物粒度与层级约束归 AGENTS.md 与技能：人设不写「按粒度交付 / 规定章数或卷数」这类交付契约
-    expect(presets.agents.outline!.prefix).not.toContain('按粒度交付')
-    expect(presets.agents.outline!.prefix).not.toContain('规定章数')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('按粒度交付')
+    expect(presets.agents['novel-outline']!.prefix).not.toContain('规定章数')
     // 全局基础只写环境纪律，不出现「不定义你的身份」类身份声明
     expect(presets.base).not.toContain('不定义你的身份')
     expect(presets.base).not.toContain('身份与职责')
@@ -363,7 +363,7 @@ describe('build-worldview 只交付最核心设定并与规划分工', () => {
 describe('正文代理提示词的语言硬边界', () => {
   it('人设只留品味判断：具体禁用词条归技能正文与冻结词库，人设不复述词表', async () => {
     const presets = parseAgentPresetsText(await readBundledAgentPresets())
-    const writer = presets.agents.writer!.prefix
+    const writer = presets.agents['novel-writer']!.prefix
     // 人设留品味：容不下空泛总结与身体反应套话
     expect(writer).toContain('空泛总结词')
     expect(writer).toContain('身体反应套话')
@@ -495,7 +495,7 @@ describe('文风方向出厂口径分工（通用底线归正文交付，连载�
   })
 
   it('工作空间指令的文风基线出厂骨架与技能同口径', async () => {
-    const instructions = await readBundleText(C().paths.workspaceInstructionsFile)
+    const instructions = C().paths.workspaceInstructionsSeedTemplates.novel
     expect(instructions).toContain('情感藏在动作与对白里')
     expect(instructions).toContain('喜怒哀乐用动作、身体反应与对白外化')
     expect(instructions).toContain('不用生僻字词与生造表达')
@@ -672,7 +672,7 @@ describe('技能正文承载平台作家课堂的投稿前自查口径', () => {
   })
 
   it('禁用名单三处同口径：工作空间指令、角色技能正文、包内脚本常量逐项相等', async () => {
-    const instructions = await readBundleText(C().paths.workspaceInstructionsFile)
+    const instructions = C().paths.workspaceInstructionsSeedTemplates.novel
     const { body } = await readSkill('build-character')
     const script = (await readFile(join(skillsDir, 'build-character', 'scripts', 'name-check.mjs'), 'utf-8'))
       .replaceAll('\r\n', '\n')
@@ -697,7 +697,7 @@ describe('技能正文承载平台作家课堂的投稿前自查口径', () => {
   })
 
   it('工作空间指令的「文字硬底线」节与技能同口径（与文风基线分开：底线不可替换）', async () => {
-    const instructions = await readBundleText(C().paths.workspaceInstructionsFile)
+    const instructions = C().paths.workspaceInstructionsSeedTemplates.novel
     expect(instructions).toContain('## 文字硬底线')
     // 底线与风格取向必须显式分开：作者可以整节替换文风基线，但底线不随之失效
     expect(instructions).toContain('本节不是风格偏好')

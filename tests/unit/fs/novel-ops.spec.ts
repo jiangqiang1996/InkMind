@@ -158,8 +158,8 @@ describe('createNovel', () => {
     const novel = await createNovel(workspaceRoot, { name: '测试' }, recordsPath)
     const instructions = await readFile(join(novel.path, 'AGENTS.md'), 'utf-8')
     expect(instructions).toContain('# 测试')
-    expect(instructions).toContain('本文件是本作品专属的项目指令')
-    expect(instructions).toContain('本作品专属约定')
+    expect(instructions).toContain('本文件是这本小说项目的专属项目指令')
+    expect(instructions).toContain('只有小说领域技能对本项目代理可见')
   })
 
   it('作者名非空时落记录，空串与缺省都不落字段（消费方回退全局默认作者名）', async () => {

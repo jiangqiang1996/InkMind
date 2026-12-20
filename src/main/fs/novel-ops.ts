@@ -306,7 +306,7 @@ async function seedScreenplayTrack(novelPath: string): Promise<string[]> {
 }
 
 // 新建作品（小说 / 剧本两套完全独立的目录结构；目录名=随机 ID 终身不变，name 仅展示可后改、允许重名）。
-// kind 创建时固化，不能互相转换；选择 sourceNovelId 时把来源作品必要产物复制到新项目 资料库/来源小说|来源剧本。
+// kind 创建时固化，不能互相转换；选择 sourceNovelId 时把来源作品必要产物复制到新项目 资料库/来源参考。
 export async function createNovel(workspaceRoot: string, data: {
   name?: string
   author?: string
@@ -347,11 +347,11 @@ export async function createNovel(workspaceRoot: string, data: {
     // 标题用展示名；后续改名不回写本文件——用户可编辑文件所有权归用户）
     const instructionsPath = join(novelPath, C().paths.workspaceInstructionsFile)
     assertCanonicalPathWithinRoot(novelPath, instructionsPath, { allowMissing: true, blockConfig: true })
-    await writeFile(instructionsPath, C().paths.workspaceInstructionsSeedTemplate.replace('{name}', () => name), { encoding: 'utf-8', flag: 'wx' })
+    await writeFile(instructionsPath, C().paths.workspaceInstructionsSeedTemplates[kind].replace('{name}', () => name), { encoding: 'utf-8', flag: 'wx' })
     // 剧本项目骨架：设计/剧本设定、设计/角色设计、设计/视觉资产、伏笔/连续性台账（已存在不覆盖）
     if (kind === 'screenplay') await seedScreenplayTrack(novelPath)
 
-    // 跨类型创作补偿：基于已有反类型作品复制必要产物到 资料库/来源小说|来源剧本
+    // 跨类型创作补偿：基于已有反类型作品复制必要产物到 资料库/来源参考
     const sourceId = typeof data.sourceNovelId === 'string' ? data.sourceNovelId.trim() : ''
     if (sourceId) {
       const records = await readLocalRecords(recordsPath)

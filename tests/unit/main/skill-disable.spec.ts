@@ -110,22 +110,22 @@ describe('通用代理全集豁免', () => {
   it('已安装技能全部可见，含第三方技能（复制进目录即生效）', async () => {
     await writeSkill('alpha')
     await writeSkill('third-party')
-    await writeBindings({ writer: ['alpha'] })
-    expect((await resolveSkillsForAgent(agentDir, 'general')).map(skill => skill.id).sort()).toEqual(['alpha', 'third-party'])
+    await writeBindings({ 'novel-writer': ['alpha'] })
+    expect((await resolveSkillsForAgent(agentDir, 'novel-general')).map(skill => skill.id).sort()).toEqual(['alpha', 'third-party'])
   })
 
   it('通用代理同样受停用门控：停用后从全集里消失', async () => {
     await writeSkill('alpha')
     await writeSkill('beta')
     await setSkillDisabled(agentDir, 'beta', true)
-    expect((await resolveSkillsForAgent(agentDir, 'general')).map(skill => skill.id)).toEqual(['alpha'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-general')).map(skill => skill.id)).toEqual(['alpha'])
   })
 
   it('绑定文件不保存 general 行', async () => {
-    await saveSkillBindings(agentDir, { general: ['alpha'], writer: ['alpha'] })
+    await saveSkillBindings(agentDir, { 'novel-general': ['alpha'], 'novel-writer': ['alpha'] })
     const bindings = await loadSkillBindings(agentDir)
-    expect(bindings.general).toBeUndefined()
-    expect(bindings.writer).toEqual(['alpha'])
+    expect(bindings['novel-general']).toBeUndefined()
+    expect(bindings['novel-writer']).toEqual(['alpha'])
   })
 })
 
@@ -163,7 +163,7 @@ describe('停用清单的生命周期', () => {
   it('绑定保存不连带清空停用清单（停用是独立裁决）', async () => {
     await writeSkill('alpha')
     await setSkillDisabled(agentDir, 'alpha', true)
-    await saveSkillBindings(agentDir, { writer: ['alpha'] })
+    await saveSkillBindings(agentDir, { 'novel-writer': ['alpha'] })
     expect(await loadDisabledSkills(agentDir)).toEqual(['alpha'])
   })
 
@@ -192,7 +192,7 @@ describe('停用清单的生命周期', () => {
       'utf-8',
     )
     expect(await loadDisabledSkills(agentDir)).toEqual([])
-    expect((await resolveSkillsForAgent(agentDir, 'general')).map(skill => skill.id)).toEqual(['alpha'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-general')).map(skill => skill.id)).toEqual(['alpha'])
   })
 })
 
@@ -200,10 +200,10 @@ describe('停用的多路消费点同口径', () => {
   it('停用后从代理可见技能中彻底消失（覆盖目录发布 / 斜杠查询 / 脚本执行三处）', async () => {
     await writeSkill('alpha')
     await writeSkill('beta')
-    await writeBindings({ writer: ['alpha', 'beta'] })
+    await writeBindings({ 'novel-writer': ['alpha', 'beta'] })
     await setSkillDisabled(agentDir, 'beta', true)
     // resolveSkillsForAgent 是三处消费方的唯一入口：skill 工具目录、斜杠查询、run_skill_script 绑定门控
-    expect((await resolveSkillsForAgent(agentDir, 'writer')).map(skill => skill.id)).toEqual(['alpha'])
+    expect((await resolveSkillsForAgent(agentDir, 'novel-writer')).map(skill => skill.id)).toEqual(['alpha'])
   })
 
   it('停用条目不随停用而从磁盘消失（文件保留，可随时恢复）', async () => {

@@ -141,7 +141,7 @@ function agentLabel(agentId: string): string {
   if (agentId in builtinLabelMap) return builtinLabelMap[agentId as AgentId]
   return customAgents.agents.find(agent => agent.id === agentId)?.name ?? agentId
 }
-const activeAgent = ref<string>(C().agents.generalId)
+const activeAgent = ref<string>(C().agents.novelGeneralId)
 
 /** 编辑草稿：整表本地编辑（切代理不丢其他代理的未保存修改），点保存一次性提交；
  *  dirty 同步/重建/上下移/重试/保存失败消费样板经 useOrderedDraftList（与 SelectionActionsPanel 共用），

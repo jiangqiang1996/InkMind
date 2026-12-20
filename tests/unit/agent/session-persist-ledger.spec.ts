@@ -41,16 +41,16 @@ describe('会话持久键台账', () => {
 
   it('只收合法条目：inkmind:<本书>:: 前缀、双冒号与代理 id 缺一即剔除', async () => {
     await writeFile(ledgerPath(), JSON.stringify({
-      good: { persistKey: 'inkmind:n1::s1::general', agentId: 'general' },
-      'bad-prefix': { persistKey: '/etc/passwd', agentId: 'writer' },
-      'bad-shape': { persistKey: 'inkmind:n1', agentId: 'writer' },
+      good: { persistKey: 'inkmind:n1::s1::general', agentId: 'novel-general' },
+      'bad-prefix': { persistKey: '/etc/passwd', agentId: 'novel-writer' },
+      'bad-shape': { persistKey: 'inkmind:n1', agentId: 'novel-writer' },
       'bad-agent': { persistKey: 'inkmind:n1::s1', agentId: '  ' },
-      'other-book': { persistKey: 'inkmind:n2::s1::general', agentId: 'general' },
+      'other-book': { persistKey: 'inkmind:n2::s1::general', agentId: 'novel-general' },
       'not-object': 42,
     }), 'utf-8')
     const ledger = await readSessionPersistLedger(cwd, 'n1')
     expect([...ledger.keys()]).toEqual(['good'])
-    expect(ledger.get('good')).toEqual({ persistKey: 'inkmind:n1::s1::general', agentId: 'general' })
+    expect(ledger.get('good')).toEqual({ persistKey: 'inkmind:n1::s1::general', agentId: 'novel-general' })
   })
 
   it('损坏 JSON：空台账并留痕（不阻断会话建立）', async () => {
@@ -61,8 +61,8 @@ describe('会话持久键台账', () => {
 
   it('写后读回：条目完整往返', async () => {
     const entries = new Map([
-      ['s1', { persistKey: 'inkmind:n1::s1::general', agentId: 'general' }],
-      ['s2', { persistKey: 'inkmind:n1::s2::fork-abc', agentId: 'writer' }],
+      ['s1', { persistKey: 'inkmind:n1::s1::general', agentId: 'novel-general' }],
+      ['s2', { persistKey: 'inkmind:n1::s2::fork-abc', agentId: 'novel-writer' }],
     ])
     await writeSessionPersistLedger(cwd, entries)
     expect(await readSessionPersistLedger(cwd, 'n1')).toEqual(entries)
