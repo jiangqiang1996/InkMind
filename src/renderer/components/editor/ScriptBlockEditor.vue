@@ -173,6 +173,10 @@
                 <option value="sfx">音效</option>
                 <option value="music">音乐</option>
                 <option value="shot">镜头</option>
+                <option value="art">美术</option>
+                <option value="styling">造型</option>
+                <option value="prop">道具</option>
+                <option value="vfx">特效</option>
                 <option value="transition">转场</option>
                 <option value="note">备注</option>
               </select>
@@ -246,6 +250,10 @@
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'sfx')">+ 音效</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'music')">+ 音乐</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'shot')">+ 镜头</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'art')">+ 美术</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'styling')">+ 造型</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'prop')">+ 道具</button>
+            <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'vfx')">+ 特效</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'transition')">+ 转场</button>
             <button type="button" class="sbe-chip" :disabled="locked" @click="addBlock(sceneIndex, 'note')">+ 备注</button>
             <span class="sbe-scene-actions-spacer" />
@@ -468,6 +476,10 @@ function placeholderOf(type: ScriptBlock['type']): string {
   if (type === 'sfx') return '音效，如：雷声、门轴轻响'
   if (type === 'music') return '音乐，如：低沉钢琴渐入'
   if (type === 'shot') return '镜头/景别，如：特写 掌心断木屑'
+  if (type === 'art') return '美术/场景/灯光，如：残破石台，晨雾，冷灰天光'
+  if (type === 'styling') return '造型/声线，如：少年，灰布短打，左肩渗血，声线清哑'
+  if (type === 'prop') return '道具，如：断裂黑铁剑，剑身蛛纹，握在右手'
+  if (type === 'vfx') return '特效，如：剑纹亮起，金光沿手臂游走'
   return '动作/画面'
 }
 
@@ -509,6 +521,8 @@ function moveBlock(sceneIndex: number, blockIndex: number, direction: -1 | 1): v
 }
 
 function onBlockTypeChange(block: ScriptBlock): void {
+  // 切换块类型时回到该类型标准标签；解析出的别名标签（画外音/灯光等）只在原类型下保留
+  block.label = undefined
   if (block.type === 'dialogue' && block.character === undefined) block.character = ''
   emitChange()
 }

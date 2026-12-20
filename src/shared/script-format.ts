@@ -5,6 +5,7 @@
 // - 单元头〔集〕/〔幕〕/〔片〕承载标题与来源指纹；场次头「场N [修饰] 内景 地点 时间」；
 //   动作写「> 内容」；对白为「角色[（提示/画外音）]：台词」；独立表演提示写「（提示）」；
 //   旁白/画外音、字幕、音效、音乐、镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；
+//   制作级要素「美术：」「造型：」「道具：」「特效：」随正文导出，供拍摄/动漫制作只读正文即可执行；
 //   转场写「-> 内容」；粘贴稿中旧写法（△/▲/→ 或 动作：/转场：/切至：）仍宽容识别，落盘统一归一为 > / ->。
 // - 解析器对粘贴稿宽容（未标记行按动作兜底、缺失场号自动补号），对结构性错误给行号；
 //   写入工具在解析后用 normalizeScriptContent 归一，作者手编不强制改写。
@@ -19,7 +20,8 @@ import { parseWordRange, type WordRange } from './writing-range.js'
 /** 剧本单元类型（〔集〕/〔幕〕/〔片〕/〔场〕） */
 export type ScriptUnitKind = '集' | '幕' | '片' | '场' | '单元'
 
-/** 剧本块类型：动作、对白、独立表演提示、转场、备注、旁白、字幕、音效、音乐、镜头 */
+/** 剧本块类型：动作、对白、独立表演提示、转场、备注、旁白、字幕、音效、音乐、镜头，
+ *  以及制作级要素（美术/场景灯光、角色造型与声线、关键道具、视觉特效） */
 export type ScriptBlockType =
   | 'action'
   | 'dialogue'
@@ -31,6 +33,10 @@ export type ScriptBlockType =
   | 'sfx'
   | 'music'
   | 'shot'
+  | 'art'
+  | 'styling'
+  | 'prop'
+  | 'vfx'
 
 /** 来源/产物链接（路径为小说根下相对路径，POSIX 分隔；hash 为内容指纹前缀，可空） */
 export interface ScriptLinkRef {
@@ -166,6 +172,9 @@ const STRUCTURAL_LABELS = new Set([
   '改编自', '已小说化', '集', '幕', '片', '场', '单元',
   '旁白', '画外音', '内心独白', '独白', '内心', '画外', '字幕', '屏幕文字', '屏幕字幕', '画外字幕',
   '片头字幕', '片尾字幕', '花字', '音效', '效果音', '音乐', '配乐', '镜头', '景别', '运镜', '分镜',
+  '美术', '场景美术', '场景环境', '环境', '置景', '灯光', '光影', '光线',
+  '造型', '角色造型', '人物造型', '服装', '服装造型', '声线', '音色',
+  '道具', '关键道具', '特效', '视效', '视觉效果',
 ])
 const TIME_WORDS = new Set([
   '日', '夜', '晨', '昏', '早', '晚', '清晨', '早晨', '上午', '中午', '正午', '午后',
@@ -191,6 +200,10 @@ const ELEMENT_CUES: ReadonlyArray<{ type: ScriptBlockType; pattern: RegExp }> = 
   { type: 'sfx', pattern: /^(音效|效果音|SFX)[：:]\s*(.*)$/i },
   { type: 'music', pattern: /^(音乐|配乐|BGM|MUSIC)[：:]\s*(.*)$/i },
   { type: 'shot', pattern: /^(镜头|景别|运镜|分镜)[：:]\s*(.*)$/ },
+  { type: 'art', pattern: /^(美术|场景美术|场景环境|环境|置景|灯光|光影|光线)[：:]\s*(.*)$/ },
+  { type: 'styling', pattern: /^(造型|角色造型|人物造型|服装|服装造型|声线|音色)[：:]\s*(.*)$/ },
+  { type: 'prop', pattern: /^(道具|关键道具)[：:]\s*(.*)$/ },
+  { type: 'vfx', pattern: /^(特效|视效|视觉效果|VFX)[：:]\s*(.*)$/i },
 ]
 const CUE_DEFAULT_LABELS: Partial<Record<ScriptBlockType, string>> = {
   narration: '旁白',
@@ -198,6 +211,10 @@ const CUE_DEFAULT_LABELS: Partial<Record<ScriptBlockType, string>> = {
   sfx: '音效',
   music: '音乐',
   shot: '镜头',
+  art: '美术',
+  styling: '造型',
+  prop: '道具',
+  vfx: '特效',
 }
 const LINK_HASH_RE = /^[0-9a-f]{6,64}$/i
 
@@ -686,7 +703,8 @@ function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
       } else if (block.type === 'narration') {
         dialogueWords += blockWords(block)
       } else if (block.type === 'action' || block.type === 'parenthetical' || block.type === 'subtitle'
-        || block.type === 'sfx' || block.type === 'music' || block.type === 'shot') {
+        || block.type === 'sfx' || block.type === 'music' || block.type === 'shot'
+        || block.type === 'art' || block.type === 'styling' || block.type === 'prop' || block.type === 'vfx') {
         actionWords += blockWords(block)
       }
     }

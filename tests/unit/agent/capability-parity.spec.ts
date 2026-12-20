@@ -52,7 +52,7 @@ const OFFICIAL_FILE_TOOLS = ['read', 'write', 'edit']
 const DSH_TOOL_NAMES = [
   'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort',
   'script', 'run_skill_script', 'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles',
-  'get_current_file', 'get_selection', 'humanize_text', 'detect_ai_text', 'rename_scan',
+  'get_selection', 'humanize_text', 'detect_ai_text', 'rename_scan',
 ]
 
 /** 内置全局助手可用的工具名（自注册面 ∪ 官方文件工具 ∪ 内置 dsh-tools） */

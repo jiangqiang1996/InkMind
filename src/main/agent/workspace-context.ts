@@ -78,6 +78,15 @@ export function injectReadPolicy(
   systemPrompt.section({ name: 'inkmind:read-policy', order: C().limits.readPolicyOrder, text })
 }
 
+/** 共享注入点：把任务范围策略注册为系统提示段（优先级 limits.taskScopePolicyOrder，位于读取范围之前）。 */
+export function injectTaskScopePolicy(
+  systemPrompt: SystemPromptSectionSink,
+  text: string | null,
+): void {
+  if (text === null || text.length === 0) return
+  systemPrompt.section({ name: 'inkmind:task-scope-policy', order: C().limits.taskScopePolicyOrder, text })
+}
+
 /**
  * 构建章节字数硬约束文本：静态文案，不再携带区间数值。
  * 区间是运行期事实，由 count_words、章节写入/提交回执与 script（action=inspect）自动核对；宿主只负责讲清口径与工具用法。

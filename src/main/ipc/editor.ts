@@ -2,7 +2,8 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import { join, basename, extname, posix } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat, rename as fsRename, rm as fsRm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat, rename as fsRename, rm as fsRm, mkdtemp } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, importExternalEntries, resolveEntryAbsPath } from '../fs/file-ops.js'
@@ -241,6 +242,51 @@ async function recordEntryPathChange(windowManager: WindowManager, event: Electr
   }
 }
 
+const SCRIPT_PDF_TIMEOUT_MS = 60_000
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms)
+    promise.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) },
+    )
+  })
+}
+
+/** 隐藏窗口打印剧本 PDF：先把 HTML 落到独立临时目录再 loadFile，避开 data: URL 长度/编码上限；
+ *  各阶段设 60 秒上限，窗口在 finally 销毁并清理临时目录，失败不留下悬挂打印任务。 */
+async function renderScriptPdf(html: string): Promise<Buffer> {
+  const tempDir = await mkdtemp(join(tmpdir(), 'inkmind-script-pdf-'))
+  const htmlPath = join(tempDir, 'script.html')
+  try {
+    await fsWriteFile(htmlPath, html, 'utf-8')
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } })
+    try {
+      win.webContents.setBackgroundThrottling(false)
+      await withTimeout(win.loadFile(htmlPath), SCRIPT_PDF_TIMEOUT_MS, '加载剧本版式超时')
+      await withTimeout(
+        win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true'),
+        SCRIPT_PDF_TIMEOUT_MS,
+        '等待剧本字体就绪超时',
+      ).catch(() => true)
+      return await withTimeout(
+        win.webContents.printToPDF({
+          printBackground: true,
+          pageSize: 'A4',
+          margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
+        }),
+        SCRIPT_PDF_TIMEOUT_MS,
+        '生成剧本 PDF 超时',
+      )
+    } finally {
+      if (!win.isDestroyed()) win.destroy()
+    }
+  } finally {
+    await fsRm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 export function registerEditorIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.EDITOR_READ_TREE, async event => {
     const novelId = resolveNovelId(windowManager, event)
@@ -401,15 +447,8 @@ export function registerEditorIpc(windowManager: WindowManager): void {
       await writeTextAtomically(save.filePath, scriptToHtml(doc, { title: doc.header.title, author }))
     } else {
       const html = scriptToHtml(doc, { title: doc.header.title, author })
-      const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } })
       try {
-        await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-        await win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true')
-        const pdf = await win.webContents.printToPDF({
-          printBackground: true,
-          pageSize: 'A4',
-          margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
-        })
+        const pdf = await renderScriptPdf(html)
         // 二进制 PDF 同样走临时文件 + rename：生成/落盘中失败不截断既有导出文件
         const tempPdf = `${save.filePath}.tmp-${randomUUID()}`
         try {
@@ -419,8 +458,9 @@ export function registerEditorIpc(windowManager: WindowManager): void {
           await fsRm(tempPdf, { force: true }).catch(() => undefined)
           throw error
         }
-      } finally {
-        if (!win.isDestroyed()) win.destroy()
+      } catch (error) {
+        writeLog('error', 'editor', `剧本 PDF 导出失败: ${describeError(error)}`)
+        throw error
       }
     }
     return { canceled: false as const, success: true, path: save.filePath, format }

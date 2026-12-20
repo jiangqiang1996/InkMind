@@ -167,3 +167,22 @@ test('R7 and chat R1/R3: AI panel exposes scope controls', async () => {
   await expect(scopeDialog).toBeHidden()
   await expect(workspace.locator('.chat-composer-scope')).toContainText(scopeFileName)
 })
+
+test('R7 and chat R1/R3: explicit attach-current-file mounts the active editable file', async () => {
+  if (workspace.isClosed()) await openWorkspace()
+  if (await workspace.locator('.workspace-panel.open').count() === 0) {
+    await workspace.getByRole('button', { name: 'AI 助手' }).click()
+  }
+  const panel = workspace.locator('.workspace-panel.open')
+  await expect(panel).toBeVisible()
+  // 切到前序用例打开的 总纲/补充设定.md 标签（上一用例新建的 范围设定.md 已挂载，
+  // 当前按钮随之禁用是「已挂载」的正确表现）；右栏不自动感知打开文件，需显式点「引用当前文件」
+  await workspace.locator('.file-tab').filter({ hasText: '补充设定.md' }).click()
+  const attach = workspace.getByTestId('attach-current-file-btn')
+  await expect(attach).toBeVisible()
+  await expect(attach).toBeEnabled()
+  await attach.click()
+  await expect(panel.locator('.chat-composer-scope')).toContainText('补充设定.md')
+  // 已挂载后按钮禁用，避免重复加入同一文件
+  await expect(attach).toBeDisabled()
+})

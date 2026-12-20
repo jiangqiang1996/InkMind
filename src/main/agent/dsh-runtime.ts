@@ -67,10 +67,11 @@ import {
 } from './dsh-tools.js'
 import { discardDraftsForTask } from './chapter-draft.js'
 import { bootHarnessTree } from './harness-profile.js'
-import { buildWordCountPolicy, injectDirectoryGuide, injectReadPolicy, injectWordCountPolicy, injectWritingPolicy } from './workspace-context.js'
+import { buildWordCountPolicy, injectDirectoryGuide, injectReadPolicy, injectTaskScopePolicy, injectWordCountPolicy, injectWritingPolicy } from './workspace-context.js'
 import { literalizePromptVariables } from './prompt-literal.js'
 import { isRecord } from '../../shared/record.js'
 import { buildReadPolicyText } from './read-policy.js'
+import { buildTaskScopePolicyText } from './task-scope-policy.js'
 import { fileOutputInstructionFor } from './file-output-instruction.js'
 import type { WorkflowSessionBinding } from '../../shared/types/workflow.js'
 import type { AgentHandle } from '@deepseek-ai/dsh-agent'
@@ -1603,6 +1604,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       .filter(name => !(parentIdentity.readonlySession === true && readonlyDeniedTool(name)))
     // AGENTS.md 指令（全局 + 项目级）由 agent-instructions 插件按 agent/pre-step 统一注入，
     // 子代理会话同样命中该生命周期，此处只补 InkMind 专属的目录指南与技能可见性门控
+    injectTaskScopePolicy(agent.ctx.systemPrompt, childPromptTools.length > 0 ? parentIdentity.taskScopePolicyText ?? null : null)
     injectReadPolicy(agent.ctx.systemPrompt, childPromptTools.length > 0 ? parentIdentity.readPolicyText ?? null : null)
     injectDirectoryGuide(agent.ctx.systemPrompt, parentIdentity.directoryGuide ?? null)
     // 代理 persona 经官方行挂到子会话作用域（官方 spawn 只建 agent，作用域段必须由宿主自己挂）
@@ -1723,6 +1725,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       ...(parentIdentity.onRead ? { onRead: parentIdentity.onRead } : {}),
       ...(parentIdentity.getWriteBaseline ? { getWriteBaseline: parentIdentity.getWriteBaseline } : {}),
       ...(parentIdentity.onFileCommitted ? { onFileCommitted: parentIdentity.onFileCommitted } : {}),
+      ...(parentIdentity.taskScopePolicyText ? { taskScopePolicyText: parentIdentity.taskScopePolicyText } : {}),
       ...(parentIdentity.readPolicyText ? { readPolicyText: parentIdentity.readPolicyText } : {}),
       // 技能族可见性随父继承：子代理不获得父所无的技能工具面
       skillToolsVisible: parentIdentity.skillToolsVisible,
@@ -2384,6 +2387,9 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const readPolicyText = agentId && promptTools.length > 0
     ? buildReadPolicyText(agentId, { interactive: !unattended })
     : null
+  const taskScopePolicyText = agentId && promptTools.length > 0
+    ? buildTaskScopePolicyText({ interactive: !unattended })
+    : null
   // 章节字数硬约束：count_words 未授权时注入点收 null（原文案会教授工具用法，
   // 属越权感知）。文本本身恒组装（调用形状稳定，便于诊断与测试），是否进系统提示由工具面裁决。
   const rawWordCountPolicy = buildWordCountPolicy(projectKind ?? null)
@@ -2431,6 +2437,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       ...(options.workflow ? { workflowScope: options.workflow } : {}),
       directoryGuide: directoryGuide ?? undefined,
       toolDomain: sessionDomain,
+      ...(taskScopePolicyText ? { taskScopePolicyText } : {}),
       ...(readPolicyText ? { readPolicyText } : {}),
       // 代理采样温度：随身份下发，子代理身份桥同步继承（同一 agentId 的委派会话同温度）
       ...(modelCall.temperature === undefined ? {} : { temperature: modelCall.temperature }),
@@ -2602,7 +2609,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
           const code = typeof rawCode === 'string' ? rawCode : undefined
           runError = { message, ...(code ? { code } : {}) }
         })
-        // 读取范围先行：persona 之后、目录指南与工具段之前的硬边界；工具权限不变
+        // 任务范围与读取范围先行：persona 之后、目录指南与工具段之前的硬边界；工具权限不变
+        injectTaskScopePolicy(agentCtx.systemPrompt, taskScopePolicyText)
         injectReadPolicy(agentCtx.systemPrompt, readPolicyText)
         // 正文格式与产物冲突优先级：宿主常量承载的硬规则，覆盖存量工作空间（AGENTS.md 不再随包更新）
         injectWritingPolicy(agentCtx.systemPrompt, projectKind ?? null)

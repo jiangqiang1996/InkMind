@@ -14,8 +14,8 @@
  * 4. 委派工具族（constants.agents.delegationToolNames）只授予通用代理（同表显式勾选）
  *    与列表窗全局助手，其余内置代理恒无；
  * 5. 技能族两个工具随绑定表逐代理勾选（出厂全给，可见性再由技能绑定门控二次裁决）；
- * 6. get_current_file 授予全部内置代理（含列表窗 global——跨书委派会话的 novelId 是目标小说，
- *    能问到该书工作台的选中项，「未上报」由 channel_not_ready 表达）；
+ * 6. 当前文件工具已退役：不存在「读取当前打开/选中文件」工具，右栏不感知编辑器焦点，
+ *    浮窗绑定文件由宿主直接注入会话上下文；
  * 7. 表里的每个代理 id 都是已注册的内置代理，技能 id 都是已安装的出厂技能，停用清单出厂为空；
  * 8. 常量真源：退役键（paths 的三张矩阵文件与提案目录、agents 的工具词表与能力项）一个都不留，
  *    paths.toolBindingsFile / mcpServer 段与三条 MCP_SERVER_* 频道齐备。
@@ -52,10 +52,10 @@ const screenplayGeneralId = C().agents.screenplayGeneralId
 const globalId = C().globalAssistant.agentId
 const delegationToolNames = [...C().agents.delegationToolNames] as string[]
 const skillToolNames = [...C().agents.skillToolNames] as string[]
-const novelAgentIds = Object.keys(C().agents.labels).filter(id => id !== globalId)
 
-/** 退役工具名：写入一律直写，提案工具已不存在；自研单名 shell 已由官方 pwsh/bash 平台对替代，任何绑定行都不得再出现 */
-const RETIRED_TOOL_NAMES = ['propose_file_change', 'shell']
+/** 退役工具名：写入一律直写，提案工具已不存在；自研单名 shell 已由官方 pwsh/bash 平台对替代；
+ *  当前文件工具已退役（右栏不感知当前文件，浮窗绑定由宿主注入），任何绑定行都不得再出现 */
+const RETIRED_TOOL_NAMES = ['propose_file_change', 'shell', 'get_current_file']
 
 describe('出厂配置表集合与通用代理豁免', () => {
   it('出厂 agents 目录只有三张全量表（矩阵与能力表已退役）', async () => {
@@ -200,24 +200,26 @@ describe('按交付范围差异化的工具授予面', () => {
   })
 })
 
-describe('当前选中文件工具的授予面', () => {
-  it('所有小说内部工作空间的代理都持有 get_current_file', () => {
-    // 「当前内容」是环境事实，任何在小说工作台里干活的代理都可能接到「改一下当前正文」这类请求，
-    // 少授一个代理就等于该代理只能靠猜。列表窗全局助手例外：它的工作台没有目录树，语义不存在。
-    const granted = novelAgentIds
-      .filter(id => id === generalId || (toolBindings.bindings[id] ?? []).includes('get_current_file'))
-      .sort()
-    expect(granted).toEqual([...novelAgentIds].sort())
+describe('当前文件工具已退役', () => {
+  it('全部内置代理（含列表窗全局助手）都不再绑定 get_current_file', () => {
+    for (const agentId of Object.keys(C().agents.labels)) {
+      expect(toolBindings.bindings[agentId], `${agentId} 仍绑定已退役的 get_current_file`).not.toContain('get_current_file')
+    }
   })
 
-  it('列表窗全局助手也持有 get_current_file：委派会话的 novelId 是目标小说，能读到该书工作台的选中项', () => {
-    // 跨书委派会话跑在目标小说域（global-delegate 换 novelId 建会话），镜像按 novelId 留，
-    // 故列表窗发起的委派能问到目标小说工作台当前选中项；真正的「未上报」由 channel_not_ready 表达。
-    expect(toolBindings.bindings[globalId]).toContain('get_current_file')
+  it('工具标签表与分组表不再保留 get_current_file 条目', () => {
+    expect(C().agents.toolLabels.get_current_file).toBeUndefined()
+    expect(C().agents.groupOf.get_current_file).toBeUndefined()
   })
 
-  it('get_current_file 在工具标签表里有中文名（面板按标签展示，不回落工具名）', () => {
-    expect(C().agents.toolLabels.get_current_file).toBeTruthy()
+  it('任务范围策略出厂口径：右栏不读取当前文件、对话上下文优先、批量确认阈值存在', () => {
+    const policy = C().agents.taskScopePolicy
+    expect(policy.confirmFileThreshold).toBeGreaterThan(0)
+    expect(policy.rules).toContain('对话上下文')
+    expect(policy.rules).toContain('引用当前文件')
+    expect(policy.rules).toContain('{threshold}')
+    expect(policy.unattendedRules).toContain('不向用户提问')
+    expect(policy.floatingBindingTemplate).toContain('{path}')
   })
 })
 

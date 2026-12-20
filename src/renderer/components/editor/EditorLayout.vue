@@ -551,6 +551,18 @@
               <button
                 class="ink-scope-action"
                 type="button"
+                :aria-label="SCOPE_BAR.currentFileAria"
+                :title="currentFileScopeTitle"
+                :disabled="!canAttachCurrentFile"
+                data-testid="attach-current-file-btn"
+                @click="attachCurrentFileToScope"
+              >
+                <n-icon size="14"><FilePlus /></n-icon>
+                <span>{{ SCOPE_BAR.currentFileLabel }}</span>
+              </button>
+              <button
+                class="ink-scope-action"
+                type="button"
                 :aria-label="SCOPE_BAR.workspaceAria"
                 :title="SCOPE_BAR.workspaceTitle"
                 @click="pickWorkspaceScope"
@@ -1947,30 +1959,6 @@ function revealPathInTree(path: string, forceSidebar = true) {
 function syncTreeSelectionTo(path: string) {
   revealPathInTree(path, false)
 }
-
-/** 启动时补报一次当前选中（小说窗口的目录树可能在 IPC 通道建立前就已恢复出选中项） */
-onMounted(() => { reportCurrentFileSelection(editor.selectedPath) })
-
-/**
- * 选中项上报（get_current_file 工具的数据源）。
- *
- * 单一上报点：watch editor.selectedPath —— 点树（selectNode 各分支）、切文件标签
- * （selectTab 的 syncTreeSelectionTo）、拖动移动（store 改写路径）三条改动路径都经它，
- * 无需各自分别上报。主进程按小说窗口留镜像，工具读镜像。
- *
- * 失败只留痕：上报是后台同步，通道不可用不该打断用户手上的编辑动作。
- */
-async function reportCurrentFileSelection(path: string | null): Promise<void> {
-  try {
-    const result = await window.inkmind.agent.setCurrentFile({ path }) as { accepted?: boolean }
-    if (result?.accepted === false) {
-      console.warn('[EditorLayout] 当前选中文件上报被拒（路径形状非法）:', path)
-    }
-  } catch (error) {
-    console.warn('[EditorLayout] 当前选中文件上报失败:', describeThrown(error))
-  }
-}
-watch(() => editor.selectedPath, path => { void reportCurrentFileSelection(path) })
 
 function handleEditorFind() {
   // 右键菜单「查找替换」：展开替换行（IDEA Ctrl+R 语义）
@@ -3495,6 +3483,32 @@ function handleTaskBarAbort() {
 }
 
 
+/** 右栏不感知编辑器当前打开文件：显式「引用当前文件」按钮把活动可编辑标签挂载进本轮上下文，
+ *  与工作空间选文件走同一 fileScope 授权链路；无打开文件或已挂载时按钮禁用 */
+const currentFileScopePath = computed(() => editor.activeFilePath)
+const currentFileInScope = computed(() => {
+  const path = currentFileScopePath.value
+  return path !== undefined && chat.fileScope.some(item => item.path === path)
+})
+const canAttachCurrentFile = computed(() => currentFileScopePath.value !== undefined && !currentFileInScope.value)
+const currentFileScopeTitle = computed(() => {
+  if (currentFileScopePath.value === undefined) return SCOPE_BAR.currentFileUnavailableTitle
+  if (currentFileInScope.value) return SCOPE_BAR.currentFileAttachedTitle
+  return SCOPE_BAR.currentFileTitle
+})
+
+async function attachCurrentFileToScope() {
+  const path = editor.activeFilePath
+  if (!path || chat.fileScope.some(item => item.path === path)) return
+  const hadScope = chat.fileScope.length > 0
+  const previousScope = chat.fileScope.map(item => ({ ...item }))
+  const previousSelectionId = chat.contextSelectionId
+  chat.addFileScope([{ path, source: 'workspace', kind: 'file', label: baseName(path) }])
+  if (!await refreshContextSelection(hadScope)) {
+    chat.replaceFileScope(previousScope, previousSelectionId)
+  }
+}
+
 async function pickWorkspaceScope() {
   workspaceScopeCheckedKeys.value = chat.fileScope
     .filter(file => file.source === 'workspace')
@@ -3637,8 +3651,7 @@ function confirmDelete(name: string, node?: FileTreeNodeData) {
 }
 const contextMenu = useContextMenu({
   loadTree: async () => { await refreshTree() },
-  // 合成根（'.'）不是树上的真实节点：写进选中态会让整棵树失去高亮，
-  // 并触发一次必然被主进程拒绝的 get_current_file 上报（'.' 不是合法相对路径）
+  // 合成根（'.'）不是树上的真实节点：写进选中态会让整棵树失去高亮
   selectPath: path => { if (path !== '.') editor.selectedPath = path },
   message: { error: message.error, warning: message.warning },
   status,

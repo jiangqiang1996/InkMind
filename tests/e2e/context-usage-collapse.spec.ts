@@ -104,10 +104,10 @@ test.describe('上下文用量条折叠', () => {
 })
 
 test.describe('上下文挂载入口落位（输入区最底一排）', () => {
-  test('三个挂载入口同簇收在输入区最底一排，不占面板头部', async () => {
+  test('四个挂载入口同簇收在输入区最底一排，不占面板头部', async () => {
     const actions = workspace.locator('.chat-composer-scope-actions')
-    // 工作空间 / 外部文件 / 外部文件夹三枚挂载入口
-    await expect(actions.locator('.ink-scope-action')).toHaveCount(3)
+    // 引用当前文件 / 工作空间 / 外部文件 / 外部文件夹四枚挂载入口
+    await expect(actions.locator('.ink-scope-action')).toHaveCount(4)
     // 面板头部只剩折叠钮 + 标题 + 代理选择器 + 两个面板钮
     await expect(workspace.locator('.chat-panel-header .ink-scope-action')).toHaveCount(0)
   })
