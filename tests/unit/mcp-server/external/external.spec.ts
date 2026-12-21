@@ -55,20 +55,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
-const rangeState = vi.hoisted(() => ({ fail: false, screenplayFail: false }))
-vi.mock('../../../../src/main/settings/runtime-settings', () => ({
-  getChapterWordsSetting: vi.fn(async () => {
-    if (rangeState.fail) throw new Error('settings read failed')
-    return '1-100'
-  }),
-  getScreenplayRangesSetting: vi.fn(async () => {
-    if (rangeState.screenplayFail) throw new Error('screenplay settings read failed')
-    return {
-      seconds: '60-120',
-    }
-  }),
-}))
-
 const flavorState = vi.hoisted(() => ({ available: true }))
 vi.mock('../../../../src/main/skills/body-inspect-context', () => ({
   resolveFlavorLexicons: vi.fn(async () => ({
@@ -107,8 +93,17 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'inkmind-external-unit-'))
   await mkdir(join(root, '.inkmind'), { recursive: true })
   await writeFile(join(root, '.inkmind', 'app.json'), '{"novels":[]}', 'utf-8')
+  await writeFile(join(root, '.inkmind', 'writing-params.json'), JSON.stringify({
+    schemaVersion: 1,
+    params: { 'novel.chapterWords': { min: 1, max: 100 } },
+  }), 'utf-8')
   workspaceState.root = root
 })
+
+/** 写入/损坏全局写作参数 JSON（模拟读取异常回退出厂默认） */
+async function writeGlobalChapterParams(value: unknown): Promise<void> {
+  await writeFile(join(root, '.inkmind', 'writing-params.json'), typeof value === 'string' ? value : JSON.stringify(value), 'utf-8')
+}
 
 afterAll(() => {
   // 临时目录由 OS 清理；本测试不持有跨用例状态
@@ -209,6 +204,19 @@ describe('外部驱动模式能力集', () => {
     expect(layout.chapterWords.text).toBe('1-100')
     expect(layout.directories.length).toBeGreaterThan(0)
 
+    // 写作参数直接读取工具：结构化 JSON 回执（数值/单位/来源），不依赖设定文档
+    const wp = await tool('get_writing_params').run({ novelId: created.novelId }) as {
+      ok: boolean
+      scope: string
+      kind: string
+      params: Record<string, { min: number; max: number; unit: string; source: string }>
+    }
+    expect(wp).toMatchObject({ ok: true, scope: 'project', kind: 'novel' })
+    expect(wp.params).toEqual({
+      'novel.chapterWords': { min: 1, max: 100, unit: 'word', source: 'global' },
+    })
+    await expect(tool('get_writing_params').run({})).rejects.toThrow('小说')
+
     const instructions = await tool('get_instructions').run({ novelId: created.novelId, includeContent: true }) as {
       global: { path: string; exists: boolean; content?: string }
       project: { path: string; exists: boolean }
@@ -221,8 +229,8 @@ describe('外部驱动模式能力集', () => {
     expect(workflow.text).toContain('工作空间')
     expect(workflow.text).not.toContain('{{')
     await expect(tool('get_workflow').run({ workflow: 'nope' })).rejects.toThrow('未知流程')
-    // 写作参数读取工具已取消：参数融入具体工具回执，不再暴露独立读取工具
-    expect(externalCapabilities.map(item => item.name)).not.toContain('get_writing_params')
+    // 写作参数提供独立只读工具直接读取（结构化 JSON），不再要求模型从设定文档猜区间
+    expect(externalCapabilities.map(item => item.name)).toContain('get_writing_params')
 
     for (const kind of formatSpecKinds) {
       const spec = await tool('get_format_spec').run({ kind, novelId: created.novelId, name: '示例' }) as {
@@ -502,7 +510,7 @@ describe('外部驱动模式能力集', () => {
     expect(body).toContain('inspect_body')
     expect(body).toContain('"mode": "flavor"')
     expect(body).toContain('validate_file')
-    expect(body).not.toContain('get_writing_params')
+    expect(body).toContain('get_writing_params')
     expect(body).toContain('chapterWords')
     // 可选参数（如 volume）只能作为说明出现，不得内嵌进 JSON 调用示例——占位文本会被外部模型照抄进工具调用
     expect(body).not.toContain('"volume"')
@@ -623,8 +631,8 @@ describe('外部驱动模式能力集', () => {
     await writeFile(long, `第11章 长章\n\n　　${'字'.repeat(150)}\n`, 'utf-8')
     expect((await tool('validate_file').run({ path: long }) as { ok: boolean }).ok).toBe(false)
 
-    // 写作参数读取失败：layout 与 validate_file 都按出厂区间兜底（不阻断外部创作）
-    rangeState.fail = true
+    // 写作参数文件损坏：layout 与 count_words 都按出厂区间兜底（不阻断外部创作）
+    await writeGlobalChapterParams('{broken')
     const fallbackLayout = await tool('get_novel_layout').run({ novelId: novel.id }) as { chapterWords: { text: string } }
     expect(fallbackLayout.chapterWords.text).toBe(C().writing.defaultChapterWords)
     await tool('validate_file').run({ path: long })
@@ -634,7 +642,7 @@ describe('外部驱动模式能力集', () => {
     }
     expect(fallbackCount.chapterWords.text).toBe(C().writing.defaultChapterWords)
     expect(fallbackCount.autoRange).toBe('chapter')
-    rangeState.fail = false
+    await writeGlobalChapterParams({ schemaVersion: 1, params: { 'novel.chapterWords': { min: 1, max: 100 } } })
 
     const graphWithNodes = join(novel.path, C().dirNames.design, C().dirNames.characterDesign, '非法.rel')
     await writeFile(graphWithNodes, '{"version":1,"nodes":[],"exclude":[]}\n', 'utf-8')
@@ -1010,12 +1018,12 @@ describe('外部驱动模式能力集', () => {
       fsEdgeState.nonFileSuffix = ''
       fsEdgeState.failReadFileSuffix = ''
     }
-    rangeState.fail = true
+    await writeGlobalChapterParams('{broken')
     try {
       const fallbackStats = await tool('book_stats').run({ novelId: statsNovel.novelId }) as { chapterWords: { text: string } }
       expect(fallbackStats.chapterWords.text).toBe(C().writing.defaultChapterWords)
     } finally {
-      rangeState.fail = false
+      await writeGlobalChapterParams({ schemaVersion: 1, params: { 'novel.chapterWords': { min: 1, max: 100 } } })
     }
 
     // validate_file 对剧本：error 进 errors，warning 进 warnings；book_stats 只服务小说项目
@@ -1047,31 +1055,29 @@ describe('外部驱动模式能力集', () => {
     const rangeScriptPath = join(rangeBody, '0001-回退.script')
     await writeFile(rangeScriptPath, '〔集〕第1集 回退\n\n场1 内景 房间 夜\n人物：甲\n> 灯亮。\n甲：谁？\n', 'utf-8')
     const expectedRanges = effectiveScriptRanges()
-    rangeState.screenplayFail = true
-    try {
-      const fallbackLayout = await tool('get_novel_layout').run({ novelId: rangeScreenplay.novelId }) as {
-        screenplay?: { ranges: unknown }
-      }
-      expect(fallbackLayout.screenplay?.ranges).toEqual(expectedRanges)
-
-      const fallbackValidation = await tool('validate_file').run({ path: rangeScriptPath }) as {
-        kind: string
-        format?: { range?: { seconds: { min: number | null; max: number | null } } }
-      }
-      expect(fallbackValidation.kind).toBe('script')
-      expect(fallbackValidation.format?.range?.seconds).toMatchObject({
-        min: expectedRanges.seconds?.min ?? null,
-        max: expectedRanges.seconds?.max ?? null,
-      })
-
-      const fallbackCount = await tool('count_words').run({ path: rangeScriptPath }) as {
-        screenplay?: unknown
-        words?: number
-      }
-      expect(fallbackCount.screenplay).toBeUndefined()
-      expect(fallbackCount.words).toBeGreaterThan(0)
-    } finally {
-      rangeState.screenplayFail = false
+    // 项目写作参数文件为高版本不可识别：回退到工作空间默认/出厂默认（不崩、不覆盖）
+    await mkdir(join(rangeScreenplay.novelPath, '.inkmind'), { recursive: true })
+    await writeFile(join(rangeScreenplay.novelPath, '.inkmind', 'writing-params.json'), JSON.stringify({ schemaVersion: 99, overrides: {} }), 'utf-8')
+    const fallbackLayout = await tool('get_novel_layout').run({ novelId: rangeScreenplay.novelId }) as {
+      screenplay?: { ranges: unknown }
     }
+    expect(fallbackLayout.screenplay?.ranges).toEqual(expectedRanges)
+
+    const fallbackValidation = await tool('validate_file').run({ path: rangeScriptPath }) as {
+      kind: string
+      format?: { range?: { seconds: { min: number | null; max: number | null } } }
+    }
+    expect(fallbackValidation.kind).toBe('script')
+    expect(fallbackValidation.format?.range?.seconds).toMatchObject({
+      min: expectedRanges.seconds?.min ?? null,
+      max: expectedRanges.seconds?.max ?? null,
+    })
+
+    const fallbackCount = await tool('count_words').run({ path: rangeScriptPath }) as {
+      screenplay?: unknown
+      words?: number
+    }
+    expect(fallbackCount.screenplay).toBeUndefined()
+    expect(fallbackCount.words).toBeGreaterThan(0)
   }, 60000)
 })

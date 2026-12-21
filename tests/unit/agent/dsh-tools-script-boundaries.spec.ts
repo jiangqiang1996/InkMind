@@ -12,9 +12,10 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const { mockScript, mockNovelTargets } = vi.hoisted(() => ({
   mockScript: {
-    ranges: { seconds: '1-20000' } as {
-      seconds: string
+    ranges: { seconds: { min: 1, max: 20000 } } as {
+      seconds: { min: number; max: number }
     },
+    perProject: new Map<string, { seconds: { min: number; max: number } }>(),
   },
   mockNovelTargets: new Map<string, { cwd: string; relPath: string; novelId: string }>(),
 }))
@@ -27,13 +28,22 @@ vi.mock('electron', () => ({
   webContents: { getAllWebContents: () => [] },
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
-  return {
-    ...actual,
-    getScreenplayRangesSetting: async () => mockScript.ranges,
-  }
-})
+vi.mock('../../../src/main/settings/writing-params', () => ({
+  resolveScriptRanges: async (cwdArg?: string | null) => mockScript.perProject.get(cwdArg ?? '') ?? mockScript.ranges,
+  resolveProjectWritingParams: async (cwdArg?: string | null) => {
+    const resolved = mockScript.perProject.get(cwdArg ?? '') ?? mockScript.ranges
+    return {
+      schemaVersion: 1,
+      kind: 'screenplay',
+      revision: 'rev-test',
+      effective: { 'screenplay.episodeSeconds': resolved.seconds },
+      sources: { 'screenplay.episodeSeconds': 'global' },
+    }
+  },
+  resolveChapterWordRange: async () => ({ min: 2100, max: 2500 }),
+  buildProjectWritingParamsToolResult: async () => ({}),
+  buildGlobalWritingParamsToolResult: async () => ({}),
+}))
 
 vi.mock('../../../src/main/agent/novel-path.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/agent/novel-path.js')>()
@@ -105,7 +115,8 @@ async function writeProjectSettings(projectDir: string, markdown: string): Promi
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  mockScript.ranges = { seconds: '1-20000' }
+  mockScript.ranges = { seconds: { min: 1, max: 20000 } }
+  mockScript.perProject.clear()
   mockNovelTargets.clear()
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-boundaries-'))
   await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
@@ -119,7 +130,7 @@ afterEach(async () => {
 
 describe('script write：仅限制每集时长，不限制单场时长', () => {
   it('单场预计时长超过 30 秒不会触发区间失败', async () => {
-    mockScript.ranges = { seconds: '1-20000' }
+    mockScript.ranges = { seconds: { min: 1, max: 20000 } }
     const tool = createScriptTool()
     const longLines = Array.from({ length: 10 }, () => `> ${'雨点砸在窗棂上，屋里灯影摇晃，沈砚站在门口望着院中积水许久没有说话。'.repeat(3)}\n`).join('')
     const content = SAMPLE.replace('沈砚（低声）：把灯点上。', `${longLines}\n沈砚（低声）：把灯点上。`)
@@ -137,7 +148,7 @@ describe('script write：仅限制每集时长，不限制单场时长', () => {
   })
 
   it('单集时长越界时回执 notes 列出时长明细与区间', async () => {
-    mockScript.ranges = { seconds: '1-2' }
+    mockScript.ranges = { seconds: { min: 1, max: 2 } }
     const tool = createScriptTool()
     const out = JSON.parse(await tool.execute(
       { action: 'write', file_path: SCRIPT_REL, content: SAMPLE } as never,
@@ -153,7 +164,7 @@ describe('script write：仅限制每集时长，不限制单场时长', () => {
   })
 
   it('script action=limits 返回单集时长唯一硬约束与上限，明确单场不校验', async () => {
-    mockScript.ranges = { seconds: '60-120' }
+    mockScript.ranges = { seconds: { min: 60, max: 120 } }
     const tool = createScriptTool()
     const out = JSON.parse(await tool.execute(
       { action: 'limits' } as never,
@@ -192,6 +203,9 @@ describe('script inspect：跨项目 cwd 切换重置并刷新项目汇总', () 
       '- 单集时长：100-200 秒',
       '- 大纲分组：每 3 集一纲',
     ].join('\n'))
+
+    mockScript.perProject.set(projectA, { seconds: { min: 1, max: 5 } })
+    mockScript.perProject.set(projectB, { seconds: { min: 100, max: 200 } })
 
     const bookA = join(cwd, '书甲')
     const bookB = join(cwd, '书乙')

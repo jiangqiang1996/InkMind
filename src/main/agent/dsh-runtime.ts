@@ -2646,9 +2646,9 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         if (fileOutputInstructionText) {
           agentCtx.systemPrompt.context({ name: 'inkmind:file-output', order: C().limits.fileOutputOrder, text: fileOutputInstructionText })
         }
-        // 剧本正文代理专属：写稿前先调用 script action=limits 取当前生效的单集时长口径
+        // 剧本正文代理专属：写稿前先调用 get_writing_params 取当前生效的单集时长口径（结构化 JSON 真源）
         if (identity?.agentId === C().agents.screenplayWriterId
-          && promptTools.includes('script')
+          && promptTools.includes('get_writing_params')
           && C().writing.screenplayTimingInstruction) {
           agentCtx.systemPrompt.context({
             name: 'inkmind:screenplay-timing',

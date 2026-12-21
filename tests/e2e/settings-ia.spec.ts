@@ -246,15 +246,17 @@ test('B2: 拆分与迁移面板的副标题文案准确', async () => {
 
 // ==================== C. 空态一致性 ====================
 
-test('B3: 写作参数已并入模型工具页，章节与短剧区间变量可见', async () => {
+test('B3: 模型工具页独立展示工作空间默认写作参数（结构化 JSON 可读可改）', async () => {
   await gotoPanel('模型工具')
   const panel = settings.locator('.model-tools-panel')
   await expect(panel).toBeVisible({ timeout: 15_000 })
-  await expect(panel.getByTestId('builtin-tool-writing_params')).toBeVisible()
-  await expect(panel.getByTestId('builtin-var-writing_params-chapterWords-min')).toBeVisible()
-  await expect(panel.getByTestId('builtin-var-writing_params-episodeSeconds-min')).toBeVisible()
-  await expect(panel.getByTestId('builtin-var-writing_params-episodeWords-min')).toHaveCount(0)
-  await expect(panel.getByTestId('builtin-var-writing_params-sceneCount-min')).toHaveCount(0)
+  await expect(panel.getByTestId('writing-params-global')).toBeVisible()
+  await expect(panel.getByTestId('writing-params-global-chapterWords-min')).toBeVisible()
+  await expect(panel.getByTestId('writing-params-global-seconds-min')).toBeVisible()
+  // 旧内置工具变量卡与已下线的剧本字数/场数门槛不再出现
+  await expect(panel.getByTestId('builtin-tool-writing_params')).toHaveCount(0)
+  await expect(panel.getByTestId('writing-params-global-episodeWords-min')).toHaveCount(0)
+  await expect(panel.getByTestId('writing-params-global-sceneCount-min')).toHaveCount(0)
 })
 
 test('C1: 供应商空态无双重 padding（外层 margin 归零）', async () => {
@@ -353,10 +355,11 @@ test('D3: 模型工具页：三项工具卡（含写作参数），联网搜索�
   await gotoPanel('模型工具')
   const panel = settings.locator('.model-tools-panel')
   await expect(panel.locator('.n-spin-body, .mt-loading')).toHaveCount(0, { timeout: 15_000 })
-  // 三个工具卡片与裸工具名在场（写作参数并入后仍无独立设置页）
+  // 两张内置工具卡片与裸工具名在场；写作参数为独立 JSON 区块（无旧内置工具变量卡）
   await expect(panel.locator('[data-testid="builtin-tool-zhuque"]')).toBeVisible()
   await expect(panel.locator('[data-testid="builtin-tool-jiang_de_kuai"]')).toBeVisible()
-  await expect(panel.locator('[data-testid="builtin-tool-writing_params"]')).toBeVisible()
+  await expect(panel.locator('[data-testid="builtin-tool-writing_params"]')).toHaveCount(0)
+  await expect(panel.locator('[data-testid="writing-params-global"]')).toBeVisible()
   // 联网搜索与 workflow 无独立设置面：2.0 读全部工具目录会列出工具名/说明，但不应有内置开关卡或保存面
   await expect(panel.locator('[data-testid="builtin-tool-web_search"]')).toHaveCount(0)
   await expect(panel.locator('[data-testid="builtin-tool-workflow"]')).toHaveCount(0)

@@ -21,8 +21,7 @@ import { writeTextAtomically } from '../fs/json-ops.js'
 import { writeLog } from '../logger.js'
 import type { McpServerMode } from '../../shared/types/mcp.js'
 import { isApprovalMode, type ApprovalMode } from '../../shared/types/approval.js'
-import { effectiveChapterWords, formatWordRange, parseWordRange } from '../../shared/writing-range.js'
-import { effectiveScriptRanges } from '../../shared/script-format.js'
+import { parseWritingParamInput, type WritingParamKey, type WritingParamRange } from '../../shared/project-writing-params.js'
 
 import { createSerialQueue } from '../fs/serial-queue.js'
 import { describeError } from '../../shared/error-text.js'
@@ -65,12 +64,12 @@ export function builtinToolsNamespace(): string {
   return C().builtinTools.settingsNamespace
 }
 
-/** 通用工具变量段名（真源 constants builtinTools.variablesNamespace；writing_params 走 inkmind-writing） */
+/** 通用工具变量段名（真源 constants builtinTools.variablesNamespace；写作参数已独立存 writing-params.json） */
 function toolVariablesNamespace(): string {
   return C().builtinTools.variablesNamespace
 }
 
-/** 读某工具的通用变量（仅非 writing_params 工具；writing_params 走 readWritingParams） */
+/** 读某工具的通用变量（非写作参数：后者走写作参数 JSON 存储） */
 export async function getStoredToolVariables(id: string): Promise<Record<string, string>> {
   const section = await getSection(toolVariablesNamespace())
   const raw = section[id]
@@ -244,22 +243,38 @@ async function updateSection(namespace: string, mutate: (section: Record<string,
   if (changed) for (const listener of [...listeners]) listener(namespace)
 }
 
+/** 删除整个 namespace 段（旧写作参数迁入 JSON 后的清理入口；其它段原样保留） */
+async function removeSection(namespace: string): Promise<void> {
+  let changed = false
+  await withSettingsYamlLock(async () => {
+    const path = await settingsFilePath()
+    const doc = await readDocumentForWrite(path)
+    if (!Object.hasOwn(doc, namespace)) return
+    changed = true
+    delete doc[namespace]
+    const YAML = await import('yaml')
+    await writeTextAtomically(path, YAML.stringify(doc))
+    if (documentCache?.path === path) documentCache = null
+  })
+  if (changed) for (const listener of [...listeners]) listener(namespace)
+}
+
 // ── 对外自服务（全局助手 / 对外 MCP 的 get_settings / set_setting） ─────────────
-// 公开名是对作者/模型的可读标签；真实落盘键由 constants 的 namespace 配置决定。
-// 两者之间必须经本节的映射层，不能把公开标签直接当 YAML 键写——那会写出没有任何消费方的
-// 影子段（读回 {}、写入报成功但设置页与运行时都看不到）。
+// 公开名是对作者/模型的可读标签；websearch/builtin-tools/mcp 的真实落盘键由 constants 的
+// namespace 配置决定。写作参数（writing）已迁出 settings.yaml 独立存 JSON：读写由下方的
+// writing-params store 承接（动态 import 断开 runtime-settings ↔ store 的静态循环）。
 
 /** 公开设置段名单（get_settings/set_setting 的参数枚举与全量读取循环共用单一实现；
- *  成员 = publicSettingsNamespace 映射覆盖的标签集，新增段两处随映射同步一处名单即可） */
+ *  成员 = 公开标签集，新增段两处随映射同步一处名单即可） */
 export const PUBLIC_SETTINGS_SECTION_NAMES = ['writing', 'websearch', 'builtin-tools', 'mcp'] as const
 
-/** 公开标签 → settings.yaml 真实 namespace（单一映射点） */
+/** 公开标签 → settings.yaml 真实 namespace（单一映射点；writing 走 JSON store，不映射到 YAML） */
 function publicSettingsNamespace(label: string): string {
   switch (label) {
-    case 'writing': return writingNamespace()
     case 'websearch': return freeSearchNamespace()
     case 'builtin-tools': return builtinToolsNamespace()
     case 'mcp': return mcpNamespace()
+    case 'writing': return writingNamespace()
     default: throw new Error(`未知设置段：${label}`)
   }
 }
@@ -281,8 +296,12 @@ function redactMcpServersForPublic(section: Record<string, unknown>): Record<str
   return { ...section, servers: redacted }
 }
 
-/** 读取设置段（对外自服务单一入口）：返回真实落盘内容；mcp 段脱敏（凭据永不出主进程） */
+/** 读取设置段（对外自服务单一入口）：mcp 段脱敏；writing 段读写作参数 JSON 的工作空间默认值 */
 export async function getPublicSettingsSection(label: string): Promise<Record<string, unknown>> {
+  if (label === 'writing') {
+    const { readGlobalWritingParamsPlain } = await import('./writing-params.js')
+    return readGlobalWritingParamsPlain()
+  }
   const section = await getSection(publicSettingsNamespace(label))
   return label === 'mcp' ? redactMcpServersForPublic(section) : section
 }
@@ -293,17 +312,17 @@ const FREE_SEARCH_PUBLIC_KEYS = ['provider', 'bingMarket', 'lang'] as const
 
 /** 设置段允许的键（整段替换前先拒绝未知键：静默写没人读的键等于欺骗调用方） */
 function allowedSectionKeys(label: string): string[] {
-  if (label === 'writing') {
-    const cfg = C().writing
-    return [
-      cfg.chapterWordsKey,
-      cfg.screenplay.episodeSecondsKey,
-    ]
-  }
+  if (label === 'writing') return PUBLIC_WRITING_KEYS.map(item => item.publicKey)
   if (label === 'websearch') return [...FREE_SEARCH_PUBLIC_KEYS, 'searxngInstances']
   if (label === 'builtin-tools') return ['enabled']
   return ['servers']
 }
+
+/** 公开 writing 段键 ↔ 结构化参数 key（get_settings/set_setting 兼容面） */
+const PUBLIC_WRITING_KEYS: ReadonlyArray<{ publicKey: 'chapterWords' | 'episodeSeconds'; paramKey: WritingParamKey }> = [
+  { publicKey: 'chapterWords', paramKey: 'novel.chapterWords' },
+  { publicKey: 'episodeSeconds', paramKey: 'screenplay.episodeSeconds' },
+]
 
 /** 写入设置段（对外自服务单一入口）：逐段校验后走与设置页相同的落盘与热重载链路。 */
 export async function savePublicSettingsSection(label: string, section: Record<string, unknown>): Promise<void> {
@@ -315,21 +334,18 @@ export async function savePublicSettingsSection(label: string, section: Record<s
     throw new Error(`设置段「${label}」不支持键 ${unknown.join('、')}（可用键：${[...allowed].join('、')}）`)
   }
   if (label === 'writing') {
-    const cfg = C().writing
-    /** 段内提供哪一项就校验/写哪一项（缺省不改）：与设置页的「只改一个变量」同口径 */
-    const readable = (key: string, fallback: string): string | undefined => {
-      const raw = section[key]
-      if (raw === undefined) return undefined
-      const parsed = typeof raw === 'string' ? parseWordRange(raw) : null
-      if (parsed === null) throw new Error(`写作参数 ${key} 必须是「下限-上限」形式的区间（如 ${fallback}）`)
-      return formatWordRange(parsed)
+    // 写作参数存 JSON：只接受 { min, max } 对象（兼容旧文本仅在解析层归一，落盘恒为结构化值）
+    const parsed: Partial<Record<WritingParamKey, WritingParamRange>> = {}
+    for (const { publicKey, paramKey } of PUBLIC_WRITING_KEYS) {
+      const raw = section[publicKey]
+      if (raw === undefined) continue
+      const input = parseWritingParamInput(raw, paramKey)
+      if ('error' in input) throw new Error(`写作参数 ${publicKey} 格式无效：${input.error}`)
+      parsed[paramKey] = input.range
     }
-    const chapterWords = readable(cfg.chapterWordsKey, cfg.defaultChapterWords)
-    const seconds = readable(cfg.screenplay.episodeSecondsKey, cfg.screenplay.defaultEpisodeSeconds)
-    await saveWritingParams({
-      ...(chapterWords !== undefined ? { chapterWords } : {}),
-      ...(seconds !== undefined ? { seconds } : {}),
-    })
+    if (Object.keys(parsed).length === 0) return
+    const { mergeGlobalWritingParams } = await import('./writing-params.js')
+    await mergeGlobalWritingParams(parsed)
     return
   }
   if (label === 'builtin-tools') {
@@ -467,83 +483,19 @@ export async function saveBuiltinToolIntent(id: string, enabled: boolean): Promi
   })
 }
 
-/** 写作参数段的 namespace 名（真源 constants writing.settingsNamespace） */
+/** 写作参数旧 YAML 段的 namespace 名（真源 constants writing.settingsNamespace；仅迁移读取用） */
 function writingNamespace(): string {
   return C().writing.settingsNamespace
 }
 
-/** 读取写作参数（章节字数区间）；段缺失/形状非法返回 null，由调用方按出厂缺省处理 */
-export async function getChapterWordsSetting(): Promise<string | null> {
-  const section = await getSection(writingNamespace())
-  const raw = section[C().writing.chapterWordsKey]
-  if (raw === undefined) return null
-  if (typeof raw !== 'string') {
-    writeLog('error', 'main', `settings.yaml 章节字数区间形状非法，已按出厂缺省处理：namespace=${writingNamespace()}`)
-    return null
-  }
-  return raw
+/** 旧版 settings.yaml 写作参数段（仅一次性迁移读取；正常运行时该段不再被读取/写入） */
+export async function readLegacyWritingParamsSection(): Promise<Record<string, unknown>> {
+  return getSection(writingNamespace())
 }
 
-/** 剧本单集时长区间（秒）：唯一硬约束；段缺失或形状非法返回 null，由调用方回退出厂缺省 */
-export interface ScreenplayRangeSettings {
-  seconds: string | null
-}
-
-/** 生效写作参数（工具读写单一入口）：章节字数 + 剧本单集时长，规范化「下限-上限」文本 */
-export interface WritingParamsValue {
-  chapterWords: string
-  screenplay: { seconds: string }
-}
-
-/** 读取当前生效写作参数：落盘缺失/非法逐项回退出厂默认值（工具与设置面共用）。 */
-export async function readWritingParams(): Promise<WritingParamsValue> {
-  const section = await getSection(writingNamespace())
-  const cfg = C().writing
-  const rawChapter = section[cfg.chapterWordsKey]
-  const chapterWords = formatWordRange(effectiveChapterWords(typeof rawChapter === 'string' ? rawChapter : null))
-  const screenplayCfg = cfg.screenplay
-  const readRaw = (key: string): string | null => {
-    const raw = section[key]
-    return typeof raw === 'string' ? raw : null
-  }
-  const effective = effectiveScriptRanges(readRaw(screenplayCfg.episodeSecondsKey))
-  const textOf = (range: { min: number; max: number } | undefined, fallback: string): string =>
-    range ? formatWordRange(range) : fallback
-  return {
-    chapterWords,
-    screenplay: {
-      seconds: textOf(effective.seconds, screenplayCfg.defaultEpisodeSeconds),
-    },
-  }
-}
-
-/** 写入写作参数（键缺省 = 不改；调用方已完成取值域校验；键一次落盘）。 */
-export async function saveWritingParams(patch: Partial<{
-  chapterWords: string
-  seconds: string
-}>): Promise<void> {
-  const cfg = C().writing
-  await updateSection(writingNamespace(), section => {
-    if (patch.chapterWords !== undefined) section[cfg.chapterWordsKey] = patch.chapterWords
-    if (patch.seconds !== undefined) section[cfg.screenplay.episodeSecondsKey] = patch.seconds
-  })
-}
-
-export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSettings> {
-  const section = await getSection(writingNamespace())
-  const cfg = C().writing.screenplay
-  const read = (key: string): string | null => {
-    const raw = section[key]
-    if (raw === undefined) return null
-    if (typeof raw !== 'string') {
-      writeLog('error', 'main', `settings.yaml 剧本参数形状非法，已按出厂缺省处理：namespace=${writingNamespace()} key=${key}`)
-      return null
-    }
-    return raw
-  }
-  return {
-    seconds: read(cfg.episodeSecondsKey),
-  }
+/** 迁移完成并已落盘 JSON 后清理旧 YAML 段；其它设置段原样保留 */
+export async function removeLegacyWritingParamsSection(): Promise<void> {
+  await removeSection(writingNamespace())
 }
 
 /** 审批模式段的 namespace 名（真源 constants approval.settingsNamespace） */

@@ -22,7 +22,7 @@ import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '
 import { countWords } from '../../../shared/word-count.js'
 import { formatWordRange } from '../../../shared/writing-range.js'
 import { checkScriptRanges, describeScriptRangeFailures, isScriptBodyPath, isScriptFileName, parseScript } from '../../../shared/script-format.js'
-import { resolveChapterWordRange, resolveScriptRanges } from '../../settings/project-writing-params.js'
+import { buildProjectWritingParamsToolResult, resolveChapterWordRange, resolveScriptRanges } from '../../settings/writing-params.js'
 import { inspectText, textIntegrityMessage } from '../../../shared/text-integrity.js'
 import { inspectBody, type BodyInspectMode, type FlavorLexicon } from '../../../shared/body-inspect.js'
 import { bodyChapterEntry, planWritingContext } from '../../../shared/writing-context.js'
@@ -271,6 +271,19 @@ async function createNovelTool(args: Record<string, unknown>): Promise<unknown> 
 
 async function createScreenplayTool(args: Record<string, unknown>): Promise<unknown> {
   return createProjectTool(args, 'screenplay')
+}
+
+/** 写作参数（外部 MCP）：与内置 get_writing_params 同一结构化 JSON 解析/回执，不读设定文档 */
+async function getWritingParamsTool(args: Record<string, unknown>): Promise<unknown> {
+  const context = await resolveNovelContext(args.novelId)
+  const kind = context.novel.kind === 'screenplay' ? 'screenplay' : 'novel'
+  const result = await buildProjectWritingParamsToolResult(context.novelPath, kind, context.novelId)
+  return {
+    ok: true,
+    novelId: context.novelId,
+    novelName: context.novel.name,
+    ...result,
+  }
 }
 
 async function getNovelLayoutTool(args: Record<string, unknown>): Promise<unknown> {
@@ -1145,6 +1158,16 @@ export const externalCapabilities: readonly ToolCapability[] = [
     },
     mutation: 'direct',
     run: getNovelLayoutTool,
+  },
+  {
+    name: 'get_writing_params',
+    title: '读取写作参数',
+    description: '返回指定作品当前生效的写作参数（结构化 JSON：数值区间 { min, max }、单位 unit 与来源 source=project/global/factory）。数据来自应用管理的固定 JSON 配置，不读取 00-剧本设定.md 或其它设定文档。小说字段 novel.chapterWords（单位 word=字）；剧本字段 screenplay.episodeSeconds（单位 second=秒）。写正文/剧本前、核对要求或作者询问时调用；写完后仍用 count_words / validate_file / script 等校验工具取真实统计。只读，不修改参数。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
+    },
+    mutation: 'direct',
+    run: getWritingParamsTool,
   },
   {
     name: 'list_novel_files',

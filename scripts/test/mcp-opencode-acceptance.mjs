@@ -7,7 +7,7 @@
 //   1) opencode 连接面：跑 `opencode mcp list`，确认本项目 opencode.json 里配置的
 //      inkmind 服务器状态为 connected（配置口径见仓库根 opencode.json；
 //      令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不写进配置文件）。
-//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部对外工具（46 个），
+//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部对外工具（47 个），
 //      覆盖读、写、章节事务、代理对话、导入、版本历史与自服务（设置/代理/技能/插件/治理）全族。
 //      generate_image 在未配置图像模型的环境下显式记为 skipped（不得伪造通过）；
 //      设置 INKMIND_MCP_REQUIRE_IMAGE=1 可要求图像生成也必须真实成功。
@@ -46,12 +46,12 @@ function findRepoRoot(start) {
 }
 const ROOT = findRepoRoot(APP_ROOT)
 const URL_ = process.env.INKMIND_MCP_URL ?? 'http://127.0.0.1:31415/mcp'
-/** 对外 MCP（内部模式）必须暴露的全量工具清单（workspaceCapabilities 单一真源，46 个） */
+/** 对外 MCP（内部模式）必须暴露的全量工具清单（workspaceCapabilities 单一真源，47 个） */
 const EXPECTED_TOOL_NAMES = [
   'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
   'list_agents', 'chat', 'chat_status', 'chat_abort',
   'list_versions', 'read_version_diff', 'rollback_version',
-  'get_settings', 'set_setting',
+  'get_writing_params', 'get_settings', 'set_setting',
   'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
   'list_skills', 'read_skill_file', 'create_skill',
   'list_plugins', 'install_plugin', 'remove_plugin',
@@ -480,6 +480,12 @@ try {
       })
     }
 
+    await call('get_writing_params', { novelId }, (payload) => {
+      const range = payload?.params?.['novel.chapterWords'] as { min?: number; max?: number; unit?: string; source?: string } | undefined
+      if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' || range.unit !== 'word' || !range.source) {
+        throw new Error(`get_writing_params 回执无效：${JSON.stringify(payload)}`)
+      }
+    })
     await call('count_words', { novelId, path: chapterPath }, (payload) => {
       if (!(payload?.total > 0) || !Array.isArray(payload.files) || typeof payload.within !== 'boolean') {
         throw new Error(`count_words 回执无效：${JSON.stringify(payload)}`)

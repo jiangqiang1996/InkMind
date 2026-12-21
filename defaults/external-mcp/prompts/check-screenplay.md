@@ -1,6 +1,6 @@
 # 剧本校验与体检
 
-先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取路径与 `screenplay` 区间，用 `get_instructions` 读项目 AGENTS.md；需要完整校验或手术方法时用 `list_skills` / `read_skill_file` 参考 `script-check` 与 `script-doctor` 技能。
+先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取路径，用 `get_writing_params({ novelId })` 取当前生效的写作参数与单集时长区间，用 `get_instructions` 读项目 AGENTS.md；需要完整校验或手术方法时用 `list_skills` / `read_skill_file` 参考 `script-check` 与 `script-doctor` 技能。
 
 ## 校验步骤
 

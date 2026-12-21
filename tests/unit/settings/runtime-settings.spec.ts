@@ -43,8 +43,6 @@ vi.mock('node:fs/promises', async importOriginal => {
 import {
   getApprovalMode,
   getBuiltinToolIntents,
-  getChapterWordsSetting,
-  getScreenplayRangesSetting,
   getCompactionSummarizer,
   getMcpServerSettings,
   getMcpServers,
@@ -62,8 +60,6 @@ import {
   savePublicSettingsSection,
   getStoredToolVariables,
   saveStoredToolVariables,
-  readWritingParams,
-  saveWritingParams,
 } from '../../../src/main/settings/runtime-settings.js'
 import { INKMIND_DIR } from '../../../src/shared/protocol.js'
 import { C, setAppConstants } from '../../../src/shared/app-config.js'
@@ -182,77 +178,25 @@ describe('文件通道（宿主唯一读写入口）', () => {
     await writeFile(path, YAML.stringify({ [mcpNamespace()]: ['not', 'a', 'section'] }), 'utf-8')
     await expect(getMcpServers()).rejects.toThrow('settings.yaml 文件损坏，已保留原文件并拒绝覆盖')
     expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('settings.yaml namespace 形状非法'))
-    // 写作参数读自身 namespace（段缺席）不受 MCP 段损坏影响
-    expect(await getChapterWordsSetting()).toBeNull()
+    // 写作参数已独立存 JSON，不依赖损坏的 settings.yaml 旧段；仍返回工作空间默认/出厂结构化值
+    expect((await getPublicSettingsSection('writing')).chapterWords).toEqual({ min: 2100, max: 2500 })
   })
 
-  it('写作参数形状非法（非字符串值）：读取返回 null 并按出厂缺省留痕', async () => {
-    const path = await settingsFilePath()
-    // 手改 yaml 把区间写成数字：解析可过但形状非法，读取侧须回退出厂缺省并留痕（不抛给调用方）
-    await writeFile(path, YAML.stringify({
-      [C().writing.settingsNamespace]: { [C().writing.chapterWordsKey]: 2100 },
-    }), 'utf-8')
-
-    expect(await getChapterWordsSetting()).toBeNull()
-    expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('章节字数区间形状非法'))
-  })
-
-  it('剧本单集时长区间读写：唯一硬参数落盘读回；形状非法按缺省回退，旧字数/场数/单场键忽略', async () => {
-    const keys = C().writing.screenplay
-    await saveWritingParams({ seconds: '60-120' })
-    expect(await getScreenplayRangesSetting()).toEqual({ seconds: '60-120' })
-    const doc = await readYamlFile()
-    expect(doc?.[C().writing.settingsNamespace]).toMatchObject({
-      [keys.episodeSecondsKey]: '60-120',
-    })
-
+  it('写作参数不再写 settings.yaml：旧 inkmind-writing 段不参与读写（只由 writing-params 迁移读取）', async () => {
     const path = await settingsFilePath()
     await writeFile(path, YAML.stringify({
       [C().writing.settingsNamespace]: {
-        [keys.episodeSecondsKey]: 90,
+        [C().writing.chapterWordsKey]: 2100,
+        episodeSeconds: 90,
         episodeWords: '300-600',
         sceneCount: '3-6',
         sceneSeconds: '1-30',
       },
     }), 'utf-8')
-    const ranges = await getScreenplayRangesSetting()
-    expect(ranges).toEqual({ seconds: null })
-    expect(ranges).not.toHaveProperty('sceneSeconds')
-  })
-
-  it('写作参数生效值：章节字数 + 单集时长两键读写、缺省回退、非法项逐项回退', async () => {
-    expect(await readWritingParams()).toEqual({
-      chapterWords: C().writing.defaultChapterWords,
-      screenplay: {
-        seconds: C().writing.screenplay.defaultEpisodeSeconds,
-      },
-    })
-
-    await saveWritingParams({
-      chapterWords: '1800-2200',
-      seconds: '90-150',
-    })
-    expect(await readWritingParams()).toEqual({
-      chapterWords: '1800-2200',
-      screenplay: { seconds: '90-150' },
-    })
-
-    const path = await settingsFilePath()
-    const keys = C().writing
-    await writeFile(path, YAML.stringify({
-      [keys.settingsNamespace]: {
-        [keys.chapterWordsKey]: 'bad',
-        [keys.screenplay.episodeSecondsKey]: '120-60',
-        episodeWords: '350-650',
-        sceneCount: 6,
-      },
-    }), 'utf-8')
-    expect(await readWritingParams()).toEqual({
-      chapterWords: C().writing.defaultChapterWords,
-      screenplay: {
-        seconds: C().writing.screenplay.defaultEpisodeSeconds,
-      },
-    })
+    await saveMcpServers({ s1: { command: 'node' } })
+    const doc = await readYamlFile()
+    expect(doc?.[C().writing.settingsNamespace]).toMatchObject({ chapterWords: 2100 })
+    expect(doc?.[mcpNamespace()]).toEqual({ servers: { s1: { command: 'node' } } })
   })
 
   it('通用工具变量段：缺省/形状非法回空、字符串过滤、整工具替换与段内其它工具保留', async () => {
@@ -361,19 +305,17 @@ describe('文件通道（宿主唯一读写入口）', () => {
     ].join('\n'))
 
     await saveMcpServers({ s1: { command: 'node' } })
-    await saveWritingParams({ chapterWords: '2100-2500' })
 
     const doc = (await readYamlFile()) ?? {}
     // 免密搜索覆盖段仍可被读出复用（联网后端引擎覆盖不受影响）
     expect(await readFreeSearchSettings()).toEqual({ provider: 'searxng' })
     // 遗留的联网开关段既不被写入入口改写也不被清除：整档读-改-写只碰目标 namespace
     expect(doc[C().websearch.settingsNamespace]).toEqual({ enabled: false })
-    // 全仓写入入口只有 mcp / writing / free-search（后者只读）三处，故键集恰为这四段
+    // 写作参数已迁出 settings.yaml：写入入口不再产生 inkmind-writing 段
     expect(Object.keys(doc).sort()).toEqual(
-      [mcpNamespace(), C().writing.settingsNamespace, C().websearch.freeSearch.settingsNamespace, C().websearch.settingsNamespace].sort()
+      [mcpNamespace(), C().websearch.freeSearch.settingsNamespace, C().websearch.settingsNamespace].sort()
     )
     expect(await getMcpServers()).toEqual({ s1: { command: 'node' } })
-    expect(await getChapterWordsSetting()).toBe('2100-2500')
   })
 
   it('写队列单次失败不毒化后续写入：根缺失报错后恢复根即可继续保存', async () => {
@@ -385,7 +327,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
     expect(await getMcpServers()).toEqual({ s2: { command: 'node' } })
   })
 
-  it('MCP 与写作参数两写入口共用一条 YAML 写队列：并发保存互不丢段', async () => {
+  it('MCP 与压缩摘要两写入口共用一条 YAML 写队列：并发保存互不丢段', async () => {
     // 两条入口各自「读全档 → 改本 namespace 段 → 整档写回」；无锁并发时后写者以旧档为基线，
     // 先写者的 namespace 段被整档覆盖丢失（后写者读到的旧档里没有那一段）
     const path = await settingsFilePath()
@@ -393,12 +335,12 @@ describe('文件通道（宿主唯一读写入口）', () => {
 
     await Promise.all([
       saveMcpServers({ s1: { command: 'node' } }),
-      saveWritingParams({ chapterWords: '2100-2500' }),
+      saveCompactionSummarizer('deepseek-official', 'deepseek-chat'),
     ])
 
     const doc = await readYamlFile()
     expect(doc?.[mcpNamespace()]).toEqual({ servers: { s1: { command: 'node' } } })
-    expect(doc?.[C().writing.settingsNamespace]).toEqual({ [C().writing.chapterWordsKey]: '2100-2500' })
+    expect(doc?.[C().compaction.settingsNamespace]).toEqual({ summarizationProvider: 'deepseek-official', summarizationModel: 'deepseek-chat' })
     expect(doc?.['other-ns']).toEqual({ keep: true })
   })
 
@@ -495,8 +437,8 @@ describe('宿主监听者广播', () => {
     expect(first).toHaveBeenCalledWith(mcpNamespace())
     expect(second).toHaveBeenCalledWith(mcpNamespace())
 
-    await saveWritingParams({ chapterWords: '2100-2500' })
-    expect(first).toHaveBeenLastCalledWith(C().writing.settingsNamespace)
+    await saveCompactionSummarizer('p', 'm')
+    expect(first).toHaveBeenLastCalledWith(C().compaction.settingsNamespace)
 
     offFirst()
     first.mockClear()
@@ -593,19 +535,35 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
     }
   })
 
-  it('writing 公开标签写进 inkmind-writing，消费方读到同一值', async () => {
-    await savePublicSettingsSection('writing', { [C().writing.chapterWordsKey]: '2000-3000' })
-    expect(await getChapterWordsSetting()).toBe('2000-3000')
-    expect(await getPublicSettingsSection('writing')).toEqual({ [C().writing.chapterWordsKey]: '2000-3000' })
-    const doc = await readYamlFile()
-    expect(doc?.[C().writing.settingsNamespace]).toEqual({ [C().writing.chapterWordsKey]: '2000-3000' })
+  it('writing 公开标签读写结构化 JSON 文件（不写 settings.yaml），兼容旧文本输入并归一为对象', async () => {
+    await savePublicSettingsSection('writing', { chapterWords: { min: 2000, max: 3000 } })
+    expect(await getPublicSettingsSection('writing')).toEqual({
+      chapterWords: { min: 2000, max: 3000 },
+      episodeSeconds: { min: 60, max: 120 },
+    })
+    expect(await readYamlFile()).toBeNull()
+
+    const { globalWritingParamsPath } = await import('../../../src/main/settings/writing-params.js')
+    const raw = JSON.parse(await readFile(globalWritingParamsPath(dir), 'utf-8')) as { params: Record<string, unknown> }
+    expect(raw.params['novel.chapterWords']).toEqual({ min: 2000, max: 3000 })
+
+    // 兼容旧文本输入，但仍以对象落盘
+    await savePublicSettingsSection('writing', { episodeSeconds: '90-150' })
+    expect(await getPublicSettingsSection('writing')).toEqual({
+      chapterWords: { min: 2000, max: 3000 },
+      episodeSeconds: { min: 90, max: 150 },
+    })
+    const rawAfter = JSON.parse(await readFile(globalWritingParamsPath(dir), 'utf-8')) as { params: Record<string, unknown> }
+    expect(rawAfter.params['screenplay.episodeSeconds']).toEqual({ min: 90, max: 150 })
   })
 
   it('未知键与非法值整单拒绝，不写影子段', async () => {
-    await expect(savePublicSettingsSection('writing', { chapterWords: '3000' })).rejects.toThrow('下限-上限')
+    await expect(savePublicSettingsSection('writing', { chapterWords: '3000' })).rejects.toThrow('区间对象')
+    await expect(savePublicSettingsSection('writing', { chapterWords: { min: 3000, max: 2000 } })).rejects.toThrow('下限不能大于上限')
     await expect(savePublicSettingsSection('writing', { nope: 'x' })).rejects.toThrow('不支持键')
-    expect(await getChapterWordsSetting()).toBeNull()
     expect(await readYamlFile()).toBeNull()
+    const { globalWritingParamsPath } = await import('../../../src/main/settings/writing-params.js')
+    expect(existsSync(globalWritingParamsPath(dir))).toBe(false)
   })
 
   it('builtin-tools 按工具 id 合并开关（不抹掉未提交的既有键）', async () => {

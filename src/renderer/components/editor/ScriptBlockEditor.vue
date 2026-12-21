@@ -330,8 +330,8 @@ function sceneEstimatedSecondsOf(index: number): number {
 }
 
 function applyWritingParams(payload: ProjectWritingParamsPayload): void {
-  const s = payload.effective.screenplay
-  ranges.value = effectiveScriptRanges(s.seconds)
+  const seconds = payload.effective['screenplay.episodeSeconds']
+  ranges.value = seconds ? { seconds } : {}
 }
 async function refreshWritingParams(): Promise<void> {
   try {

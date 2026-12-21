@@ -794,8 +794,10 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     }
     const { body: writeBody } = await readSkill('write-script')
     const { body: doctorBody } = await readSkill('script-doctor')
-    expect(writeBody).toContain('不套用短剧区间')
-    expect(doctorBody).toContain('其他形态核对 `设计/剧本设定/00-剧本设定.md` 的目标时长')
+    expect(writeBody).toContain('不套用短剧模板')
+    expect(writeBody).toContain('get_writing_params')
+    expect(doctorBody).toContain('get_writing_params')
+    expect(doctorBody).toContain('不读取设定文件旧数值')
   })
 
   it('红果题材与合规参考三包同口径，写明最新政策、应避免与推荐题材、轻量可拍和续集钩子', async () => {
@@ -839,7 +841,9 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     const write = (await readSkill('write-script')).body
     expect(write).toContain('古代剧本')
     expect(write).toContain('古代设定')
-    expect(write).toContain('script`（action=limits）')
+    expect(write).toContain('get_writing_params')
+    expect(write).toContain('00-剧本设定.md')
+    expect(write).not.toContain('script`（action=limits）')
     const adapt = (await readSkill('adapt-to-script')).body
     expect(adapt).toContain('古代剧本')
     expect(adapt).toContain('现代网络梗')
@@ -852,8 +856,9 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(check).toContain('字数与场数不设门槛')
     expect(check).not.toContain('range.sceneSeconds')
     const setting = (await readSkill('build-script-setting')).body
-    expect(setting).toContain('单场时长不设限制')
     expect(setting).toContain('不作为通过门槛')
+    expect(setting).toContain('项目写作参数面板')
+    expect(setting).toContain('get_writing_params')
     const deai = (await readSkill('script-de-ai-flavor')).body
     expect(deai).toContain('通俗易懂 + 符合剧本设定与角色身份')
     // 剧本去模型腔不能退化成词库同义词替换：剧情连贯与台词像人话是必查项
@@ -892,16 +897,18 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(deaiRef).toContain('保护性反例')
     // 宿主注入文案同口径：项目指令与剧本写入规则都要求通俗语言，并写明单集时长硬约束与单场仅展示
     expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('台词与全部语言必须通俗易懂')
-    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('单集时长是剧本唯一硬约束')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('整集自动估算总时长是唯一硬约束')
     expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('单场时长只自动估算展示、不设门槛')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('get_writing_params')
     expect(C().fileOutputInstructions.scriptWhole).toContain('台词与全部语言必须通俗易懂')
     expect(C().fileOutputInstructions.scriptWhole).not.toContain('range.sceneSeconds')
-    expect(C().fileOutputInstructions.scriptWhole).toContain('单集时长是唯一硬约束')
+    expect(C().fileOutputInstructions.scriptWhole).toContain('整集自动估算总时长是唯一硬约束')
+    expect(C().fileOutputInstructions.scriptWhole).toContain('get_writing_params')
     expect(C().writing.screenplayWordCountInstruction).toContain('单场时长仅作自动估算与节奏展示，不校验')
-    expect(C().writing.screenplayWordCountInstruction).toContain('script（action=limits）')
+    expect(C().writing.screenplayWordCountInstruction).toContain('get_writing_params')
     expect(C().writing.screenplayTimingInstruction).toContain('写剧本前')
-    expect(C().writing.screenplayTimingInstruction).toContain('script（action=limits）')
-    expect(C().writing.screenplayTimingInstruction).toContain('单集时长区间与最长时长')
+    expect(C().writing.screenplayTimingInstruction).toContain('get_writing_params')
+    expect(C().writing.screenplayTimingInstruction).toContain('单集时长')
     expect(C().writing.screenplayWritingPolicyInstruction).toContain('语言基线')
   })
 
@@ -1105,7 +1112,8 @@ describe('角色设计目的导向与视觉资产可观察边界', () => {
     expect(novelSeed).toContain('不强制具体岁数')
     expect(novelSeed).toContain('不写造型与服装清单')
     expect(novelSeed).toContain('不要求完整音色分类')
-    expect(screenplaySeed).toContain('单集时长是剧本唯一硬约束')
+    expect(screenplaySeed).toContain('整集自动估算总时长是唯一硬约束')
+    expect(screenplaySeed).toContain('get_writing_params')
     expect(screenplaySeed).toContain('不写造型与服装清单')
     expect(screenplaySeed).toContain('不要求完整外貌、声线分类或必写性格')
     expect(screenplaySeed).toContain('只写镜头可拍、麦克风可录的客观外形与音色')
@@ -1125,7 +1133,8 @@ describe('角色设计目的导向与视觉资产可观察边界', () => {
     expect(C().screenplay.characterTemplate).toContain('按需')
     expect(C().screenplay.characterTemplate).toContain('年龄阶段')
     expect(C().screenplay.characterTemplate).not.toContain('声线（男声/女声、儿童/青少年')
-    expect(C().writing.screenplayTimingInstruction).toContain('单集时长区间与最长时长')
+    expect(C().writing.screenplayTimingInstruction).toContain('get_writing_params')
+    expect(C().writing.screenplayTimingInstruction).toContain('单集时长')
   })
 
   it('外部接入角色提示词与工作流节点：角色设计不强制完整声线，视觉资产由独立代理负责', async () => {

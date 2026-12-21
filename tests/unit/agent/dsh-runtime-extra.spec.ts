@@ -2246,8 +2246,8 @@ describe('createDshSession 装配', () => {
     await full.session.dispose()
   })
 
-  it('剧本正文代理系统提示注入写稿前先取单集时长口径；其他代理或无 script 工具时不注入', async () => {
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
+  it('剧本正文代理系统提示注入写稿前先取单集时长口径；其他代理或无 get_writing_params 工具时不注入', async () => {
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script', 'get_writing_params'])
     const writer = await openSession({ agentId: 'screenplay-writer' })
     const timing = writer.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')
     expect(timing).toEqual({
@@ -2255,16 +2255,16 @@ describe('createDshSession 装配', () => {
       order: C().limits.screenplayTimingPolicyOrder,
       text: C().writing.screenplayTimingInstruction,
     })
-    expect(timing?.text).toContain('script（action=limits）')
-    expect(timing?.text).toContain('单集时长区间与最长时长')
+    expect(timing?.text).toContain('get_writing_params')
+    expect(timing?.text).toContain('单集时长')
     await writer.session.dispose()
 
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script', 'get_writing_params'])
     const general = await openSession({ agentId: 'screenplay-general' })
     expect(general.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
     await general.session.dispose()
 
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
     const noTool = await openSession({ agentId: 'screenplay-writer' })
     expect(noTool.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
     await noTool.session.dispose()

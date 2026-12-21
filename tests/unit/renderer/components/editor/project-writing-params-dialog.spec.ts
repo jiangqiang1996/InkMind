@@ -11,22 +11,28 @@ vi.mock('naive-ui', async (importOriginal) => {
 const ProjectWritingParamsDialog = (await import('@/renderer/components/editor/ProjectWritingParamsDialog.vue')).default
 import type { ProjectWritingParamsPayload } from '@shared/project-writing-params'
 
+const range = (min: number, max: number) => ({ min, max })
 const basePayload: ProjectWritingParamsPayload = {
+  schemaVersion: 1,
   kind: 'screenplay',
+  revision: 'rev-1',
+  globalRevision: 'g-1',
+  projectRevision: 'p-1',
   project: {},
   global: {
-    chapterWords: '2100-2500',
-    screenplay: { seconds: '60-120' },
+    'novel.chapterWords': range(2100, 2500),
+    'screenplay.episodeSeconds': range(60, 120),
   },
-  projectFile: null,
   effective: {
-    chapterWords: '2100-2500',
-    screenplay: { seconds: '60-120' },
+    'screenplay.episodeSeconds': range(60, 120),
   },
   sources: {
-    chapterWords: 'global',
-    screenplay: { seconds: 'global' },
+    'screenplay.episodeSeconds': 'global',
   },
+  inherited: {
+    'screenplay.episodeSeconds': { value: range(60, 120), source: 'global' },
+  },
+  warnings: [],
 }
 
 let app: App | null = null
@@ -123,7 +129,7 @@ describe('ProjectWritingParamsDialog', () => {
     await flush()
     expect(getParams).toHaveBeenCalled()
     expect(root.textContent).toContain('单集时长')
-    expect(root.textContent).toContain('继承值：60-120（全局写作参数）')
+    expect(root.textContent).toContain('继承值：60-120（工作空间默认）')
     expect(root.textContent).not.toContain('单集字数')
     expect(root.textContent).not.toContain('单集场数')
     expect(root.textContent).not.toContain('单场时长（秒）')
@@ -148,8 +154,8 @@ describe('ProjectWritingParamsDialog', () => {
     ;(root.querySelector('[data-testid="pwp-save"]') as HTMLButtonElement).click()
     await flush()
     expect(saveParams).toHaveBeenCalledWith({
-      chapterWords: null,
-      screenplay: { seconds: '45-90' },
+      expectedRevision: 'p-1',
+      overrides: { 'screenplay.episodeSeconds': { min: 45, max: 90 } },
     })
     expect(saved).toHaveBeenCalledTimes(1)
   })
@@ -173,6 +179,6 @@ describe('ProjectWritingParamsDialog', () => {
     ;(root.querySelector('[data-testid="pwp-save"]') as HTMLButtonElement).click()
     await flush()
     expect(saveParams).not.toHaveBeenCalled()
-    expect(root.querySelector('[data-testid="pwp-error"]')?.textContent).toContain('下限须小于上限')
+    expect(root.querySelector('[data-testid="pwp-error"]')?.textContent).toContain('下限不能大于上限')
   })
 })

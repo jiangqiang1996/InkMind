@@ -163,14 +163,14 @@ describe('对外 MCP 服务（官方协议 + 令牌门）', () => {
       // 1) 写入设置段 → 读回同值
       await client.callTool({
         name: 'set_setting',
-        arguments: { namespace: 'writing', section: { chapterWords: '2000-2600' } },
+        arguments: { namespace: 'writing', section: { chapterWords: { min: 2000, max: 2600 } } },
       })
       const settings = await client.callTool({ name: 'get_settings', arguments: { namespace: 'writing' } })
       const written = toolJson<Record<string, unknown>>(settings)
-      expect(written).toEqual({ chapterWords: '2000-2600' })
-      // 消费方必须读到同一值：公开标签 writing 不能写成没人读的影子段
-      const { getChapterWordsSetting } = await import('../../src/main/settings/runtime-settings.js')
-      await expect(getChapterWordsSetting()).resolves.toBe('2000-2600')
+      expect(written).toEqual({ chapterWords: { min: 2000, max: 2600 }, episodeSeconds: { min: 60, max: 120 } })
+      // 消费方必须读到同一份 JSON 落盘值：公开标签 writing 走真实 store，不是影子段
+      const { getGlobalWritingParams } = await import('../../src/main/settings/writing-params.js')
+      expect((await getGlobalWritingParams()).params['novel.chapterWords']).toEqual({ min: 2000, max: 2600 })
 
       // 2) 建自定义代理 → 列出可见
       const agent = await client.callTool({

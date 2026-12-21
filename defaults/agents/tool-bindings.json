@@ -1,49 +1,49 @@
 {
   "bindings": {
     "novel-general": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params",
       "check_chapter_titles", "inspect_body", "chapter_write", "chapter_begin", "chapter_append",
       "chapter_commit", "chapter_patch", "chapter_abort", "rename_scan", "generate_image",
       "ask_user_question", "skill", "run_skill_script", "humanize_text", "detect_ai_text",
       "subagent", "fork_subagent", "delegate_task", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-worldview": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-character": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-outline": [
-      "read", "write", "edit", "get_selection", "count_words", "check_chapter_titles",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "check_chapter_titles",
       "inspect_body", "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-writer": [
-      "read", "write", "edit", "get_selection", "count_words", "check_chapter_titles",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "check_chapter_titles",
       "inspect_body", "chapter_write", "chapter_begin", "chapter_append", "chapter_commit", "chapter_patch",
       "chapter_abort", "rename_scan", "ask_user_question", "skill", "run_skill_script", "humanize_text",
       "detect_ai_text", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-research": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "novel-publish": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "generate_image", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-general": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "script", "rename_scan", "generate_image", "ask_user_question", "skill", "run_skill_script", "humanize_text",
       "detect_ai_text", "subagent", "fork_subagent", "delegate_task", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-setting": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-character": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-assets": [
@@ -51,24 +51,24 @@
       "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-outline": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-writer": [
-      "read", "write", "edit", "get_selection", "count_words", "inspect_body", "script",
+      "read", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body", "script",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "humanize_text", "detect_ai_text",
       "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-research": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "screenplay-publish": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "inspect_body",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params", "inspect_body",
       "rename_scan", "generate_image", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "global": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words",
+      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params",
       "generate_image", "ask_user_question", "skill", "run_skill_script", "subagent", "fork_subagent", "delegate_task",
       "save_draft", "create_novel", "create_screenplay", "import_novel", "import_place", "import_finish",
       "list_novels", "update_app_settings", "update_mcp_config", "manage_skills", "update_tool_bindings",

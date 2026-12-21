@@ -30,8 +30,6 @@ vi.mock('../../src/main/fs/workspace-init', () => ({
 vi.mock('../../src/main/settings/runtime-settings', () => ({
   onSettingsUpdated: vi.fn(() => () => {}),
   getMcpServerSettings: vi.fn(async () => ({ enabled: true, mode: 'external', requireAuth: true })),
-  getChapterWordsSetting: vi.fn(async () => '1-100'),
-  getScreenplayRangesSetting: vi.fn(async () => ({ seconds: null, words: null, scenes: null })),
   getSection: vi.fn(async () => ({})),
 }))
 
@@ -85,6 +83,10 @@ beforeAll(async () => {
   workspaceState.root = workspaceRoot
   await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
   await writeFile(join(workspaceRoot, '.inkmind', 'app.json'), '{"novels":[]}', 'utf-8')
+  await writeFile(join(workspaceRoot, '.inkmind', 'writing-params.json'), JSON.stringify({
+    schemaVersion: 1,
+    params: { 'novel.chapterWords': { min: 1, max: 100 } },
+  }), 'utf-8')
   const runtime = await startMcpServer(userDataDir)
   if (!runtime.running) throw new Error(runtime.error)
   token = runtime.token
@@ -119,7 +121,7 @@ describe('外部驱动模式（同一端点、无内置模型）', () => {
     const client = await connect()
     const tools = await client.listTools()
     const names = tools.tools.map(tool => tool.name)
-    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script']) {
+    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'get_writing_params', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script']) {
       expect(names, expected).toContain(expected)
     }
     for (const forbidden of ['chat', 'write_file', 'read_file', 'list_versions', 'rollback_version']) {
