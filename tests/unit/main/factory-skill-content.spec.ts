@@ -884,57 +884,73 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(doctorBody).toContain('AI 味模板名')
   })
 
-  it('每集剧本生成后必查总纲集纲一致、前集连贯与去 AI 味，失败只修本集兼容先生成，视觉资产独立后置提取', async () => {
+  it('每集剧本生成后必查总纲集纲一致、前集连贯与去 AI 味；任何审查失败先修复下游兼容上游，视觉设定冲突只改视觉设定', async () => {
+    const universal = ['下游修复规则', '设定（背景、世界观、角色）', '视觉设定', '与设定冲突改剧本不改设定', '与前一集冲突改本集兼容前一集']
     const write = (await readSkill('write-script')).body
-    for (const term of ['每集写完后必须审查', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的设定', '不读取也不依赖视觉资产']) {
+    for (const term of ['每集写完后必须审查', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的设定', '不读取也不依赖视觉资产', ...universal]) {
       expect(write, `write-script 应含「${term}」`).toContain(term)
     }
     expect(write).not.toContain('相关视觉资产与世界观设定')
     const adapt = (await readSkill('adapt-to-script')).body
-    for (const term of ['每一集写完后必须审查三项', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '不读取也不依赖视觉资产']) {
+    for (const term of ['每一集写完后必须审查三项', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '不读取也不依赖视觉资产', '先修复下游以适配上游', '视觉设定冲突改视觉设定']) {
       expect(adapt, `adapt-to-script 应含「${term}」`).toContain(term)
     }
     const deaiFields = (await readSkill('script-de-ai-flavor')).fields
     expect(deaiFields.description).toContain('与总纲集纲是否一致')
-    expect(deaiFields.description).toContain('后生成的产物')
+    expect(deaiFields.description).toContain('先修复下游以适配上游')
     const deai = (await readSkill('script-de-ai-flavor')).body
-    for (const term of ['总纲、集纲一致', '后生成兼容先生成', '只改本集', '先生成的设定、角色表、总纲、集纲']) {
+    for (const term of ['总纲、集纲一致', '下游修复规则', '只改本集', '先生成的设定、角色表、总纲、集纲', '与设定冲突改剧本不改设定', '视觉设定是最终产物']) {
       expect(deai, `script-de-ai-flavor 应含「${term}」`).toContain(term)
     }
-    // 设定/角色/大纲技能不把视觉资产当输入，也不在设定阶段产出视觉资产
+    // 设定/角色/大纲技能不把视觉资产当输入，也不在设定阶段产出视觉资产，并声明上下游修复方向
     for (const id of ['build-script-setting', 'build-script-character', 'build-script-outline']) {
       const { body } = await readSkill(id)
       const scopeLine = body.split('\n').find(line => line.startsWith('> 读取范围')) ?? ''
       expect(scopeLine, `${id} 读取范围不应把视觉资产列为输入`).not.toContain('设计/视觉资产/')
+      expect(body, `${id} 应声明上下游修复规则`).toContain('上下游与冲突修复')
     }
     const setting = (await readSkill('build-script-setting')).body
     expect(setting).toContain('视觉资产不在本技能内产出')
-    // 独立后置技能：基于剧本与设定提取，不参与剧本创作
+    expect(setting).toContain('角色表与剧本设定冲突时修改角色表')
+    expect(setting).toContain('视觉设定是最终产物')
+    const outlineSkill = (await readSkill('build-script-outline')).body
+    expect(outlineSkill).toContain('前一集集纲')
+    expect(outlineSkill).toContain('修改当前集纲')
+    // 独立后置技能：基于剧本与设定提取，不参与剧本创作；视觉设定冲突时只改视觉设定
     const extractFields = (await readSkill('extract-visual-assets')).fields
     expect(extractFields.description).toContain('剧本完成后')
-    expect(extractFields.description).toContain('下游产物')
+    expect(extractFields.description).toContain('最终产物')
     expect(extractFields.description).toContain('不作为剧本创作')
+    expect(extractFields.description).toContain('一律修改视觉设定以兼容上游')
     const extract = (await readSkill('extract-visual-assets')).body
-    for (const term of ['视觉资产是剧本与设定', '下游产物', '不是剧本、大纲、集纲与角色设定的创作输入', '剧本完成后单独运行']) {
+    for (const term of ['视觉设定是创作流程的最后一步与最终产物', '下游产物', '不是剧本、大纲、集纲与角色设定的创作输入', '剧本完成后单独运行', '一律修改视觉设定以兼容上游', '绝不反向修改']) {
       expect(extract, `extract-visual-assets 应含「${term}」`).toContain(term)
     }
     // 宿主项目指令与外部流程提示词同口径
     const seed = C().paths.workspaceInstructionsSeedTemplates.screenplay
     expect(seed).toContain('剧本完成后的下游提取产物')
     expect(seed).toContain('每集剧本写完后必须做完三项审查')
-    expect(seed).toContain('后生成的产物')
+    expect(seed).toContain('创作流程与上下游修复总规则')
+    expect(seed).toContain('修复第三集集纲以解决与第二集集纲的冲突')
+    expect(seed).toContain('剧本与设定（背景、世界观、角色）冲突时修复剧本而不是改设定')
+    expect(seed).toContain('视觉设定是最终产物')
+    expect(seed).toContain('> 视觉设定')
     const policy = C().writing.screenplayWritingPolicyInstruction
-    expect(policy).toContain('每集审查与修复')
+    expect(policy).toContain('每集审查与下游修复')
     expect(policy).toContain('后生成的产物')
-    expect(policy).toContain('视觉资产是剧本完成后的下游提取产物')
+    expect(policy).toContain('视觉资产是剧本完成后的最终下游提取产物')
+    expect(policy).toContain('与设定冲突改剧本不改设定')
+    expect(policy).toContain('视觉设定冲突改视觉设定')
     const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
     const externalWrite = await readFile(join(promptsDir, 'write-script.md'), 'utf-8')
     expect(externalWrite).not.toContain('`设计/视觉资产/`')
     expect(externalWrite).toContain('三项审查')
-    expect(externalWrite).toContain('后生成的产物')
+    expect(externalWrite).toContain('先修复下游以适配上游')
+    expect(externalWrite).toContain('与设定冲突改剧本不改设定')
     const externalCheck = await readFile(join(promptsDir, 'check-screenplay.md'), 'utf-8')
     expect(externalCheck).toContain('与前一集剧情连贯')
     expect(externalCheck).toContain('去 AI 味')
+    expect(externalCheck).toContain('先修复下游以适配上游')
   })
 })
 

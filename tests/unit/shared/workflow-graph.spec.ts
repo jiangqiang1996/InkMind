@@ -368,16 +368,21 @@ describe('模板与节点预设按领域隔离', () => {
     const review = promptNode('p-script-review')
     expect(review.outputMode).toBe('readonly')
     expect(review.writes).toEqual([])
-    for (const term of ['总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成', '不反向修改上游']) {
+    for (const term of ['总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成', '不得反向修改上游']) {
       expect(review.instruction, `逐集剧本审查应含「${term}」`).toContain(term)
     }
+    expect(review.instruction).toContain('任何审查不通过时先修改下游的本集剧本')
+    expect(review.instruction).toContain('与设定冲突改剧本不改设定')
+    expect(review.instruction).toContain('视觉设定是最终下游产物')
 
     // 生成节点不把视觉资产当输入；失败分支要求修改本集兼容先生成内容
     const script = promptNode('p-script')
     expect(script.instruction).toContain('不读取也不依赖视觉资产')
     expect(script.instruction).toContain('若从审查失败分支返回')
     expect(script.instruction).toContain('后生成的产物')
-    expect(script.instruction).toContain('先生成的总纲、集纲')
+    expect(script.instruction).toContain('先生成的设定（背景、世界观、角色表）、总纲、集纲')
+    expect(script.instruction).toContain('与设定冲突改剧本不改设定')
+    expect(script.instruction).toContain('与前一集冲突改本集兼容前一集')
     expect(script.instruction).not.toContain('总纲、角色表、视觉资产')
     const outline = promptNode('p-outline')
     expect(outline.instruction).toContain('不作为总纲输入')
@@ -387,8 +392,50 @@ describe('模板与节点预设按领域隔离', () => {
     for (const term of ['总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的总纲、集纲', '不得要求反向修改上游']) {
       expect(judge.instruction, `逐集判断应含「${term}」`).toContain(term)
     }
+    expect(judge.instruction).toContain('与设定冲突改剧本不改设定')
+    expect(judge.instruction).toContain('与前一集冲突改本集兼容前一集')
     expect(template.description).toContain('视觉资产不参与创作流程')
     expect(template.description).toContain('由独立技能在剧本完成后')
+    expect(template.description).toContain('先修复下游以适配上游')
+    expect(template.description).toContain('视觉设定与其余内容冲突时修复视觉设定')
+  })
+
+  it('上下游修复规则覆盖全流程：每一层审查失败都只修改下游以兼容上游，视觉设定冲突只改视觉设定', () => {
+    const graph = getWorkflowTemplate('screenplay-full')!.buildGraph()
+    const byId = new Map(graph.nodes.map(node => [node.id, node]))
+    const instructionOf = (id: string): string => {
+      const node = byId.get(id)
+      expect(node && (node.kind === 'prompt' || node.kind === 'decision'), id).toBe(true)
+      return (node as { instruction: string }).instruction
+    }
+
+    // 角色表是剧本设定的下游：冲突时改角色表，不反向改设定
+    expect(instructionOf('p-characters')).toContain('只修改角色表')
+    expect(instructionOf('p-characters')).toContain('不得反向修改剧本设定')
+    expect(instructionOf('d-characters-judge')).toContain('只要求修改角色表')
+
+    // 总纲是设定与角色表的下游：冲突时改总纲，不反向改上游
+    expect(instructionOf('p-outline')).toContain('只修改总纲')
+    expect(instructionOf('p-outline')).toContain('不得反向修改设定或角色表')
+    expect(instructionOf('d-outline-judge')).toContain('只要求修改总纲')
+
+    // 集纲按集号递进：第三集与第二集冲突时改第三集，不反向改第二集
+    expect(instructionOf('p-episode-outline')).toContain('前一集集纲')
+    expect(instructionOf('p-episode-outline')).toContain('只修改当前 {{item}} 集纲')
+    expect(instructionOf('p-episode-outline')).toContain('不得反向修改上游文件或前一集集纲')
+    expect(instructionOf('d-episode-outline-judge')).toContain('与前一集集纲冲突时改当前集')
+    expect(instructionOf('d-episode-outline-judge')).toContain('不得要求反向修改上游或前一集集纲')
+
+    // 连续性台账是剧本的下游：冲突时只改台账，不改剧本
+    expect(instructionOf('p-continuity')).toContain('只修改台账以兼容上游')
+    expect(instructionOf('p-continuity')).toContain('不改写剧本正文或上游文件')
+    expect(instructionOf('d-continuity-judge')).toContain('只要求修改连续性台账')
+
+    // 视觉设定是最终产物：与其余内容冲突时修改视觉设定，不反向修改上游
+    const assets = getWorkflowNodePreset('screenplay-prompt-assets')!
+    expect(assets.instruction).toContain('视觉设定是创作流程的最后一步与最终下游产物')
+    expect(assets.instruction).toContain('一律修改视觉设定以兼容上游')
+    expect(assets.instruction).toContain('不修改剧本、设定、角色表或台账')
   })
 
   it('节点库按领域只返回本领域预设，并可创建对应节点', () => {
