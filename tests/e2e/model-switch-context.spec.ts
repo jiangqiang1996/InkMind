@@ -19,6 +19,7 @@ import { closeElectronSession, launchElectronSession, e2eResultsRoot, type Elect
 import { createNovelViaUI } from './helpers/workspace'
 import { probeEnvProviderProfile, probeRealModel, providerProfileTarget, readEnvProviderProfile, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { seedRealModelConfig } from './helpers/real-model'
+import { readFactoryAgentLabels, type FactoryAgentLabels } from './fixtures/factory-json'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -29,6 +30,7 @@ const NOVEL_NAME = '模型换模上下文探针'
 
 let session: ElectronSession
 let workspace: Page
+let AGENT: FactoryAgentLabels
 let providerReachable = false
 /** 预检判否原因（跳过文案，避免把限流误报成离网）。 */
 let providerSkipReason = ''
@@ -85,7 +87,43 @@ async function sendAndWaitReply(panel: Locator, text: string): Promise<Locator> 
   return reply
 }
 
+/** 右侧面板切换代理：naive-ui 虚拟列表先把滚动条归位再点目标项（与 model-preview-usage 同口径） */
+async function selectAgent(ws: Page, agentLabel: string): Promise<void> {
+  const select = ws.locator('.workspace-panel.open .agent-select')
+  const option = ws.locator('.n-base-select-option').filter({ hasText: agentLabel }).first()
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await select.click()
+    await ws.waitForTimeout(300)
+    await ws.evaluate(() => {
+      const el = document.querySelector('.n-base-select-menu .v-vl') as HTMLElement | null
+      if (el) el.scrollTop = 0
+    })
+    await ws.waitForTimeout(120)
+    for (let step = 0; step < 16; step++) {
+      if (await option.isVisible().catch(() => false)) break
+      const scrolled = await ws.evaluate(() => {
+        const menu = document.querySelector('.n-base-select-menu')
+        if (!menu) return false
+        const el = (menu.querySelector('.v-vl') ?? menu) as HTMLElement
+        if (el.scrollHeight <= el.clientHeight) return false
+        const before = el.scrollTop
+        el.scrollBy(0, 100)
+        return el.scrollTop !== before
+      })
+      if (!scrolled) break
+      await ws.waitForTimeout(120)
+    }
+    if (await option.isVisible().catch(() => false)) {
+      if (await option.click({ timeout: 5_000 }).then(() => true).catch(() => false)) return
+    }
+    await ws.keyboard.press('Escape')
+    await ws.waitForTimeout(200)
+  }
+  throw new Error(`代理下拉中未找到选项「${agentLabel}」`)
+}
+
 test.beforeAll(async () => {
+  AGENT = await readFactoryAgentLabels()
   modelA = await resolveRealModelTarget()
   const customProfile = readEnvProviderProfile('INKMIND_TEST_CUSTOM_')
   modelB = customProfile ? providerProfileTarget(customProfile, 'real-test-custom') : null
@@ -111,6 +149,19 @@ test.beforeAll(async () => {
   session = await launchElectronSession('model-switch-context', { workspaceRoot })
   await seedRealModelConfig(session, modelB!)
   await seedRealModelConfig(session, modelA!, { agentIds: ['novel-general'] })
+  // 复现 OpenCode Go 等网关实际发现的容量形态：max_output_tokens 等于 context_window。
+  // 旧行为把该值物化为请求默认 maxTokens，模型切换的 pre-step 压缩检查因此恒零消息预算并报错。
+  const modelsPath = join(workspaceRoot, '.inkmind', 'models.json')
+  const models = JSON.parse(await readFile(modelsPath, 'utf-8')) as {
+    providers?: Array<{ models?: Array<{ contextWindow?: number; maxTokens?: number }> }>
+  }
+  for (const provider of models.providers ?? []) {
+    for (const model of provider.models ?? []) {
+      model.contextWindow = 1_000_000
+      model.maxTokens = 1_000_000
+    }
+  }
+  await writeFile(modelsPath, JSON.stringify(models, null, 2), 'utf-8')
 })
 
 test.afterAll(async () => {
@@ -208,4 +259,22 @@ test('B 模型同会话接管：切换后感知 A 轮全部上下文（复述暗
   expect(await appLogHas(new RegExp(`provider=${escapeRegExp(providerA)} model=${escapeRegExp(modelA!.modelId)}[^\\n]*绑定级=`))).toBe(true)
   await shot('turn3-model-b-reply.png', workspace, testInfo)
   console.log(`[model-switch-context] 上下文连续性验证通过：A=${modelA!.bindingModelId} → B=${modelBRef}，暗号「${cipher}」被 B 复述`)
+})
+
+test('切换代理后延续同一会话继续对话（交接上下文被新代理复述）', async ({}, testInfo) => {
+  test.skip(!providerReachable, providerSkipReason || 'provider 模型目标不可用')
+
+  const panel = workspace.locator('.workspace-panel.open')
+  await selectAgent(workspace, AGENT['novel-writer'])
+  const dialog = workspace.locator('.n-dialog').filter({ hasText: '切换代理' })
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
+  await dialog.getByRole('button', { name: '切换代理', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: 10_000 })
+  await expect(panel.locator('.agent-select')).toContainText(AGENT['novel-writer'], { timeout: 30_000 })
+
+  const reply = await sendAndWaitReply(panel, '我们本次对话的暗号是什么？请只回复暗号本身，不要有其他文字，不要执行任何其他操作。')
+  const replyText = (await reply.locator('.message-content').allTextContents()).join('').replace(/\s+/g, '')
+  expect(replyText, `切换代理后回复未包含原暗号「${cipher}」，实际回复：${replyText.slice(0, 200)}`).toContain(cipher)
+  await shot('turn4-agent-switch-continue.png', workspace, testInfo)
+  console.log(`[model-switch-context] 切换代理续聊验证通过：writer 复述暗号「${cipher}」`)
 })

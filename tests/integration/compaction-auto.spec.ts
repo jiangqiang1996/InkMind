@@ -55,6 +55,12 @@ const MODEL_REF = `${PROVIDER_ID}:${MODEL_ID}`
 const SMALL_MODEL_ID = 'compaction-small-model'
 const SMALL_MODEL_REF = `${PROVIDER_ID}:${SMALL_MODEL_ID}`
 const SMALL_CONTEXT_WINDOW = 12288
+/** 切模回归模型：发现元数据 max_output_tokens === context_window（OpenCode Go 免费档实际形态） */
+const MAX_EQ_CONTEXT_MODEL_A = 'compaction-max-eq-a'
+const MAX_EQ_CONTEXT_MODEL_B = 'compaction-max-eq-b'
+const MAX_EQ_CONTEXT_MODEL_REF_A = `${PROVIDER_ID}:${MAX_EQ_CONTEXT_MODEL_A}`
+const MAX_EQ_CONTEXT_MODEL_REF_B = `${PROVIDER_ID}:${MAX_EQ_CONTEXT_MODEL_B}`
+const MAX_EQ_CONTEXT_WINDOW = 65536
 /** 切模用例的独立持久会话（不与自动压缩用例共享历史） */
 const SWITCH_PERSISTENT_ID = 'inkmind:compaction-switch:stable-session'
 // 窗口余量按dsh 0.2 的压缩重放口径留足：压缩请求要重放整段会话前缀加压缩指令
@@ -328,6 +334,16 @@ async function seedWorkspace(port: number): Promise<void> {
           name: '本地小窗口模型',
           contextWindow: SMALL_CONTEXT_WINDOW,
           maxTokens: 1024,
+        }, {
+          id: MAX_EQ_CONTEXT_MODEL_A,
+          name: '本地上限等于窗口模型 A',
+          contextWindow: MAX_EQ_CONTEXT_WINDOW,
+          maxTokens: MAX_EQ_CONTEXT_WINDOW,
+        }, {
+          id: MAX_EQ_CONTEXT_MODEL_B,
+          name: '本地上限等于窗口模型 B',
+          contextWindow: MAX_EQ_CONTEXT_WINDOW,
+          maxTokens: MAX_EQ_CONTEXT_WINDOW,
         }],
       }],
     }, null, 2), 'utf-8'),
@@ -609,5 +625,46 @@ describe('高上下文模型切换到低上下文模型', () => {
     expect(compactionEvents[0]!.shadowedTokens).toBeGreaterThan(0)
 
     console.log('[compaction-switch][success] 切模压力压缩闭环通过')
+  })
+})
+
+describe('模型发现 max_output_tokens 等于 context_window 时切换模型', () => {
+  it('切到 B 后不再触发 MODEL_SWITCH_COMPACTION_FAILED，普通请求成功', { timeout: 120_000 }, async () => {
+    const persistentId = 'inkmind:compaction-switch:max-eq-context'
+    const first = await createDshSession!({
+      agentDir,
+      cwd: root,
+      persistentId,
+      toolsHidden: true,
+      feature: 'chat',
+      modelOverride: MAX_EQ_CONTEXT_MODEL_REF_A,
+    })
+    try {
+      const outcome = await first.prompt(TRIGGER_PROMPT)
+      expect(outcome.interrupted).toBe(false)
+      expect(outcome.text).toContain(TRIGGER_MARKER)
+    } finally {
+      await first.dispose()
+    }
+
+    const before = capturedRequests.length
+    const second = await createDshSession!({
+      agentDir,
+      cwd: root,
+      persistentId,
+      toolsHidden: true,
+      feature: 'chat',
+      modelOverride: MAX_EQ_CONTEXT_MODEL_REF_B,
+    })
+    try {
+      const outcome = await second.prompt(TRIGGER_PROMPT)
+      expect(outcome.interrupted, `[max-eq-switch] 切模回合被中断\n${diagnostics()}`).toBe(false)
+      expect(outcome.text).toContain(TRIGGER_MARKER)
+    } finally {
+      await second.dispose()
+    }
+    const newRequests = capturedRequests.slice(before)
+    expect(newRequests.map(request => request.kind)).toEqual(['trigger'])
+    expect(newRequests[0]?.model).toBe(MAX_EQ_CONTEXT_MODEL_B)
   })
 })

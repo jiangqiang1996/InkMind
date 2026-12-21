@@ -75,6 +75,20 @@ describe('官方目录路由装配', () => {
     })
   })
 
+  it('目录模型覆盖中的无效 maxTokens 按目标窗口收敛，合法覆盖原样保留', () => {
+    const groups = toProfiles('azure', catalogProvider({
+      id: 'azure',
+      modelOverrides: {
+        'az-1': { contextWindow: 4096, maxTokens: 4096 },
+        'az-2': { contextWindow: 1000 },
+      },
+    }), true)
+    expect(groups[0].profile.modelOverrides).toEqual({
+      'az-1': { contextWindow: 4096, maxTokens: 768 },
+      'az-2': { contextWindow: 1000 },
+    })
+  })
+
   it('未知目录 id：不挂载（保存入口已拦截，挂载层保持单条目失败隔离）', () => {
     expect(toProfiles('not-in-catalog', catalogProvider({ id: 'not-in-catalog' }))).toEqual([])
     expect(toProfile('not-in-catalog', catalogProvider({ id: 'not-in-catalog' }))).toBeNull()
