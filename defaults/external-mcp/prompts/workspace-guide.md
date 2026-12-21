@@ -1,6 +1,6 @@
 # 工作空间与指令总览
 
-先调用 `get_workspace_layout` 取工作空间根与全局 AGENTS.md 路径；确认作品后再调用 `get_novel_layout({ novelId: novelId })` 取作品目录、类型（小说/剧本）、项目 AGENTS.md 路径、写作参数与有界内联的指令摘要。需要最新全文或摘要被截断时调用 `get_instructions`，再用你自己的文件工具读。
+先调用 `get_workspace_layout` 取工作空间根与全局 AGENTS.md 路径；确认作品后再调用 `get_novel_layout({ novelId: novelId })` 取作品目录、类型（小说/剧本）、项目 AGENTS.md 路径与有界内联的指令摘要；需要写作参数时调用 `get_writing_params({ novelId })`（结构化 JSON 真源，不读设定文档数字）。需要最新全文或摘要被截断时调用 `get_instructions`，再用你自己的文件工具读。
 
 - 全局指令：`get_instructions` 返回的 global 路径与内容
 - 项目指令：`get_instructions` 返回的 project 路径与内容

@@ -1,7 +1,7 @@
-<!-- 模型工具面板（设置「模型工具」页）：图像生成与编辑工具配置 + 内置工具（降得快 / 朱雀检测 / 写作参数配置项）的开关、密钥与工具变量 + 全部工具目录。
+<!-- 模型工具面板（设置「模型工具」页）：图像生成与编辑工具配置 + 内置工具（降得快 / 朱雀检测）的开关、密钥与变量 + 工作空间默认写作参数（结构化 JSON，可读可改）+ 全部工具目录。
      · 工具可见性唯一真源 = 「代理配置 → 工具绑定」逐代理勾选（含官方 workflow 编排工具）；
      · 图像生成/编辑工具（generate_image，编辑走 mode=image-edit）的 API Key、Base URL、模型 ID、默认模型与默认作者名统一在本页配置；未配置则不注入代理循环；
-     · 写作参数为仅配置项（不注册模型工具），四个区间由 count_words 与章节/剧本写入回执自动核对；
+     · 写作参数独立存 .inkmind/writing-params.json（GlobalWritingParamsPanel 读写；get_writing_params 工具直读，count_words/章节/剧本回执自动核对）；
      · 开关/密钥经 main 侧热重挂即时生效；变量保存后下一次工具调用即生效；密钥内容永不回传。 -->
 <template>
   <div class="model-tools-panel">
@@ -147,6 +147,8 @@
       </div>
     </section>
 
+    <GlobalWritingParamsPanel />
+
     <section class="mt-section" data-testid="model-tool-catalog">
       <div class="mt-section-head">
         <h3 class="mt-section-title">{{ builtinUi.toolCatalogTitle }}</h3>
@@ -206,6 +208,7 @@ import { describeThrown } from '../../utils/errors'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { usePanelDirtyFlag } from './useDraftPanel'
 import ImageGenerationPanel from './ImageGenerationPanel.vue'
+import GlobalWritingParamsPanel from './GlobalWritingParamsPanel.vue'
 import CategoryTabs from './CategoryTabs.vue'
 
 const message = useMessage()

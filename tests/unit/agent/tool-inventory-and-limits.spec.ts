@@ -2,7 +2,7 @@
  * 工具清册与写入规模闸门的承重契约（跨工具面的回归守卫）。
  *
  * 两条需求在此钉死，别处没有同等守卫：
- *   1. **工具清册**：46 个自研工具（13 + 32 + 1，与 tool-dispatch-matrix 同口径）在册且名字唯一。任何一次误删或重命名都会
+ *   1. **工具清册**：47 个自研工具（14 + 32 + 1，与 tool-dispatch-matrix 同口径）在册且名字唯一。任何一次误删或重命名都会
  *      让「绑定表 × 注册表求交」静默从模型可见目录里滤掉它——没有报错、没有日志，
  *      只是模型永远看不到这个工具。逐工具行为见各自的 spec，本文件只管「还在不在、重不重名」。
  *   2. **「一次写完」**：文件创建/编辑工具不限行数、段落数、区间数。这里守两件事——
@@ -48,13 +48,14 @@ import { rememberCallIdentity } from '../../../src/main/agent/fs-context'
 import { INKMIND_DIR } from '../../../src/shared/protocol'
 import { rmWithRetry } from '../../helpers/cleanup'
 
-describe('工具清册（46 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
-    it('13（dsh-tools）+ 32（global）+ 1（rename）= 46，名字无重复', () => {
+describe('工具清册（47 个自研工具在册且名字唯一；read/write/edit 已迁官方 dsh-tool-fs）', () => {
+    it('14（dsh-tools）+ 32（global）+ 1（rename）= 47，名字无重复', () => {
     const dsh = [
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
-      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
+      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createGetWritingParamsTool(),
+      dshTools.createInspectBodyTool(),
       createGetSelectionTool(),
       dshTools.createCheckChapterTitlesTool(),
       dshTools.createScriptTool(),
@@ -70,10 +71,10 @@ describe('工具清册（46 个自研工具在册且名字唯一；read/write/ed
       ...createGlobalCapabilityTools(),
     ]
     const all = [...dsh, ...globals, renameTools.createRenameScanTool()]
-    expect([dsh.length, globals.length]).toEqual([13, 32])
-    expect(all).toHaveLength(46)
+    expect([dsh.length, globals.length]).toEqual([14, 32])
+    expect(all).toHaveLength(47)
     const names = all.map(tool => tool.name)
-    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(46)
+    expect(new Set(names).size, `工具名重复：${names.filter((n, i) => names.indexOf(n) !== i).join('、')}`).toBe(47)
   })
 
   it('approval.manualToolNames 只列真实工具名（禁止 action 限定或展示文案混入）', () => {
@@ -88,7 +89,8 @@ describe('工具清册（46 个自研工具在册且名字唯一；read/write/ed
       dshTools.createChapterWriteTool(),
       dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(), dshTools.createChapterCommitTool(),
       dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(), dshTools.createRunSkillScriptTool(),
-      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createInspectBodyTool(),
+      dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(), dshTools.createGetWritingParamsTool(),
+      dshTools.createInspectBodyTool(),
       createGetSelectionTool(),
       dshTools.createCheckChapterTitlesTool(),
       dshTools.createScriptTool(),

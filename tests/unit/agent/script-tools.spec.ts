@@ -8,7 +8,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const mockScript = vi.hoisted(() => ({
-  ranges: { seconds: '1-20000' } as { seconds: string },
+  ranges: { seconds: { min: 1, max: 20000 } } as { seconds: { min: number; max: number } },
   throwRanges: false,
   fenceFailure: null as Error | null,
 }))
@@ -32,16 +32,21 @@ vi.mock('electron', () => ({
   webContents: { getAllWebContents: () => [] },
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
-  return {
-    ...actual,
-    getScreenplayRangesSetting: async () => {
-      if (mockScript.throwRanges) throw new Error('ranges unavailable')
-      return mockScript.ranges
-    },
-  }
-})
+vi.mock('../../../src/main/settings/writing-params', () => ({
+  resolveScriptRanges: async () => {
+    if (mockScript.throwRanges) return { seconds: { min: 60, max: 120 } }
+    return mockScript.ranges
+  },
+  resolveProjectWritingParams: async () => ({
+    kind: 'screenplay',
+    revision: 'rev-test',
+    effective: { 'screenplay.episodeSeconds': mockScript.ranges.seconds },
+    sources: { 'screenplay.episodeSeconds': 'global' },
+  }),
+  resolveChapterWordRange: async () => ({ min: 2100, max: 2500 }),
+  buildProjectWritingParamsToolResult: async () => ({}),
+  buildGlobalWritingParamsToolResult: async () => ({}),
+}))
 
 import {
   createScriptTool,
@@ -120,7 +125,7 @@ async function run(_write: boolean, agent: Agent | undefined, params: Record<str
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  mockScript.ranges = { seconds: '1-20000' }
+  mockScript.ranges = { seconds: { min: 1, max: 20000 } }
   mockScript.throwRanges = false
   mockScript.fenceFailure = null
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-tools-'))
@@ -178,7 +183,7 @@ describe('script write action', () => {
     expect(fallback.range).not.toHaveProperty('words')
     expect(fallback.range).not.toHaveProperty('scenes')
     mockScript.throwRanges = false
-    mockScript.ranges = { seconds: '1-2' }
+    mockScript.ranges = { seconds: { min: 1, max: 2 } }
     const miss = await run(true, bindAgent(), { file_path: SCRIPT, content: SAMPLE })
     expect(Array.isArray(miss.notes)).toBe(true)
     expect((tool.output as { render?: (args: unknown, value: unknown) => unknown }).render?.({}, 'x')).toBeTruthy()

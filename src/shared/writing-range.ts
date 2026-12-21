@@ -1,6 +1,6 @@
-// 章节字数区间（写作硬约束）的纯逻辑层：解析/拼装/校验单一真源。
-// 存储真源 = settings.yaml 的 inkmind-writing 段（runtime-settings.ts 读写），
-// 消费面 = count_words / 章节事务 / script（action=inspect）自动核对（不再有独立读取工具）
+// 字数区间纯逻辑层（解析/拼装/校验单一真源，供历史旧文本兼容与 display 用）。
+// 结构化写作参数真源 = 工作空间/项目 .inkmind/writing-params.json（writing-params.ts 读写）；
+// 消费面 = count_words / 章节事务 / script（action=inspect）/ get_writing_params 工具；
 // （dsh-tools）、正文体检与工作流判定；
 // 取值域/文案真源 = defaults/constants.json 的 writing 段。
 import { C } from './app-config.js'

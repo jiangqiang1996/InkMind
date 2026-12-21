@@ -12,7 +12,7 @@ import { searchInFiles, replaceInFiles } from '../fs/search-ops.js'
 import { readOutline, assertOutlineFresh } from '../fs/outline-store.js'
 import { readCharacterGraph } from '../fs/character-graph-store.js'
 import { getCatalogChildren, getAllCatalogDescriptions } from '../../shared/design-catalog.js'
-import { resolveProjectWritingParams, saveProjectWritingOverrides } from '../settings/project-writing-params.js'
+import { resolveProjectWritingParams, saveProjectWritingParams } from '../settings/writing-params.js'
 import { projectKindOfEvent as resolveEventProjectKind } from './project-kind-of.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
@@ -751,8 +751,13 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const cwd = windowManager.getNovelCwdByEvent(event)
     if (!cwd) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '项目写作参数无效')
-    await saveProjectWritingOverrides(cwd, input)
-    return resolveProjectWritingParams(cwd, await projectKindOfEvent(event, cwd))
+    const kind = await projectKindOfEvent(event, cwd)
+    const saved = await saveProjectWritingParams(cwd, {
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision as string } : {}),
+      overrides: input.overrides as Record<string, never>,
+    }, kind)
+    windowManager.broadcastRendererConfigChanged({ kind: 'writingParams' })
+    return saved
   })
 
 }

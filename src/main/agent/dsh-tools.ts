@@ -40,8 +40,7 @@ import { isBodyPath } from '../../shared/body-format.js'
 import { loadScreenplayProjectSettings } from './screenplay-settings.js'
 import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
 import { agentDomainOf, agentDomainMatches } from '../../shared/work-kind.js'
-import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges } from '../settings/project-writing-params.js'
-import { parseWordRange } from '../../shared/writing-range.js'
+import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges, buildProjectWritingParamsToolResult, buildGlobalWritingParamsToolResult } from '../settings/writing-params.js'
 import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
 import {
@@ -429,7 +428,8 @@ export function registerInkMindGlobalTools(ctx: {
   // 与官方 executor 同 ctx，模型可见性同样由代理绑定清单裁决
   disposers.push(ctx.tools.register(createGenerateImageTool() as never))
   disposers.push(ctx.tools.register(createGetSelectionTool() as never))
-  // 写作参数已融入具体工具（count_words / 章节事务 / script（action=inspect）），不再有独立读取工具。
+  // 写作参数直接读取工具：结构化 JSON 真源（项目覆盖 > 工作空间默认 > 出厂默认）；各校验工具仍自动读取同一数据
+  disposers.push(ctx.tools.register(createGetWritingParamsTool() as never))
   disposers.push(ctx.tools.register(createCountWordsTool() as never))
   // 正文体检（格式 / AI 味）：与落盘闸门、程序化判定共用 shared/body-inspect
   disposers.push(ctx.tools.register(createInspectBodyTool() as never))
@@ -982,22 +982,22 @@ export function createChapterAbortTool() {
 // 剧本事务：script（action=write / patch / inspect）
 // ---------------------------------------------------------------------------
 
-/** 剧本区间（读写作参数设置；缺失/非法回退出厂默认值——硬约束区恒可用）。
- *  传入 cwd 时优先采用项目 设计/剧本设定/00-剧本设定.md 里的目标值（形态/单集时长/大纲分组由作者自定）。 */
+/** 剧本区间（读结构化 JSON 写作参数；缺失/非法回退出厂默认值——硬约束区恒可用）。
+ *  传入 cwd 时按「项目覆盖 > 工作空间默认 > 出厂默认」解析；不再从 00-剧本设定.md 读取时长。 */
 async function readScriptRanges(cwd?: string) {
   return resolveScriptRanges(cwd)
 }
 
-/** 生效剧本写作时限（写稿前取口径专用）：唯一硬约束是单集总时长区间；单场时长仅估算展示不设门槛 */
+/** 生效剧本写作时限（写稿前取口径专用）：唯一硬约束是单集总时长区间；单场时长仅估算展示不设门槛。
+ *  数据真源 = 结构化 JSON 写作参数（项目覆盖 > 工作空间默认 > 出厂默认），与 get_writing_params 同源。 */
 async function readScriptLimits(cwd: string): Promise<Record<string, unknown>> {
-  const payload = await resolveProjectWritingParams(cwd)
-  const range = parseWordRange(payload.effective.screenplay.seconds)
-    ?? parseWordRange(C().writing.screenplay.defaultEpisodeSeconds)
-    ?? { min: 0, max: C().writing.rangeMaxValue }
+  const payload = await resolveProjectWritingParams(cwd, 'screenplay')
+  const range = payload.effective['screenplay.episodeSeconds'] ?? { min: 0, max: C().writing.rangeMaxValue }
   return {
     episodeSeconds: { min: range.min, max: range.max },
     maxSeconds: range.max,
-    source: payload.sources.screenplay.seconds,
+    source: payload.sources['screenplay.episodeSeconds'] ?? 'factory',
+    revision: payload.revision,
     enforced: true,
     sceneSeconds: { enforced: false, note: '单场时长只按正文自动估算展示，用于节奏参考，不参与校验。' },
     note: '唯一硬约束是整集总时长区间（各场自动估算时长之和）；剧本字数、场数与单场时长不设门槛。',
@@ -1634,6 +1634,42 @@ export function createGenerateImageTool() {
 }
 
 // ---------------------------------------------------------------------------
+// get_writing_params：写作参数直接读取（结构化 JSON 真源；模型不读设定文档/配置文件）
+// ---------------------------------------------------------------------------
+
+/**
+ * 写作参数读取工具：按当前会话身份直接取主进程解析结果（项目覆盖 > 工作空间默认 > 出厂默认），
+ * 不经过文件域围栏（.inkmind 对模型文件工具不可读），不接受路径参数，无法越权读取其它项目。
+ * 只读、无副作用；返回 JSON（数值区间 + 单位 + 来源），不返回需要模型解析的区间文本。
+ */
+export function createGetWritingParamsTool() {
+  return defineTool({
+    name: 'get_writing_params',
+    description: '获取当前项目生效的写作参数（结构化数值、单位与来源），数据来自应用管理的固定 JSON 配置（项目覆盖 > 工作空间默认 > 出厂默认）。触发条件：撰写、改写或核对章节正文/剧本之前，作者询问当前字数/时长要求时，或作者刚修改过写作参数后，必须调用本工具取最新值；不要读取 00-剧本设定.md、AGENTS.md 或配置文件自行推断区间，也不要凭记忆使用旧值。返回 JSON 文本 { schemaVersion, scope, projectId?, kind, revision, params: { [key]: { min, max, unit, source } }, warnings }；小说字段为 novel.chapterWords（单位 word=字），剧本字段为 screenplay.episodeSeconds（单位 second=秒），source 为 project/global/factory。本工具只读，不修改参数（修改由作者在写作参数面板完成）；宿主校验工具（count_words、章节写入/提交回执、script action=inspect/limits）会自动按同一份 JSON 核对，写完仍需调用它们取真实统计。',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(_args, exec) {
+      const identity = getAgentIdentity(exec.agent)
+      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+      try {
+        const isGlobalSession = identity.scope.novelId === C().globalAssistant.sessionId
+        if (isGlobalSession) {
+          return result(JSON.stringify(await buildGlobalWritingParamsToolResult()))
+        }
+        const payload = await buildProjectWritingParamsToolResult(
+          identity.cwd,
+          identity.projectKind,
+          identity.scope.novelId,
+        )
+        return result(JSON.stringify(payload))
+      } catch (error) {
+        return errorText('EAGENT_MODEL', `读取写作参数失败: ${errorMessageOf(error)}`)
+      }
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
 // count_words：字数统计（平台口径，与编辑器状态栏 / 目录树同一个实现）
 // ---------------------------------------------------------------------------
 
@@ -1799,7 +1835,7 @@ export function createCountWordsTool() {
         }
         const counted = files.filter((item): item is { path: string; words: number } => 'words' in item)
         // 写作区间融入具体工具：未显式传 min/max 且目标为单个正文 .txt 或剧本 .script 时，
-        // 自动读取当前配置的章节字数区间并核对（不再有独立的写作参数读取工具）；剧本不按字数设门槛
+        // 自动读取当前 JSON 写作参数的章节字数区间并核对（规划写作前用 get_writing_params 直接读取）；剧本不按字数设门槛
         let autoRangeKind: 'chapter' | undefined
         let autoRange: { min: number; max: number } | undefined
         if (min === undefined && max === undefined && counted.length === 1 && candidates === null) {

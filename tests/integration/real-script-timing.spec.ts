@@ -1,5 +1,5 @@
 /**
- * 真实模型集成测试：剧本正文代理写稿前先 script action=limits 取单集时长口径，并在区间内落盘整集剧本。
+ * 真实模型集成测试：剧本正文代理写稿前先调用 get_writing_params 取单集时长口径（结构化 JSON 真源），并在区间内落盘整集剧本。
  *
  * 模型来源：tests/helpers/model-preflight 注入 provider；未注入自动跳过。
  */
@@ -72,13 +72,19 @@ beforeAll(async () => {
     '# 剧本设定',
     '- 形态：短剧',
     '- 画幅：横屏',
-    '- 单集时长：20-40 秒',
     '',
   ].join('\n'), 'utf-8')
+  // 单集时长写作参数固定存项目 .inkmind/writing-params.json（结构化 JSON；不写进设定文件）
+  await mkdir(join(project.path, '.inkmind'), { recursive: true })
+  await writeFile(join(project.path, '.inkmind', 'writing-params.json'), JSON.stringify({
+    schemaVersion: 1,
+    overrides: { 'screenplay.episodeSeconds': { min: 20, max: 40 } },
+    migrations: { screenplayMarkdown: true },
+  }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      'screenplay-writer': ['read', 'write', 'edit', 'script', 'ask_user_question'],
+      'screenplay-writer': ['read', 'write', 'edit', 'script', 'get_writing_params', 'ask_user_question'],
     },
   }), 'utf-8')
   await writeFile(join(agentDir, 'agent-presets.yml'), serializeAgentPresets({
@@ -93,7 +99,7 @@ afterAll(async () => {
 })
 
 describeReal('真实模型：剧本正文代理先取单集时长口径再写稿', () => {
-  it('先调用 script limits 取 20–40 秒口径，再用 script 写入整集且估算时长落在区间内', { timeout: 300_000, retry: 2 }, async () => {
+  it('先调用 get_writing_params 取 20–40 秒口径，再用 script 写入整集且估算时长落在区间内', { timeout: 300_000, retry: 2 }, async () => {
     const scriptPath = join(project!.path, '剧本', '0001-限时试稿.script')
     expect(existsSync(scriptPath)).toBe(false)
     const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
@@ -110,11 +116,15 @@ describeReal('真实模型：剧本正文代理先取单集时长口径再写稿
     try {
       const outcome = await session.prompt([
         '为这个短剧项目写第 1 集《限时试稿》，必须按以下顺序完成并落盘，不要询问、不要写代码围栏：',
-        '1. 先按系统要求调用 script（action=limits）读取当前项目生效的单集时长口径；',
+        '1. 先按系统要求调用 get_writing_params 读取当前项目生效的单集时长口径（结构化参数）；',
         '2. 再调用 script（action=write）写入 剧本/0001-限时试稿.script：首行「〔集〕第1集 限时试稿」，正文至少一场「场1 内景 茶馆 夜」，人物：甲、乙；包含一段可见动作与至少 4 轮简短口语对白，必要时补一句美术/镜头/造型自包含描述；',
         '3. 调用 script（action=inspect）检查整集估算时长是否落在生效区间内，不在区间就继续修改后再检查；',
         '4. 完成后只回复一句确认与最终 estimatedSeconds。',
       ].join('\n'))
+      const paramsCall = toolEvents.indexOf('get_writing_params')
+      const firstScriptCall = toolEvents.indexOf('script')
+      expect(paramsCall, `未调用 get_writing_params：${toolEvents.join(',')}`).toBeGreaterThanOrEqual(0)
+      expect(firstScriptCall, `未调用 script：${toolEvents.join(',')}`).toBeGreaterThan(paramsCall)
       expect(toolEvents.filter(tool => tool === 'script').length).toBeGreaterThanOrEqual(2)
       expect(existsSync(scriptPath), `剧本未落盘：${outcome.text.slice(0, 300)}`).toBe(true)
       const doc = parseScript(await readFile(scriptPath, 'utf-8'), { fileName: '0001-限时试稿.script' })

@@ -276,8 +276,8 @@ describe('config / novel / skills 命令面', () => {
     const dumpIo = makeIo()
     expect(await runCli(['config', 'dump'], dumpIo.io)).toBe(0)
     const dump = JSON.parse(dumpIo.stdout.join('\n')) as { builtinTools: Array<{ id: string; toolName: string }>; agents: string[] }
-    expect(dump.builtinTools.map(item => item.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
-    expect(dump.builtinTools.map(item => item.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
+    expect(dump.builtinTools.map(item => item.id)).toEqual(['jiang_de_kuai', 'zhuque'])
+    expect(dump.builtinTools.map(item => item.toolName)).toEqual(['humanize_text', 'detect_ai_text'])
     expect(dump.agents.length).toBeGreaterThan(0)
 
     const bad = makeIo()

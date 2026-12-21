@@ -8,19 +8,19 @@ description: 对已落盘剧本做指标校验：只检查格式与单集总时�
 
 # 剧本校验
 
-先校验，再给修改意见。所有时长数字以 `script`（action=inspect）回执为唯一依据，不凭估算，不替作者拍板。
+先取口径，再校验，再给修改意见。写作参数先调用 `get_writing_params` 读取（结构化 JSON 真源），所有时长统计数字以 `script`（action=inspect）回执为唯一依据，不凭估算，不替作者拍板。
 
 > 读取范围以系统提示词【读取范围】为准：只读用户点名的剧本集、本集大纲与相关设定；用户只让看某一集时，不主动通读全剧。
 
 ## 校验口径
 
-1. 对用户点名的剧本运行 `script（action=inspect） { paths: "剧本/0001-标题.script" }`（多集用逗号分隔）。
+1. 先调用 `get_writing_params` 取生效写作参数（`screenplay.episodeSeconds` 等），再对用户点名的剧本运行 `script（action=inspect） { paths: "剧本/0001-标题.script" }`（多集用逗号分隔）。
 2. 读取回执中的 `range` 与 `validation`：
    - **格式**：`issues` 中 severity 为 error 的条目必须为零；逐条记录行号与问题。
    - **单集总时长（唯一硬约束）**：`range.seconds`，整集自动估算秒数（各场估算之和）必须落在生效上下限内。
    - **单场时长不校验**：`sceneList[].estimatedSeconds` 与 `sceneDurations` 只作逐场节奏展示与定位超时/不足来源，任何单场偏长或偏短都不会直接导致不通过。
    - **字数与场数不设门槛**：`words`、`scenes` 只统计展示，不参与通过判定。
-   - 区间口径：项目写作参数 > `设计/剧本设定/00-剧本设定.md` 的「单集时长」 > 全局写作参数 > 出厂默认；以回执实际给出的区间为准。
+   - 区间口径：`get_writing_params` 返回的生效 `screenplay.episodeSeconds`（项目覆盖 > 工作空间默认 > 出厂默认）；以 `get_writing_params` 与 `script action=inspect` 回执实际给出的区间为准，不读取 `设计/剧本设定/00-剧本设定.md` 中的旧数值。
 3. 只有格式无 error 且单集总时长在区间内，整集才算校验通过；任一项不通过即校验不通过。
 4. 不要因为篇幅接近而放行，也不要自行估算替代回执。
 

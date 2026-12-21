@@ -54,6 +54,7 @@ const alreadyRegistered = new Set([
   'chapter_abort',
   'generate_image',
   'count_words',
+  'get_writing_params',
   'inspect_body',
   'check_chapter_titles',
   'run_skill_script',

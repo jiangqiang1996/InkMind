@@ -39,15 +39,22 @@ vi.mock('../../../src/main/fs/path-fence.js', async (importOriginal) => {
   }
 })
 
-// 章节字数区间读写作参数设置（runtime-settings.getChapterWordsSetting）；用例按需覆盖落盘值，
+// 章节字数区间读结构化写作参数（writing-params.resolveChapterWordRange）；用例按需覆盖落盘值，
 // 缺失/非法（null 或坏形态）一律回退出厂默认区间——「硬约束区恒可用」
-vi.mock('../../../src/main/settings/runtime-settings', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
-  return {
-    ...actual,
-    getChapterWordsSetting: async () => mockWriting.chapterWords,
-  }
-})
+vi.mock('../../../src/main/settings/writing-params', () => ({
+  resolveChapterWordRange: async () => {
+    const matched = /^(\d+)-(\d+)$/.exec(mockWriting.chapterWords ?? '')
+    const min = Number(matched?.[1])
+    const max = Number(matched?.[2])
+    return matched && Number.isSafeInteger(min) && Number.isSafeInteger(max) && min < max
+      ? { min, max }
+      : { min: 2100, max: 2500 }
+  },
+  resolveScriptRanges: async () => ({ seconds: { min: 60, max: 120 } }),
+  resolveProjectWritingParams: async () => ({}),
+  buildProjectWritingParamsToolResult: async () => ({}),
+  buildGlobalWritingParamsToolResult: async () => ({}),
+}))
 
 import {
   createChapterAbortTool,

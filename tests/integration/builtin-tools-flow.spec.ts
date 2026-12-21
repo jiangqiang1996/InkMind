@@ -167,6 +167,6 @@ describe('内置工具全链', () => {
     expect(registryNames().filter(name => name === 'humanize_text' || name === 'detect_ai_text')).toEqual([])
     const statuses = await builtinToolStatuses()
     expect(statuses.every(status => status.hasKey === false)).toBe(true)
-    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
+    expect(statuses.map(status => status.toolName)).toEqual(['humanize_text', 'detect_ai_text'])
   }, 60_000)
 })

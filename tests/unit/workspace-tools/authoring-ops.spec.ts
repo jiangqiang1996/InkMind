@@ -10,7 +10,7 @@ import { rmWithRetry } from '../../helpers/cleanup'
 const state = vi.hoisted(() => ({
   root: '',
   chapterWords: '1-20000',
-  scriptRanges: { seconds: '1-20000' },
+  scriptRanges: { seconds: { min: 1, max: 20000 } } as { seconds: { min: number; max: number } },
   chapterWordsFail: false,
   scriptRangesFail: false,
   flavorAvailable: false,
@@ -56,16 +56,32 @@ vi.mock('../../../src/main/fs/workspace-init', () => ({
   getAppConfigPath: () => `${state.root}/.inkmind/app.json`,
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', () => ({
-  getChapterWordsSetting: async () => {
-    if (state.chapterWordsFail) throw new Error('chapter range unavailable')
-    return state.chapterWords
-  },
-  getScreenplayRangesSetting: async () => {
-    if (state.scriptRangesFail) throw new Error('script range unavailable')
-    return state.scriptRanges
-  },
-}))
+vi.mock('../../../src/main/settings/writing-params', () => {
+  const parseRange = (text: string, fallback: { min: number; max: number }) => {
+    const matched = /^(\d+)-(\d+)$/.exec(text)
+    const min = Number(matched?.[1])
+    const max = Number(matched?.[2])
+    return matched && Number.isSafeInteger(min) && Number.isSafeInteger(max) && min < max ? { min, max } : fallback
+  }
+  const scriptSeconds = () => state.scriptRangesFail ? { min: 60, max: 120 } : state.scriptRanges.seconds
+  const chapterRange = () => state.chapterWordsFail ? { min: 2100, max: 2500 } : parseRange(state.chapterWords, { min: 2100, max: 2500 })
+  return {
+    resolveChapterWordRange: async () => chapterRange(),
+    resolveScriptRanges: async () => ({ seconds: scriptSeconds() }),
+    resolveProjectWritingParams: async () => {
+      const range = scriptSeconds()
+      return {
+        schemaVersion: 1,
+        kind: 'screenplay',
+        revision: 'rev-test',
+        effective: { 'screenplay.episodeSeconds': range },
+        sources: { 'screenplay.episodeSeconds': state.scriptRangesFail ? 'factory' : 'global' },
+      }
+    },
+    buildProjectWritingParamsToolResult: async () => ({}),
+    buildGlobalWritingParamsToolResult: async () => ({}),
+  }
+})
 
 vi.mock('../../../src/main/image/image-service.js', () => ({
   hasImageModelConfigured: vi.fn(async () => state.imageConfigured),
@@ -155,7 +171,7 @@ let screenplay: Awaited<ReturnType<typeof createNovel>>
 beforeEach(async () => {
   state.root = await mkdtemp(join(tmpdir(), 'inkmind-authoring-'))
   state.chapterWords = '1-20000'
-  state.scriptRanges = { seconds: '1-20000' }
+  state.scriptRanges = { seconds: { min: 1, max: 20000 } }
   state.chapterWordsFail = false
   state.scriptRangesFail = false
   state.flavorAvailable = false
@@ -285,7 +301,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
   const SCRIPT_REL = `${C().dirNames.screenplayBody}/0001-夜雨.script`
 
   it('script：参数/路径/格式/回执 notes 与范围回退', async () => {
-    state.scriptRanges = { seconds: '60-120' }
+    state.scriptRanges = { seconds: { min: 60, max: 120 } }
     const limits = await scriptOperation({ action: 'limits', novelId: screenplay.id }) as {
       episodeSeconds: { min: number; max: number }; maxSeconds: number; enforced: boolean
       sceneSeconds: { enforced: boolean }; source: string
@@ -333,7 +349,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     } finally {
       state.scriptRangesFail = false
     }
-    state.scriptRanges = { seconds: '1-2' }
+    state.scriptRanges = { seconds: { min: 1, max: 2 } }
     try {
       const narrowRel = `${C().dirNames.screenplayBody}/0005-区间.script`
       const narrow = await scriptOperation({
@@ -353,7 +369,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
       expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('单集时长')
       expect(narrowInspect.files[0]?.sceneList?.[0]).not.toHaveProperty('withinSceneSeconds')
     } finally {
-      state.scriptRanges = { seconds: '1-20000' }
+      state.scriptRanges = { seconds: { min: 1, max: 20000 } }
     }
 
     // patch：补丁形态错误、非剧本路径、目标缺失与补丁后格式错误

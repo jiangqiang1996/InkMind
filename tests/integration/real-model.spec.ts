@@ -90,7 +90,7 @@ beforeAll(async () => {
     writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
       bindings: {
         ...factoryBindings,
-        'novel-writer': ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'count_words'],
+        'novel-writer': ['read', 'write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort', 'count_words', 'get_writing_params'],
       },
     }), 'utf-8'),
     writeFile(join(root, '正文', '第一章.txt'), '剑客推开酒馆的门，风雪灌了进来。', 'utf-8'),
@@ -170,6 +170,37 @@ describeReal('真实模型：dsh 完整链路', () => {
       // 工作空间未写 settings.yaml：工具应返回出厂默认区间
       expect(outcome.text).toContain('2100')
       expect(outcome.text).toContain('2500')
+    } finally {
+      unsubscribe()
+      await session.dispose()
+    }
+  })
+
+  it('写作参数工具：模型调用 get_writing_params 直接读取结构化 JSON（项目覆盖优先，不读取设定文档）', { timeout: 180_000, retry: 2 }, async () => {
+    const projectDir = join(root, 'params-project')
+    await mkdir(join(projectDir, '.inkmind'), { recursive: true })
+    await writeFile(join(projectDir, '.inkmind', 'writing-params.json'), JSON.stringify({
+      schemaVersion: 1,
+      overrides: { 'novel.chapterWords': { min: 1500, max: 1700 } },
+    }), 'utf-8')
+    const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
+    const toolEvents: string[] = []
+    const session = await createDshSession({
+      agentDir,
+      cwd: projectDir,
+      agentId: 'novel-writer',
+      scope: { novelId: 'real-params-project', sessionId: 'real-params-session', taskId: 'real-params-task', hostSurface: 'novel' },
+    })
+    const unsubscribe = session.subscribe((event: DshSessionEvent) => {
+      if (event.type === 'tool_start' && event.tool) toolEvents.push(event.tool)
+    })
+    try {
+      const outcome = await session.prompt('必须调用 get_writing_params 工具读取当前项目生效的写作参数；然后原样告诉我 novel.chapterWords 的 min、max、unit 与 source 的值，不要读取任何文件，不要凭印象回答。')
+      expect(toolEvents).toContain('get_writing_params')
+      expect(outcome.text).toContain('1500')
+      expect(outcome.text).toContain('1700')
+      expect(outcome.text).toContain('word')
+      expect(outcome.text).toContain('project')
     } finally {
       unsubscribe()
       await session.dispose()

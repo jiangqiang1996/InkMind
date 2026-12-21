@@ -2,6 +2,7 @@
   "tools": [
     "read",
     "script",
-    "count_words"
+    "count_words",
+    "get_writing_params"
   ]
 }

@@ -385,7 +385,7 @@ describe('模板与节点预设按领域隔离', () => {
     // 生成节点不把视觉资产当输入；失败分支要求修改本集兼容先生成内容
     const script = promptNode('p-script')
     expect(script.instruction).toContain('不读取也不依赖视觉资产')
-    expect(script.instruction).toContain('script（action=limits）')
+    expect(script.instruction).toContain('get_writing_params')
     expect(script.instruction).toContain('若从审查失败分支返回')
     expect(script.instruction).toContain('后生成的产物')
     expect(script.instruction).toContain('先生成的设定（背景、世界观、角色表）、总纲、集纲')

@@ -285,10 +285,10 @@ declare global {
       getCatalogChildren: (data: { parentPath: string }) => Promise<{ options: Array<{ name: string; description: string }> }>
       /** 获取全部清单目录路径→作用描述映射（目录树 tooltip） */
       getCatalogDescriptions: () => Promise<Record<string, string>>
-      /** 当前项目写作参数（项目覆盖 / 全局 / 剧本设定文件 / 最终生效与来源） */
+      /** 当前项目写作参数（项目覆盖 / 工作空间默认 / 最终生效与来源；结构化 JSON） */
       getProjectWritingParams: () => Promise<import('@shared/project-writing-params').ProjectWritingParamsPayload>
-      /** 保存当前项目写作参数覆盖值（null/空串清除对应字段，恢复继承） */
-      saveProjectWritingParams: (data: unknown) => Promise<import('@shared/project-writing-params').ProjectWritingParamsPayload>
+      /** 保存当前项目写作参数覆盖（整组替换：未出现字段 = 清除覆盖、恢复继承；带 expectedRevision 并发保护） */
+      saveProjectWritingParams: (data: import('@shared/project-writing-params').ProjectWritingParamsSaveRequest) => Promise<import('@shared/project-writing-params').ProjectWritingParamsPayload>
       /** 编辑区图片预览：读取工作空间图片文件为 base64（上限 imageGeneration.maxFileSizeBytes） */
       readImage: (data: ReadImageRequest) => Promise<ReadImageResponse>
     }
@@ -532,6 +532,11 @@ declare global {
     builtinTools: {
       get: () => Promise<BuiltinToolsStatusResponse>
       save: (data: BuiltinToolsSaveRequest) => Promise<{ success: boolean; tools: BuiltinToolsStatusResponse['tools'] }>
+    }
+    /** 写作参数（工作空间默认，固定存 .inkmind/writing-params.json；项目级覆盖走 editor.*） */
+    writingParams: {
+      get: () => Promise<import('@shared/project-writing-params').GlobalWritingParamsPayload>
+      save: (data: import('@shared/project-writing-params').GlobalWritingParamsSaveRequest) => Promise<import('@shared/project-writing-params').GlobalWritingParamsPayload>
     }
 
     notifications: {

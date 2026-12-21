@@ -22,9 +22,7 @@ import {
   getBuiltinToolIntents,
   getStoredToolVariables,
   onSettingsUpdated,
-  readWritingParams,
   saveStoredToolVariables,
-  saveWritingParams,
 } from '../settings/runtime-settings.js'
 import { writeLog } from '../logger.js'
 import { createHumanizeTextTool } from './humanize-text.js'
@@ -137,18 +135,11 @@ function defaultVariablesOf(def: BuiltinToolDef): Record<string, string> {
   return values
 }
 
-/** 当前工具变量值（writing_params 读 inkmind-writing；其它工具读通用变量段；无声明返回空对象）。
+/** 当前工具变量值（读通用变量段；无声明返回空对象）。
  *  工作空间未就绪/设置文件损坏时回退出厂默认值，状态面不因读盘失败整体抛错。 */
 async function builtinToolVariablesOf(def: BuiltinToolDef): Promise<Record<string, string>> {
   if (!def.variables || def.variables.length === 0) return {}
   try {
-    if (def.id === 'writing_params') {
-      const params = await readWritingParams()
-      return {
-        chapterWords: params.chapterWords,
-        episodeSeconds: params.screenplay.seconds,
-      }
-    }
     const stored = await getStoredToolVariables(def.id)
     const values: Record<string, string> = {}
     for (const spec of def.variables) values[spec.key] = stored[spec.key] ?? spec.default ?? ''
@@ -199,13 +190,6 @@ export function validateBuiltinToolVariables(id: string, variables: Record<strin
 /** 校验并落盘工具变量（单工具整组替换；未知变量/非法值点名拒绝，不静默丢弃） */
 export async function saveBuiltinToolVariables(id: string, variables: Record<string, unknown>): Promise<void> {
   const { def, next } = normalizeBuiltinToolVariables(id, variables)
-  if (def.id === 'writing_params') {
-    await saveWritingParams({
-      ...(next.chapterWords !== undefined ? { chapterWords: next.chapterWords } : {}),
-      ...(next.episodeSeconds !== undefined ? { seconds: next.episodeSeconds } : {}),
-    })
-    return
-  }
   const merged = { ...(await builtinToolVariablesOf(def)), ...next }
   await saveStoredToolVariables(def.id, merged)
 }
@@ -242,7 +226,7 @@ async function wantedTools(): Promise<Array<{ def: BuiltinToolDef; key: string }
   })
   const wanted: Array<{ def: BuiltinToolDef; key: string }> = []
   for (const def of builtinToolDefs()) {
-    // 仅配置项（写作参数）不注册为模型工具：区间由 count_words、章节事务、script（action=inspect）等具体工具直接读取校验
+    // 仅配置项不注册为模型工具：开关/参数由宿主具体工具直接读取
     if (def.configOnly === true) continue
     const enabled = def.alwaysEnabled === true ? true : intents[def.id] ?? C().builtinTools.defaultEnabled
     if (!enabled) continue

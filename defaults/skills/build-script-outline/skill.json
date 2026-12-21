@@ -1,6 +1,7 @@
 {
   "tools": [
     "read",
-    "write"
+    "write",
+    "get_writing_params"
   ]
 }

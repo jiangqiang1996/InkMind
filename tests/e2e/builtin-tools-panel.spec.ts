@@ -1,10 +1,10 @@
 /**
  * 内置工具（降得快 humanize_text / 朱雀检测 detect_ai_text）与写作参数面板 e2e（离线；不触发云端调用）：
- *  T1 面板形态：模型工具页出现「内置工具与写作参数」三个卡片（出厂缺省开启 + 未配置密钥态）且标注裸工具名，截图留档。
+ *  T1 面板形态：模型工具页出现「内置工具」两个卡片（出厂缺省开启 + 未配置密钥态）且标注裸工具名，截图留档。
  *  T2 密钥往返：填写密钥保存 → 卡片转「已就绪」、加密落盘 auth.json（永不回传明文）、
  *     开关往返 → settings.yaml 意图段实时更新。
  *  T3 清除密钥：清除后回到「未配置密钥」，auth.json 条目被删除。
- *  T4 写作参数：读取默认区间 → 保存合法区间落 settings.yaml → 非法区间行内报错且保存禁用。
+ *  T4 写作参数：独立区块回显默认区间 → 保存合法区间落 .inkmind/writing-params.json（结构化 JSON）→ 非法区间行内报错且不落盘。
  *  T5 workflow 编排工具：独立开关已退役——与普通工具同一把尺，在「代理配置 → 工具绑定」
  *     勾选后落盘 tool-bindings.json（勾选即用、未勾选即不可见）。
  *
@@ -26,16 +26,23 @@ let session: ElectronSession
 let workspaceRoot = ''
 let settingsYamlPath = ''
 let authPath = ''
+let writingJsonPath = ''
 let builtinNamespace = ''
-let writingNamespace = ''
-let writingKey = ''
 /** workflow 编排工具真名（供 T5 的绑定勾选断言） */
 let workflowToolName = ''
 
 interface BuiltinConstants {
   builtinTools: { settingsNamespace: string; keyRefPrefix: string; defaultEnabled: boolean }
-  writing: { settingsNamespace: string; chapterWordsKey: string; defaultChapterWords: string }
   dsh: { workflow: { toolName: string } }
+}
+
+/** 读工作空间默认写作参数 JSON（缺失返回 undefined） */
+async function readWritingJson(): Promise<Record<string, unknown> | undefined> {
+  try {
+    return JSON.parse(await readFile(writingJsonPath, 'utf-8')) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
 }
 
 /** 读 settings.yaml 某 namespace 段（缺失返回 undefined） */
@@ -65,12 +72,11 @@ async function openSettings(): Promise<ElectronSession['page']> {
 test.beforeAll(async () => {
   const constants = await readFactoryJson<BuiltinConstants>('constants.json')
   builtinNamespace = constants.builtinTools.settingsNamespace
-  writingNamespace = constants.writing.settingsNamespace
-  writingKey = constants.writing.chapterWordsKey
   workflowToolName = constants.dsh.workflow.toolName
   workspaceRoot = await mkdtemp(join(tmpdir(), 'inkmind-builtin-tool-e2e-'))
   await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
   settingsYamlPath = join(workspaceRoot, '.inkmind', 'settings.yaml')
+  writingJsonPath = join(workspaceRoot, '.inkmind', 'writing-params.json')
   authPath = join(workspaceRoot, '.inkmind', 'local', 'auth.json')
   session = await launchElectronSession('builtin-tool-panel', { workspaceRoot })
 })
@@ -80,7 +86,7 @@ test.afterAll(async () => {
   await rm(workspaceRoot, { recursive: true, force: true }).catch(() => undefined)
 })
 
-test('T1 内置工具区三个卡片：出厂开启 + 未配置密钥 + 裸工具名', async () => {
+test('T1 内置工具区两个卡片：出厂开启 + 未配置密钥 + 裸工具名', async () => {
   const settings = await openSettings()
   await settings.locator('[data-testid="settings-nav-model-tools"]').click()
   const zhuque = settings.locator('[data-testid="builtin-tool-zhuque"]')
@@ -137,36 +143,47 @@ test('T3 清除密钥回到未配置态，auth.json 条目删除', async () => {
   }, { timeout: 15_000 }).toBe(false)
 })
 
-test('T4 写作参数：在模型工具页回显、保存落盘、非法区间保存时报错', async () => {
+test('T4 写作参数：独立区块回显、保存落结构化 JSON、非法区间保存时报错', async () => {
   const settings = await openSettings()
   await settings.locator('[data-testid="settings-nav-model-tools"]').click()
-  const min = settings.locator('[data-testid="builtin-var-writing_params-chapterWords-min"] input')
-  const max = settings.locator('[data-testid="builtin-var-writing_params-chapterWords-max"] input')
-  const save = settings.locator('[data-testid="builtin-var-save-writing_params"]')
+  const panel = settings.locator('[data-testid="writing-params-global"]')
+  const min = panel.locator('[data-testid="writing-params-global-chapterWords-min"] input')
+  const max = panel.locator('[data-testid="writing-params-global-chapterWords-max"] input')
+  const save = panel.locator('[data-testid="writing-params-global-save"]')
   await expect(min).toBeVisible({ timeout: 15_000 })
   await expect(min).toHaveValue('2100')
   await expect(max).toHaveValue('2500')
 
-  // 非法区间：点击保存后行内报错且不落盘（下限不小于上限）
+  // 非法区间：修改后保存行内报错且不落盘（下限大于上限）
   await min.fill('2600')
   await min.blur()
   await save.click()
-  await expect(settings.locator('[data-testid="builtin-var-error-writing_params"]')).toBeVisible()
-  await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBeUndefined()
+  await expect(panel.locator('[data-testid="writing-params-global-error"]')).toBeVisible()
+  await expect(await readWritingJson()).toBeUndefined()
 
-  // 合法区间：保存后落盘（乐观断言以磁盘为准）
+  // 合法区间：保存后写固定 JSON 文件（结构化区间，不写 settings.yaml 旧段）
   await min.fill('1800')
   await max.fill('2200')
   await max.blur()
   await save.click()
-  await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBe('1800-2200')
+  await expect.poll(async () => {
+    const json = await readWritingJson() as { params?: Record<string, { min?: number; max?: number }> } | undefined
+    return json?.params?.['novel.chapterWords']
+  }, { timeout: 15_000 }).toEqual({ min: 1800, max: 2200 })
+  expect(existsSync(settingsYamlPath) ? parseYaml(await readFile(settingsYamlPath, 'utf-8')) : {}).not.toHaveProperty('inkmind-writing')
 
   // 复原默认（串行用例收尾，保持工作空间干净）
   await min.fill('2100')
   await max.fill('2500')
   await max.blur()
   await save.click()
-  await expect.poll(async () => (await readSection(writingNamespace))?.[writingKey], { timeout: 15_000 }).toBe('2100-2500')
+  await expect.poll(async () => {
+    const json = await readWritingJson() as { params?: Record<string, { min?: number; max?: number }> } | undefined
+    return json?.params?.['novel.chapterWords']
+  }, { timeout: 15_000 }).toBeUndefined()
+  // 保持工作空间干净：显式值已全部清空，文件只记 schemaVersion + 空 params
+  const restored = await readWritingJson()
+  expect(restored === undefined || Object.keys((restored.params as Record<string, unknown> | undefined) ?? {}).length === 0).toBe(true)
 })
 
 // T5 workflow 编排工具与普通工具同一把尺：模型工具页不再有独立开关，

@@ -71,9 +71,11 @@ test('项目写作参数保存后统计栏即时刷新，默认字段显示全�
   await workspace.getByTestId('pwp-save').click()
   await expect(dialog).toBeHidden()
   const stored = JSON.parse(await readFile(join(novelDir(session, screenplayName), '.inkmind', 'writing-params.json'), 'utf8')) as {
-    screenplay?: { seconds?: string }
+    schemaVersion?: number
+    overrides?: Record<string, { min?: number; max?: number }>
   }
-  expect(stored.screenplay?.seconds).toBe('10-20')
+  expect(stored.schemaVersion).toBe(1)
+  expect(stored.overrides?.['screenplay.episodeSeconds']).toEqual({ min: 10, max: 20 })
   await expect(rangeRow).toContainText('10–20')
 })
 

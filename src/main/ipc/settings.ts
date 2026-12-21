@@ -62,6 +62,7 @@ import { readGlobalInstructions } from '../agent/workspace-context.js'
 import { reinitFileLogging, resolveLogsDir, writeLog } from '../logger.js'
 import { getMcpServers, saveBuiltinToolIntent, getBuiltinToolIntents, getCompactionSummarizer, saveCompactionSummarizer, getApprovalMode, saveApprovalMode, getTraySettings, saveTraySettings } from '../settings/runtime-settings.js'
 import { builtinToolDef, builtinToolDefs, builtinToolStatuses, saveBuiltinToolKey, saveBuiltinToolVariables, validateBuiltinToolVariables } from '../tools/builtin-tools.js'
+import { getGlobalWritingParams, saveGlobalWritingParams } from '../settings/writing-params.js'
 import { loadDshRuntime } from '../agent/dsh-runtime-loader.js'
 import { readModelsFile, readBindingsFile, DEEPSEEK_NATIVE_API, DEEPSEEK_NATIVE_ROUTE_ID, type ModelsFile, type ProviderEntry, type ProviderModelEntry } from '../fs/models-config.js'
 /** 官方目录供应商按需加载（连到 pi-ai 供应商目录，模块求值 ~0.6s，不得进入入口 chunk） */
@@ -1976,6 +1977,24 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       windowManager.broadcastRendererConfigChanged({ kind: 'writingParams' })
       return { success: true, tools: await builtinToolStatuses() }
     })
+  })
+
+  // 写作参数（工作空间默认，结构化 JSON，固定存 .inkmind/writing-params.json）：
+  // 设置页独立区块读写；项目覆盖走 editor 频道。保存后广播 writingParams，打开的作品工作台即时刷新。
+  ipcMain.handle(C().ipcChannels.SETTINGS_WRITING_PARAMS_GET, async () => {
+    await requireWorkspaceRoot()
+    return getGlobalWritingParams()
+  })
+
+  ipcMain.handle(C().ipcChannels.SETTINGS_WRITING_PARAMS_SAVE, async (_event, data: unknown) => {
+    const input = requireRecord(data, '写作参数格式无效')
+    await requireWorkspaceRoot()
+    const saved = await saveGlobalWritingParams({
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision as string } : {}),
+      params: input.params as Record<string, never>,
+    })
+    windowManager.broadcastRendererConfigChanged({ kind: 'writingParams' })
+    return saved
   })
 
   // 审批模式：manual 逐次确认；auto 工作空间内放行；full 完全访问。

@@ -58,7 +58,7 @@ interface BuiltinToolConfig {
 interface BuiltinToolsConfig {
   /** settings.yaml 分节键（开关意图；密钥走 local/auth.json 加密存储） */
   settingsNamespace: string
-  /** settings.yaml 通用工具变量分节键（writing_params 走 inkmind-writing 兼容存量） */
+  /** settings.yaml 通用工具变量分节键（写作参数已独立存 .inkmind/writing-params.json） */
   variablesNamespace: string
   /** auth.json 中密钥条目名前缀（keyRefPrefix + id） */
   keyRefPrefix: string
@@ -914,6 +914,8 @@ export interface IpcChannelNames {
   SETTINGS_CUSTOMAGENT_DELETE: string
   SETTINGS_BUILTIN_TOOLS_GET: string
   SETTINGS_BUILTIN_TOOLS_SAVE: string
+  SETTINGS_WRITING_PARAMS_GET: string
+  SETTINGS_WRITING_PARAMS_SAVE: string
   SETTINGS_APPROVAL_GET: string
   SETTINGS_APPROVAL_SET: string
   SETTINGS_TRAY_GET: string
@@ -2077,7 +2079,7 @@ interface WritingConfig {
   wordCountInstruction: string
   /** 剧本区间硬约束注入文案（静态政策；单集时长区间由 script action=inspect 自动核对） */
   screenplayWordCountInstruction: string
-  /** 剧本正文代理系统提示词：写稿前先调用 script action=limits 获取当前生效时长口径 */
+  /** 剧本正文代理系统提示词：写稿前先调用 get_writing_params 获取当前生效时长口径 */
   screenplayTimingInstruction: string
   /** 小说正文格式与产物冲突优先级硬规则文案 */
   writingPolicyInstruction: string

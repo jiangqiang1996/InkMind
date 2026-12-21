@@ -21,8 +21,7 @@ import { runSkillScript, SkillScriptBoundaryError } from '../agent/skill-script-
 import { authorizeSkillScriptPath } from '../agent/skill-script-access.js'
 import { resolveSkillDir, resolveSkillEnableState } from '../skills/skills-manager.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
-import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges } from '../settings/project-writing-params.js'
-import { parseWordRange } from '../../shared/writing-range.js'
+import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges } from '../settings/writing-params.js'
 import { checkChapterTitles, checkWorkspaceChapterTitles } from '../fs/chapter-title-check.js'
 import type { ChapterTitleScope } from '../../shared/chapter-title-uniqueness.js'
 import {
@@ -242,12 +241,13 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
     const record = await getNovelRecord(root, novelId, getAppConfigPath())
     if (!record) throw new Error(`小说不存在：${novelId}`)
     requireProjectKind({ novelId: record.id, cwd: record.path, relPath: '', kind: projectKindOf(record) }, 'screenplay', '剧本时长口径')
-    const payload = await resolveProjectWritingParams(record.path)
-    const range = parseWordRange(payload.effective.screenplay.seconds) ?? { min: 0, max: C().writing.rangeMaxValue }
+    const payload = await resolveProjectWritingParams(record.path, 'screenplay')
+    const range = payload.effective['screenplay.episodeSeconds'] ?? { min: 0, max: C().writing.rangeMaxValue }
     return {
       episodeSeconds: { min: range.min, max: range.max },
       maxSeconds: range.max,
-      source: payload.sources.screenplay.seconds,
+      source: payload.sources['screenplay.episodeSeconds'] ?? 'factory',
+      revision: payload.revision,
       enforced: true,
       sceneSeconds: { enforced: false, note: '单场时长只按正文自动估算展示，用于节奏参考，不参与校验。' },
       note: '唯一硬约束是整集总时长区间（各场自动估算时长之和）；剧本字数、场数与单场时长不设门槛。',

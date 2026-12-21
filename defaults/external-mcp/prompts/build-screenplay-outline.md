@@ -1,6 +1,6 @@
 # 规划剧本大纲
 
-先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取路径/写作参数，用 `get_instructions` 读项目 AGENTS.md，并读 `设计/剧本设定/00-剧本设定.md`（形态、总集数、每 x 集一纲）与 `设计/角色设计/角色表.md`。需要滚动续写方法时用 `list_skills` / `read_skill_file` 参考 `build-script-outline` 技能。
+先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取路径，需要写作参数时调用 `get_writing_params({ novelId })`，用 `get_instructions` 读项目 AGENTS.md，并读 `设计/剧本设定/00-剧本设定.md`（形态、总集数、每 x 集一纲）与 `设计/角色设计/角色表.md`。需要滚动续写方法时用 `list_skills` / `read_skill_file` 参考 `build-script-outline` 技能。
 
 ## 交付
 

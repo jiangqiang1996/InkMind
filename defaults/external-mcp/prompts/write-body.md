@@ -15,7 +15,7 @@ plan_chapter({ "novelId": novelId, "title": 章节标题 })
 - 如果返回 `TITLE_REQUIRED`：先让用户给出章节标题。
 - 如果返回其它错误：按 message 修正参数，不要猜。
 - `chapter.exists` 为 true（覆写已有章节）时，先用你自己的文件工具读原文：外部写入不记版本历史，覆写不可回滚；保留有效剧情与既定事实再动笔。
-- 字数区间以上一步 `plan_chapter` 回执里的 `chapterWords` 为准（也可从 `get_novel_layout` 的 `chapterWords` 读取），不要向提示词索取变量。
+- 字数区间先调用 `get_writing_params({ novelId })` 取当前生效的 `novel.chapterWords`（也可从 `plan_chapter` 回执里的 `chapterWords` 核对，两者同源），不要向提示词索取变量，也不要从设定文档猜区间。
 
 ## 2. 读材料
 
