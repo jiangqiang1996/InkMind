@@ -4,6 +4,7 @@
     "write",
     "edit",
     "script",
-    "count_words"
+    "count_words",
+    "inspect_body"
   ]
 }

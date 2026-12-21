@@ -414,7 +414,7 @@ describe('write-body 专注正文交付', () => {
 
   it('正文不出现模型腔/去 AI 味概念（各司其职）', async () => {
     const { body, fields } = await readSkill('write-body')
-    for (const banned of ['AI 味', '模型腔', '去AI味', '朱雀', '降得快']) {
+    for (const banned of ['AI 味', '模型腔', '去 AI 味', '朱雀', '降得快']) {
       expect(body, `write-body 正文不应出现「${banned}」`).not.toContain(banned)
     }
     expect(fields.description).not.toContain('AI 味')
@@ -882,6 +882,59 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(doctorBody).toContain('用户口味、烂大街套路与 AI 味命名')
     expect(doctorBody).toContain('云岚宗')
     expect(doctorBody).toContain('AI 味模板名')
+  })
+
+  it('每集剧本生成后必查总纲集纲一致、前集连贯与去 AI 味，失败只修本集兼容先生成，视觉资产独立后置提取', async () => {
+    const write = (await readSkill('write-script')).body
+    for (const term of ['每集写完后必须审查', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的设定', '不读取也不依赖视觉资产']) {
+      expect(write, `write-script 应含「${term}」`).toContain(term)
+    }
+    expect(write).not.toContain('相关视觉资产与世界观设定')
+    const adapt = (await readSkill('adapt-to-script')).body
+    for (const term of ['每一集写完后必须审查三项', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '不读取也不依赖视觉资产']) {
+      expect(adapt, `adapt-to-script 应含「${term}」`).toContain(term)
+    }
+    const deaiFields = (await readSkill('script-de-ai-flavor')).fields
+    expect(deaiFields.description).toContain('与总纲集纲是否一致')
+    expect(deaiFields.description).toContain('后生成的产物')
+    const deai = (await readSkill('script-de-ai-flavor')).body
+    for (const term of ['总纲、集纲一致', '后生成兼容先生成', '只改本集', '先生成的设定、角色表、总纲、集纲']) {
+      expect(deai, `script-de-ai-flavor 应含「${term}」`).toContain(term)
+    }
+    // 设定/角色/大纲技能不把视觉资产当输入，也不在设定阶段产出视觉资产
+    for (const id of ['build-script-setting', 'build-script-character', 'build-script-outline']) {
+      const { body } = await readSkill(id)
+      const scopeLine = body.split('\n').find(line => line.startsWith('> 读取范围')) ?? ''
+      expect(scopeLine, `${id} 读取范围不应把视觉资产列为输入`).not.toContain('设计/视觉资产/')
+    }
+    const setting = (await readSkill('build-script-setting')).body
+    expect(setting).toContain('视觉资产不在本技能内产出')
+    // 独立后置技能：基于剧本与设定提取，不参与剧本创作
+    const extractFields = (await readSkill('extract-visual-assets')).fields
+    expect(extractFields.description).toContain('剧本完成后')
+    expect(extractFields.description).toContain('下游产物')
+    expect(extractFields.description).toContain('不作为剧本创作')
+    const extract = (await readSkill('extract-visual-assets')).body
+    for (const term of ['视觉资产是剧本与设定', '下游产物', '不是剧本、大纲、集纲与角色设定的创作输入', '剧本完成后单独运行']) {
+      expect(extract, `extract-visual-assets 应含「${term}」`).toContain(term)
+    }
+    // 宿主项目指令与外部流程提示词同口径
+    const seed = C().paths.workspaceInstructionsSeedTemplates.screenplay
+    expect(seed).toContain('剧本完成后的下游提取产物')
+    expect(seed).toContain('每集剧本写完后必须做完三项审查')
+    expect(seed).toContain('后生成的产物')
+    const policy = C().writing.screenplayWritingPolicyInstruction
+    expect(policy).toContain('每集审查与修复')
+    expect(policy).toContain('后生成的产物')
+    expect(policy).toContain('视觉资产是剧本完成后的下游提取产物')
+    const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
+    const externalWrite = await readFile(join(promptsDir, 'write-script.md'), 'utf-8')
+    expect(externalWrite).not.toContain('`设计/视觉资产/`')
+    expect(externalWrite).toContain('三项审查')
+    expect(externalWrite).toContain('后生成的产物')
+    const externalCheck = await readFile(join(promptsDir, 'check-screenplay.md'), 'utf-8')
+    expect(externalCheck).toContain('与前一集剧情连贯')
+    expect(externalCheck).toContain('去 AI 味')
   })
 })
 

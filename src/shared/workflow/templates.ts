@@ -320,19 +320,11 @@ function screenplayGraph(): WorkflowGraph {
       instruction: `检查 设计/角色设计/角色表.md 是否满足：1. 主要角色目标、阻碍、弧光明确，每名角色都写明年龄、性别与声线（男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、口癖、情绪变化）；2. 角色数量与项目体量匹配，功能不重复；3. 关系能产生可演冲突；4. 与剧本设定不冲突。\n${COMMON_DECISION_NOTE}`,
     },
     {
-      key: 'assets', kind: 'prompt', title: '视觉资产', col: 0, row: 1, agentId: 'screenplay-character', outputMode: 'write', writes: ['设计/视觉资产/00-资产索引.md'],
-      instruction: '读取剧本设定、角色表与已有资产文件，整理 设计/视觉资产/00-资产索引.md：角色（年龄、性别、外形特征与音色描述：男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化）、场景与关键道具的外形特征、音色描述与出现位置。只交付外形与音色文字描述，不写生图提示词，不添加无关资产。使用 write 工具写入 设计/视觉资产/00-资产索引.md。',
+      key: 'outline', kind: 'prompt', title: '一季总纲', col: 0, row: 1, agentId: 'screenplay-outline', outputMode: 'write', writes: ['总纲/00-总纲.md'],
+      instruction: '读取剧本设定与角色表，写出 总纲/00-总纲.md：主线一句话（谁要什么、谁在拦、最终付出什么代价）、阶段方向（每阶段一句，不写集数）、季终落点（主线收束与正向价值）与下季悬念（具体可长成新主线的新变量）。严格精简，不写分集清单、节拍表或场景表。视觉资产是剧本完成后的下游提取产物，不作为总纲输入。使用 write 工具写入 总纲/00-总纲.md。',
     },
     {
-      key: 'assets-judge', kind: 'decision', title: '判断视觉资产', col: 1, row: 1,
-      instruction: `检查 设计/视觉资产/00-资产索引.md 是否满足：1. 覆盖主要角色、核心场景与关键道具；2. 描述可视觉化且前后一致，角色写明年龄、性别，音色写明男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化；3. 只含外形与音色文字，不含生图提示词；4. 与角色表、剧本设定一致。\n${COMMON_DECISION_NOTE}`,
-    },
-    {
-      key: 'outline', kind: 'prompt', title: '一季总纲', col: 2, row: 1, agentId: 'screenplay-outline', outputMode: 'write', writes: ['总纲/00-总纲.md'],
-      instruction: '读取剧本设定、角色表与视觉资产，写出 总纲/00-总纲.md：主线一句话（谁要什么、谁在拦、最终付出什么代价）、阶段方向（每阶段一句，不写集数）、季终落点（主线收束与正向价值）与下季悬念（具体可长成新主线的新变量）。严格精简，不写分集清单、节拍表或场景表。使用 write 工具写入 总纲/00-总纲.md。',
-    },
-    {
-      key: 'outline-judge', kind: 'decision', title: '判断一季总纲', col: 3, row: 1,
+      key: 'outline-judge', kind: 'decision', title: '判断一季总纲', col: 1, row: 1,
       instruction: `检查 总纲/00-总纲.md 是否满足：1. 主线、阶段方向、季终落点与下季悬念完整且每项精简；2. 冲突符合项目设定与内容合规要求；3. 结尾有正向价值落点并自然留下新变量；4. 不写分集清单、长节拍或场景表。\n${COMMON_DECISION_NOTE}`,
     },
     {
@@ -351,32 +343,36 @@ function screenplayGraph(): WorkflowGraph {
     },
     {
       key: 'script', kind: 'prompt', title: '逐集剧本', col: 1, row: 3, agentId: 'screenplay-writer', outputMode: 'write', writes: ['剧本/{{item}}.script'],
-      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、视觉资产、连续性台账与前后集剧本，编写本集剧本。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script）；按设定交付完整制作级剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；每场写清 美术：与 镜头：，本集首次出场角色写 造型：（含年龄、性别、外形服装/状态/声线：男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化），核心道具写 道具：，关键声音与 特效：写清，正文不得引用视觉资产等外部资料，导出后仅凭正文即可拍摄或动漫制作。写完后调用 script（action=inspect）复核场数、字数与单集时长范围并修正问题。',
+      instruction: '当前循环项：{{item}}。读取 集纲/{{item}}.md、剧本设定、总纲、角色表、连续性台账与前一集剧本（若存在），编写本集剧本；视觉资产是剧本完成后的下游提取产物，不读取也不依赖视觉资产。必须调用 script 工具（action=write）写入 剧本/{{item}}.script（file_path 为 剧本/{{item}}.script）；按设定交付完整制作级剧本单元，每场都有目标、阻碍和变化，动作可拍、对白可说；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份；每场写清 美术：与 镜头：，本集首次出场角色写 造型：（含年龄、性别、外形服装/状态/声线：男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化），核心道具写 道具：，关键声音与 特效：写清，正文不得引用角色表、设定等外部资料，导出后仅凭正文即可拍摄或动漫制作。写完后调用 script（action=inspect）复核场数、字数与单集时长范围并修正问题。若从审查失败分支返回并收到修复要求：只修改本集剧本（后生成的产物），使其兼容先生成的总纲、集纲、设定、角色表与已通过审查的前一集剧本，不修改上游文件或前集剧本；优先用 script（action=patch）定向修复，只有本集结构大改才整集重写，修复后重新等待审查。',
     },
     {
-      key: 'script-judge', kind: 'decision', title: '判断逐集剧本', col: 2, row: 3,
-      instruction: `检查当前循环项 {{item}} 对应的 剧本/{{item}}.script 是否满足：1. 文件存在且 script inspect 无格式错误，场数/字数/单集时长落在项目设定区间（单场不设时长限制）；2. 完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子；3. 人物声线、时间线与前集连续；4. 动作可拍、对白可说，台词通俗易懂且符合剧本设定的时代语境与角色身份，无助手痕迹与违规内容；5. 制作级正文自包含：每场有 美术：与 镜头：，本集首次出场角色有含年龄、性别与声线的 造型：（声线写明男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化），核心道具的状态变化已写清，关键音效/音乐/特效齐全，不出现「见视觉资产/角色表/设定」等外部引用，导出后仅凭正文可完成拍摄或动漫制作。\n${COMMON_DECISION_NOTE}`,
+      key: 'script-review', kind: 'prompt', title: '逐集剧本审查', col: 2, row: 3, outputMode: 'readonly',
+      instruction: '当前循环项：{{item}}。只读审查 剧本/{{item}}.script、集纲/{{item}}.md、本季总纲、设计/剧本设定/00-剧本设定.md、设计/角色设计/角色表.md、伏笔/连续性台账.md 与前一集剧本（若存在），必须逐项完成以下分析并给出证据（场号/行号或短引文），不修改任何文件：\n1. 与总纲、集纲一致：是否完整落实 集纲/{{item}}.md 的目标、阻碍、反转与结尾钩子，是否偏离本季总纲的主线、阶段方向、季终落点与下季悬念，是否擅自增删事件、改变人物核心动机或违反设定与合规边界。\n2. 与前一集剧情连贯：上一集结尾钩子如何被本集承接；时间线、地点、人物称谓与声线、伤势/服装/道具状态、已知信息与知情链、人物关系与情绪是否连续；第 1 集检查开场是否建立必要处境与人物关系。\n3. 去 AI 味：按剧情连贯、台词像人话、词面套话三层检查——场间因果与动机是否成立，台词是否解释腔、互相科普、整齐问答腔、书面腔、口号金句或全员同一声线，动作行是否心理总结或空泛比喻，台词与全部语言是否通俗易懂且符合剧本设定的时代语境与角色身份；可调用 inspect_body（mode=flavor）与 script（action=inspect）取客观数据，命中密度只作参考，不代替通读判断。\n最后给出「通过 / 不通过」结论、按优先级排列的问题清单（含位置、证据、可执行修复要求）与必须保住的内容。修复原则：只改本集（后生成的产物）以兼容先生成的总纲、集纲、设定、角色表与已通过审查的前集剧本，不反向修改上游或前集剧本；冲突来自上游或需改上游/前集时只报告并交作者裁决。',
     },
     {
-      key: 'continuity', kind: 'prompt', title: '连续性台账', col: 3, row: 3, agentId: 'screenplay-outline', outputMode: 'write', writes: ['伏笔/连续性台账.md'],
+      key: 'script-judge', kind: 'decision', title: '判断逐集剧本', col: 3, row: 3,
+      instruction: `结合逐集剧本审查结论核对当前循环项 {{item}} 对应的 剧本/{{item}}.script，必须逐项给出分析结论，全部满足才通过：1. 与总纲、集纲一致：完整落实 集纲/{{item}}.md 的冲突、变化与结尾钩子，与总纲主线、阶段方向及季终落点一致，未擅自改事件、人物动机或设定；2. 与前一集剧情连贯（无前集时检查第 1 集开场与人物建立）：时间线、地点、称谓与声线、道具/伤势/服装状态、知情链、人物关系及上集结尾钩子承接一致；3. 去 AI 味：无模板套话、解释腔、互相科普、整齐问答腔、口号金句、心理总结、全员同声线与生硬台词，动作可拍、对白可说且通俗易懂并符合剧本设定的时代语境与角色身份；4. 文件存在且 script inspect 无格式错误，场数/字数/单集时长落在项目设定区间（单场不设时长限制），无助手痕迹与违规内容；5. 制作级正文自包含：每场有 美术：与 镜头：，本集首次出场角色有含年龄、性别与声线的 造型：（声线写明男声/女声、儿童/青少年/青年/中年/老年、极低音/低音/中音/高音/极高音及音质、语速、口音、情绪变化），核心道具的状态变化已写清，关键音效/音乐/特效齐全，不出现「见角色表/设定」等外部引用，导出后仅凭正文可完成拍摄或动漫制作。修复原则：审查不通过时，只要求修改本集（后生成的产物）以兼容先生成的总纲、集纲、设定、角色表与已通过审查的前集剧本，不得要求反向修改上游或前集；若冲突来自上游或需改上游/前集，在 defects 中写明冲突并说明需作者裁决；若只是本集问题，requiredFixes 给出只需改本集的具体可执行修复要求与必须保住的先前设定、总纲集纲事实及前集承接。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'continuity', kind: 'prompt', title: '连续性台账', col: 4, row: 3, agentId: 'screenplay-outline', outputMode: 'write', writes: ['伏笔/连续性台账.md'],
       instruction: '读取本批所有 剧本/*.script、集纲、总纲与已有 伏笔/连续性台账.md，更新连续性台账：记录跨集钩子、伏笔埋设与兑现、角色状态与关键事实变化，确保后续集数可核对。不要改写剧本正文。使用 write 工具写入 伏笔/连续性台账.md。',
     },
     {
-      key: 'continuity-judge', kind: 'decision', title: '判断连续性台账', col: 4, row: 3,
+      key: 'continuity-judge', kind: 'decision', title: '判断连续性台账', col: 4, row: 4,
       instruction: `检查 伏笔/连续性台账.md 是否满足：1. 覆盖本批剧本的跨集钩子、伏笔与角色状态变化；2. 与已落盘剧本事实一致，不编造未发生内容；3. 条目清楚可供后续集数核对；4. 与总纲季终落点方向一致。\n${COMMON_DECISION_NOTE}`,
     },
   ]
   const links: TemplateLinkSpec[] = []
   chainBack(links, 'setting', 'setting-judge', 'characters')
-  chainBack(links, 'characters', 'characters-judge', 'assets')
-  chainBack(links, 'assets', 'assets-judge', 'outline')
+  chainBack(links, 'characters', 'characters-judge', 'outline')
   chainBack(links, 'outline', 'outline-judge', 'outline-loop')
   links.push({ from: 'outline-loop', to: 'episode-outline', when: 'always' })
   links.push({ from: 'episode-outline', to: 'episode-outline-judge', when: 'always' })
   links.push({ from: 'episode-outline-judge', to: 'outline-loop', when: 'pass' }, { from: 'episode-outline-judge', to: 'episode-outline', when: 'fail' })
   links.push({ from: 'outline-loop', to: 'script-loop', when: 'pass' })
   links.push({ from: 'script-loop', to: 'script', when: 'always' })
-  links.push({ from: 'script', to: 'script-judge', when: 'always' })
+  links.push({ from: 'script', to: 'script-review', when: 'always' })
+  links.push({ from: 'script-review', to: 'script-judge', when: 'always' })
   links.push({ from: 'script-judge', to: 'script-loop', when: 'pass' }, { from: 'script-judge', to: 'script', when: 'fail' })
   links.push({ from: 'script-loop', to: 'continuity', when: 'pass' })
   links.push({ from: 'continuity', to: 'continuity-judge', when: 'always' }, { from: 'continuity-judge', to: 'continuity', when: 'fail' })
@@ -411,7 +407,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: 'screenplay-full',
     name: '剧本创作 · 全流程',
-    description: '剧本设定 → 角色表 → 视觉资产 → 一季总纲 → 逐集集纲循环 → 逐集剧本循环 → 连续性台账，支持短剧、剧集、电影与舞台剧项目。',
+    description: '剧本设定 → 角色表 → 一季总纲 → 逐集集纲循环 → 逐集剧本循环（每集生成后审查总纲集纲一致性、与前集剧情连贯与去 AI 味，不通过则修改本集兼容先生成内容）→ 连续性台账；视觉资产不参与创作流程，由独立技能在剧本完成后基于剧本与设定提取，支持短剧、剧集、电影与舞台剧项目。',
     projectKind: 'screenplay',
     badge: '剧本 · 双循环',
     buildGraph: screenplayGraph,
