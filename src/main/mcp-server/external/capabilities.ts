@@ -16,7 +16,7 @@ import { INKMIND_DIR } from '../../../shared/protocol.js'
 import { pathIsWithin } from '../../fs/path-fence.js'
 import { isInkmindPathSegment } from '../../fs/workspace-path-guard.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../../shared/rel-path.js'
-import { domainMatchesKind, type WorkKind, type WorkDomain } from '../../../shared/work-kind.js'
+import { skillDomainAllowedForWorkKind, type WorkKind, type SkillDomain } from '../../../shared/work-kind.js'
 import { prepareBodyText, isBodyPath } from '../../../shared/body-format.js'
 import { assembleChapterTitle, parseChapterNumber, splitChapterFileName } from '../../../shared/chapter-title.js'
 import { countWords } from '../../../shared/word-count.js'
@@ -935,8 +935,8 @@ async function assertSkillUsable(agentDir: string, skillId: string, projectKind?
   if (!state.enabled) throw new Error(`技能已被停用：${skillId}（设置 → 技能管理 可恢复）`)
   if (projectKind) {
     const skill = (await listSkillFiles(agentDir)).find(item => item.id === skillId)
-    const skillDomain: WorkDomain = skill?.projectKind ?? 'novel'
-    if (!domainMatchesKind(skillDomain, projectKind)) {
+    const skillDomain: SkillDomain = skill?.projectKind ?? 'novel'
+    if (!skillDomainAllowedForWorkKind(skillDomain, projectKind)) {
       throw new Error(`技能 ${skillId} 不适用于当前作品类型（${projectKind === 'screenplay' ? '剧本' : '小说'}项目）`)
     }
   }
@@ -954,8 +954,8 @@ async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
   const skills: Array<Record<string, unknown>> = []
   for (const skill of files) {
     if (states.get(skill.id)?.enabled === false) continue
-    const scope: WorkDomain = skill.projectKind ?? 'novel'
-    if (projectKind && !domainMatchesKind(scope, projectKind)) continue
+    const scope: SkillDomain = skill.projectKind ?? 'novel'
+    if (!skillDomainAllowedForWorkKind(scope, projectKind)) continue
     // 目录形态按清单 id 经权威定位器解析（目录名可与清单 id 不同），单文件形态为 <id>.md
     const dir = await resolveSkillDir(agentDir, skill.id)
     skills.push({

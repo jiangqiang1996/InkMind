@@ -106,12 +106,14 @@ test('代理配置：通用代理技能只给说明（全集豁免），工具�
   const skillField = modal.locator('.field').filter({ hasText: '启用技能' })
   await expect(skillField.locator('.fixed-note')).toContainText('自动使用本领域全部已启用技能')
   await expect(skillField.locator('.n-base-selection')).toHaveCount(0)
-  // 工具绑定栏：设置页展示全部工具分组并逐项可勾选（运行时按代理领域过滤）
+  // 工具绑定栏：仅展示当前代理可绑定的通用工具与小说工具，不可绑定全局/剧本工具
   const toolField = modal.locator('.field').filter({ hasText: '工具绑定' })
   await expect(toolField.locator('.tool-group').first()).toBeVisible()
-  await expect(toolField.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(1)
-  await expect(modal).toContainText('设置页展示全部工具')
-  await expect(modal).not.toContainText('列表页专用')
+  await expect(toolField.locator('.tool-group').filter({ hasText: '通用工具' })).toHaveCount(1)
+  await expect(toolField.locator('.tool-group').filter({ hasText: '小说工具' })).toHaveCount(1)
+  await expect(toolField.locator('.tool-group').filter({ hasText: '全局工具' })).toHaveCount(0)
+  await expect(toolField.locator('.tool-group').filter({ hasText: '剧本工具' })).toHaveCount(0)
+  await expect(modal).toContainText('仅展示当前代理可绑定的通用工具与当前领域工具')
 
   await modal.getByRole('button', { name: '完成' }).click()
   await expect(modal).toBeHidden()

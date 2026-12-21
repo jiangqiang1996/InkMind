@@ -180,10 +180,10 @@ test('T5 workflow 编排工具：独立开关退役，经代理工具绑定勾�
   await expect(settings.locator('[data-testid="workflow-tool-switch"]')).toHaveCount(0)
   await expect(settings.locator('[data-testid="workflow-tool-card"]')).toHaveCount(0)
 
-  // 代理配置 → 世界观设计代理 → 工具绑定勾选 workflow（出厂未预绑，勾选即得）
+  // 代理配置 → 小说设定代理 → 工具绑定勾选 workflow（出厂未预绑，勾选即得）
   await settings.locator('[data-testid="settings-nav-agents"]').click()
   const panel = settings.locator('.agents-prompt-panel')
-  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计' })
+  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '小说设定' })
   await expect(agentItem).toBeVisible({ timeout: 20_000 })
   await agentItem.getByRole('button', { name: '设置' }).click()
   const modal = settings.locator('.agent-config-modal')

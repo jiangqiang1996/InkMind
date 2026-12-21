@@ -15,20 +15,36 @@
           <p>暂无自定义代理。新建代理后可在对应领域的工作台或全局助手的代理选择器中使用。</p>
           <n-button type="primary" size="small" :disabled="store.saving" @click="openCreate">新建自定义代理</n-button>
         </div>
-        <ul v-else class="custom-agents-list">
-          <li v-for="agent in store.agents" :key="agent.id" class="custom-agent-row">
-            <div class="custom-agent-main">
-              <span class="custom-agent-name">{{ agent.name }}</span>
-              <code class="custom-agent-id">{{ agent.id }}</code>
-              <n-tag size="tiny" :bordered="false">{{ DOMAIN_LABELS[agent.domain] }}</n-tag>
-            </div>
-            <p v-if="agent.description" class="custom-agent-desc">{{ agent.description }}</p>
-            <div class="custom-agent-actions">
-              <n-button size="small" quaternary :disabled="store.saving" @click="openEdit(agent)">编辑</n-button>
-              <n-button size="small" quaternary type="error" :disabled="store.saving" @click="handleDelete(agent)">删除</n-button>
-            </div>
-          </li>
-        </ul>
+        <template v-else-if="store.agents.length > 0">
+          <CategoryTabs
+            v-model="activeCategory"
+            :tabs="agentCategoryTabs"
+            test-id-prefix="custom-agent-category"
+          />
+          <div
+            v-for="group in groupedAgents"
+            v-show="group.id === activeCategory"
+            :key="group.id"
+            class="custom-agent-category"
+            :data-testid="`custom-agent-category-${group.id}`"
+          >
+            <p v-if="group.agents.length === 0" class="custom-agent-category-empty">暂无{{ group.label }}</p>
+            <ul v-else class="custom-agents-list">
+              <li v-for="agent in group.agents" :key="agent.id" class="custom-agent-row">
+                <div class="custom-agent-main">
+                  <span class="custom-agent-name">{{ agent.name }}</span>
+                  <code class="custom-agent-id">{{ agent.id }}</code>
+                  <n-tag size="tiny" :bordered="false">{{ DOMAIN_LABELS[agent.domain] }}</n-tag>
+                </div>
+                <p v-if="agent.description" class="custom-agent-desc">{{ agent.description }}</p>
+                <div class="custom-agent-actions">
+                  <n-button size="small" quaternary :disabled="store.saving" @click="openEdit(agent)">编辑</n-button>
+                  <n-button size="small" quaternary type="error" :disabled="store.saving" @click="handleDelete(agent)">删除</n-button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </template>
       </n-spin>
       <div v-if="store.agents.length > 0" class="custom-agents-footer">
         <n-button type="primary" size="small" :disabled="store.saving" @click="openCreate">新建自定义代理</n-button>
@@ -95,7 +111,7 @@
             placeholder="不选则该代理零工具"
           />
           <template #feedback>
-            未勾选的工具对该代理完全不可见（不出现在模型可见的工具清单里）。
+            仅可选择通用工具与当前领域工具；未勾选的工具对该代理完全不可见（不出现在模型可见的工具清单里）。
           </template>
         </n-form-item>
         <n-form-item label="启用技能">
@@ -105,6 +121,7 @@
             :options="skillOptions"
             placeholder="不选则无技能"
           />
+          <template #feedback>仅可选择通用技能与当前领域技能。</template>
         </n-form-item>
         <n-form-item label="绑定模型">
           <n-select v-model:value="draft.modelId" clearable :options="modelOptions" placeholder="使用默认模型" />
@@ -141,11 +158,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NIcon, useMessage } from 'naive-ui'
 import { Refresh } from '@vicons/ionicons5'
 import type { CustomAgentRecord } from '@shared/types/plan-features'
-import type { WorkDomain } from '@shared/work-kind'
+import { CAPABILITY_CATEGORIES, skillDomainAllowedForAgentDomain, skillDomainOf, type CapabilityCategory, type WorkDomain } from '@shared/work-kind'
+import { toolAllowedForDomain } from '@shared/tool-catalog'
 import { C } from '@shared/app-config'
 import { normalizeAgentTemperature } from '@shared/model-temperature'
 import { useCustomAgentsStore } from '../../stores/custom-agents'
@@ -154,10 +172,12 @@ import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { skillSelectOptions } from '../../utils/skill-option'
 import { toolSelectOptions } from '../../utils/tool-options'
 import { usePanelDirtyFlag } from './useDraftPanel'
+import CategoryTabs from './CategoryTabs.vue'
 
 // 领域文案单一真源 C().agents.domainLabels/domainDescriptions
 const DOMAIN_LABELS = C().agents.domainLabels
 const DOMAIN_DESCRIPTIONS = C().agents.domainDescriptions
+const AGENT_CATEGORY_LABELS = C().agents.agentCategories
 // 界面文案真源：settings.ui（错误态动作）与 settings.form（表单按钮，与文本供应商表单同键）
 const settingsUi = C().settings.ui
 const FORM = C().settings.form
@@ -173,23 +193,6 @@ const nameMaxLength = C().customAgent.maxNameLength
 const descriptionMaxLength = C().customAgent.maxDescriptionLength
 // 温度取值域真源 defaults/constants.json agents.temperature：输入侧与 main 装配同读
 const TEMPERATURE_RANGE = C().agents.temperature
-
-// 工具选项：主进程下发的目录（分组 id + 展示名）经 renderer/utils/tool-options 分组，
-// MCP 服务器按整台通配项单列一项（服务器工具清单随外部进程版本漂移，逐工具登记会失配）
-// 工具选项：设置页展示全部工具，运行时按代理领域过滤实际可用工具。
-const toolOptions = computed(() => toolSelectOptions(
-  settings.toolBindingTools,
-  settings.toolBindingMcpServers,
-  settings.toolBindingGroups,
-))
-/** 技能下拉项：已停用与缺密钥的技能置灰并带原因后缀。
- *  与内置代理配置面板共用 renderer/utils/skill-option.ts 的同一实现 */
-const skillOptions = computed(() => skillSelectOptions(settings.skills))
-const modelOptions = computed(() => settings.selectableModelOptions.map(model => ({
-  label: model.providerName ? `${model.providerName} / ${model.label}` : model.label,
-  // main 侧 modelList 已把 id 拼成完整引用 providerId:modelId（与 BindingPanel/SettingsLayout 同口径），此处再拼前缀会得双前缀坏引用
-  value: model.id,
-})))
 
 interface DraftState {
   id: string
@@ -208,9 +211,48 @@ function emptyDraft(): DraftState {
   return { id: '', name: '', description: '', instructions: '', tools: [], skills: [], modelId: null, domain: 'novel' }
 }
 
+/** 当前标签页（默认小说，保持与旧列表相同的主视角） */
+const activeCategory = ref<CapabilityCategory>('novel')
+const agentCategoryTabs = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: AGENT_CATEGORY_LABELS[id],
+})))
+const groupedAgents = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: AGENT_CATEGORY_LABELS[id],
+  agents: store.agents.filter(agent => agent.domain === id),
+})))
+
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
 const draft = ref<DraftState>(emptyDraft())
+
+/** 领域切换时清理不属于新领域的已选工具/技能，保证界面无法携带跨领域绑定 */
+function pruneDraftSelections(): void {
+  const domain = draft.value.domain
+  draft.value.tools = draft.value.tools.filter(name => toolAllowedForDomain(name, domain))
+  draft.value.skills = draft.value.skills.filter(id => {
+    const skill = settings.skills.find(item => item.id === id)
+    return !skill || skillDomainAllowedForAgentDomain(skillDomainOf(skill.projectKind), domain)
+  })
+}
+watch(() => draft.value.domain, () => { pruneDraftSelections() })
+
+// 工具选项：仅展示当前代理领域可绑定的通用工具与领域工具；MCP 服务器所有领域可用，整台单列一项
+const toolOptions = computed(() => toolSelectOptions(
+  settings.toolBindingTools.filter(tool => !tool.mcp && toolAllowedForDomain(tool.name, draft.value.domain)),
+  settings.toolBindingMcpServers,
+  settings.toolBindingGroups,
+))
+/** 技能下拉项：仅允许通用技能与当前代理领域技能；已停用技能置灰带原因后缀。 */
+const skillOptions = computed(() => skillSelectOptions(
+  settings.skills.filter(skill => skillDomainAllowedForAgentDomain(skillDomainOf(skill.projectKind), draft.value.domain)),
+))
+const modelOptions = computed(() => settings.selectableModelOptions.map(model => ({
+  label: model.providerName ? `${model.providerName} / ${model.label}` : model.label,
+  // main 侧 modelList 已把 id 拼成完整引用 providerId:modelId（与 BindingPanel/SettingsLayout 同口径），此处再拼前缀会得双前缀坏引用
+  value: model.id,
+})))
 /** 打开时的表单快照：长人设指令/工具勾选误点 X/遮罩即丢，关闭前必须能看出「改过」 */
 let formBaseline = ''
 
@@ -257,6 +299,7 @@ function openEdit(agent: CustomAgentRecord) {
     temperature: agent.temperature,
     domain: agent.domain,
   }
+  pruneDraftSelections()
   formBaseline = draftSignature()
   showForm.value = true
 }
@@ -334,6 +377,8 @@ onUnmounted(() => {
 .custom-agents-empty { display: flex; flex-direction: column; align-items: center; gap: var(--ink-sp-3); padding: var(--ink-sp-8) var(--ink-sp-4); color: var(--ink-text-sub); font-size: var(--ink-fs-lg); text-align: center; }
 .custom-agents-empty p { margin: 0; }
 .custom-agents-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ink-sp-3); }
+.custom-agent-category { display: grid; gap: var(--ink-sp-2); }
+.custom-agent-category-empty { margin: 0; padding: var(--ink-sp-3); color: var(--ink-text-sub); font-size: var(--ink-fs-sm); border: 1px dashed var(--ink-border-light); border-radius: var(--ink-radius-md); }
 .custom-agent-row { display: grid; gap: var(--ink-sp-2); padding: var(--ink-sp-3); border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); }
 .custom-agent-main { display: flex; align-items: center; gap: var(--ink-sp-3); min-width: 0; }
 .custom-agent-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

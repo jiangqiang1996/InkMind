@@ -18,6 +18,13 @@
       </div>
     </div>
 
+    <CategoryTabs
+      v-if="store.skillsState === 'loaded' && store.skills.length > 0"
+      v-model="activeCategory"
+      :tabs="categoryTabs"
+      test-id-prefix="skill-category"
+    />
+
     <div v-if="store.skillsState === 'loading'" class="skill-loading"><n-skeleton text :repeat="3" /></div>
     <div v-else-if="store.skillsState === 'error'" class="skill-error">
       <n-alert :title="store.skillsError || ui.loadFailed" type="error" show-icon />
@@ -28,9 +35,10 @@
       <p class="skill-empty-hint">{{ ui.emptyHint }}</p>
     </div>
     <div v-else class="skill-list">
-      <!-- 按领域严格分组展示全部技能（设置页只分类展示，实际加载由运行时按代理领域隔离） -->
+      <!-- 按通用/全局/小说/剧本四类划分展示（标签页切换；设置页只分类展示，实际加载由运行时按代理领域隔离） -->
       <section
         v-for="section in groupedSkills"
+        v-show="section.kind === activeCategory"
         :key="section.kind"
         class="skill-category-section"
         :data-testid="`skill-category-${section.kind}`"
@@ -182,9 +190,11 @@ import { computed, h, onMounted, onUnmounted, ref } from 'vue'
 import { useMessage, NTag } from 'naive-ui'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
+import { CAPABILITY_CATEGORIES, skillDomainOf, type CapabilityCategory } from '@shared/work-kind'
 import { useSettingsStore } from '../../stores/settings'
 import { describeThrown } from '../../utils/errors'
 import type { SkillManifest, SkillTreeNode } from '@shared/types/skills'
+import CategoryTabs from './CategoryTabs.vue'
 
 /** 占位符填充（shared 单源 replacePlaceholder 的本面板别名） */
 const fill = replacePlaceholder
@@ -205,10 +215,17 @@ const toolbarCount = computed(() =>
   store.skillsState === 'loaded' ? fill(ui.count, '{count}', String(store.skills.length)) : ui.loading,
 )
 
-/** 技能按三类领域分组：设置页展示全部，不按当前作品过滤 */
-const groupedSkills = computed(() => (['novel', 'screenplay', 'global'] as const).map(kind => ({
+/** 技能分类标签（顺序固定：通用 / 全局 / 小说 / 剧本） */
+const activeCategory = ref<CapabilityCategory>('novel')
+const categoryTabs = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: ui.categories[id],
+})))
+
+/** 技能按通用/全局/小说/剧本四类分组：设置页展示全部，不按当前作品过滤 */
+const groupedSkills = computed(() => CAPABILITY_CATEGORIES.map(kind => ({
   kind,
-  skills: store.skills.filter(skill => (skill.projectKind ?? 'novel') === kind),
+  skills: store.skills.filter(skill => skillDomainOf(skill.projectKind) === kind),
 })))
 
 /** 作用面相近的技能对：id → 提示里点名的另一个技能 id。
@@ -227,10 +244,10 @@ function overlaps(skill: SkillManifest): boolean {
  *  返回 id 而非展示名：展示名可重复（外部技能包可自取同名），按名反查会关错对象 */
 function overlapTargetId(skill: SkillManifest): string | undefined {
   if (skill.disabledState !== 'on' || !overlaps(skill)) return undefined
-  const domain = skill.projectKind ?? 'novel'
+  const domain = skillDomainOf(skill.projectKind)
   return store.skills.find(
     other => other.id !== skill.id
-      && (other.projectKind ?? 'novel') === domain
+      && skillDomainOf(other.projectKind) === domain
       && other.disabledState === 'on'
       && overlaps(other),
   )?.id

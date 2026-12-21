@@ -33,7 +33,7 @@ import { resolveAgentAllowedTools } from '../agent/tool-binding.js'
 import { buildAgentPersona } from '../agent/agent-presets.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
 import { detectProjectKind } from '../fs/project-kind.js'
-import { isGeneralAgentId, normalizeWorkDomain } from '../../shared/work-kind.js'
+import { isGeneralAgentId, normalizeSkillDomain, normalizeWorkDomain } from '../../shared/work-kind.js'
 import { sendRendererEvent } from '../renderer-events.js'
 import { PUBLIC_SETTINGS_SECTION_NAMES, getPublicSettingsSection, savePublicSettingsSection } from '../settings/runtime-settings.js'
 import { listCustomAgents, saveCustomAgent } from '../fs/custom-agent-store.js'
@@ -708,7 +708,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       + 'scripts/ 下的 .mjs/.js/.cjs 自动登记为可执行脚本）；可同时把新技能绑定给若干代理——一次完成「建技能 + 绑定」。',
     parameters: {
       ...req('id', '技能 ID（kebab-case）'),
-      ...req('projectKind', '技能分类：novel / screenplay / global'),
+      ...req('projectKind', '技能分类：common（通用）/ novel / screenplay / global'),
       ...opt('name', '技能展示名'),
       ...req('description', '技能描述（写清什么情况下应使用该技能）'),
       ...req('content', 'SKILL.md 正文（不含 frontmatter）'),
@@ -738,8 +738,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
         if (custom) throw new Error(`自定义代理「${custom.name}」的技能集在「设置 → 自定义代理」中维护，创建技能时只能绑定内置代理`)
         throw new Error(`代理 ID 无效: ${agentId}`)
       }
-      const projectKind = normalizeWorkDomain(args.projectKind)
-      if (!projectKind) throw new Error('projectKind 必须是 novel / screenplay / global 之一')
+      const projectKind = normalizeSkillDomain(args.projectKind)
+      if (!projectKind) throw new Error('projectKind 必须是 common / novel / screenplay / global 之一')
       const created = await createSkill(agentDir, {
         id: String(args.id),
         projectKind,

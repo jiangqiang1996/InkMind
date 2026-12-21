@@ -41,15 +41,15 @@
     },
     "labels": {
       "novel-general": "小说通用代理",
-      "novel-worldview": "世界观设计",
-      "novel-character": "角色设计",
+      "novel-worldview": "小说设定",
+      "novel-character": "小说角色设计",
       "novel-outline": "小说大纲",
       "novel-writer": "小说正文",
       "novel-research": "小说研究",
       "novel-publish": "小说发版与封面",
       "screenplay-general": "剧本通用代理",
       "screenplay-setting": "剧本设定",
-      "screenplay-character": "剧本角色",
+      "screenplay-character": "剧本角色设计",
       "screenplay-outline": "剧本大纲",
       "screenplay-writer": "剧本正文",
       "screenplay-research": "剧本研究",
@@ -327,9 +327,21 @@
       "global": "全局"
     },
     "domainDescriptions": {
-      "novel": "只出现在小说项目工作台，只加载小说领域代理、技能与工具",
-      "screenplay": "只出现在剧本项目工作台，只加载剧本领域代理、技能与工具",
-      "global": "只出现在作品列表页，承担建项、跨作品管理与全局设置治理"
+      "novel": "只出现在小说项目工作台，只加载小说领域代理、技能与工具；可绑定通用能力与小说能力",
+      "screenplay": "只出现在剧本项目工作台，只加载剧本领域代理、技能与工具；可绑定通用能力与剧本能力",
+      "global": "只出现在作品列表页，承担建项、跨作品管理与全局设置治理；可绑定通用能力与全局能力"
+    },
+    "agentCategories": {
+      "common": "通用代理",
+      "global": "全局代理",
+      "novel": "小说代理",
+      "screenplay": "剧本代理"
+    },
+    "toolCategories": {
+      "common": "通用工具",
+      "global": "全局工具",
+      "novel": "小说工具",
+      "screenplay": "剧本工具"
     }
   },
   "paths": {
@@ -1226,7 +1238,7 @@
       "loadFailed": "加载技能失败",
       "intro": "技能是给代理用的指令模块，装上就能用。把技能文件夹放进工作空间 .inkmind/skills/ 即可生效，也可以点右侧「从目录安装」。",
       "hintOff": "关闭开关 = 这个技能对所有代理完全不可见。功能重复的技能，关掉不用的那个即可。",
-      "hintBinding": "小说、剧本与全局助手的技能严格隔离：各领域代理只加载本领域技能；领域通用代理自动使用本领域全部已启用技能。",
+      "hintBinding": "技能按通用、全局、小说、剧本分类：通用技能在列表页与两个作品工作空间都可用；全局技能仅列表页可用；小说技能仅小说工作空间可用；剧本技能仅剧本工作空间可用。代理只能绑定通用技能与本领域技能。",
       "reload": "刷新",
       "stateOff": "已停用，对所有代理不可见。",
       "stateOffTooltip": "停用的技能不会出现在任何代理的技能列表里",
@@ -1239,7 +1251,7 @@
       "overlapAction": "停用{other}",
       "bindingOptionOff": "已停用",
       "emptyTitle": "尚未安装任何技能。",
-      "emptyHint": "把技能文件夹放进工作空间 .inkmind/skills/，或点「从目录安装」选择目录。技能包结构：<技能名>/SKILL.md（指令内容，顶部 frontmatter 声明 name/description/projectKind），projectKind 必须是 novel / screenplay / global 之一；skill.json 清单可选（只在需要声明脚本或工具依赖时才有）。",
+      "emptyHint": "把技能文件夹放进工作空间 .inkmind/skills/，或点「从目录安装」选择目录。技能包结构：<技能名>/SKILL.md（指令内容，顶部 frontmatter 声明 name/description/projectKind），projectKind 必须是 common / novel / screenplay / global 之一；skill.json 清单可选（只在需要声明脚本或工具依赖时才有）。",
       "count": "已安装技能（{count}）",
       "loading": "加载中…",
       "toggleFailed": "切换技能状态失败",
@@ -1260,9 +1272,10 @@
       "stateOffShort": "已停用",
       "unsupportedShort": "非文本",
       "categories": {
+        "common": "通用技能",
+        "global": "全局技能",
         "novel": "小说技能",
-        "screenplay": "剧本技能",
-        "global": "全局技能"
+        "screenplay": "剧本技能"
       },
       "categoryCount": "{label}（{count}）"
     },

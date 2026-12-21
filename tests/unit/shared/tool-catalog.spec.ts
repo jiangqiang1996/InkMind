@@ -11,6 +11,7 @@ import {
   isListOnlyTool,
   listOnlyToolGroups,
   toolAllowedForDomain,
+  toolCategoryOf,
   toolGroupOf,
 } from '../../../src/shared/tool-catalog'
 
@@ -46,5 +47,25 @@ describe('工具作用域分层（listOnlyToolGroups）', () => {
     const copy = filterToolsForDomain(allowed, 'list')
     copy.push('write')
     expect(allowed).toHaveLength(3)
+  })
+
+  it('设置页四分类：通用 / 全局 / 小说 / 剧本与运行时判定同源', () => {
+    expect(toolCategoryOf('read')).toBe('common')
+    expect(toolCategoryOf('skill')).toBe('common')
+    expect(toolCategoryOf('mcp__files__*')).toBe('common')
+    expect(toolCategoryOf('create_novel')).toBe('global')
+    expect(toolCategoryOf('chapter_write')).toBe('novel')
+    expect(toolCategoryOf('check_chapter_titles')).toBe('novel')
+    expect(toolCategoryOf('script')).toBe('screenplay')
+    // 领域可绑定集合：通用 + 本领域（全局助手为通用 + 全局）
+    expect(toolAllowedForDomain('read', 'screenplay')).toBe(true)
+    expect(toolAllowedForDomain('script', 'screenplay')).toBe(true)
+    expect(toolAllowedForDomain('chapter_write', 'screenplay')).toBe(false)
+    expect(toolAllowedForDomain('create_novel', 'screenplay')).toBe(false)
+    expect(toolAllowedForDomain('chapter_write', 'novel')).toBe(true)
+    expect(toolAllowedForDomain('script', 'novel')).toBe(false)
+    expect(toolAllowedForDomain('create_novel', 'global')).toBe(true)
+    expect(toolAllowedForDomain('read', 'global')).toBe(true)
+    expect(toolAllowedForDomain('script', 'global')).toBe(false)
   })
 })

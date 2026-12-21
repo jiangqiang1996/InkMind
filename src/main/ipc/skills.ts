@@ -57,7 +57,7 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
       loadDisabledSkills(agentDir),
     ])
     return {
-      skills: skills.map(({ id, name, description, version, author, source }) => {
+      skills: skills.map(({ id, name, description, version, author, source, projectKind }) => {
         const state = states.get(id)
         return {
           id,
@@ -66,6 +66,8 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
           version,
           author,
           source,
+          // 设置页按通用/全局/小说/剧本分类展示的唯一依据（缺省 = 小说，与运行时口径一致）
+          projectKind: projectKind ?? 'novel',
           disabledState: state?.state ?? 'on',
         }
       }),

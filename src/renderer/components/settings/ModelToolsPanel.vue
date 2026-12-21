@@ -157,19 +157,39 @@
         <n-alert :title="toolCatalogError || builtinUi.toolCatalogFailed" type="error" show-icon />
         <n-button size="small" @click="loadToolCatalog">{{ settingsUi.retry }}</n-button>
       </div>
-      <div v-else-if="toolCatalogGroups.length === 0" class="mt-hint">{{ builtinUi.toolCatalogEmpty }}</div>
-      <div v-else class="mt-list">
-        <div v-for="group in toolCatalogGroups" :key="group.id" class="mt-tool-group" :data-testid="`model-tool-group-${group.id}`">
-          <div class="mt-tool-group-title">{{ group.label }}</div>
-          <div class="mt-card mt-tool-card" v-for="tool in group.tools" :key="tool.name" :data-testid="`model-tool-item-${tool.name}`">
-            <div class="mt-card-title">
-              <span class="mt-card-name">{{ tool.label }}</span>
-              <code class="mt-tool-name">{{ tool.name }}</code>
+      <div v-else-if="toolCatalog.length === 0" class="mt-hint">{{ builtinUi.toolCatalogEmpty }}</div>
+      <template v-else>
+        <CategoryTabs
+          v-model="activeToolCategory"
+          :tabs="toolCatalogTabs"
+          test-id-prefix="tool-category"
+        />
+        <div class="mt-tool-categories">
+          <div
+            v-for="section in toolCatalogSections"
+            v-show="section.id === activeToolCategory"
+            :key="section.id"
+            class="mt-tool-group"
+            :data-testid="`tool-category-${section.id}`"
+          >
+            <p v-if="section.tools.length === 0" class="mt-hint">暂无{{ section.label }}</p>
+            <div v-else class="mt-list" :data-testid="`model-tool-group-${section.id}`">
+              <div
+                v-for="tool in section.tools"
+                :key="tool.name"
+                class="mt-card mt-tool-card"
+                :data-testid="`model-tool-item-${tool.name}`"
+              >
+                <div class="mt-card-title">
+                  <span class="mt-card-name">{{ tool.label }}</span>
+                  <code class="mt-tool-name">{{ tool.name }}</code>
+                </div>
+                <p class="mt-hint">{{ tool.description || '（暂无说明）' }}</p>
+              </div>
             </div>
-            <p class="mt-hint">{{ tool.description || '（暂无说明）' }}</p>
           </div>
         </div>
-      </div>
+      </template>
     </section>
   </div>
 </template>
@@ -180,10 +200,13 @@ import { useMessage } from 'naive-ui'
 import type { BuiltinToolStatus, ToolBindingToolRow } from '@shared/types/plan-features'
 import { C } from '@shared/app-config'
 import { validateWordRange, parseWordRange } from '@shared/writing-range'
+import { CAPABILITY_CATEGORIES, type CapabilityCategory } from '@shared/work-kind'
+import { toolCategoryOf } from '@shared/tool-catalog'
 import { describeThrown } from '../../utils/errors'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { usePanelDirtyFlag } from './useDraftPanel'
 import ImageGenerationPanel from './ImageGenerationPanel.vue'
+import CategoryTabs from './CategoryTabs.vue'
 
 const message = useMessage()
 const { confirm } = useConfirmDialog()
@@ -445,23 +468,23 @@ async function handleSaveVariables(tool: BuiltinToolStatus): Promise<void> {
 
 // ── 全部可用工具目录（运行时注册表；内置文本工具/写作参数即使未注册也按定义补全）──
 const toolCatalog = ref<ToolBindingToolRow[]>([])
-const toolCatalogGroupsMap = ref<Record<string, string>>({})
 const toolCatalogState = ref<'loading' | 'loaded' | 'error'>('loading')
 const toolCatalogError = ref('')
-
-const toolCatalogGroups = computed(() => {
-  const byGroup = new Map<string, ToolBindingToolRow[]>()
-  for (const tool of toolCatalog.value) {
-    const bucket = byGroup.get(tool.group) ?? []
-    bucket.push(tool)
-    byGroup.set(tool.group, bucket)
-  }
-  return [...byGroup.entries()].map(([id, tools]) => ({
-    id,
-    label: toolCatalogGroupsMap.value[id] ?? (id === 'builtin' ? '内置文本工具' : id === 'host' ? '宿主交互' : id),
-    tools: tools.slice().sort((a, b) => a.label.localeCompare(b.label, 'zh-CN') || a.name.localeCompare(b.name)),
-  }))
-})
+/** 工具分类标签与固定顺序（通用工具 / 全局工具 / 小说工具 / 剧本工具） */
+const toolCategoryLabels = C().agents.toolCategories
+const activeToolCategory = ref<CapabilityCategory>('common')
+const toolCatalogTabs = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: toolCategoryLabels[id],
+})))
+const toolCatalogSections = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: toolCategoryLabels[id],
+  tools: toolCatalog.value
+    .filter(tool => toolCategoryOf(tool.name) === id)
+    .slice()
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN') || a.name.localeCompare(b.name)),
+})))
 
 async function loadToolCatalog(): Promise<void> {
   toolCatalogState.value = 'loading'
@@ -486,7 +509,6 @@ async function loadToolCatalog(): Promise<void> {
       })
     }
     toolCatalog.value = tools
-    toolCatalogGroupsMap.value = { ...(response?.groups ?? {}) }
     toolCatalogState.value = 'loaded'
   } catch (error) {
     toolCatalogError.value = describeThrown(error)
@@ -532,6 +554,7 @@ onMounted(() => {
 .mt-range-sep { color: var(--ink-text-sub); }
 .mt-error-text { color: var(--ink-error); font-size: var(--ink-fs-xs); }
 .mt-var-actions { display: flex; justify-content: flex-end; }
+.mt-tool-categories { display: grid; gap: var(--ink-sp-3); }
 .mt-tool-group { display: grid; gap: var(--ink-sp-2); }
 .mt-tool-group-title { color: var(--ink-text-sub); font-size: var(--ink-fs-xs); font-weight: 600; padding-top: var(--ink-sp-1); }
 .mt-tool-card { gap: var(--ink-sp-1); }

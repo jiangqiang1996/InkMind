@@ -23,13 +23,22 @@
     </div>
 
     <template v-else>
-      <!-- 配置列表：页面只读展示单行概要（提示词/技能/工具/作用域），编辑一律经「设置」弹窗进行 -->
+      <!-- 配置列表：页面只读展示单行概要（提示词/技能/工具/作用域），编辑一律经「设置」弹窗进行；
+           按通用代理/全局代理/小说代理/剧本代理四个标签页分类展示 -->
       <section class="agents-list-section">
         <div class="field-head">
           <span class="field-title">配置列表</span>
           <span class="field-file">{{ AGENT_PRESETS_FILE }} · 整文件配置</span>
         </div>
-        <div class="agents-list">
+        <CategoryTabs
+          v-model="activeCategory"
+          :tabs="agentCategoryTabs"
+          test-id-prefix="agent-category"
+        />
+        <p v-if="activeCategoryEmpty" class="agent-category-empty">
+          暂无{{ agentCategoryLabels[activeCategory] }}
+        </p>
+        <div class="agents-list" role="tabpanel" :data-testid="`agent-category-${activeCategory}`">
           <div class="agent-list-item">
             <div class="agent-item-main">
               <span class="agent-item-name">全局基础提示词（personaSuffix）</span>
@@ -38,14 +47,22 @@
             <span class="agent-item-summary" :title="baseSummary">{{ baseSummary }}</span>
             <n-button size="small" secondary :disabled="busy" @click="openBaseConfig">设置</n-button>
           </div>
-          <div v-for="agentId in agentIds" :key="agentId" class="agent-list-item">
-            <div class="agent-item-main">
-              <span class="agent-item-name">{{ agentLabels[agentId] }}</span>
-              <n-tag v-if="isGeneralAgentId(agentId)" size="small" :bordered="false">领域通用代理</n-tag>
+          <template v-for="section in groupedAgents" :key="`rows-${section.id}`">
+            <div
+              v-for="agentId in section.agents"
+              v-show="section.id === activeCategory"
+              :key="agentId"
+              class="agent-list-item"
+              :data-testid="`agent-row-${agentId}`"
+            >
+              <div class="agent-item-main">
+                <span class="agent-item-name">{{ agentLabels[agentId] }}</span>
+                <n-tag v-if="isGeneralAgentId(agentId)" size="small" :bordered="false">领域通用代理</n-tag>
+              </div>
+              <span class="agent-item-summary" :title="agentSummary(agentId)">{{ agentSummary(agentId) }}</span>
+              <n-button size="small" secondary :disabled="busy" @click="openAgentConfig(agentId)">设置</n-button>
             </div>
-            <span class="agent-item-summary" :title="agentSummary(agentId)">{{ agentSummary(agentId) }}</span>
-            <n-button size="small" secondary :disabled="busy" @click="openAgentConfig(agentId)">设置</n-button>
-          </div>
+          </template>
         </div>
       </section>
 
@@ -174,20 +191,26 @@
                   clearable
                   size="small"
                   :disabled="store.skills.length === 0 || busy"
-                  :options="skillOptions"
+                  :options="skillOptionsFor(agentId)"
                   placeholder="不启用任何技能"
                   @update:value="(values: Array<string | number>) => setSkillBinding(agentId, values)"
                 />
+                <p v-if="store.skills.length > 0" class="fixed-note">仅可选择通用技能与当前领域技能。</p>
               </template>
             </div>
 
             <!-- 工具绑定：未勾选的工具对该代理完全不可见（不出目录、不可调用）。
-                 设置页展示全部工具并逐项可勾选，运行时按代理领域与作用域过滤实际可用工具 -->
+                 仅展示当前代理可绑定的通用工具与当前领域工具（其他领域工具不可选） -->
             <div class="field">
               <div class="field-head">
                 <label class="field-title">工具绑定</label>
               </div>
-              <div v-for="group in store.toolBindingToolsByGroup" :key="group.id" class="tool-group">
+              <div
+                v-for="group in toolGroupsFor(agentId)"
+                :key="group.id"
+                class="tool-group"
+                :data-testid="`agent-tool-category-${group.id}`"
+              >
                 <span class="tools-label">{{ group.label }}</span>
                 <n-checkbox-group
                   :value="toolBindingRowFor(agentId)?.bindings ?? []"
@@ -217,7 +240,7 @@
                   />
                 </n-checkbox-group>
               </div>
-              <p class="fixed-note">设置页展示全部工具；实际会话按代理所属领域与作用域自动过滤不可用工具。</p>
+              <p class="fixed-note">仅展示当前代理可绑定的通用工具与当前领域工具；其他领域工具不可选择。</p>
               <p class="fixed-note">{{ store.toolBindingNote }}</p>
               <p class="fixed-note">{{ store.toolBindingNoteShell }}</p>
             </div>
@@ -243,11 +266,13 @@ import { C } from '@shared/app-config'
 import { INKMIND_DIR } from '@shared/protocol'
 import { agentLabels as agentLabelTable, type AgentId, type AgentPersonaConfig } from '@shared/types/agent'
 import { createDefaultPersona } from '@shared/agent-persona'
-import { agentDomainOf, isGeneralAgentId, type WorkDomain } from '@shared/work-kind'
-import type { ToolBindingAgentRow, ToolBindingMcpRow } from '@shared/types/plan-features'
+import { CAPABILITY_CATEGORIES, agentDomainOf, isGeneralAgentId, skillDomainAllowedForAgentDomain, skillDomainOf, type CapabilityCategory, type WorkDomain } from '@shared/work-kind'
+import type { ToolBindingAgentRow, ToolBindingMcpRow, ToolBindingToolRow } from '@shared/types/plan-features'
+import { toolAllowedForDomain, toolCategoryOf } from '@shared/tool-catalog'
 import { useSettingsStore } from '../../stores/settings'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { skillSelectOptions } from '../../utils/skill-option'
+import CategoryTabs from './CategoryTabs.vue'
 
 const store = useSettingsStore()
 const message = useMessage()
@@ -255,6 +280,25 @@ const { confirm } = useConfirmDialog()
 
 const agentLabels = agentLabelTable()
 const agentIds = Object.keys(agentLabels) as AgentId[]
+const agentCategoryLabels = C().agents.agentCategories
+const toolCategoryLabels = C().agents.toolCategories
+const activeCategory = ref<CapabilityCategory>('novel')
+
+function agentCategoryOf(agentId: AgentId): CapabilityCategory {
+  return agentDomainOf(agentId) ?? 'novel'
+}
+
+const agentCategoryTabs = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: agentCategoryLabels[id],
+})))
+
+const groupedAgents = computed(() => CAPABILITY_CATEGORIES.map(id => ({
+  id,
+  label: agentCategoryLabels[id],
+  agents: agentIds.filter(agentId => agentCategoryOf(agentId) === id),
+})))
+const activeCategoryEmpty = computed(() => (groupedAgents.value.find(section => section.id === activeCategory.value)?.agents.length ?? 0) === 0)
 /** MCP 分组名：分组 id 真源 constants agents.groupOf 的推导结果（mcp 组），回落内置兜底文案 */
 const mcpGroupLabel = store.toolBindingGroups.mcp ?? 'MCP'
 // 配置文件/目录名真源 C().paths.*（模板与来源文案共用，禁止内联字面量）：
@@ -295,10 +339,29 @@ onUnmounted(() => { unsubscribeConfig?.(); store.setPanelDirty('agents', false) 
 
 // 上限未加载（0）时不限制输入：n-input maxlength=0 会禁止一切输入，加载完成后恢复真源限制
 const promptMaxLength = computed(() => store.promptMaxLength || undefined)
-/** 技能下拉项：已停用（off）与缺密钥（needs-key）的技能置灰不可选，
- *  并带出各自的原因后缀——运行时不发布它们，置灰让「为什么点不了」当场可读。
+/** 技能下拉项：仅允许通用技能与当前代理领域技能；已停用（off）与缺密钥（needs-key）仍置灰带原因。
  *  与自定义代理面板共用 renderer/utils/skill-option.ts 的同一实现 */
-const skillOptions = computed(() => skillSelectOptions(store.skills))
+function skillOptionsFor(agentId: AgentId) {
+  const domain = domainOf(agentId)
+  return skillSelectOptions(store.skills.filter(skill =>
+    skillDomainAllowedForAgentDomain(skillDomainOf(skill.projectKind), domain)))
+}
+
+/** 工具绑定分组：仅展示通用工具与当前代理领域工具（分类按通用/全局/小说/剧本） */
+function toolGroupsFor(agentId: AgentId): Array<{ id: CapabilityCategory; label: string; tools: ToolBindingToolRow[] }> {
+  const domain = domainOf(agentId)
+  const byCategory = new Map<CapabilityCategory, ToolBindingToolRow[]>()
+  for (const tool of store.toolBindingTools) {
+    if (tool.mcp || !toolAllowedForDomain(tool.name, domain)) continue
+    const category = toolCategoryOf(tool.name)
+    const bucket = byCategory.get(category)
+    if (bucket) bucket.push(tool)
+    else byCategory.set(category, [tool])
+  }
+  return CAPABILITY_CATEGORIES
+    .filter(category => byCategory.has(category))
+    .map(category => ({ id: category, label: toolCategoryLabels[category], tools: byCategory.get(category) ?? [] }))
+}
 
 // ── 领域归属（固定不可改）：设置页只展示，运行时严格按领域过滤 ──
 function domainOf(agentId: string): WorkDomain {
@@ -468,7 +531,8 @@ function reloadDiscardingDraft(): void {
 function handleToolChange(agentId: AgentId, values: Array<string | number>) {
   const row = toolBindingRowFor(agentId)
   if (!row) return
-  row.bindings = values.map(String)
+  const domain = domainOf(agentId)
+  row.bindings = values.map(String).filter(name => toolAllowedForDomain(name, domain))
 }
 
 /** 按 steps 清单顺序落盘全部草稿；失败时汇总说明已保存与失败的部分并返回 false */
@@ -485,10 +549,20 @@ async function persistAll(): Promise<boolean> {
         label: '工具绑定',
         run: () => store.saveToolBindings(toolBindingRows.value.map(row => ({
           agentId: row.agentId,
-          bindings: [...row.bindings],
+          bindings: [...row.bindings].filter(name => toolAllowedForDomain(name, domainOf(row.agentId as AgentId))),
         }))),
       },
-      { label: '技能绑定', run: () => store.saveSkillBindings(Object.fromEntries(Object.entries(skillBindings.value).map(([agentId, ids]) => [agentId, [...ids]]))) }
+      {
+        label: '技能绑定',
+        run: () => store.saveSkillBindings(Object.fromEntries(Object.entries(skillBindings.value).map(([agentId, ids]) => {
+          const domain = domainOf(agentId as AgentId)
+          const allowed = ids.filter(id => {
+            const skill = store.skills.find(item => item.id === id)
+            return !skill || skillDomainAllowedForAgentDomain(skillDomainOf(skill.projectKind), domain)
+          })
+          return [agentId, allowed]
+        })))
+      }
     ]
     for (const step of steps) {
       const ok = await step.run()
@@ -563,6 +637,7 @@ async function handleResetDefaults() {
 /* 列轨道定义在容器上、行经 subgrid 共享：各行首列宽度随内容漂移会导致概要列起点参差，
    共享轨道后名称/概要/操作三列跨行对齐成栅格 */
 .agents-list { display: grid; grid-template-columns: minmax(11em, max-content) minmax(0, 1fr) auto; border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-md); background: var(--ink-panel-raised); overflow: hidden; }
+.agent-category-empty { margin: 0; padding: var(--ink-sp-3); color: var(--ink-text-sub); font-size: var(--ink-fs-sm); border: 1px dashed var(--ink-border-light); border-radius: var(--ink-radius-md); }
 .agent-list-item { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; gap: var(--ink-sp-3); align-items: center; padding: var(--ink-sp-3); border-bottom: 1px solid var(--ink-border-light); }
 /* 行整体不可点击（仅「设置」钮可交互）：不设 hover 反馈（悬停态只属于可交互元素） */
 .agent-list-item:last-child { border-bottom: none; }

@@ -12,6 +12,10 @@ import {
   agentDomainMatches,
   agentMatchesKind,
   isGeneralAgentId,
+  normalizeSkillDomain,
+  skillDomainOf,
+  skillDomainAllowedForAgentDomain,
+  skillDomainAllowedForWorkKind,
   SOURCE_REFERENCE_DIR,
   SOURCE_REFERENCE_DIRS,
 } from '../../../src/shared/work-kind.js'
@@ -44,6 +48,21 @@ describe('work-kind 领域隔离', () => {
     expect(isGeneralAgentId('screenplay-general')).toBe(true)
     expect(isGeneralAgentId('global')).toBe(true)
     expect(isGeneralAgentId('novel-writer')).toBe(false)
+  })
+
+  it('通用技能（common）在所有领域可用，其他技能保持对应领域隔离', () => {
+    expect(normalizeSkillDomain('common')).toBe('common')
+    expect(normalizeSkillDomain('shared')).toBe('common')
+    expect(normalizeSkillDomain('novel')).toBe('novel')
+    expect(normalizeSkillDomain('bogus')).toBeNull()
+    expect(skillDomainOf(undefined)).toBe('novel')
+    expect(skillDomainAllowedForAgentDomain('common', 'novel')).toBe(true)
+    expect(skillDomainAllowedForAgentDomain('common', 'screenplay')).toBe(true)
+    expect(skillDomainAllowedForAgentDomain('common', 'global')).toBe(true)
+    expect(skillDomainAllowedForAgentDomain('novel', 'screenplay')).toBe(false)
+    expect(skillDomainAllowedForAgentDomain('global', 'novel')).toBe(false)
+    expect(skillDomainAllowedForWorkKind('common', 'screenplay')).toBe(true)
+    expect(skillDomainAllowedForWorkKind('global', 'novel')).toBe(false)
   })
 
   it('跨类型参考目录统一为中性 资料库/来源参考', () => {

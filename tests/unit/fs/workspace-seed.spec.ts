@@ -90,7 +90,7 @@ describe('seedWorkspaceDefaults（首次种子）', () => {
     expect(existsSync(join(wsRoot, 'AGENTS.md'))).toBe(true)
     const instructions = await readFile(join(wsRoot, 'AGENTS.md'), 'utf-8')
     // 工作空间根指令保持领域中立；小说专属的设定/章号契约在项目级模板中交付
-    expect(instructions).toContain('三类技能严格隔离')
+    expect(instructions).toContain('通用、全局、小说、剧本四类')
     expect(instructions).toContain('全局助手')
     const novelTemplate = C().paths.workspaceInstructionsSeedTemplates.novel
     expect(novelTemplate).toContain('设定够用即好')

@@ -247,7 +247,7 @@ test('代理配置：工具绑定取消勾选并保存落盘 tool-bindings.json'
   await gotoPanel('代理配置')
   const panel = settings.locator('.agents-prompt-panel')
   // loadAll 完成后配置列表可见（加载中为骨架屏，失败为错误 alert）
-  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '世界观设计' })
+  const agentItem = panel.locator('.agent-list-item').filter({ hasText: '小说设定' })
   await expect(agentItem).toBeVisible({ timeout: 20_000 })
 
   // 编辑一律经「设置」弹窗：打开世界观代理的弹窗

@@ -5,12 +5,44 @@
 export type WorkKind = 'novel' | 'screenplay'
 export type WorkDomain = WorkKind | 'global'
 
+/** 设置页分类维度（任务/能力面）：通用能力对所有界面可用，其余三类仅对应领域可见 */
+export type CapabilityCategory = 'common' | 'global' | 'novel' | 'screenplay'
+/** 设置页标签页固定顺序：通用 / 全局 / 小说 / 剧本 */
+export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = ['common', 'global', 'novel', 'screenplay']
+
+/** 技能领域：在代理领域（小说 / 剧本 / 全局）之外增加 common（通用）——
+ *  通用技能在列表页、小说工作空间、剧本工作空间共同可用；
+ *  novel / screenplay / global 技能仅对应领域可用。 */
+export type SkillDomain = WorkDomain | 'common'
+
 export function normalizeWorkKind(value: unknown): WorkKind | null {
   return value === 'novel' || value === 'screenplay' ? value : null
 }
 
 export function normalizeWorkDomain(value: unknown): WorkDomain | null {
   return value === 'novel' || value === 'screenplay' || value === 'global' ? value : null
+}
+
+/** 技能领域归一：接受 common / novel / screenplay / global；兼容旧值 shared（归一为 common） */
+export function normalizeSkillDomain(value: unknown): SkillDomain | null {
+  if (value === 'shared') return 'common'
+  return value === 'common' || value === 'novel' || value === 'screenplay' || value === 'global' ? value : null
+}
+
+/** 技能分类（未声明/非法历史值按小说处理，与运行时缺省口径一致） */
+export function skillDomainOf(value: unknown): SkillDomain {
+  return normalizeSkillDomain(value) ?? 'novel'
+}
+
+/** 技能是否允许绑定到指定代理领域：通用技能所有领域可用，其余仅同领域可用 */
+export function skillDomainAllowedForAgentDomain(skillDomain: SkillDomain, agentDomain: WorkDomain): boolean {
+  return skillDomain === 'common' || skillDomain === agentDomain
+}
+
+/** 技能是否适用于指定作品类型：通用技能与同类型技能可用；全局技能不在作品工作空间可用 */
+export function skillDomainAllowedForWorkKind(skillDomain: SkillDomain, projectKind: WorkKind | null | undefined): boolean {
+  if (!projectKind) return true
+  return skillDomain === 'common' || skillDomain === projectKind
 }
 
 /** 技能/模板/预设的领域归属：只允许 novel / screenplay / global（缺省非法回落 novel） */
