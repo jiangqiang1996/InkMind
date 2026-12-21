@@ -257,7 +257,7 @@ export async function resolveNovelMatches(query: unknown): Promise<ResolveNovelR
     selected: await novelLayout(selected),
     needsChoice: false,
     matches,
-    suggestions: options,
+    suggestions: options.slice(0, limit),
   }
 }
 

@@ -141,7 +141,8 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     // 词库来自技能包：装卸后必须重解析（停用/覆盖安装同一路径的词库内容也会变）
     invalidateFlavorLexiconCache()
     // 安装成功留痕（导入类变更须可追溯）：记录计数与技能 ID 清单，不记源目录外的敏感内容
-    writeLog('info', 'main', `技能安装完成 installed=${result.installed.length} skipped=${result.skipped.length}${result.installed.length > 0 ? ` ids=${result.installed.map(skill => skill.id).join(',')}` : ''}`)
+    writeLog('info', 'main', `技能安装完成 installed=${result.installed.length} skipped=${result.skipped.length} warnings=${result.warnings.length}${result.installed.length > 0 ? ` ids=${result.installed.map(skill => skill.id).join(',')}` : ''}`)
+    for (const warning of result.warnings) writeLog('warn', 'main', `[skills] 安装残留清理失败 name=${warning.name} reason=${warning.reason}`)
     // 落盘即跨窗口广播（与 SKILL_BINDINGS_SAVE、global-assistant 同车道口径）：其余已打开窗口的
     // reloadSkills 由 skillBindings 广播驱动，不广播则新装技能要等切换代理/重开窗口才可见
     if (result.installed.length > 0) windowManager.broadcastRendererConfigChanged({ kind: 'skillBindings' })

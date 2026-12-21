@@ -114,4 +114,12 @@ describe('能力面对齐：对外 MCP 与内置全局助手', () => {
     const names = workspaceCapabilities.map(capability => capability.name)
     expect(new Set(names).size).toBe(names.length)
   })
+
+  it('对外 MCP 全工具验收脚本的 EXPECTED_TOOL_NAMES 与能力清单逐项一致（防验收清单漂移）', () => {
+    const source = readFileSync(join(process.cwd(), 'scripts', 'test', 'mcp-opencode-acceptance.mjs'), 'utf-8')
+    const block = /const EXPECTED_TOOL_NAMES = \[([\s\S]*?)\n\]/.exec(source)
+    expect(block, '验收脚本缺少 EXPECTED_TOOL_NAMES 清单块').not.toBeNull()
+    const names = [...block![1].matchAll(/'([^']+)'/g)].map(match => match[1])
+    expect(names.sort()).toEqual(workspaceCapabilities.map(capability => capability.name).sort())
+  })
 })

@@ -166,7 +166,7 @@ describe('软件升级后的旧工作空间交付', () => {
     expect(factorySkillBindings['novel-writer']).toContain('write-body')
   })
 
-  it('退役技能回收时自定义代理引用清理失败：只留痕不阻断回收', async () => {
+  it('退役技能回收时自定义代理引用清理失败：留痕保留种子清单待下次启动重试，不阻断启动', async () => {
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
     const retiredSkill = 'legacy-custom-cleanup-fail'
     const retiredDir = join(inkmindDir, C().paths.skillsDir, retiredSkill)
@@ -177,12 +177,19 @@ describe('软件升级后的旧工作空间交付', () => {
     marker.seededSkillDigests = { ...(marker.seededSkillDigests ?? {}), [retiredSkill]: 'deadbeef' }
     await writeMarker(marker)
     // 自定义代理注册表损坏 → 摘除技能引用时读取失败进入降级告警
-    await writeFile(join(inkmindDir, C().paths.agentDir, C().paths.customAgentsFile), '{bad', 'utf-8')
+    const customAgentsPath = join(inkmindDir, C().paths.agentDir, C().paths.customAgentsFile)
+    await writeFile(customAgentsPath, '{bad', 'utf-8')
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
     expect(existsSync(retiredDir)).toBe(false)
-    expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('已下线技能的自定义代理引用摘除失败'))).toBe(true)
+    expect(vi.mocked(console.warn).mock.calls.some(call => String(call[0]).includes('已下线技能引用清理失败'))).toBe(true)
+    // 引用清理失败：种子清单与摘要台账保留该 ID，下次启动（损坏文件修复后）重试
+    expect((await readMarker()).seededSkills).toContain(retiredSkill)
+
+    await writeFile(customAgentsPath, JSON.stringify({ agents: [] }, null, 2), 'utf-8')
+    await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
+    expect((await readMarker()).seededSkills).not.toContain(retiredSkill)
   })
 
   it('默认捆绑目录中已不再出现已退役的旧工具/技能名，避免新包再次带出老契约', async () => {

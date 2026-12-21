@@ -287,10 +287,13 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
       controller.signal.addEventListener('abort', abortInFlight, { once: true })
       if (controller.signal.aborted) abortInFlight()
       try {
-        await dsh.promptWithContinuation(session, input.text, {
+        const outcome = await dsh.promptWithContinuation(session, input.text, {
           hasOutput: () => task.text.trim().length > 0 || task.fileChanges.length > 0,
           aborted: () => controller.signal.aborted,
         })
+        // 非流式通道（只返回最终 assistant/message、无 text_delta 帧）同样保留最终文本：
+        // 否则 chat_status 报 done 却 text 为空，调用方误以为模型沉默
+        if (outcome.text && !task.text.trim()) task.text = outcome.text
       } finally {
         controller.signal.removeEventListener('abort', abortInFlight)
         unsubscribe()

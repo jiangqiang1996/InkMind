@@ -1211,7 +1211,9 @@ describe('registerEditorIpc 补充覆盖', () => {
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' })).rejects.toThrow('打印通道失败')
       pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
 
-      // 打印超时：60 秒定时器触发拒绝（fake timers 只接管 setTimeout/clearTimeout）
+      // 打印超时：60 秒定时器触发拒绝（fake timers 只接管 setTimeout/clearTimeout；
+      // 等待 printToPDF 起点改用真实 setTimeout 轮询，避免满载 worker 下 setImmediate 轮询预算耗尽）
+      const realSetTimeout = globalThis.setTimeout
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         let started = false
@@ -1221,7 +1223,7 @@ describe('registerEditorIpc 补充覆盖', () => {
           return new Promise(() => {})
         }
         const pending = handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' }) as Promise<unknown>
-        for (let i = 0; i < 200 && !started; i++) await new Promise(resolve => setImmediate(resolve))
+        for (let i = 0; i < 200 && !started; i++) await new Promise(resolve => realSetTimeout(resolve, 5))
         expect(started).toBe(true)
         vi.advanceTimersByTime(60_001)
         await expect(pending).rejects.toThrow('生成剧本 PDF 超时')

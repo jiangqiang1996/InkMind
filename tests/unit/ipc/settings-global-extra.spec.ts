@@ -22,7 +22,8 @@ const {
   mockResolveAppVersion,
   mockGetWorkspaceRoot, mockReadAppConfig, mockReadAppConfigStrict, mockWriteAppConfig, mockMigrateWorkspace, mockGetAppConfigDir,
   mockReadJson, mockWriteJson, mockWriteTextAtomically,
-  mockApplyThemeVariant, mockApplyThemePalette, mockGetCurrentThemeVariant, mockGetCurrentThemePalette,
+  mockApplyThemePreference,
+  mockGetCurrentThemeVariant, mockGetCurrentThemePalette,
   mockReadAgentPresetsFile, mockWriteAgentPresetsFile,
   mockReadGlobalInstructions,
   mockMcpConfigPath, mockReadMcpConfigText, mockParseMcpConfig, mockSaveMcpConfigText,
@@ -45,8 +46,7 @@ const {
   mockReadJson: vi.fn(),
   mockWriteJson: vi.fn(),
   mockWriteTextAtomically: vi.fn(),
-  mockApplyThemeVariant: vi.fn(),
-  mockApplyThemePalette: vi.fn(),
+  mockApplyThemePreference: vi.fn(),
   mockGetCurrentThemeVariant: vi.fn(),
   mockGetCurrentThemePalette: vi.fn(),
   mockReadAgentPresetsFile: vi.fn(),
@@ -115,8 +115,7 @@ vi.mock('../../../src/main/fs/json-ops.js', () => ({
 }))
 
 vi.mock('../../../src/main/theme.js', () => ({
-  applyThemeVariant: mockApplyThemeVariant,
-  applyThemePalette: mockApplyThemePalette,
+  applyThemePreference: mockApplyThemePreference,
   getCurrentThemeVariant: mockGetCurrentThemeVariant,
   getCurrentThemePalette: mockGetCurrentThemePalette
 }))
@@ -275,8 +274,7 @@ beforeEach(() => {
   mockStatSync.mockReturnValue({ isDirectory: () => true })
   mockMkdir.mockResolvedValue(undefined)
   mockRm.mockResolvedValue(undefined)
-  mockApplyThemeVariant.mockResolvedValue(undefined)
-  mockApplyThemePalette.mockResolvedValue(undefined)
+  mockApplyThemePreference.mockResolvedValue(undefined)
   mockGetCurrentThemeVariant.mockReturnValue('light')
   mockGetCurrentThemePalette.mockReturnValue('ink')
   mockReadAgentPresetsFile.mockResolvedValue({ base: 'cb', agents: {} })
@@ -626,35 +624,33 @@ describe('迁移目标的 IPC 协议常量保护已移除', () => {
 describe('settings:theme:set / get', () => {
   it('非法主题取值拒绝', async () => {
     await expect(getHandler(CH.SETTINGS_THEME_SET)({}, { variant: 'blue' })).rejects.toThrow('主题取值无效')
-    expect(mockApplyThemeVariant).not.toHaveBeenCalled()
+    expect(mockApplyThemePreference).not.toHaveBeenCalled()
   })
 
   it('非法配色取值拒绝（清单真源 = constants theme.palettes）', async () => {
     await expect(getHandler(CH.SETTINGS_THEME_SET)({}, { variant: 'light', palette: 'sepia' }))
       .rejects.toThrow('配色取值无效')
-    expect(mockApplyThemeVariant).not.toHaveBeenCalled()
-    expect(mockApplyThemePalette).not.toHaveBeenCalled()
+    expect(mockApplyThemePreference).not.toHaveBeenCalled()
   })
 
   it('dark 主题持久化并向其余窗口广播（携带发起窗口用于去重；两轴同载荷）', async () => {
     const sender = { id: 7 }
     const result = await getHandler(CH.SETTINGS_THEME_SET)({ sender }, { variant: 'dark' })
     expect(result).toEqual({ success: true })
-    expect(mockApplyThemeVariant).toHaveBeenCalledWith('dark')
-    // 未带 palette 时不改配色轴，但广播载荷仍带主进程当前配色（接收窗口按整包覆盖本地两轴）
-    expect(mockApplyThemePalette).not.toHaveBeenCalled()
+    // 未带 palette 时只提交外观轴单轴补丁
+    expect(mockApplyThemePreference).toHaveBeenCalledWith({ variant: 'dark' })
     expect(wm.broadcastThemeChange).toHaveBeenCalledWith({ variant: 'dark', palette: 'ink' }, sender)
   })
 
-  it('落库配色合法时同时应用配色轴', async () => {
+  it('落库配色合法时两轴一次事务提交', async () => {
     await expect(getHandler(CH.SETTINGS_THEME_SET)({}, { variant: 'light', palette: 'teal' }))
       .resolves.toEqual({ success: true })
-    expect(mockApplyThemePalette).toHaveBeenCalledWith('teal')
+    expect(mockApplyThemePreference).toHaveBeenCalledWith({ variant: 'light', palette: 'teal' })
   })
 
   it('light 主题同样合法', async () => {
     await expect(getHandler(CH.SETTINGS_THEME_SET)({}, { variant: 'light' })).resolves.toEqual({ success: true })
-    expect(mockApplyThemeVariant).toHaveBeenCalledWith('light')
+    expect(mockApplyThemePreference).toHaveBeenCalledWith({ variant: 'light' })
   })
 
   it('读取当前主题返回主进程内存态权威值（两轴）', async () => {
@@ -1042,7 +1038,7 @@ describe('settings:import', () => {
     expect(options.properties).toEqual(['openFile'])
     expect(options.filters).toEqual(EXPECTED_FILTERS)
     expect(mockReloadAppConstants).not.toHaveBeenCalled()
-    expect(mockApplyThemeVariant).not.toHaveBeenCalled()
+    expect(mockApplyThemePreference).not.toHaveBeenCalled()
     expect(wm.broadcastThemeChange).not.toHaveBeenCalled()
     // 设置包只覆盖界面偏好四域（transfer.settingsImportAllowedRelative）：广播 kind 与其同口径
     expect(wm.broadcastRendererConfigChanged.mock.calls.map(call => (call[0] as { kind: string }).kind)).toEqual([
@@ -1213,9 +1209,8 @@ describe('settings:import', () => {
     expect(result).toEqual(importReceipt({
       fileCount: 9, skippedCount: 0, skippedUnsafeCount: 0, skippedExcludedCount: 0
     }))
-    expect(mockApplyThemeVariant).toHaveBeenCalledWith('dark')
-    // 设置包携带的两轴偏好一并应用（配色合法时），广播按整包下发
-    expect(mockApplyThemePalette).toHaveBeenCalledWith('teal')
+    // 设置包携带的两轴偏好一次原子提交，广播按整包下发
+    expect(mockApplyThemePreference).toHaveBeenCalledWith({ variant: 'dark', palette: 'teal' })
     expect(wm.broadcastThemeChange).toHaveBeenCalledWith({ variant: 'dark', palette: 'teal' }, sender)
     // 设置包只含界面偏好四域：启动期协议常量与 MCP 配置均在包外，不得触发重载
     expect(mockReloadAppConstants).not.toHaveBeenCalled()
@@ -1226,9 +1221,8 @@ describe('settings:import', () => {
     mockShowOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/in/s.zip'] })
     mockImportSettingsArchive.mockResolvedValue({ fileCount: 1, wroteConstants: false, uiPreferences: { themeVariant: 'light', themePalette: 'sepia' } })
     await getHandler(CH.SETTINGS_IMPORT)({ sender: {} })
-    expect(mockApplyThemeVariant).toHaveBeenCalledWith('light')
+    expect(mockApplyThemePreference).toHaveBeenCalledWith({ variant: 'light' })
     // 非法配色不改内存态：广播载荷取主进程当前配色（分支里由 getCurrentThemePalette 现读）
-    expect(mockApplyThemePalette).not.toHaveBeenCalled()
     expect(wm.broadcastThemeChange).toHaveBeenCalledWith({ variant: 'light', palette: 'ink' }, expect.anything())
   })
 
@@ -1238,7 +1232,7 @@ describe('settings:import', () => {
     await expect(getHandler(CH.SETTINGS_IMPORT)({ sender: {} })).resolves.toEqual(importReceipt({
       fileCount: 2, skippedCount: 0, skippedUnsafeCount: 0, skippedExcludedCount: 0
     }))
-    expect(mockApplyThemeVariant).not.toHaveBeenCalled()
+    expect(mockApplyThemePreference).not.toHaveBeenCalled()
     expect(wm.broadcastThemeChange).not.toHaveBeenCalled()
   })
 

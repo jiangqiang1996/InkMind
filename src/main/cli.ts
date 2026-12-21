@@ -16,8 +16,6 @@
 //   skills install <目录>               从目录安装技能包
 //   skills remove <id>                 卸载技能
 //   skills disable <id> / enable <id>  停用 / 恢复启用
-//   workflow (removed) <小说 id>             列出该小说的工作流定义
-//                                      运行工作流直到终态（无人值守，产物直写 + 版本快照）
 //   run "<任务>" [--agent <id>] [--novel <id>] [--json]
 //                                      以指定代理执行一次性任务；正文流式打印，工具与错误走 stderr；
 //                                      --json 输出按行 NDJSON 事件（text/tool/error/final）
@@ -25,7 +23,7 @@
 //
 // 无命令且 stdin 为交互终端时进入交互式 shell（一行一条命令，help/exit）；否则打印用法。
 //
-// 退出码：0 成功；1 业务失败（中文原因写 stderr）；2 用法错误；3 工作流停在暂停态。
+// 退出码：0 成功；1 业务失败（中文原因写 stderr）；2 用法错误。
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { C } from '../shared/app-config.js'
@@ -347,7 +345,7 @@ async function commandSkills(positional: string[], flags: Map<string, string | t
   if (sub === 'install') {
     const source = requirePositional(positional, 1, '技能目录')
     const result = await installSkillsFromDirectory(agentDir, source)
-    io.stdout(JSON.stringify({ installed: result.installed.map(skill => skill.id), skipped: result.skipped }, null, 2))
+    io.stdout(JSON.stringify({ installed: result.installed.map(skill => skill.id), skipped: result.skipped, warnings: result.warnings }, null, 2))
     return 0
   }
   if (sub === 'remove') {
@@ -551,7 +549,7 @@ async function dispatchCommand(command: string, positional: string[], flags: Map
   throw new CliUsageError(`未知命令：${command}`)
 }
 
-/** 入口：返回进程退出码（0 成功 / 1 业务失败 / 2 用法错误 / 3 工作流停在暂停态）；所有输出走注入的 io（单测可捕获） */
+/** 入口：返回进程退出码（0 成功 / 1 业务失败 / 2 用法错误）；所有输出走注入的 io（单测可捕获） */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const { positional, flags } = parseCliArgs(argv)
   const command = positional.shift()

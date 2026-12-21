@@ -351,21 +351,25 @@ describe('测试执行 JSON 报告', () => {
 })
 
 describe('仓库内的真实模型配置', () => {
-  it.skipIf(!existsSync(REAL_MODEL_ENV_FILE))('tests/real-model.env 默认本机 OpenCode Go 网关（免密 provider 车道），且不配置 OpenCode 付费模型', () => {
-    const raw = readFileSync(REAL_MODEL_ENV_FILE, 'utf-8')
-    const { env, missing } = lane.realModelLaneVariables(lane.parseRealModelEnv(raw))
-    expect(missing).toEqual([])
-    // 唯一文本目标 = 本机免密 OpenCode Go 网关 + 指定免费模型
-    expect(env.INKMIND_TEST_MODEL_TARGET).toBe('provider')
-    expect(env.INKMIND_TEST_LLM_BASE_URL).toBe('http://127.0.0.1:3425/v1')
-    // 免密车道：Key 留空不注入；主测模型必须逐字匹配固定目标
-    expect('INKMIND_TEST_LLM_API_KEY' in env).toBe(false)
-    expect(env.INKMIND_TEST_LLM_MODEL_ID).toBe(lane.REAL_MODEL_TEXT_MODEL_ID)
-    expect(env.INKMIND_TEST_CUSTOM_MODEL_ID).toBeUndefined()
-    expect(raw).not.toContain('minimax-m3.1-flash')
-    expect(raw).not.toContain('deepseek-v4.1-flash\n')
-    // 图片模型档位为可选真实凭据配置：真实凭据不强制入库，未配置时对应真实封面用例整组 skip。
-    expect(env.INKMIND_TEST_ZHUQUE_API_KEY).toBeUndefined()
+  it('tests/real-model.env（存在时）与模板均满足固定免密 provider 车道，且不配置付费模型', () => {
+    const examplePath = join(process.cwd(), 'tests', 'real-model.env.example')
+    const assertLaneConfig = (raw: string) => {
+      const { env, missing } = lane.realModelLaneVariables(lane.parseRealModelEnv(raw))
+      expect(missing).toEqual([])
+      // 唯一文本目标 = 本机免密 OpenCode Go 网关 + 指定免费模型
+      expect(env.INKMIND_TEST_MODEL_TARGET).toBe('provider')
+      expect(env.INKMIND_TEST_LLM_BASE_URL).toBe('http://127.0.0.1:3425/v1')
+      // 免密车道：Key 留空不注入；主测模型必须逐字匹配固定目标
+      expect('INKMIND_TEST_LLM_API_KEY' in env).toBe(false)
+      expect(env.INKMIND_TEST_LLM_MODEL_ID).toBe(lane.REAL_MODEL_TEXT_MODEL_ID)
+      expect(env.INKMIND_TEST_CUSTOM_MODEL_ID).toBeUndefined()
+      expect(raw).not.toContain('minimax-m3.1-flash')
+      expect(raw).not.toContain('deepseek-v4.1-flash\n')
+      expect(env.INKMIND_TEST_ZHUQUE_API_KEY).toBeUndefined()
+    }
+    // 干净克隆（无 real-model.env）下仍校验模板，不允许出现「无断言通过」的空跑用例
+    assertLaneConfig(readFileSync(examplePath, 'utf-8'))
+    if (existsSync(REAL_MODEL_ENV_FILE)) assertLaneConfig(readFileSync(REAL_MODEL_ENV_FILE, 'utf-8'))
   })
 
   it('软件本体零引用 real-model.env（能力边界：应用不读测试凭据）', () => {

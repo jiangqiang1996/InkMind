@@ -924,7 +924,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
   if (!element) return false
   const tag = element.tagName?.toLowerCase()
   return tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable
-    || !!element.closest?.('.n-modal, .n-dialog, .n-popover, .n-select-menu')
+    || !!element.closest?.(
+      '.n-modal, .n-dialog, .n-popover, .n-select-menu, button, a, [role="button"], [role="menuitem"], [role="tab"], [role="treeitem"], [role="option"]',
+    )
 }
 
 function handleWorkflowKeydown(event: KeyboardEvent): void {

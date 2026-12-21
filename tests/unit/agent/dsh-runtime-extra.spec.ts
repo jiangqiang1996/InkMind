@@ -3396,6 +3396,8 @@ describe('引导订阅与压缩配置', () => {
       summarizationProvider: C().dsh.compaction.summarizationProvider,
       summarizationModel: C().dsh.compaction.summarizationModel,
     })
+    fiber.update.mockRejectedValueOnce(new Error('压缩 fiber 重启失败'))
+    await expect(runtime.reloadCompaction()).rejects.toThrow('压缩 fiber 重启失败')
   })
 
   it('摘要目标按运行时路由键下发：派生协议组经 profileKeyForRoute 映射（常量来源同口径）', async () => {

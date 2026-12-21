@@ -50,18 +50,24 @@ function buildTrayMenu(): Menu {
   ])
 }
 
-function createTray(): void {
+function createTray(): boolean {
+  let created: Tray | null = null
   try {
-    tray = new Tray(APP_ICON_PATH ?? nativeImage.createEmpty())
+    created = new Tray(APP_ICON_PATH ?? nativeImage.createEmpty())
+    created.setToolTip(C().app.name)
+    created.setContextMenu(buildTrayMenu())
+    created.on('click', () => restoreListWindow())
+    tray = created
+    writeLog('info', 'main', '系统托盘已创建（最小化到托盘已启用）')
+    return true
   } catch (err) {
+    // 部分构造失败（图标占位被销毁/设置菜单抛错）同样不得留下半成品托盘或开启收窗拦截：
+    // 没有托盘图标时把窗口藏进「托盘」会让应用不可见且无法恢复
+    try { created?.destroy() } catch { /* 清理失败不掩盖原始创建错误 */ }
     tray = null
     writeLog('error', 'main', `系统托盘创建失败（托盘模式本轮不生效）: ${describeErrorDetail(err)}`)
-    return
+    return false
   }
-  tray.setToolTip(C().app.name)
-  tray.setContextMenu(buildTrayMenu())
-  tray.on('click', () => restoreListWindow())
-  writeLog('info', 'main', '系统托盘已创建（最小化到托盘已启用）')
 }
 
 function destroyTray(): void {
@@ -84,9 +90,15 @@ export function syncTrayFeature(): Promise<void> {
       writeLog('warn', 'main', `托盘设置读取失败（按关闭处理）: ${describeErrorDetail(err)}`)
     }
     if (epoch !== syncEpoch) return
-    setTrayCloseToTray(enabled)
-    if (enabled && tray === null) createTray()
-    else if (!enabled && tray !== null) destroyTray()
+    if (enabled) {
+      if (tray === null) createTray()
+      // 只有托盘图标确实存在才开启收窗进入托盘：创建失败时保持关闭，关闭窗口走正常退出，
+      // 绝不出现「窗口已隐藏、托盘无图标」的不可恢复状态
+      setTrayCloseToTray(tray !== null)
+    } else {
+      if (tray !== null) destroyTray()
+      setTrayCloseToTray(false)
+    }
   }
   const next = syncChain.then(run, run)
   syncChain = next.then(ignoreRejection, ignoreRejection)

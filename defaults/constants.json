@@ -1247,6 +1247,7 @@
       "uninstalled": "已卸载「{name}」",
       "installed": "已安装 {count} 个技能",
       "installedSkipped": "{count} 个被跳过",
+      "installedWarnings": "{count} 个旧包备份待清理",
       "overlapHint": "「{other}」与本技能作用相近，同时启用会重复处理同一段文字，建议只用一个。",
       "overlapAction": "停用{other}",
       "bindingOptionOff": "已停用",
@@ -2449,7 +2450,9 @@
     "novelExcludeRelative": [
       ".inkmind/sessions",
       ".inkmind/spill",
-      ".inkmind/attachments"
+      ".inkmind/attachments",
+      ".inkmind/workflow-runs",
+      ".inkmind/background-tasks"
     ],
     "settingsExcludeRelative": [
       "local",

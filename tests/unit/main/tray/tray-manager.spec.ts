@@ -151,11 +151,16 @@ describe('syncTrayFeature', () => {
     expect(isTrayCloseToTray()).toBe(false)
   })
 
-  it('Tray 构造失败 fail-safe：不冒泡、派生位仍按意图为开启（本轮无图标，下次同步可重试）', async () => {
+  it('Tray 构造失败 fail-safe：不冒泡、收窗拦截保持关闭（无图标不得把窗口藏进托盘）', async () => {
     await saveTraySettings({ enabled: true })
     failNextTrayCreate.value = true
     await expect(syncTrayFeature()).resolves.toBeUndefined()
     expect(trayInstances).toHaveLength(0)
+    expect(isTrayCloseToTray()).toBe(false)
+    // 下次同步可重试创建；成功后收窗拦截才开启
+    failNextTrayCreate.value = false
+    await syncTrayFeature()
+    expect(trayInstances).toHaveLength(1)
     expect(isTrayCloseToTray()).toBe(true)
   })
 })

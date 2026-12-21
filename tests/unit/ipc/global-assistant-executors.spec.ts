@@ -19,7 +19,7 @@ import type { GlobalActionCard, GlobalActionKind } from '@shared/types/global-as
 const h = vi.hoisted(() => ({
   root: '',
   novel: { id: 'nv-1', name: '书甲', path: '/ws/nv-1' } as { id: string; name: string; path: string } | null,
-  resetReport: { removedEntries: ['a', 'b'] },
+  resetReport: { removedEntries: ['a', 'b'], failures: [] } as { removedEntries: string[]; failures: Array<{ target: string; reason: string }> },
   createNovel: vi.fn(async (_root: string, args: { name?: string; kind?: 'novel' | 'screenplay'; sourceNovelId?: string }): Promise<Record<string, unknown>> => ({
     id: 'nv-new', name: args.name ?? '新书', path: '/ws/nv-new', kind: args.kind ?? 'novel',
   })),
@@ -257,6 +257,18 @@ describe('确认卡执行器 · 恢复出厂（factoryReset）', () => {
     expect(card.result?.message).toContain('全部小说产物')
   })
 
+  it('部分条目清除失败：卡片失败并带出失败明细（不谎报成功）', async () => {
+    const original = h.resetReport
+    h.resetReport = { removedEntries: ['a'], failures: [{ target: '.inkmind/skills', reason: 'EBUSY: 占用中' }] } as typeof original
+    try {
+      const card = await confirmAndRun('factoryReset', {})
+      expect(card.status).toBe('failed')
+      expect(card.result?.message).toContain('恢复出厂设置未完全完成')
+      expect(card.result?.message).toContain('.inkmind/skills')
+    } finally {
+      h.resetReport = original
+    }
+  })
 })
 
 

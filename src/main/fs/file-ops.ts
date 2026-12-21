@@ -665,7 +665,8 @@ export async function copyEntry(cwd: string, srcPath: string, destDirPath: strin
     assertInsideCwd(cwd, destAbs)
     assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
     await assertUniqueChapterOutlineTransfer(cwd, entryPath, finalPath, 'copy')
-    await cp(srcAbs, destAbs, { recursive: sourceInfo.isDirectory(), errorOnExist: true, dereference: false }).catch((e: NodeJS.ErrnoException) => {
+    // force:false：node:fs/promises cp 默认 force=true 会静默覆盖既有目标（errorOnExist 仅在 force=false 时生效）
+    await cp(srcAbs, destAbs, { recursive: sourceInfo.isDirectory(), force: false, errorOnExist: true, dereference: false }).catch((e: NodeJS.ErrnoException) => {
       throw normalizeEntryOpError(e)
     })
     assertCanonicalWorkspacePath(cwd, destAbs, { kind: sourceInfo.isDirectory() ? 'directory' : 'file' })
@@ -762,7 +763,7 @@ export async function importExternalEntries(
         assertCanonicalWorkspacePath(cwd, destAbs, { allowMissing: true })
         const finalPath = destCanonical === '' ? finalName : `${destCanonical}/${finalName}`
         await assertUniqueChapterOutlineTransfer(cwd, sourceAbs, finalPath, 'copy', sourceAbs)
-        await cp(sourceAbs, destAbs, { recursive: info.isDirectory(), errorOnExist: true, dereference: false })
+        await cp(sourceAbs, destAbs, { recursive: info.isDirectory(), force: false, errorOnExist: true, dereference: false })
           .catch((e: NodeJS.ErrnoException) => { throw normalizeEntryOpError(e) })
         assertCanonicalWorkspacePath(cwd, destAbs, { kind: info.isDirectory() ? 'directory' : 'file' })
         entries.push({ sourcePath: sourceAbs, finalPath, kind: info.isDirectory() ? 'directory' : 'file' })

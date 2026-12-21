@@ -6,7 +6,6 @@
  * 桩口径与 globalAssistant-extra2.spec.ts 同源（localStorage / window.inkmind 桩）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '@/renderer/stores/globalAssistant'
 import { C, setAppConstants } from '@/shared/app-config'
@@ -233,14 +232,13 @@ describe('globalAssistant store — 确认卡台账形态守卫与降级留痕',
     })
     const store = useGlobalAssistantStore()
     await store.loadActions()
-    // 存储不可用：确认卡落盘抛错由 persistActions 兜底（经 actions 深度监听触发）
+    // 存储不可用：确认卡落盘抛错由 persistActions 兜底（显式状态迁移 upsertAction 触发）
     vi.stubGlobal('localStorage', {
       getItem: () => null,
       setItem: () => { throw new Error('存储配额已满') },
       removeItem: () => { throw new Error('存储配额已满') },
     })
-    store.actions = [{ id: 'a-1', kind: 'import', label: '导入确认', status: 'pending' } as never]
-    await nextTick()
+    store.upsertAction({ id: 'a-1', sessionId: store.sessionId, kind: 'import', label: '导入确认', status: 'pending' } as never)
 
     expect(logWrite).toHaveBeenCalledWith('warn', '全局助手确认卡持久化失败', 'global-assistant-store')
     await Promise.resolve()

@@ -544,7 +544,7 @@ describe('安装 rename 失败与回滚', () => {
 // 安装成功路径的清理失败（best-effort，不回滚安装结果）
 // ============================================================
 describe('安装成功路径清理失败', () => {
-  it('覆盖成功后旧备份删除失败静默保留', async () => {
+  it('覆盖成功后旧备份删除失败：安装成功并记入 warnings（保留备份待下次清理）', async () => {
     await writeSkill(skillsDir, 'ovl', '旧名字', '旧指令')
     const source = join(workDir, 'src-ovl')
     await writeSkill(source, 'ovl', '新名字', '新指令')
@@ -558,6 +558,8 @@ describe('安装成功路径清理失败', () => {
     const result = await installSkillsFromDirectory(agentDir, source)
     expect(result.installed.map(s => s.id)).toEqual(['ovl'])
     expect(result.skipped).toEqual([])
+    expect(result.warnings).toHaveLength(1)
+    expect(result.warnings[0].reason).toContain('旧包备份清理失败')
     // 新版本已就位；备份删除失败保留原地（属下次安装的残留自愈范围）
     expect(await readFile(join(skillsDir, 'ovl', 'SKILL.md'), 'utf-8')).toBe('新指令')
     const entries = await readdir(skillsDir)
@@ -579,8 +581,10 @@ describe('安装成功路径清理失败', () => {
 
     const result = await installSkillsFromDirectory(agentDir, source)
     expect(result.installed.map(s => s.id)).toEqual(['faildual'])
-    expect(result.skipped).toHaveLength(1)
-    expect(result.skipped[0].reason).toContain('跨形态旧包清理失败')
+    // 技能目录形态已就位并生效；旧单文件备份清理失败只记 warning（不能同时报 skipped 自相矛盾）
+    expect(result.skipped).toEqual([])
+    expect(result.warnings).toHaveLength(1)
+    expect(result.warnings[0].reason).toContain('跨形态旧包清理失败')
     // 目录形态已就位且不回滚；旧单文件以备份形态留存
     const entries = await readdir(skillsDir)
     expect(entries).toContain('faildual')

@@ -292,6 +292,7 @@ async function retireFactorySkills(
   const skillsDir = join(inkmindDir, C().paths.skillsDir)
   assertCanonicalPathWithinRoot(inkmindDir, skillsDir, { allowMissing: true, blockConfig: false })
   const removed: string[] = []
+  const clearedDirs: string[] = []
   for (const id of retired) {
     const target = join(skillsDir, id)
     try {
@@ -299,20 +300,26 @@ async function retireFactorySkills(
       // 目录已缺失（用户已删）不是异常：仍须从清单/摘要台账摘除并回收绑定，否则标记永久残留。
       assertCanonicalPathWithinRoot(inkmindDir, target, { allowMissing: true, kind: 'directory', blockConfig: false })
       if (existsSync(target)) await rm(target, { recursive: true, force: true })
-      known.delete(id)
-      delete digests[id]
-      removed.push(id)
-      console.info(`[workspace-seed] 回收已下线出厂技能: ${id}`)
+      clearedDirs.push(id)
     } catch (err) {
       console.warn(`[workspace-seed] 下线技能回收失败（保留现状，下次启动重试）: ${id}`, err)
     }
   }
-  if (removed.length > 0) {
-    await pruneBindingsForRetiredSkills(inkmindDir, removed)
+  if (clearedDirs.length > 0) {
+    // 目录删除成功后才摘绑定/自定义代理引用；任一步失败保留在 known/digests 里下次启动重试
+    // （目录已缺失时 rm 幂等跳过），否则残留悬空引用永久留在配置里再无重试入口
     try {
-      await removeSkillsFromCustomAgents(inkmindDir, removed)
+      await pruneBindingsForRetiredSkills(inkmindDir, clearedDirs)
+      await removeSkillsFromCustomAgents(inkmindDir, clearedDirs)
     } catch (err) {
-      console.warn('[workspace-seed] 已下线技能的自定义代理引用摘除失败（下次启动重试）:', err)
+      console.warn(`[workspace-seed] 已下线技能引用清理失败（保留清单，下次启动重试）: ${clearedDirs.join(', ')}`, err)
+      return removed
+    }
+    for (const id of clearedDirs) {
+      known.delete(id)
+      delete digests[id]
+      removed.push(id)
+      console.info(`[workspace-seed] 回收已下线出厂技能: ${id}`)
     }
   }
   return removed
@@ -351,13 +358,10 @@ async function pruneBindingsForRetiredSkills(inkmindDir: string, retiredIds: rea
       }
     }
     if (!changed) return
-    try {
-      assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { kind: 'file', blockConfig: false })
-      await writeJson(bindingsPath, current)
-      console.info('[workspace-seed] 已下线技能的绑定条目已摘除:', retiredIds.join(', '))
-    } catch (err) {
-      console.warn('[workspace-seed] 已下线技能绑定摘除失败（技能目录已删，下次启动重试）:', err)
-    }
+    // 写失败必须上抛：调用方据此保留种子标记清单，下次启动重试摘除（不得吞成已清理）
+    assertCanonicalPathWithinRoot(inkmindDir, bindingsPath, { kind: 'file', blockConfig: false })
+    await writeJson(bindingsPath, current)
+    console.info('[workspace-seed] 已下线技能的绑定条目已摘除:', retiredIds.join(', '))
   })
 }
 

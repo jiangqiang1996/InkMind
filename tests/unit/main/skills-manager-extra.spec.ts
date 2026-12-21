@@ -842,6 +842,19 @@ describe('listSkillTree / readSkillFileText / createSkill', () => {
       ],
     })).rejects.toBeTruthy()
     expect(existsSync(join(skillsDir, 'multi-rollback'))).toBe(false)
+
+    // 绑定落盘失败（skill-bindings.json 被目录占位写入失败）：目录整体回滚，不留无绑定半成品
+    const bindingsPath = join(agentDir, 'agents', 'skill-bindings.json')
+    await mkdir(bindingsPath, { recursive: true })
+    await expect(createSkill(agentDir, {
+      projectKind: 'novel' as const,
+      id: 'multi-bind-fail',
+      description: '绑定失败回滚',
+      content: '正文',
+      bindAgentIds: ['novel-writer'],
+    })).rejects.toBeTruthy()
+    expect(existsSync(join(skillsDir, 'multi-bind-fail'))).toBe(false)
+    await rm(bindingsPath, { recursive: true, force: true })
   })
 
   it('createSkill 多文件结构：越界/保留名/重复/超限整包拒绝且不留半成品目录', async () => {

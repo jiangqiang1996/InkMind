@@ -160,8 +160,9 @@ vi.mock('../../../src/main/logger.js', () => ({
 
 vi.mock('../../../src/main/app-config.js', () => ({ reloadAppConstants: vi.fn() }))
 vi.mock('../../../src/main/theme.js', () => ({
-  applyThemeVariant: vi.fn(async () => undefined),
-  getCurrentThemeVariant: vi.fn(() => 'light')
+  applyThemePreference: vi.fn(async () => undefined),
+  getCurrentThemeVariant: vi.fn(() => 'light'),
+  getCurrentThemePalette: vi.fn(() => 'ink')
 }))
 vi.mock('../../../src/main/agent/workspace-context.js', () => ({
   readGlobalInstructions: vi.fn(async () => null)

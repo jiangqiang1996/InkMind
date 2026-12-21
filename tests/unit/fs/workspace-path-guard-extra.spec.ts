@@ -351,6 +351,16 @@ describe('canonical 围栏的路径与类型判定', () => {
     // blockConfig=false 时配置目录按普通目录放行（调用方显式声明可写）
     expect(assertCanonicalWorkspacePath(root, '.inkmind', { kind: 'directory', blockConfig: false }).isDirectory).toBe(true)
   })
+
+  it.runIf(process.platform === 'win32' || process.platform === 'darwin')('大小写变体指向已存在文件：存在判定为 true 且照常执行 kind 校验', async () => {
+    await writeFile(join(root, 'CaseFile.txt'), 'x', 'utf-8')
+
+    const result = assertCanonicalWorkspacePath(root, 'casefile.TXT', { kind: 'file' })
+    expect(result.exists).toBe(true)
+    expect(result.isFile).toBe(true)
+    expect(() => assertCanonicalWorkspacePath(root, 'casefile.TXT', { kind: 'directory' }))
+      .toThrow('路径不是普通目录')
+  })
 })
 
 describe('同路径写锁', () => {

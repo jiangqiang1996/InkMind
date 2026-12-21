@@ -30,6 +30,7 @@ import {
   readProfilePatches,
   type ProfileContext,
 } from '@deepseek-ai/dsh-app-boot'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 
 const HARNESS_BIN_NAME = 'inkmind'
@@ -165,8 +166,46 @@ interface HarnessBooted<T> {
  * 任何一步失败都在本函数内释放已装配部分；组合条目未启用（被用户层停用/移除）时
  * 释放整树并抛中文原因（fail-closed，绝不让「空 harness」混到会话层才暴露）。
  */
-export async function bootHarnessTree<T>(options: HarnessBootOptions<T>): Promise<HarnessBooted<T>> {
-  const { dshHome, buildRuntime } = options
+interface HarnessBridgeSlot<T = unknown> {
+  buildRuntime: (hostCtx: Context) => Promise<T>
+  runtimePromise?: Promise<T>
+}
+
+/**
+ * 宿主桥是单槽全局键，但并发引导（工作空间切换/旧引导未收尾）各自有独立的组合构建器：
+ * 用 AsyncLocalStorage 把当前引导的 slot 绑定到异步调用链，桥回调取本调用链的 slot，
+ * 既不阻塞并发引导（dsh-runtime 的代际切换依赖并发收尾），也不让旧引导读到新引导的构建器。
+ */
+const harnessBridgeSlots = new AsyncLocalStorage<HarnessBridgeSlot>()
+let activeHarnessBoots = 0
+
+function resolveHarnessBridge(hostCtx: Context): Promise<unknown> {
+  const slot = harnessBridgeSlots.getStore()
+  if (!slot) {
+    throw new Error(`${HARNESS_BUNDLE_NAME}：宿主桥在引导上下文之外被调用（globalThis.${HARNESS_BRIDGE_KEY}）`)
+  }
+  const runtimePromise = slot.buildRuntime(hostCtx)
+  slot.runtimePromise = runtimePromise
+  return runtimePromise
+}
+
+export function bootHarnessTree<T>(options: HarnessBootOptions<T>): Promise<HarnessBooted<T>> {
+  const slot: HarnessBridgeSlot<T> = { buildRuntime: options.buildRuntime }
+  activeHarnessBoots += 1
+  const globals = globalThis as Record<string, unknown>
+  globals[HARNESS_BRIDGE_KEY] = resolveHarnessBridge
+  const booting = harnessBridgeSlots.run(slot as HarnessBridgeSlot, () => bootHarnessTreeSerial(options, slot))
+  const releaseBridge = (): void => {
+    activeHarnessBoots -= 1
+    if (activeHarnessBoots === 0 && globals[HARNESS_BRIDGE_KEY] === resolveHarnessBridge) {
+      delete globals[HARNESS_BRIDGE_KEY]
+    }
+  }
+  return booting.finally(releaseBridge)
+}
+
+async function bootHarnessTreeSerial<T>(options: HarnessBootOptions<T>, slot: HarnessBridgeSlot<T>): Promise<HarnessBooted<T>> {
+  const { dshHome } = options
   // 官方 home 解析（dshHomePath 服务、home 层补丁、声明式表达式）全部经 DSH_HOME：
   // 工作空间即 harness home，绝不落到用户主目录的 ~/.dsh（环境隔离纪律）
   process.env.DSH_HOME = dshHome
@@ -194,11 +233,6 @@ export async function bootHarnessTree<T>(options: HarnessBootOptions<T>): Promis
   const rootConfig = join(profile.dir, PROFILE_ROOT_FILENAME)
   writeIfDifferent(rootConfig, PROFILE_ROOT_CONFIG)
 
-  let runtimePromise: Promise<T> | undefined
-  ;(globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY] = (hostCtx: Context) => {
-    runtimePromise = buildRuntime(hostCtx)
-    return runtimePromise
-  }
   let rootCtx: Context | undefined
   try {
     rootCtx = await boot(HARNESS_BIN_NAME, rootConfig, patches, async hostCtx => {
@@ -209,20 +243,18 @@ export async function bootHarnessTree<T>(options: HarnessBootOptions<T>): Promis
     })
   } catch (error) {
     // 树装配失败：已启动的组合构建若仍在途，吞掉其结果（boot 已释放整树）
-    runtimePromise?.catch(() => undefined)
+    slot.runtimePromise?.catch(() => undefined)
     throw error
-  } finally {
-    delete (globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY]
   }
   const dispose = async (): Promise<void> => {
     await rootCtx?.fiber.dispose().catch(() => undefined)
   }
-  if (runtimePromise === undefined) {
+  if (slot.runtimePromise === undefined) {
     await dispose()
     throw new Error(`InkMind harness 组合条目未启用：${join(profile.dir, PROFILE_PATCH_FILENAME)} 中 inkmind-harness 行被停用或移除（排障后请恢复并重启应用）`)
   }
   try {
-    return { runtime: await runtimePromise, dispose }
+    return { runtime: await slot.runtimePromise, dispose }
   } catch (error) {
     // 构建失败：释放已装配的整树（组合可能已挂了一半）
     await dispose()

@@ -27,7 +27,9 @@ export default defineConfig({
       threshold: 0.1,
     },
   },
-  // 全套件（40+ spec、workers:1 串行）实测约 25 分钟：15 分钟上限会让尾部套件整体不跑
+  // 全套件（115 个 spec，workers:1 串行）实测约 25–36 分钟；45 分钟上限兜底防止尾部套件无限挂起。
+  // CI 主工作流只跑 lint / test:coverage / test:integration / build，不跑 E2E 套件；此项用于本地或
+  // 专用环境设置 CI=1 跑全套件时收口。
   globalTimeout: process.env.CI ? 45 * 60_000 : 0,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

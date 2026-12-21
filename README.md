@@ -53,7 +53,7 @@ npm run test:real -- test:e2e -- mcp-outbound-all-tools-real.spec.ts   # 真实�
 
 真实模型测试与 MCP 验收：
 
-- 凭据与模型目标只放在 `tests/real-model.env`（已 gitignore，绝不提交）；模板见 `tests/real-model.env.example`。`npm run test:real` 会校验固定免费模型目标（`http://127.0.0.1:3425/v1` / `opencode-go/subq-savant-1.4-free`），缺少配置时真实模型用例会跳过并在报告中标注未验证。
+- 凭据与模型目标只放在 `tests/real-model.env`（已 gitignore，绝不提交），模板见 `tests/real-model.env.example`；`tests/real-model.env.example` 可直接复制为 `tests/real-model.env`。`npm run test:real` 会校验固定免费模型目标（`http://127.0.0.1:3425/v1` / `opencode-go/subq-savant-1.4-free`）：**配置缺失、必填项不全或目标偏离固定值时车道以非零退出码 fail-closed 中止**，不会静默跳过或改跑 mock；单个真实模型用例在可选凭据（如自定义供应商档位、图像生成）未配置时显式 skip，且车道的 JSON 报告校验会拒绝零执行/全 skip 的结果。未配置外部条件而未运行的验收项须在报告中明确标注“未验证”及手动验收步骤。
 - 对外 MCP 全工具验收脚本为 `scripts/test/mcp-opencode-acceptance.mjs`：需要已开启的对外 MCP 服务地址与令牌（`INKMIND_MCP_URL`、`INKMIND_MCP_TOKEN`），并必须显式传 `--allow-side-effects`（会创建作品/章节/技能/插件/草稿/导入原稿并修改可恢复的设置）。它逐个调用全部 46 个工具、校验工具清单与覆盖完整性；未配置图像模型时 `generate_image` 以 `skipped` 显式记为未验证（设置 `INKMIND_MCP_REQUIRE_IMAGE=1` 可强制要求真实出图）。`opencode mcp list` 连接面在共享 OpenCode 宿主会话中不会自动重启后台服务（也可显式设置 `INKMIND_MCP_SKIP_OPENCODE_RESTART=1`）。
 - 共享宿主环境下直接验收 OpenCode 连接面：在已开启墨灵对外 MCP 服务后，设置 `INKMIND_MCP_TOKEN=<设置页令牌>` 并运行 `opencode mcp list`；非共享环境可让脚本自行重试连接。
 
@@ -196,7 +196,7 @@ macOS 15 及以上版本如果拦截，可再到 **系统设置 → 隐私与安
 
 本项目以 [AGPL-3.0](LICENSE) 协议开源。
 
-**开源不等于免费。** 作者没有任何义务提供免费的技术支持或安装指导；不会用的地方，请先问 AI。要提意见，请使用 Gitee 仓库的 Issue；不会用 Issue 也可以问 AI。
+**开源不等于免费。** 作者没有任何义务提供免费的技术支持或安装指导；不会用的地方，请先问 AI。要提意见，请使用 GitHub 仓库的 Issue（或 Gitee 镜像仓库的 Issue）；不会用 Issue 也可以问 AI。
 
 **允许商用，但必须完全开源。** 用本项目二次开发赚钱，或将其集成进已有项目赚钱，你必须完整开源相关的全部源码；哪怕只是把改造后的项目部署到云服务上提供给用户使用，也必须完全开源云服务端的源码。所有基于本软件的下游二开产品都允许商用，但必须无条件开源全部内容：禁止闭源提供 Web 服务，禁止闭源分发各端软件给他人使用。
 
@@ -219,4 +219,5 @@ macOS 15 及以上版本如果拦截，可再到 **系统设置 → 隐私与安
 
 ## 相关链接
 
-- 代码仓库：[gitee.com/jiangqiang1996/ink-mind](https://gitee.com/jiangqiang1996/ink-mind)
+- 代码仓库（GitHub，发布与 Issue 源）：[github.com/jiangqiang1996/InkMind](https://github.com/jiangqiang1996/InkMind)
+- Gitee 镜像：[gitee.com/jiangqiang1996/ink-mind](https://gitee.com/jiangqiang1996/ink-mind)

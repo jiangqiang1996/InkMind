@@ -92,8 +92,10 @@ describe('装配器产物必须通过格式硬门禁', () => {
   it('装配后的字数与 countWords 口径一致（标题行计入，空行不计）', () => {
     const path = bodyPath(7, '雪夜')
     const assembled = assembleBody(path, ['第七章 雪夜', '他推开门。'].join('\n'))
-    // 逐字符权重之和恒等于 countWords（里程碑定位依赖该不变量）
-    expect(countWords(assembled)).toBeGreaterThan(0)
+    // 精确产物形态（标题行 + 唯一空行 + 两个全角空格缩进 + 尾随换行），避免只断言 > 0 的弱断言
+    expect(assembled).toBe('第7章 雪夜\n\n　　他推开门。\n')
+    // 标题 5 字 + 正文 5 字（含句号），空行与全角缩进空白不计
+    expect(countWords(assembled)).toBe(10)
     expect(countWords(assembled)).toBe(countWords(assembled.normalize('NFC')))
   })
 

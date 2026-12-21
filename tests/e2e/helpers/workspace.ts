@@ -10,8 +10,8 @@ const OUTLINE_DIR = '总纲'
 const BODY_DIR = '正文'
 export const NOVEL_DIRS = ['设计', OUTLINE_DIR, '卷纲', '章纲', BODY_DIR, '资料库']
 
-/** 建书收敛窗口（同名卡片数 +1 的轮询上限）：串行全套件实测 36 分钟、40+ 次 Electron 会话
- *  冷启，主进程目录初始化与配置落盘在 Windows 杀毒/索引下会被显著放大（V8 覆盖率采样再翻倍）。
+/** 建书收敛窗口（同名卡片数 +1 的轮询上限）：全套件 115 个 spec 串行实测约 25–36 分钟（含 100+ 次
+ *  Electron 会话冷启），主进程目录初始化与配置落盘在 Windows 杀毒/索引下会被显著放大（V8 覆盖率采样再翻倍）。
  *  这是收敛上限而非性能断言——放宽只影响真失败时的等待时长，不放宽成功路径的任何判定。 */
 export const NOVEL_CREATE_TIMEOUT_MS = 120_000
 

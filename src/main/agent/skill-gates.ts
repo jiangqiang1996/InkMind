@@ -8,7 +8,7 @@
 import type { AgentIdentity } from './dsh-tools.js'
 
 export function skillGateDeniedTools(
-  identity: Pick<AgentIdentity, 'denyTools' | 'sessionDeniedTools'>,
+  identity: Pick<AgentIdentity, 'denyTools' | 'skillDeniedTools'>,
 ): string[] {
-  return [...new Set([...(identity.denyTools ?? []), ...(identity.sessionDeniedTools ?? [])])]
+  return [...new Set([...(identity.denyTools ?? []), ...(identity.skillDeniedTools ?? [])])]
 }

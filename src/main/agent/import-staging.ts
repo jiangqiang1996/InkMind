@@ -331,8 +331,9 @@ export async function settleStagedImportsForTask(taskId: string): Promise<void> 
   const root = await getWorkspaceRoot()
   for (const [novelId, entry] of [...activeImports]) {
     if (entry.ownerTaskId !== taskId) continue
-    activeImports.delete(novelId)
-    if (entry.timer) clearTimeout(entry.timer)
+    // 摘登记必须复用统一收口（清超时器 + 释放跨进程后台租约）：只删 Map 会留下心跳定时器
+    // 与租约文件永久续命，CLI/其它进程的删除守卫会一直判定该书仍有导入在途
+    clearActiveImport(novelId)
     if (!root) continue
     await updateNovelImportState(root, novelId, 'unfinished', getAppConfigPath()).catch(error => {
       writeLog('warn', 'main', `[import-staging] 任务收尾导入态归一失败 novel=${novelId}: ${describeError(error)}`)

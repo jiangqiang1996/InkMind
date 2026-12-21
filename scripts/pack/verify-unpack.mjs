@@ -4,11 +4,19 @@
 // 运行期 ERR_MODULE_NOT_FOUND——故在打包链路末尾逐条核对入口的 unpacked 标记与实体文件。
 //
 // 用法：node scripts/pack/verify-unpack.mjs [应用目录...]（缺省扫描 dist/ 下的产物目录）
-import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { archOfAppDir, verifyNativeVariants } from './native-variants.mjs'
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
+
+/** 打包依赖锁文件（原生依赖变体真源）：按需读取一次缓存 */
+let cachedLock = null
+function defaultLock() {
+  if (!cachedLock) cachedLock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))
+  return cachedLock
+}
 
 /** asar 头解析：asar 格式 = 4 字节头 + JSON 目录树（pickle 布局，见 @electron/asar 的 disk.ts）。
  *  自行解析而非依赖 @electron/asar（后者是 electron-builder 的传递依赖，不宜在打包脚本里直接引用）。 */
@@ -81,7 +89,7 @@ export const REQUIRED_UNPACKED_FILES = [
 ]
 
 /** 产物校验结果：ok=false 时 problems 给中文原因 */
-export function verifyAppDir(appDir, requiredFiles = REQUIRED_UNPACKED_FILES) {
+export function verifyAppDir(appDir, requiredFiles = REQUIRED_UNPACKED_FILES, options = {}) {
   const problems = []
   const resourceRoot = resourceRootOf(appDir)
   const asarPath = join(resourceRoot, 'app.asar')
@@ -107,6 +115,12 @@ export function verifyAppDir(appDir, requiredFiles = REQUIRED_UNPACKED_FILES) {
     const realPath = join(unpackedRoot, ...item.entry.split(/[\\/]/))
     if (!existsSync(realPath)) problems.push(`${item.label}在 app.asar.unpacked 下缺失：${item.entry}`)
   }
+  // 原生依赖变体（koffi / sharp+libvips / node-addon-*）：目标平台/架构变体必须在包内且带原生二进制，
+  // 非目标平台/架构变体不得混入产物（漏配物化或 extglob 过滤时打包期即失败）
+  const platform = platformOfAppDir(appDir)
+  const arch = options.arch ?? archOfAppDir(appDir)
+  const lock = options.lock ?? defaultLock()
+  problems.push(...verifyNativeVariants(header, appDir, platform, arch, lock, unpackedRoot))
   return { ok: problems.length === 0, problems }
 }
 
@@ -169,7 +183,7 @@ async function main() {
   for (const appDir of appDirs) {
     const result = verifyAppDir(appDir, REQUIRED_UNPACKED_FILES)
     if (result.ok) {
-      console.log(`[verify-unpack] ✔ ${relative(ROOT, appDir)}：${REQUIRED_UNPACKED_FILES.length} 个运行时文件均已解包`)
+      console.log(`[verify-unpack] ✔ ${relative(ROOT, appDir)}：${REQUIRED_UNPACKED_FILES.length} 个运行时入口与目标平台原生依赖变体校验通过`)
       continue
     }
     failed = true
@@ -177,7 +191,7 @@ async function main() {
     for (const problem of result.problems) console.error(`  - ${problem}`)
   }
   if (failed) {
-    console.error('[verify-unpack] 打包产物缺解包文件：PTC 工作进程在产物里必然起不来（ERR_MODULE_NOT_FOUND / worker-exit），请修正 electron-builder.yml 的 asarUnpack 规则后重打包')
+    console.error('[verify-unpack] 打包产物校验失败：检查 electron-builder.yml 的 asarUnpack 规则、平台 files 排除规则以及 scripts/pack/fetch-native-variants.mjs 物化是否完整')
     process.exit(1)
   }
 }

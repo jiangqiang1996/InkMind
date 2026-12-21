@@ -24,14 +24,11 @@ import { isApprovalMode, type ApprovalMode } from '../../shared/types/approval.j
 import { effectiveChapterWords, formatWordRange, parseWordRange } from '../../shared/writing-range.js'
 import { effectiveScriptRanges } from '../../shared/script-format.js'
 
-import { createSerialQueue } from '../fs/serial-queue.js'
 import { describeError } from '../../shared/error-text.js'
-// settings.yaml 读改写串行队列：MCP 服务器配置与内置工具开关两个保存入口并发时，无锁的
-// 「读全文档→改 namespace 段→整档写回」会互相覆盖丢段（后写者以旧文档为基线）。
-// 队列为本模块私有：settings.yaml 唯一写入口 updateSection（MCP、联网搜索与内置工具保存入口）；
-// 注意与 settings/settings-write-queue.ts 的 withSettingsFileLock 是两条互不相干的队列
-//（那把锁护 config.json 与 .inkmind 下的设置文件，本锁只护 .inkmind/settings.yaml），故此处刻意异名
-const withSettingsYamlLock = createSerialQueue().run
+import { withSettingsFileLock } from './settings-write-queue.js'
+// settings.yaml 的读-改-写并入设置文件共享写队列（withSettingsFileLock，可重入）：
+// 与迁移/恢复出厂/其它 .inkmind 设置写同一互斥域，避免迁移搬走 .inkmind 期间在旧根重建
+// 孤儿 settings.yaml；同段并发保存（MCP/联网搜索/内置工具/写作参数）也由此串行落盘。
 /** MCP 服务器条目（归一前原样存 settings；mcp-config.ts 做形状校验） */
 export interface McpServerEntry {
   transport?: 'stdio' | 'streamable-http'
@@ -226,7 +223,7 @@ export async function getSection(namespace: string): Promise<Record<string, unkn
  *  否则被取代的后台任务仍会改 mtime、失效读缓存并触发一次无意义的热重载。 */
 async function updateSection(namespace: string, mutate: (section: Record<string, unknown>) => boolean | void): Promise<void> {
   let changed = false
-  await withSettingsYamlLock(async () => {
+  await withSettingsFileLock(async () => {
     const path = await settingsFilePath()
     const doc = await readDocumentForWrite(path)
     const section = sectionOfDocument(doc, namespace)

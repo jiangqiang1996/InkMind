@@ -51,9 +51,11 @@ extraResources:
     filter:
       - "**/*"
 
-# 生产依赖中的原生模块只有 koffi（dsh-fs-local 传递依赖，N-API 预编译二进制），
-# ABI 稳定无需针对 Electron 重建；npmRebuild:false 必保——@electron/rebuild 会重跑 npm install，
-# 把 fetch-koffi 物化的非宿主 koffi 变体按 os/cpu 剪掉（arm64/交叉构建 ENOENT 的直接根因）
+# 生产依赖中的原生模块（koffi、sharp + libvips、node-addon-require-builtin、
+# @deepseek-ai/node-addon-system）均为 optionalDependencies 预编译二进制（N-API ABI 稳定无需针对 Electron 重建）；
+# npmRebuild:false 必保——@electron/rebuild 会重跑 npm install。
+# 交叉打包时由 scripts/pack/fetch-native-variants.mjs 按 package-lock 的 os/cpu/libc 声明物化目标平台变体，
+# 各平台 files 末尾用 ${arch} extglob 排除非目标平台/架构副本（锁文件是变体清单唯一真源）。
 npmRebuild: false
 
 # Electron fuses（纪律出处：仓库 AGENTS.md §0 硬性约束 与 §3.2 应用常量单一真源）：打包产物上翻转，node_modules 的 Electron 不受影响。
@@ -75,11 +77,11 @@ electronFuses:
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/
 
-# koffi 原生二进制按 目标平台-架构 分发：全平台变体由 scripts/pack/fetch-koffi.mjs 物化，
-# app-builder-lib 不按 os/cpu 字段过滤 node_modules，必须用 ${arch} 宏排除他架构副本
+# 原生依赖变体按 目标平台-架构 分发：全平台变体由 scripts/pack/fetch-native-variants.mjs 按 package-lock 物化，
+# app-builder-lib 不按 os/cpu 字段过滤 node_modules，必须用 ${arch} 宏排除他平台/他架构副本
 # （expandMacro 对 files 模式生效，extglob !(…) 由 minimatch 解析）。平台段 files 首项 package.json
 # 为正向锚点（防 `**/*` 兜底，见顶层注释），!local/** 与 !logs/** 排除本机私钥与运行日志，
-# 末行做 koffi 架构精确排除。
+# 各平台末段按变体家族精确排除其它平台/架构副本。
 # 仅打包中文 Electron locale，减少安装包体积并缩短首次解包时间。
 electronLanguages:
   - zh-CN
@@ -108,6 +110,12 @@ win:
     - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
     - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
     - "!node_modules/@koromix/koffi-!(win32-${arch})/**"
+    # sharp / libvips、node-addon-require-builtin、node-addon-system 的平台架构变体排除
+    - "!node_modules/@img/sharp-!(libvips-*|win32-${arch})/**"
+    - "!node_modules/@img/sharp-libvips-!(win32-${arch})/**"
+    - "!node_modules/node-addon-require-builtin-!(win32-${arch}-msvc)/**"
+    # Windows 没有 node-addon-system 平台变体：全部变体包排除，仅保留基础包
+    - "!node_modules/@deepseek-ai/node-addon-system-*/**"
     # node-pty prebuilds：六平台变体全在包内（5/6 在本产物不可用），按目标平台/架构只留一份
     - "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
     # node-pty 运行时只从 prebuilds/<os>-<arch> 取原生模块；build/ 是安装期本地编译残留，
@@ -142,6 +150,10 @@ mac:
     - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
     - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
     - "!node_modules/@koromix/koffi-!(darwin-${arch})/**"
+    - "!node_modules/@img/sharp-!(libvips-*|darwin-${arch})/**"
+    - "!node_modules/@img/sharp-libvips-!(darwin-${arch})/**"
+    - "!node_modules/node-addon-require-builtin-!(darwin-${arch})/**"
+    - "!node_modules/@deepseek-ai/node-addon-system-!(darwin-${arch})/**"
     - "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
     - "!node_modules/node-pty/third_party/**"
     - "!node_modules/node-pty/build/**"
@@ -174,6 +186,10 @@ linux:
     - "!node_modules/**/{test,tests,__tests__,examples,docs,benchmark,benchmarks,coverage}/**"
     - "!node_modules/**/{README,readme,CHANGELOG,changelog,CHANGES,changes,HISTORY,history}*"
     - "!node_modules/@koromix/koffi-!(linux-${arch})/**"
+    - "!node_modules/@img/sharp-!(libvips-*|linux-${arch})/**"
+    - "!node_modules/@img/sharp-libvips-!(linux-${arch})/**"
+    - "!node_modules/node-addon-require-builtin-!(linux-${arch}-gnu)/**"
+    - "!node_modules/@deepseek-ai/node-addon-system-!(linux-${arch})/**"
     - "!node_modules/node-pty/prebuilds/!(linux-${arch})/**"
     - "!node_modules/node-pty/third_party/**"
     - "!node_modules/node-pty/build/**"

@@ -646,18 +646,26 @@ describe('WorkflowEngine · 中止、租约与检查点续跑', () => {
     setHandler(() => failedOutcome('普通失败'))
     const graph: WorkflowGraph = { entryNodeId: 'p-1', nodes: [prompt('p-1')], edges: [] }
     const run = createFreshRun({ runId: 'run-abort-backoff', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试', graph })
-    const entry = WorkflowEngine.start({
-      windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true, projectKind: 'novel',
-    })
-    await vi.waitFor(() => expect(mocks.executeNodeAttempt).toHaveBeenCalledTimes(1))
-    await new Promise(resolve => setTimeout(resolve, 30))
-    const started = Date.now()
-    entry.abort()
-    await entry.settled
-    expect(Date.now() - started).toBeLessThan(2000)
-    const stored = (await readRun(cwd, 'nv-1', 'run-abort-backoff'))!
-    expect(stored.status).toBe('aborted')
-    expect(stored.nodeStates['p-1']!.visits[0]!.attempts).toHaveLength(1)
+    // 以 delayAbortable 真实进入为同步点：固定 sleep 会随 worker 负载在「尝试收尾落盘 / 退避等待」之间漂移
+    const delaySpy = vi.spyOn(
+      WorkflowEngine.prototype as unknown as { delayAbortable: (ms: number) => Promise<boolean> },
+      'delayAbortable',
+    )
+    try {
+      const entry = WorkflowEngine.start({
+        windowManager, cwd, novelId: 'nv-1', agentDir: join(cwd, '.inkmind'), run, graph, fresh: true, projectKind: 'novel',
+      })
+      await vi.waitFor(() => expect(delaySpy).toHaveBeenCalled(), { timeout: 10_000 })
+      const started = Date.now()
+      entry.abort()
+      await entry.settled
+      expect(Date.now() - started).toBeLessThan(2000)
+      const stored = (await readRun(cwd, 'nv-1', 'run-abort-backoff'))!
+      expect(stored.status).toBe('aborted')
+      expect(stored.nodeStates['p-1']!.visits[0]!.attempts).toHaveLength(1)
+    } finally {
+      delaySpy.mockRestore()
+    }
   })
 
   it('发起前已中止：不执行任何节点', async () => {

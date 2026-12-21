@@ -62,7 +62,7 @@ beforeEach(() => {
     },
     skills: {
       list: vi.fn().mockResolvedValue({ skills: [{ id: 's1', name: '技能1', description: '' }], bindings: { writer: ['s1'] } }),
-      install: vi.fn().mockResolvedValue({ installed: [{ id: 's1', name: '技能1' }], skipped: [{ name: 'bad', reason: '缺文件' }] }),
+      install: vi.fn().mockResolvedValue({ installed: [{ id: 's1', name: '技能1' }], skipped: [{ name: 'bad', reason: '缺文件' }], warnings: [] }),
       uninstall: vi.fn().mockResolvedValue({ success: true }),
       bindingsSave: vi.fn().mockResolvedValue({ success: true }),
     },

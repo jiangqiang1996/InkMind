@@ -15,8 +15,8 @@
 // - settings.yaml（dsh-settings 拥有）、local/auth.json（密文凭据）、custom-agents.json、
 //   model-bindings.json、.seed-marker.json（台账自身）：无出厂默认值，损坏时各自 fail-closed 并留痕。
 import { readFile, readdir } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { listBundledSkills, readBundleText } from './builtin-defaults.js'
@@ -268,7 +268,14 @@ async function repairConfigFile(
 async function inspectSkillPackage(bundleDir: string, target: string): Promise<'missing' | 'corrupt' | 'intact'> {
   if (!existsSync(target)) return 'missing'
   try {
-    const manifest = await readFile(join(target, 'SKILL.md'), 'utf-8')
+    // 目标包与 SKILL.md 必须是普通目录/普通文件：符号链接（含 junction）即便内容可读也判损坏，
+    // 避免链接包被认作完好或被替换流程沿链接操作
+    const targetRoot = lstatSync(target)
+    if (targetRoot.isSymbolicLink() || !targetRoot.isDirectory()) return 'corrupt'
+    const manifestPath = join(target, 'SKILL.md')
+    const manifestInfo = lstatSync(manifestPath)
+    if (manifestInfo.isSymbolicLink() || !manifestInfo.isFile()) return 'corrupt'
+    const manifest = await readFile(manifestPath, 'utf-8')
     if (!manifest.replace(/^\uFEFF/, '').trim()) return 'corrupt'
   } catch {
     return 'corrupt'
@@ -276,11 +283,16 @@ async function inspectSkillPackage(bundleDir: string, target: string): Promise<'
   // 出厂包内每个文件都必须在盘：脚本/引用被删会让技能推迟到执行时才暴露问题。
   // 目标包与出厂包各做一次递归 readdir 后按相对路径集合比对，替代「逐文件 existsSync」
   // （全部出厂技能包 × 每包多个文件 = 数百次 stat；Windows 上这是启动期实打实的 I/O 开销）。
+  // 目标树内任何链接/非常规条目一律判损坏，不得以链接顶替出厂文件。
   const [bundleEntries, targetEntries] = await Promise.all([
     readdir(bundleDir, { recursive: true }),
-    readdir(target, { recursive: true }),
+    readdir(target, { recursive: true, withFileTypes: true }),
   ])
-  const present = new Set(targetEntries.map(entry => entry.replace(/\\/g, '/')))
+  const present = new Set<string>()
+  for (const entry of targetEntries) {
+    if (entry.isSymbolicLink() || !(entry.isFile() || entry.isDirectory())) return 'corrupt'
+    present.add(relative(target, join(entry.parentPath, entry.name)).replace(/\\/g, '/'))
+  }
   for (const entry of bundleEntries) {
     if (!present.has(entry.replace(/\\/g, '/'))) return 'corrupt'
   }

@@ -275,7 +275,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   // 只观察数组长度：外部追加消息仍可触发落盘，流式字段归约由显式 dirty 标记负责，
   // 不恢复对整棵消息树的 deep watch 热路径。同步监听配合 hydrating 闸门阻止水合触发落盘
   watch(() => messages.value.length, () => { if (!hydrating) markTranscriptDirty() }, { flush: 'sync' })
-  watch(() => actions.value.length, () => persistActions())
+  // 确认卡持久化只由显式状态迁移（upsert/discard/loadActions/restorePersistedState）触发：
+  // 不能监听 actions.length —— resetActionsForSession 是「清空当前视图以切会话」，
+  // 此时 sessionId 已切到目标会话，监听器会把目标会话的 localStorage 槽当成空表删掉。
 
   // ── 历史会话（沉淀全部会话及其子会话记录，可切回继续对话） ──
   const historyOpen = ref(false)

@@ -105,6 +105,8 @@ const state = {
   guardProbe: null as { hasOutput: boolean; aborted: boolean } | null,
   promptGate: null as Promise<void> | null,
   promptError: null as unknown,
+  promptDelta: '模型答复' as string,
+  promptFinalText: '' as string,
   disposeError: null as unknown,
   // 工作流
   compileCalls: [] as Array<Record<string, unknown>>,
@@ -234,11 +236,11 @@ vi.mock('../../../../src/main/agent/dsh-runtime.js', () => ({
   },
   promptWithContinuation: async (_session: unknown, text: string, guards: PromptGuards) => {
     state.promptCalls.push({ text, guards })
-    state.emit?.({ type: 'text_delta', delta: '模型答复' })
+    if (state.promptDelta) state.emit?.({ type: 'text_delta', delta: state.promptDelta })
     if (state.promptGate) await state.promptGate
     state.guardProbe = { hasOutput: guards.hasOutput(), aborted: guards.aborted() }
     if (state.promptError) throw state.promptError
-    return { text: '', interrupted: false, truncated: false, continuations: 0 }
+    return { text: state.promptFinalText, interrupted: false, truncated: false, continuations: 0 }
   },
 }))
 
@@ -388,6 +390,8 @@ beforeEach(() => {
   state.guardProbe = null
   state.promptGate = null
   state.promptError = null
+  state.promptDelta = '模型答复'
+  state.promptFinalText = ''
   state.disposeError = null
   state.compileCalls = []
   state.compileError = null
@@ -592,6 +596,18 @@ describe('对外 MCP 工具：对话任务', () => {
     expect(state.guardProbe).toEqual({ hasOutput: true, aborted: false })
     expect(state.unsubscribed).toBe(1)
     expect(state.logLines.some(line => line.message.includes('chat_start novel=n1 agent=novel-writer tools=3'))).toBe(true)
+  })
+
+  it('chat 非流式通道无 text_delta 时保留最终消息文本（不误报空回复 done）', async () => {
+    state.agents = [{ agentId: 'novel-writer', label: '执笔', scope: 'novel', domain: 'novel' }]
+    state.promptDelta = ''
+    state.promptFinalText = '非流式最终答复'
+    const taskId = await startTask({ novelId: 'n1', agentId: 'novel-writer', text: '写第一章' })
+    await flush()
+    expect(payload(await call('chat_status', { taskId }))).toMatchObject({
+      status: 'done',
+      text: '非流式最终答复',
+    })
   })
 
   it('chat 任务终态释放本任务名下的在途章节草稿（残留会让该章此后整篇写入被拒）', async () => {

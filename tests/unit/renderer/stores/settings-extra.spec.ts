@@ -67,7 +67,7 @@ function setupWindowMock(overrides: { settings?: Partial<MockSettingsApi> } = {}
     },
     skills: {
       list: vi.fn().mockResolvedValue({ skills: [], bindings: {} }),
-      install: vi.fn().mockResolvedValue({ installed: [], skipped: [] }),
+      install: vi.fn().mockResolvedValue({ installed: [], skipped: [], warnings: [] }),
       uninstall: vi.fn().mockResolvedValue({ success: true }),
       bindingsSave: vi.fn().mockResolvedValue({ success: true }),
     },
@@ -126,6 +126,7 @@ describe('settings store — 补充', () => {
     w.inkmind.skills.install.mockResolvedValue({
       installed: [{ id: 's1', name: '技能1', description: '' }],
       skipped: [],
+      warnings: [],
     })
     const result = await store.installSkills()
     expect(result.ok).toBe(true)
@@ -140,10 +141,25 @@ describe('settings store — 补充', () => {
     w.inkmind.skills.install.mockResolvedValue({
       installed: [{ id: 's1', name: '技能1', description: '' }],
       skipped: [{ name: 'bad', reason: '缺文件' }],
+      warnings: [],
     })
     const result = await store.installSkills()
     expect(result.ok).toBe(true)
     expect(result.message).toContain('1 个被跳过')
+  })
+
+  it('installSkills：有安装残留清理告警时报告告警数量', async () => {
+    const w = setupWindowMock()
+    const store = useSettingsStore()
+    w.inkmind.skills.install.mockResolvedValue({
+      installed: [{ id: 's1', name: '技能1', description: '' }],
+      skipped: [],
+      warnings: [{ name: 'bad', reason: '旧包备份清理失败' }],
+    })
+    const result = await store.installSkills()
+    expect(result.ok).toBe(true)
+    expect(result.message).toContain('已安装 1 个技能')
+    expect(result.message).toContain('1 个旧包备份待清理')
   })
 })
 

@@ -105,6 +105,8 @@ const rows: Array<{ area: FontSizeArea; label: string; desc: string; range: (typ
 let unsubscribe: (() => void) | undefined
 
 onMounted(() => {
+  // 面板重挂载时保留上次保存失败的可见错误与重试入口（store 仍持未落盘调整；不重试也不会静默丢失）
+  if (store.loadedOnce && store.hasUnsavedAdjustment && store.error) saveError.value = store.error
   if (!store.loadedOnce) void reloadFromDisk()
   unsubscribe = window.inkmind.settings.onRendererConfigChanged(payload => {
     if (payload.kind === 'fontSizes') void reloadFromDisk()

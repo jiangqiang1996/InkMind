@@ -86,6 +86,24 @@ describe('initThemeFromConfig', () => {
     await fresh.initThemeFromConfig()
     expect(fresh.getCurrentThemeVariant()).toBe('light')
   })
+
+  it('内存态从暗色回到亮色：配置变亮/清空后重新初始化不残留 dark 与旧配色', async () => {
+    await writeFile(configPath, JSON.stringify({ uiPreferences: { themeVariant: 'dark', themePalette: 'teal' } }), 'utf-8')
+    await theme.initThemeFromConfig()
+    expect(theme.getCurrentThemeVariant()).toBe('dark')
+    expect(theme.getCurrentThemePalette()).toBe('teal')
+
+    await writeFile(configPath, JSON.stringify({ uiPreferences: { themeVariant: 'light' } }), 'utf-8')
+    await theme.initThemeFromConfig()
+    expect(theme.getCurrentThemeVariant()).toBe('light')
+    expect(theme.getCurrentThemePalette()).toBe(FACTORY.theme.defaultPalette)
+
+    await theme.applyThemePreference({ variant: 'dark' })
+    await writeFile(configPath, JSON.stringify({ uiPreferences: {} }), 'utf-8')
+    await theme.initThemeFromConfig()
+    expect(theme.getCurrentThemeVariant()).toBe('light')
+    expect(theme.getCurrentThemePalette()).toBe(FACTORY.theme.defaultPalette)
+  })
 })
 
 describe('applyThemeVariant', () => {
@@ -141,6 +159,41 @@ describe('applyThemeVariant', () => {
     expect(saved.uiPreferences.themeVariant).toBe('dark')
     expect(saved.workspaceRoot).toBeNull()
     expect(saved.novels).toEqual([])
+  })
+})
+
+describe('applyThemePreference（两轴原子保存）', () => {
+  it('variant + palette 单次事务写入并同步内存两轴，保留其余配置字段', async () => {
+    await writeFile(configPath, JSON.stringify({
+      workspaceRoot: 'D:/novels',
+      novels: [{ id: 'n1', name: '测试小说', createdAt: null }],
+      uiPreferences: { themeVariant: 'light', themePalette: 'ink' },
+    }), 'utf-8')
+
+    await theme.applyThemePreference({ variant: 'dark', palette: 'teal' })
+
+    expect(theme.getCurrentThemeVariant()).toBe('dark')
+    expect(theme.getCurrentThemePalette()).toBe('teal')
+    expect(nativeTheme.themeSource).toBe('dark')
+    const saved = JSON.parse(await readFile(configPath, 'utf-8'))
+    expect(saved.workspaceRoot).toBe('D:/novels')
+    expect(saved.novels).toHaveLength(1)
+    expect(saved.uiPreferences).toMatchObject({ themeVariant: 'dark', themePalette: 'teal' })
+  })
+
+  it('只给 variant 时保留既有配色轴；非法配色/配置损坏走与单轴相同的拒绝语义', async () => {
+    await writeFile(configPath, JSON.stringify({ uiPreferences: { themeVariant: 'light', themePalette: 'teal' } }), 'utf-8')
+    await theme.initThemeFromConfig()
+    await theme.applyThemePreference({ variant: 'dark' })
+    expect(theme.getCurrentThemeVariant()).toBe('dark')
+    expect(theme.getCurrentThemePalette()).toBe('teal')
+    const saved = JSON.parse(await readFile(configPath, 'utf-8'))
+    expect(saved.uiPreferences).toMatchObject({ themeVariant: 'dark', themePalette: 'teal' })
+
+    await writeFile(configPath, '{ 损坏的 json', 'utf-8')
+    await expect(theme.applyThemePreference({ variant: 'light', palette: 'teal' })).rejects.toThrow()
+    expect(theme.getCurrentThemeVariant()).toBe('dark')
+    expect(theme.getCurrentThemePalette()).toBe('teal')
   })
 })
 

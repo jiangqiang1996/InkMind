@@ -16,7 +16,8 @@ jobs:
   verify:
     name: Verify (typecheck / tests / build)
     runs-on: windows-latest
-    timeout-minutes: 45
+    # 全量单测+覆盖率（1000+ 用例）、集成测试、类型检查与构建在满载 runner 上接近 40 分钟，留足余量
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -24,6 +25,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
+          # CI 用当前 Node 24 LTS；应用 engines 允许 ^22.22.2 || ^24.15.0 || >=26.0.0，
+          # 随包分发的 workflow/PTC 执行体版本钉在 scripts/pack/node-runtimes/package-lock.json（当前 22.22.2）
           node-version: 24
           cache: npm
 
