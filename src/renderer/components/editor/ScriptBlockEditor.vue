@@ -24,10 +24,8 @@
       <div class="sbe-stats" aria-label="剧本统计">
         <span>{{ doc.stats.scenes }} 场</span>
         <span>{{ doc.stats.words }} 字</span>
-        <span :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
-        <span class="sbe-range" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
-        <span class="sbe-range" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
-        <span class="sbe-range" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
+        <span title="按对白发音音节、动作节拍、停顿与转场自动估算（仅展示）">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
+        <span class="sbe-range" :class="rangeClass(rangeCheck.seconds)" title="唯一硬约束：整集自动估算总时长；单场时长只展示不设门槛">单集时长 {{ rangeText(rangeCheck.seconds) }}</span>
         <span v-if="doc.issues.length > 0" class="sbe-issue-chip" :class="{ 'has-error': errorCount > 0 }">{{ errorCount > 0 ? `${errorCount} 个格式错误` : `${doc.issues.length} 条提示` }}</span>
       </div>
       <div class="sbe-actions">
@@ -123,7 +121,7 @@
             @input="emitChange"
             @keydown="onSceneFieldKeydown($event, sceneIndex, 'time')"
           />
-          <span class="sbe-scene-meta">{{ sceneWords(sceneIndex) }} 字 · 约 {{ sceneEstimatedSecondsOf(sceneIndex) }} 秒</span>
+          <span class="sbe-scene-meta" title="单场时长按自动估算展示，不设门槛">{{ sceneWords(sceneIndex) }} 字 · 约 {{ formatScriptDuration(sceneEstimatedSecondsOf(sceneIndex)) }}</span>
           <button type="button" class="sbe-icon-btn" :disabled="locked" :aria-label="collapsed.has(scene) ? '展开本场' : '收起本场'" :title="collapsed.has(scene) ? '展开本场' : '收起本场'" @click="toggleScene(scene)">
             {{ collapsed.has(scene) ? '▸' : '▾' }}
           </button>
@@ -269,7 +267,6 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { C } from '@shared/app-config'
 import {
   checkScriptRanges,
   effectiveScriptRanges,
@@ -320,7 +317,6 @@ function keyOf(value: object): number {
 }
 const lastEmitted = ref<string | null>(null)
 const ranges = ref(effectiveScriptRanges())
-const wordsPerMinute = C().writing.screenplay.wordsPerMinute
 
 const fileName = computed(() => props.path.slice(props.path.lastIndexOf('/') + 1))
 const model = ref<ScriptDocument>(parseScript(props.content, { fileName: fileName.value }))
@@ -335,7 +331,7 @@ function sceneEstimatedSecondsOf(index: number): number {
 
 function applyWritingParams(payload: ProjectWritingParamsPayload): void {
   const s = payload.effective.screenplay
-  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes)
+  ranges.value = effectiveScriptRanges(s.seconds)
 }
 async function refreshWritingParams(): Promise<void> {
   try {
@@ -406,6 +402,7 @@ function makeScene(number: number): ScriptScene {
     endLine: 0,
     words: 0,
     estimatedSeconds: 0,
+    timing: { speechSeconds: 0, pauseSeconds: 0, actionSeconds: 0, transitionSeconds: 0, subtitleSeconds: 0 },
   }
 }
 

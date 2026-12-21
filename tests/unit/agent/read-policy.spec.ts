@@ -62,10 +62,15 @@ describe('buildReadPolicyText', () => {
     expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['novel-writer', 'screenplay-writer']))
   })
 
-  it('角色与视觉资产代理默认域可读已完成剧本与设定，支撑剧本完成后的独立提取', () => {
-    const scope = scopeBlock(buildReadPolicyText('screenplay-character'))
-    for (const path of ['设计/角色设计/', '设计/剧本设定/', '设计/视觉资产/', '总纲/', '剧本/', '伏笔/连续性台账.md']) {
-      expect(scope, `character 默认域应包含 ${path}`).toContain(path)
+  it('角色设计代理只负责剧本角色，不把视觉资产当输入；独立视觉资产代理可读设定、剧本与台账', () => {
+    const characterScope = scopeBlock(buildReadPolicyText('screenplay-character'))
+    for (const path of ['设计/角色设计/', '设计/剧本设定/', '总纲/', '集纲/']) {
+      expect(characterScope, `character 默认域应包含 ${path}`).toContain(path)
+    }
+    expect(characterScope, '角色设计不读取视觉资产').not.toContain('设计/视觉资产/')
+    const assetScope = scopeBlock(buildReadPolicyText('screenplay-assets'))
+    for (const path of ['设计/视觉资产/', '设计/角色设计/', '设计/剧本设定/', '总纲/', '集纲/', '剧本/', '伏笔/连续性台账.md']) {
+      expect(assetScope, `assets 默认域应包含 ${path}`).toContain(path)
     }
   })
 

@@ -1,6 +1,7 @@
 // 项目级写作参数（主进程唯一读写与生效解析入口）。
 // 存储：<项目>/.inkmind/writing-params.json（仅保存项目显式覆盖字段；缺省 = 继承）。
-// 生效（按字段独立）：项目覆盖 > 剧本 00-剧本设定.md 目标值 > 全局写作参数 > 出厂默认。
+// 生效（按字段独立）：项目覆盖 > 剧本 00-剧本设定.md「单集时长」> 全局写作参数 > 出厂默认。
+// 剧本唯一硬约束是单集总时长区间；剧本字数、场数与单场时长只统计/估算展示，不在此设门槛。
 import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
 import { C } from '../../shared/app-config.js'
@@ -24,7 +25,7 @@ import { loadScreenplayProjectSettings } from '../agent/screenplay-settings.js'
 import { getChapterWordsSetting, getScreenplayRangesSetting } from './runtime-settings.js'
 
 const PROJECT_WRITING_PARAMS_FILE = 'writing-params.json'
-const SCREENPLAY_KEYS = ['seconds', 'words', 'scenes'] as const
+const SCREENPLAY_KEYS = ['seconds'] as const
 
 export function projectWritingParamsPath(cwd: string): string {
   return join(cwd, INKMIND_DIR, PROJECT_WRITING_PARAMS_FILE)
@@ -58,7 +59,7 @@ function normalizeProjectOverrides(raw: unknown): ProjectWritingParams {
   }
 }
 
-/** 读取项目覆盖（缺失/损坏/非法字段一律忽略 = 继承；不阻断工具调用） */
+/** 读取项目覆盖（缺失/损坏/非法字段一律忽略 = 继承；旧版 words/scenes 字段自动忽略；不阻断工具调用） */
 export async function readProjectWritingOverrides(cwd: string): Promise<ProjectWritingParams> {
   try {
     const raw = await readTextIfExists(projectWritingParamsPath(cwd))
@@ -89,18 +90,13 @@ export async function saveProjectWritingOverrides(cwd: string, input: unknown): 
     const sp = screenplayRaw as Record<string, unknown>
     const unknownScreenplay = Object.keys(sp).filter(key => !(SCREENPLAY_KEYS as readonly string[]).includes(key))
     if (unknownScreenplay.length > 0) throw new Error(`剧本写作参数不支持字段：${unknownScreenplay.join('、')}`)
-    const labels: Record<typeof SCREENPLAY_KEYS[number], string> = {
-      seconds: '单集时长',
-      words: '单集字数',
-      scenes: '单集场数',
-    }
     const screenplay: Partial<ScreenplayWritingParamTexts> = {}
     for (const key of SCREENPLAY_KEYS) {
       const raw = sp[key]
       if (raw === undefined || raw === null || raw === '') continue
-      if (typeof raw !== 'string') throw new Error(`${labels[key]}区间必须是文本`)
+      if (typeof raw !== 'string') throw new Error('单集时长区间必须是文本')
       const parsed = parseWordRange(raw)
-      if (!parsed) throw new Error(`${labels[key]}区间必须是「下限-上限」形式的合法区间（如 1-30）`)
+      if (!parsed) throw new Error('单集时长区间必须是「下限-上限」形式的合法区间（如 60-120）')
       screenplay[key] = formatWordRange(parsed)
     }
     if (Object.keys(screenplay).length > 0) next.screenplay = screenplay
@@ -122,24 +118,20 @@ async function readGlobalTexts(): Promise<{ texts: EffectiveWritingParamsTexts; 
   const chapterRaw = await getChapterWordsSetting().catch(() => null)
   const chapterParsed = parseWordRange(chapterRaw)
   const chapterEffective = chapterParsed ?? parseWordRange(C().writing.defaultChapterWords) ?? { min: 0, max: C().writing.rangeMaxValue }
-  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null }))
-  const effective = effectiveScriptRanges(raw.words, raw.seconds, raw.scenes)
+  const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null }))
+  const effective = effectiveScriptRanges(raw.seconds)
   const sourceOf = (rawValue: string | null): WritingParamSource => parseWordRange(rawValue) ? 'global' : 'factory'
   return {
     texts: {
       chapterWords: formatWordRange(chapterEffective),
       screenplay: {
         seconds: textOf(effective.seconds, C().writing.screenplay.defaultEpisodeSeconds),
-        words: textOf(effective.words, C().writing.screenplay.defaultEpisodeWords),
-        scenes: textOf(effective.scenes, C().writing.screenplay.defaultSceneCount),
       },
     },
     sources: {
       chapterWords: chapterParsed ? 'global' : 'factory',
       screenplay: {
         seconds: sourceOf(raw.seconds),
-        words: sourceOf(raw.words),
-        scenes: sourceOf(raw.scenes),
       },
     },
   }
@@ -155,14 +147,10 @@ export async function resolveProjectWritingParams(cwd: string, kind?: WorkKind):
   ])
   const projectFile: ScreenplayWritingParamTexts | null = screenplayProject ? {
     seconds: textOf(screenplayProject.episodeSeconds, ''),
-    words: textOf(screenplayProject.episodeWords, ''),
-    scenes: textOf(screenplayProject.sceneCount, ''),
   } : null
   const fileValue = (key: typeof SCREENPLAY_KEYS[number]): string | null => {
     const map: Record<typeof SCREENPLAY_KEYS[number], WordRange | null> = {
       seconds: screenplayProject?.episodeSeconds ?? null,
-      words: screenplayProject?.episodeWords ?? null,
-      scenes: screenplayProject?.sceneCount ?? null,
     }
     const value = map[key]
     return value ? formatWordRange(value) : null
@@ -208,13 +196,13 @@ export async function resolveChapterWordRange(cwd?: string | null): Promise<Word
   return parseWordRange(payload.effective.chapterWords) ?? effectiveChapterWords(null)
 }
 
-/** 当前项目生效剧本三区间（无项目 cwd 时仅用全局/出厂） */
+/** 当前项目生效剧本单集时长区间（无项目 cwd 时仅用全局/出厂） */
 export async function resolveScriptRanges(cwd?: string | null): Promise<ScriptRanges> {
   if (!cwd) {
-    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null, words: null, scenes: null }))
-    return effectiveScriptRanges(raw.words, raw.seconds, raw.scenes)
+    const raw = await getScreenplayRangesSetting().catch(() => ({ seconds: null }))
+    return effectiveScriptRanges(raw.seconds)
   }
   const payload = await resolveProjectWritingParams(cwd)
   const s = payload.effective.screenplay
-  return effectiveScriptRanges(s.words, s.seconds, s.scenes)
+  return effectiveScriptRanges(s.seconds)
 }

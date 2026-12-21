@@ -71,8 +71,6 @@ describe('内置工具声明面', () => {
     expect(statuses.find(item => item.id === 'writing_params')?.variables).toEqual({
       chapterWords: C().writing.defaultChapterWords,
       episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
-      episodeWords: C().writing.screenplay.defaultEpisodeWords,
-      sceneCount: C().writing.screenplay.defaultSceneCount,
     })
   })
 })

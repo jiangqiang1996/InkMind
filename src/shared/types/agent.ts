@@ -14,6 +14,7 @@ export type AgentId =
   | 'screenplay-general'
   | 'screenplay-setting'
   | 'screenplay-character'
+  | 'screenplay-assets'
   | 'screenplay-outline'
   | 'screenplay-writer'
   | 'screenplay-research'

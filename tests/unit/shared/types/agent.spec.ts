@@ -53,6 +53,7 @@ describe('AgentId', () => {
     'screenplay-general',
     'screenplay-setting',
     'screenplay-character',
+    'screenplay-assets',
     'screenplay-outline',
     'screenplay-writer',
     'screenplay-research',
@@ -60,8 +61,8 @@ describe('AgentId', () => {
     'global',
   ]
 
-  it('全部 15 个代理 ID（小说 7 + 剧本 7 + 全局 1）', () => {
-    expect(allAgentIds).toHaveLength(15)
+  it('全部 16 个代理 ID（小说 7 + 剧本 8 + 全局 1）', () => {
+    expect(allAgentIds).toHaveLength(16)
   })
 
   it('AGENT_LABELS 涵盖全部 AgentId', () => {
@@ -88,6 +89,7 @@ describe('AGENT_LABELS', () => {
     expect(AGENT_LABELS['screenplay-general']).toBe('剧本通用代理')
     expect(AGENT_LABELS['screenplay-setting']).toBe('剧本设定')
     expect(AGENT_LABELS['screenplay-character']).toBe('剧本角色设计')
+    expect(AGENT_LABELS['screenplay-assets']).toBe('视觉资产')
     expect(AGENT_LABELS['screenplay-outline']).toBe('剧本大纲')
     expect(AGENT_LABELS['screenplay-writer']).toBe('剧本正文')
     expect(AGENT_LABELS['screenplay-research']).toBe('剧本研究')
@@ -110,6 +112,8 @@ describe('AGENT_LABELS', () => {
       expect(AGENT_LABELS[screenplayId].startsWith('剧本')).toBe(true)
       expect(AGENT_LABELS[novelId].slice(2)).toBe(AGENT_LABELS[screenplayId].slice(2))
     }
+    // 视觉资产是剧本领域独有代理（小说领域无对应视觉设定代理）
+    expect(AGENT_LABELS['screenplay-assets']).toBe('视觉资产')
   })
 })
 

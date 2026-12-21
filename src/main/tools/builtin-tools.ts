@@ -147,8 +147,6 @@ async function builtinToolVariablesOf(def: BuiltinToolDef): Promise<Record<strin
       return {
         chapterWords: params.chapterWords,
         episodeSeconds: params.screenplay.seconds,
-        episodeWords: params.screenplay.words,
-        sceneCount: params.screenplay.scenes,
       }
     }
     const stored = await getStoredToolVariables(def.id)
@@ -205,8 +203,6 @@ export async function saveBuiltinToolVariables(id: string, variables: Record<str
     await saveWritingParams({
       ...(next.chapterWords !== undefined ? { chapterWords: next.chapterWords } : {}),
       ...(next.episodeSeconds !== undefined ? { seconds: next.episodeSeconds } : {}),
-      ...(next.episodeWords !== undefined ? { words: next.episodeWords } : {}),
-      ...(next.sceneCount !== undefined ? { scenes: next.sceneCount } : {}),
     })
     return
   }

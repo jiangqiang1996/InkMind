@@ -21,7 +21,8 @@ import { runSkillScript, SkillScriptBoundaryError } from '../agent/skill-script-
 import { authorizeSkillScriptPath } from '../agent/skill-script-access.js'
 import { resolveSkillDir, resolveSkillEnableState } from '../skills/skills-manager.js'
 import { resolveFlavorLexicons, traditionalCharSet } from '../skills/body-inspect-context.js'
-import { resolveChapterWordRange, resolveScriptRanges } from '../settings/project-writing-params.js'
+import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges } from '../settings/project-writing-params.js'
+import { parseWordRange } from '../../shared/writing-range.js'
 import { checkChapterTitles, checkWorkspaceChapterTitles } from '../fs/chapter-title-check.js'
 import type { ChapterTitleScope } from '../../shared/chapter-title-uniqueness.js'
 import {
@@ -234,6 +235,24 @@ function targetAbsPath(target: ResolvedAuthoringTarget): string {
 
 export async function scriptOperation(args: Record<string, unknown>): Promise<unknown> {
   const action = typeof args.action === 'string' ? args.action.trim() : ''
+  if (action === 'limits') {
+    const root = await workspaceRoot()
+    const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
+    if (!novelId) throw new Error('缺少 novelId 参数（剧本时长口径需要指定作品）')
+    const record = await getNovelRecord(root, novelId, getAppConfigPath())
+    if (!record) throw new Error(`小说不存在：${novelId}`)
+    requireProjectKind({ novelId: record.id, cwd: record.path, relPath: '', kind: projectKindOf(record) }, 'screenplay', '剧本时长口径')
+    const payload = await resolveProjectWritingParams(record.path)
+    const range = parseWordRange(payload.effective.screenplay.seconds) ?? { min: 0, max: C().writing.rangeMaxValue }
+    return {
+      episodeSeconds: { min: range.min, max: range.max },
+      maxSeconds: range.max,
+      source: payload.sources.screenplay.seconds,
+      enforced: true,
+      sceneSeconds: { enforced: false, note: '单场时长只按正文自动估算展示，用于节奏参考，不参与校验。' },
+      note: '唯一硬约束是整集总时长区间（各场自动估算时长之和）；剧本字数、场数与单场时长不设门槛。',
+    }
+  }
   if (action === 'write') {
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
     requireProjectKind(target, 'screenplay', '剧本写入')
@@ -317,6 +336,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
           actionWords: doc.stats.actionWords,
           estimatedSeconds: doc.stats.estimatedSeconds,
           estimatedMinutes: doc.stats.estimatedMinutes,
+          sceneDurations: doc.stats.sceneDurations,
           characters: doc.stats.characters,
           locations: doc.stats.locations,
           interiorScenes: doc.stats.interiorScenes,
@@ -331,6 +351,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
+            timing: scene.timing,
             startLine: scene.startLine,
             endLine: scene.endLine,
           })),
@@ -342,7 +363,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
     }
     return { files, range: summaryRanges, ok: allValid }
   }
-  throw new Error('action 必须是 write / patch / inspect')
+  throw new Error('action 必须是 limits / write / patch / inspect')
 }
 
 export async function chapterWriteOperation(args: Record<string, unknown>): Promise<unknown> {
@@ -642,14 +663,14 @@ export async function countWordsOperation(args: Record<string, unknown>): Promis
   }
   const counted = files.filter((item): item is { path: string; words: number } => 'words' in item)
   const total = counted.reduce((sum, item) => sum + item.words, 0)
-  let autoRangeKind: 'chapter' | 'screenplay' | undefined
+  /** 唯一硬约束是单集总时长区间（各场估算之和）；单场时长仅展示，字数与场数只统计 */
+  let autoRangeKind: 'chapter' | undefined
   let autoRange: { min: number; max: number } | undefined
   if (min === undefined && max === undefined && single && counted.length === 1) {
     const owning = await owningProjectOf(resolved.absPath)
     const rel = owning?.relPath ?? resolved.relPath.replace(/\\/g, '/')
     if (isScriptPath(rel)) {
-      const ranges = await readScriptRanges(owning?.cwd)
-      if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
+      // 剧本只设单集时长门槛，不按字数自动核对：此处不设 autoRange
     } else if (isBodyPath(rel)) {
       autoRange = await readChapterWordsRange(owning?.cwd)
       autoRangeKind = 'chapter'

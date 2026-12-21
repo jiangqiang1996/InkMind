@@ -298,8 +298,6 @@ function allowedSectionKeys(label: string): string[] {
     return [
       cfg.chapterWordsKey,
       cfg.screenplay.episodeSecondsKey,
-      cfg.screenplay.episodeWordsKey,
-      cfg.screenplay.sceneCountKey,
     ]
   }
   if (label === 'websearch') return [...FREE_SEARCH_PUBLIC_KEYS, 'searxngInstances']
@@ -328,13 +326,9 @@ export async function savePublicSettingsSection(label: string, section: Record<s
     }
     const chapterWords = readable(cfg.chapterWordsKey, cfg.defaultChapterWords)
     const seconds = readable(cfg.screenplay.episodeSecondsKey, cfg.screenplay.defaultEpisodeSeconds)
-    const words = readable(cfg.screenplay.episodeWordsKey, cfg.screenplay.defaultEpisodeWords)
-    const scenes = readable(cfg.screenplay.sceneCountKey, cfg.screenplay.defaultSceneCount)
     await saveWritingParams({
       ...(chapterWords !== undefined ? { chapterWords } : {}),
       ...(seconds !== undefined ? { seconds } : {}),
-      ...(words !== undefined ? { words } : {}),
-      ...(scenes !== undefined ? { scenes } : {}),
     })
     return
   }
@@ -490,17 +484,15 @@ export async function getChapterWordsSetting(): Promise<string | null> {
   return raw
 }
 
-/** 剧本/短剧三区间（单集时长秒/单集字数/单集场数）：段缺失或形状非法返回 null，由调用方回退出厂缺省 */
+/** 剧本单集时长区间（秒）：唯一硬约束；段缺失或形状非法返回 null，由调用方回退出厂缺省 */
 export interface ScreenplayRangeSettings {
   seconds: string | null
-  words: string | null
-  scenes: string | null
 }
 
-/** 生效写作参数（工具读写单一入口）：章节字数 + 剧本单集时长/字数/场数，规范化「下限-上限」文本 */
+/** 生效写作参数（工具读写单一入口）：章节字数 + 剧本单集时长，规范化「下限-上限」文本 */
 export interface WritingParamsValue {
   chapterWords: string
-  screenplay: { seconds: string; words: string; scenes: string }
+  screenplay: { seconds: string }
 }
 
 /** 读取当前生效写作参数：落盘缺失/非法逐项回退出厂默认值（工具与设置面共用）。 */
@@ -514,36 +506,26 @@ export async function readWritingParams(): Promise<WritingParamsValue> {
     const raw = section[key]
     return typeof raw === 'string' ? raw : null
   }
-  const effective = effectiveScriptRanges(
-    readRaw(screenplayCfg.episodeWordsKey),
-    readRaw(screenplayCfg.episodeSecondsKey),
-    readRaw(screenplayCfg.sceneCountKey),
-  )
+  const effective = effectiveScriptRanges(readRaw(screenplayCfg.episodeSecondsKey))
   const textOf = (range: { min: number; max: number } | undefined, fallback: string): string =>
     range ? formatWordRange(range) : fallback
   return {
     chapterWords,
     screenplay: {
       seconds: textOf(effective.seconds, screenplayCfg.defaultEpisodeSeconds),
-      words: textOf(effective.words, screenplayCfg.defaultEpisodeWords),
-      scenes: textOf(effective.scenes, screenplayCfg.defaultSceneCount),
     },
   }
 }
 
-/** 写入写作参数（键缺省 = 不改；调用方已完成取值域校验；四键一次落盘）。 */
+/** 写入写作参数（键缺省 = 不改；调用方已完成取值域校验；键一次落盘）。 */
 export async function saveWritingParams(patch: Partial<{
   chapterWords: string
   seconds: string
-  words: string
-  scenes: string
 }>): Promise<void> {
   const cfg = C().writing
   await updateSection(writingNamespace(), section => {
     if (patch.chapterWords !== undefined) section[cfg.chapterWordsKey] = patch.chapterWords
     if (patch.seconds !== undefined) section[cfg.screenplay.episodeSecondsKey] = patch.seconds
-    if (patch.words !== undefined) section[cfg.screenplay.episodeWordsKey] = patch.words
-    if (patch.scenes !== undefined) section[cfg.screenplay.sceneCountKey] = patch.scenes
   })
 }
 
@@ -561,8 +543,6 @@ export async function getScreenplayRangesSetting(): Promise<ScreenplayRangeSetti
   }
   return {
     seconds: read(cfg.episodeSecondsKey),
-    words: read(cfg.episodeWordsKey),
-    scenes: read(cfg.sceneCountKey),
   }
 }
 

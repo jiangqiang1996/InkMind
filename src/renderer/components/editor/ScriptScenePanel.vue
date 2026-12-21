@@ -24,13 +24,11 @@
         <span class="script-stat">{{ doc.stats.words }} 字</span>
         <span class="script-stat" title="对白与旁白字数">对白 {{ doc.stats.dialogueWords }} 字</span>
         <span class="script-stat" title="动作与舞台提示等字数">动作 {{ doc.stats.actionWords }} 字</span>
-        <span class="script-stat" :title="`按每分钟 ${wordsPerMinute} 字估算`">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
+        <span class="script-stat" title="按对白发音音节、动作节拍、停顿与转场自动估算（仅展示）">约 {{ formatScriptDuration(doc.stats.estimatedSeconds) }}</span>
       </div>
 
-      <div class="script-range-row" role="group" aria-label="剧本参数核对">
-        <span class="script-range-chip" :class="rangeClass(rangeCheck.words)">字数 {{ rangeText(rangeCheck.words) }}</span>
-        <span class="script-range-chip" :class="rangeClass(rangeCheck.seconds)">时长 {{ rangeText(rangeCheck.seconds) }}</span>
-        <span class="script-range-chip" :class="rangeClass(rangeCheck.scenes)">场数 {{ rangeText(rangeCheck.scenes) }}</span>
+      <div class="script-range-row" role="group" aria-label="单集时长核对">
+        <span class="script-range-chip" :class="rangeClass(rangeCheck.seconds)" title="唯一硬约束：整集自动估算总时长；单场时长只展示不设门槛">单集时长 {{ rangeText(rangeCheck.seconds) }}</span>
       </div>
 
       <!-- 结构模式由场景卡片自身的插入按钮承接；源码模式保留按光标插入 -->
@@ -94,7 +92,7 @@
               <span class="script-scene-main">
                 <span class="script-scene-heading">{{ sceneHeading(scene) }}</span>
                 <span class="script-scene-meta">
-                  {{ scene.words }} 字 · {{ scene.estimatedSeconds }} 秒
+                  {{ scene.words }} 字 · 约 {{ formatScriptDuration(scene.estimatedSeconds) }}
                   <template v-if="scene.cast.length > 0"> · {{ scene.cast.slice(0, 4).join('、') }}</template>
                 </span>
               </span>
@@ -144,7 +142,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { C } from '@shared/app-config'
 import {
   parseScript,
   checkScriptRanges,
@@ -212,12 +209,11 @@ watch(() => props.content, value => {
 const fileName = computed(() => props.path.slice(props.path.lastIndexOf('/') + 1))
 const doc = computed(() => parseScript(parsedContent.value, { fileName: fileName.value }))
 const title = computed(() => scriptDisplayTitle(doc.value, fileName.value))
-const wordsPerMinute = C().writing.screenplay.wordsPerMinute
 const ranges = ref(effectiveScriptRanges())
 const rangeCheck = computed(() => checkScriptRanges(doc.value.stats, ranges.value))
 function applyWritingParams(payload: ProjectWritingParamsPayload): void {
   const s = payload.effective.screenplay
-  ranges.value = effectiveScriptRanges(s.words, s.seconds, s.scenes)
+  ranges.value = effectiveScriptRanges(s.seconds)
 }
 async function refreshWritingParams(): Promise<void> {
   try {

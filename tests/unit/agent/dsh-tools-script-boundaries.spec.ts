@@ -12,10 +12,8 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const { mockScript, mockNovelTargets } = vi.hoisted(() => ({
   mockScript: {
-    ranges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' } as {
-      words: string
+    ranges: { seconds: '1-20000' } as {
       seconds: string
-      scenes: string
     },
   },
   mockNovelTargets: new Map<string, { cwd: string; relPath: string; novelId: string }>(),
@@ -107,7 +105,7 @@ async function writeProjectSettings(projectDir: string, markdown: string): Promi
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+  mockScript.ranges = { seconds: '1-20000' }
   mockNovelTargets.clear()
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-boundaries-'))
   await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
@@ -121,10 +119,10 @@ afterEach(async () => {
 
 describe('script write：仅限制每集时长，不限制单场时长', () => {
   it('单场预计时长超过 30 秒不会触发区间失败', async () => {
-    mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+    mockScript.ranges = { seconds: '1-20000' }
     const tool = createScriptTool()
-    const longLine = `> ${'雨点砸在窗棂上，屋里灯影摇晃，沈砚站在门口望着院中积水许久没有说话。'.repeat(8)}\n`
-    const content = SAMPLE.replace('沈砚（低声）：把灯点上。', `${longLine}\n沈砚（低声）：把灯点上。`)
+    const longLines = Array.from({ length: 10 }, () => `> ${'雨点砸在窗棂上，屋里灯影摇晃，沈砚站在门口望着院中积水许久没有说话。'.repeat(3)}\n`).join('')
+    const content = SAMPLE.replace('沈砚（低声）：把灯点上。', `${longLines}\n沈砚（低声）：把灯点上。`)
     const out = JSON.parse(await tool.execute(
       { action: 'write', file_path: SCRIPT_REL, content } as never,
       execWith(bindAgent()),
@@ -139,7 +137,7 @@ describe('script write：仅限制每集时长，不限制单场时长', () => {
   })
 
   it('单集时长越界时回执 notes 列出时长明细与区间', async () => {
-    mockScript.ranges = { words: '1-20000', seconds: '1-2', scenes: '1-100' }
+    mockScript.ranges = { seconds: '1-2' }
     const tool = createScriptTool()
     const out = JSON.parse(await tool.execute(
       { action: 'write', file_path: SCRIPT_REL, content: SAMPLE } as never,
@@ -150,7 +148,31 @@ describe('script write：仅限制每集时长，不限制单场时长', () => {
     }
     expect(out.range.ok).toBe(false)
     expect(out.range.seconds.ok).toBe(false)
-    expect(out.notes!.some(note => /时长 \d+ 秒 不在 1–2 秒区间/.test(note))).toBe(true)
+    expect(out.notes!.some(note => /单集时长约 .*不在 1–2 秒区间/.test(note))).toBe(true)
+    expect(out.notes!.some(note => /高于上限/.test(note))).toBe(true)
+  })
+
+  it('script action=limits 返回单集时长唯一硬约束与上限，明确单场不校验', async () => {
+    mockScript.ranges = { seconds: '60-120' }
+    const tool = createScriptTool()
+    const out = JSON.parse(await tool.execute(
+      { action: 'limits' } as never,
+      execWith(bindAgent()),
+    ) as string) as {
+      episodeSeconds: { min: number; max: number }
+      maxSeconds: number
+      enforced: boolean
+      sceneSeconds: { enforced: boolean }
+      source: string
+      note: string
+    }
+    expect(out.episodeSeconds).toEqual({ min: 60, max: 120 })
+    expect(out.maxSeconds).toBe(120)
+    expect(out.enforced).toBe(true)
+    expect(out.sceneSeconds.enforced).toBe(false)
+    expect(out.source).toBe('global')
+    expect(out.note).toContain('唯一硬约束')
+    expect(out).not.toHaveProperty('words')
   })
 })
 

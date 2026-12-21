@@ -46,6 +46,10 @@
       "read", "write", "edit", "get_selection", "count_words", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
+    "screenplay-assets": [
+      "read", "write", "edit", "ask_user_question", "skill", "run_skill_script",
+      "web_search", "web_fetch", "pwsh", "bash"
+    ],
     "screenplay-outline": [
       "read", "write", "edit", "get_selection", "count_words", "inspect_body",
       "rename_scan", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"

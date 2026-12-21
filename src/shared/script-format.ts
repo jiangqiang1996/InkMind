@@ -10,8 +10,9 @@
 // - 解析器对粘贴稿宽容（未标记行按动作兜底、缺失场号自动补号），对结构性错误给行号；
 //   写入工具在解析后用 normalizeScriptContent 归一，作者手编不强制改写。
 // - 字数口径复用 shared/word-count（与编辑器状态栏、count_words 工具一致）；
-//   预计时长只做展示与单集时长区间核对，按语速估算并标「约」，不冒充精确时长；
-//   单场只展示预计时长，不设单场时长限制。
+//   预计时长只做纯自动估算与展示：按对白发音音节、动作节拍、停顿与转场分块估算，
+//   单场只展示、不设门槛；唯一硬约束是单集总时长区间，以全部场次估算之和判定；
+//   制作说明/叠加层（美术、造型、道具、镜头、音乐、音效、特效、备注等）不单独计时。
 import { C } from './app-config.js'
 import { splitChapterFileName } from './chapter-title.js'
 import { normalizePathSegmentForCompare } from './rel-path.js'
@@ -68,6 +69,25 @@ export interface ScriptSceneHeading {
   raw: string
 }
 
+/** 单场时长估算构成（秒，按块类型分项；仅展示，不参与门槛判定） */
+export interface ScriptTimingBreakdown {
+  /** 对白、旁白、画外音的发音与语气/语速估算（不含停顿） */
+  speechSeconds: number
+  /** 标点、句尾、换人间隙与明确停顿提示 */
+  pauseSeconds: number
+  /** 动作行的可拍节拍估算 */
+  actionSeconds: number
+  /** 叠化/淡入淡出等转场估算（硬切计 0） */
+  transitionSeconds: number
+  /** 独立字幕阅读估算 */
+  subtitleSeconds: number
+}
+
+export interface ScriptSceneDuration extends ScriptTimingBreakdown {
+  number: number
+  seconds: number
+}
+
 /** 场次 */
 export interface ScriptScene {
   number: number
@@ -78,8 +98,10 @@ export interface ScriptScene {
   startLine: number
   endLine: number
   words: number
-  /** 本场预计时长（秒，按 wordsPerMinute 估算） */
+  /** 本场预计时长（秒，纯自动估算，仅展示） */
   estimatedSeconds: number
+  /** 本场估算构成 */
+  timing: ScriptTimingBreakdown
 }
 
 /** 剧本头（单元类型、标题、来源/产物链接、钩子与自定义字段） */
@@ -113,8 +135,8 @@ export interface ScriptStats {
   exteriorScenes: number
   estimatedSeconds: number
   estimatedMinutes: number
-  /** 逐场预计时长（秒）：场号 + 估算秒数 */
-  sceneDurations: Array<{ number: number; seconds: number }>
+  /** 逐场预计时长与构成（仅展示；整集时长 = 各场 seconds 之和） */
+  sceneDurations: ScriptSceneDuration[]
 }
 
 /** 完整剧本文档（解析结果 + 体检问题 + 统计） */
@@ -139,18 +161,14 @@ export interface ScriptRangeCheckItem {
   ok: boolean
 }
 
-/** 剧本区间核对：字数、单集时长（秒）、单集场数三族各自独立（单场不设时长限制） */
+/** 剧本区间核对：唯一硬门槛是单集总时长（各场估算之和）；单场时长/字数/场数只统计不参与判定 */
 export interface ScriptRangeCheck {
-  words: ScriptRangeCheckItem
   seconds: ScriptRangeCheckItem
-  scenes: ScriptRangeCheckItem
   ok: boolean
 }
 
 export interface ScriptRanges {
-  words?: WordRange
   seconds?: WordRange
-  scenes?: WordRange
 }
 
 const UNIT_KINDS = new Set<string>(['集', '幕', '片', '场', '单元'])
@@ -342,6 +360,15 @@ function splitCast(value: string): string[] {
   return [...new Set(names)]
 }
 
+/** 人物表条目去身份/关系注释：`沈砚（修表学徒）` → `沈砚`；对白仍按角色名匹配，人物表保留原创身份便于阅读与制作 */
+function castBaseName(entry: string): string {
+  return entry.replace(/\s*[（(【\[].*$/, '').trim() || entry.trim()
+}
+
+function castHasMember(cast: string[], character: string): boolean {
+  return cast.includes(character) || cast.some(entry => castBaseName(entry) === character)
+}
+
 /** 场景头解析：场N 内景/外景 地点 时间；兼容 `场1 内景·地点·夜` 与 `1. 内景 地点 夜`，
  *  以及场次修饰 `闪回/回忆/梦境/蒙太奇/空镜/插入/连续/同时`（前缀或末尾括号）。 */
 function parseSceneHeading(line: string): { offset: number; rest: string } | null {
@@ -451,15 +478,254 @@ function issue(issues: ScriptIssue[], severity: ScriptIssueSeverity, code: strin
   issues.push({ severity, code, message, line })
 }
 
-function estimateSceneSeconds(words: number): number {
-  if (words <= 0) return 0
-  const wpm = Math.max(1, scriptCfg().wordsPerMinute)
-  return Math.max(1, Math.round((words / wpm) * 60))
+function round1(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.round(value * 10) / 10
+}
+
+function emptyTiming(): ScriptTimingBreakdown {
+  return { speechSeconds: 0, pauseSeconds: 0, actionSeconds: 0, transitionSeconds: 0, subtitleSeconds: 0 }
+}
+
+const CHINESE_DIGITS = '零一二三四五六七八九'
+const CHINESE_BIG_UNITS = ['', '万', '亿', '兆']
+const CHINESE_DIGIT_VALUES: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+}
+
+function fourDigitToChinese(value: number): string {
+  const units = ['', '十', '百', '千']
+  let out = ''
+  let pendingZero = false
+  for (let pos = 3; pos >= 0; pos--) {
+    const unit = 10 ** pos
+    const digit = Math.floor(value / unit) % 10
+    if (digit === 0) {
+      if (out !== '' && value % unit !== 0) pendingZero = true
+      continue
+    }
+    if (pendingZero) {
+      out += '零'
+      pendingZero = false
+    }
+    out += CHINESE_DIGITS[digit]! + units[pos]
+  }
+  return out
+}
+
+/** 非负整数转常用中文读法（音节数 = 汉字字符数）；0 读作「零」 */
+function integerToChinese(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '零'
+  const groups: number[] = []
+  let rest = Math.floor(value)
+  while (rest > 0) {
+    groups.push(rest % 10000)
+    rest = Math.floor(rest / 10000)
+  }
+  let out = ''
+  let pendingZero = false
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index] ?? 0
+    if (group === 0) {
+      if (out !== '') pendingZero = true
+      continue
+    }
+    if (out !== '' && (pendingZero || group < 1000)) out += '零'
+    out += fourDigitToChinese(group) + (CHINESE_BIG_UNITS[index] ?? '')
+    pendingZero = false
+  }
+  if (out.startsWith('一十')) out = out.slice(1)
+  return out || '零'
+}
+
+function chineseCharCount(text: string): number {
+  let count = 0
+  for (const _ of text) count++
+  return count
+}
+
+function numberSyllables(token: string): number {
+  const hasPercent = token.endsWith('%')
+  const body = hasPercent ? token.slice(0, -1) : token
+  const [wholeRaw = '0', fracRaw] = body.split('.')
+  let count: number
+  if (wholeRaw.replace(/^0+/, '').length > 6) {
+    // 手机号/长编号常逐位读
+    count = wholeRaw.length
+  } else {
+    count = chineseCharCount(integerToChinese(Number(wholeRaw)))
+  }
+  if (fracRaw !== undefined) {
+    count += 1 // 点
+    for (const ch of fracRaw) {
+      const digit = Number(ch)
+      count += Number.isFinite(digit) ? 1 : 0
+    }
+  }
+  if (hasPercent) count += 3 // 百分之
+  return count
+}
+
+function latinWordSyllables(word: string): number {
+  if (/^[A-Z]{2,3}$/.test(word)) return word.length
+  const groups = word.toLowerCase().match(/[aeiouy]+/g)
+  let count = groups?.length ?? 1
+  if (/e$/.test(word) && !/le$/.test(word) && count > 1) count--
+  return Math.max(1, count)
+}
+
+const SPOKEN_TOKEN_RE = /\d+(?:\.\d+)?%?|[A-Za-z]+(?:['’][A-Za-z]+)?|[\u3007\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF\u{20000}-\u{2FA1F}]/gu
+
+/** 发音音节估算：汉字/假名/谚文每字 1 音节，数字按中文读法折算，拉丁词按元音组估算；标点与空白不计 */
+export function countSpokenSyllables(text: string): number {
+  let total = 0
+  for (const match of text.matchAll(SPOKEN_TOKEN_RE)) {
+    const token = match[0]
+    if (/^\d/.test(token)) total += numberSyllables(token)
+    else if (/^[A-Za-z]/.test(token)) total += latinWordSyllables(token)
+    else total += 1
+  }
+  return total
+}
+
+const PARENTHETICAL_GROUP_RE = /[（(]([^（）()]*)[）)]/g
+const PAUSE_CLAUSE_RE = /停顿\s*(?:([0-9]+(?:\.[0-9]+)?|半|[零一二两三四五六七八九十]+)\s*(?:秒钟|秒)?)?/g
+const PAUSE_PUNCT_RE = /…+|\.{3,}|—+|[。！？!?]+|[，,、；;：:]|\.(?=\s|$)/g
+
+function cueGroups(block: ScriptBlock): string[] {
+  const cues: string[] = []
+  if (block.parenthetical?.trim()) cues.push(block.parenthetical.trim())
+  for (const matched of block.text.matchAll(PARENTHETICAL_GROUP_RE)) {
+    const content = matched[1]?.trim()
+    if (content) cues.push(content)
+  }
+  return cues
+}
+
+function stripCueParentheticals(text: string): string {
+  return text.replace(PARENTHETICAL_GROUP_RE, ' ')
+}
+
+function pauseAmountOf(token: string | undefined, fallback: number): number {
+  if (token === undefined || token === '') return fallback
+  if (/^\d+(?:\.\d+)?$/.test(token)) return Number(token)
+  if (token === '半') return 0.5
+  if (Object.hasOwn(CHINESE_DIGIT_VALUES, token)) return CHINESE_DIGIT_VALUES[token] ?? fallback
+  const matched = /^([一二两三四五六七八九])?十([一二三四五六七八九])?$/.exec(token)
+  if (!matched) return fallback
+  return (matched[1] ? CHINESE_DIGIT_VALUES[matched[1]] ?? 0 : 1) * 10
+    + (matched[2] ? CHINESE_DIGIT_VALUES[matched[2]] ?? 0 : 0)
+}
+
+function cuePauseSeconds(cues: readonly string[], config: { defaultCuePauseSeconds: number }): number {
+  let total = 0
+  for (const cue of cues) {
+    for (const matched of cue.matchAll(PAUSE_CLAUSE_RE)) {
+      total += pauseAmountOf(matched[1], config.defaultCuePauseSeconds)
+    }
+  }
+  return total
+}
+
+function cueRateFactor(cues: readonly string[], config: { slowCueRateFactor: number; fastCueRateFactor: number }): number {
+  const joined = cues.join(' ')
+  if (/慢|放缓|拖长|拖腔/.test(joined)) return config.slowCueRateFactor
+  if (/快|急促|连珠|抢白/.test(joined)) return config.fastCueRateFactor
+  return 1
+}
+
+function punctuationPauseSeconds(text: string, config: {
+  commaPauseSeconds: number
+  sentencePauseSeconds: number
+  ellipsisPauseSeconds: number
+  dashPauseSeconds: number
+}): number {
+  let total = 0
+  for (const matched of text.matchAll(PAUSE_PUNCT_RE)) {
+    const token = matched[0]
+    if (token.startsWith('…') || token.startsWith('...')) total += config.ellipsisPauseSeconds
+    else if (token.startsWith('—') || token.startsWith('--')) total += config.dashPauseSeconds
+    else if (/^[。！？!?]+$/.test(token) || token === '.') total += config.sentencePauseSeconds
+    else total += config.commaPauseSeconds
+  }
+  return total
+}
+
+function actionBeatCount(text: string): number {
+  const normalized = text.replace(/(?:然后|接着|随即|随后|同时|一边|一面)/g, '，')
+  const clauses = normalized
+    .split(/[，,。.！!？?；;：:、\n]+/)
+    .map(part => part.trim())
+    .filter(Boolean)
+  return Math.max(1, clauses.length)
+}
+
+/** 单块时长估算（纯函数规则；每秒参数取工作空间配置） */
+function estimateBlockTiming(block: ScriptBlock): Partial<ScriptTimingBreakdown> & { seconds: number } {
+  const config = scriptCfg().timing
+  if (block.type === 'dialogue' || block.type === 'narration') {
+    const cues = cueGroups(block)
+    const spoken = stripCueParentheticals(block.text).trim()
+    const syllables = countSpokenSyllables(spoken)
+    const blank = syllables === 0 && spoken === ''
+    if (blank) {
+      const onlyCues = round1(cuePauseSeconds(cues, config))
+      return { seconds: onlyCues, pauseSeconds: onlyCues }
+    }
+    const factor = cueRateFactor(cues, config)
+    const rate = Math.max(0.1, config.speechSyllablesPerSecond) * (block.type === 'narration' ? config.narrationRateFactor : 1)
+    const speech = round1(syllables / Math.max(0.1, rate * factor))
+    const pauses = round1(punctuationPauseSeconds(spoken, config) + cuePauseSeconds(cues, config) + config.turnGapSeconds)
+    return { seconds: round1(speech + pauses), speechSeconds: speech, pauseSeconds: pauses }
+  }
+  if (block.type === 'action') {
+    const text = block.text.trim()
+    if (!text) return { seconds: 0 }
+    const beats = actionBeatCount(text)
+    const seconds = round1(Math.min(config.actionMaxSeconds, config.actionBaseSeconds + config.actionBeatSeconds * beats))
+    return { seconds, actionSeconds: seconds }
+  }
+  if (block.type === 'subtitle') {
+    const units = countSpokenSyllables(block.text)
+    if (units <= 0) return { seconds: 0 }
+    const seconds = round1(Math.max(config.subtitleMinSeconds, units / Math.max(0.1, config.subtitleCharsPerSecond)))
+    return { seconds, subtitleSeconds: seconds }
+  }
+  if (block.type === 'transition') {
+    const text = block.text.trim()
+    if (!text) return { seconds: 0 }
+    if (!/叠化|淡入|淡出|渐隐|渐显|溶解|划像|翻页|闪白|黑场/.test(text)) return { seconds: 0 }
+    return { seconds: round1(config.transitionSeconds), transitionSeconds: round1(config.transitionSeconds) }
+  }
+  if (block.type === 'parenthetical') {
+    const pause = round1(cuePauseSeconds([block.text], config))
+    return { seconds: pause, pauseSeconds: pause }
+  }
+  // 美术/造型/道具/镜头/音效/音乐/特效/备注等制作说明或叠加层不单独计时
+  return { seconds: 0 }
+}
+
+/** 单场估算：按块顺序累加计时块；标题/人物表/制作说明不计时 */
+export function estimateSceneTiming(blocks: readonly ScriptBlock[]): { seconds: number; timing: ScriptTimingBreakdown } {
+  const timing = emptyTiming()
+  for (const block of blocks) {
+    const part = estimateBlockTiming(block)
+    timing.speechSeconds = round1(timing.speechSeconds + (part.speechSeconds ?? 0))
+    timing.pauseSeconds = round1(timing.pauseSeconds + (part.pauseSeconds ?? 0))
+    timing.actionSeconds = round1(timing.actionSeconds + (part.actionSeconds ?? 0))
+    timing.transitionSeconds = round1(timing.transitionSeconds + (part.transitionSeconds ?? 0))
+    timing.subtitleSeconds = round1(timing.subtitleSeconds + (part.subtitleSeconds ?? 0))
+  }
+  const seconds = round1(
+    timing.speechSeconds + timing.pauseSeconds + timing.actionSeconds + timing.transitionSeconds + timing.subtitleSeconds,
+  )
+  return { seconds, timing }
 }
 
 function finaliseScene(scene: ScriptScene, endLine: number): ScriptScene {
   const words = sceneWords(scene)
-  return { ...scene, endLine, words, estimatedSeconds: estimateSceneSeconds(words) }
+  const estimated = estimateSceneTiming(scene.blocks)
+  return { ...scene, endLine, words, estimatedSeconds: estimated.seconds, timing: estimated.timing }
 }
 
 /** 解析剧本文本（纯函数，不抛内容错误；结构性错误进 issues） */
@@ -533,6 +799,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
         endLine: lineNo,
         words: 0,
         estimatedSeconds: 0,
+        timing: emptyTiming(),
       }
       continue
     }
@@ -628,7 +895,7 @@ export function parseScript(content: string, options: ParseScriptOptions = {}): 
           : {}),
         line: lineNo,
       }
-      if (current.cast.length > 0 && !current.cast.includes(character)) {
+      if (current.cast.length > 0 && !castHasMember(current.cast, character)) {
         issue(issues, 'warning', 'dialogue-character-not-in-cast', `角色「${character}」不在本场人物表中`, lineNo)
       }
       if (block.text.length > 300) {
@@ -679,7 +946,7 @@ function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
   let interiorScenes = 0
   let exteriorScenes = 0
   for (const scene of scenes) {
-    for (const name of scene.cast) characters.add(name)
+    for (const name of scene.cast) characters.add(castBaseName(name))
     if (scene.heading.location) locations.add(scene.heading.location)
     if (scene.heading.interior.includes('内')) interiorScenes++
     if (scene.heading.interior.includes('外')) exteriorScenes++
@@ -696,13 +963,13 @@ function computeStats(scenes: ScriptScene[], totalWords: number): ScriptStats {
       }
     }
   }
-  const wpm = Math.max(1, scriptCfg().wordsPerMinute)
-  // 单集预计时长按全文口径（与既有 totalWords 一致：含标题/头部/人物表）
-  const estimatedSeconds = totalWords > 0 ? Math.max(1, Math.round((totalWords / wpm) * 60)) : 0
+  // 单集预计时长 = 各场估算之和（标题、头部与制作说明不额外加时）
   const sceneDurations = scenes.map(scene => ({
     number: scene.number,
     seconds: scene.estimatedSeconds,
+    ...scene.timing,
   }))
+  const estimatedSeconds = round1(sceneDurations.reduce((total, item) => total + item.seconds, 0))
   return {
     scenes: scenes.length,
     words: totalWords,
@@ -781,27 +1048,35 @@ export function normalizeScriptContent(content: string, options: ParseScriptOpti
   return serializeScript({ ...doc, scenes })
 }
 
-/** 三项区间失败说明（工具回执与校验技能共用文案）：全部通过返回空数组 */
-export function describeScriptRangeFailures(check: ScriptRangeCheck): string[] {
-  const failures: string[] = []
-  if (!check.words.ok) failures.push(`字数 ${check.words.actual} 不在 ${check.words.min ?? '-'}–${check.words.max ?? '-'} 区间`)
-  if (!check.seconds.ok) failures.push(`时长 ${check.seconds.actual} 秒 不在 ${check.seconds.min ?? '-'}–${check.seconds.max ?? '-'} 秒区间`)
-  if (!check.scenes.ok) failures.push(`场数 ${check.scenes.actual} 不在 ${check.scenes.min ?? '-'}–${check.scenes.max ?? '-'} 场区间`)
-  return failures
+function formatTimingValue(seconds: number): string {
+  return Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1)
 }
 
-/** 区间核对（字数/单集时长/单集场数）：工具回执、编辑器状态条与工作流判定共用 */
+/** 单集时长失败说明（唯一门槛；单场时长与字数、场数不参与判定） */
+export function describeScriptRangeFailures(check: ScriptRangeCheck): string[] {
+  const seconds = check.seconds
+  if (seconds.ok) return []
+  const actual = formatTimingValue(seconds.actual)
+  const min = seconds.min ?? '-'
+  const max = seconds.max ?? '-'
+  const detail = seconds.min !== null && seconds.actual < seconds.min
+    ? `低于下限 ${formatTimingValue(round1(seconds.min - seconds.actual))} 秒`
+    : seconds.max !== null && seconds.actual > seconds.max
+      ? `高于上限 ${formatTimingValue(round1(seconds.actual - seconds.max))} 秒`
+      : '不在允许区间'
+  return [`单集时长约 ${actual} 秒，不在 ${min}–${max} 秒区间（${detail}）`]
+}
+
+/** 区间核对（仅单集总时长）：工具回执、script 校验、编辑器状态条与工作流判定共用 */
 export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): ScriptRangeCheck {
-  const item = (range: WordRange | undefined, actual: number): ScriptRangeCheckItem => ({
+  const range = ranges.seconds
+  const seconds: ScriptRangeCheckItem = {
     min: range?.min ?? null,
     max: range?.max ?? null,
-    actual,
-    ok: !range || (actual >= range.min && actual <= range.max),
-  })
-  const words = item(ranges.words, stats.words)
-  const seconds = item(ranges.seconds, stats.estimatedSeconds)
-  const scenes = item(ranges.scenes, stats.scenes)
-  return { words, seconds, scenes, ok: words.ok && seconds.ok && scenes.ok }
+    actual: stats.estimatedSeconds,
+    ok: !range || (stats.estimatedSeconds >= range.min && stats.estimatedSeconds <= range.max),
+  }
+  return { seconds, ok: seconds.ok }
 }
 
 /** 剧本区间值解析：兼容项目设定里的单值区间（a-a，目标值明确时 min=max），其余口径与字数区间一致 */
@@ -818,25 +1093,20 @@ function parseScriptRange(value: string | null | undefined): WordRange | null {
   return { min, max }
 }
 
-/** 生效区间：落盘值合法时使用，否则回退出厂默认；出厂默认损坏时按无上限兜底 */
-export function effectiveScriptRanges(
-  rawWords?: string | null,
-  rawSeconds?: string | null,
-  rawScenes?: string | null,
-): ScriptRanges {
+/** 生效区间：仅单集总时长区间（项目覆盖/剧本设定优先由调用方解析；落盘非法回退出厂默认，出厂损坏按无上限兜底） */
+export function effectiveScriptRanges(rawSeconds?: string | null): ScriptRanges {
   const cfg = scriptCfg()
-  const words = parseScriptRange(rawWords) ?? parseScriptRange(cfg.defaultEpisodeWords) ?? undefined
   const seconds = parseScriptRange(rawSeconds) ?? parseScriptRange(cfg.defaultEpisodeSeconds) ?? undefined
-  const scenes = parseScriptRange(rawScenes) ?? parseScriptRange(cfg.defaultSceneCount) ?? undefined
-  return { words, seconds, scenes }
+  return { seconds }
 }
 
-/** 时长展示：90 秒 → 1 分 30 秒；只用于状态条/体检回执 */
+/** 时长展示：90 秒 → 1 分 30 秒；按四舍五入到整秒展示，只用于状态条/体检回执 */
 export function formatScriptDuration(seconds: number): string {
-  if (seconds <= 0) return '0 秒'
-  if (seconds < 60) return `${seconds} 秒`
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0 秒'
+  const total = Math.round(seconds)
+  if (total < 60) return `${total} 秒`
+  const minutes = Math.floor(total / 60)
+  const rest = total % 60
   return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`
 }
 
