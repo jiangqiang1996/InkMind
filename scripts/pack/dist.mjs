@@ -134,7 +134,7 @@ for (const p of platforms) {
     }
   }
 }
-// 口味前置校验：错误参数在昂贵构建前失败，而非 fetch-koffi/build/stage 全跑完后
+// 口味前置校验：错误参数在昂贵构建前失败，而非 fetch-native/build/stage 全跑完后
 if (!dirOnly) {
   for (const p of platforms) {
     const entry = config.platforms[p]
@@ -214,17 +214,18 @@ function run(label, script, scriptArgs) {
 // ---------- 构建与快照（多平台共用一次产物） ----------
 let builtCount = 0
 try {
-  // 两条物化链互不依赖（koffi 变体 vs Node 运行时），且都只读锁文件 + 下载/解压到 node_modules，
+  // 两条物化链互不依赖（原生依赖变体 vs Node 运行时），且都只读锁文件 + 下载/解压到 node_modules，
   // 串行执行等于把网络等待叠加；并发后冷构建的补齐耗时取两者较大值。
-  // 免安装目录按宿主架构产出，物化时也只取宿主架构，避免为 --dir 下载另一架构的 Node/koffi 变体。
+  // 免安装目录按宿主架构产出，物化时也只取宿主架构，避免为 --dir 下载另一架构的 Node/原生依赖变体。
   const hostArch = process.arch === 'arm64' ? 'arm64' : 'x64'
   const materializeArchFilter = dirOnly ? [hostArch] : effectiveArchFilter
-  const koffiArgs = [...platforms, ...(materializeArchFilter ? [`--arch=${materializeArchFilter.join(',')}`] : [])]
+  const nativeArgs = [...platforms, ...(materializeArchFilter ? [`--arch=${materializeArchFilter.join(',')}`] : [])]
   const nodeArgs = [...platforms, ...(materializeArchFilter ? [`--arch=${materializeArchFilter.join(',')}`] : [])]
   await Promise.all([
-    // 跨平台 koffi 原生二进制补齐：npm 只装宿主匹配变体，异平台/异架构包由本步按锁文件物化
+    // 跨平台原生依赖变体补齐（koffi / sharp+libvips / node-addon-require-builtin / node-addon-system）：
+    // npm 只装宿主匹配变体，异平台/异架构包由本步按 package-lock 的 os/cpu/libc 声明物化
     // （--arch 收窄时只物化会进产物的架构变体，省掉整包下载）
-    run('fetch-koffi', join(ROOT, 'scripts/pack/fetch-koffi.mjs'), koffiArgs),
+    run('fetch-native', join(ROOT, 'scripts/pack/fetch-native-variants.mjs'), nativeArgs),
     // 官方 workflow / PTC 编排栈的工作进程执行体：npm 只装宿主匹配变体，异平台/异架构包由本步物化
     run('fetch-node', join(ROOT, 'scripts/pack/fetch-node.mjs'), nodeArgs),
   ])

@@ -71,6 +71,8 @@ export interface SkillListResponse {
 export interface SkillInstallResponse {
   installed: SkillManifest[]
   skipped: Array<{ name: string; reason: string }>
+  /** 技能已安装成功，但旧包备份/跨形态残留清理失败（需留痕告知，不能计为未安装） */
+  warnings: Array<{ name: string; reason: string }>
 }
 
 export interface SkillBindingsSaveRequest {

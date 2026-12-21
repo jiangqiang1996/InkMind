@@ -226,10 +226,12 @@ function firstLineIsHeading(first: string, effectiveTitle: string, candidateKind
   return comparable(first) === comparable(effectiveTitle)
 }
 
-/** 章号空洞（成功章号序列不连续处；留洞不重排） */
+/** 章号空洞（成功章号序列须自 1 起连续；留洞不重排，与 import_finish 的 1..max 核对同口径） */
 export function findHoles(indexes: readonly number[]): number[] {
   const sorted = [...indexes].sort((a, b) => a - b)
   const holes: number[] = []
+  if (sorted.length === 0) return holes
+  for (let missing = 1; missing < sorted[0]; missing += 1) holes.push(missing)
   for (let i = 1; i < sorted.length; i += 1) {
     if (sorted[i] !== sorted[i - 1] + 1) {
       for (let missing = sorted[i - 1] + 1; missing < sorted[i]; missing += 1) holes.push(missing)

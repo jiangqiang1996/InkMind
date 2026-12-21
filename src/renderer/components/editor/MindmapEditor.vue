@@ -1025,8 +1025,11 @@ function onEditorKeydown(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
   const inCodeMirror = Boolean((event.target as Element | null)?.closest?.('.cm-editor'))
   const inOverlayInput = Boolean((event.target as Element | null)?.closest?.('.mindmap-node-editor'))
-  // 文本编辑目标：Ctrl+Z/Y 属输入框自己的撤销栈，宿主不得抢（否则改字按一次撤销会退掉整篇导图）
-  const inEditable = Boolean((event.target as Element | null)?.closest?.('input, textarea, [contenteditable="true"]'))
+  // 文本编辑目标：Enter/方向键等属输入框自身行为，宿主不得抢；Ctrl+S 仍由画布统一保存
+  const targetElement = event.target as Element | null
+  const inEditable = Boolean(targetElement?.closest?.('input, textarea, [contenteditable="true"]'))
+  // 按钮/菜单项的可访问名称由键盘激活：焦点在交互控件上时不得把 Enter/Tab/Delete 劫持成画布操作
+  const inInteractiveControl = Boolean(targetElement?.closest?.('button, a, [role="menuitem"], .mindmap-header, .mindmap-menu'))
   if (event.ctrlKey || event.metaKey) {
     const key = event.key.toLowerCase()
     if (key === 's') {
@@ -1035,7 +1038,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
       void saveActive()
       return
     }
-    if (inCodeMirror || inEditable) return
+    if (inCodeMirror || inEditable || inInteractiveControl) return
     if (key === 'enter') {
       // Ctrl/Cmd+Enter：给选中节点添加上级（根无上级，不消费按键）
       if (mode.value !== 'map' || inOverlayInput || !selectedPath.value || selectedPath.value.length === 0) return
@@ -1056,7 +1059,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
     }
     return
   }
-  if (mode.value !== 'map' || inCodeMirror || inOverlayInput) return
+  if (mode.value !== 'map' || inCodeMirror || inOverlayInput || inEditable || inInteractiveControl) return
   if (event.altKey) {
     if (selectedPath.value && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault()

@@ -5,8 +5,8 @@
  * 桩口径：node:fs/promises 的 readFile 委托包装，仅对指定目标路径注入一次性故障。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { existsSync, readdirSync } from 'node:fs'
+import { mkdtemp, rm, symlink, writeFile, readFile } from 'node:fs/promises'
+import { existsSync, readdirSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type * as FsPromises from 'node:fs/promises'
@@ -75,6 +75,59 @@ describe('workspace-repair IO 故障分支', () => {
     // 原文件保持原样（未被覆盖成出厂内容，也未产生备份）；校验读走真实实现（避开故障桩）
     expect(await fsActual.readFile(modelsPath, 'utf-8')).toBe(raw)
     expect(readdirSync(inkmindDir).filter(name => name.includes(C().paths.configCorruptBackupSuffix))).toEqual([])
+  }, 60_000)
+
+  it('技能包内文件被符号链接顶替：判定损坏并从出厂整包恢复为普通文件', async () => {
+    const skill = BUNDLED_SKILLS[0]
+    const targetDir = join(inkmindDir, C().paths.skillsDir, skill.id)
+    const manifestPath = join(targetDir, 'SKILL.md')
+    const external = join(wsRoot, '外部副本.md')
+    const validManifest = await fsActual.readFile(manifestPath, 'utf-8')
+    await writeFile(external, validManifest, 'utf-8')
+    await rm(manifestPath, { force: true })
+    await symlink(external, manifestPath, 'file')
+
+    const report = await repairWorkspaceConfig(inkmindDir)
+
+    expect(report.restoredSkills).toContain(skill.id)
+    expect(report.failures).toEqual([])
+    const restoredInfo = lstatSync(manifestPath)
+    expect(restoredInfo.isSymbolicLink()).toBe(false)
+    expect(restoredInfo.isFile()).toBe(true)
+    expect(await readFile(manifestPath, 'utf-8')).toBe(validManifest)
+  }, 60_000)
+
+  it('技能包内非清单文件被符号链接顶替：判定损坏并从出厂整包恢复为普通文件', async () => {
+    const skill = BUNDLED_SKILLS.find(item => existsSync(join(item.dir, 'skill.json')))!
+    expect(skill).toBeTruthy()
+    const targetPath = join(inkmindDir, C().paths.skillsDir, skill.id, 'skill.json')
+    const external = join(wsRoot, '外部清单副本.json')
+    const validContent = await fsActual.readFile(targetPath, 'utf-8')
+    await writeFile(external, validContent, 'utf-8')
+    await rm(targetPath, { force: true })
+    await symlink(external, targetPath, 'file')
+
+    const report = await repairWorkspaceConfig(inkmindDir)
+
+    expect(report.restoredSkills).toContain(skill.id)
+    expect(report.failures).toEqual([])
+    const restoredInfo = lstatSync(targetPath)
+    expect(restoredInfo.isSymbolicLink()).toBe(false)
+    expect(restoredInfo.isFile()).toBe(true)
+    expect(await readFile(targetPath, 'utf-8')).toBe(validContent)
+  }, 60_000)
+
+  it('技能包 SKILL.md 缺失：判定损坏并整包恢复', async () => {
+    const skill = BUNDLED_SKILLS[0]
+    const manifestPath = join(inkmindDir, C().paths.skillsDir, skill.id, 'SKILL.md')
+    await rm(manifestPath, { force: true })
+
+    const report = await repairWorkspaceConfig(inkmindDir)
+
+    expect(report.restoredSkills).toContain(skill.id)
+    expect(report.failures).toEqual([])
+    expect(existsSync(manifestPath)).toBe(true)
+    expect((await readFile(manifestPath, 'utf-8')).trim().length).toBeGreaterThan(0)
   }, 60_000)
 
   it('技能包目录读取异常：该技能记为恢复失败，其余照常收口', async () => {

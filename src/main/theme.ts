@@ -30,11 +30,13 @@ function syncNativeTheme(): void {
 export async function initThemeFromConfig(): Promise<void> {
   try {
     // readAppConfig 已保证 uiPreferences 为对象（结构校验兜底），无需可选链；
-    // 读取失败保持默认，不阻塞建窗
+    // 读取失败保持默认，不阻塞建窗。两轴均以磁盘配置为准显式赋值：
+    // 恢复出厂/配置清空后内存态必须回到 light，不能停留在重置前的 dark。
     const prefs = (await readAppConfig()).uiPreferences
-    if (prefs.themeVariant === 'dark') current = 'dark'
+    current = prefs.themeVariant === 'dark' ? 'dark' : 'light'
     currentPalette = normalizeThemePalette(prefs.themePalette)
   } catch (err) {
+    current = 'light'
     currentPalette = normalizeThemePalette(undefined)
     writeLog('warn', 'settings', `主题偏好读取失败，保持默认: ${describeError(err)}`)
   }
@@ -75,12 +77,23 @@ function persistTheme(patch: { variant?: ThemeVariant; palette?: ThemePalette })
   })
 }
 
-/** 保存外观轴（亮/暗）并更新内存状态（渲染进程切换主题时调用） */
+/**
+ * 两轴原子保存（切换外观同时改配色、设置包导入主题共用）：单次 withConfigWriteLock 事务落盘，
+ * 避免先写 variant 后写 palette 两次事务交错导致盘上混合两笔请求的轴，或 palette 失败留下半更新。
+ */
+export function applyThemePreference(patch: { variant: ThemeVariant; palette?: ThemePalette }): Promise<void> {
+  return persistTheme({
+    variant: patch.variant,
+    ...(patch.palette === undefined ? {} : { palette: normalizeThemePalette(patch.palette) }),
+  })
+}
+
+/** 保存外观轴（亮/暗）并更新内存状态（仅需单改外观轴的调用方使用） */
 export function applyThemeVariant(variant: ThemeVariant): Promise<void> {
   return persistTheme({ variant })
 }
 
-/** 保存配色轴并更新内存状态（渲染进程切换配色时调用） */
+/** 保存配色轴并更新内存状态 */
 export function applyThemePalette(palette: ThemePalette): Promise<void> {
   return persistTheme({ palette: normalizeThemePalette(palette) })
 }

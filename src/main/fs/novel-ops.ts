@@ -2,7 +2,7 @@
 import { join, sep, dirname, resolve, relative, basename } from 'node:path'
 import { mkdir, rm, readFile, writeFile, lstat, readdir } from 'node:fs/promises'
 import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs'
-import { assertCanonicalPathWithinRoot, withWorkspaceMutationLock, currentWorkspaceMutationGeneration } from './workspace-path-guard.js'
+import { assertCanonicalPathWithinRoot, filesystemPathKey, withWorkspaceMutationLock, currentWorkspaceMutationGeneration } from './workspace-path-guard.js'
 import { withConfigWriteLock } from '../settings/settings-write-queue.js'
 import { randomBytes } from 'node:crypto'
 import type { NovelItem, NovelImportState, WorkTrack } from '../../shared/types/index.js'
@@ -740,11 +740,13 @@ async function readLocalRecords(path: string): Promise<{ novels: NovelItem[] }> 
   } catch (err) {
     throw new Error(`小说列表记录损坏：${path}`, { cause: err })
   }
-  // 结构校验：novels 必须是数组，否则视为记录损坏；元素级剔除 null/标量/数组，
-  // 避免单条坏记录把列表、删除、自愈等整条链路打成英文 TypeError
+  // 结构校验：novels 必须是数组，否则视为记录损坏；元素级剔除 null/标量/数组与 id 非字符串的坏记录，
+  // 避免单条坏记录把列表、删除、自愈等整条链路打成英文 TypeError（id 是路径段归一的必填键）
   if (!Array.isArray(parsed?.novels)) throw new Error(`小说列表记录损坏：${path}`)
   const novels = parsed.novels.filter((entry): entry is NovelItem => (
     entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+    && typeof (entry as { id?: unknown }).id === 'string'
+    && (entry as { id: string }).id.length > 0
   ))
   // 保留 workspaceRoot/uiPreferences 等其余配置字段：读-改-写入口以此对象整档回写 config.json
   return { ...parsed, novels }
@@ -755,7 +757,10 @@ export function assertNovelPath(workspaceRoot: string, novelPath: unknown, novel
   const root = resolve(workspaceRoot)
   const candidate = resolve(novelPath)
   const rel = relative(root, candidate)
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || rel.includes(sep) || resolve(root, rel) !== candidate) {
+  // 回拼一致性按文件系统身份键比较：Windows/macOS 上根或目标的大小写变体是同一路径，
+  // 裸字符串比较会误拒合法记录
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || rel.includes(sep)
+    || filesystemPathKey(resolve(root, rel)) !== filesystemPathKey(candidate)) {
     throw new Error('小说工作空间路径必须是全局工作空间根目录的直接子目录')
   }
   const canonical = assertCanonicalPathWithinRoot(root, candidate, { allowMissing: true, blockConfig: true })

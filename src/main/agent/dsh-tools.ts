@@ -234,6 +234,8 @@ export interface AgentIdentity {
   toolsHidden?: boolean
   /** 调用方传入的会话级显式 denyTools；子会话与 guard 双重继承 */
   denyTools?: readonly string[]
+  /** 技能门控专用拒绝清单（显式 denyTools + 只读会话硬拒绝工具；不含图像/问答工具可见性门控） */
+  skillDeniedTools?: readonly string[]
   /** setup 阶段汇总后的全部已注册隐藏工具名；子会话按此名单 restrict，guard 同步执法 */
   sessionDeniedTools?: readonly string[]
   /** generate_image 的会话级可见性裁决（绑定 + 图像模型配置 + 会话 deny 的合取） */

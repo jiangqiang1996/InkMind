@@ -915,6 +915,7 @@ let discoverInFlight: Promise<Model[]> | null = null
       const ui = C().skills.ui
       const parts = [replacePlaceholder(ui.installed, '{count}', String(result.installed.length))]
       if (result.skipped.length) parts.push(replacePlaceholder(ui.installedSkipped, '{count}', String(result.skipped.length)))
+      if (result.warnings.length) parts.push(replacePlaceholder(ui.installedWarnings, '{count}', String(result.warnings.length)))
       return { ok: true, message: parts.join('，') }
     } catch (e) {
       return { ok: false, message: describeThrown(e) }

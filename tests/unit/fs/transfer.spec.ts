@@ -56,6 +56,11 @@ async function seedNovel(dir: string): Promise<void> {
   // 会话产物应被 novelExcludeRelative 排除（真源 defaults/constants.json 的 transfer 段）
   await mkdir(join(dir, '.inkmind', 'sessions'), { recursive: true })
   await writeFile(join(dir, '.inkmind', 'sessions', 's1.jsonl'), '{}\n', 'utf-8')
+  // 工作流运行态与后台任务租约同属运行期数据：导出包不得携带可复活/过期的进程状态
+  await mkdir(join(dir, '.inkmind', 'workflow-runs'), { recursive: true })
+  await writeFile(join(dir, '.inkmind', 'workflow-runs', 'run-1.json'), '{"status":"running"}\n', 'utf-8')
+  await mkdir(join(dir, '.inkmind', 'background-tasks'), { recursive: true })
+  await writeFile(join(dir, '.inkmind', 'background-tasks', 'task-1.json'), '{}\n', 'utf-8')
 }
 
 /** 写入含重复条目名的 zip：zipSync 的对象键天然去重，重复条目只能经流式 Zip 逐条 add 构造 */
@@ -98,6 +103,8 @@ describe('小说包导出导入往返', () => {
     expect(existsSync(join(result.novelDir, '.inkmind', 'status.json'))).toBe(true)
     // 排除项不进包，导入侧同样不存在
     expect(existsSync(join(result.novelDir, '.inkmind', 'sessions'))).toBe(false)
+    expect(existsSync(join(result.novelDir, '.inkmind', 'workflow-runs'))).toBe(false)
+    expect(existsSync(join(result.novelDir, '.inkmind', 'background-tasks'))).toBe(false)
   })
 
   it('manifest 携带原 createdAt，导入名沿用 manifest 名称', async () => {

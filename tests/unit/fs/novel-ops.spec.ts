@@ -293,6 +293,34 @@ describe('listNovels', () => {
     expect(after.uiPreferences).toEqual({ themeVariant: 'dark' })
     expect(after.novels).toEqual([])
   })
+
+  it('混入 id 非字符串或为空的坏记录时跳过而不 crash，合法记录照常返回', async () => {
+    const novel = await createNovel(workspaceRoot, { name: '正常记录' }, recordsPath)
+    const raw = JSON.parse(await readFile(recordsPath, 'utf-8')) as { novels: unknown[] }
+    raw.novels.push(
+      { id: 123, name: '数字 ID', path: join(workspaceRoot, 'x') },
+      { name: '缺 ID', path: join(workspaceRoot, 'y') },
+      { id: '', name: '空 ID', path: join(workspaceRoot, 'z') },
+      { id: null, name: '空值 ID', path: join(workspaceRoot, 'w') },
+    )
+    await writeFile(recordsPath, JSON.stringify(raw), 'utf-8')
+
+    const records = await listNovelRecords(workspaceRoot, recordsPath)
+    expect(records.map(item => item.id)).toEqual([novel.id])
+    const full = await listNovels(workspaceRoot, recordsPath)
+    expect(full.map(item => item.id)).toEqual([novel.id])
+  })
+
+  it.runIf(process.platform === 'win32' || process.platform === 'darwin')(
+    'assertNovelPath 接受大小写变体的根/目录拼写（同一物理路径非越界）',
+    async () => {
+      const { assertNovelPath } = await import('../../../src/main/fs/novel-ops')
+      const novel = await createNovel(workspaceRoot, { name: '大小写' }, recordsPath)
+      const upperName = basename(novel.path).toUpperCase()
+      expect(upperName).not.toBe(basename(novel.path))
+      expect(() => assertNovelPath(workspaceRoot, join(workspaceRoot, upperName), novel.id.toUpperCase())).not.toThrow()
+    },
+  )
 })
 
 describe('deleteNovel', () => {

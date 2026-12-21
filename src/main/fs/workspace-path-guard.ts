@@ -175,7 +175,9 @@ export function assertCanonicalPathWithinRoot(rootPath: string, candidatePath: s
     throw new Error(options.configMessage ?? CONFIG_DIR_ERROR)
   }
 
-  const exists = nearestExisting === candidate
+  // 词法身份比较走 filesystemPathKey：Windows/macOS 大小写不敏感，大小写不同的合法拼写仍指向同一目标，
+  // 裸字符串比较会把已存在条目误判为缺失并跳过 kind 校验
+  const exists = filesystemPathKey(nearestExisting) === filesystemPathKey(candidate)
   const kind = options.kind ?? 'any'
   if (exists) assertOrdinary(nearestInfo!, candidate, kind)
   else if (!options.allowMissing) throw new Error(`路径不存在：${candidate}`)

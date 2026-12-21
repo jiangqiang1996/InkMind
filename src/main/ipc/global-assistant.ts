@@ -655,6 +655,11 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       }))
       // 清盘后的运行态对账（与设置页路径共用同一收口：常量重载 + 主题对账 + 技能目录失效与广播）
       await applyFactoryResetRuntimeRefresh(windowManager)
+      if (report.failures.length > 0) {
+        const detail = report.failures.map(failure => `${failure.target}（${failure.reason}）`).join('；')
+        writeLog('error', 'main', `[global-assistant] 恢复出厂设置部分条目清除失败: ${detail}`)
+        throw new Error(`恢复出厂设置未完全完成，以下条目清除失败：${detail}`)
+      }
       writeLog('warn', 'main', `[global-assistant] 对话恢复出厂设置完成 id=${card.id} 清除=${report.removedEntries.length}`)
       return {
         ok: true,

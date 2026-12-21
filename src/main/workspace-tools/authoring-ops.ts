@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, readdir, stat, mkdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { C, compiledRegex } from '../../shared/app-config.js'
+import { INKMIND_DIR } from '../../shared/protocol.js'
 import { validateImageRequestOptions } from '../../shared/image-options.js'
 import type { ImageGenerateRequest } from '../../shared/types/image.js'
 import { countWords } from '../../shared/word-count.js'
@@ -510,7 +511,7 @@ export async function generateImageOperation(args: Record<string, unknown>): Pro
   const resolveRel = (value: unknown, label: string): string => {
     if (typeof value !== 'string' || !value.trim()) throw new Error(`${label}参数无效`)
     const target = validatePath(record.path, value.trim())
-    if (isConfigPath(target.canonicalRel)) throw new Error(`${C().uiMessages.workspaceNotReady}`)
+    if (isConfigPath(target.canonicalRel)) throw new Error(`${INKMIND_DIR} 配置目录不可写入: ${target.normalizedRel}`)
     return target.normalizedRel
   }
   let referencePaths: string[] | undefined

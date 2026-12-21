@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -458,15 +459,18 @@ describe('import-staging / 收口', () => {
 })
 
 describe('import-staging / 任务收尾归一', () => {
-  it('发起任务结束仍未收口：摘在途登记、记录归一为 unfinished 并广播', async () => {
+  it('发起任务结束仍未收口：摘在途登记、释放后台租约、记录归一为 unfinished 并广播', async () => {
     await stageImport(['C:/稿'], { ownerTaskId: 'task-owner' })
     expect(isImportRunning('nv-abc')).toBe(true)
+    const leasePath = join(novelRoot, 'nv-abc', '.inkmind', 'background-tasks', 'import-task-owner.json')
+    expect(existsSync(leasePath)).toBe(true)
     holders.updateNovelImportState.mockClear()
     holders.broadcastNovelsChanged.mockClear()
 
     await settleStagedImportsForTask('task-owner')
 
     expect(isImportRunning('nv-abc')).toBe(false)
+    expect(existsSync(leasePath)).toBe(false)
     expect(holders.updateNovelImportState).toHaveBeenCalledWith('C:/ws', 'nv-abc', 'unfinished', 'C:/fake/config.json')
     expect(holders.broadcastNovelsChanged).toHaveBeenCalled()
     expect(mockWriteLog).toHaveBeenCalledWith('warn', 'main', expect.stringContaining('已标记未完成'))

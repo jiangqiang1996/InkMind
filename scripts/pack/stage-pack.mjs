@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 与姊妹脚本（dist.mjs / fetch-koffi.mjs）同口径：路径相对本文件定位仓库根，
+// 与姊妹脚本（dist.mjs / fetch-native-variants.mjs）同口径：路径相对本文件定位仓库根，
 // 不依赖 process.cwd()（cwd 不一定是仓库根）
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 // 只快照当前构建实际产出的三个入口目录：out/ 下历史遗留的已退役入口（如旧 CLI/host 构建）

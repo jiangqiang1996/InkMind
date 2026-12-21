@@ -9,7 +9,7 @@ import type { WindowManager } from '../window-manager.js'
 import { reloadAppConstants } from '../app-config.js'
 import { getWorkspaceRoot, readAppConfigStrict, writeAppConfig, migrateWorkspace } from '../fs/workspace-init.js'
 import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
-import { applyThemeVariant, applyThemePalette, getCurrentThemeVariant, getCurrentThemePalette } from '../theme.js'
+import { applyThemePreference, getCurrentThemeVariant, getCurrentThemePalette } from '../theme.js'
 import { applyFactoryResetRuntimeRefresh, isFactoryResetRunning, markFactoryResetRunning } from './factory-reset-common.js'
 import { SafeStorageHelper } from '../safe-storage.js'
 import { readJson, writeJson, writeTextAtomically } from '../fs/json-ops.js'
@@ -1701,6 +1701,11 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       // 清盘后的运行态对账（与对话路径共用同一收口：常量重载 + 主题对账 + 技能目录失效与广播——
       // 本路径在重启被跳过/失败的会话里不再带陈旧技能目录继续运行）
       await applyFactoryResetRuntimeRefresh(windowManager)
+      if (report.failures.length > 0) {
+        const detail = report.failures.map(failure => `${failure.target}（${failure.reason}）`).join('；')
+        writeLog('error', 'settings', `[factory-reset] 部分条目清除失败: ${detail}`)
+        throw new Error(`恢复出厂设置未完全完成，以下条目清除失败：${detail}`)
+      }
       factoryResetApplied = true
       writeLog('warn', 'settings', `[factory-reset] 执行完成: 清除 ${report.removedEntries.length} 项，失败 ${report.failures.length} 项`)
       return { success: true }
@@ -1745,8 +1750,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     if (variant !== 'light' && variant !== 'dark') throw invalidSettingsInput('主题取值无效')
     const palette = input.palette === undefined ? undefined : requireString(input, 'palette', '配色参数无效')
     if (palette !== undefined && !C().theme.palettes.includes(palette)) throw invalidSettingsInput('配色取值无效')
-    await applyThemeVariant(variant)
-    if (palette !== undefined) await applyThemePalette(palette)
+    await applyThemePreference({ variant, ...(palette !== undefined ? { palette } : {}) })
     // 广播载荷取本次实际生效的两轴（palette 未给出时回读主进程当前配色）
     windowManager.broadcastThemeChange({ variant, palette: palette ?? getCurrentThemePalette() }, event.sender)
     return { success: true }
@@ -2113,8 +2117,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
     const palette = result.uiPreferences?.themePalette
     if (variant === 'dark' || variant === 'light') {
       const validPalette = typeof palette === 'string' && C().theme.palettes.includes(palette) ? palette : undefined
-      await applyThemeVariant(variant)
-      if (validPalette) await applyThemePalette(validPalette)
+      await applyThemePreference({ variant, ...(validPalette === undefined ? {} : { palette: validPalette }) })
       // 广播载荷取本次实际生效的两轴（包内未带/非法配色时回读主进程当前配色）
       windowManager.broadcastThemeChange({ variant, palette: validPalette ?? getCurrentThemePalette() }, event.sender)
     }

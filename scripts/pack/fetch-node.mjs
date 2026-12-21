@@ -11,7 +11,7 @@
 // 版本与下载地址取自 scripts/pack/node-runtimes/package-lock.json——node 变体的专属钉板锁文件
 // （为什么不放应用自身的 package-lock：node-* 包自带 bin/node，装进应用安装树会在 npm script 的
 // PATH 前置里遮蔽系统 Node，且整包二进制会被打进 asar；机制与刷新方式见该目录 package.json）。
-// 清单与 fetch-koffi 同款：锁文件是唯一真源，禁止硬编码。
+// 清单与 fetch-native-variants 同款：锁文件是唯一真源，禁止硬编码。
 import { spawn } from 'node:child_process'
 import { resolveTarExecutable } from './tar-executable.mjs'
 import { createHash } from 'node:crypto'
@@ -223,7 +223,7 @@ async function main() {
         process.exit(1)
       }
       const bytes = Buffer.from(await res.arrayBuffer())
-      // 缺 integrity 属锁文件异常：与 fetch-koffi 同口径 fail-closed——静默跳过校验会让
+      // 缺 integrity 属锁文件异常：与 fetch-native-variants 同口径 fail-closed——静默跳过校验会让
       // 镜像源/中间人投毒无痕迹（Node 运行时会被打进安装包执行任意代码）
       const integrity = target.entry.integrity
       if (typeof integrity !== 'string' || !integrity.startsWith('sha512-')) {

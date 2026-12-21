@@ -656,8 +656,8 @@ describe('import-place / 正文搬运', () => {
     expect(outcome.failed.map(item => item.index)).toEqual([1, 2])
     expect(outcome.failed[0]!.reason).toContain('行区间非法')
     expect(outcome.failed[1]!.reason).toContain('缺少源文本路径')
-    // 章号留洞不重排：空洞只统计成功章号序列之间的断号（首段之前的缺号不算断号）
-    expect(outcome.holes).toEqual([])
+    // 章号留洞不重排：成功序列从 4 起，1..3 全部记为空洞（与 import_finish 的 1..max 核对同口径）
+    expect(outcome.holes).toEqual([1, 2, 3])
   })
 
   it('回读内容与源区间不一致即拒收该章（程序不得写入走形内容）', async () => {
@@ -1027,6 +1027,7 @@ describe('import-place / 章号空洞', () => {
   it('连续章号无空洞，断号处逐个列出且不重排', () => {
     expect(findHoles([1, 2, 3])).toEqual([])
     expect(findHoles([1, 3])).toEqual([2])
-    expect(findHoles([2, 5])).toEqual([3, 4])
+    expect(findHoles([2, 5])).toEqual([1, 3, 4])
+    expect(findHoles([])).toEqual([])
   })
 })

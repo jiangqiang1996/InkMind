@@ -1414,8 +1414,9 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
       reloadProviders,
       reloadCompaction: async () => {
         // 官方 fiber.update 语义：重启该条 fiber（dispose 旧引擎后按新配置重跑 apply），
-        // 不触碰其它插件与会话；noSave=true 因为持久化真源是 settings.yaml，不是 loader 配置
-        compactionFiber.update(await compactionConfigOf(), true)
+        // 不触碰其它插件与会话；noSave=true 因为持久化真源是 settings.yaml，不是 loader 配置。
+        // 必须 await：update 返回异步重启 Promise，不等待会把拒绝吞成假成功（IPC 误报热重载完成）
+        await compactionFiber.update(await compactionConfigOf(), true)
         writeLog('info', 'agent', '[dsh-runtime] 上下文压缩配置已热重载')
       },
       mountedConfigFingerprint: () => mountedFingerprint,
@@ -1756,6 +1757,7 @@ function installOfficialSubagentIdentityBridge(ctx: Context): void {
       // 会话级 deny/全量隐藏/图像门控随父继承；sessionDeniedTools 继续作为 guard 数据源。
       ...(parentIdentity.toolsHidden !== undefined ? { toolsHidden: parentIdentity.toolsHidden } : {}),
       ...(parentIdentity.denyTools ? { denyTools: [...parentIdentity.denyTools] } : {}),
+      ...(parentIdentity.skillDeniedTools ? { skillDeniedTools: [...parentIdentity.skillDeniedTools] } : {}),
       ...(parentIdentity.sessionDeniedTools ? { sessionDeniedTools: [...new Set(inheritedSessionDeny)] } : {}),
       ...(parentIdentity.imageToolsVisible !== undefined ? { imageToolsVisible: parentIdentity.imageToolsVisible } : {}),
       // 子代理继承父会话的直写车道：子代理工具面是父面的子集（write/edit 仍在其中，只因委派族与
@@ -2489,9 +2491,9 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const readonlySkillDenied = options.readonlySession === true
     ? runtimeToolNames().filter(name => readonlyDeniedTool(name))
     : []
-  const skillGateDeniedTools = [...(options.denyTools ?? []), ...readonlySkillDenied]
+  const sessionSkillDenied = [...(options.denyTools ?? []), ...readonlySkillDenied]
   const boundSkills = identity
-    ? (await resolveSkillsForAgent(agentDir, identity.agentId, { deniedTools: skillGateDeniedTools, allowedTools: promptTools, projectKind: projectKind ?? null }).catch((error: unknown) => {
+    ? (await resolveSkillsForAgent(agentDir, identity.agentId, { deniedTools: sessionSkillDenied, allowedTools: promptTools, projectKind: projectKind ?? null }).catch((error: unknown) => {
       console.warn('[dsh-runtime] 技能绑定查询失败，按无绑定隐藏 skill 工具:', error)
       return [] as SkillFile[]
     }))
@@ -2527,6 +2529,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   }
   // 裁决结果随身份登记：子会话经身份桥同步继承同一可见性（见 installOfficialSubagentIdentityBridge）
   if (identity) identity.skillToolsVisible = boundSkills.length > 0
+  if (identity) identity.skillDeniedTools = sessionSkillDenied
   if (identity) {
     identity.imageToolsVisible = imageConfigured
       && !IMAGE_TOOL_NAMES.some(name => identity.denyTools?.includes(name))

@@ -215,7 +215,7 @@ describe('出厂技能下线回收', () => {
     expect(Object.values(after.bindings).flat()).not.toContain(RETIRED_ID)
   }, 60_000)
 
-  it('绑定写盘失败：留痕放行，技能目录已回收且不阻断启动', async () => {
+  it('绑定写盘失败：技能目录已回收但保留种子清单待下次启动重试，不阻断启动', async () => {
     await stageSkill(RETIRED_ID, '上一版本的去 AI 味技能')
     await registerInMarker(RETIRED_ID)
     const bundled = await readBundledBindings()
@@ -230,13 +230,17 @@ describe('出厂技能下线回收', () => {
 
     await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
 
-    // 目录已回收；绑定文件仍是回收前的内容（写失败留待下次启动重试）
+    // 目录已回收；引用清理失败故种子清单保留 RETIRED_ID，绑定文件仍是回收前的内容
     expect(existsSync(join(skillsRoot(), RETIRED_ID))).toBe(false)
     const after = await readBindings()
     expect(Object.values(after.bindings).flat()).toContain(RETIRED_ID)
-    // 种子标记写入未被连带影响
-    const marker = await readMarker()
-    expect(marker.seededSkills).not.toContain(RETIRED_ID)
+    expect((await readMarker()).seededSkills).toContain(RETIRED_ID)
+
+    // 下次启动恢复写盘：重试摘除绑定并清掉种子标记条目（目录缺失时回收幂等跳过）
+    mockWriteJson.mockImplementation((filePath: string, data: unknown) => jsonOpsReal.ref.writeJson(filePath, data))
+    await seedWorkspaceDefaults(workspaceRoot, inkmindDir)
+    expect(Object.values((await readBindings()).bindings).flat()).not.toContain(RETIRED_ID)
+    expect((await readMarker()).seededSkills).not.toContain(RETIRED_ID)
   }, 60_000)
 
   it('技能目录删除失败（目标不是目录）：留痕保留现状，其余交付不受阻', async () => {

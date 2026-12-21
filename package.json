@@ -8,10 +8,10 @@
     "name": "随心",
     "email": "jq1257403419@vip.qq.com"
   },
-  "homepage": "https://gitee.com/jiangqiang1996/ink-mind",
+  "homepage": "https://github.com/jiangqiang1996/InkMind#readme",
   "repository": {
     "type": "git",
-    "url": "https://gitee.com/jiangqiang1996/ink-mind.git"
+    "url": "https://github.com/jiangqiang1996/InkMind.git"
   },
   "license": "AGPL-3.0-only",
   "desktopName": "inkmind.desktop",

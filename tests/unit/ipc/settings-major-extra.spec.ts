@@ -175,8 +175,9 @@ const { mockReloadAppConstants } = vi.hoisted(() => ({ mockReloadAppConstants: v
 vi.mock('../../../src/main/app-config.js', () => ({ reloadAppConstants: mockReloadAppConstants }))
 
 vi.mock('../../../src/main/theme.js', () => ({
-  applyThemeVariant: vi.fn(async () => undefined),
-  getCurrentThemeVariant: vi.fn(() => 'light')
+  applyThemePreference: vi.fn(async () => undefined),
+  getCurrentThemeVariant: vi.fn(() => 'light'),
+  getCurrentThemePalette: vi.fn(() => 'ink')
 }))
 
 vi.mock('../../../src/main/agent/workspace-context.js', () => ({

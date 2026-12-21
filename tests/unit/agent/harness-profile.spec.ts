@@ -196,4 +196,67 @@ describe('bootHarnessTree（官方构件引导）', () => {
     await expect(bootHarnessTree({ dshHome, buildRuntime: async () => { throw new Error('在途构建拒绝') } }))
       .rejects.toThrow('树装配失败')
   })
+
+  it('并发引导隔离：全局桥单槽按异步调用链路由，各自构建器互不串线且引用计数清理', async () => {
+    const order: string[] = []
+    const firstGate = Promise.withResolvers<void>()
+    const secondGate = Promise.withResolvers<void>()
+    const firstHost = makeHostCtx()
+    const secondHost = makeHostCtx()
+    const captureBridge = () => {
+      const bridge = (globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY] as ((ctx: unknown) => unknown) | undefined
+      expect(typeof bridge).toBe('function')
+      return bridge!
+    }
+    h.boot.mockImplementationOnce(async (...args: unknown[]) => {
+      order.push('first:boot')
+      const prepare = args[3] as (ctx: unknown) => Promise<void> | void
+      await prepare?.({ ...firstHost, provide: () => {}, plugin: () => {} })
+      await firstGate.promise
+      void captureBridge()(firstHost)
+      return firstHost
+    }).mockImplementationOnce(async (...args: unknown[]) => {
+      order.push('second:boot')
+      const prepare = args[3] as (ctx: unknown) => Promise<void> | void
+      await prepare?.({ ...secondHost, provide: () => {}, plugin: () => {} })
+      await secondGate.promise
+      void captureBridge()(secondHost)
+      return secondHost
+    })
+    const firstBuild = vi.fn(async () => { order.push('first:build'); return 'first-runtime' })
+    const secondBuild = vi.fn(async () => { order.push('second:build'); return 'second-runtime' })
+
+    const first = bootHarnessTree<string>({ dshHome: join(dshHome, 'a'), buildRuntime: firstBuild })
+    const second = bootHarnessTree<string>({ dshHome: join(dshHome, 'b'), buildRuntime: secondBuild })
+    // 两次引导可同时在途（dsh-runtime 代际切换依赖并发收尾，不串行排队）
+    await vi.waitFor(() => expect(order).toEqual(['first:boot', 'second:boot']))
+
+    firstGate.resolve()
+    expect((await first).runtime).toBe('first-runtime')
+    expect(secondBuild).not.toHaveBeenCalled()
+    // 仍有在途引导：全局桥不得被先完成者提前删除
+    expect(typeof (globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY]).toBe('function')
+    secondGate.resolve()
+    expect((await second).runtime).toBe('second-runtime')
+    expect(firstBuild).toHaveBeenCalledTimes(1)
+    expect(secondBuild).toHaveBeenCalledTimes(1)
+    expect((globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY]).toBeUndefined()
+  })
+
+  it('残留桥引用在引导上下文外调用 fail-closed（不误调任何一次引导的构建器）', async () => {
+    let captured: ((ctx: unknown) => unknown) | undefined
+    const host = makeHostCtx()
+    h.boot.mockImplementationOnce(async (...args: unknown[]) => {
+      const prepare = args[3] as (ctx: unknown) => Promise<void> | void
+      await prepare?.({ ...host, provide: () => {}, plugin: () => {} })
+      captured = (globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY] as (ctx: unknown) => unknown
+      void captured(host)
+      return host
+    })
+    const booted = await bootHarnessTree<{ ok: boolean }>({ dshHome, buildRuntime: async () => ({ ok: true }) })
+    expect(typeof captured).toBe('function')
+    expect((globalThis as Record<string, unknown>)[HARNESS_BRIDGE_KEY]).toBeUndefined()
+    expect(() => captured!({})).toThrow('宿主桥在引导上下文之外被调用')
+    await booted.dispose()
+  })
 })

@@ -848,6 +848,7 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
   }
   const installed: SkillManifest[] = []
   const skipped: SkillInstallResponse['skipped'] = []
+  const warnings: SkillInstallResponse['warnings'] = []
   // 同批安装 ID 去重：清单 id 可能与源文件夹名不同（readSkillFile 以清单 id 为准），
   // 同批两个源条目可能解析出相同 skill.id；后到条目跳过而非覆盖先到条目
   const installedIds = new Set<string>()
@@ -941,16 +942,21 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
       try {
         await rm(backupPath, { recursive: true, force: true })
       } catch (e) {
-        console.warn(`[skills] 技能旧包备份清理失败: ${backupPath}`, e)
+        const reason = `技能 ${skill.id} 旧包备份清理失败（备份保留在 ${backupPath}）`
+        console.warn(`[skills] ${reason}`, e)
+        warnings.push({ name: entry, reason })
       }
     }
-    // 跨形态残留已在提交前移入唯一备份；清理失败时保留备份并显式报告，禁止静默成功。
+    // 跨形态残留已在提交前移入唯一备份；清理失败时保留备份并记入 warnings（技能已成功就位，
+    // 不能同时计入 installed 与 skipped 造成「装没装上」自相矛盾）
     if (otherFormMoved) {
       try {
         await rm(otherFormBackup, { recursive: true, force: true })
       } catch (error) {
-        writeLog('error', 'main', `[skills] 跨形态旧包清理失败 skill=${skill.id} backup=${otherFormBackup}`)
-        skipped.push({ name: entry, reason: `技能 ${skill.id} 跨形态旧包清理失败` })
+        const reason = `技能 ${skill.id} 跨形态旧包清理失败（备份保留在 ${otherFormBackup}）`
+        writeLog('error', 'main', `[skills] ${reason}`)
+        console.warn(`[skills] ${reason}`, error)
+        warnings.push({ name: entry, reason })
       }
     }
     installedIds.add(skill.id)
@@ -966,7 +972,7 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
   if (installed.length === 0 && skipped.length === 0) {
     throw new Error('所选目录中没有可安装的技能（需要含 SKILL.md 的 <技能名>/ 目录或 <技能名>.md 单文件；skill.json 清单可选）')
   }
-  return { installed, skipped }
+  return { installed, skipped, warnings }
 }
 
 /** 扫描 skills/ 下的目录条目，返回唯一 skill.json 清单 id；重复 id fail-closed。 */
@@ -1292,8 +1298,20 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
       version: C().skills.create.defaultVersion,
       ...(scripts.length > 0 ? { scripts } : {}),
     }, null, 2)}\n`, 'utf-8')
+    // 绑定并入：同一 skill 写锁内（调用方已持锁）→ 取 settings 锁（skill→settings 锁序）；
+    // 与目录落盘同属一次创建事务：绑定落盘失败同样回滚目录，不留无绑定的半成品技能
+    if (bindAgentIds.length > 0) {
+      await withSettingsFileLock(async () => {
+        const bindings = await loadSkillBindings(agentDir)
+        const next: Record<string, string[]> = { ...bindings }
+        for (const agentId of bindAgentIds) {
+          next[agentId] = [...new Set([...(next[agentId] ?? []), id])]
+        }
+        await persistSkillBindings(agentDir, next)
+      })
+    }
   } catch (error) {
-    // 新建目录：失败整体回滚，不留半个技能包（包内文件或清单写坏会让技能以坏形态出现）。
+    // 新建目录：失败整体回滚，不留半个技能包（包内文件、清单或绑定写坏都会让技能以坏形态出现）。
     // 回滚本身失败不覆盖原始错误——调用方需要看到真正的失败原因（磁盘/权限/路径冲突）
     try {
       await rm(targetDir, { recursive: true, force: true })
@@ -1301,17 +1319,6 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
       // 保留原始错误，回滚失败由调用方日志/重试处理
     }
     throw error
-  }
-  // 绑定并入：同一 skill 写锁内（调用方已持锁）→ 取 settings 锁（skill→settings 锁序）
-  if (bindAgentIds.length > 0) {
-    await withSettingsFileLock(async () => {
-      const bindings = await loadSkillBindings(agentDir)
-      const next: Record<string, string[]> = { ...bindings }
-      for (const agentId of bindAgentIds) {
-        next[agentId] = [...new Set([...(next[agentId] ?? []), id])]
-      }
-      await persistSkillBindings(agentDir, next)
-    })
   }
   writeLog('info', 'main', `[skills] 技能已创建 id=${id} dir=${targetDir} chars=${content.length} bound=${bindAgentIds.join(',') || '（无）'}`)
   return { id, path: join(C().paths.skillsDir, id), boundAgents: bindAgentIds }

@@ -6,6 +6,7 @@ import { existsSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { rmWithRetry } from '../../helpers/cleanup'
+import { INKMIND_DIR } from '../../../src/shared/protocol.js'
 
 const state = vi.hoisted(() => ({
   root: '',
@@ -584,7 +585,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', quality: 'ultra' })).rejects.toThrow('图片质量参数无效：ultra')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', output_compression: 101 })).rejects.toThrow('输出压缩率参数无效')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', cover_text: 'yes' })).rejects.toThrow('封面文字开关参数无效')
-    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', output_dir: '.inkmind/x' })).rejects.toThrow(C().uiMessages.workspaceNotReady)
+    await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', output_dir: '.inkmind/x' })).rejects.toThrow(`${INKMIND_DIR} 配置目录不可写入: .inkmind/x`)
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x', mode: 'image-edit' })).rejects.toThrow('底图')
     await expect(generateImageOperation({ novelId: 'ghost', prompt: 'x' })).rejects.toThrow('小说不存在')
     await expect(generateImageOperation({ novelId: novel.id, prompt: 'x'.repeat(C().misc.promptMaxLength + 1) })).rejects.toThrow('提示词超长')

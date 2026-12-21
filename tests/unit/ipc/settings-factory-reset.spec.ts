@@ -67,8 +67,7 @@ vi.mock('../../../src/main/app-config.js', () => ({ reloadAppConstants: mockRelo
 
 const { mockInitThemeFromConfig } = vi.hoisted(() => ({ mockInitThemeFromConfig: vi.fn() }))
 vi.mock('../../../src/main/theme.js', () => ({
-  applyThemeVariant: vi.fn(),
-  applyThemePalette: vi.fn(),
+  applyThemePreference: vi.fn(async () => undefined),
   getCurrentThemeVariant: vi.fn(() => 'light'),
   getCurrentThemePalette: vi.fn(() => 'ink'),
   initThemeFromConfig: mockInitThemeFromConfig,
@@ -236,6 +235,15 @@ describe('settings:factory-reset（执行段）', () => {
     expect(mockResetWorkspaceToFactory).toHaveBeenCalledWith('/ws')
     expect(mockReloadAppConstants).toHaveBeenCalled()
     expect(mockInitThemeFromConfig).toHaveBeenCalled()
+  })
+
+  it('部分条目清除失败：不报成功、置位完成标记，返回中文失败明细', async () => {
+    mockResetWorkspaceToFactory.mockResolvedValueOnce({
+      ...REPORT,
+      failures: [{ target: '.inkmind/agent-presets.yml', reason: 'EPERM: 拒绝访问' }],
+    })
+    await expect(getHandler(APPLY_CHANNEL)()).rejects.toThrow('恢复出厂设置未完全完成')
+    await expect(getHandler(APPLY_CHANNEL)()).resolves.toEqual({ success: true })
   })
 
   it('执行中重入：并发第二次调用立即忙拒，第一次照常完成', async () => {

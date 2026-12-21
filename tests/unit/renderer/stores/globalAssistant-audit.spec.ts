@@ -177,6 +177,40 @@ describe('globalAssistant store — 审计缺陷回归', () => {
     expect(discreteMessage.warning).toHaveBeenCalledWith(C().novelImport.importDialog.notStarted)
   })
 
+  it('switchHistorySession：清空旧视图不删除目标历史会话的持久化确认卡槽', async () => {
+    const { storage } = setupEnv()
+    const store = createStore()
+    await store.loadAgents()
+    store.messages.push({ id: 'm-old', role: 'user', content: '旧会话', timestamp: '2026-01-01T00:00:00.000Z', streamState: 'done' })
+    const oldSessionId = store.sessionId
+    await store.newSession()
+    const card = {
+      id: 'card-history',
+      sessionId: oldSessionId,
+      kind: 'createNovel' as const,
+      label: '建书',
+      status: 'executed' as const,
+      params: { name: '历史书', drafts: [] },
+      preview: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    storage.set(`${BASE}:actions:${oldSessionId}`, JSON.stringify([card]))
+    store.upsertAction({
+      id: 'card-current',
+      sessionId: store.sessionId,
+      kind: 'createNovel',
+      label: '建书',
+      status: 'pending',
+      params: { name: '当前', drafts: [] },
+      preview: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    store.openHistory()
+    await expect(store.switchHistorySession(oldSessionId)).resolves.toBe(true)
+    expect(store.actions.map(item => item.id)).toContain('card-history')
+    expect(storage.get(`${BASE}:actions:${oldSessionId}`)).toContain('card-history')
+  })
+
   it('restorePersistedState：过期确认卡交代气泡退出水合后标脏并落盘', async () => {
     const sessionId = 'sess-hint'
     const pendingCard = {
