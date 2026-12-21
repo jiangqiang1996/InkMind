@@ -123,6 +123,23 @@ describe('toProfile 容量继承', () => {
     expect(profile?.defaultMaxTokens).toBe(65536)
   })
 
+  it('maxTokens 等于 contextWindow 时收敛到路由默认上限，避免切模压缩检查零消息预算', () => {
+    const profile = toProfile('p1', profileProvider({ m1: { maxTokens: 4194304, contextWindow: 4194304 } }))
+    expect(profile?.models).toEqual([{ id: 'm1', name: '模型一', maxTokens: 65536, contextWindow: 4194304 }])
+  })
+
+  it('maxTokens 吞掉压缩余量时收敛到四分之一可用窗口，合法上限保持原样', () => {
+    const tight = toProfile('p1', profileProvider({ m1: { maxTokens: 3584, contextWindow: 4096 } }))
+    expect(tight?.models).toEqual([{ id: 'm1', name: '模型一', maxTokens: 768, contextWindow: 4096 }])
+    const fromModel = toProfile('p1', {
+      id: 'p1',
+      name: '供应商一',
+      baseUrl: 'https://example.com/v1',
+      models: [{ id: 'm1', name: '模型一', contextWindow: 131072, maxTokens: 131072 }],
+    } as ProfileProvider)
+    expect(fromModel?.models).toEqual([{ id: 'm1', name: '模型一', maxTokens: 32512, contextWindow: 131072 }])
+  })
+
   // A27：模型条目自身携带的容量字段（pi-ai 官方结构透传，modelSave 全字段落盘）被 toProfile 直接消费，
   // provider.modelOverrides 同名覆盖优先；损坏值仍按未配置处理
   it('模型条目级 contextWindow/maxTokens 兜底生效，override 优先', () => {

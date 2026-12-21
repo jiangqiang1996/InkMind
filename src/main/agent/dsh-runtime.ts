@@ -340,7 +340,24 @@ function buildCatalogProfile(providerId: string, provider: ProviderConfig, catal
   if (baseURL) profile.baseURL = baseURL
   const sanitizedHeaders = sanitizeStringHeaders(provider)
   if (sanitizedHeaders) profile.headers = sanitizedHeaders
-  if (isRecord(provider.modelOverrides)) profile.modelOverrides = { ...provider.modelOverrides }
+  if (isRecord(provider.modelOverrides)) {
+    const sanitizedOverrides: Record<string, Record<string, unknown>> = {}
+    for (const [modelId, rawOverride] of Object.entries(provider.modelOverrides)) {
+      if (!isRecord(rawOverride)) continue
+      const rawMaxTokens = positiveInt(rawOverride.maxTokens)
+      if (rawMaxTokens === undefined) {
+        sanitizedOverrides[modelId] = rawOverride
+        continue
+      }
+      const catalogModel = catalog.models.find(model => model.id === modelId)
+      const contextWindow = positiveInt(rawOverride.contextWindow) ?? positiveInt(catalogModel?.contextWindow)
+      const maxTokens = normalizeModelMaxTokens(contextWindow, rawMaxTokens)
+      sanitizedOverrides[modelId] = maxTokens === rawMaxTokens
+        ? rawOverride
+        : { ...rawOverride, maxTokens }
+    }
+    profile.modelOverrides = sanitizedOverrides
+  }
   if (isRecord(provider.compat)) profile.compat = { ...provider.compat }
   return profile
 }
@@ -439,6 +456,53 @@ export function profileKeyForRoute(providers: Map<string, ProviderConfig>, provi
   const defaultApi = resolveModelApi(undefined, provider.api, supported)
   return api === defaultApi ? providerId : `${providerId}${DERIVED_PROFILE_KEY_SEP}${api}`
 }
+/**
+ * 显式输出上限是否能与目标模型窗口共存于默认压缩策略下。
+ *
+ * dsh-compaction-basic 在模型切换的 pre-step 按「contextWindow - 输出预留 - headroomTokens」
+ * 计算压力预算；reservedCompletionTokens 取请求头 maxTokens，缺省取模型配置的 maxTokens。
+ * 上游模型发现可能把 max_output_tokens 报成与 context_window 等值（如 4194304/4194304），
+ * 原样作为 pi-ai entry.maxTokens 会让切模检查恒抛 TargetPressureConfigError（包装为
+ * MODEL_SWITCH_COMPACTION_FAILED），而普通步骤压力路径吞掉同一错误、新建会话仍能对话。
+ * @param contextWindow - 目标模型有效上下文窗口。
+ * @param maxTokens - 配置的显式单次输出上限。
+ * @returns 是否无需收敛即可通过默认压缩预算校验。
+ */
+function fitsCompactionWindow(contextWindow: number, maxTokens: number): boolean {
+  const compaction = C().dsh.compaction
+  const messageBudget = contextWindow - maxTokens
+  const pressureBudget = messageBudget - compaction.headroomTokens
+  if (messageBudget <= 0 || pressureBudget <= 0) return false
+  const thresholdTokens = Math.floor(Math.min(contextWindow * compaction.thresholdRatio, pressureBudget))
+  if (thresholdTokens <= 0) return false
+  const retainTokens = compaction.retainRatio !== null
+    ? Math.floor(messageBudget * compaction.retainRatio)
+    : compaction.retainTokens
+  return retainTokens < thresholdTokens
+}
+
+/**
+ * 收敛无效的显式 maxTokens，避免模型切换被官方压缩检查判死。
+ *
+ * 只修复无法在窗口内同时容纳输入/输出/压缩余量的配置（如发现值 maxTokens === contextWindow）；
+ * 合法显式上限原样保留。收敛值取路由默认输出上限与四分之一可用窗口的较小值，保证默认
+ * 压缩策略下 pressureBudget > 0 且保留尾部仍低于阈值。
+ * @param contextWindow - 模型声明的上下文窗口；缺省按官方路由默认上下文。
+ * @param maxTokens - 经类型消毒后的显式输出上限。
+ * @returns 可进入 pi-ai profile 的 maxTokens（未配置时保持 undefined）。
+ */
+function normalizeModelMaxTokens(contextWindow: number | undefined, maxTokens: number | undefined): number | undefined {
+  if (maxTokens === undefined) return undefined
+  const effectiveContext = contextWindow
+    ?? positiveInt(C().settings.modelDiscovery.defaultContextWindow)
+    ?? 1_000_000
+  if (fitsCompactionWindow(effectiveContext, maxTokens)) return maxTokens
+  const fallbackMaxTokens = positiveInt(C().settings.modelDiscovery.defaultMaxTokens) ?? 65536
+  const headroom = positiveInt(C().dsh.compaction.headroomTokens) ?? 0
+  const safeBudget = Math.max(1, effectiveContext - headroom)
+  return Math.max(1, Math.min(maxTokens, fallbackMaxTokens, Math.floor(safeBudget / 4)))
+}
+
 /** 组内模型条目构建（原 toProfile 条目循环逐字迁移：容量继承、思考档位、compat 消毒口径不变） */
 function buildProfileEntries(provider: ProviderConfig, entries: ProviderModelEntry[]): DshProviderProfile['models'] {
   const models: DshProviderProfile['models'] = []
@@ -449,7 +513,7 @@ function buildProfileEntries(provider: ProviderConfig, entries: ProviderModelEnt
     // 取值优先级：provider.modelOverrides（设置页高级覆盖）> 模型条目自身字段（models.json 持久化的
     // pi-ai 官方结构，设置页添加模型/自动发现可携带）；两级均损坏/缺省时不写字段，走 catalog/路由默认继承
     const contextWindow = positiveInt(override?.contextWindow) ?? positiveInt(model.contextWindow)
-    const maxTokens = positiveInt(override?.maxTokens) ?? positiveInt(model.maxTokens)
+    const maxTokens = normalizeModelMaxTokens(contextWindow, positiveInt(override?.maxTokens) ?? positiveInt(model.maxTokens))
     // 容量字段仅在用户显式配置时写入 entry：硬编码回退值会盖住 pi-ai 的继承链
     // （resolveRouteModels：entry → 已安装 catalog → 路由默认）。路由默认由 profile.defaultMaxTokens 统一收口，
     // 自定义路由缺省 65536（constants.settings.modelDiscovery.defaultMaxTokens），而不是官方桥内置的 128000；
