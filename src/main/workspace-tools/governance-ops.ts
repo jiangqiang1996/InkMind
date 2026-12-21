@@ -11,7 +11,7 @@ import { createSkill, installSkillsFromDirectory, resolveBindableSkillIds, saveS
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
-import { isGeneralAgentId, normalizeWorkDomain } from '../../shared/work-kind.js'
+import { isGeneralAgentId, normalizeSkillDomain } from '../../shared/work-kind.js'
 import { broadcastConfigChanged } from '../mcp-server/broadcast.js'
 import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { writeLog } from '../logger.js'
@@ -63,8 +63,8 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
     if (!id) throw new Error('缺少 id 参数（技能 ID）')
     if (!description) throw new Error('缺少 description 参数（写清什么情况下应使用该技能）')
     if (!content) throw new Error('缺少 content 参数（SKILL.md 正文）')
-    const projectKind = normalizeWorkDomain(args.projectKind)
-    if (!projectKind) throw new Error('projectKind 必须是 novel / screenplay / global 之一')
+    const projectKind = normalizeSkillDomain(args.projectKind)
+    if (!projectKind) throw new Error('projectKind 必须是 common / novel / screenplay / global 之一')
     const bindAgentIds = args.bindAgentIds === undefined ? [] : stringArrayArg(args.bindAgentIds, 'bindAgentIds')
     const files = Array.isArray(args.files)
       ? args.files as Array<{ path: string; content: string }>

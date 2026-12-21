@@ -2276,7 +2276,7 @@ describe('createDshSession 装配', () => {
   it('读取范围按代理默认域注入：世界观代理只读世界观，正文代理读正文域', async () => {
     const worldview = await openSession({ agentId: 'novel-worldview' })
     const worldviewIdentity = h.state.identities.get(worldview.agent)!
-    expect(worldviewIdentity.readPolicyText).toContain('【默认读取域｜世界观设计】')
+    expect(worldviewIdentity.readPolicyText).toContain('【默认读取域｜小说设定】')
     expect(worldviewIdentity.readPolicyText).toContain('设计/世界观/')
     expect(worldviewIdentity.readPolicyText).not.toContain('【默认读取域｜小说正文】')
     expect(mockInjectReadPolicy).toHaveBeenCalledWith(worldview.agentCtx.systemPrompt, worldviewIdentity.readPolicyText)

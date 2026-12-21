@@ -171,19 +171,27 @@ test('PAGE-003: settings uses the approved navigation and workspace default', as
   // 列表行数 = 全局基础提示词行 + agents.labels 内置代理数量（defaults/constants.json 单一真源派生，免字面量漂移）
   await expect(agentsPanel.locator('.agent-list-item')).toHaveCount(Object.keys(factory.agents.labels).length + 1)
   await expect(agentsPanel.locator('.agent-list-item').filter({ hasText: '全局基础提示词' })).toBeVisible()
+  // 代理按通用/全局/小说/剧本四个标签页展示；默认小说代理页可见
+  await expect(agentsPanel.locator('[data-testid="agent-category-tab-common"]')).toContainText('通用代理')
+  await expect(agentsPanel.locator('[data-testid="agent-category-tab-global"]')).toContainText('全局代理')
+  await expect(agentsPanel.locator('[data-testid="agent-category-tab-novel"]')).toContainText('小说代理')
+  await expect(agentsPanel.locator('[data-testid="agent-category-tab-screenplay"]')).toContainText('剧本代理')
   // general 弹窗：技能走已启用全集豁免（只给说明不给勾选面）；工具绑定逐项可勾选
-  // （绑定表是工具能力的唯一真源，全部内置代理同权），设置页展示全部工具分组
+  // 仅展示当前代理可绑定的通用工具与小说工具（全局/剧本工具不可选）
   await agentsPanel.locator('.agent-list-item').filter({ hasText: '小说通用代理' }).getByRole('button', { name: '设置' }).click()
   const configModal = session.page.locator('.agent-config-modal')
   await expect(configModal).toBeVisible()
   await expect(configModal).toContainText('领域通用代理自动使用本领域全部已启用技能，无需配置')
   await expect(configModal.locator('.tool-group').first()).toBeVisible()
-  await expect(configModal.locator('.tool-group').filter({ hasText: '工作空间操作' })).toHaveCount(1)
-  await expect(configModal).toContainText('设置页展示全部工具')
+  await expect(configModal.locator('.tool-group').filter({ hasText: '通用工具' })).toHaveCount(1)
+  await expect(configModal.locator('.tool-group').filter({ hasText: '小说工具' })).toHaveCount(1)
+  await expect(configModal.locator('.tool-group').filter({ hasText: '全局工具' })).toHaveCount(0)
+  await expect(configModal.locator('.tool-group').filter({ hasText: '剧本工具' })).toHaveCount(0)
+  await expect(configModal).toContainText('仅展示当前代理可绑定的通用工具与当前领域工具')
   await configModal.getByRole('button', { name: '完成' }).click()
   await expect(configModal).toBeHidden()
-  // 非 general 代理弹窗：同款工具分组勾选区（research/publish/outline/writer 等同样可逐项取消出厂绑定）
-  await agentsPanel.locator('.agent-list-item').filter({ hasText: '世界观设计' }).getByRole('button', { name: '设置' }).click()
+  // 非 general 代理弹窗：同款工具分类勾选区（research/publish/outline/writer 等同样可逐项取消出厂绑定）
+  await agentsPanel.locator('.agent-list-item').filter({ hasText: '小说设定' }).getByRole('button', { name: '设置' }).click()
   await expect(configModal).toBeVisible()
   await expect(configModal.locator('.tool-group').first()).toBeVisible()
   await expect(configModal.getByRole('checkbox').first()).toBeVisible()

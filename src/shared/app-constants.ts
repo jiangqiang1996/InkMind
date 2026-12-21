@@ -95,7 +95,7 @@ interface SkillCreateConfig {
 /** 技能可见性段（技能管理面板文案单源；装法/停用/密钥补齐/冲突提示/空态） */
 interface SkillsUiConfig {
   ui: Record<string, string> & {
-    categories: Record<'novel' | 'screenplay' | 'global', string>
+    categories: Record<import('./work-kind.js').CapabilityCategory, string>
   }
   /** 目录树与只读编辑器的体量闸门（真源 skills.browser） */
   browser: SkillBrowserConfig
@@ -1079,6 +1079,10 @@ interface AgentRegistryConfig {
   scopeLabels: Record<AgentScope, string>
   domainLabels: Record<'novel' | 'screenplay' | 'global', string>
   domainDescriptions: Record<'novel' | 'screenplay' | 'global', string>
+  /** 设置页代理标签页文案（通用 / 全局 / 小说 / 剧本） */
+  agentCategories: Record<import('./work-kind.js').CapabilityCategory, string>
+  /** 设置页工具分类文案（通用 / 全局 / 小说 / 剧本） */
+  toolCategories: Record<import('./work-kind.js').CapabilityCategory, string>
   /** 作用域保存警示文案模板（{names} 为被目录映射引用的代理名列表；设置页保存前提示） */
   scopeWarnings: { directoryMapped: string; noNovelAgent: string }
   /** 工具 id → 中文展示标签（聊天工具卡片与代理配置面板共用） */

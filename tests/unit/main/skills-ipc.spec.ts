@@ -93,6 +93,7 @@ describe('skill:list', () => {
     expect(result.skills.map(s => s.id)).toEqual(['demo'])
     // SKILL.md 正文不得进入渲染进程（载荷契约为 SkillManifest 形态）
     expect(result.skills[0]).not.toHaveProperty('instruction')
+    expect((result.skills[0] as { projectKind?: string }).projectKind).toBe('novel')
     expect(result.bindings).toEqual({})
   })
 

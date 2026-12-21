@@ -24,7 +24,7 @@ describe('buildReadPolicyText', () => {
     const text = buildReadPolicyText('novel-worldview')
     expect(text).toContain('【读取范围｜硬边界】')
     expect(text).toContain('只读')
-    expect(text).toContain('【默认读取域｜世界观设计】')
+    expect(text).toContain('【默认读取域｜小说设定】')
   })
 
   it('世界观代理默认只读设计/世界观/，不把总纲/角色设计带进默认域', () => {

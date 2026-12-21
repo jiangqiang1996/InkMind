@@ -536,7 +536,8 @@ test('F4: 迁移卡片表面统一且结果提示带浅底', async () => {
 test('G1: 列表概要列跨行 x 起点全等（subgrid 共享列轨道）且截断带 title 回显', async () => {
   await gotoPanel('代理配置')
   const panel = settings.locator('.agents-prompt-panel')
-  const items = panel.locator('.agent-list-item')
+  // 仅当前标签页可见行参与对齐检查（其它分类行 v-show 隐藏）
+  const items = panel.locator('.agent-list-item:visible')
   await expect(items.first()).toBeVisible({ timeout: 15_000 })
   const count = await items.count()
   expect(count).toBeGreaterThanOrEqual(2)

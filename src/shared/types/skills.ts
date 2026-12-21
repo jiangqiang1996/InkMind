@@ -47,8 +47,8 @@ export interface SkillManifest {
   /** 技能正文引用的宿主工具名（非空时构成「工具依赖闸门」：任一工具未授权给代理，整个技能
    *  对该代理不可见——授权了技能就等于该技能的每条指引都可用，不出现「看得到、用不了」） */
   tools?: string[]
-  /** 适用领域：novel / screenplay / global（三类严格隔离，不跨域共享） */
-  projectKind?: import('../work-kind.js').WorkDomain
+  /** 适用领域：common（通用，所有界面可用）/ novel / screenplay / global（仅列表页），按领域隔离 */
+  projectKind?: import('../work-kind.js').SkillDomain
   /** 技能来源：workspace=小说工作空间 .inkmind/skills（含出厂种子技能，与用户自装技能同权）。
    *  历史全局层（~/.inkmind/skills）已随路径统一并入工作空间，不再存在 global 来源；
    *  生产侧 skills-manager 的类型同为 'workspace' 单变体。 */

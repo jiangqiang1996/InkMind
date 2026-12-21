@@ -27,7 +27,7 @@ import type {
   SkillDisabledState,
 } from '../../shared/types/skills.js'
 import { parseSkillFrontmatter } from '../../shared/skill-frontmatter.js'
-import { agentDomainOf, domainMatchesKind, isGeneralAgentId, normalizeWorkDomain, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, domainMatchesKind, isGeneralAgentId, normalizeSkillDomain, skillDomainAllowedForAgentDomain, type SkillDomain, type WorkDomain, type WorkKind } from '../../shared/work-kind.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { loadAgentToolBindings } from '../agent/tool-binding.js'
@@ -387,9 +387,9 @@ function isSkillDirWithinRoot(agentDir: string, skillDir: string): boolean {
 const withSkillWriteLock = createSerialQueue().run
 
 /** 严格解析技能声明的 projectKind：未声明返回 undefined（契约允许回落 novel），非法值留痕并返回 null（整条跳过） */
-function strictDeclaredProjectKind(raw: string | undefined, path: string): WorkDomain | undefined | null {
+function strictDeclaredProjectKind(raw: string | undefined, path: string): SkillDomain | undefined | null {
   if (raw === undefined) return undefined
-  const normalized = normalizeWorkDomain(raw)
+  const normalized = normalizeSkillDomain(raw)
   if (normalized) return normalized
   console.warn(`[skills] SKILL.md projectKind 声明非法，已跳过技能: ${path} projectKind=${raw}`)
   return null
@@ -466,7 +466,7 @@ async function readSkillFile(root: string, dir: string, entry: string, source: S
       // 也不把拼写错误静默当 novel）；frontmatter 非法已在上面跳过整个技能。
       let manifestKind = declaredKind
       if (parsed.projectKind !== undefined) {
-        const normalized = normalizeWorkDomain(parsed.projectKind)
+        const normalized = normalizeSkillDomain(parsed.projectKind)
         if (normalized) manifestKind = normalized
         else console.warn(`[skills] skill.json projectKind 声明非法，已忽略: ${manifestPath} projectKind=${String(parsed.projectKind)}`)
       }
@@ -651,7 +651,7 @@ export async function resolveBindableSkillIds(
   for (const id of [...new Set(skillIds)]) {
     const skill = installed.get(id)
     if (!skill) throw new Error(`技能不存在: ${id}`)
-    if ((skill.projectKind ?? 'novel') !== agentDomain) {
+    if (!skillDomainAllowedForAgentDomain(skill.projectKind ?? 'novel', agentDomain)) {
       throw new Error(`技能「${id}」与代理 ${agentId} 不属于同一领域`)
     }
     if (states.get(id)?.enabled === false) continue
@@ -686,7 +686,8 @@ export async function resolveSkillsForAgent(
     if (agentDomain === 'global' || !domainMatchesKind(agentDomain, options.projectKind)) return []
   }
   const targetDomain: WorkDomain = agentDomain
-  const kindScoped = installed.filter(skill => (skill.projectKind ?? 'novel') === targetDomain)
+  // 通用技能在所有领域可用；其余技能仅与代理同领域时可见
+  const kindScoped = installed.filter(skill => skillDomainAllowedForAgentDomain(skill.projectKind ?? 'novel', targetDomain))
   // 第一道：用户显式停用，全局生效，与代理绑定相互独立
   const disabled = new Set(await effectiveDisabledSkills(agentDir))
   const skills = disabled.size > 0 ? kindScoped.filter(skill => !disabled.has(skill.id)) : kindScoped
@@ -1152,8 +1153,8 @@ interface CreateSkillSpec {
   /** 技能包内附加文件：与 SKILL.md 一起落盘，支持多文件结构（references/、scripts/ 等）。
    *  scripts/ 下扩展名在 limits.skillScriptExtensions 内的文件自动登记为可执行脚本。 */
   files?: readonly CreateSkillFile[]
-  /** 技能分类：novel / screenplay / global（三类严格隔离） */
-  projectKind: WorkDomain
+  /** 技能分类：common（通用）/ novel / screenplay / global */
+  projectKind: SkillDomain
   /** 创建后并入这些代理的既有绑定（不清空既有项；general 由调用方过滤） */
   bindAgentIds?: string[]
 }
@@ -1245,8 +1246,8 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
     throw new Error(replacePlaceholder(C().skills.ui.idExists, '{id}', id))
   }
   await mkdir(skillsDir, { recursive: true })
-  const projectKind = normalizeWorkDomain(spec.projectKind)
-  if (!projectKind) throw new Error('技能分类无效（必须是 novel / screenplay / global）')
+  const projectKind = normalizeSkillDomain(spec.projectKind)
+  if (!projectKind) throw new Error('技能分类无效（必须是 common / novel / screenplay / global）')
   const name = (spec.name?.trim() || id).replace(/[\r\n\t]+/g, ' ')
   const description = (spec.description?.trim() || '').replace(/[\r\n\t]+/g, ' ')
   // 描述是模型侧的触发条件：没有它，技能在官方目录里只剩名字，模型永远不知道何时该加载。
@@ -1261,8 +1262,9 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
     if (!Object.hasOwn(builtinAgents, agentId)) {
       throw new Error(`自定义代理「${agentId}」的技能集在「设置 → 自定义代理」中维护，创建技能时只能绑定内置代理`)
     }
-    // 领域隔离：与 resolveBindableSkillIds 同口径，禁止把技能并入跨领域代理的绑定表（会落盘永不生效的幽灵绑定）
-    if (agentDomainOf(agentId) !== projectKind) {
+    // 领域隔离：与 resolveBindableSkillIds 同口径，禁止把技能并入跨领域代理的绑定表（会落盘永不生效的幽灵绑定）；通用技能可绑定任意领域代理
+    const agentDomain = agentDomainOf(agentId)
+    if (!agentDomain || !skillDomainAllowedForAgentDomain(projectKind, agentDomain)) {
       throw new Error(`技能分类「${projectKind}」与代理 ${agentId} 不属于同一领域，不能绑定`)
     }
   }

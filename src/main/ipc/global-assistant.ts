@@ -14,7 +14,7 @@ import { pathContains } from '../fs/path-fence.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { agentLabels } from '../../shared/types/agent.js'
-import { isGeneralAgentId, normalizeWorkDomain } from '../../shared/work-kind.js'
+import { isGeneralAgentId, normalizeSkillDomain } from '../../shared/work-kind.js'
 import type { SubSessionEventPayload, DonePayload } from '../../shared/types/agent.js'
 import type { SubSessionInternalEvent } from '../agent/dsh-tools.js'
 import type {
@@ -777,8 +777,8 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
         boundLabels.push(await resolveSkillAgentLabel(agentDir, agentId))
       }
       // 创建与绑定在同一把 skill 写锁内完成（skill→settings 锁序，与 saveSkillBindings 同序）
-      const projectKind = normalizeWorkDomain(params.projectKind)
-      if (!projectKind) throw new Error('技能分类无效（必须是 novel / screenplay / global）')
+      const projectKind = normalizeSkillDomain(params.projectKind)
+      if (!projectKind) throw new Error('技能分类无效（必须是 common / novel / screenplay / global）')
       const created = await createSkill(agentDir, {
         id: params.id as string,
         projectKind,

@@ -6,6 +6,7 @@
 // 2. `constants.agents.groupOf` 命中的内置与宿主工具 → 该表声明的组；
 // 3. 其余（官方栈插件、免密后端插件等）→ host 组（对用户而言就是「宿主提供的其它工具」）。
 import { C, compiledRegex } from './app-config.js'
+import type { CapabilityCategory, WorkDomain } from './work-kind.js'
 
 type ToolGroupId = string
 
@@ -75,7 +76,7 @@ export function listOnlyToolGroups(): readonly string[] {
   return C().agents.listOnlyToolGroups
 }
 
-/** 该工具是否列表页专用（小说域会话一律拿不到） */
+/** 工具是否列表页专用（小说域会话一律拿不到） */
 export function isListOnlyTool(toolName: string): boolean {
   const listOnly = C().agents.listOnlyToolGroups
   if (listOnly.length === 0) return false
@@ -91,12 +92,30 @@ export const NOVEL_ONLY_TOOLS: ReadonlySet<string> = new Set([
 /** 领域专属工具：剧本事务工具只允许剧本领域代理使用 */
 export const SCREENPLAY_ONLY_TOOLS: ReadonlySet<string> = new Set(['script'])
 
-/** 工具是否适用于指定领域（generic 工具双方可用；全局助手不带任何项目专属工具） */
-export function toolAllowedForDomain(toolName: string, domain: 'novel' | 'screenplay' | 'global' | undefined): boolean {
-  if (domain === 'novel') return !SCREENPLAY_ONLY_TOOLS.has(toolName) && !isListOnlyTool(toolName)
-  if (domain === 'screenplay') return !NOVEL_ONLY_TOOLS.has(toolName) && !isListOnlyTool(toolName)
-  if (domain === 'global') return !NOVEL_ONLY_TOOLS.has(toolName) && !SCREENPLAY_ONLY_TOOLS.has(toolName)
-  return true
+/**
+ * 设置页工具分类（单一真源，与运行时判定同源）：
+ * - global：仅列表页可用（listOnlyToolGroups 命中）；
+ * - novel：仅小说工作空间可用（NOVEL_ONLY_TOOLS）；
+ * - screenplay：仅剧本工作空间可用（SCREENPLAY_ONLY_TOOLS）；
+ * - common：其余工具（列表页 / 小说工作空间 / 剧本工作空间共同可用）。
+ */
+export function toolCategoryOf(toolName: string): CapabilityCategory {
+  if (isListOnlyTool(toolName)) return 'global'
+  if (NOVEL_ONLY_TOOLS.has(toolName)) return 'novel'
+  if (SCREENPLAY_ONLY_TOOLS.has(toolName)) return 'screenplay'
+  return 'common'
+}
+
+/** 工具分类是否允许绑定到指定代理领域：通用工具所有领域可用，其余仅同领域可用 */
+export function toolCategoryAllowedForDomain(category: CapabilityCategory, domain: WorkDomain | undefined): boolean {
+  if (!domain) return true
+  return category === 'common' || category === domain
+}
+
+/** 工具是否适用于指定领域（通用工具各领域可用；领域专属工具仅同领域可用） */
+export function toolAllowedForDomain(toolName: string, domain: WorkDomain | undefined): boolean {
+  if (!domain) return true
+  return toolCategoryAllowedForDomain(toolCategoryOf(toolName), domain)
 }
 
 /** 按会话域 + 作品类型过滤工具面（fail-closed，手改绑定配置也无效） */

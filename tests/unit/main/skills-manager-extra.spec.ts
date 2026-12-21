@@ -346,6 +346,28 @@ describe('resolveSkillsForAgent', () => {
     expect(skills.map(skill => skill.id)).toEqual(['screenplay-skill'])
   })
 
+  it('通用技能（common）在小说与剧本领域都可见，跨领域技能仍不可见', async () => {
+    const sourceDir = join(workDir, 'source-common')
+    for (const [id, projectKind] of [['common-skill', 'common'], ['novel-only', 'novel'], ['screenplay-only', 'screenplay'], ['global-only', 'global']] as const) {
+      const dir = join(sourceDir, id)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'skill.json'), JSON.stringify({ id, name: id, description: `${id} 描述`, version: '1.0.0', projectKind }), 'utf-8')
+      await writeFile(join(dir, 'SKILL.md'), `---\nname: ${id}\ndescription: ${id} 描述\nprojectKind: ${projectKind}\n---\n\n${id} 指令`, 'utf-8')
+    }
+    await installSkillsFromDirectory(agentDir, sourceDir)
+    await saveSkillBindings(agentDir, {
+      'novel-writer': ['common-skill', 'novel-only', 'screenplay-only', 'global-only'],
+      'screenplay-writer': ['common-skill', 'novel-only', 'screenplay-only', 'global-only'],
+    })
+    const novelSkills = await resolveSkillsForAgent(agentDir, 'novel-writer', { projectKind: 'novel' })
+    expect(novelSkills.map(skill => skill.id).sort()).toEqual(['common-skill', 'novel-only'])
+    const screenplaySkills = await resolveSkillsForAgent(agentDir, 'screenplay-writer', { projectKind: 'screenplay' })
+    expect(screenplaySkills.map(skill => skill.id).sort()).toEqual(['common-skill', 'screenplay-only'])
+    // 技能树/清单同样携带分类，供设置页四类展示
+    const listed = await listSkillFiles(agentDir)
+    expect(listed.find(skill => skill.id === 'common-skill')?.projectKind).toBe('common')
+  })
+
   it('空绑定返回空数组', async () => {
     const sourceDir = join(workDir, 'source')
     await writeSkill(sourceDir, 'skill-1', '技能1')

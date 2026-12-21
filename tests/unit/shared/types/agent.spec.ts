@@ -77,22 +77,39 @@ describe('AgentId', () => {
 })
 
 describe('AGENT_LABELS', () => {
-  it('小说与剧本代理标签按领域独立', () => {
+  it('小说与剧本代理标签按领域成对命名（除前两个字外完全一致）', () => {
     expect(AGENT_LABELS['novel-general']).toBe('小说通用代理')
-    expect(AGENT_LABELS['novel-worldview']).toBe('世界观设计')
-    expect(AGENT_LABELS['novel-character']).toBe('角色设计')
+    expect(AGENT_LABELS['novel-worldview']).toBe('小说设定')
+    expect(AGENT_LABELS['novel-character']).toBe('小说角色设计')
     expect(AGENT_LABELS['novel-outline']).toBe('小说大纲')
     expect(AGENT_LABELS['novel-writer']).toBe('小说正文')
     expect(AGENT_LABELS['novel-research']).toBe('小说研究')
     expect(AGENT_LABELS['novel-publish']).toBe('小说发版与封面')
     expect(AGENT_LABELS['screenplay-general']).toBe('剧本通用代理')
     expect(AGENT_LABELS['screenplay-setting']).toBe('剧本设定')
-    expect(AGENT_LABELS['screenplay-character']).toBe('剧本角色')
+    expect(AGENT_LABELS['screenplay-character']).toBe('剧本角色设计')
     expect(AGENT_LABELS['screenplay-outline']).toBe('剧本大纲')
     expect(AGENT_LABELS['screenplay-writer']).toBe('剧本正文')
     expect(AGENT_LABELS['screenplay-research']).toBe('剧本研究')
     expect(AGENT_LABELS['screenplay-publish']).toBe('剧本发版与封面')
     expect(AGENT_LABELS.global).toBe('全局助手')
+  })
+
+  it('小说代理统一以小说开头、剧本代理统一以剧本开头，成对后缀一致', () => {
+    const pairs: Array<[AgentId, AgentId]> = [
+      ['novel-general', 'screenplay-general'],
+      ['novel-worldview', 'screenplay-setting'],
+      ['novel-character', 'screenplay-character'],
+      ['novel-outline', 'screenplay-outline'],
+      ['novel-writer', 'screenplay-writer'],
+      ['novel-research', 'screenplay-research'],
+      ['novel-publish', 'screenplay-publish'],
+    ]
+    for (const [novelId, screenplayId] of pairs) {
+      expect(AGENT_LABELS[novelId].startsWith('小说')).toBe(true)
+      expect(AGENT_LABELS[screenplayId].startsWith('剧本')).toBe(true)
+      expect(AGENT_LABELS[novelId].slice(2)).toBe(AGENT_LABELS[screenplayId].slice(2))
+    }
   })
 })
 
@@ -144,7 +161,7 @@ describe('AgentMeta', () => {
   it('auto 触发', () => {
     const meta: AgentMeta = {
       agentId: 'novel-worldview',
-      label: '世界观设计代理',
+      label: '小说设定代理',
       directory: '设计/世界观',
       trigger: 'auto',
       kind: 'builtin',

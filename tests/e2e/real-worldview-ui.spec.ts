@@ -104,9 +104,9 @@ test.describe('真实模型 UI 全流程：世界观生成', () => {
     await expect(page.locator('.workspace-panel.open')).toBeVisible()
 
     await page.locator('.workspace-panel .agent-select').click()
-    await page.locator('.n-base-select-option').filter({ hasText: '世界观设计' }).first().click()
+    await page.locator('.n-base-select-option').filter({ hasText: '小说设定' }).first().click()
     // 等待代理切换生效：下拉选中值可见（可观察状态，替代固定延时）
-    await expect(page.locator('.workspace-panel .agent-select')).toContainText('世界观设计', { timeout: 5_000 })
+    await expect(page.locator('.workspace-panel .agent-select')).toContainText('小说设定', { timeout: 5_000 })
 
     // 作用域钉到工作台面板：浮窗 dock 同构 .chat-textarea/.send-btn，page 级首匹配会误中 dock
     const panel = page.locator('.workspace-panel.open')

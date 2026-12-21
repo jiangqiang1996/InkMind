@@ -155,8 +155,8 @@ export interface ManageSkillsActionParams {
   skillIds?: string[]
   /** create：技能 ID（kebab-case） */
   id?: string
-  /** create：技能分类（novel / screenplay / global） */
-  projectKind?: import('../work-kind.js').WorkDomain
+  /** create：技能分类（common 通用 / novel / screenplay / global） */
+  projectKind?: import('../work-kind.js').SkillDomain
   /** create：展示名（缺省回落 id） */
   name?: string
   /** create：技能描述（写进 frontmatter，代理据此判断何时加载） */
