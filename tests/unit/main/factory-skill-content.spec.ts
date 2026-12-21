@@ -806,6 +806,40 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(setting).toContain('不设单场时长限制')
     const deai = (await readSkill('script-de-ai-flavor')).body
     expect(deai).toContain('通俗易懂 + 符合剧本设定与角色身份')
+    // 剧本去模型腔不能退化成词库同义词替换：剧情连贯与台词像人话是必查项
+    const deaiFields = (await readSkill('script-de-ai-flavor')).fields
+    expect(deaiFields.description).toContain('不只看词库命中')
+    expect(deaiFields.description).toContain('剧情是否连贯')
+    expect(deaiFields.description).toContain('台词是否像人话')
+    expect(deai).toContain('去 AI 味不是把词库命中项换成同义词')
+    expect(deai).toContain('剧情连贯')
+    expect(deai).toContain('台词像人话')
+    expect(deai).toContain('修补顺序')
+    for (const term of [
+      '场间因果',
+      '事实连续',
+      '知情链',
+      '动机与行为',
+      '钩子承接',
+      '朗读测试',
+      '潜台词',
+      '声线区分',
+      '保护性反例',
+      '只报告',
+    ]) {
+      expect(deai, `script-de-ai-flavor 应含「${term}」`).toContain(term)
+    }
+    const deaiRef = await readFile(
+      join(skillsDir, 'script-de-ai-flavor', 'references', '连贯性与台词检查.md'),
+      'utf-8',
+    )
+    expect(deaiRef).toContain('逐场链条表')
+    expect(deaiRef).toContain('七类常见断裂与修法')
+    expect(deaiRef).toContain('可修与只报告')
+    expect(deaiRef).toContain('台词像人话检查')
+    expect(deaiRef).toContain('朗读测试')
+    expect(deaiRef).toContain('换人说')
+    expect(deaiRef).toContain('保护性反例')
     // 宿主注入文案同口径：项目指令与剧本写入规则都要求通俗语言且不再含单场时长限制
     expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('台词与全部语言必须通俗易懂')
     expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).not.toContain('单场时长')
