@@ -13,10 +13,12 @@
       @click="toggle"
     >
       <span class="disclosure-chevron" aria-hidden="true">&#8250;</span>
-      <span class="disclosure-title">{{ model.title }}</span>
+      <span class="disclosure-title" :class="{ 'text-shimmer': model.state === 'running' }">{{ model.title }}</span>
       <template v-if="!expanded && (model.summary || failureLine)">
         <span class="disclosure-sep" aria-hidden="true" />
-        <span class="disclosure-summary" :class="{ failed: model.state === 'error' }">{{ failureLine ?? model.summary }}</span>
+        <span class="disclosure-summary" :class="{ failed: model.state === 'error' }">
+          <span class="disclosure-summary-text" :class="{ 'text-shimmer': model.state === 'running' }">{{ failureLine ?? model.summary }}</span>
+        </span>
       </template>
     </button>
     <div v-if="expanded" class="tool-body-wrap">

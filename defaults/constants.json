@@ -869,7 +869,6 @@
     "fontSizeSaveDebounceMs": 400,
     "treeRefreshDebounceMs": 180,
     "mermaidRenderDebounceMs": 200,
-    "chatStreamMarkdownMinChars": 48,
     "previewRenderDebounceMs": 150,
     "splitScrollSyncMs": 80,
     "split": {

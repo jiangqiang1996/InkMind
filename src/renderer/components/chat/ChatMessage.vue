@@ -67,34 +67,55 @@
           <div v-if="message.content" class="bubble-actions">
             <n-button text size="small" class="msg-action" :title="UA.copyTitle" @click="copyContent">{{ UA.copy }}</n-button>
           </div>
-          <!-- 严格按执行顺序渲染：深度思考/正文/工具/子会话按事件到达顺序交错，
-               无时间线的历史消息回退为旧布局（思考→正文→工具→子会话）。
-               key 优先用条目自身稳定 id（工具 id / 子会话 subTaskId）：normalizeTimelineOrder 会把
-               迟到的思考项前移到正文之前，纯索引 key 会让展开态错挂到相邻条目上 -->
-          <template v-for="(item, idx) in timelineItems" :key="timelineKeyOf(item, idx)">
-            <ThinkCard v-if="item.kind === 'reasoning' && item.reasoning.content" :reasoning="item.reasoning" />
-            <div v-else-if="item.kind === 'text'" class="message-content" :class="{ 'is-empty': !item.text && !(isStreaming && idx === lastTextIndex), 'is-streaming-tail': isStreaming && idx === lastTextIndex }">
-              <!-- v-html 安全性：renderMarkdown 对所有文本先经 escapeHtml 全量转义，
-                   仅白名单放行无属性 <u> 标签，不存在 XSS 注入面，无需 DOMPurify -->
-              <span v-show="item.text" v-html="renderSegment(idx, item.text)"></span>
-              <!-- 流式进行中：行内 loading 旋转指示（替代闪烁光标），提示本轮尚未结束 -->
-              <span v-if="isStreaming && idx === lastTextIndex" class="streaming-loading" role="status" :aria-label="UA.respondingAria"><n-spin :size="12" /></span>
-            </div>
-            <!-- 图片生成工具（真名常量 agents.imageResultTool）：ToolCallCard 同点位并列图片结果卡
-                 （缩略图经 editor.readImage，解析失败/无 files 时 ImageResultCard 自身不渲染，天然回退纯工具行） -->
-            <template v-else-if="item.kind === 'tool'">
-              <ToolCallCard :tool="item.tool" />
-              <ImageResultCard v-if="item.tool.tool === imageResultTool && item.tool.success !== false" :tool="item.tool" />
+          <!-- 对齐 DeepSeek Harness 桌面端 ui-chat：
+               - 每步内 思考/工具/子会话 聚为过程组，回复（阶段回复/最终回答）独立于过程组；
+               - 运行中显示过程组头（实时活动/类别摘要），组正文默认收起；
+               - 整轮正常完成后过程折叠到顶部「已完成 / 已完成，用时 X」控件，所有回复始终可见；
+               - 失败/中止保持过程展开（不可折叠）。 -->
+          <div class="assistant-flow">
+            <template v-if="showTurnProcess">
+              <span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ turnProcessAnnouncement }}</span>
+              <button
+                type="button"
+                class="turn-process"
+                :data-open="turnProcessExpanded || undefined"
+                :data-turn-process="message.id"
+                :data-turn-process-messages="turnStats.messageCount"
+                :data-turn-process-tool-calls="turnStats.toolCallCount"
+                :data-turn-process-subagents="turnStats.subagentCount"
+                :disabled="!canToggleTurnProcess"
+                :aria-expanded="hasProcessContent ? turnProcessExpanded : undefined"
+                @click="toggleTurnProcess"
+              >
+                <span class="turn-process-label">{{ turnProcessLabel }}</span>
+                <svg
+                  v-if="canToggleTurnProcess"
+                  class="turn-process-chevron"
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
             </template>
-            <SubAgentCard
-              v-else-if="item.kind === 'sub'"
-              :sub="item.sub"
-              @enter="emit('enter-sub-session', item.sub)"
-            />
-          </template>
-          <!-- 纯工具/思考轮次（正文尚未开始，无 text 段）的流式指示：同款 loading 旋转 -->
-          <div v-if="isStreaming && lastTextIndex === -1" class="message-content">
-            <span class="streaming-loading" role="status" :aria-label="UA.respondingAria"><n-spin :size="12" /></span>
+            <template v-for="row in flowRows" :key="rowKeyOf(row)">
+              <ProcessGroup
+                v-if="row.kind === 'process'"
+                :hidden="hideProcess"
+                :group="row.group"
+                @enter-sub-session="sub => emit('enter-sub-session', sub)"
+              />
+              <div v-else class="message-content reply" data-chat-group-part="response">
+                <MarkdownSegment :text="row.text" />
+              </div>
+            </template>
           </div>
           <!-- 外层显隐与内层共用过滤后的 rollbackableFileChanges：主进程对版本仓库管辖外路径
                恒发 versionId:'' 的 AGENT_FILE_CHANGE（写入车道），按未过滤 length 判定会渲染空摘要盒 -->
@@ -143,17 +164,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { AlertTriangle, PlayerPause, Clock } from '@vicons/tabler'
-import { renderMarkdown } from '../../utils/markdown'
 import { useMermaid } from '../../composables/useMermaid'
 import { useTheme } from '../../composables/useTheme'
-import ThinkCard from './cards/ThinkCard.vue'
-import ToolCallCard from './cards/ToolCallCard.vue'
-import ImageResultCard from './cards/ImageResultCard.vue'
-import SubAgentCard from './cards/SubAgentCard.vue'
+import ProcessGroup from './cards/ProcessGroup.vue'
+import MarkdownSegment from './MarkdownSegment.vue'
 import FileChangesCard from './cards/FileChangesCard.vue'
 import CommandResultRow from './cards/CommandResultRow.vue'
 import type { ChatMessage, ChatTimelineItem, SubSessionCard } from '@shared/types'
 import { timelineItemsOf } from '../../utils/chat-timeline'
+import { assistantTurnStats, buildAssistantFlow, type AssistantFlowRow } from '../../utils/chat-process'
+import { formatRunDuration } from '../../utils/chat-cards'
 import { copyMessageText } from '../../utils/chat-copy'
 import { isImeComposing } from '../../utils/ime'
 import { C } from '@shared/app-config'
@@ -170,9 +190,6 @@ const commandArgs = computed(() => {
   const raw = props.message.content.startsWith(prefix) ? props.message.content.slice(prefix.length) : props.message.content
   return raw.replace(/\s+$/, '')
 })
-/** 图片生成工具真名（图片结果卡的并列判据） */
-const imageResultTool = C().agents.imageResultTool
-
 interface Props {
   message: ChatMessage
   isStreaming?: boolean
@@ -230,47 +247,59 @@ const emit = defineEmits<{
 /** 时间线：优先真实执行序；历史/工作流等无时间线消息回退旧布局（单一来源 utils/chat-timeline） */
 const timelineItems = computed<ChatTimelineItem[]>(() => timelineItemsOf(props.message))
 
-/** 时间线条目 key：有稳定身份用身份（工具 id / 子会话 subTaskId），无身份段退回索引。
- *  归一化会重排思考/正文，索引 key 会让组件实例状态错挂到别的条目。 */
-function timelineKeyOf(item: ChatTimelineItem, index: number): string {
-  if (item.kind === 'tool') return `tool:${item.tool.id}`
-  if (item.kind === 'sub') return `sub:${item.sub.subTaskId}`
-  if (item.kind === 'reasoning') return `reasoning:${index}`
-  return `text:${index}`
+/** 本轮是否仍在运行（流式或尚未收口）。 */
+const streaming = computed(() => props.isStreaming || props.message.streamState === 'streaming')
+
+/** Harness 行模型：过程组（思考/工具/子会话）+ 独立回复（阶段回复/最终回答）。 */
+const flowRows = computed<AssistantFlowRow[]>(() => buildAssistantFlow(timelineItems.value, streaming.value))
+const hasProcessContent = computed(() => flowRows.value.some(row => row.kind === 'process'))
+const turnStats = computed(() => assistantTurnStats(flowRows.value))
+
+/** 整轮控件（Harness TurnProcessNodeView）：仅在整轮收口后出现。
+ *  正常完成默认折叠过程；失败/中止保持过程展开且不可折叠。 */
+const turnClosed = computed(() => !streaming.value)
+const showTurnProcess = computed(() => turnClosed.value)
+const turnAlwaysOpen = computed(() => props.message.streamState === 'error' || props.message.aborted === true)
+const turnProcessOpen = ref(false)
+const turnProcessExpanded = computed(() => turnAlwaysOpen.value || turnProcessOpen.value)
+const hideProcess = computed(() => turnClosed.value && !turnProcessExpanded.value)
+const canToggleTurnProcess = computed(() => turnClosed.value && hasProcessContent.value && !turnAlwaysOpen.value)
+
+/** 手动/自动收起整轮时重置内部组与推理/工具开合（Harness：关闭整轮重置内部披露状态）。 */
+const processEpoch = ref(0)
+watch(hideProcess, hidden => {
+  if (hidden) processEpoch.value += 1
+})
+
+function toggleTurnProcess(): void {
+  if (!canToggleTurnProcess.value) return
+  turnProcessOpen.value = !turnProcessOpen.value
 }
 
-const lastTextIndex = computed(() => {
-  for (let i = timelineItems.value.length - 1; i >= 0; i--) {
-    if (timelineItems.value[i].kind === 'text') return i
+/** 过程组 key 带 epoch：整轮收起触发组重挂载，内部展开态复位；DOM 仍保留（hidden）可被查找。 */
+function rowKeyOf(row: AssistantFlowRow): string {
+  return row.kind === 'process' ? `${row.key}:${processEpoch.value}` : row.key
+}
+
+const turnProcessLabel = computed(() => {
+  if (props.message.streamState === 'error') return '处理失败'
+  if (props.message.aborted) return '已停止'
+  const duration = props.message.durationMs
+  if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) {
+    return `已完成，用时 ${formatRunDuration(duration)}`
   }
-  return -1
+  return '已完成'
+})
+
+const turnProcessAnnouncement = computed(() => {
+  if (props.message.streamState === 'error') return '处理失败'
+  if (props.message.aborted) return '已停止'
+  return '已完成'
 })
 
 /** 可回滚的文件写入摘要（模板 filter 移入 script）：仅含 versionId 的条目才渲染「恢复此版本」，
  *  computed 缓存避免每次重渲染都新建过滤数组 */
 const rollbackableFileChanges = computed(() => (props.message.fileChanges ?? []).filter(change => Boolean(change.versionId)))
-
-/** 分段 markdown 缓存（按时间线索引，记录上次渲染的源文本）：时间线仅追加，历史文本段
- *  内容定格——流式期间每 token 仅尾段重渲 markdown，历史段直接复用。
- *  尾段再按字符步长合帧：markdown 解析随文本长度线性增长，逐 token 重解析是 O(n²)；
- *  未达到步长且仍是同一前缀时沿用上一次 HTML（流式视觉上仍是连续输出，收尾时 isStreaming
- *  转 false 会强制渲染最终全文，不会留下半步长的旧 HTML）。 */
-const segmentHtmlCache = new Map<number, { text: string; html: string }>()
-function renderSegment(idx: number, text: string): string {
-  const cached = segmentHtmlCache.get(idx)
-  if (cached && cached.text === text) return cached.html
-  if (
-    cached
-    && props.isStreaming
-    && text.startsWith(cached.text)
-    && text.length - cached.text.length < C().editor.chatStreamMarkdownMinChars
-  ) {
-    return cached.html
-  }
-  const html = renderMarkdown(text)
-  segmentHtmlCache.set(idx, { text, html })
-  return html
-}
 
 // ── 聊天气泡内 mermaid 渲染（对齐 EditorCanvas markdown 预览的接线：防抖 + 主题跟随）──
 // renderMarkdown 把 ```mermaid 围栏输出为 .mermaid-diagram 容器（pre 源文本），
@@ -384,6 +413,25 @@ function copyContent() {
 .user-bubble { max-width: 100%; padding: var(--ink-sp-2) var(--ink-sp-3); border-radius: var(--ink-radius-lg); border-bottom-right-radius: var(--ink-radius-micro); background: var(--ink-surface-chip); }
 /* AI 回复：无气泡——全宽文档流，与用户消息的色块形成节奏，长回复可读性优先 */
 .ai-bubble { position: relative; flex: 1 1 auto; min-width: 0; padding: var(--ink-sp-1) 0 var(--ink-sp-2); }
+/* 对齐 Harness Flow 间距：过程行默认 4px；回复四周 12px；整轮控件之后 16px。 */
+.assistant-flow { display: flex; flex-direction: column; min-width: 0; }
+.assistant-flow > * + * { margin-top: 4px; }
+.assistant-flow > .reply { margin-top: 12px; }
+.assistant-flow > .reply:first-child { margin-top: 0; }
+.assistant-flow > .reply + * { margin-top: 12px; }
+.assistant-flow > .process-group[hidden] { display: none !important; }
+.assistant-flow > .turn-process + .reply,
+.assistant-flow > .turn-process + .process-group[hidden] + .reply { margin-top: 16px; }
+.assistant-flow > .turn-process + .process-group { margin-top: 16px; }
+/* 整轮过程控件（Harness TurnProcessNodeView：33px 高、底部细线、14px 次级文字、展开旋转箭头） */
+.turn-process { box-sizing: border-box; display: flex; align-items: center; width: 100%; min-width: 0; height: 33px; padding: 0 0 8px; border: 0; border-bottom: 0.5px solid var(--ink-line-strong); background: none; color: var(--ink-text-sub); font: inherit; font-size: var(--ink-fs-lg); line-height: 24px; text-align: left; cursor: pointer; transition: color 100ms ease; }
+.turn-process:disabled { cursor: default; }
+.turn-process:not(:disabled):hover { color: var(--ink-text); }
+.turn-process:focus-visible { outline: 2px solid var(--ink-accent); outline-offset: -2px; }
+.turn-process-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-process-chevron { flex: none; width: 14px; height: 14px; margin-left: 4px; color: inherit; transition: transform 100ms ease; }
+.turn-process[data-open] .turn-process-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .turn-process, .turn-process-chevron { transition: none; } }
 .message-content { white-space: normal; }
 /* 用户气泡保留原始换行（Shift+Enter 输入的 \n 需原样呈现）；AI 气泡走 markdown 渲染不受影响 */
 .user-bubble .message-content { white-space: pre-wrap; }

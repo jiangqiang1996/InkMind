@@ -20,6 +20,7 @@ import { join, relative, sep } from 'node:path'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, type ElectronSession } from './helpers/electron-session'
 import { seedRealModelConfig } from './helpers/real-model'
 import { allowApprovalIfAsked } from './helpers/approval'
+import { waitForProcessRowVisible } from './helpers/chat-process'
 import {
   confirmActionCard,
   expandTreeDir,
@@ -145,7 +146,7 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
   // 技能加载 → 成功工具行（加载技能；只认成功态，模型可能先走错一次再纠正）
   const skillToolRow = panel.locator('.tool-row[data-state="ok"]').filter({ hasText: toolLabels.skill ?? '加载技能' }).last()
   await waitForRowWithQuestions(skillToolRow, panel, 240_000)
-  await expect(skillToolRow).toBeVisible()
+  await waitForProcessRowVisible(skillToolRow, panel, 30_000)
 
   // 读取技能包内参考资源（read 工具的读范围放行绑定技能目录；只认 checklist.md 的成功行，
   // 避免把模型早先误读 references 目录/工作空间根路径的失败行当成最终结果）
@@ -154,7 +155,7 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
     .filter({ hasText: 'checklist.md' })
     .last()
   await waitForRowWithQuestions(readRow, panel, 240_000)
-  await expect(readRow).toBeVisible()
+  await waitForProcessRowVisible(readRow, panel, 30_000)
 
   // run_skill_script 在默认 workspace-write 档下需要一次人工批准：先闭环审批再等工具终态
   await allowApprovalIfAsked(panel)
@@ -162,7 +163,7 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
   // 执行技能脚本（run_skill_script 的清单声明 + 子进程链路）
   const scriptRow = panel.locator('.tool-row[data-state="ok"]').filter({ hasText: toolLabels.run_skill_script ?? '执行技能脚本' }).last()
   await waitForRowWithQuestions(scriptRow, panel, 240_000)
-  await expect(scriptRow).toBeVisible()
+  await waitForProcessRowVisible(scriptRow, panel, 30_000)
   await shot(page, '04-skill-tools.png')
 
   // 最终回答必须同时证明「读过参考文件」与「真的执行了脚本」：

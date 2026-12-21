@@ -750,21 +750,28 @@ test('渲染顺序合同：思考/正文/工具按执行序交错（mock 顺序�
   await panel.getByRole('button', { name: '发送' }).click()
   // 二轮收口（正文二到达即全序到岸）
   await expect(panel.locator('.chat-message.assistant').last()).toContainText('正文二', { timeout: 30_000 })
-  // 气泡直子序列 = 渲染顺序：工具行→思考→正文一→正文二（与工作台对话窗同口径）
+  // Harness 过程分组：工具/思考聚在同一过程组内，回复独立于组之后；整轮完成后过程默认折叠
   const snapshot = await panel.locator('.chat-message.assistant').last().evaluate(el => {
     const bubble = el.querySelector('.message-bubble')
-    if (!bubble) return { order: 'missing-bubble', html: el.innerHTML.slice(0, 1200) }
-    const order = [...bubble.children].flatMap(child => {
-      if (child.classList.contains('reasoning-row')) return ['think']
+    const flow = bubble?.querySelector('.assistant-flow')
+    if (!bubble || !flow) return { order: 'missing-flow', html: el.innerHTML.slice(0, 1200) }
+    const order = [...flow.children].flatMap(child => {
+      if (child.classList.contains('process-group')) {
+        const members = [...child.querySelectorAll('.process-group-member')].map(member => {
+          if (member.querySelector('.tool-row')) return 'tool'
+          if (member.querySelector('.reasoning-row')) return 'think'
+          return 'member'
+        })
+        return [`process(${members.join('+')})`]
+      }
       if (child.classList.contains('message-content')) return [`text:${(child.textContent ?? '').slice(0, 3)}`]
-      if (child.classList.contains('tool-row')) return ['tool']
       return []
     }).join(',')
-    // 失败诊断：直子「class|文本前 40 字」摘要（HTML 过长，摘要足够定位结构差异）
-    const structure = [...bubble.children]
+    // 失败诊断：流程层「class|文本前 40 字」摘要（HTML 过长，摘要足够定位结构差异）
+    const structure = [...flow.children]
       .map(child => `${child.className.split(' ')[0]}|${(child.textContent ?? '').replace(/\s+/g, ' ').slice(0, 40)}`)
       .join('\n')
     return { order, html: structure }
   })
-  expect(snapshot.order, `气泡直子结构：\n${snapshot.html}`).toBe('tool,think,text:正文一,text:正文二')
+  expect(snapshot.order, `助手流程结构：\n${snapshot.html}`).toBe('process(tool+think),text:正文一,text:正文二')
 })

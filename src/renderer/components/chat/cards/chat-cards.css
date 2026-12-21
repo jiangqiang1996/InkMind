@@ -1,134 +1,162 @@
 /* 会话事件卡片共享样式（右侧对话框 / 浮窗助手 / 子代理内部会话同构使用）
-   对齐 dsh-web DisclosureRow 几何：Think 行与工具行是 24px 单行披露行 ——
-   [图标] 标题 [2×2 分隔点] [单行截断摘要]，整行点击展开，展开后摘要仍内联保留。
-   唯一权威定义：ThinkCard / ToolCallCard / SubAgentCard 共同 import。 */
+   对齐 DeepSeek Harness 桌面端 ui-chat 的披露行几何：
+   - DisclosureRow：24px 单行 [16px leading 图标/箭头] + 6px 间距 + 标题/摘要（13px 次级字阶）；
+   - ReasoningRow：思考图标 → 悬停/展开变箭头，折叠态摘要单行截断，展开正文紧凑 Markdown；
+   - ToolRow：图标 + 标题 + 2×2 分隔点 + 单行摘要，展开为 IN/OUT 卡。 */
 
 /* ── 披露行（ReasoningRow / ToolRow 共用骨架） ── */
 .disclosure-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--ink-sp-1);
+  gap: 0;
+  width: 100%;
   min-width: 0;
-  min-height: 24px;
-  padding: var(--ink-sp-0) var(--ink-sp-1);
+  height: 24px;
+  padding: 0;
   border: 0;
-  border-radius: var(--ink-radius-sm);
   background: transparent;
   color: var(--ink-text-sub);
-  font-size: var(--ink-fs-xs);
+  font: inherit;
+  font-size: var(--ink-fs-base);
+  line-height: 24px;
+  text-align: left;
   cursor: pointer;
   overflow: hidden;
-  text-align: left;
-  width: 100%;
+  transition: color 100ms ease;
 }
-.disclosure-row:hover { background: var(--ink-surface-hover); }
+.disclosure-row:hover { color: var(--ink-text); }
 .disclosure-row:focus-visible { outline: 2px solid var(--ink-accent); outline-offset: -2px; }
+.disclosure-row.is-disabled { cursor: default; }
 
-/* 展开指示箭头（dsh-web chevron：展开旋转 90°） */
-.disclosure-chevron {
-  flex: 0 0 auto;
+/* 行首 16px 图标盒（Harness DisclosureRow.leading：图标 14px，悬停切换箭头） */
+.disclosure-leading {
+  position: relative;
+  flex: none;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  color: inherit;
+}
+.disclosure-leading > * {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: opacity 100ms ease;
+}
+.leading-icon { opacity: 1; }
+.leading-chevron { opacity: 0; }
+.disclosure-row:hover .leading-icon,
+.disclosure-row:focus-visible .leading-icon { opacity: 0; }
+.disclosure-row:hover .leading-chevron,
+.disclosure-row:focus-visible .leading-chevron { opacity: 1; }
+.disclosure-row[aria-expanded='true'] .leading-icon { opacity: 0; }
+.disclosure-row[aria-expanded='true'] .leading-chevron { opacity: 1; }
+
+/* 兼容旧工具行/子会话视图的 › 箭头：与 leading 同几何 */
+.disclosure-chevron {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
   transition: transform var(--ink-duration-fast) var(--ink-ease-out);
 }
 .disclosure-row[aria-expanded='true'] .disclosure-chevron { transform: rotate(90deg); }
 
-/* 标题（dsh-web：常规字重，非加粗） */
-.disclosure-title { flex: 0 0 auto; color: var(--ink-text-sub); font-weight: 400; }
+/* 标题（Harness：常规字重、13px/24px、继承行色） */
+.disclosure-title { flex: 0 0 auto; color: inherit; font-weight: 400; font-size: var(--ink-fs-base); line-height: 24px; }
 
-/* 2×2 分隔点（dsh-web separator） */
+/* 2×2 分隔点（Harness separator：margin 0 8px） */
 .disclosure-sep {
   flex: none;
   width: 2px;
   height: 2px;
+  margin: 0 8px;
   border-radius: 1px;
   background: var(--ink-text-disabled);
 }
 
-/* 摘要：单行截断（running 态 data-follow-end 改 clip 跟随行尾） */
+/* 摘要：单行截断（running 态右缘 48px 渐隐，对应 Harness summary[data-streaming]） */
 .disclosure-summary {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink-text-sub);
-  font-size: var(--ink-fs-xs);
+  color: inherit;
+  font-size: var(--ink-fs-base);
   line-height: 24px;
+  white-space: nowrap;
+}
+.disclosure-summary-text {
+  display: block;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.disclosure-summary[data-follow-end] { text-overflow: clip; }
+.disclosure-summary[data-streaming] {
+  mask-image: linear-gradient(to right, var(--ink-text) calc(100% - 48px), transparent);
+}
+.disclosure-summary[data-streaming] .disclosure-summary-text { overflow: visible; text-overflow: clip; }
 /* 失败行折叠摘要（ToolCallCard .failed 绑定）：error 色，与 .io-text[data-error] 同约定 */
 .disclosure-summary.failed { color: var(--ink-error); }
 
-/* running 扫光（dsh-web sweep：300px 光带从左掠过，2.6s 循环）
-   光带由 background-position 定位在行左侧外，动画仅位移 transform（不触发 layout）：
-   0% 光带在 [-300px, 0]，终态 translateX(calc(100% + 300px)) 使光带完全掠出右缘。 */
-@keyframes ink-disclosure-sweep {
-  0% { transform: translateX(0); }
-  90%, 100% { transform: translateX(calc(100% + 300px)); }
+/* 运行中文字微光（TextShimmer 等效实现：渐变随文字裁剪移动） */
+.text-shimmer {
+  background: linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 30%, transparent) 50%, currentColor 65%, currentColor 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: ink-text-shimmer 2.2s linear infinite;
 }
-[data-state='running'] .disclosure-row::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ink-bg-sub) 60%, transparent) 55%, transparent 100%) no-repeat -300px 0 / 300px 100%;
-  animation: ink-disclosure-sweep 2.6s ease-out infinite;
-  pointer-events: none;
+@keyframes ink-text-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  /* 彻底移除光带：仅 animation: none 会让静态光带常驻覆盖行首内容 */
-  [data-state='running'] .disclosure-row::after { content: none; animation: none; }
+  .text-shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; }
 }
 
-/* ── 本轮执行标识（dsh-web TurnStatus：文字微光扫过 + 15s 后的时钟） ──
-   覆盖首 token 等待/深度思考/工具执行/流式输出全程，不随分步闪断。 */
+/* ── 本轮执行标识（对齐 Harness RunningStatus：深蓝主题色 + 鲸尾 + 微光耗时行） ── */
 .turn-status {
   align-self: flex-start;
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  gap: 6px;
+  min-height: 28px;
+  margin-top: 4px;
   color: var(--ink-accent);
-  font-size: var(--ink-fs-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  animation: ink-turn-status-pulse 1.8s ease-in-out infinite;
+  font-size: var(--ink-fs-base);
+  line-height: 22px;
+  user-select: none;
 }
-.turn-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin-right: var(--ink-sp-1);
-  border-radius: var(--ink-radius-pill);
-  background: var(--ink-accent);
+.turn-status-icon {
+  display: inline-flex;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
 }
-.turn-status-clock {
-  margin-left: var(--ink-sp-2);
-  color: var(--ink-text-sub);
-  font-size: var(--ink-fs-xs);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-@keyframes ink-turn-status-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .turn-status { animation: none; }
-}
+.turn-status-text { min-width: 0; font-variant-numeric: tabular-nums; }
 
-/* ── Think 正文（dsh-web .thinkBody：无卡片盒、无高度上限，随正文流） ── */
+/* ── Think 正文（Harness ReasoningRow thinkBody：标题起点 22px 缩进，紧凑 Markdown） ── */
 .think-body {
-  /* 22px 左缩进：对齐披露行图标+标题的视觉缩进，间距梯度无对应 token，保留字面量 */
-  padding: var(--ink-sp-0) 0 var(--ink-sp-0) 22px;
+  padding: 4px 0 4px 22px;
+  min-width: 0;
   color: var(--ink-text-sub);
-  font-size: var(--ink-fs-xs);
-  line-height: 24px;
-  white-space: pre-wrap;
+  font-size: var(--ink-fs-base);
+  line-height: 20px;
   word-break: break-word;
 }
 
-/* ── 工具行展开体：IN/OUT 卡（dsh-web ioCard，150px 内部滚动） ── */
+/* ── 工具行展开体：IN/OUT 卡（150px 内部滚动） ── */
 .tool-body-wrap { display: flex; flex-direction: column; }
 .io-card {
   display: flex;
@@ -177,7 +205,7 @@
 }
 .io-text[data-error] { color: var(--ink-error); }
 
-/* ── 子代理/思考卡共用盒模型（agent-card 家族：SubAgentCard/ThinkCard 消费） ── */
+/* ── 子代理/思考卡共用盒模型（SubAgentCard 消费；Thinking 行已改为 Harness 无卡片披露行） ── */
 .agent-card {
   margin-top: var(--ink-sp-2);
   padding: var(--ink-sp-2);

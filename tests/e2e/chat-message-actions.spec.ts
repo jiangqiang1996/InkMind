@@ -28,6 +28,7 @@ import { closeElectronSession, e2eResultsRoot, launchElectronSession, type Elect
 import { createNovelViaUI, novelDir, NOVEL_SETUP_TIMEOUT_MS } from './helpers/workspace'
 import { encryptTestSecret } from './helpers/mock-credentials'
 import { readFactoryJson } from './fixtures/factory-json'
+import { expandChatProcess } from './helpers/chat-process'
 import {
   createScriptedModelServer,
   isRateLimitErrorText,
@@ -501,7 +502,8 @@ test.describe('消息操作语义', () => {
     await freshSession(page)
     await round(page, '【思考】请回答')
     const assistant = assistantBubbles(page).last()
-    // 思考卡已渲染（证明推理确实存在于消息里，而不是只写在回复文本中）
+    // Harness 默认标准模式：整轮完成后过程折叠、组正文默认收起；展开后校验思考行确实渲染
+    await expandChatProcess(assistant)
     await expect(assistant.locator('.reasoning-row')).toContainText('思考原文')
 
     // 悬停条只有复制；右键菜单只有复制项

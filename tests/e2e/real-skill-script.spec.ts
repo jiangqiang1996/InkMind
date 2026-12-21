@@ -17,6 +17,7 @@ import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '..
 import { seedRealModelConfig } from './helpers/real-model'
 import { allowApprovalIfAsked } from './helpers/approval'
 import { readFactoryAgentLabels, type FactoryAgentLabels } from './fixtures/factory-json'
+import { waitForProcessRowVisible } from './helpers/chat-process'
 let AGENT: FactoryAgentLabels
 
 /** 环境注入的 provider 目标；未配置时整组跳过。 */
@@ -117,7 +118,7 @@ test('SKILL-SCRIPT-01: 写作代理调用 run_skill_script 执行格式检查脚
 
   // 工具行进入成功终态（running→ok；超时/失败会落 error 态并在摘要含「超时」）
   const toolRow = panel.locator('.tool-row').filter({ hasText: '执行技能脚本' }).first()
-  await expect(toolRow).toBeVisible({ timeout: 120_000 })
+  await waitForProcessRowVisible(toolRow, panel, 120_000)
   await expect(toolRow).toHaveAttribute('data-state', 'ok', { timeout: 180_000 })
 
   // 展开工具行核对输出：runner 结果 JSON { exitCode, stdout, stderr }，stdout 为技能脚本自身的 JSON。
