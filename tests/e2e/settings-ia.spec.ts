@@ -485,8 +485,9 @@ test('F2: 建议面板单行工具栏与收敛行高、选择器 small 档、逐
 test('F3: 技能面板卸载钮 small 档、名称 600 字重', async () => {
   await gotoPanel('技能管理')
   const panel = settings.locator('.skill-panel')
-  // 工作空间种子出厂技能：清单行在场（空态仅未种子工作空间出现，不在此断言）
-  const item = panel.locator('.skill-item').first()
+  // 技能按通用/全局/小说/剧本分标签展示（默认小说）：只在当前可见分类取首行，隐藏分类的 DOM 行不可见
+  await panel.locator('[data-testid="skill-category-tab-novel"]').click()
+  const item = panel.locator('[data-testid="skill-category-novel"] .skill-item').first()
   await expect(item).toBeVisible({ timeout: 15_000 })
   const weight = await panel.locator('.skill-name').first().evaluate(el => getComputedStyle(el).fontWeight)
   expect(Number(weight)).toBeGreaterThanOrEqual(600)

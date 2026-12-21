@@ -1359,5 +1359,40 @@ describe('chat store — 会话轮换闸', () => {
     resolve({ rotated: true })
     await clearing
   })
+
+  it('后台续行轮：首个早到事件建合成承载气泡，后续事件归并同一消息且收尾不改写宿主状态', async () => {
+    const { store } = await freshChat()
+    store.setNovelId('novel-bg-turn-events')
+    const bgTaskId = `${C().paths.backgroundTurnTaskPrefix}bg-session:1`
+
+    store.appendDelta('续行正文', bgTaskId)
+    const created = store.messages.find(item => item.taskId === bgTaskId)
+    expect(created).toMatchObject({ role: 'assistant', content: '续行正文', streamState: 'streaming' })
+
+    // 同一任务再来正文/思考/工具/子会话/压缩：复用已有消息而非重复新建
+    store.appendDelta(' 继续', bgTaskId)
+    store.appendReasoning({ taskId: bgTaskId, delta: '推理' })
+    store.appendToolEvent({ taskId: bgTaskId, tool: 'read', phase: 'start', callId: 'c1' })
+    store.appendSubSessionEvent({ taskId: bgTaskId, subTaskId: 'sub1', agentId: 'novel-writer', phase: 'start' })
+    store.appendCompaction({
+      sessionId: store.sessionId,
+      taskId: bgTaskId,
+      compactionId: 'cmp-1',
+      shadowedCount: 2,
+      shadowedTokens: 100,
+      provider: 'p1',
+      model: 'm1',
+    })
+    expect(store.messages.filter(item => item.taskId === bgTaskId)).toHaveLength(1)
+    expect(created?.content).toBe('续行正文 继续')
+
+    // 普通前缀不建合成气泡（沿用早到缓冲）；后台任务收尾不改写宿主 chatState/activeTaskId
+    store.appendDelta('普通任务正文', 'plain-task-1')
+    expect(store.messages.some(item => item.taskId === 'plain-task-1')).toBe(false)
+    expect(store.markStreamingDone(bgTaskId, 'stop')).toBe(true)
+    expect(store.activeTaskId).toBeNull()
+    expect(store.chatState).toBe('idle')
+    store.flushPersistTranscript()
+  })
 })
 

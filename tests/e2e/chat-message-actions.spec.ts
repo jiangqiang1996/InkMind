@@ -178,14 +178,27 @@ async function freshSession(page: Page): Promise<void> {
   await expect(page.locator('.chat-message')).toHaveCount(0, { timeout: 20_000 })
 }
 
-/** 发一轮并等助手回复落定；返回助手文本与错误文本（互斥，二者其一） */
-async function sendRound(page: Page, text: string): Promise<{ reply: string; error: string }> {
+/** 输入并发送（含受控输入兜底）：会话刚轮换时受控 n-input 偶发忽略程序化 fill
+ *  （按钮保持禁用、输入框回滚为空）；此时改用真实键入路径确保输入进入 Vue 状态 */
+async function fillAndSend(page: Page, text: string): Promise<void> {
   const input = page.locator('.chat-input textarea').first()
   await input.waitFor({ state: 'visible', timeout: 20_000 })
+  const sendBtn = page.locator('.send-btn').first()
+  await input.fill(text)
+  if (!(await sendBtn.isEnabled())) {
+    await input.click()
+    await input.press('Control+a')
+    await input.pressSequentially(text)
+  }
+  await expect(sendBtn).toBeEnabled({ timeout: 10_000 })
+  await sendBtn.click()
+}
+
+/** 发一轮并等助手回复落定；返回助手文本与错误文本（互斥，二者其一） */
+async function sendRound(page: Page, text: string): Promise<{ reply: string; error: string }> {
   const assistants = page.locator('.chat-message.assistant')
   const before = await assistants.count()
-  await input.fill(text)
-  await page.locator('.send-btn').first().click()
+  await fillAndSend(page, text)
   await expect(page.locator('.chat-message.user').last()).toContainText(text)
   await expect.poll(async () => assistants.count(), { timeout: 120_000 }).toBeGreaterThan(before)
   // 回合收口：中止钮出现后消失（与 dsh-stack 同口径，回合完成的唯一可靠信号）
@@ -427,8 +440,7 @@ test.describe('消息操作语义', () => {
 
     // 可删可改：清空后输入新文本发送成功，从回退点继续
     await input.fill('')
-    await input.fill('回退后的新内容')
-    await page.locator('.send-btn').first().click()
+    await fillAndSend(page, '回退后的新内容')
     await expect(userBubbles(page).filter({ hasText: '回退后的新内容' })).toHaveCount(1, { timeout: 30_000 })
     await expect(page.locator('.chat-message').filter({ hasText: '将被回退的内容' })).toHaveCount(0)
     await expect(page.locator('.abort-btn')).toHaveCount(0, { timeout: 120_000 })
@@ -489,7 +501,9 @@ test.describe('消息操作语义', () => {
     await expect.poll(requestsOfProbe, { timeout: 5_000 }).toBe(1)
 
     // 发送回填草稿：新会话首次发送后正常建会话，模型收到同一提示词
-    await page.locator('.send-btn').first().click()
+    const sendBtn = page.locator('.send-btn').first()
+    await expect(sendBtn).toBeEnabled({ timeout: 10_000 })
+    await sendBtn.click()
     await expect(userBubbles(page).filter({ hasText: '分支首条原文' })).toHaveCount(1, { timeout: 30_000 })
     await expect.poll(async () => assistantBubbles(page).count(), { timeout: 60_000 }).toBe(1)
     await expect(page.locator('.abort-btn')).toHaveCount(0, { timeout: 120_000 })
@@ -638,9 +652,7 @@ test.describe('消息操作语义', () => {
   test('MA-10 忙碌置灰：流式期间四动作置灰（复制可用），回合结束后恢复', async () => {
     const page = await openWorkspace()
     await freshSession(page)
-    const input = composerInput(page)
-    await input.fill('【慢速】忙碌置灰探针')
-    await page.locator('.send-btn').first().click()
+    await fillAndSend(page, '【慢速】忙碌置灰探针')
     await expect(page.locator('.abort-btn')).toBeVisible({ timeout: 20_000 })
     const bubble = userBubbles(page).last()
     await expect(bubble).toContainText('【慢速】忙碌置灰探针')

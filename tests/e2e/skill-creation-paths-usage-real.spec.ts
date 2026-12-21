@@ -247,7 +247,7 @@ test('SK-C 安装途径：设置页从目录安装 → 小说对话直接使用'
   const settings = await opened
   await expect(settings.locator('.settings-layout')).toBeVisible({ timeout: 30_000 })
   await settings.locator('[data-testid="settings-nav-skills"]').click()
-  await expect(settings.locator('.skill-item').first()).toBeVisible({ timeout: 20_000 })
+  await expect(settings.locator('.skill-item:visible').first()).toBeVisible({ timeout: 20_000 })
   await mockAppDialogs(session.app, null, [sourceRoot])
   await settings.getByRole('button', { name: /从目录安装|安装/ }).first().click()
   // 安装完成的界面信号 = 技能行出现；行内「目录」弹窗展示新装技能包的树（树在打开时现读，无陈旧快照）

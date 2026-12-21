@@ -1,4 +1,5 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -281,10 +282,66 @@ export async function launchElectronSession(name: string, configOverrides: Recor
   }
 }
 
+/** 优雅关闭预算（Playwright app.close 无超时，主进程退出挂死会吃掉整段 afterAll 预算）。
+ *  主进程清理在 1s 内完成（日志可见），剩余耗时是 Electron/Chromium 子进程树收尾：
+ *  宿主机满载时实测可超过 60s（全量串行套件中偶发 60s+），给足 120s 余量；
+ *  超预算仍显式 taskkill 整树并抛错，不静默放行。 */
+const ELECTRON_CLOSE_TIMEOUT_MS = 120_000
+/** 强杀兜底后等待进程退出事件的预算 */
+const ELECTRON_KILL_WAIT_MS = 5_000
+
+async function closeElectronApp(app: ElectronApplication): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const closed = app.close().then(() => 'closed' as const, () => 'closed' as const)
+  const timeout = new Promise<'timeout'>(resolve => {
+    timer = setTimeout(() => resolve('timeout'), ELECTRON_CLOSE_TIMEOUT_MS)
+  })
+  const outcome = await Promise.race([closed, timeout])
+  if (timer) clearTimeout(timer)
+  if (outcome === 'closed') return
+  // 优雅关闭超预算：强杀进程树并等待退出事件，随后由调用方继续清理临时目录并显式抛错，
+  // 避免单个退出异常吞掉整个 afterAll 预算并在稳定失败时伪装成通过。
+  // Windows 上 Playwright 经 cmd.exe shell 启动 Electron（app.process() 的 PID 是 cmd 包装进程），
+  // 直接 child.kill 只杀 cmd 会留下孤儿 Electron 主进程与渲染子进程污染后续用例——必须 taskkill /T 整树。
+  console.warn(`[e2e] Electron 进程 ${ELECTRON_CLOSE_TIMEOUT_MS}ms 内未优雅退出，强制结束进程`)
+  const child = app.process()
+  await new Promise<void>(resolve => {
+    let settled = false
+    const done = (): void => { if (!settled) { settled = true; resolve() } }
+    const killTimer = setTimeout(done, ELECTRON_KILL_WAIT_MS)
+    child.once('exit', () => { clearTimeout(killTimer); done() })
+    try {
+      if (child.exitCode !== null || child.killed) {
+        done()
+        return
+      }
+      if (process.platform === 'win32' && typeof child.pid === 'number') {
+        spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      } else {
+        child.kill('SIGKILL')
+      }
+    } catch {
+      done()
+    }
+  })
+  throw new Error(`Electron 进程在 ${ELECTRON_CLOSE_TIMEOUT_MS}ms 内未退出（已强制结束）`)
+}
+
 export async function closeElectronSession(session: ElectronSession | undefined): Promise<void> {
   if (!session) return
-  // close 与 rm 分别兜底（与 launch 失败路径一致）：close 抛错不再跳过临时目录清理，避免 Windows 下跨运行累积
-  await session.app.close().catch(() => undefined)
+  // close 失败不再静默吞错：保留现场与主进程日志供定位根因，清理交由人工；
+  // 真实错误在 afterAll 原样上抛（普通成功路径照常清理临时目录）
+  let closeError: unknown = null
+  try {
+    await closeElectronApp(session.app)
+  } catch (error) {
+    closeError = error
+  }
+  if (closeError !== null) {
+    // 关闭超时/失败保留现场与主进程日志供定位根因（清理交由人工或后续修复后回归）
+    console.error(`[e2e] Electron 关闭失败，保留取证目录：config=${dirname(session.configDir)} workspace=${session.workspaceRoot}`)
+    throw closeError
+  }
   if (!session.keepOnClose) {
     // 与 launch 失败路径同口径：Windows EBUSY 退避重试，末次失败告警泄漏路径而非静默吞错
     await rmWithRetry(dirname(session.configDir)).catch(err => console.warn('[e2e] 临时配置目录清理失败，路径泄漏待人工清理:', dirname(session.configDir), err))

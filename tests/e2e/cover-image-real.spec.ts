@@ -28,9 +28,9 @@ import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { readFactoryJson } from './fixtures/factory-json'
 import { dismissAgentSwitchConfirm } from './helpers/agent-switch-confirm'
 
-/** 封面代理显示名取出厂真源（agents.labels.publish）：显示名随需求演进（曾叫「封面提示词代理」），
+/** 封面代理显示名取出厂真源（agents.labels['novel-publish']）：显示名随需求演进（曾叫「封面提示词代理」），
  *  手抄副本会在改名后假红——与 think 标签夹具同一纪律。 */
-const COVER_AGENT_LABEL = (await readFactoryJson<{ agents: { labels: Record<string, string> } }>('constants.json')).agents.labels.publish
+const COVER_AGENT_LABEL = (await readFactoryJson<{ agents: { labels: Record<string, string> } }>('constants.json')).agents.labels['novel-publish']
 
 // ── 真实服务配置（环境变量注入，缺任一即整组 skip） ──
 const BASE_URL = (process.env.INKMIND_COVER_TEST_BASE_URL ?? '').trim()

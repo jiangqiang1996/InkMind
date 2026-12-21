@@ -499,7 +499,9 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     // 合成宿主（直执行卡委派无父对话任务）：子会话 start 相建流式助手消息承载 SubAgentCard（label 即正文），
     // 主通道早到事件（直接导入的实时输出）建空正文宿主供增量续写；非合成前缀任务沿用早到缓冲（行为不变）
     ensureStreamingMessage: (taskId, label) => {
-      if (!taskId.startsWith(C().globalAssistant.delegateParentTaskPrefix)) return
+      const syntheticDelegate = taskId.startsWith(C().globalAssistant.delegateParentTaskPrefix)
+      const backgroundTurn = taskId.startsWith(C().paths.backgroundTurnTaskPrefix)
+      if (!syntheticDelegate && !backgroundTurn) return
       if (findAssistantMessageByTaskId(taskId)) return
       messages.value.push({
         id: crypto.randomUUID(),

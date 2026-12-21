@@ -65,6 +65,10 @@ const SCRIPTS: Record<string, ScriptedCall> = {
   '【剧本:web】': { name: 'web_search', args: { queries: ['墨灵 测试查询'] } },
   '【剧本:mcp】': { name: 'mcp__probe__echo', args: { message: '墨灵MCP探针' } },
 }
+/** 子代理子会话最终答复标记：S4 断言父会话的结算通知完整带回该文本 */
+const SUBAGENT_CHILD_REPLY = '子代理探针回复：收到。'
+/** 官方 dsh-compaction-basic 摘要请求固定提示词（上下文压缩命令面 mock 判据） */
+const COMPACTION_PROMPT = 'You are performing a CONTEXT CHECKPOINT COMPACTION'
 /** 工具结果回传后的收束回复：OK/TOOL-ERROR 由真实工具结果内容是否含特征子串决定 */
 function settleText(toolName: string, toolText: string): string {
   const prefix = SETTLE_PREFIX[toolName] ?? '剧本收束'
@@ -149,12 +153,17 @@ function startMockServer(): Promise<http.Server> {
         const key = scriptKeyOf(userText)
         // 子代理结算通知作为新一轮 user 消息注入（dsh 0.3 异步委派）：本轮只确认结算内容，不再重放历史剧本
         const completionNotice = lastUserText.includes('Background subagent ') && lastUserText.includes('finished')
+        // 子代理子会话（新会话首条 user 为 Agent lead sent a message）：必须回固定最终答复，
+        // 不得因父会话遗留脚本标记或历史探针误走工具调用/上下文延续分支
+        const isSubagentChild = userTexts.some(t => t.includes('Agent lead sent a message:'))
+        // 上下文压缩摘要请求（/compact 命令面）：按官方 compaction 固定提示词识别，回短摘要供落盘
+        const isCompaction = userTexts.some(t => t.includes(COMPACTION_PROMPT))
         const base = { id: `chatcmpl-${Date.now()}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: parsed.model ?? 'test' }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
         const sse = (delta: Record<string, unknown>, finish: string | null, extra: Record<string, unknown> = {}) =>
           res.write(`data: ${JSON.stringify({ ...base, ...extra, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`)
         sse({ role: 'assistant', content: '' }, null)
-        if (key && !openCall && !completionNotice) {
+        if (key && !openCall && !completionNotice && !isSubagentChild && !isCompaction) {
           const call = SCRIPTS[key]
           sse({ tool_calls: [{ index: 0, id: `call-${Date.now()}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] }, 'tool_calls')
         } else {
@@ -163,17 +172,19 @@ function startMockServer(): Promise<http.Server> {
           const calledName = lastCallIdx >= 0
             ? ((messages[lastCallIdx] as { tool_calls?: Array<{ function?: { name?: string } }> }).tool_calls?.[0]?.function?.name ?? '')
             : ''
-          // 压缩请求（末条 user 是 compaction engine 指令）：必须回短摘要——回长文或回原文
-          // 会被官方压缩判为「无法产出有用摘要」（Compaction could not produce a useful summary）
-          const settle = lastUserText.includes('acting as a compaction engine')
+          // 压缩请求（官方 compaction 固定提示词）：必须回短摘要——回长文或回原文会被判为
+          // 「无法产出有用摘要」（Compaction could not produce a useful summary）
+          const settle = isCompaction
             ? '会话历史压缩摘要（mock）：关键决定、进展与未决事项已归纳。'
             : completionNotice
-              ? `子代理任务完成：${lastUserText.includes('自我介绍') ? 'OK' : 'TOOL-ERROR'}。`
-              : key
-                ? settleText(calledName || SCRIPTS[key].name, toolTexts)
-                : userText.includes('【剧本:bulk】')
-                  ? '批量载荷文本，用于构造可压缩历史。'.repeat(3000)
-                  : hasHistory ? 'CONTEXT_OK：上下文延续确认。' : '这是墨灵 mock 模型的回复（含自我介绍）。'
+              ? `子代理任务完成：${lastUserText.includes(SUBAGENT_CHILD_REPLY) ? 'OK' : 'TOOL-ERROR'}。`
+              : isSubagentChild
+                ? SUBAGENT_CHILD_REPLY
+                : key
+                  ? settleText(calledName || SCRIPTS[key].name, toolTexts)
+                  : userText.includes('【剧本:bulk】')
+                    ? '批量载荷文本，用于构造可压缩历史。'.repeat(3000)
+                    : hasHistory ? 'CONTEXT_OK：上下文延续确认。' : '这是墨灵 mock 模型的回复（含自我介绍）。'
           sse({ content: settle }, null)
           sse({}, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })
         }

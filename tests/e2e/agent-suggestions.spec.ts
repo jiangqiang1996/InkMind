@@ -7,7 +7,7 @@
  *   A3 设置页「代理快捷建议」面板改名保存并落盘（agent-suggestions.json）。
  *   A4 重开工作台后切换写作代理，空态展示自定义建议且点击原文发送。
  *   A5 悬浮窗绑定写作代理后空态同步展示该代理自定义建议。
- *   A6 自定义代理在设置窗登记建议后，小说窗口与列表页全局助手切到该代理即换集合（跨端同一表）。
+ *   A6 自定义代理按领域隔离进入对应选择器：设置窗登记建议后，小说窗与列表全局助手切到各自领域自定义代理即换集合（跨端同一表）。
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import http from 'node:http'
@@ -186,6 +186,9 @@ const CUSTOM_WRITER_FIRST = '武侠化续写当前章节'
 const CUSTOM_AGENT_ID = 'e2e-suggest'
 const CUSTOM_AGENT_NAME = '建议测试代理'
 const CUSTOM_AGENT_FIRST = '按我的规格改写第一章'
+const CUSTOM_GLOBAL_AGENT_ID = 'e2e-suggest-global'
+const CUSTOM_GLOBAL_AGENT_NAME = '建议测试全局代理'
+const CUSTOM_GLOBAL_FIRST = '按全局规格梳理大纲'
 
 test.beforeAll(async () => {
   AGENT = await readFactoryAgentLabels()
@@ -301,59 +304,75 @@ test.describe('代理空态快捷建议', () => {
     await expect(dock).toBeHidden()
   })
 
-  test('A6: 自定义代理在设置窗登记建议后，小说窗口与全局助手切换到该代理即换集合', async () => {
-    // 1) 设置窗新建自定义代理（作用域双端：小说工作台与列表页全局助手都进选择器）
+  test('A6: 自定义代理按领域隔离进入对应选择器，设置窗登记建议后切换即换集合', async () => {
+    // 1) 设置窗新建自定义代理（领域隔离：小说工作台与列表页全局助手各用本领域代理）
     const settingsOpened = session.app.waitForEvent('window')
     await workspace.locator('.topbar-btn[title="设置"]').click()
     const settingsWin = await settingsOpened
     await expect(settingsWin.locator('.settings-layout')).toBeVisible({ timeout: 20_000 })
-    await settingsWin.locator('.settings-nav-item').filter({ hasText: '自定义代理' }).click()
-    await expect(settingsWin.locator('.custom-agents-panel')).toBeVisible({ timeout: 10_000 })
-    const createAgentBtn = settingsWin.getByRole('button', { name: '新建自定义代理' })
-    await expect(createAgentBtn).toBeVisible({ timeout: 15_000 })
-    // n-modal card 弹窗的可及名落在内部 heading 上（对话框本身无名），按 .n-modal + 文案定位（同 provider-manual 口径）
     const form = settingsWin.locator('.n-modal').filter({ hasText: '新建自定义代理' })
-    // 重载下弹窗可能姗姗来迟（长跑第 N 次开窗时实测 >10s）：有界重试一次（与 dragConnect 同口径），仍不出现则失败
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      await createAgentBtn.click()
-      const appeared = await form.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true).catch(() => false)
-      if (appeared) break
+    /** 在设置窗创建自定义代理：domainLabel 为表单「领域」单选可见文案（内置默认小说） */
+    const createCustomAgent = async (id: string, name: string, domainLabel: string) => {
+      await settingsWin.locator('.settings-nav-item').filter({ hasText: '自定义代理' }).click()
+      await expect(settingsWin.locator('.custom-agents-panel')).toBeVisible({ timeout: 10_000 })
+      const createAgentBtn = settingsWin.getByRole('button', { name: '新建自定义代理' })
+      await expect(createAgentBtn).toBeVisible({ timeout: 15_000 })
+      // n-modal card 弹窗的可及名落在内部 heading 上（对话框本身无名），按 .n-modal + 文案定位（同 provider-manual 口径）
+      // 重载下弹窗可能姗姗来迟（长跑第 N 次开窗时实测 >10s）：有界重试一次（与 dragConnect 同口径），仍不出现则失败
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await createAgentBtn.click()
+        const appeared = await form.waitFor({ state: 'visible', timeout: 15_000 }).then(() => true).catch(() => false)
+        if (appeared) break
+      }
+      await expect(form).toBeVisible({ timeout: 5_000 })
+      await form.locator('.n-form-item').filter({ hasText: '代理 ID' }).locator('input').fill(id)
+      await form.locator('.n-form-item').filter({ hasText: '名称' }).locator('input').fill(name)
+      await form.locator('.n-form-item').filter({ hasText: '人设指令' }).locator('textarea').fill('你是短句风格的改写助手。')
+      // 领域：naive-ui n-radio 的原生 input 隐藏，点可见标签（值真源 agents.domainLabels）
+      if (domainLabel !== '小说代理') {
+        await form.locator('.n-radio').filter({ hasText: domainLabel }).click()
+      }
+      await form.getByRole('button', { name: '保存' }).click()
+      await expect(settingsWin.locator('.n-message').filter({ hasText: '自定义代理已保存' }).last()).toBeVisible({ timeout: 10_000 })
     }
-    await expect(form).toBeVisible({ timeout: 5_000 })
-    await form.locator('.n-form-item').filter({ hasText: '代理 ID' }).locator('input').fill(CUSTOM_AGENT_ID)
-    await form.locator('.n-form-item').filter({ hasText: '名称' }).locator('input').fill(CUSTOM_AGENT_NAME)
-    await form.locator('.n-form-item').filter({ hasText: '人设指令' }).locator('textarea').fill('你是短句风格的改写助手。')
-    // 作用域：naive-ui n-radio 的原生 input 隐藏，点可见标签（值真源 agents.scopeLabels.both = 双端）
-    await form.locator('.n-radio').filter({ hasText: '双端' }).click()
-    await form.getByRole('button', { name: '保存' }).click()
-    await expect(settingsWin.locator('.n-message').filter({ hasText: '自定义代理已保存' })).toBeVisible({ timeout: 10_000 })
-
-    // 2) 同窗「代理快捷建议」面板可编辑该自定义代理的集合（出厂种子取通用代理表）
-    await settingsWin.locator('.settings-nav-item').filter({ hasText: '代理快捷建议' }).click()
-    const suggestPanel = settingsWin.locator('.suggestions-panel')
-    await expect(suggestPanel).toBeVisible({ timeout: 10_000 })
-    await pickSelectOption(settingsWin, suggestPanel.locator('#agent-suggestions-agent'), CUSTOM_AGENT_NAME)
-    await expect(suggestPanel.locator('.action-item')).toHaveCount(GENERAL_SUGGESTIONS.length, { timeout: 10_000 })
-    await suggestPanel.locator('.action-item').first().locator('textarea').fill(CUSTOM_AGENT_FIRST)
-    await suggestPanel.getByRole('button', { name: '保存' }).click()
-    await expect(settingsWin.locator('.n-message').filter({ hasText: '代理快捷建议已保存' })).toBeVisible({ timeout: 10_000 })
+    /** 同窗「代理快捷建议」面板编辑指定代理首条建议并落盘 */
+    const configureFirstSuggestion = async (agentName: string, text: string) => {
+      await settingsWin.locator('.settings-nav-item').filter({ hasText: '代理快捷建议' }).click()
+      const suggestPanel = settingsWin.locator('.suggestions-panel')
+      await expect(suggestPanel).toBeVisible({ timeout: 10_000 })
+      await pickSelectOption(settingsWin, suggestPanel.locator('#agent-suggestions-agent'), agentName)
+      await expect(suggestPanel.locator('.action-item')).toHaveCount(GENERAL_SUGGESTIONS.length, { timeout: 10_000 })
+      await suggestPanel.locator('.action-item').first().locator('textarea').fill(text)
+      await suggestPanel.getByRole('button', { name: '保存' }).click()
+      await expect(settingsWin.locator('.n-message').filter({ hasText: '代理快捷建议已保存' }).last()).toBeVisible({ timeout: 10_000 })
+    }
+    await createCustomAgent(CUSTOM_AGENT_ID, CUSTOM_AGENT_NAME, '小说代理')
+    await createCustomAgent(CUSTOM_GLOBAL_AGENT_ID, CUSTOM_GLOBAL_AGENT_NAME, '全局助手')
+    await configureFirstSuggestion(CUSTOM_AGENT_NAME, CUSTOM_AGENT_FIRST)
+    await configureFirstSuggestion(CUSTOM_GLOBAL_AGENT_NAME, CUSTOM_GLOBAL_FIRST)
     const persisted = await readJson<Record<string, Array<{ text: string }>>>(
       join(session.workspaceRoot, '.inkmind', 'agent-suggestions.json'),
     )
     expect(persisted[CUSTOM_AGENT_ID][0]).toMatchObject({ text: CUSTOM_AGENT_FIRST })
+    expect(persisted[CUSTOM_GLOBAL_AGENT_ID][0]).toMatchObject({ text: CUSTOM_GLOBAL_FIRST })
     await settingsWin.close()
 
-    // 3) 小说窗口：切到自定义代理（有历史消息 → 二次确认；切换沿用跨代理上下文接力，
+    // 2) 小说窗口：切到领域为小说的自定义代理（有历史消息 → 二次确认；切换沿用跨代理上下文接力，
     //    消息不清空，空态建议要经「新建会话」清场才可见）
     await selectAgent(workspace, CUSTOM_AGENT_NAME)
+    await expect(workspace.locator('.workspace-panel.open .agent-select')).toContainText(CUSTOM_AGENT_NAME)
     const newSession = workspace.locator('.workspace-panel.open .panel-btn[title="新建会话"]')
     await newSession.click()
+    // 有历史消息时「新建会话」弹二次确认；空会话直接轮换（确认框语义由 agent-switch-confirm SW-04 专项覆盖）
     const newSessionDialog = workspace.locator('.n-dialog').filter({ hasText: '新建会话' })
-    await newSessionDialog.getByRole('button', { name: '新建会话', exact: true }).click()
-    await expect(newSessionDialog).toBeHidden({ timeout: 10_000 })
+    if (await newSessionDialog.waitFor({ state: 'visible', timeout: 2_000 }).then(() => true).catch(() => false)) {
+      await newSessionDialog.getByRole('button', { name: '新建会话', exact: true }).click()
+      await expect(newSessionDialog).toBeHidden({ timeout: 10_000 })
+    }
     await expectSuggestionsFirst(workspace.locator('.workspace-panel.open'), CUSTOM_AGENT_FIRST)
 
-    // 4) 列表页全局助手：跨窗口 customAgents 广播刷新选择器与建议表，切到该代理同样换集合
+    // 3) 列表页全局助手：跨窗口 customAgents/agentSuggestions 广播刷新选择器与建议表，
+    //    领域为全局的自定义代理进入全局助手选择器，切到即换集合
     const listWin = session.page
     const fab = listWin.locator('.ga-fab')
     if (!(await listWin.locator('.ga-panel').isVisible().catch(() => false))) {
@@ -361,8 +380,8 @@ test.describe('代理空态快捷建议', () => {
       await expect(listWin.locator('.ga-panel')).toBeVisible({ timeout: 10_000 })
     }
     const gaPanel = listWin.locator('.ga-panel')
-    await pickSelectOption(listWin, gaPanel.locator('.chat-panel-agent .agent-select'), CUSTOM_AGENT_NAME)
+    await pickSelectOption(listWin, gaPanel.locator('.chat-panel-agent .agent-select'), CUSTOM_GLOBAL_AGENT_NAME)
     // 全局助手会话为空：切到该代理即空态换集合（跨窗口广播已刷新选择器与建议表）
-    await expectSuggestionsFirst(gaPanel, CUSTOM_AGENT_FIRST)
+    await expectSuggestionsFirst(gaPanel, CUSTOM_GLOBAL_FIRST)
   })
 })

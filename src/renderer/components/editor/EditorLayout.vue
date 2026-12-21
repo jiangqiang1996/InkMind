@@ -4196,6 +4196,9 @@ function handleExternalTreeChanged(payload: { changedPaths?: string[] }): void {
 /** 把一批磁盘变更路径收敛到已打开的文本标签（干净→覆盖；脏→仅分叉提示；原路径不存在→自动关闭） */
 async function syncOpenTabsFromDisk(paths: string[]): Promise<void> {
   for (const path of paths) {
+    // 用户主动重命名/移动在途：旧路径已从磁盘消失，但标签即将由 remapOpenedTab 迁移，
+    // 此时按缺失关闭旧标签会吞掉迁移目标（remappingPaths 与 reconcile 同为源路径保护）
+    if (isRemappingPath(path)) continue
     // 图片标签：重挂预览组件重读磁盘（没有可写缓冲，也不需要分叉裁决）
     if (editor.tabs.some(tab => tab.kind === 'image' && tab.path === path)) {
       imageRevisions[path] = (imageRevisions[path] ?? 0) + 1

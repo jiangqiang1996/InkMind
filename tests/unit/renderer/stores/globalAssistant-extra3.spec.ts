@@ -97,6 +97,20 @@ describe('globalAssistant store — 合成宿主早退与关窗收口留痕', ()
     expect(hosts[0].streamState).toBe('streaming')
   })
 
+  it('后台续行轮前缀早到 delta 同样建合成宿主（异步子代理结算通知上屏）', async () => {
+    setupInkmindMock()
+    const store = useGlobalAssistantStore()
+    const taskId = `${C().paths.backgroundTurnTaskPrefix}bg-session:1`
+
+    store.handleTextDelta({ taskId, delta: '后台续行', cumulativeOffset: 4 })
+    store.handleTextDelta({ taskId, delta: '完成', cumulativeOffset: 6 })
+
+    const hosts = store.messages.filter(message => message.taskId === taskId)
+    expect(hosts).toHaveLength(1)
+    expect(hosts[0].content).toContain('后台续行完成')
+    expect(hosts[0].streamState).toBe('streaming')
+  })
+
   it('导入不再有独立收口面：关窗只冲刷转录（导入由对话轮与启动自愈收口）', async () => {
     setupInkmindMock()
     const store = useGlobalAssistantStore()

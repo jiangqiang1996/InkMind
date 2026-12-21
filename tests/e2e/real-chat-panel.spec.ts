@@ -244,7 +244,7 @@ async function launchWorkspace(name: string) {
   workspace = await opened
   await expect(workspace.locator('.workspace-shell')).toBeVisible({ timeout: 20_000 })
 
-  // 展开右侧面板并等待代理列表就绪（currentAgent=general 是发消息的前提）
+  // 展开右侧面板并等待代理列表就绪（currentAgent=novel-general 是发消息的前提）
   if (await workspace.locator('.workspace-panel.open').count() === 0) {
     await workspace.getByRole('button', { name: 'AI 助手' }).click()
   }
@@ -328,10 +328,10 @@ test.describe('会话A：面板结构与错误-重试-多轮闭环', () => {
     const panel = workspace.locator('.workspace-panel.open')
     await expect(panel).toBeVisible()
     await expect(panel.locator('.agent-select')).toBeVisible()
-    // 空态建议条数取出厂真源（defaultAgentSuggestions.general）：条数随产品演进（曾为 3），
+    // 空态建议条数取出厂真源（defaultAgentSuggestions['novel-general']）：条数随产品演进（曾为 3），
     // 手抄数字会在新增建议后假红
     const suggestions = await readFactoryAgentSuggestions()
-    await expect(panel.locator('.chat-empty-suggestions button')).toHaveCount(suggestions.general!.length)
+    await expect(panel.locator('.chat-empty-suggestions button')).toHaveCount(suggestions['novel-general']!.length)
     await expect(panel.locator('.chat-textarea textarea')).toBeEnabled()
     // 关闭/重开面板（面板按钮与 Ctrl+J 快捷键）
     await panel.getByTitle('收起面板').click()

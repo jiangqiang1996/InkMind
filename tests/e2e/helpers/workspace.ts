@@ -40,20 +40,28 @@ export async function createNovelViaUI(
   await page.locator('.app-header').getByRole('button', { name: kind === 'screenplay' ? '新建剧本' : '新建小说' }).click()
   const dialog = page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
   await expect(dialog).toBeVisible()
-  // 弹窗进场过渡期间内容会被重渲染：先等过渡落定再操作，避免元素脱挂 DOM 的竞态
+  // 弹窗进场过渡期间内容会被重渲染：等进场过渡收口后再操作，避免元素脱挂/受控输入被过渡态吞掉
+  await expect(dialog).not.toHaveClass(/transition-enter/, { timeout: 10_000 }).catch(() => undefined)
   await page.waitForTimeout(400)
   if (kind === 'screenplay') await dialog.locator('.n-radio__label').filter({ hasText: /^剧本$/ }).click()
   const nameInput = dialog.getByPlaceholder('可选，留空稍后在工作台命名')
   await nameInput.fill(name)
   // 作者名留值（副标题区分面/author 落记录断言用）：placeholder 以「可选，留空」起首（全局默认动态文案兜底同款前缀）
   if (options.author !== undefined) await dialog.getByPlaceholder(/^可选，留空(将)?使用/).fill(options.author)
+  // 提交前核对两字段均已进入受控状态：宿主满载/过渡残留时程序化 fill 偶发未落进 v-model，
+  // 继续点创建会落下错误名称/丢失作者（同名区分断言随之假红）
+  await expect(nameInput).toHaveValue(name, { timeout: 5_000 })
+  if (options.author !== undefined) await expect(dialog.getByPlaceholder(/^可选，留空(将)?使用/)).toHaveValue(options.author, { timeout: 5_000 })
   await dialog.getByRole('button', { name: '创建' }).click()
   // 创建成功的可观察信号是「同名卡片数 +1」（事务已提交且列表已刷新）；naive-ui 弹窗的离场
   // 过渡走 rAF，长链路串行套件的重负载下偶发滞留——DOM 节点仍在但状态早已归位。把收敛口径
   // 绑在观感层上会让这类环境噪声冒充契约失败，故以卡片数为主信号，残留弹窗显式收口后不阻断后续用例。
   // V8 覆盖率采样会放大主进程目录初始化与配置落盘耗时；窗口真源 NOVEL_CREATE_TIMEOUT_MS
   await expect.poll(() => cards.count(), { timeout: NOVEL_CREATE_TIMEOUT_MS }).toBe(before + 1)
-  if (await dialog.isVisible().catch(() => false)) {
+  // 先给离场过渡正常收口的机会；仍滞留再显式点取消，并等弹窗真正隐藏后才返回——
+  // 残留的旧弹窗与下一次打开重叠会让后续 fill 命中旧 DOM 或写坏表单状态
+  const hidden = await expect(dialog).toBeHidden({ timeout: 8_000 }).then(() => true).catch(() => false)
+  if (!hidden && await dialog.isVisible().catch(() => false)) {
     console.warn('[e2e] 创建对话框离场过渡滞留，已显式收口（不影响创建结果）')
     await dialog.getByRole('button', { name: '取消' }).click({ timeout: 5_000 }).catch(() => undefined)
     await expect(dialog).toBeHidden({ timeout: 15_000 }).catch(() => undefined)

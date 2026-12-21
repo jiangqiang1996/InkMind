@@ -1527,12 +1527,17 @@ async function flushPanel(): Promise<boolean> {
         setPanelPending(ownerPath, false)
         continue
       }
+      // 取走脏标记后再写盘：await 期间的新输入会重新置脏，本轮成功后 while 继续写最新草稿；
+      // 若写完才无条件清脏，会把在途编辑的标记一并抹掉，快速连改后立即切走会丢最后一笔。
+      setPanelPending(ownerPath, false)
       if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '保存中…'
       const ok = await writeCard(owner)
       if (ok) {
-        setPanelPending(ownerPath, false)
-        if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '已保存'
+        if (panelOwnerPath.value === ownerPath) {
+          panelSaveLabel.value = panelPendingPaths.value.has(ownerPath) ? '未保存' : '已保存'
+        }
       } else {
+        setPanelPending(ownerPath, true)
         allOk = false
         if (panelOwnerPath.value === ownerPath) panelSaveLabel.value = '写入失败'
         break
