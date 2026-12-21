@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { mockAuthMap } from './helpers/mock-credentials'
+import { waitForProcessRowVisible } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -182,7 +183,7 @@ test('编辑器状态栏字数 = count_words 工具返回的字数 = 平台口�
   expect(visibleTools, 'count_words 应出现在请求体工具清单里（绑定表 ∩ 已注册名）').toContain(TARGET_TOOL)
 
   const toolRow = panel.locator('.tool-row').filter({ hasText: '统计字数' }).first()
-  await expect(toolRow).toBeVisible({ timeout: 30_000 })
+  await waitForProcessRowVisible(toolRow, panel, 60_000)
   await expect(toolRow).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
   await toolRow.locator('.disclosure-row').click()
   const out = panel.locator('.tool-row .io-section.out .io-text').first()

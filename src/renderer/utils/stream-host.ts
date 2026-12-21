@@ -181,6 +181,10 @@ export function createStreamHost(buffers: StreamEventBuffers, hooks: StreamHostH
       }
       // done 到达时若无任何可见产出，finishMessageStream 标记为失败并提供重试入口
       finishMessageStream(msg, finishReason)
+      if (finishReason === 'stop' && !truncated) {
+        const startedAt = Date.parse(msg.timestamp)
+        if (Number.isFinite(startedAt)) msg.durationMs = Math.max(1000, Date.now() - startedAt)
+      }
       if (truncated) msg.truncated = true
       hooks.onMutated?.()
       settled = true

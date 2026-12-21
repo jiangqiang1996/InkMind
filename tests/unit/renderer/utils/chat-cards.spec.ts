@@ -1,24 +1,25 @@
 /**
  * 会话卡片渲染模型单测
  *
- * 对齐 dsh-web（@deepseek-ai/dsh-client-ui-tool / ui-conversation）的纯派生逻辑：
- * - Think 行摘要：settled 取首行、running 跟随最新非空行（ReasoningRow.firstLine/latestLine）
+ * 对齐 DeepSeek Harness ui-chat（ReasoningRow / 过程分组）的纯派生逻辑：
+ * - Think 行摘要：settled 取首行、running 取最近已完成段落首行（ReasoningRow.firstLine / latestCompletedParagraphFirstLine）
  * - 工具行模型：state 推导（running/ok/error）、summary 参数优先键、errorSummary 取输出首行（toolRowModel）
  * - 子代理卡片模型：状态标签、输出截断、工具计数（subAgentRowModel）
  */
 import { describe, expect, it } from 'vitest'
 import {
   firstLine,
-  latestLine,
+  latestCompletedParagraphFirstLine,
+  reasoningDisplayText,
   thinkSummary,
+  formatRunDuration,
   toolRowModel,
   subAgentRowModel,
-  turnStatusLabel,
   formatElapsed,
   turnStatusClockAfterMs,
 } from '@renderer/utils/chat-cards'
 
-describe('firstLine / latestLine（dsh-web ReasoningRow 语义）', () => {
+describe('firstLine（Harness ReasoningRow firstLine）', () => {
   it('firstLine 取首行；无换行时取全文；前导空行被跳过', () => {
     expect(firstLine('第一行\n第二行\n第三行')).toBe('第一行')
     expect(firstLine('单行文本')).toBe('单行文本')
@@ -26,19 +27,52 @@ describe('firstLine / latestLine（dsh-web ReasoningRow 语义）', () => {
     // 网关内联 think 块以换行开头（标签后立即换行）
     expect(firstLine('\n思考首行\n思考第二行')).toBe('思考首行')
   })
+})
 
-  it('latestLine 取最新非空行；尾部空白被裁剪', () => {
-    expect(latestLine('第一行\n第二行\n最新行')).toBe('最新行')
-    expect(latestLine('单行')).toBe('单行')
-    expect(latestLine('第一行\n第二行\n  \n')).toBe('第二行')
+describe('thinkSummary（Harness ReasoningRow 语义）', () => {
+  it('running 预览首行已换行的最近段落首行；未换行的单行无预览；settled 回首行', () => {
+    const text = '步骤一：分析\n步骤二：检索\n步骤三：撰写'
+    // 首行已以换行结束：运行中即可预览首行
+    expect(thinkSummary(text, true)).toBe('步骤一：分析')
+    expect(thinkSummary(text, false)).toBe('步骤一：分析')
+    // 尚未换行的单行不生成预览
+    expect(thinkSummary('未完成的单行', true)).toBe('')
+    expect(thinkSummary('未完成的单行', false)).toBe('未完成的单行')
+    // 多段落：取最近一个首行已换行结束的段落
+    const paragraphs = '第一段首行\n第一段续行\n\n第二段首行\n第二段续行\n\n进行中的单行'
+    expect(thinkSummary(paragraphs, true)).toBe('第二段首行')
+    expect(thinkSummary(paragraphs, false)).toBe('第一段首行')
+  })
+
+  it('latestCompletedParagraphFirstLine 对齐 Harness 段落扫描', () => {
+    expect(latestCompletedParagraphFirstLine('未完成')).toBe('')
+    expect(latestCompletedParagraphFirstLine('第一行\n正文')).toBe('第一行')
+    expect(latestCompletedParagraphFirstLine('首段\n\n\n次段首行\n次段续行\n\n尾行')).toBe('次段首行')
+    expect(latestCompletedParagraphFirstLine('段落一\r\n续行\r\n\r\n段落二\r\n续')).toBe('段落二')
   })
 })
 
-describe('thinkSummary', () => {
-  it('running 跟随最新行，settled 回到首行', () => {
-    const text = '步骤一：分析\n步骤二：检索\n步骤三：撰写'
-    expect(thinkSummary(text, true)).toBe('步骤三：撰写')
-    expect(thinkSummary(text, false)).toBe('步骤一：分析')
+describe('reasoningDisplayText（Harness reasoning-text.ts）', () => {
+  it('普通推理原样返回；剥离 <signature> 包装；未闭合/仅前缀显示为空', () => {
+    expect(reasoningDisplayText('直接思考')).toBe('直接思考')
+    expect(reasoningDisplayText('<')).toBe('')
+    expect(reasoningDisplayText('<x')).toBe('<x')
+    expect(reasoningDisplayText('<sig')).toBe('')
+    expect(reasoningDisplayText('<signature>abc')).toBe('')
+    expect(reasoningDisplayText('<signature>abc</signature>\n\n真实思考')).toBe('真实思考')
+    expect(reasoningDisplayText('<signature>abc</signature>\r\n真实思考')).toBe('真实思考')
+    expect(reasoningDisplayText('<signature>abc</signature>真实思考')).toBe('真实思考')
+  })
+})
+
+describe('formatRunDuration（Harness formatRunDuration）', () => {
+  it('整秒、分、小时拼接且无空格', () => {
+    expect(formatRunDuration(-500)).toBe('0秒')
+    expect(formatRunDuration(999)).toBe('0秒')
+    expect(formatRunDuration(5_000)).toBe('5秒')
+    expect(formatRunDuration(65_000)).toBe('1分5秒')
+    expect(formatRunDuration(3_665_000)).toBe('1小时1分5秒')
+    expect(formatRunDuration(3_600_000)).toBe('1小时0分0秒')
   })
 })
 
@@ -108,14 +142,7 @@ describe('subAgentRowModel', () => {
   })
 })
 
-describe('turnStatusLabel / formatElapsed（dsh-web TurnStatus 语义）', () => {
-  it('深度思考优先于工具，工具优先于通用对话', () => {
-    expect(turnStatusLabel(true, false)).toBe('深度思考中')
-    expect(turnStatusLabel(true, true)).toBe('深度思考中')
-    expect(turnStatusLabel(false, true)).toBe('正在调用工具')
-    expect(turnStatusLabel(false, false)).toBe('正在对话')
-  })
-
+describe('formatElapsed / turnStatusClockAfterMs（子会话视图计时沿用）', () => {
   it('formatElapsed：负值钳零、整秒显示、≥1 分钟 m:ss', () => {
     expect(formatElapsed(-500)).toBe('0 秒')
     expect(formatElapsed(0)).toBe('0 秒')

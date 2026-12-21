@@ -11,6 +11,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import { waitForWithRateLimitRetry } from './real-model.js'
+import { expandChatProcess } from './chat-process'
 
 /** 打开全局助手面板（列表页右下角 fab；已开即幂等） */
 export async function openGlobalPanel(page: Page): Promise<Locator> {
@@ -69,6 +70,9 @@ export async function waitForRowWithQuestions(target: Locator, panel: Locator, t
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await answerQuestionCardsIfAny(panel.page())
+    if (await target.first().isVisible().catch(() => false)) return
+    // Harness 标准模式：过程组正文初始收起，整轮完成后过程折叠；等待工具行期间自动展开
+    await expandChatProcess(panel)
     if (await target.first().isVisible().catch(() => false)) return
     const hint = panel.locator('.error-hint').last()
     if (await hint.count() > 0) {

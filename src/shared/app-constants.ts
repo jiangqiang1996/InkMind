@@ -1571,8 +1571,6 @@ interface EditorConfig {
   treeRefreshDebounceMs: number
   /** mermaid 渲染防抖（毫秒） */
   mermaidRenderDebounceMs: number
-  /** 聊天气泡流式 markdown 的合帧步长（字符）：尾段增量未达该步长时沿用上一次 HTML，避免逐 token 重解析 */
-  chatStreamMarkdownMinChars: number
   /** 预览渲染防抖（毫秒）：markdown 预览从即时 computed 改为 watch + debounce 的窗口 */
   previewRenderDebounceMs: number
   /** 分屏双向同步滚动的防回环抑制窗口（毫秒） */

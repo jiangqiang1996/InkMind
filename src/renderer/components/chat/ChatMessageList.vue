@@ -85,10 +85,13 @@
         @select="handleMenuSelect"
         @close="closeMessageMenu"
       />
-      <!-- 本轮执行标识（dsh-web TurnStatus 范式）：覆盖首 token 等待/深度思考/工具/流式全程 -->
+      <!-- 本轮运行指示（DeepSeek Harness RunningStatus）：鲸尾图标 + 微光「深度求索中，用时 X ···」 -->
       <div v-if="isTurnRunning" class="turn-status" role="status" aria-live="polite">
-        {{ turnStatusText }}
-        <span v-if="showClock" class="turn-status-clock" aria-hidden="true">{{ clockText }}</span>
+        <span class="visually-hidden">深度求索中</span>
+        <svg class="turn-status-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="turn-status-text text-shimmer" aria-hidden="true">{{ turnStatusText }}</span>
       </div>
       <!-- 脱锚后的悬浮「回到底部」：sticky 零高锚点不占内容流，按钮浮于列表底部居中；
            z-index 仅在列表内部层叠（输入区是容器外的 flex 兄弟，几何上不重叠不被遮挡） -->
@@ -114,7 +117,7 @@ import type { ChatMenuActionKey, ChatMessageMenuItem } from './message-menu-item
 import SubSessionView from './cards/SubSessionView.vue'
 import CompactionCard from './cards/CompactionCard.vue'
 import { isScrollAtBottom } from '../../utils/chat-scroll'
-import { turnStatusLabel, formatElapsed, turnStatusClockAfterMs } from '../../utils/chat-cards'
+import { formatRunDuration } from '../../utils/chat-cards'
 import { copyMessageText } from '../../utils/chat-copy'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
 import { toolSignature } from './tool-signature'
@@ -330,29 +333,10 @@ const isStreamingMessage = (message: ChatMessageType): boolean => {
   return message.taskId === props.activeTaskId && message.streamState === 'streaming'
 }
 
-// ── 本轮执行标识（dsh-web ChatView.TurnStatus）──
+// ── 本轮运行指示（对齐 DeepSeek Harness RunningStatus）──
 const isTurnRunning = computed(() => props.chatState === 'sending' || props.chatState === 'streaming')
 
-const activeMessage = computed(() => {
-  if (!props.activeTaskId) return undefined
-  // 同 taskId 可能有多段助手消息（steer 插话按生效点把一轮拆成完成段 + 在制续段）：
-  // 取最后一条——回合状态行读的是在制续段
-  for (let i = props.messages.length - 1; i >= 0; i--) {
-    const message = props.messages[i]
-    if (message.role === 'assistant' && message.taskId === props.activeTaskId) return message
-  }
-  return undefined
-})
-
-const turnStatusText = computed(() => {
-  const msg = activeMessage.value
-  const reasoningActive = msg?.reasoning?.loading === true
-  const toolActive = (msg?.toolEvents ?? []).some(tool => tool.loading)
-    || (msg?.subSessions ?? []).some(sub => sub.status === 'running')
-  return turnStatusLabel(reasoningActive, toolActive)
-})
-
-// 时钟锚定本轮开始（sending 起点）；15s 后才展示（dsh-web showClock 语义）
+// 运行计时锚定本轮开始；运行指示始终展示自本轮开始以来的用时（最小 1 秒，整秒刷新）
 const turnStartedAt = ref<number | null>(null)
 const elapsedMs = ref(0)
 let clockTimer: ReturnType<typeof setInterval> | null = null
@@ -378,8 +362,10 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer)
   if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
 })
-const showClock = computed(() => isTurnRunning.value && elapsedMs.value >= turnStatusClockAfterMs())
-const clockText = computed(() => formatElapsed(elapsedMs.value))
+const turnStatusText = computed(() => {
+  if (turnStartedAt.value === null) return '深度求索中'
+  return `深度求索中，用时 ${formatRunDuration(Math.max(1000, elapsedMs.value))} ···`
+})
 
 const scrollToBottom = () => {
   // rAF 合帧：流式期间 watch 每 token 触发，一帧内多次调用只滚动一次——

@@ -2885,7 +2885,7 @@ describe('createDshSession 事件流', () => {
       type: 'tool/call',
       data: { callId: 'c1', name: 'read', arguments: '{"file_path":"a.md"}' },
     })
-    expect(events[0]).toEqual({ type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'file_path: a.md' })
+    expect(events[0]).toEqual({ type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'a.md' })
     fireSessionEvent(agentCtx, agent.session, {
       type: 'tool/result',
       data: {
@@ -3182,7 +3182,7 @@ describe('官方子代理身份桥', () => {
     })
     expect(events[1]).toEqual({
       type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'novel-writer',
-      phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'file_path: b.md',
+      phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'b.md',
     })
     // 子代理 turn/end：冲刷扣留残留（与父会话同口径）
     childCtx.fire('agent/assistant-stream', { frame: { type: 'chunk', chunk: { type: 'text-delta', text: '尾<th' } } })

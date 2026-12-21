@@ -184,7 +184,24 @@ describe('markStreamingDone', () => {
     h.host.appendDelta('t1', '半截内容')
     h.host.markStreamingDone('t1', 'stop', true)
     expect(msg.truncated).toBe(true)
+    expect(msg.durationMs).toBeUndefined()
     expect(h.onTaskSettled).toHaveBeenCalledWith('t1', 'done')
+  })
+
+  it('正常完成记录整轮耗时（最小 1 秒）；中止不写耗时', () => {
+    const h = setup()
+    const done = streamingMessage('m-done')
+    h.messages.set('m-done', done)
+    h.host.appendDelta('m-done', '完成')
+    h.host.markStreamingDone('m-done')
+    expect(done.durationMs).toBeGreaterThanOrEqual(1000)
+    const aborted = streamingMessage('m-aborted')
+    h.messages.set('m-aborted', aborted)
+    h.messages.set('t1', aborted)
+    h.host.appendDelta('t1', '部分')
+    h.host.markStreamingDone('t1', 'aborted')
+    expect(aborted.aborted).toBe(true)
+    expect(aborted.durationMs).toBeUndefined()
   })
 
   it('aborted 收尾：消息置中止标记，活动任务迁移 aborted', () => {

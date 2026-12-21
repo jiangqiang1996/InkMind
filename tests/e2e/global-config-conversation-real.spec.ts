@@ -28,6 +28,7 @@ import {
 } from './helpers/global-assistant'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { readFactoryJson } from './fixtures/factory-json'
+import { expandChatProcess } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial', retries: 1 })
 test.setTimeout(1_800_000)
@@ -226,7 +227,8 @@ test('CFG-10 对话用工作空间级能力工具读设置 / 列技能 / 列插�
     `把这三样的结果简短汇总给我。`,
   ].join('\n'))
   await waitTurnIdle(panel, 300_000)
-  // 工具轨迹是权威证据：三个能力工具都要真调用且成功
+  // 工具轨迹是权威证据：三个能力工具都要真调用且成功；已结束整轮过程折叠在「已完成」控件下，展开后断言
+  await expandChatProcess(panel)
   for (const name of ['get_settings', 'list_skills', 'list_plugins']) {
     const row = panel.locator('.tool-row[data-state="ok"]').filter({ hasText: toolLabels[name] }).last()
     await expect(row, `必须出现成功的「${toolLabels[name]}」工具行`).toBeVisible({ timeout: 120_000 })

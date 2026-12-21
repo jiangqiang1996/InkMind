@@ -1,13 +1,34 @@
-// 会话卡片渲染模型：对齐 dsh-web（@deepseek-ai/dsh-client-ui-tool / ui-conversation）的纯派生逻辑。
-// - firstLine / latestLine：Think 行摘要规则（settled 取首行，running 跟随最新非空行）
+// 会话卡片渲染模型：对齐 DeepSeek Harness ui-chat（ReasoningRow / 过程分组）的纯派生逻辑。
+// - reasoningDisplayText：剥离模型推理中的 <signature> 包装（Harness reasoning-text.ts）
+// - firstLine / latestCompletedParagraphFirstLine / thinkSummary：Think 行摘要规则
 // - toolRowModel：工具行 state/summary/error 派生（paramsSummary 首行截断）
 // - subAgentRowModel：子代理卡片状态/工具调用数/输出摘要
+// - formatRunDuration：Harness 运行/完成时长文案（X小时Y分Z秒）
 // 组件保持纯函数消费；此处不依赖 Vue 运行时，便于单测。
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { truncateHead } from './text-truncate'
 
-/** dsh-web ReasoningRow.firstLine：摘要取首行（无换行即全文）。
+/** Harness reasoning-text.ts：模型推理展示文本准备。
+ *  `<signature>` 包装块只保留闭合标签后的正文；仅前缀/未闭合时显示为空（避免签名乱码当思考）。 */
+export function reasoningDisplayText(text: string): string {
+  if (text[0] !== '<') return text
+  const opening = '<signature>'
+  if (opening.startsWith(text)) return ''
+  if (!text.startsWith(opening)) return text
+  const closing = '</signature>'
+  const end = text.indexOf(closing, opening.length)
+  if (end === -1) return ''
+  let start = end + closing.length
+  while (start < text.length) {
+    if (text[start] === '\n') start++
+    else if (text[start] === '\r' && text[start + 1] === '\n') start += 2
+    else break
+  }
+  return text.slice(start)
+}
+
+/** Harness ReasoningRow.firstLine：摘要取首行（无换行即全文）。
  *  网关内联 think 块内容常以换行开头（标签后立即换行），跳过前导空行取首个非空行。 */
 export function firstLine(text: string): string {
   // 剥前导空白行（含 CRLF：仅剥 \n 会让 "\r\n" 开头的 think 块首行返回孤立 "\r"）
@@ -16,28 +37,47 @@ export function firstLine(text: string): string {
   return (nl === -1 ? body : body.slice(0, nl)).replace(/\r$/, '')
 }
 
-/** dsh-web ReasoningRow.latestLine：running 态跟随最新非空行 */
-export function latestLine(text: string): string {
-  const visible = text.trimEnd()
-  const nl = visible.lastIndexOf('\n')
-  return nl === -1 ? visible : visible.slice(nl + 1)
+/** Harness ReasoningRow.latestCompletedParagraphFirstLine：运行中只预览
+ *  「首行以换行结束」的最近段落首行；尚未换行的单行不生成预览。 */
+export function latestCompletedParagraphFirstLine(text: string): string {
+  let summary = ''
+  let paragraphStart = 0
+  const separator = /\r?\n(?:[\t ]*\r?\n)+/g
+  for (;;) {
+    const nextParagraph = separator.exec(text)
+    const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf('\n')
+    const newline = text.indexOf('\n', paragraphStart)
+    if (newline !== -1 && newline <= paragraphEnd) {
+      const candidate = text.slice(paragraphStart, newline).trim()
+      if (candidate !== '') summary = candidate
+    }
+    if (nextParagraph === null) return summary
+    paragraphStart = nextParagraph.index + nextParagraph[0].length
+  }
 }
 
-/** Think 行摘要：running 跟随尾部，settled 回到首行（dsh-web 思考尾随滚动语义） */
+/** Think 行摘要（Harness ReasoningRow）：running 取最近已完成段落首行，settled 回首行。 */
 export function thinkSummary(text: string, running: boolean): string {
-  return running ? latestLine(text) : firstLine(text)
+  return running ? latestCompletedParagraphFirstLine(text) : firstLine(text)
 }
 
-/** dsh-web TurnStatus：本轮执行中的活动标签，跟随首 token 等待/工具/流式全程 */
-export function turnStatusLabel(reasoningActive: boolean, toolActive: boolean): string {
-  if (reasoningActive) return '深度思考中'
-  if (toolActive) return '正在调用工具'
-  return '正在对话'
-}
-
-/** dsh-web formatRunDuration：整秒显示；≥1 分钟显示 m:ss（超过 ui.turnStatusClockAfterMs 才展示时钟） */
+/** 子会话视图计时阈值：超过 ui.turnStatusClockAfterMs 才展示时钟 */
 export function turnStatusClockAfterMs(): number {
   return C().ui.turnStatusClockAfterMs
+}
+
+/** Harness formatRunDuration：时长文案（整秒；≥60 秒带分；≥1 小时带小时；无空格）。
+ *  例如 5_000 → "5秒"，65_000 → "1分5秒"，3_665_000 → "1小时1分5秒"。 */
+export function formatRunDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor(total / 60) % 60
+  const seconds = total % 60
+  let text = ''
+  if (hours > 0) text += `${hours}小时`
+  if (total >= 60) text += `${minutes}分`
+  text += `${seconds}秒`
+  return text
 }
 
 export function formatElapsed(ms: number): string {

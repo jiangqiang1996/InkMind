@@ -146,6 +146,8 @@ export interface ChatMessage {
   role: MessageRole
   content: string
   timestamp: string
+  /** 本轮耗时（毫秒，任务正常完成时写入；旧转录/进行中消息缺省） */
+  durationMs?: number
   taskId?: string
   streamState: 'streaming' | 'done' | 'error'
   toolEvents?: ToolEventSummary[]

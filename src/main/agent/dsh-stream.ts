@@ -44,20 +44,58 @@ export function normalizeTurnEndReason(kind: string): 'completed' | 'max-tokens'
   }
 }
 
-/** 从工具原始参数 JSON 中提取人可读摘要（路径或任务描述优先） */
+/** 工具参数实时/摘要详情键优先级（对齐 DeepSeek Harness process-activity.ts LIVE_TOOL_DETAIL_KEYS）：
+ *  首个非空且受支持的字段即单行详情（questions 取首个非空 question）；不按工具类别定制。 */
+const TOOL_DETAIL_KEYS = [
+  'title', 'description', 'objective', 'task', 'task_name', 'name', 'question', 'questions', 'prompt', 'message',
+  'command', 'cmd', 'queries', 'query', 'pattern', 'url', 'uri', 'file_path', 'path', 'target', 'action', 'status',
+] as const
+const TOOL_DETAIL_SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** 合并空白并限制为字素簇上限（截断省略号计入上限）。 */
+function normalizeToolDetail(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim()
+  const max = C().limits.toolSummaryMaxChars
+  if (normalized.length <= max) return normalized
+  const chars: string[] = []
+  for (const { segment } of TOOL_DETAIL_SEGMENTER.segment(normalized)) {
+    if (chars.length === max) return `${chars.slice(0, max - 1).join('').trimEnd()}…`
+    chars.push(segment)
+  }
+  return normalized
+}
+
+function toolDetailText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.every(item => typeof item === 'string')) return value.join(', ')
+  return ''
+}
+
+function toolQuestionDetail(value: unknown): string {
+  if (!Array.isArray(value)) return ''
+  for (const item of value) {
+    if (item === null || typeof item !== 'object') continue
+    const detail = toolDetailText(Reflect.get(item, 'question'))
+    if (detail.trim() !== '') return detail
+  }
+  return ''
+}
+
+/** 从工具原始参数 JSON 中提取 Harness 口径的单行详情；无受支持字段/非 JSON 回退原文截断。 */
 function summarizeToolArguments(raw: string): string | undefined {
   if (!raw) return undefined
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const priority = ['file_path', 'path', 'description', 'prompt', 'content']
-    const parts: string[] = []
-    for (const key of priority) {
-      const value = parsed[key]
-      if (typeof value === 'string' && value) {
-        parts.push(`${key}: ${truncate(value)}`)
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>
+      for (const key of TOOL_DETAIL_KEYS) {
+        if (!Object.hasOwn(record, key)) continue
+        const value = record[key]
+        const text = key === 'questions' ? toolQuestionDetail(value) : toolDetailText(value)
+        const detail = normalizeToolDetail(text)
+        if (detail) return detail
       }
     }
-    if (parts.length > 0) return parts.join(' · ')
     return truncate(raw)
   } catch {
     return truncate(raw)
