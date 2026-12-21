@@ -332,6 +332,65 @@ describe('模板与节点预设按领域隔离', () => {
     expect(screenplay.nodes.some(n => n.kind === 'prompt' && n.writes.includes('剧本/{{item}}.script'))).toBe(true)
   })
 
+  it('剧本模板：设定 → 角色 → 总纲 → 集纲 → 剧本，逐集审查三项且失败只修本集兼容先生成，视觉资产不入创作流', () => {
+    const template = getWorkflowTemplate('screenplay-full')!
+    const graph = template.buildGraph()
+    const byId = new Map(graph.nodes.map(node => [node.id, node]))
+    const edge = (from: string, to: string, when: string) => graph.edges.some(item => item.from === from && item.to === to && item.when === when)
+    const promptNode = (id: string) => {
+      const node = byId.get(id)
+      expect(node?.kind, id).toBe('prompt')
+      return node as Extract<typeof node, { kind: 'prompt' }>
+    }
+    const decisionNode = (id: string) => {
+      const node = byId.get(id)
+      expect(node?.kind, id).toBe('decision')
+      return node as Extract<typeof node, { kind: 'decision' }>
+    }
+
+    // 主流程：设定 → 角色 → 总纲 → 集纲循环 → 剧本循环 → 连续性台账；视觉资产节点已退出创作流程
+    expect(graph.entryNodeId).toBe('p-setting')
+    expect(edge('d-setting-judge', 'p-characters', 'pass')).toBe(true)
+    expect(edge('d-characters-judge', 'p-outline', 'pass')).toBe(true)
+    expect(edge('p-outline', 'd-outline-judge', 'always')).toBe(true)
+    expect(edge('d-outline-judge', 'l-outline-loop', 'pass')).toBe(true)
+    expect(edge('l-script-loop', 'p-continuity', 'pass')).toBe(true)
+    expect(graph.nodes.some(node => node.title.includes('视觉资产'))).toBe(false)
+    expect(graph.nodes.some(node => node.kind === 'prompt' && node.writes.some(path => path.startsWith('设计/视觉资产/')))).toBe(false)
+    expect(graph.edges.some(item => item.to === 'p-assets' || item.from === 'p-assets' || item.from === 'd-assets-judge')).toBe(false)
+
+    // 每一集剧本写完 → 逐集剧本审查（只读）→ 判断；不通过回退到本集剧本，通过回集纲/剧本循环推进
+    expect(edge('l-script-loop', 'p-script', 'always')).toBe(true)
+    expect(edge('p-script', 'p-script-review', 'always')).toBe(true)
+    expect(edge('p-script-review', 'd-script-judge', 'always')).toBe(true)
+    expect(edge('d-script-judge', 'p-script', 'fail')).toBe(true)
+    expect(edge('d-script-judge', 'l-script-loop', 'pass')).toBe(true)
+    const review = promptNode('p-script-review')
+    expect(review.outputMode).toBe('readonly')
+    expect(review.writes).toEqual([])
+    for (const term of ['总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成', '不反向修改上游']) {
+      expect(review.instruction, `逐集剧本审查应含「${term}」`).toContain(term)
+    }
+
+    // 生成节点不把视觉资产当输入；失败分支要求修改本集兼容先生成内容
+    const script = promptNode('p-script')
+    expect(script.instruction).toContain('不读取也不依赖视觉资产')
+    expect(script.instruction).toContain('若从审查失败分支返回')
+    expect(script.instruction).toContain('后生成的产物')
+    expect(script.instruction).toContain('先生成的总纲、集纲')
+    expect(script.instruction).not.toContain('总纲、角色表、视觉资产')
+    const outline = promptNode('p-outline')
+    expect(outline.instruction).toContain('不作为总纲输入')
+    expect(outline.instruction).not.toContain('角色表与视觉资产')
+
+    const judge = decisionNode('d-script-judge')
+    for (const term of ['总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的总纲、集纲', '不得要求反向修改上游']) {
+      expect(judge.instruction, `逐集判断应含「${term}」`).toContain(term)
+    }
+    expect(template.description).toContain('视觉资产不参与创作流程')
+    expect(template.description).toContain('由独立技能在剧本完成后')
+  })
+
   it('节点库按领域只返回本领域预设，并可创建对应节点', () => {
     const novelPresets = listWorkflowNodePresets('novel')
     const screenplayPresets = listWorkflowNodePresets('screenplay')

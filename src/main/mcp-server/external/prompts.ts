@@ -200,7 +200,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
   {
     name: 'inkmind_build_screenplay_characters',
     title: '剧本角色设计',
-    description: '维护 设计/角色设计/角色表.md 与 设计/视觉资产/ 的外形音色描述；需要关系图时才用角色卡 front matter。',
+    description: '维护 设计/角色设计/角色表.md 的角色档案与关系；需要关系图时才用角色卡 front matter。视觉资产是剧本完成后的下游产物，由独立提取流程基于剧本与设定生成，不作为角色表与剧本创作输入。',
     file: 'build-script-characters.md',
     tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'get_format_spec', 'read_character_graph', 'validate_file'],
   },
