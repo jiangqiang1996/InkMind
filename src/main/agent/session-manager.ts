@@ -108,6 +108,8 @@ function makeTaskId(prefix: string): string {
 async function disposeRetainedEntry(state: SessionState | undefined, historyKey: string): Promise<void> {
   const retained = state?.retainedSessions.get(historyKey)
   if (!state || !retained) return
+  // 先撤观察者再释放句柄：否则释放触发的 agent 取消会被当成一轮 aborted 投帧
+  state.backgroundWatches.get(historyKey)?.stop()
   state.retainedSessions.delete(historyKey)
   await flushSessionSafely(retained)
   await retained.dispose().catch((error: unknown) => {
@@ -156,6 +158,14 @@ function markBatchWritten(writtenPaths: Set<string>, rawPath: string): void {
   const posix = toPosixRelativePath(rawPath)
   writtenPaths.add(posix)
   writtenPaths.add(filesystemPathKey(posix))
+}
+
+/** 保留句柄上的官方后台续行轮观察者（historyKey → 订阅）：
+ *  异步子代理结算通知等官方 followup 在保留句柄上直接开新轮，不经 runChat；
+ *  不挂观察者则整轮流式输出/工具卡/文件变更归属静默丢失。宿主自建任务开始前必须先撤掉，
+ *  避免两个写入方同时向渲染层转发同一会话事件。 */
+interface BackgroundTurnWatch {
+  stop: () => void
 }
 
 interface SessionState {
@@ -208,6 +218,8 @@ interface SessionState {
   /** 空闲保留的最近会话句柄（historyKey → session）：fork 回退要读内存日志，
    *  下一任务建会话（resume 同 id 拒绝存活 Agent）与窗口关闭前必须先释放 */
   retainedSessions: Map<string, DshSession>
+  /** 保留句柄上的后台续行轮观察者（historyKey → watch）：释放/新任务前先撤 */
+  backgroundWatches: Map<string, BackgroundTurnWatch>
   /** 上下文轮换（切换代理/新建会话）在途：非空表示正在冲刷并销毁空闲保留句柄。
    *  建任务与读会话句柄的入口（chat/fork/命令面）先 await 它——轮换的异步收尾期间
    *  不得落位新任务（见 rotateContext 注释） */
@@ -300,6 +312,7 @@ export class SessionManager {
         messageAnchors: new Map(),
         slotForks: new Map(),
         retainedSessions: new Map(),
+        backgroundWatches: new Map(),
         rotating: null,
         forkingKeys: new Set(),
         cwd,
@@ -492,6 +505,10 @@ export class SessionManager {
     // 若反过来「先等轮换、后占位」，等待期间到达的轮换仍可能整体跑完并把占位抹掉（见 rotateContext）。
     // 等待本身只为旧句柄释放：否则建会话 resume/create 撞 SessionAlreadyOwned 或撞上半销毁句柄。
     await this.settleRotation(state)
+    // 宿主自建任务开始前先撤后台续行轮观察者：保留句柄即将被 runChat 的 disposeRetainedEntry 释放，
+    // 观察者若仍在，释放触发的取消会被它当成一轮 aborted 投帧（同会话出现幽灵气泡），
+    // 且新任务与观察者会同时向渲染层转发同一 Agent 的事件。
+    this.stopBackgroundTurnWatch(state, historyKey)
     // 批量生成：已落盘目标集合由 chat() 持有并传入 runChat——失败/中止兜底帧需按实际落盘区分 done/error
     const batchWrittenPaths = new Set<string>()
     let readGrant: TaskReadGrant | undefined
@@ -994,6 +1011,207 @@ export class SessionManager {
     await disposeRetainedEntry(state, sessionId)
   }
 
+  /** 为保留句柄启动后台续行轮观察者（幂等：同键已挂则不重复）。
+   *
+   *  官方异步子代理结算通知等 followup 会在空闲保留句柄上自行开新轮，不经 runChat；
+   *  不挂观察者则整轮流式输出、工具卡与文件变更归属静默丢失。观察者把每个新轮包成可见任务：
+   *  - 开轮事件合成 `<backgroundTurnTaskPrefix><historyKey>:<轮>` 并登记任务位/中止控制器；
+   *  - 正文/思考/工具/子会话/压缩事件按该 taskId 转发（渲染层按普通助手消息渲染）；
+   *  - 收轮按原因投终态帧（经 finishTask 释放任务位并续接待送达台账）；
+   *  - 文件写入归属改指到该轮 taskId，不污染旧消息的变更卡。
+   *  与官方驱动器的分工：驱动器负责何时再来一轮，本观察者只负责这一轮在界面上是什么。 */
+  private startBackgroundTurnWatch(novelId: string, historyKey: string, session: DshSession, state: SessionState, ownerTaskId?: string): void {
+    if (state.backgroundWatches.has(historyKey)) return
+    /** 草稿归属的宿主任务 id：后台轮沿用会话身份（identity.scope.taskId），
+     *  轮任务 id 只是渲染层气泡；收轮时两者都要清，否则草稿永久占位。 */
+    const draftOwnerTaskId = ownerTaskId ?? state.writeTaskRefs.get(historyKey)?.taskId
+    let active: {
+      taskId: string
+      controller: AbortController
+      text: string
+      reasoning: number
+    } | null = null
+    let roundSeq = 0
+    let stopped = false
+    /** 挂载时刻的会话日志长度：只有 seq 更大的事件才是挂载之后的新轮（收尾残留的 seq 更小） */
+    const attachSeq = (() => {
+      try {
+        return session.sessionSeq()
+      } catch {
+        return 0
+      }
+    })()
+    let seeded = false
+    /** 排队消息被认领为本轮宿主时可预占本轮 taskId（官方先 claim 后 turn_start 的时序兜底） */
+    let pendingTurnTaskId: string | null = null
+
+    const finishRound = (
+      round: NonNullable<typeof active>,
+      reason: 'completed' | 'aborted' | 'error' | 'blocked' | 'interrupted' | 'max-tokens' | 'unknown',
+    ): void => {
+      if (active === round) active = null
+      // 文件变更必须先快照再清表：只写文件的后台轮同样有可见产出，清表后再判会误报「无回复」
+      const fileChanges = state.fileChanges.get(round.taskId) ?? []
+      // 章节草稿只有内存态：后台轮收尾未提交的草稿必须释放，否则同一文件后续写入会被
+      // 「draft in flight」永久拒绝。同时清会话宿主任务 id（identity.scope.taskId）。
+      if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
+      if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
+      const hasOutput = round.text.trim().length > 0 || round.reasoning > 0 || fileChanges.length > 0
+      if (reason === 'error' || reason === 'blocked' || (!hasOutput && reason !== 'aborted' && reason !== 'interrupted')) {
+        const errorReason = reason === 'error' || reason === 'blocked' ? reason : 'unknown'
+        this.finishTask(novelId, round.taskId, {
+          channel: C().ipcChannels.AGENT_ERROR,
+          payload: { taskId: round.taskId, error: turnEndFailureMessage(errorReason) },
+        }, 'error')
+        return
+      }
+      if (reason === 'aborted' || reason === 'interrupted') {
+        this.finishTask(novelId, round.taskId, { channel: C().ipcChannels.AGENT_DONE, payload: { taskId: round.taskId, finishReason: 'aborted' } }, 'aborted')
+        return
+      }
+      this.finishTask(novelId, round.taskId, {
+        channel: C().ipcChannels.AGENT_DONE,
+        payload: { taskId: round.taskId, finishReason: 'stop', ...(reason === 'max-tokens' ? { truncated: true } : {}) },
+      }, 'stop')
+    }
+
+    const registerRound = (taskId: string, controller: AbortController): NonNullable<typeof active> => {
+      state.activeTaskIds.add(taskId)
+      state.taskControllers.set(taskId, controller)
+      state.taskHistoryKeys.set(taskId, historyKey)
+      // 文件写入归属改指到本轮：版本元数据与文件变更卡落在可见的后台轮气泡上
+      const writeRef = state.writeTaskRefs.get(historyKey)
+      if (writeRef) writeRef.taskId = taskId
+      state.taskAbortSessions.set(taskId, () => {
+        session.abort()
+        controller.abort()
+      })
+      return { taskId, controller, text: '', reasoning: 0 }
+    }
+
+    /** 排队消息被认领为本轮宿主：把本轮任务 id 改挂到该待送达条目上（渲染层按条目 id 物化气泡） */
+    const rekeyRound = (round: NonNullable<typeof active>, nextTaskId: string): void => {
+      if (round.taskId === nextTaskId) return
+      state.activeTaskIds.delete(round.taskId)
+      state.taskControllers.delete(round.taskId)
+      state.taskAbortSessions.delete(round.taskId)
+      state.taskHistoryKeys.delete(round.taskId)
+      state.fileChanges.delete(round.taskId)
+      round.taskId = nextTaskId
+      state.activeTaskIds.add(nextTaskId)
+      state.taskControllers.set(nextTaskId, round.controller)
+      state.taskHistoryKeys.set(nextTaskId, historyKey)
+      state.taskAbortSessions.set(nextTaskId, () => {
+        session.abort()
+        round.controller.abort()
+      })
+      const writeRef = state.writeTaskRefs.get(historyKey)
+      if (writeRef) writeRef.taskId = nextTaskId
+    }
+
+    const beginRound = (): NonNullable<typeof active> => {
+      roundSeq += 1
+      const taskId = pendingTurnTaskId ?? `${C().paths.backgroundTurnTaskPrefix}${historyKey}:${roundSeq}`
+      pendingTurnTaskId = null
+      const next = registerRound(taskId, new AbortController())
+      active = next
+      writeLog('info', 'agent', `background_turn_started novel=${novelId} key=${historyKey} task=${taskId}`)
+      return next
+    }
+
+    const unsubscribe = session.subscribe((event: DshSessionEvent) => {
+      if (stopped) return
+      // 待送达消息被官方驱动认领：从台账出账并通知渲染层物化/穿插气泡。
+      // 插话并入当前轮（不换轮）；排队消息下一轮作为独立宿主轮（rekey 本轮任务 id）。
+      if (event.type === 'pending_claimed') {
+        const pendingIndex = state.pendingMessages.findIndex(item => item.dshMessageId === event.messageId)
+        if (pendingIndex < 0) return
+        const entry = state.pendingMessages[pendingIndex]
+        state.pendingMessages.splice(pendingIndex, 1)
+        const asTurn = entry.delivery === 'queue' && event.turn > 1
+        if (asTurn) {
+          if (active) rekeyRound(active, entry.id)
+          else pendingTurnTaskId = entry.id
+        }
+        this.forward(novelId, C().ipcChannels.AGENT_PENDING_DELIVERED, {
+          pendingId: entry.id,
+          asTurn,
+          ...(asTurn ? { taskId: entry.id } : {}),
+          text: entry.text,
+          sessionId: entry.historyKey,
+        })
+        writeLog('info', 'agent', `background_turn_pending_delivered novel=${novelId} key=${historyKey} pending=${entry.id} asTurn=${asTurn} turn=${event.turn}`)
+        return
+      }
+      // 开轮判定：优先看官方 turn_start；同时容忍挂载后首个轮内事件即正文/工具。
+      // 关键防重：必须是挂载之后的新轮——收尾残留事件（seq < attachSeq）丢弃，否则同一轮会双份转发。
+      if (event.type === 'turn_start') {
+        if (active) finishRound(active, 'completed')
+        seeded = true
+        beginRound()
+        return
+      }
+      let round = active
+      if (!round) {
+        if (!seeded) {
+          const seq = typeof (event as { seq?: unknown }).seq === 'number' ? (event as { seq: number }).seq : undefined
+          if (seq === undefined || seq < attachSeq) return
+          seeded = true
+        }
+        // 已开过轮且当前轮已收尾时同理：这是下一轮的开头（官方驱动器续行时不必然重发 turn_start）
+        round = beginRound()
+      }
+      if (event.type === 'text_delta') {
+        round.text += event.delta
+        this.forwardTextDelta(novelId, round.taskId, event.delta, round.text.length)
+      } else if (event.type === 'reasoning_delta') {
+        round.reasoning += event.delta.length
+        this.forwardReasoning(novelId, round.taskId, event.delta)
+      } else if (event.type === 'context_usage') {
+        this.forwardContextUsage(novelId, round.taskId, event)
+      } else if (event.type === 'tool_start' || event.type === 'tool_end') {
+        this.forwardToolEvent(novelId, round.taskId, event)
+      } else if (event.type === 'sub_session') {
+        this.forwardSubSession(novelId, round.taskId, event)
+      } else if (event.type === 'compaction') {
+        this.forwardCompaction(novelId, historyKey, round.taskId, event)
+      } else if (event.type === 'turn_end') {
+        finishRound(round, event.reason)
+      }
+    })
+
+    const watch: BackgroundTurnWatch = {
+      stop: () => {
+        if (stopped) return
+        stopped = true
+        unsubscribe()
+        // 在途轮按中止收口：观察者撤掉后没有人再为它投终态帧，留一条停在「生成中」的气泡
+        if (active) {
+          active.controller.abort()
+          const round = active
+          active = null
+          if (draftOwnerTaskId) discardDraftsForTask(draftOwnerTaskId)
+          if (round.taskId !== draftOwnerTaskId) discardDraftsForTask(round.taskId)
+          state.activeTaskIds.delete(round.taskId)
+          state.taskControllers.delete(round.taskId)
+          state.taskAbortSessions.delete(round.taskId)
+          state.taskHistoryKeys.delete(round.taskId)
+          state.fileChanges.delete(round.taskId)
+          this.forward(novelId, C().ipcChannels.AGENT_DONE, { taskId: round.taskId, finishReason: 'aborted' })
+        }
+        if (state.backgroundWatches.get(historyKey) === watch) state.backgroundWatches.delete(historyKey)
+        writeLog('info', 'agent', `background_turn_watch_stopped novel=${novelId} key=${historyKey}`)
+      },
+    }
+    state.backgroundWatches.set(historyKey, watch)
+    writeLog('info', 'agent', `background_turn_watch_started novel=${novelId} key=${historyKey}`)
+  }
+
+  /** 撤掉某会话的后台续行轮观察者（宿主自建任务 / 释放保留句柄 / 会话销毁前必须调用） */
+  private stopBackgroundTurnWatch(state: SessionState | undefined, historyKey: string): void {
+    state?.backgroundWatches.get(historyKey)?.stop()
+  }
+
   /** 命令面（/compact）的执行窗占用：以合成任务位占住会话键的互斥台账。
    *  命令临时会话不登记 liveSessions，执行期间（/compact 是一次模型调用，可达数十秒）
    *  同键 chat() 若放行会对同一持久键并发 resume——失败被运行时按「回退新建」吞掉，
@@ -1131,7 +1349,9 @@ export class SessionManager {
     for (const abortSession of state.taskAbortSessions.values()) {
       this.invokeAbortCallbackSafely(abortSession, 'dispose 中止会话回调失败')
     }
-    // 空闲保留句柄（fork 回退用）随窗口关闭释放：不放会拖住 Agent 与持久会话文件句柄
+    // 空闲保留句柄（fork 回退用）随窗口关闭释放：不放会拖住 Agent 与持久会话文件句柄；
+    // 保留句柄上的后台续行轮观察者必须先全部撤掉，避免收窗清理期间继续转发流式事件
+    for (const watch of [...state.backgroundWatches.values()]) watch.stop()
     const retained = [...state.retainedSessions.values()]
     state.retainedSessions.clear()
     void Promise.allSettled(retained.map(item => item.dispose())).then(results => {
@@ -1497,6 +1717,8 @@ export class SessionManager {
           await flushSessionSafely(session)
           const previous = state.retainedSessions.get(historyKey)
           state.retainedSessions.set(historyKey, session)
+          // 保留句柄上挂后台续行轮观察者：异步子代理结算通知等官方后续轮次不再静默跑
+          this.startBackgroundTurnWatch(novelId, historyKey, session, state, taskId)
           if (previous && previous !== session) {
             await previous.dispose().catch((err: unknown) => {
               console.warn(`[agent:runChat] taskId=${taskId} 旧保留会话释放失败（留痕）:`, err)

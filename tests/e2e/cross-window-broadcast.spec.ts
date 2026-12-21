@@ -47,7 +47,7 @@ const novelName = '跨窗口广播测试'
 const PROVIDER_ID = 'mock-discover'
 const PROVIDER_NAME = '发现测试供应商'
 const CUSTOM_SUGGESTION = '跨窗口广播刷新建议'
-// 出厂建议文案真源 defaults/constants.json defaultAgentSuggestions.general（beforeAll 读入，不在用例里手抄副本）
+// 出厂建议文案真源 defaults/constants.json defaultAgentSuggestions['novel-general']（beforeAll 读入，不在用例里手抄副本）
 let GENERAL_SUGGESTIONS: string[] = []
 
 function startMockServer(): Promise<http.Server> {
@@ -127,7 +127,7 @@ async function expectFirstSuggestion(panel: Locator, expected: string) {
 test.beforeAll(async () => {
   mockServer = await startMockServer()
   mockPort = (mockServer.address() as AddressInfo).port
-  GENERAL_SUGGESTIONS = (await readFactoryAgentSuggestions()).general.map(entry => entry.text)
+  GENERAL_SUGGESTIONS = (await readFactoryAgentSuggestions())['novel-general'].map(entry => entry.text)
   session = await launchElectronSession('cross-window-broadcast')
   await seedProviderConfig()
 })
@@ -182,7 +182,7 @@ test.describe('跨窗口广播与模型发现', () => {
     // 前置：默认通用代理空态展示出厂建议（store 经 IPC 异步加载，轮询避免首帧采样到旧值）
     await expectFirstSuggestion(panel, GENERAL_SUGGESTIONS[0])
 
-    // 设置窗口「代理快捷建议」面板默认即通用代理（activeAgent 初始 GENERAL_AGENT_ID）：
+    // 设置窗口「代理快捷建议」面板默认即通用代理（activeAgent 初始 novelGeneralId）：
     // 改首条文案并保存（保存交互口径同 agent-suggestions A3）
     await settingsWin.locator('.settings-nav-item').filter({ hasText: '代理快捷建议' }).click()
     const suggestionsPanel = settingsWin.locator('.suggestions-panel')
@@ -201,7 +201,7 @@ test.describe('跨窗口广播与模型发现', () => {
     const persisted = await readJson<Record<string, Array<{ id: string; text: string }>>>(
       join(session.workspaceRoot, '.inkmind', 'agent-suggestions.json'),
     )
-    expect(persisted.general[0]).toMatchObject({ text: CUSTOM_SUGGESTION })
+    expect(persisted['novel-general'][0]).toMatchObject({ text: CUSTOM_SUGGESTION })
   })
 
   test('B3: 供应商面板获取模型成功，m1/m2 勾选保存为模型标签落盘', async () => {

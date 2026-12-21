@@ -386,6 +386,7 @@
     "rewriteSessionPrefix": "rewrite:",
     "chatCapabilitySessionPrefix": "chat-capability:",
     "batchSessionPrefix": "batch:",
+    "backgroundTurnTaskPrefix": "background-turn:",
     "modelPreviewTaskId": "model-preview",
     "sessionsDir": "sessions",
     "settingsFile": "settings.yaml",
@@ -2704,6 +2705,7 @@
     "modelDiscoveryTimeoutMs": 15000,
     "modelDiscoveryMaxResponseBytes": 2097152,
     "migrationWindowCloseTimeoutMs": 30000,
+    "quitCleanupTimeoutMs": 10000,
     "backgroundLeaseHeartbeatMs": 30000,
     "backgroundLeaseTtlMs": 300000
   },

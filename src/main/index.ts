@@ -373,60 +373,92 @@ if (!gotTheLock) {
     // shutdown 首步 await reloadChain，fire-and-forget 下进程可能在 kill 落地前退出留下孤儿——
     // 拦截本次退出，await 完成（带超时兜底，防 reload 在途 I/O 挂死退出流程）后再真正 quit
     void (async () => {
-      try {
-        // 一次性读取授权的进程内台账清空（selection ticket / 任务读取授权 / 外部选区批准）：
-        // 授权本就是任务级一次性凭据，退出即整体作废，清空为退出链的标准收口
-        const { clearTaskReadGrantState } = await import('./agent/task-read-grant.js')
-        clearTaskReadGrantState()
-      } catch (err) {
-        writeLog('warn', 'main', `清空读取授权台账失败: ${describeError(err)}`)
-      }
-      try {
-        const { stopWorkflowRecovery } = await import('./workflow/startup-recovery.js')
-        stopWorkflowRecovery()
-      } catch (err) {
-        writeLog('warn', 'main', `停止工作流启动恢复扫描失败: ${describeError(err)}`)
-      }
-      // 动态导入例外（ts-no-dynamic-import）：MCP supervisor/settings 依赖图（dsh-mcp-client +
-      // yaml）仅在退出路径需要，静态导入会把它拉进 Electron 启动热路径（与本文件 ipc/window-manager
-      // 按需载入同口径，见文件头注）
-      const { stopMcpServer } = await import('./mcp-server/index.js')
-      const { disposeMcpSupervisor } = await import('./mcp/mcp-supervisor.js')
-      const { getMcpShutdownTimeoutMs } = await import('./mcp/mcp-config.js')
-      const { detachMcpServerWindowManager } = await import('./mcp-server/window-manager.js')
-      const { stopWorkspaceConfigWatch } = await import('./settings/workspace-config-watch.js')
-      stopWorkspaceConfigWatch()
-      // dsh 插件目录监听在退出时收口（与配置目录监听同点位；此前只在引导期启动、无停止路径）
-      const { stopPluginWatch } = await import('./agent/plugin-loader.js')
-      stopPluginWatch()
-      // 窗口管理器已随 windowManager.dispose() 释放：先解除 MCP 侧的登记引用，
-      // 避免退出流程里还有在途工具调用往已释放的管理器上登记后台 cwd
-      detachMcpServerWindowManager()
-      const timeoutMs = getMcpShutdownTimeoutMs()
-      const shutdownWithTimeout = Promise.race([
-        disposeMcpSupervisor().catch(err => writeLog('error', 'main', `MCP 卸载失败: ${describeError(err)}`)),
-        new Promise<void>(resolve => setTimeout(resolve, timeoutMs)),
+      const cleanup = (async (): Promise<void> => {
+        try {
+          // 一次性读取授权的进程内台账清空（selection ticket / 任务读取授权 / 外部选区批准）：
+          // 授权本就是任务级一次性凭据，退出即整体作废，清空为退出链的标准收口
+          const { clearTaskReadGrantState } = await import('./agent/task-read-grant.js')
+          clearTaskReadGrantState()
+        } catch (err) {
+          writeLog('warn', 'main', `清空读取授权台账失败: ${describeError(err)}`)
+        }
+        try {
+          const { stopWorkflowRecovery } = await import('./workflow/startup-recovery.js')
+          stopWorkflowRecovery()
+        } catch (err) {
+          writeLog('warn', 'main', `停止工作流启动恢复扫描失败: ${describeError(err)}`)
+        }
+        // 动态导入例外（ts-no-dynamic-import）：MCP supervisor/settings 依赖图（dsh-mcp-client +
+        // yaml）仅在退出路径需要，静态导入会把它拉进 Electron 启动热路径（与本文件 ipc/window-manager
+        // 按需载入同口径，见文件头注）
+        const { stopMcpServer } = await import('./mcp-server/index.js')
+        const { disposeMcpSupervisor } = await import('./mcp/mcp-supervisor.js')
+        const { getMcpShutdownTimeoutMs } = await import('./mcp/mcp-config.js')
+        const { detachMcpServerWindowManager } = await import('./mcp-server/window-manager.js')
+        const { stopWorkspaceConfigWatch } = await import('./settings/workspace-config-watch.js')
+        stopWorkspaceConfigWatch()
+        // dsh 插件目录监听在退出时收口（与配置目录监听同点位；此前只在引导期启动、无停止路径）
+        const { stopPluginWatch } = await import('./agent/plugin-loader.js')
+        stopPluginWatch()
+        // 窗口管理器已随 windowManager.dispose() 释放：先解除 MCP 侧的登记引用，
+        // 避免退出流程里还有在途工具调用往已释放的管理器上登记后台 cwd
+        detachMcpServerWindowManager()
+        const timeoutMs = getMcpShutdownTimeoutMs()
+        const shutdownWithTimeout = Promise.race([
+          disposeMcpSupervisor().catch(err => writeLog('error', 'main', `MCP 卸载失败: ${describeError(err)}`)),
+          new Promise<void>(resolve => setTimeout(resolve, timeoutMs)),
+        ])
+        writeLog('info', 'main', '退出清理：开始收口 MCP 与本地服务')
+        const results = await Promise.allSettled([
+          shutdownWithTimeout,
+          // 对外 MCP 服务端口随进程退出即释放，停服只做日志收口（幂等，无在途请求时立即返回）
+          stopMcpServer().catch(err => writeLog('warn', 'main', `对外 MCP 服务停止失败: ${describeError(err)}`)),
+          // 截图贴图：销毁选择层/贴图并注销全局快捷键（窗口自身销毁不保证注销快捷键）
+          import('./ipc/snip.js')
+            .then(module => module.shutdownSnipFeature())
+            .catch(err => writeLog('warn', 'main', `截图贴图退出清理失败: ${describeError(err)}`)),
+          // 系统托盘：销毁图标并摘除设置订阅（图标残留会误导用户应用仍在运行）
+          import('./tray/tray-manager.js')
+            .then(module => module.shutdownTrayFeature())
+            .catch(err => writeLog('warn', 'main', `托盘退出清理失败: ${describeError(err)}`)),
+          flushLogs(),
+        ])
+        for (const result of results) {
+          if (result.status === 'rejected') writeLog('error', 'main', `退出清理项失败: ${describeError(result.reason)}`)
+        }
+        writeLog('info', 'main', '退出清理完成，提交退出')
+        await flushLogs().catch(err => writeLog('warn', 'main', `退出日志冲刷失败: ${describeError(err)}`))
+      })()
+      // 退出清理总预算：单项挂起不得阻断退出提交；清理完成后若 Electron 进程仍不结束，
+      // 硬退出兜底保证退出链路始终收敛（两者均先尽力落盘诊断日志）
+      const cleanupTimeoutMs = C().misc.quitCleanupTimeoutMs
+      let cleanupTimer: NodeJS.Timeout | undefined
+      await Promise.race([
+        cleanup.catch(err => {
+          writeLog('error', 'main', `退出清理失败: ${describeError(err)}`)
+          void flushLogs().catch(() => undefined)
+        }),
+        new Promise<void>(resolve => {
+          cleanupTimer = setTimeout(() => {
+            writeLog('error', 'main', `退出清理超时（${cleanupTimeoutMs}ms），直接提交退出`)
+            void flushLogs().catch(() => undefined)
+            resolve()
+          }, cleanupTimeoutMs)
+        }),
       ])
-      await Promise.allSettled([
-        shutdownWithTimeout,
-        // 对外 MCP 服务端口随进程退出即释放，停服只做日志收口（幂等，无在途请求时立即返回）
-        stopMcpServer().catch(err => writeLog('warn', 'main', `对外 MCP 服务停止失败: ${describeError(err)}`)),
-        // 截图贴图：销毁选择层/贴图并注销全局快捷键（窗口自身销毁不保证注销快捷键）
-        import('./ipc/snip.js')
-          .then(module => module.shutdownSnipFeature())
-          .catch(err => writeLog('warn', 'main', `截图贴图退出清理失败: ${describeError(err)}`)),
-        // 系统托盘：销毁图标并摘除设置订阅（图标残留会误导用户应用仍在运行）
-        import('./tray/tray-manager.js')
-          .then(module => module.shutdownTrayFeature())
-          .catch(err => writeLog('warn', 'main', `托盘退出清理失败: ${describeError(err)}`)),
-        flushLogs(),
-      ])
-      app.quit()
+      if (cleanupTimer) clearTimeout(cleanupTimer)
+      // 清理全部完成后直接退出进程：实测 Windows 上窗口已销毁后二次 app.quit() 会挂死，
+      // app.exit 在原生 Chromium 子进程收尾阶段也会阻塞数十秒（宿主满载时曾超过 60s）；
+      // process.exit 直接终止主进程，子进程由 Chromium job 对象回收，日志已在退出前冲刷落盘
+      process.exit(0)
     })().catch(err => {
       // 「退出清理失败」恰是最需留痕的条目：先 writeLog 再冲刷落盘（此前的 writeLog 后直接 quit，
-      // 该条目停留微批缓冲随进程退出丢失），冲刷自身失败不再重试（防递归），尽力后退出
+      // 该条目停留微批缓冲随进程退出丢失），冲刷有界后强制退出（防递归）
       writeLog('error', 'main', `退出清理失败: ${describeError(err)}`)
-      void flushLogs().catch(() => undefined).finally(() => app.quit())
+      void Promise.race([
+        flushLogs().catch(() => undefined),
+        new Promise<void>(resolve => setTimeout(resolve, 500)),
+      ]).finally(() => process.exit(1))
     })
   })
 }

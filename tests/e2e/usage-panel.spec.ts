@@ -148,7 +148,7 @@ test('七个维度分段独立成表且展示名解析为中文标签与配置�
   await expect(firstRow()).not.toContainText(NOVEL_ID)
 
   await switchDimension(panel, '按代理')
-  await expect(firstRow()).toContainText(factory.agents.labels.general, { timeout: 15_000 })
+  await expect(firstRow()).toContainText(factory.agents.labels['novel-general'], { timeout: 15_000 })
 
   await switchDimension(panel, '按月')
   await expect(firstRow()).toContainText(MONTH, { timeout: 15_000 })

@@ -856,10 +856,16 @@ test('EA-05: 时间轴全按钮走查（视图切换/刻度面板/检查器/菜�
   await expect(page.locator('.tl-dock')).toContainText('未定位事件')
   await shot('ea-05-timeline-empty')
 
-  // 10) 视图记忆按文件：主线文件切回章节视图（后续走查按章节视图走）
+  // 10) 视图记忆按文件：主线文件重新打开先按上次记忆落在编年视图，切回章节视图（后续走查按章节视图走）
   await openFromData(TL_REL)
-  await page.locator('.timeline-view-switch').getByRole('button', { name: '章节视图' }).click()
-  await expect(page.locator('.timeline-view-switch').getByRole('button', { name: '章节视图' })).toHaveAttribute('aria-pressed', 'true')
+  // 等读盘完成（保存钮以 stamp 就绪解除禁用）后再点视图切换：读盘回调会按视图记忆重设 view，
+  // 过早点击会被后到的读盘结果覆盖成旧视图
+  const timelineSaveBtn = page.locator('.timeline-header .timeline-chip').filter({ hasText: /^保存$/ })
+  await expect(timelineSaveBtn).toBeEnabled({ timeout: 10_000 })
+  const chapterViewBtn = page.locator('.timeline-view-switch').getByRole('button', { name: '章节视图' })
+  await expect(chapterViewBtn).toHaveAttribute('aria-pressed', 'false', { timeout: 5_000 })
+  await chapterViewBtn.click()
+  await expect(chapterViewBtn).toHaveAttribute('aria-pressed', 'true')
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

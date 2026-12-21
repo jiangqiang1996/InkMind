@@ -795,6 +795,21 @@ export const useChatStore = defineStore('chat', () => {
   const streamHost = createStreamHost(streamBuffers, {
     findMessage: taskId => findAssistantMessageByTaskId(taskId),
     findSubSessionMessage: subTaskId => findMessageWithSubSession(messages.value, subTaskId),
+    // 保留句柄上的后台续行轮（异步子代理结算通知等）没有本地发起的用户气泡：
+    // 首个早到事件即建承载消息（正文/思考/工具/子会话全部落在这一条上）；其余前缀沿用早到缓冲
+    ensureStreamingMessage: taskId => {
+      if (!taskId.startsWith(C().paths.backgroundTurnTaskPrefix)) return
+      if (findAssistantMessageByTaskId(taskId)) return
+      messages.value.push({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '',
+        timestamp: new Date().toISOString(),
+        taskId,
+        streamState: 'streaming',
+      })
+      schedulePersistTranscript()
+    },
     decorateError: failureMessage,
     isActiveTask: taskId => taskId === activeTaskId.value,
     onTaskSettled: (taskId, next) => {

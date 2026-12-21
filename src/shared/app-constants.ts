@@ -577,6 +577,8 @@ interface MiscConfig {
   /** 模型发现响应体字节上限：网关异常/恶意返回超大 body 时拒绝解析，防主进程内存被撑爆 */
   modelDiscoveryMaxResponseBytes: number
   migrationWindowCloseTimeoutMs: number
+  /** 应用退出清理总超时：任一清理项挂起不阻塞退出提交 */
+  quitCleanupTimeoutMs: number
 }
 
 /** 导出/导入传输段（zip 包清单、文件对话框过滤名、导入命名与解压资源上限） */
@@ -1203,6 +1205,8 @@ interface PathConfig {
   chatCapabilitySessionPrefix: string
   /** 批量生成会话键前缀（每次批量独立一次性会话键，避免多批互相续接上下文） */
   batchSessionPrefix: string
+  /** 空闲保留句柄上官方后台续行轮（异步子代理结算通知等）合成的任务 ID 前缀 */
+  backgroundTurnTaskPrefix: string
   /** 会话前模型预览的伪任务 ID（用量条合并键哨兵） */
   modelPreviewTaskId: string
   /** 持久会话日志目录名（小说 .inkmind/ 下，dsh-session-persistence-jsonl root） */
