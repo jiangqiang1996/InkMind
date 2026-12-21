@@ -193,14 +193,14 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
   {
     name: 'inkmind_build_screenplay_setting',
     title: '剧本设定与角色表',
-    description: '为剧本项目撰写或修订 设计/剧本设定/00-剧本设定.md 与 设计/角色设计/角色表.md（形态、画幅、篇幅、时长/字数/场数、单集分组、题材与合规边界）。',
+    description: '为剧本项目撰写或修订 设计/剧本设定/00-剧本设定.md 与 设计/角色设计/角色表.md（形态、画幅、季数/集数、单集时长唯一硬约束、大纲分组、题材与合规边界；角色设计只写对剧本有用的内容，不写造型清单或强制完整声线）。',
     file: 'build-screenplay-setting.md',
     tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'validate_file'],
   },
   {
     name: 'inkmind_build_screenplay_characters',
     title: '剧本角色设计',
-    description: '维护 设计/角色设计/角色表.md 的角色档案与关系；需要关系图时才用角色卡 front matter。视觉资产是剧本完成后的下游产物，由独立提取流程基于剧本与设定生成，不作为角色表与剧本创作输入。',
+    description: '维护 设计/角色设计/角色表.md 的角色档案与关系；角色设计服务剧本，只写对剧情有用的内容（身份、按需的通用年龄阶段、目标/阻碍、关系、可选性格、有叙事功能的显著特征）。视觉资产由独立代理在剧本完成后提取，不作为角色表与剧本创作输入。',
     file: 'build-script-characters.md',
     tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'get_format_spec', 'read_character_graph', 'validate_file'],
   },
@@ -214,14 +214,14 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
   {
     name: 'inkmind_write_script',
     title: '写剧本',
-    description: '逐场增量写 剧本/NNNN-标题.script（script write/patch/inspect），制作级自包含正文，写后校验字数/时长/结构与 AI 味。',
+    description: '先取单集时长口径，再逐场增量写 剧本/NNNN-标题.script（script limits/write/patch/inspect），制作级自包含正文，写后核对单集总时长与格式并做 AI 味审查（字数与场数只统计）。',
     file: 'write-script.md',
-    tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'script', 'validate_file', 'count_words', 'inspect_body'],
+    tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'script', 'validate_file', 'inspect_body'],
   },
   {
     name: 'inkmind_check_screenplay',
     title: '剧本校验与体检',
-    description: '用 script inspect / validate_file / count_words / inspect_body 逐项报告格式、字数、时长、场数与 AI 味；默认只读，用户明确要求时才修复。',
+    description: '用 script inspect / validate_file / inspect_body 逐项报告格式、单集总时长（唯一硬约束；单场时长仅展示不校验，字数与场数只统计）与 AI 味；默认只读，用户明确要求时才修复。',
     file: 'check-screenplay.md',
     tools: ['list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'script', 'validate_file', 'count_words', 'inspect_body', 'read_character_graph'],
   },
@@ -230,7 +230,7 @@ export const externalPromptSpecs: readonly ExternalPromptSpec[] = [
     title: '小说改编剧本',
     description: '基于已有小说/来源参考创作剧本：改编决策、一季总纲与滚动集纲、逐场写 .script 并核对。来源参考只读。',
     file: 'adapt-screenplay.md',
-    tools: ['create_screenplay', 'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'script', 'validate_file', 'count_words', 'inspect_body'],
+    tools: ['create_screenplay', 'list_novels', 'resolve_novel', 'get_novel_layout', 'get_instructions', 'list_skills', 'read_skill_file', 'script', 'validate_file', 'inspect_body'],
   },
   {
     name: 'inkmind_novelize_screenplay',

@@ -538,8 +538,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     name: 'get_settings',
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
-      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
-      + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
+      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds，内置工具段含 enabled，MCP 段含 servers）。'
+      + '剧本唯一硬约束是单集总时长区间，由 script（action=inspect）核对；单场时长只估算展示，剧本字数与场数只统计不设门槛。章节字数区间由 count_words 与章节写入/提交回执核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
     parameters: {
       namespace: {
         type: 'string',
@@ -563,7 +563,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'set_setting',
     title: '修改软件设置',
-    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds / episodeWords / sceneCount（均为「下限-上限」区间，如 2000-3000，缺省不改）；'
+    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds（均为「下限-上限」区间，如 2000-3000 / 60-120，缺省不改）；'
       + 'builtin-tools 段接受 enabled（工具 id → 布尔开关）；websearch 段接受 provider / bingMarket / lang / searxngInstances；'
       + 'mcp 段接受 servers（与设置页同源的条目校验，非法条目整单拒绝）。未知键与非法值一律拒绝，不静默落盘。',
     parameters: {

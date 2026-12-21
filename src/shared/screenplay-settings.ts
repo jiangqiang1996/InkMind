@@ -10,8 +10,9 @@
 // - 伏笔/连续性台账.md
 // - 资料库/
 //
-// 剧本设定是项目级目标真源：形态/画幅/集数/单集时长/单集字数/每集场数/
-// 大纲分组（x）都由作者在该文件填写；全局写作参数只作为缺省区间兜底。
+// 剧本设定是项目级目标真源：形态/画幅/集数/单集时长/大纲分组（x）由作者在该文件填写；
+// 单集时长区间是剧本唯一硬约束（项目覆盖 > 本文件 > 全局写作参数 > 出厂默认）。
+// 单集字数、每集场数等字段仅作旧文件兼容与创作参考，不参与通过判定。
 import { C } from './app-config.js'
 import type { WordRange } from './writing-range.js'
 
@@ -62,11 +63,11 @@ export interface ScreenplayProjectSettings {
   aspect: string
   seasons: string
   episodeCount: string
-  /** 单集时长区间（秒） */
+  /** 单集时长区间（秒）：剧本唯一硬约束 */
   episodeSeconds: WordRange | null
-  /** 单集字数区间 */
+  /** 单集字数（旧设定参考值，不参与判定） */
   episodeWords: WordRange | null
-  /** 每集场数区间 */
+  /** 每集场数（旧设定参考值，不参与判定） */
   sceneCount: WordRange | null
   /** 大纲分组：每 x 集一纲（1 至任意正整数；缺省按 1 处理） */
   outlineBatch: number | null

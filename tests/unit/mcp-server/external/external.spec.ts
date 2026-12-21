@@ -65,8 +65,6 @@ vi.mock('../../../../src/main/settings/runtime-settings', () => ({
     if (rangeState.screenplayFail) throw new Error('screenplay settings read failed')
     return {
       seconds: '60-120',
-      words: '300-600',
-      scenes: '3-6',
     }
   }),
 }))
@@ -156,7 +154,7 @@ describe('外部驱动模式能力集', () => {
       chapterCount: number
       volumes: string[]
       directories: Array<{ relPath: string }>
-      screenplay?: { settingsPath: string; outlineBatch: number | null; ranges: { words?: { min: number; max: number } } }
+      screenplay?: { settingsPath: string; outlineBatch: number | null; ranges: { seconds?: { min: number; max: number } } }
     }
     expect(spLayout.kind).toBe('screenplay')
     expect(spLayout.chapterCount).toBe(1)
@@ -169,7 +167,7 @@ describe('外部驱动模式能力集', () => {
     expect(spLayout.directories.some(entry => entry.relPath === '卷纲')).toBe(false)
     expect(spLayout.screenplay?.settingsPath).toBe('设计/剧本设定/00-剧本设定.md')
     expect(spLayout.screenplay?.outlineBatch).toBeNull()
-    expect(spLayout.screenplay?.ranges.words).toEqual({ min: 300, max: 600 })
+    expect(spLayout.screenplay?.ranges).toEqual({ seconds: { min: 60, max: 120 } })
     // 剧本项目不得落回小说章节规划（否则会产出小说正文路径）
     await expect(tool('plan_chapter').run({ novelId: screenplay.novelId, title: '误用' })).rejects.toThrow('只服务小说项目')
     // create_novel 也支持 kind=screenplay 与跨类型来源；基于剧本建小说复制到 来源剧本
@@ -242,7 +240,7 @@ describe('外部驱动模式能力集', () => {
     }
   }, 60000)
 
-  it('剧本项目：count_words 与 inspect_body 按剧本解析，项目设定覆盖全局区间', async () => {
+  it('剧本项目：count_words 仅统计不设字数门槛，剧本口径以单集时长为唯一约束，项目设定覆盖全局区间', async () => {
     const screenplay = await tool('create_screenplay').run({ name: '剧本体检书' }) as { novelId: string; novelPath: string }
     const scriptContent = '〔集〕第1集 雨夜\n\n场1 内景 老宅 夜\n人物：沈砚\n△ 灯亮了。\n沈砚：是谁？\n'
     const d = C().dirNames
@@ -258,35 +256,31 @@ describe('外部驱动模式能力集', () => {
     ].join('\n'), 'utf-8')
 
     const layout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
-      screenplay?: { outlineBatch: number | null; ranges: { words?: { min: number; max: number }; seconds?: { min: number; max: number }; scenes?: { min: number; max: number } } }
+      screenplay?: { outlineBatch: number | null; ranges: { seconds?: { min: number; max: number } } }
     }
     expect(layout.screenplay?.outlineBatch).toBe(3)
-    expect(layout.screenplay?.ranges.words).toEqual({ min: 1, max: 200 })
-    expect(layout.screenplay?.ranges.seconds).toEqual({ min: 1, max: 120 })
-    expect(layout.screenplay?.ranges.scenes).toEqual({ min: 1, max: 2 })
-    expect(layout.screenplay?.ranges).not.toHaveProperty('sceneSeconds')
+    expect(layout.screenplay?.ranges).toEqual({ seconds: { min: 1, max: 120 } })
 
     const count = await tool('count_words').run({ path: scriptPath }) as {
       words: number
-      within: boolean
-      autoRange: string
-      range: { min: number; max: number }
-      screenplay: { range: { ok: boolean } }
+      autoRange?: string
+      range?: { min: number; max: number }
+      screenplay?: unknown
     }
-    expect(count.autoRange).toBe('screenplay')
-    expect(count.within).toBe(true)
-    expect(count.range).toEqual({ min: 1, max: 200 })
-    expect(count.screenplay.range.ok).toBe(true)
-    expect(count.screenplay.range).not.toHaveProperty('sceneSeconds')
+    expect(count.words).toBeGreaterThan(0)
+    expect(count.autoRange).toBeUndefined()
+    expect(count.range).toBeUndefined()
+    expect(count.screenplay).toBeUndefined()
 
     const format = await tool('inspect_body').run({ path: scriptPath, mode: 'format' }) as {
       inspection: { blockers: unknown[]; script: { scenes: number; sceneDurations: unknown[] } }
-      screenplay: { range: { ok: boolean } }
+      screenplay: { range: { ok: boolean; seconds: { actual: number } } }
     }
     expect(format.inspection.blockers).toEqual([])
     expect(format.inspection.script.scenes).toBe(1)
     expect(format.inspection.script.sceneDurations).toHaveLength(1)
     expect(format.screenplay.range.ok).toBe(true)
+    expect(format.screenplay.range.seconds.actual).toBeGreaterThan(0)
 
     const validatedScript = await tool('validate_file').run({ path: scriptPath }) as {
       kind: string
@@ -1062,18 +1056,20 @@ describe('外部驱动模式能力集', () => {
 
       const fallbackValidation = await tool('validate_file').run({ path: rangeScriptPath }) as {
         kind: string
-        format?: { range?: { words: { min: number | null; max: number | null } } }
+        format?: { range?: { seconds: { min: number | null; max: number | null } } }
       }
       expect(fallbackValidation.kind).toBe('script')
-      expect(fallbackValidation.format?.range?.words).toMatchObject({
-        min: expectedRanges.words?.min ?? null,
-        max: expectedRanges.words?.max ?? null,
+      expect(fallbackValidation.format?.range?.seconds).toMatchObject({
+        min: expectedRanges.seconds?.min ?? null,
+        max: expectedRanges.seconds?.max ?? null,
       })
 
       const fallbackCount = await tool('count_words').run({ path: rangeScriptPath }) as {
-        screenplay?: { range: { ok: boolean } }
+        screenplay?: unknown
+        words?: number
       }
-      expect(typeof fallbackCount.screenplay?.range.ok).toBe('boolean')
+      expect(fallbackCount.screenplay).toBeUndefined()
+      expect(fallbackCount.words).toBeGreaterThan(0)
     } finally {
       rangeState.screenplayFail = false
     }

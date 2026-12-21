@@ -2246,6 +2246,30 @@ describe('createDshSession 装配', () => {
     await full.session.dispose()
   })
 
+  it('剧本正文代理系统提示注入写稿前先取单集时长口径；其他代理或无 script 工具时不注入', async () => {
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
+    const writer = await openSession({ agentId: 'screenplay-writer' })
+    const timing = writer.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')
+    expect(timing).toEqual({
+      name: 'inkmind:screenplay-timing',
+      order: C().limits.screenplayTimingPolicyOrder,
+      text: C().writing.screenplayTimingInstruction,
+    })
+    expect(timing?.text).toContain('script（action=limits）')
+    expect(timing?.text).toContain('单集时长区间与最长时长')
+    await writer.session.dispose()
+
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
+    const general = await openSession({ agentId: 'screenplay-general' })
+    expect(general.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
+    await general.session.dispose()
+
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write'])
+    const noTool = await openSession({ agentId: 'screenplay-writer' })
+    expect(noTool.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
+    await noTool.session.dispose()
+  })
+
   it('读取观察通道接线：会话选项的 onRead 落到代理身份（提供方读成功后回报宿主台账）', async () => {
     // 观察台账闭环的一段：宿主（session-manager）下发 onRead → 会话装配期挂到身份 →
     // InkMindFileSystem 读成功后经 identity.onRead 回报。任一段断链都会让「读过的既有文件

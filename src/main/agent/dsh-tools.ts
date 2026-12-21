@@ -40,7 +40,8 @@ import { isBodyPath } from '../../shared/body-format.js'
 import { loadScreenplayProjectSettings } from './screenplay-settings.js'
 import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
 import { agentDomainOf, agentDomainMatches } from '../../shared/work-kind.js'
-import { resolveChapterWordRange, resolveScriptRanges } from '../settings/project-writing-params.js'
+import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges } from '../settings/project-writing-params.js'
+import { parseWordRange } from '../../shared/writing-range.js'
 import { writeWholeScript, patchScript } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
 import {
@@ -987,6 +988,22 @@ async function readScriptRanges(cwd?: string) {
   return resolveScriptRanges(cwd)
 }
 
+/** 生效剧本写作时限（写稿前取口径专用）：唯一硬约束是单集总时长区间；单场时长仅估算展示不设门槛 */
+async function readScriptLimits(cwd: string): Promise<Record<string, unknown>> {
+  const payload = await resolveProjectWritingParams(cwd)
+  const range = parseWordRange(payload.effective.screenplay.seconds)
+    ?? parseWordRange(C().writing.screenplay.defaultEpisodeSeconds)
+    ?? { min: 0, max: C().writing.rangeMaxValue }
+  return {
+    episodeSeconds: { min: range.min, max: range.max },
+    maxSeconds: range.max,
+    source: payload.sources.screenplay.seconds,
+    enforced: true,
+    sceneSeconds: { enforced: false, note: '单场时长只按正文自动估算展示，用于节奏参考，不参与校验。' },
+    note: '唯一硬约束是整集总时长区间（各场自动估算时长之和）；剧本字数、场数与单场时长不设门槛。',
+  }
+}
+
 function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
   const stats = written.stats
   const notes: string[] = []
@@ -1022,7 +1039,7 @@ const SCRIPT_TEXT_OUTPUT = {
 function createScriptWriteAction() {
   return defineTool({
     name: 'script',
-    description: '剧本写入（只接受 剧本/ 目录下的 .script 路径）。默认逐场增量写作：先用本动作写入〔集〕头与场1（至少一场，file_path 按 集号-标题 命名，如 剧本/0001-夜雨.script），之后每场用 script inspect 取末场 endLine、用 script patch 把末尾空行替换为下一场全文来追加，不一口气写完整集；只有作者明确要求一次性整集交稿或整集结构大改时才用本动作整集写入/重写，content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场角色；动作写「> 内容」，一段一个；对白为「角色（提示/画外音）：台词」；独立表演提示写「（提示）」；旁白/画外音写「旁白：内容」；字幕写「字幕：内容」；音效、音乐、镜头分别写「音效：内容」「音乐：内容」「镜头：内容」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份（古代剧本用符合古代设定的称谓与措辞，特殊角色说符合身份的话），不堆生僻词与解释腔。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, characters, locations, range, addedLines, removedLines }。',
+    description: '剧本写入（只接受 剧本/ 目录下的 .script 路径）。默认逐场增量写作：先用本动作写入〔集〕头与场1（至少一场，file_path 按 集号-标题 命名，如 剧本/0001-夜雨.script），之后每场用 script inspect 取末场 endLine、用 script patch 把末尾空行替换为下一场全文来追加，不一口气写完整集；只有作者明确要求一次性整集交稿或整集结构大改时才用本动作整集写入/重写，content 给整集全文。剧本格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」（修饰可写闪回/回忆/梦境/幻觉/幻想/蒙太奇/空镜/插入/连续/同时）；人物：列本场有戏角色，可按需在角色名后括号附短身份（如「沈砚（修表学徒）」，对白仍只写角色名）；动作写「> 内容」，一段一个；对白为「角色（语气/发声提示/画外音）：台词」，只在语气/发声影响表演或理解处写具体可演的语气/发声描写（如大声说、轻声、压低声音、吼叫、冷笑、颤声），不逐句加形容词/副词，不写空泛情绪词；独立表演提示写「（提示）」；旁白/画外音写「旁白：内容」；字幕写「字幕：内容」；音效、音乐、镜头分别写「音效：内容」「音乐：内容」「镜头：内容」；转场写「-> 内容」（也认 切至：）。面向 AI 短剧制作：正文遵循必要性铁律（只写拍摄与角色扮演必须遵守的内容，删掉或替换不影响剧情走向/人物塑造/拍摄执行的内容与形容词/副词/修饰语一律不写，用户制作时可自行添加），不写分镜表、镜头清单或图像/视频生成提示词；每场写清场次信息，美术只写必要且简洁的空间/光线/关键陈设/氛围（同场景不复述），关键站位只写影响剧情处，动作行只写必要可见动作、神态与肢体行为，对白按需带语气/发声提示（只在必要处标，不逐句加形容词/副词），音效/环境音按需（不硬凑），每场有推进与单场落点/悬念；镜头只在关键处写简洁景别/机位/构图提示。宿主会重排场号、校验字符完整性并留版本快照；格式错误整集不落盘，请按返回的行号重写。局部修改请改用 script。台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份（古代剧本用符合古代设定的称谓与措辞，特殊角色说符合身份的话），不堆生僻词与解释腔。返回 JSON 文本 { filePath, scenes, words, dialogueWords, actionWords, estimatedSeconds, estimatedMinutes, sceneDurations, characters, locations, range, addedLines, removedLines }；range 只核对单集总时长（各场估算之和），单场时长仅展示不设门槛。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/0001-夜雨.script；列表页会话用 <小说目录>/剧本/0001-夜雨.script）' },
       content: { type: 'string', required: true, description: '首场或整集重写文本（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；默认先只写场1，其余场次用 patch 追加；不要写 Markdown 代码围栏）' },
@@ -1076,7 +1093,7 @@ function createScriptWriteAction() {
 function createScriptPatchAction() {
   return defineTool({
     name: 'script',
-    description: '按行区间定向修补或逐场追加已落盘剧本（只改 剧本/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。默认逐场续写时，用 script inspect 取当前末场 endLine（文件末尾空行行号），把该行替换为下一场全文即可追加一场。替换文本按剧本行语法给出（场次头、> 动作、角色：台词、旁白/字幕/音效/音乐/镜头：内容、-> 转场、〔注〕备注）；台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
+    description: '按行区间定向修补或逐场追加已落盘剧本（只改 剧本/ 下的 .script，一次原子写并留版本快照）。行号从 1 起、含端点，与剧本体检返回的行号同一口径；多个补丁区间必须互不相交。默认逐场续写时，用 script inspect 取当前末场 endLine（文件末尾空行行号），把该行替换为下一场全文即可追加一场。替换文本按剧本行语法给出（人物可带短身份、场次头、> 动作、角色（语气/发声提示）：台词、旁白/字幕/音效/音乐/镜头：内容、-> 转场、〔注〕备注）；正文面向 AI 短剧制作并遵循必要性铁律（只写拍摄与角色扮演必须遵守的内容，删掉或替换不影响剧情走向/拍摄执行的内容与形容词/副词/修饰语一律不写，用户制作时可自行添加），不写分镜表、镜头清单或图像/视频生成提示词；每场写清场次信息与必要的 美术：（简短空间/光线/关键陈设/氛围，同场景不复述），关键站位只写影响剧情处，动作只写必要神态与肢体行为，**对白按需带语气/发声描写**（只在必要处写如大声说、轻声、吼叫、冷笑、颤声；不逐句加形容词/副词），音效/环境音按需，每场有推进与落点/悬念；镜头：只在关键处写简洁提示。台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份；修补后宿主仍会重排场号、过字符完整性闸门。整集重写请用 script。返回 JSON 文本 { filePath, scenes, words, estimatedSeconds, range, addedLines, removedLines }。',
     parameters: {
       file_path: { type: 'string', required: true, description: '剧本文件路径（小说相对，如 剧本/0001-夜雨.script）' },
       patches: {
@@ -1142,7 +1159,7 @@ function createScriptPatchAction() {
 function createScriptInspectAction() {
   return defineTool({
     name: 'script',
-    description: '剧本体检（只读）：解析 剧本/ 下的 .script，返回场数、字数、对白/动作字数、预计时长、角色/地点清单、场次列表与格式问题（带行号），并按短剧参数核对字数/时长/场数区间。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, scenes, words, estimatedSeconds, dialogueWords, actionWords, characters, locations, range, issues, sceneList }], range }。',
+    description: '剧本体检（只读）：解析 剧本/ 下的 .script，返回场数、字数、对白/动作字数、预计时长（整集与逐场，逐场含语音/停顿/动作/转场/字幕构成）、角色/地点清单、场次列表与格式问题（带行号）。唯一硬约束是单集总时长区间（各场估算之和）；单场时长只作节奏展示、不校验，字数与场数只统计不设门槛。paths 可用逗号分隔多个文件。写完或改完剧本后必须调用它复核，不要凭估算。返回 JSON 文本 { files: [{ path, ok, formatOk, rangeOk, scenes, words, estimatedSeconds, estimatedMinutes, sceneDurations, characters, locations, range, rangeFailures, validation, issues, sceneList }], range, ok }。',
     parameters: {
       paths: { type: 'string', required: true, description: '剧本文件路径，多个用逗号分隔（如 剧本/0001-夜雨.script）' },
     },
@@ -1222,6 +1239,7 @@ function createScriptInspectAction() {
           actionWords: doc.stats.actionWords,
           estimatedSeconds: doc.stats.estimatedSeconds,
           estimatedMinutes: doc.stats.estimatedMinutes,
+          sceneDurations: doc.stats.sceneDurations,
           characters: doc.stats.characters,
           locations: doc.stats.locations,
           interiorScenes: doc.stats.interiorScenes,
@@ -1236,6 +1254,7 @@ function createScriptInspectAction() {
             cast: scene.cast,
             words: scene.words,
             estimatedSeconds: scene.estimatedSeconds,
+            timing: scene.timing,
             startLine: scene.startLine,
             endLine: scene.endLine,
           })),
@@ -1261,22 +1280,40 @@ function createScriptInspectAction() {
   })
 }
 
+function createScriptLimitsAction() {
+  return defineTool({
+    name: 'script',
+    description: '剧本时长口径（只读）：编写剧本前调用，获取当前项目生效的单集时长区间（唯一硬约束）、单集最长时长与生效来源；同时明确单场时长只自动估算展示、不校验，字数与场数不设门槛。返回 JSON 文本 { episodeSeconds: { min, max }, maxSeconds, source, enforced, sceneSeconds, note }。',
+    parameters: {},
+    output: SCRIPT_TEXT_OUTPUT,
+    async execute(_args, exec) {
+      const identity = getAgentIdentity(exec.agent)
+      if (!identity) return errorText('EAGENT_SESSION', '会话未初始化')
+      try {
+        return result(JSON.stringify(await readScriptLimits(identity.cwd)))
+      } catch (error) {
+        return errorText('EAGENT_MODEL', `读取剧本时长口径失败: ${errorMessageOf(error)}`)
+      }
+    },
+  })
+}
+
 /**
- * 统一剧本工具（script）：把整集写入 / 按行修补 / 只读体检收敛为一个工具的三个 action。
- * 模型只需记住一个工具名，action 决定行为；三个动作的内部执行完全复用既有
- * 事务实现（写执法链、格式闸门、版本快照与体检口径保持不变）。
+ * 统一剧本工具（script）：把整集写入 / 按行修补 / 只读体检 / 时长口径收敛为一个工具的四个 action。
+ * 模型只需记住一个工具名，action 决定行为；执行复用既有事务实现（写执法链、格式闸门、版本快照与体检口径不变）。
  */
 export function createScriptTool() {
   const actions = {
     write: createScriptWriteAction(),
     patch: createScriptPatchAction(),
     inspect: createScriptInspectAction(),
+    limits: createScriptLimitsAction(),
   } as const
   return defineTool({
     name: 'script',
-    description: '剧本事务工具（只接受 剧本/ 目录下的 .script 路径），用 action 选择动作：write = 首场写入或整集重写（file_path + content），默认逐场增量写作时先写入〔集〕头与场1；patch = 按行区间定向修补或把末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/预计时长/角色地点/场次与带行号的格式问题，并按短剧参数核对区间）。默认不一口气写完整集：每追加一场后 inspect 复核，再写下一场。格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」；人物：列本场角色；动作写「> 内容」；对白「角色（提示/画外音）：台词」；独立提示「（提示）」；旁白/字幕/音效/音乐/镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；转场写「-> 内容」（也认 切至：）。宿主会重排场号、过字符完整性闸门并留版本快照。台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份（古代剧本用符合古代设定的称谓与措辞，特殊角色说符合身份的话），不堆生僻词与解释腔。写完后用 action=inspect 复核。返回 JSON 文本。',
+    description: '剧本事务工具（只接受 剧本/ 目录下的 .script 路径），用 action 选择动作：limits = 写稿前取当前项目生效的单集时长区间/最长时长（唯一硬约束；单场时长仅估算展示、不校验）；write = 首场写入或整集重写（file_path + content），默认逐场增量写作时先写入〔集〕头与场1；patch = 按行区间定向修补或把末尾空行替换为下一场全文以追加一场（file_path + patches，行号从 1 起含端点，多个区间互不相交）；inspect = 只读体检（paths，可逗号分隔多个文件，返回场数/字数/整集与逐场预计时长/角色地点/场次与带行号的格式问题，并核对单集总时长区间）。默认不一口气写完整集：先 limits 取时长口径，每追加一场后 inspect 复核整集当前估算与节奏，再写下一场；单场时长只展示不设门槛，字数与场数只统计。格式：首行〔集〕第N集 标题；场次头「场N [修饰] 内景/外景 地点 时间」；人物：列本场有戏角色（可按需附短身份，如「沈砚（修表学徒）」，对白仍只写角色名）；动作写「> 内容」；对白「角色（语气/发声提示/画外音）：台词」，只在语气/发声影响表演或理解处写具体可演的语气/发声描写（大声说、轻声、压低声音、吼叫、冷笑、颤声等），不逐句加形容词/副词，不写空泛情绪词；独立提示「（提示）」；旁白/字幕/音效/音乐/镜头分别写「旁白：」「字幕：」「音效：」「音乐：」「镜头：」；转场写「-> 内容」（也认 切至：）。面向 AI 短剧制作：正文遵循必要性铁律（只写拍摄与角色扮演必须遵守的内容，删掉或替换不影响剧情走向/人物塑造/拍摄执行的内容与形容词/副词/修饰语一律不写，用户制作时可自行添加），不写分镜表、镜头清单或图像/视频生成提示词；每场写清场次信息与必要的 美术：（简洁空间/光线/关键陈设/氛围，同场景不复述），关键站位只写影响剧情处，动作只写必要可见动作、神态与肢体行为，对白按需带语气/发声提示（只在必要处标，不逐句加形容词/副词），音效/环境音按需，每场有推进与单场落点/悬念；镜头只在关键处写简洁提示。宿主会重排场号、过字符完整性闸门并留版本快照。台词与全部语言必须通俗易懂、口语自然，并符合剧本设定的时代语境与角色身份（古代剧本用符合古代设定的称谓与措辞，特殊角色说符合身份的话），不堆生僻词与解释腔。返回 JSON 文本。',
     parameters: {
-      action: { type: 'string', required: true, description: '动作：write（首场写入或整集重写）/ patch（按行修补或逐场追加）/ inspect（只读体检）' },
+      action: { type: 'string', required: true, description: '动作：limits（取单集时长口径）/ write（首场写入或整集重写）/ patch（按行修补或逐场追加）/ inspect（只读体检）' },
       file_path: { type: 'string', description: 'write/patch：剧本文件路径（小说相对，命名 NNNN-标题.script，如 剧本/0001-夜雨.script；列表页会话用 <小说目录>/剧本/0001-夜雨.script）' },
       content: { type: 'string', description: 'write：首场或整集重写文本（含〔集〕头、场次头、人物、动作、对白、旁白、字幕、音效、音乐、镜头、转场；默认先只写场1，其余场次用 patch 追加；不要写 Markdown 代码围栏）' },
       patches: {
@@ -1300,7 +1337,8 @@ export function createScriptTool() {
       if (action === 'write') return await actions.write.execute(args as never, exec) as string
       if (action === 'patch') return await actions.patch.execute(args as never, exec) as string
       if (action === 'inspect') return await actions.inspect.execute(args as never, exec) as string
-      return errorText('EAGENT_MODEL', 'action 必须是 write / patch / inspect')
+      if (action === 'limits') return await actions.limits.execute(args as never, exec) as string
+      return errorText('EAGENT_MODEL', 'action 必须是 limits / write / patch / inspect')
     },
   })
 }
@@ -1679,7 +1717,7 @@ function denyReadTarget(error: ReadableTargetFailure): string {
 export function createCountWordsTool() {
   return defineTool({
     name: 'count_words',
-    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）；对单个 正文/*.txt 或 剧本/*.script 未传 min/max 时会自动按当前配置的章节字数区间或短剧单集字数区间核对并在回执中返回 range/within/autoRange。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（自动核对时另有 autoRange；截断时另有 truncated 与 omitted）。',
+    description: '统计工作空间内文件或目录的字数，与编辑器状态栏显示的数字完全一致（口径：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计，章节标题行计入——与起点/番茄/七猫等平台后台同口径）。path 传目录时统计其直属文本文件；直属文件数超过限额时按自然序取前若干统计，响应会带 truncated: true 与 omitted（未统计条数），此时不要直接采信 total，请按子目录分别统计。给 min/max 可同时核对字数区间（within）；对单个 正文/*.txt 未传 min/max 时会自动按当前章节字数区间核对并在回执中返回 range/within/autoRange。剧本/ 下 .script 只统计字数供参考，不按字数设门槛（剧本唯一硬约束是 script 核对的单集时长区间）。触发条件：用户问「这一章多少字」「写了多少字」「字数够不够/超了没」「全书多少字」，或你在写完、提交正文前后要自己核对字数是否达标时，必须调用本工具取真实数字，不要凭印象估算。返回 JSON 文本 { files, total, within, range }（自动核对时另有 autoRange；截断时另有 truncated 与 omitted）。',
     parameters: {
       path: { type: 'string', required: true, description: '文件域根下的相对路径；本轮用户选择范围可使用 grant 授权的绝对路径。目录按其直属文本文件统计' },
       min: { type: 'number', description: '字数下限，仅用于核对区间；省略即不限' },
@@ -1761,18 +1799,15 @@ export function createCountWordsTool() {
         }
         const counted = files.filter((item): item is { path: string; words: number } => 'words' in item)
         // 写作区间融入具体工具：未显式传 min/max 且目标为单个正文 .txt 或剧本 .script 时，
-        // 自动读取当前配置的章节字数区间 / 短剧单集字数区间并核对（不再有独立的写作参数读取工具）。
-        let autoRangeKind: 'chapter' | 'screenplay' | undefined
+        // 自动读取当前配置的章节字数区间并核对（不再有独立的写作参数读取工具）；剧本不按字数设门槛
+        let autoRangeKind: 'chapter' | undefined
         let autoRange: { min: number; max: number } | undefined
         if (min === undefined && max === undefined && counted.length === 1 && candidates === null) {
           const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
           const resolvedNovel = await resolveNovelTarget(identity.cwd, normalizedRel, globalSession ? null : identity.scope.novelId).catch(() => null)
           const projectCwd = resolvedNovel?.cwd ?? identity.cwd
           const rel = (resolvedNovel?.relPath ?? normalizedRel).replace(/\\/g, '/')
-          if (isScriptPath(rel)) {
-            const ranges = await readScriptRanges(projectCwd)
-            if (ranges.words) { autoRange = ranges.words; autoRangeKind = 'screenplay' }
-          } else if (isBodyPath(rel)) {
+          if (isBodyPath(rel)) {
             autoRange = await readChapterWordsRange(projectCwd)
             autoRangeKind = 'chapter'
           }

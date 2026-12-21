@@ -21,7 +21,8 @@ import { mkdir, readFile, readdir, rm, rename } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { C } from '../../shared/app-config.js'
-import { listBundledSkills, readBundledSkillBindings, readBundledToolBindings, readBundleText, resolveBundledDefaultsDir } from './builtin-defaults.js'
+import { listBundledSkills, readBundledAgentPresets, readBundledSkillBindings, readBundledToolBindings, readBundleText, resolveBundledDefaultsDir } from './builtin-defaults.js'
+import { parseAgentPresetsText, updateAgentPresetsText } from './agent-presets-format.js'
 import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { copyTree } from './tree-copy.js'
 import { persistSkillBindings, persistToolBindings } from './agent-config.js'
@@ -83,6 +84,8 @@ export interface SeedMarker {
   skillBundleDigests?: Record<string, string>
   /** 出厂技能包集合聚合摘要：与 appVersion 一起决定摘要缓存是否可复用 */
   skillBundleDigest?: string
+  /** 视觉资产独立代理一次性迁移标记（旧工作空间补齐新代理、预设、技能绑定与目录归属） */
+  screenplayAssetsAgentMigrated?: boolean
   appVersion?: string
 }
 
@@ -681,6 +684,118 @@ async function syncFactoryToolMatrixAdditions(inkmindDir: string): Promise<void>
 }
 
 /**
+ * 旧工作空间一次性迁移：拆出独立视觉资产代理（screenplay-assets）后，升级已有的
+ * agent-presets / skill-bindings / directory-mapping / scope-matrix，避免旧项目继续把
+ * 视觉资产交给角色设计代理。只在标记缺失时执行；保留用户对预设与绑定的其它定制，
+ * 仅追加新代理条目、把 extract-visual-assets 从角色代理移交给新代理、更新目录归属。
+ */
+export async function syncScreenplayAssetsAgent(inkmindDir: string): Promise<void> {
+  return await withSettingsFileLock(async () => {
+    const markerPath = seedMarkerPath(inkmindDir)
+    const marker = await readJson<SeedMarker | null>(markerPath, null)
+    if (!marker || typeof marker !== 'object' || !Array.isArray(marker.seededSkills) || marker.screenplayAssetsAgentMigrated === true) return
+    const agentsDir = join(inkmindDir, C().paths.agentDir)
+    const failed: string[] = []
+
+    // 1) 技能绑定：新代理获得 extract-visual-assets；角色设计代理只保留角色设计技能
+    const skillPath = join(agentsDir, C().paths.skillBindingsFile)
+    try {
+      const raw = await readFile(skillPath, 'utf-8')
+      const parsed = JSON.parse(raw) as { bindings?: unknown; disabled?: unknown }
+      const bindings = parsed.bindings
+      if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
+        const map = bindings as Record<string, unknown>
+        // 任一现有条目被用户改坏（非数组）时整文件跳过：迁移不得丢弃或重建用户行
+        if (Object.values(map).every(value => Array.isArray(value))) {
+          const factory = await readBundledSkillBindings()
+          const next: Record<string, string[]> = {}
+          for (const [agentId, value] of Object.entries(map)) {
+            next[agentId] = (value as unknown[]).filter((item): item is string => typeof item === 'string')
+          }
+          let changed = false
+          const character = next['screenplay-character']
+          if (character?.includes('extract-visual-assets')) {
+            next['screenplay-character'] = character.filter(id => id !== 'extract-visual-assets')
+            changed = true
+          }
+          const assetsFactory = factory['screenplay-assets'] ?? []
+          const assetsExisting = next['screenplay-assets'] ?? []
+          const merged = [...assetsExisting]
+          for (const id of assetsFactory) if (!merged.includes(id)) { merged.push(id); changed = true }
+          if (merged.length > 0) next['screenplay-assets'] = merged
+          if (changed) await persistSkillBindings(inkmindDir, next)
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed.push(`skill-bindings: ${String(error)}`)
+    }
+
+    // 2) 目录映射：设计/视觉资产/ 归属新代理
+    const mappingPath = join(agentsDir, C().paths.directoryMappingFile)
+    try {
+      const raw = await readFile(mappingPath, 'utf-8')
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const screenplay = parsed.screenplay
+      if (screenplay && typeof screenplay === 'object' && !Array.isArray(screenplay)) {
+        const section = screenplay as Record<string, unknown>
+        if (section['设计/视觉资产/'] !== 'screenplay-assets') {
+          section['设计/视觉资产/'] = 'screenplay-assets'
+          await writeJson(mappingPath, parsed)
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed.push(`directory-mapping: ${String(error)}`)
+    }
+
+    // 3) 作用域矩阵：补齐新代理
+    const scopePath = join(agentsDir, C().paths.scopeMatrixFile)
+    try {
+      const raw = await readFile(scopePath, 'utf-8')
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed['screenplay-assets'] === undefined) {
+        parsed['screenplay-assets'] = 'novel'
+        await writeJson(scopePath, parsed)
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed.push(`scope-matrix: ${String(error)}`)
+    }
+
+    // 4) 代理预设：补齐新代理 persona；若旧角色代理文案仍是出厂原文则同步更新
+    const presetsPath = join(inkmindDir, C().paths.agentPresetsFile)
+    try {
+      const raw = await readFile(presetsPath, 'utf-8')
+      const workspacePresets = parseAgentPresetsText(raw)
+      const factoryPresets = parseAgentPresetsText(await readBundledAgentPresets())
+      let changed = false
+      const factoryAssets = factoryPresets.agents['screenplay-assets']
+      if (factoryAssets && !workspacePresets.agents['screenplay-assets']) {
+        workspacePresets.agents['screenplay-assets'] = factoryAssets
+        changed = true
+      }
+      const oldCharacterPrefix = '你是剧本项目的角色与视觉资产设计师——人物必须有可演的目标、阻碍、弧光与可辨识声线，外形与音色描述必须能直接服务选角、美术与拍摄；你按项目设定克制地做减法，不堆无功能角色与装饰性道具。'
+      const factoryCharacter = factoryPresets.agents['screenplay-character']
+      if (factoryCharacter && workspacePresets.agents['screenplay-character']?.prefix === oldCharacterPrefix) {
+        workspacePresets.agents['screenplay-character'] = factoryCharacter
+        changed = true
+      }
+      if (changed) await writeTextAtomically(presetsPath, updateAgentPresetsText(raw, workspacePresets))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed.push(`agent-presets: ${String(error)}`)
+    }
+
+    // 文件被用户删除/损坏时读取侧会自动回退出厂默认；迁移仍记已完成避免每次启动重复尝试
+    try {
+      await writeJson(markerPath, { ...marker, screenplayAssetsAgentMigrated: true })
+    } catch (error) {
+      console.warn('[workspace-seed] 视觉资产代理迁移标记写入失败，下次启动重试:', error)
+      return
+    }
+    if (failed.length > 0) console.warn('[workspace-seed] 视觉资产代理迁移部分文件跳过:', failed.join(' | '))
+    else console.info('[workspace-seed] 视觉资产独立代理迁移完成')
+  })
+}
+
+/**
  * 一次性出厂种子：首次为工作空间复制全部初始数据
  * （技能、代理配置、代理提示词、模板、模型配置、工作空间指令 AGENTS.md）。
  * 种子标记存在时直接返回——用户删除的内容不会被重启复活；删除整个工作空间目录后
@@ -695,6 +810,7 @@ export async function seedWorkspaceDefaults(workspaceRoot: string, inkmindDir: s
     // （此前每次启动按 replace 策略回写四个出厂段，会静默覆盖作者修改）。
     await syncFactorySkillPackages(inkmindDir)
     await syncFactoryToolMatrixAdditions(inkmindDir)
+    await syncScreenplayAssetsAgent(inkmindDir)
     return
   }
   console.info('[workspace-seed] 开始出厂数据种子:', inkmindDir)

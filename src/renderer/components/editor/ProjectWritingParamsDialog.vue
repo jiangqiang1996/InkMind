@@ -86,11 +86,11 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { C } from '@shared/app-config'
 import { formatWordRange, validateWordRange } from '@shared/writing-range'
-import type { ProjectWritingParams, ProjectWritingParamsPayload, ScreenplayWritingParamTexts, WritingParamSource } from '@shared/project-writing-params'
+import type { ProjectWritingParams, ProjectWritingParamsPayload, WritingParamSource } from '@shared/project-writing-params'
 import { describeThrown } from '../../utils/errors'
 import { useEscapeClose } from '../../composables/useEscapeClose'
 
-type FieldKey = 'chapterWords' | keyof ScreenplayWritingParamTexts
+type FieldKey = 'chapterWords' | 'seconds'
 
 interface FieldSpec {
   key: FieldKey
@@ -122,25 +122,19 @@ useEscapeClose(() => props.show && !saving.value, () => emit('update:show', fals
 const custom = reactive<Record<FieldKey, boolean>>({
   chapterWords: false,
   seconds: false,
-  words: false,
-  scenes: false,
 })
 const drafts = reactive<Record<FieldKey, { min: number | null; max: number | null }>>({
   chapterWords: { min: null, max: null },
   seconds: { min: null, max: null },
-  words: { min: null, max: null },
-  scenes: { min: null, max: null },
 })
 
 const FIELDS: Record<FieldKey, FieldSpec> = {
   chapterWords: { key: 'chapterWords', label: '章节字数区间', unit: '字', desc: '单章正文的合法字数区间；小说章节写入、提交、字数统计与校验共用。' },
-  seconds: { key: 'seconds', label: '单集时长（秒）', unit: '秒', desc: '剧本单集预计时长的合法区间（仅限制每集时长，不限制单场时长）。' },
-  words: { key: 'words', label: '单集字数', unit: '字', desc: '剧本单集字数的合法区间。' },
-  scenes: { key: 'scenes', label: '单集场数', unit: '场', desc: '剧本单集场数的合法区间。' },
+  seconds: { key: 'seconds', label: '单集时长（秒）', unit: '秒', desc: '剧本单集总时长的唯一硬约束区间；按全部场次的自动估算之和核对，单场时长只估算展示、不设门槛。' },
 }
 const fields = computed<FieldSpec[]>(() => (
   isScreenplay.value
-    ? [FIELDS.seconds, FIELDS.words, FIELDS.scenes]
+    ? [FIELDS.seconds]
     : [FIELDS.chapterWords]
 ))
 
@@ -193,7 +187,7 @@ function hydrate(data: ProjectWritingParamsPayload): void {
   const project: ProjectWritingParams = data.project
   custom.chapterWords = Boolean(project.chapterWords)
   setDraftRange('chapterWords', project.chapterWords ?? data.effective.chapterWords)
-  for (const key of ['seconds', 'words', 'scenes'] as const) {
+  for (const key of ['seconds'] as const) {
     const own = project.screenplay?.[key]
     custom[key] = Boolean(own)
     setDraftRange(key, own ?? data.effective.screenplay[key])
@@ -243,7 +237,7 @@ async function save(): Promise<void> {
   if (isScreenplay.value) {
     next.chapterWords = null
     const screenplay: Record<string, string | null> = {}
-    for (const key of ['seconds', 'words', 'scenes'] as const) {
+    for (const key of ['seconds'] as const) {
       if (!custom[key]) {
         screenplay[key] = null
         continue

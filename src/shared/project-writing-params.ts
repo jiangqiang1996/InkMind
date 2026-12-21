@@ -6,8 +6,6 @@ export type WritingParamSource = 'project' | 'project-file' | 'global' | 'factor
 
 export interface ScreenplayWritingParamTexts {
   seconds: string
-  words: string
-  scenes: string
 }
 
 export interface ProjectWritingParams {
@@ -24,8 +22,6 @@ export interface WritingParamSources {
   chapterWords: WritingParamSource
   screenplay: {
     seconds: WritingParamSource
-    words: WritingParamSource
-    scenes: WritingParamSource
   }
 }
 

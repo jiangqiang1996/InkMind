@@ -68,6 +68,7 @@ export const AGENT_DOMAINS: Readonly<Record<string, WorkDomain>> = {
   'screenplay-general': 'screenplay',
   'screenplay-setting': 'screenplay',
   'screenplay-character': 'screenplay',
+  'screenplay-assets': 'screenplay',
   'screenplay-outline': 'screenplay',
   'screenplay-writer': 'screenplay',
   'screenplay-research': 'screenplay',

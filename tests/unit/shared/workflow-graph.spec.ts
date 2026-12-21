@@ -332,7 +332,7 @@ describe('模板与节点预设按领域隔离', () => {
     expect(screenplay.nodes.some(n => n.kind === 'prompt' && n.writes.includes('剧本/{{item}}.script'))).toBe(true)
   })
 
-  it('剧本模板：设定 → 角色 → 总纲 → 集纲 → 剧本，逐集审查三项且失败只修本集兼容先生成，视觉资产不入创作流', () => {
+  it('剧本模板：设定 → 角色 → 总纲 → 集纲 → 剧本 → 连续性台账 → 独立视觉资产提取，逐集审查三项且失败只修本集兼容先生成', () => {
     const template = getWorkflowTemplate('screenplay-full')!
     const graph = template.buildGraph()
     const byId = new Map(graph.nodes.map(node => [node.id, node]))
@@ -348,16 +348,23 @@ describe('模板与节点预设按领域隔离', () => {
       return node as Extract<typeof node, { kind: 'decision' }>
     }
 
-    // 主流程：设定 → 角色 → 总纲 → 集纲循环 → 剧本循环 → 连续性台账；视觉资产节点已退出创作流程
+    // 主流程：设定 → 角色 → 总纲 → 集纲循环 → 剧本循环 → 连续性台账 → 独立视觉资产提取（后置下游）
     expect(graph.entryNodeId).toBe('p-setting')
     expect(edge('d-setting-judge', 'p-characters', 'pass')).toBe(true)
     expect(edge('d-characters-judge', 'p-outline', 'pass')).toBe(true)
     expect(edge('p-outline', 'd-outline-judge', 'always')).toBe(true)
     expect(edge('d-outline-judge', 'l-outline-loop', 'pass')).toBe(true)
     expect(edge('l-script-loop', 'p-continuity', 'pass')).toBe(true)
-    expect(graph.nodes.some(node => node.title.includes('视觉资产'))).toBe(false)
-    expect(graph.nodes.some(node => node.kind === 'prompt' && node.writes.some(path => path.startsWith('设计/视觉资产/')))).toBe(false)
-    expect(graph.edges.some(item => item.to === 'p-assets' || item.from === 'p-assets' || item.from === 'd-assets-judge')).toBe(false)
+    expect(edge('d-continuity-judge', 'p-assets', 'pass')).toBe(true)
+    expect(edge('p-assets', 'd-assets-judge', 'always')).toBe(true)
+    expect(edge('d-assets-judge', 'p-assets', 'fail')).toBe(true)
+    const assetsNode = promptNode('p-assets')
+    expect(assetsNode.agentId).toBe('screenplay-assets')
+    expect(assetsNode.writes).toEqual(['设计/视觉资产/00-资产索引.md'])
+    expect(assetsNode.instruction).toContain('extract-visual-assets')
+    expect(assetsNode.instruction).toContain('同一个具体元素')
+    expect(assetsNode.instruction).toContain('禁止情绪、性格、主观评价')
+    expect(assetsNode.instruction).toContain('场景只写实际入镜视角')
 
     // 每一集剧本写完 → 逐集剧本审查（只读）→ 判断；不通过回退到本集剧本，通过回集纲/剧本循环推进
     expect(edge('l-script-loop', 'p-script', 'always')).toBe(true)
@@ -378,11 +385,21 @@ describe('模板与节点预设按领域隔离', () => {
     // 生成节点不把视觉资产当输入；失败分支要求修改本集兼容先生成内容
     const script = promptNode('p-script')
     expect(script.instruction).toContain('不读取也不依赖视觉资产')
+    expect(script.instruction).toContain('script（action=limits）')
     expect(script.instruction).toContain('若从审查失败分支返回')
     expect(script.instruction).toContain('后生成的产物')
     expect(script.instruction).toContain('先生成的设定（背景、世界观、角色表）、总纲、集纲')
     expect(script.instruction).toContain('与设定冲突改剧本不改设定')
     expect(script.instruction).toContain('与前一集冲突改本集兼容前一集')
+    expect(script.instruction).toContain('单场时长只展示不设门槛，字数与场数只统计')
+    expect(script.instruction).toContain('AI 短剧正文')
+    expect(script.instruction).toContain('不写分镜表')
+    expect(script.instruction).toContain('必要性铁律')
+    expect(script.instruction).toContain('对白按需带语气')
+    expect(script.instruction).toContain('形容词')
+    expect(script.instruction).toContain('副词')
+    expect(script.instruction).toContain('单场落点')
+    expect(script.instruction).toContain('神态与肢体行为')
     expect(script.instruction).not.toContain('总纲、角色表、视觉资产')
     const outline = promptNode('p-outline')
     expect(outline.instruction).toContain('不作为总纲输入')
@@ -394,10 +411,19 @@ describe('模板与节点预设按领域隔离', () => {
     }
     expect(judge.instruction).toContain('与设定冲突改剧本不改设定')
     expect(judge.instruction).toContain('与前一集冲突改本集兼容前一集')
-    expect(template.description).toContain('视觉资产不参与创作流程')
-    expect(template.description).toContain('由独立技能在剧本完成后')
-    expect(template.description).toContain('先修复下游以适配上游')
-    expect(template.description).toContain('视觉设定与其余内容冲突时修复视觉设定')
+    expect(judge.instruction).toContain('单集总时长落在项目设定区间')
+    expect(judge.instruction).toContain('单场时长只估算展示、不设门槛')
+    expect(judge.instruction).toContain('AI 短剧正文')
+    expect(judge.instruction).toContain('分镜表')
+    expect(judge.instruction).toContain('必要性')
+    expect(judge.instruction).toContain('对白按需带语气')
+    expect(judge.instruction).toContain('形容词')
+    expect(judge.instruction).toContain('副词')
+    expect(judge.instruction).toContain('单场落点')
+    expect(template.description).toContain('视觉资产提取')
+    expect(template.description).toContain('独立视觉资产代理')
+    expect(template.description).toContain('单集时长硬约束')
+    expect(template.description).toContain('先修复下游以兼容上游')
   })
 
   it('上下游修复规则覆盖全流程：每一层审查失败都只修改下游以兼容上游，视觉设定冲突只改视觉设定', () => {
@@ -431,11 +457,17 @@ describe('模板与节点预设按领域隔离', () => {
     expect(instructionOf('p-continuity')).toContain('不改写剧本正文或上游文件')
     expect(instructionOf('d-continuity-judge')).toContain('只要求修改连续性台账')
 
-    // 视觉设定是最终产物：与其余内容冲突时修改视觉设定，不反向修改上游
+    // 视觉资产是最终下游产物：只修改视觉资产以兼容角色设计、设定与剧本，不反向修改上游
+    expect(instructionOf('p-assets')).toContain('只修改视觉资产以兼容角色设计、设定、大纲与剧本正文')
+    expect(instructionOf('p-assets')).toContain('只写镜头可拍、麦克风可录的客观事实')
+    expect(instructionOf('d-assets-judge')).toContain('同一个具体元素')
+    expect(instructionOf('d-assets-judge')).toContain('没有情绪、性格、主观评价')
+    expect(instructionOf('d-assets-judge')).toContain('场景只写实际入镜视角')
     const assets = getWorkflowNodePreset('screenplay-prompt-assets')!
-    expect(assets.instruction).toContain('视觉设定是创作流程的最后一步与最终下游产物')
-    expect(assets.instruction).toContain('一律修改视觉设定以兼容上游')
-    expect(assets.instruction).toContain('不修改剧本、设定、角色表或台账')
+    expect(assets.agentId).toBe('screenplay-assets')
+    expect(assets.instruction).toContain('同一个具体元素')
+    expect(assets.instruction).toContain('不写情绪、性格、主观评价')
+    expect(assets.instruction).toContain('只修改视觉资产')
   })
 
   it('节点库按领域只返回本领域预设，并可创建对应节点', () => {
@@ -462,6 +494,14 @@ describe('模板与节点预设按领域隔离', () => {
     expect(getWorkflowNodePreset('nope')).toBeUndefined()
     const writePreset = getWorkflowNodePreset('novel-prompt-write')!
     expect(createWorkflowNodeFromPreset(writePreset, { x: 0, y: 0 })).toMatchObject({ outputMode: 'write', writes: ['资料库/产出.md'] })
+    const screenplayWriter = getWorkflowNodePreset('screenplay-prompt-writer')!
+    expect(screenplayWriter.instruction).toContain('AI 短剧')
+    expect(screenplayWriter.instruction).toContain('不写分镜表')
+    expect(screenplayWriter.instruction).toContain('必要性铁律')
+    expect(screenplayWriter.instruction).toContain('对白按需带语气')
+    expect(screenplayWriter.instruction).toContain('形容词')
+    expect(screenplayWriter.instruction).toContain('副词')
+    expect(screenplayWriter.instruction).toContain('单场落点')
   })
 })
 

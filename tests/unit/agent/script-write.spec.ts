@@ -58,7 +58,7 @@ describe('script-write / 整集写入', () => {
     const result = await writeWholeScript(domain(), SCRIPT, SAMPLE, {
       agentId: 'screenplay-writer',
       taskId: 't1',
-      ranges: { words: { min: 1, max: 100000 }, seconds: { min: 1, max: 100000 }, scenes: { min: 1, max: 100 } },
+      ranges: { seconds: { min: 1, max: 100000 } },
     })
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -293,11 +293,12 @@ describe('script-write / 按行修补', () => {
 describe('script-write / 体检', () => {
   it('读取并返回统计与区间', async () => {
     await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
-    const result = await inspectScriptFile(domain(), SCRIPT, { words: { min: 1, max: 100000 } })
+    const result = await inspectScriptFile(domain(), SCRIPT, { seconds: { min: 1, max: 100000 } })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.doc.stats.scenes).toBe(2)
-    expect(result.range.words.ok).toBe(true)
+    expect(result.range.seconds.ok).toBe(true)
+    expect(result.doc.stats.estimatedSeconds).toBeGreaterThanOrEqual(1)
   })
 
   it('非剧本路径/越界路径/文件缺失返回可读原因', async () => {

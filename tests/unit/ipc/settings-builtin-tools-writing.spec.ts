@@ -106,7 +106,7 @@ afterEach(async () => {
 })
 
 describe('settings:builtin-tools:get', () => {
-  it('返回逐工具状态（出厂缺省开启、未配置密钥；写作参数返回四个变量默认值）', async () => {
+  it('返回逐工具状态（出厂缺省开启、未配置密钥；写作参数只返回章节字数与单集时长两个变量默认值）', async () => {
     const response = await getHandler<{ tools: Array<{ id: string; enabled: boolean; hasKey: boolean; toolName: string; variables: Record<string, string> }> }>(CH().SETTINGS_BUILTIN_TOOLS_GET)({})
     expect(response.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
     expect(response.tools.find(tool => tool.id === 'jiang_de_kuai')?.enabled).toBe(C().builtinTools.defaultEnabled)
@@ -117,8 +117,6 @@ describe('settings:builtin-tools:get', () => {
       variables: {
         chapterWords: C().writing.defaultChapterWords,
         episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
-        episodeWords: C().writing.screenplay.defaultEpisodeWords,
-        sceneCount: C().writing.screenplay.defaultSceneCount,
       },
     })
   })
@@ -157,7 +155,7 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({ enabled: true })).rejects.toThrow()
   })
 
-  it('写作参数变量：四个区间一次落盘 settings.yaml，其他 namespace 段保留', async () => {
+  it('写作参数变量：章节字数与剧本单集时长两个区间一次落盘 settings.yaml，其他 namespace 段保留', async () => {
     const keys = C().writing
     const { writeFile } = await import('node:fs/promises')
     await writeFile(settingsPath(), YAML.stringify({ 'inkmind-other': { keep: true } }), 'utf8')
@@ -166,24 +164,20 @@ describe('settings:builtin-tools:save', () => {
       variables: {
         chapterWords: '1800-2200',
         episodeSeconds: '90-150',
-        episodeWords: '350-650',
-        sceneCount: '4-7',
       },
     })
     expect(response.tools.find(tool => tool.id === 'writing_params')?.variables).toEqual({
       chapterWords: '1800-2200',
       episodeSeconds: '90-150',
-      episodeWords: '350-650',
-      sceneCount: '4-7',
     })
     const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
     expect(doc['inkmind-other']).toEqual({ keep: true })
     expect(doc[keys.settingsNamespace]).toMatchObject({
       [keys.chapterWordsKey]: '1800-2200',
       [keys.screenplay.episodeSecondsKey]: '90-150',
-      [keys.screenplay.episodeWordsKey]: '350-650',
-      [keys.screenplay.sceneCountKey]: '4-7',
     })
+    expect(doc[keys.settingsNamespace]).not.toHaveProperty('episodeWords')
+    expect(doc[keys.settingsNamespace]).not.toHaveProperty('sceneCount')
   })
 
   it('写作参数变量非法（区间反了 / 未知变量 / 常驻工具关闭）整次拒绝且不落盘', async () => {
@@ -198,6 +192,10 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({
       id: 'writing_params',
       variables: { sceneSeconds: '1-30' },
+    })).rejects.toThrow()
+    await expect(save({
+      id: 'writing_params',
+      variables: { episodeWords: '300-600' },
     })).rejects.toThrow()
     await expect(save({ id: 'writing_params', enabled: false })).rejects.toThrow()
     await expect(save({ id: 'writing_params', variables: [] })).rejects.toThrow()

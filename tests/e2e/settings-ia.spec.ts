@@ -253,8 +253,8 @@ test('B3: 写作参数已并入模型工具页，章节与短剧区间变量可�
   await expect(panel.getByTestId('builtin-tool-writing_params')).toBeVisible()
   await expect(panel.getByTestId('builtin-var-writing_params-chapterWords-min')).toBeVisible()
   await expect(panel.getByTestId('builtin-var-writing_params-episodeSeconds-min')).toBeVisible()
-  await expect(panel.getByTestId('builtin-var-writing_params-episodeWords-min')).toBeVisible()
-  await expect(panel.getByTestId('builtin-var-writing_params-sceneCount-min')).toBeVisible()
+  await expect(panel.getByTestId('builtin-var-writing_params-episodeWords-min')).toHaveCount(0)
+  await expect(panel.getByTestId('builtin-var-writing_params-sceneCount-min')).toHaveCount(0)
 })
 
 test('C1: 供应商空态无双重 padding（外层 margin 归零）', async () => {

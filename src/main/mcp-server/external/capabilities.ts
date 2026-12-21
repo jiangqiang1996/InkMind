@@ -660,24 +660,13 @@ async function countWordsTool(args: Record<string, unknown>): Promise<unknown> {
     words,
     lines: content === '' ? 0 : content.split('\n').length,
   }
-  // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对，剧本路径按单集字数区间（项目设定优先）核对
+  // 写作参数融入具体工具：章节正文路径自动按章节字数区间核对；剧本只限制单集总时长，不按字数核对，剧本时长用 script inspect
   if (bodyRelPathOf(path)) {
     const range = await resolveChapterWordRange(bodyProjectCwdOf(path))
     result.chapterWords = { ...range, text: formatWordRange(range) }
     result.within = words >= range.min && words <= range.max
     result.autoRange = 'chapter'
     return result
-  }
-  const script = scriptPathOf(path)
-  if (script) {
-    const ranges = await externalScriptRanges(script.cwd)
-    const check = checkScriptRanges(parseScript(content, { fileName: basename(path) }).stats, ranges)
-    result.screenplay = { range: check }
-    if (ranges.words) {
-      result.within = check.words.ok
-      result.range = { min: ranges.words.min, max: ranges.words.max }
-      result.autoRange = 'screenplay'
-    }
   }
   return result
 }
@@ -1220,7 +1209,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'inspect_body',
     title: '正文体检',
-    description: '对正文/剧本文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进；.script 按剧本结构解析并返回逐场预计时长 sceneDurations 与场景统计）与 AI 味体检（与内置工具同一求值函数，.txt/.script 均可用）。只读，不修改文件。',
+    description: '对正文/剧本文件做格式（标题行、标题后唯一空行、段落间无空白行、缩进；.script 按剧本结构解析并返回逐场预计时长构成 sceneDurations 与场景统计，单场时长仅展示不设门槛）与 AI 味体检（与内置工具同一求值函数，.txt/.script 均可用）。只读，不修改文件。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
       mode: { type: 'string', required: true, enum: ['format', 'flavor'], description: 'format = 格式；flavor = AI 味' },
@@ -1231,7 +1220,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'count_words',
     title: '统计字数',
-    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对并回执 chapterWords / within / autoRange；剧本 .script 按项目 设计/剧本设定/00-剧本设定.md（优先）与全局参数核对单集字数、单集时长与单集场数（不限制单场时长），回执 screenplay.range。',
+    description: '按平台口径统计一个文本文件的字数（汉字与标点逐字各计 1，连续英文单词/数字串各计 1，空白不计，标题行计入）。章节正文路径会自动按当前章节字数区间核对并回执 chapterWords / within / autoRange；剧本 .script 只统计字数供参考，不按字数设门槛（剧本唯一硬约束为单集总时长区间，由 script inspect 核对）。',
     parameters: {
       path: { type: 'string', required: true, description: '文件绝对路径' },
     },
