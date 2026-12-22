@@ -59,14 +59,14 @@ import { newMcpTaskId } from '../mcp-server/task-id.js'
 import { writeLog } from '../logger.js'
 import type { ToolCapability } from './capability-types.js'
 import { createNovelRecord, listNovelSummaries, novelContext, requireWorkspace } from './basic-ops.js'
+import { copyDraftsIntoNovel } from '../agent/draft-copy.js'
+import type { CreateNovelActionParams } from '../../shared/types/global-assistant.js'
 import { internalAuthoringCapabilities } from './authoring-capabilities.js'
 import { governanceCapabilities } from './governance-capabilities.js'
 import { externalImportCapabilities } from '../mcp-server/external/capabilities.js'
 
 import { describeError } from '../../shared/error-text.js'
-// 回执文本的单一实现已移到 workspace-tools/result-text.ts（内部/外部共用）。
-// 这里保留再导出，既有消费方（global-capability-tools）的引用口径不变。
-export { capabilityResultText } from './result-text.js'
+// 回执文本单一实现见 workspace-tools/result-text.ts（内部/外部共用）。
 
 /**
  * 引擎与 dsh 运行时一律动态 import（装配环）：
@@ -341,6 +341,64 @@ function optNumber(name: string, description: string): Record<string, { type: 'n
   return { [name]: { type: 'number', description } }
 }
 
+const draftsParameter = {
+  type: 'array' as const,
+  description: '草稿映射 [{ draftName, fileName, targetPath }]（先用 save_draft 保存草稿）；targetPath 为新项目内相对路径（如 设计/世界观/核心设定.md），不得指向 .inkmind',
+  items: {
+    type: 'object' as const,
+    additionalProperties: false,
+    properties: {
+      draftName: { type: 'string' as const, required: true as const, description: '草稿名（save_draft 时的 draftName）' },
+      fileName: { type: 'string' as const, required: true as const, description: '草稿内文件名' },
+      targetPath: { type: 'string' as const, required: true as const, description: '新项目内相对路径' },
+    },
+  },
+}
+
+function draftSpecsOf(raw: unknown): CreateNovelActionParams['drafts'] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) throw new Error('drafts 必须是数组')
+  return raw.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`drafts[${index}] 必须是对象`)
+    const record = item as Record<string, unknown>
+    if (typeof record.draftName !== 'string' || !record.draftName.trim()
+      || typeof record.fileName !== 'string' || !record.fileName.trim()
+      || typeof record.targetPath !== 'string' || !record.targetPath.trim()) {
+      throw new Error(`drafts[${index}] 缺 draftName/fileName/targetPath`)
+    }
+    return { draftName: record.draftName.trim(), fileName: record.fileName.trim(), targetPath: record.targetPath.trim() }
+  })
+}
+
+async function createNovelWithDrafts(args: Record<string, unknown>, forcedKind?: 'novel' | 'screenplay'): Promise<Record<string, unknown>> {
+  const kind = forcedKind ?? (args.kind === 'screenplay' ? 'screenplay' : args.kind === 'novel' ? 'novel' : undefined)
+  if (args.kind !== undefined && kind === undefined) throw new Error('kind 只能是 novel 或 screenplay')
+  const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
+  const drafts = draftSpecsOf(args.drafts)
+  const { agentDir } = await requireWorkspace()
+  const novel = await createNovelRecord({
+    ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
+    ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
+    ...(kind ? { kind } : {}),
+    ...(sourceNovelId ? { sourceNovelId } : {}),
+  })
+  let draftsCopied = 0
+  if (drafts.length > 0) {
+    try {
+      draftsCopied = await copyDraftsIntoNovel(agentDir, novel.path, drafts)
+    } catch (error) {
+      throw new Error(`作品「${novel.name}」（${novel.id}）已创建，但草稿复制失败：${describeError(error)}`)
+    }
+  }
+  return {
+    id: novel.id,
+    name: novel.name,
+    path: novel.path,
+    kind: novel.kind ?? kind ?? 'novel',
+    ...(draftsCopied > 0 ? { draftsCopied } : {}),
+  }
+}
+
 /** 能力清单（顺序 = 对外 MCP 的暴露顺序；全局助手侧同序注册） */
 export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
@@ -587,7 +645,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'set_setting',
     title: '修改软件设置',
-    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds，值必须是结构化区间对象 { min, max }（整数，min <= max；也可兼容旧「下限-上限」文本，落盘统一为 JSON 对象，缺省不改）；'
+    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds，值必须是结构化区间对象 { min, max }（整数，min <= max，缺省不改）；'
       + 'builtin-tools 段接受 enabled（工具 id → 布尔开关）；websearch 段接受 provider / bingMarket / lang / searxngInstances；'
       + 'mcp 段接受 servers（与设置页同源的条目校验，非法条目整单拒绝）。未知键与非法值一律拒绝，不静默落盘。',
     parameters: {
@@ -841,49 +899,33 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     description: '在工作空间创建一个新作品项目（生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
       + 'kind 可选 novel（缺省，小说项目）或 screenplay（剧本项目，等同 create_screenplay）；'
       + 'name 为书名/剧本名，author 为作者名（都可留空）；'
-      + 'sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：系统只读源项目并把必要产物复制到新项目 资料库/来源参考/ 或 资料库/来源参考/ 作为参考，绝不修改源项目；同类型来源会被拒绝。',
+      + 'sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：系统只读源项目并把必要产物复制到新项目 资料库/来源参考/ 作为参考，绝不修改源项目；同类型来源会被拒绝；'
+      + 'drafts 可选：把此前 save_draft 保存的草稿复制进新项目（targetPath 为新项目内相对路径）。',
     parameters: {
       ...opt('name', '书名/剧本名'),
       ...opt('author', '作者名'),
       kind: { type: 'string', enum: ['novel', 'screenplay'], description: '作品类型（缺省 novel；screenplay = 剧本项目）' },
       ...opt('sourceNovelId', '跨类型参考来源作品 ID（新建剧本可基于已有小说；新建小说可基于已有剧本；源只读）'),
+      drafts: draftsParameter,
     },
     mutation: 'direct',
-    run: async (args) => {
-      const kind = args.kind === 'screenplay' ? 'screenplay' : args.kind === 'novel' ? 'novel' : undefined
-      if (args.kind !== undefined && kind === undefined) throw new Error('kind 只能是 novel 或 screenplay')
-      const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
-      const novel = await createNovelRecord({
-        ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
-        ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
-        ...(kind ? { kind } : {}),
-        ...(sourceNovelId ? { sourceNovelId } : {}),
-      })
-      return { id: novel.id, name: novel.name, path: novel.path, kind: novel.kind ?? kind ?? 'novel' }
-    },
+    run: async (args) => createNovelWithDrafts(args),
   },
   {
     name: 'create_screenplay',
     title: '创建剧本',
     description: '在工作空间创建一部新剧本项目（短剧/剧集/电影/舞台剧；目录与小说同构（设计/总纲/集纲/剧本/伏笔/资料库），生成标准目录结构并登记到作品列表；返回 id、名称、类型与目录）。'
       + 'name 为剧本名，author 为作者名（都可留空）；'
-      + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源参考/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝。',
+      + 'sourceNovelId 可选，为已有【小说项目】ID（把已有小说转换为剧本 / 基于小说改编时填）：系统新建剧本项目并把来源小说的设计、总纲、卷纲、章纲、正文、伏笔复制到新项目 资料库/来源参考/ 作为只读参考，绝不修改原小说；传入剧本项目 ID 会被拒绝；'
+      + 'drafts 可选：把此前 save_draft 保存的草稿复制进新项目（targetPath 为新项目内相对路径）。',
     parameters: {
       ...opt('name', '剧本名'),
       ...opt('author', '作者名'),
       ...opt('sourceNovelId', '来源小说项目 ID（可选；把已有小说转为剧本时填，复制到 资料库/来源参考/，不修改原小说）'),
+      drafts: draftsParameter,
     },
     mutation: 'direct',
-    run: async (args) => {
-      const sourceNovelId = typeof args.sourceNovelId === 'string' && args.sourceNovelId.trim() ? args.sourceNovelId.trim() : undefined
-      const novel = await createNovelRecord({
-        ...(typeof args.name === 'string' && args.name ? { name: args.name } : {}),
-        ...(typeof args.author === 'string' && args.author ? { author: args.author } : {}),
-        kind: 'screenplay',
-        ...(sourceNovelId ? { sourceNovelId } : {}),
-      })
-      return { id: novel.id, name: novel.name, path: novel.path, kind: 'screenplay' as const }
-    },
+    run: async (args) => createNovelWithDrafts(args, 'screenplay'),
   },
   {
     name: 'update_tool_bindings',

@@ -2059,8 +2059,6 @@ interface ScreenplayTimingConfig {
 interface ScreenplayWritingConfig {
   /** 集序显示模板（{n} 为集号） */
   unitLabel: string
-  /** settings.yaml 分节内单集时长区间的键名（值恒为「下限-上限」秒） */
-  episodeSecondsKey: string
   /** 出厂缺省单集时长区间（秒） */
   defaultEpisodeSeconds: string
   /** 时长估算参数 */
@@ -2069,10 +2067,6 @@ interface ScreenplayWritingConfig {
 
 /** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 count_words 与写入回执自动核对） */
 interface WritingConfig {
-  /** settings.yaml 分节键（写作参数；章节字数区间） */
-  settingsNamespace: string
-  /** 分节内章节字数区间的键名（值恒为「下限-上限」） */
-  chapterWordsKey: string
   /** 出厂缺省区间（落盘缺失/非法时回退；形态自身必须合法） */
   defaultChapterWords: string
   /** 区间分隔符（值恒为「下限<sep>上限」） */
@@ -3149,7 +3143,10 @@ interface NovelListUiConfig {
   /** 页面标题右侧统计条（作品数 / 总章节） */
   stats: {
     booksLabel: string
+    novelsLabel: string
+    screenplaysLabel: string
     chaptersLabel: string
+    episodesLabel: string
   }
   header: {
     createNovelLabel: string

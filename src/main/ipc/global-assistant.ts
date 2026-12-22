@@ -6,13 +6,10 @@
 // 只登记来源授权并把一条等价指令送进全局助手对话，导入全程由模型在对话内按流程走完
 // （置备 → 识别书名 → 搬运正文 → 归纳设计层 → 收口）。
 import { ipcMain } from 'electron'
-import { dirname, join, isAbsolute, relative, resolve } from 'node:path'
-import { copyFile, lstat, mkdir, realpath } from 'node:fs/promises'
+import { join, isAbsolute } from 'node:path'
 import type { WindowManager } from '../window-manager.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
-import { pathContains } from '../fs/path-fence.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
-import { replacePlaceholder } from '../../shared/text-template.js'
 import { agentLabels } from '../../shared/types/agent.js'
 import { isGeneralAgentId, normalizeSkillDomain } from '../../shared/work-kind.js'
 import type { SubSessionEventPayload, DonePayload } from '../../shared/types/agent.js'
@@ -44,9 +41,7 @@ import { resetWorkspaceToFactory } from '../fs/factory-reset.js'
 import { applyFactoryResetRuntimeRefresh, isFactoryResetRunning, markFactoryResetRunning } from './factory-reset-common.js'
 import { APP_SETTINGS_BROADCAST_KINDS, applyAppSettingsOverlay } from '../fs/app-settings-overlay.js'
 import { runDelegatedNovelTask, abortDelegatedRun, attachGlobalDelegateWindowManager, registerDelegatedRun, releaseDelegatedRun } from '../agent/global-delegate.js'
-import { draftsRootDir } from '../agent/global-mount-registry.js'
-import { isSafeRelativePath } from '../../shared/rel-path.js'
-import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
+import { copyDraftsIntoNovel } from '../agent/draft-copy.js'
 import {
   registerGlobalActionExecutor,
   onGlobalActionChanged,
@@ -185,81 +180,6 @@ function requireAbsoluteContextFiles(value: unknown): string[] | undefined {
 }
 
 // ── 确认卡执行器辅助 ──
-
-/** 草稿源路径逐段拒绝链接，并在 realpath 维度确认仍位于 draftsRoot 内 */
-async function assertDraftSourceInside(root: string, source: string): Promise<void> {
-  let rootInfo
-  try {
-    rootInfo = await lstat(root)
-    const rootReal = await realpath(root)
-    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
-      throw new Error(C().globalAssistant.draftSourceInvalid)
-    }
-    const rel = relative(resolve(root), resolve(source))
-    let current = resolve(root)
-    for (const segment of rel.split(/[\\/]/).filter(Boolean)) {
-      current = join(current, segment)
-      try {
-        const info = await lstat(current)
-        if (info.isSymbolicLink()) throw new Error(C().globalAssistant.draftSourceInvalid)
-        const real = await realpath(current)
-        if (!pathContains(rootReal, real)) throw new Error(C().globalAssistant.draftSourceInvalid)
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
-        throw err
-      }
-    }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(C().globalAssistant.draftSourceInvalid)
-    throw err
-  }
-}
-
-/** 草稿复制进新书：源路径逐段校验、源文件必须为草稿根内普通文件，目标路径做 .inkmind 与包含性复核。 */
-async function copyDraftsIntoNovel(agentDir: string, novelPath: string, drafts: CreateNovelActionParams['drafts']): Promise<number> {
-  const root = draftsRootDir(agentDir)
-  let copied = 0
-  for (const draft of drafts) {
-    if (!isSafeRelativePath(draft.targetPath)) {
-      // 模型提供的路径自由可控：占位符替换单源 replacePlaceholder（$& 等序列不被解释）
-      throw new Error(replacePlaceholder(C().globalAssistant.draftTargetPathInvalid, '{path}', draft.targetPath))
-    }
-    // 配置目录黑名单（与写车道 enforceWritePermission 同口径）：建书草稿不得把 .inkmind/ 覆盖层
-    // （constants.json、agents/tool-bindings.json、skills/<id>/SKILL.md 等）当作落点绕过宿主写纪律
-    if (draft.targetPath.split(/[\\/]/).some(isInkmindPathSegment)) {
-      throw new Error(replacePlaceholder(C().globalAssistant.draftTargetPathInvalid, '{path}', draft.targetPath))
-    }
-    if (!isSafeRelativePath(draft.draftName) || !isSafeRelativePath(draft.fileName)) {
-      throw new Error(C().globalAssistant.draftPathInvalid)
-    }
-    const source = resolve(root, draft.draftName, draft.fileName)
-    if (!pathContains(resolve(root), source)) throw new Error(C().globalAssistant.draftPathInvalid)
-    await assertDraftSourceInside(root, source)
-    let sourceInfo
-    try {
-      sourceInfo = await lstat(source)
-      const realSource = await realpath(source)
-      const realRoot = await realpath(root)
-      if (sourceInfo.isSymbolicLink() || !sourceInfo.isFile() || !pathContains(realRoot, realSource)) {
-        throw new Error(C().globalAssistant.draftSourceInvalid)
-      }
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(C().globalAssistant.draftSourceInvalid)
-      throw err
-    }
-    const target = resolve(novelPath, draft.targetPath)
-    if (!pathContains(resolve(novelPath), target)) throw new Error(C().globalAssistant.draftPathInvalid)
-    await mkdir(dirname(target), { recursive: true })
-    // mkdir 后复核源文件与目标父目录的 realpath 包含性，缩小检查到复制之间的链接替换窗口
-    await assertDraftSourceInside(root, source)
-    const realNovel = await realpath(novelPath)
-    const realTargetParent = await realpath(dirname(target))
-    if (!pathContains(realNovel, realTargetParent)) throw new Error(C().globalAssistant.draftPathInvalid)
-    await copyFile(source, target)
-    copied++
-  }
-  return copied
-}
 
 function requireGlobalWindow(windowManager: WindowManager, event: Electron.IpcMainInvokeEvent | null | undefined): void {
   // 全局通道（对话/会话控制/确认卡）只服务小说列表窗：正向校验 sender 必须是列表窗 webContents。

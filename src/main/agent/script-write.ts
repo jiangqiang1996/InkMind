@@ -223,7 +223,7 @@ export async function patchScript(
   domain: ScriptWriteDomain,
   relPath: string,
   patches: readonly ScriptPatchRange[],
-  options: { agentId: string; taskId: string; ranges?: ScriptRanges },
+  options: { agentId: string; taskId: string; ranges?: ScriptRanges; baseline?: string | null },
 ): Promise<ScriptWriteResult> {
   if (!isScriptPath(relPath)) return { ok: false, reason: `只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径` }
   if (patches.length === 0) return { ok: false, reason: '缺少 patches' }
@@ -238,6 +238,10 @@ export async function patchScript(
     original = await readFile(target.absPath, 'utf-8')
   } catch (error) {
     return { ok: false, reason: `读取剧本失败：${describeError(error)}` }
+  }
+  if (options.baseline === null) return { ok: false, reason: C().uiMessages.writeTargetNotObserved }
+  if (typeof options.baseline === 'string' && options.baseline !== original) {
+    return { ok: false, reason: C().uiMessages.writeConflictDetected }
   }
   const patched = applyLinePatches(original, patches)
   if (!patched.ok) return { ok: false, reason: patched.reason }

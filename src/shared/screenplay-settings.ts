@@ -12,7 +12,7 @@
 //
 // 剧本设定是项目级目标真源：形态/画幅/集数/单集时长/大纲分组（x）由作者在该文件填写；
 // 单集时长区间是剧本唯一硬约束（项目覆盖 > 本文件 > 全局写作参数 > 出厂默认）。
-// 单集字数、每集场数等字段仅作旧文件兼容与创作参考，不参与通过判定。
+// 单集字数、每集场数等字段仅作创作参考，不参与通过判定。
 import { C } from './app-config.js'
 import type { WordRange } from './writing-range.js'
 
@@ -65,9 +65,9 @@ export interface ScreenplayProjectSettings {
   episodeCount: string
   /** 单集时长区间（秒）：剧本唯一硬约束 */
   episodeSeconds: WordRange | null
-  /** 单集字数（旧设定参考值，不参与判定） */
+  /** 单集字数（仅作设定参考，不参与判定） */
   episodeWords: WordRange | null
-  /** 每集场数（旧设定参考值，不参与判定） */
+  /** 每集场数（仅作设定参考，不参与判定） */
   sceneCount: WordRange | null
   /** 大纲分组：每 x 集一纲（1 至任意正整数；缺省按 1 处理） */
   outlineBatch: number | null

@@ -182,20 +182,17 @@ describe('文件通道（宿主唯一读写入口）', () => {
     expect((await getPublicSettingsSection('writing')).chapterWords).toEqual({ min: 2100, max: 2500 })
   })
 
-  it('写作参数不再写 settings.yaml：旧 inkmind-writing 段不参与读写（只由 writing-params 迁移读取）', async () => {
+  it('写作参数存 JSON：旧 inkmind-writing 段不参与读写，写其它段时原样保留', async () => {
     const path = await settingsFilePath()
     await writeFile(path, YAML.stringify({
-      [C().writing.settingsNamespace]: {
-        [C().writing.chapterWordsKey]: 2100,
+      'inkmind-writing': {
+        chapterWords: 2100,
         episodeSeconds: 90,
-        episodeWords: '300-600',
-        sceneCount: '3-6',
-        sceneSeconds: '1-30',
       },
     }), 'utf-8')
     await saveMcpServers({ s1: { command: 'node' } })
     const doc = await readYamlFile()
-    expect(doc?.[C().writing.settingsNamespace]).toMatchObject({ chapterWords: 2100 })
+    expect(doc?.['inkmind-writing']).toMatchObject({ chapterWords: 2100 })
     expect(doc?.[mcpNamespace()]).toEqual({ servers: { s1: { command: 'node' } } })
   })
 
@@ -311,7 +308,7 @@ describe('文件通道（宿主唯一读写入口）', () => {
     expect(await readFreeSearchSettings()).toEqual({ provider: 'searxng' })
     // 遗留的联网开关段既不被写入入口改写也不被清除：整档读-改-写只碰目标 namespace
     expect(doc[C().websearch.settingsNamespace]).toEqual({ enabled: false })
-    // 写作参数已迁出 settings.yaml：写入入口不再产生 inkmind-writing 段
+    // 写作参数存 JSON：写入入口不产生 inkmind-writing 段
     expect(Object.keys(doc).sort()).toEqual(
       [mcpNamespace(), C().websearch.freeSearch.settingsNamespace, C().websearch.settingsNamespace].sort()
     )
@@ -535,7 +532,7 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
     }
   })
 
-  it('writing 公开标签读写结构化 JSON 文件（不写 settings.yaml），兼容旧文本输入并归一为对象', async () => {
+  it('writing 公开标签只读写结构化 JSON 文件（不写 settings.yaml），旧文本输入直接拒绝', async () => {
     await savePublicSettingsSection('writing', { chapterWords: { min: 2000, max: 3000 } })
     expect(await getPublicSettingsSection('writing')).toEqual({
       chapterWords: { min: 2000, max: 3000 },
@@ -547,8 +544,8 @@ describe('对外自服务设置段（get_settings / set_setting 的单一映射�
     const raw = JSON.parse(await readFile(globalWritingParamsPath(dir), 'utf-8')) as { params: Record<string, unknown> }
     expect(raw.params['novel.chapterWords']).toEqual({ min: 2000, max: 3000 })
 
-    // 兼容旧文本输入，但仍以对象落盘
-    await savePublicSettingsSection('writing', { episodeSeconds: '90-150' })
+    await expect(savePublicSettingsSection('writing', { episodeSeconds: '90-150' })).rejects.toThrow('区间对象')
+    await savePublicSettingsSection('writing', { episodeSeconds: { min: 90, max: 150 } })
     expect(await getPublicSettingsSection('writing')).toEqual({
       chapterWords: { min: 2000, max: 3000 },
       episodeSeconds: { min: 90, max: 150 },

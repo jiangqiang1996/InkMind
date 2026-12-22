@@ -275,7 +275,7 @@ export async function readBundledScopeMatrix(): Promise<Record<string, AgentScop
 // ── 内置技能（捆绑 defaults/skills 为出厂种子源，选择工作空间时由 workspace-seed 一次性复制进 .inkmind/skills/）──
 
 /** 枚举捆绑内置技能包（skills/<id>/ 目录）；链接/越界条目 fail-closed。
- *  出厂技能包清单进程级缓存：启动期种子、增量交付、配置修复三处各枚举一次同一捆绑目录，
+ *  出厂技能包清单进程级缓存：启动期种子、配置修复两处各枚举一次同一捆绑目录，
  *  缓存后只付一次 readdir + 逐项 lstat/realpath（安装包内容在一次进程生命周期内不变）。 */
 let bundledSkillsCache: BundledSkill[] | null = null
 

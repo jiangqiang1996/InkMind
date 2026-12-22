@@ -1,21 +1,30 @@
-// 写作参数存储与生效解析：结构化 JSON 固定位置（工作空间默认 + 项目覆盖）、迁移、并发与工具回执。
+// 写作参数存储与生效解析：结构化 JSON 固定位置（工作空间默认 + 项目覆盖）、并发与工具回执。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const state = vi.hoisted(() => ({ workspaceRoot: '' }))
+const state = vi.hoisted(() => ({ workspaceRoot: '', failRoot: false }))
 vi.mock('../../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/fs/workspace-init')>()
-  return { ...actual, getWorkspaceRoot: async () => state.workspaceRoot }
+  return {
+    ...actual,
+    getWorkspaceRoot: async () => {
+      if (state.failRoot) throw new Error('工作空间根读取失败')
+      return state.workspaceRoot
+    },
+  }
 })
+import { C, setAppConstants } from '../../../src/shared/app-config'
+import { factoryWritingParamRange, writingParamSpec } from '../../../src/shared/project-writing-params'
 
 const {
   globalWritingParamsPath,
   projectWritingParamsPath,
   getGlobalWritingParams,
   saveGlobalWritingParams,
+  mergeGlobalWritingParams,
   resolveProjectWritingParams,
   saveProjectWritingParams,
   resolveChapterWordRange,
@@ -32,6 +41,7 @@ beforeEach(async () => {
   cwd = join(workspaceRoot, 'nv-test')
   await mkdir(join(cwd, '.inkmind'), { recursive: true })
   state.workspaceRoot = workspaceRoot
+  state.failRoot = false
 })
 
 afterEach(async () => {
@@ -44,11 +54,6 @@ const PROJECT_FILE = () => projectWritingParamsPath(cwd)
 async function writeJson(path: string, value: unknown): Promise<void> {
   await mkdir(join(path, '..'), { recursive: true })
   await writeFile(path, typeof value === 'string' ? value : JSON.stringify(value, null, 2), 'utf-8')
-}
-
-async function writeLegacyMd(text: string): Promise<void> {
-  await mkdir(join(cwd, '设计', '剧本设定'), { recursive: true })
-  await writeFile(join(cwd, '设计', '剧本设定', '00-剧本设定.md'), text, 'utf-8')
 }
 
 describe('写作参数 JSON 存储与生效优先级', () => {
@@ -154,80 +159,46 @@ describe('写作参数 JSON 存储与生效优先级', () => {
     expect(existsSync(PROJECT_FILE())).toBe(false)
     expect((await resolveProjectWritingParams(cwd, 'novel')).sources['novel.chapterWords']).toBe('global')
   })
-})
 
-describe('旧数据迁移（一次性迁入 JSON，此后不再读取旧来源）', () => {
-  it('旧 settings.yaml inkmind-writing 段迁入工作空间 JSON 并清理旧段', async () => {
-    await mkdir(join(workspaceRoot, '.inkmind'), { recursive: true })
-    await writeFile(join(workspaceRoot, '.inkmind', 'settings.yaml'), [
-      'inkmind-writing:',
-      '  chapterWords: 2000-3000',
-      '  episodeSeconds: 90-150',
-      'inkmind-other:',
-      '  keep: true',
-      '',
-    ].join('\n'), 'utf-8')
-    const payload = await getGlobalWritingParams()
-    expect(payload.params['novel.chapterWords']).toEqual({ min: 2000, max: 3000 })
-    expect(payload.params['screenplay.episodeSeconds']).toEqual({ min: 90, max: 150 })
-    expect(payload.sources['novel.chapterWords']).toBe('global')
-    expect(JSON.parse(await readFile(GLOBAL_FILE(), 'utf-8'))).toEqual({
-      schemaVersion: 1,
+  it('局部合并（set_setting）只更新指定字段并保留其余字段', async () => {
+    await saveGlobalWritingParams({
       params: {
         'novel.chapterWords': { min: 2000, max: 3000 },
-        'screenplay.episodeSeconds': { min: 90, max: 150 },
+        'screenplay.episodeSeconds': { min: 80, max: 140 },
       },
     })
-    const YAML = await import('yaml')
-    const yaml = YAML.parse(await readFile(join(workspaceRoot, '.inkmind', 'settings.yaml'), 'utf-8')) as Record<string, unknown>
-    expect(yaml).toEqual({ 'inkmind-other': { keep: true } })
+    const merged = await mergeGlobalWritingParams({ 'novel.chapterWords': { min: 2100, max: 2600 } })
+    expect(merged.params['novel.chapterWords']).toEqual({ min: 2100, max: 2600 })
+    expect(merged.params['screenplay.episodeSeconds']).toEqual({ min: 80, max: 140 })
+    await expect(saveGlobalWritingParams({ params: { unknown: { min: 1, max: 2 } } as never })).rejects.toThrow('不支持字段')
   })
 
-  it('旧项目文件字符串区间 → 新版 structured overrides；设定文件数值只在无项目覆盖时导入一次', async () => {
-    await writeLegacyMd('- 单集时长：90-150 秒\n- 单集字数：400-800\n- 每集场数：4-8\n- 单场时长：1-20 秒\n')
-    await writeJson(PROJECT_FILE(), { version: 1, screenplay: { seconds: '45-60' } })
-    const payload = await resolveProjectWritingParams(cwd, 'screenplay')
-    expect(payload.project['screenplay.episodeSeconds']).toEqual({ min: 45, max: 60 })
-    expect(payload.sources['screenplay.episodeSeconds']).toBe('project')
-    expect(payload.effective['screenplay.episodeSeconds']).toEqual({ min: 45, max: 60 })
-    const disk = JSON.parse(await readFile(PROJECT_FILE(), 'utf-8')) as Record<string, unknown>
-    expect(disk).toMatchObject({
-      schemaVersion: 1,
-      overrides: { 'screenplay.episodeSeconds': { min: 45, max: 60 } },
-    })
-    // 旧 md 中其他字数/场数/单场字段不再生效，也不进入 JSON
-    expect(Object.keys(payload.effective)).toEqual(['screenplay.episodeSeconds'])
-  })
-
-  it('剧本项目无项目覆盖时从 00-剧本设定.md 导入单集时长（含单值 90 秒），之后修改/清空不再受旧文件影响', async () => {
-    await writeLegacyMd('- 单集时长：90秒\n- 单集字数：400\n- 每集场数：4\n- 单场时长：15秒\n')
-    const payload = await resolveProjectWritingParams(cwd, 'screenplay')
-    expect(payload.effective['screenplay.episodeSeconds']).toEqual({ min: 90, max: 90 })
-    expect(payload.sources['screenplay.episodeSeconds']).toBe('project')
-    expect(await resolveScriptRanges(cwd)).toEqual({ seconds: { min: 90, max: 90 } })
-
-    // 迁移后改 md 不再生效
-    await writeLegacyMd('- 单集时长：200-260 秒\n')
-    expect((await resolveProjectWritingParams(cwd, 'screenplay')).effective['screenplay.episodeSeconds']).toEqual({ min: 90, max: 90 })
-
-    // 用户清空项目值后回到工作空间默认/出厂默认，而不是重新导入旧 md 数字
+  it('剧本项目清空项目覆盖后删除空文件并恢复继承', async () => {
+    await saveProjectWritingParams(cwd, { overrides: { 'screenplay.episodeSeconds': { min: 90, max: 90 } } }, 'screenplay')
+    expect(existsSync(PROJECT_FILE())).toBe(true)
     await saveProjectWritingParams(cwd, { overrides: {} }, 'screenplay')
-    const cleared = await resolveProjectWritingParams(cwd, 'screenplay')
-    expect(cleared.effective['screenplay.episodeSeconds']).toEqual({ min: 60, max: 120 })
-    expect(cleared.sources['screenplay.episodeSeconds']).toBe('factory')
-    // 剧本项目保留带迁移标记的空文件，避免旧 md 复活
-    const disk = JSON.parse(await readFile(PROJECT_FILE(), 'utf-8')) as Record<string, unknown>
-    expect(disk).toMatchObject({ schemaVersion: 1, overrides: {}, migrations: { screenplayMarkdown: true } })
+    expect(existsSync(PROJECT_FILE())).toBe(false)
+    expect((await resolveProjectWritingParams(cwd, 'screenplay')).effective['screenplay.episodeSeconds']).toEqual({ min: 60, max: 120 })
+  })
+})
+
+describe('零兼容：旧格式数据不被迁移或读取', () => {
+  it('旧版项目文件 { version: 1, chapterWords, screenplay } 不迁移，回退继承值并告警', async () => {
+    await writeJson(PROJECT_FILE(), { version: 1, chapterWords: '2200-2800', screenplay: { seconds: '45-60' } })
+    const payload = await resolveProjectWritingParams(cwd, 'novel')
+    expect(payload.project).toEqual({})
+    expect(payload.effective['novel.chapterWords']).toEqual({ min: 2100, max: 2500 })
+    expect(payload.warnings.some(item => item.code === 'INVALID_JSON')).toBe(true)
+    expect(JSON.parse(await readFile(PROJECT_FILE(), 'utf-8'))).toEqual({ version: 1, chapterWords: '2200-2800', screenplay: { seconds: '45-60' } })
   })
 
-  it('小说项目不读取 00-剧本设定.md；旧小说项目文件字符串迁入新 schema', async () => {
-    await writeLegacyMd('- 单集时长：90-150 秒\n')
-    await writeJson(PROJECT_FILE(), { version: 1, chapterWords: '2200-2800', screenplay: { seconds: '30-40' } })
-    const payload = await resolveProjectWritingParams(cwd, 'novel')
-    expect(payload.project).toEqual({ 'novel.chapterWords': { min: 2200, max: 2800 } })
-    expect(payload.warnings).toEqual([])
-    const disk = JSON.parse(await readFile(PROJECT_FILE(), 'utf-8')) as Record<string, unknown>
-    expect(disk).toEqual({ schemaVersion: 1, overrides: { 'novel.chapterWords': { min: 2200, max: 2800 } } })
+  it('00-剧本设定.md 中的旧时长数值不参与写作参数', async () => {
+    await mkdir(join(cwd, '设计', '剧本设定'), { recursive: true })
+    await writeFile(join(cwd, '设计', '剧本设定', '00-剧本设定.md'), '- 单集时长：90秒\n', 'utf-8')
+    const payload = await resolveProjectWritingParams(cwd, 'screenplay')
+    expect(payload.effective['screenplay.episodeSeconds']).toEqual({ min: 60, max: 120 })
+    expect(payload.sources['screenplay.episodeSeconds']).toBe('factory')
+    expect(existsSync(PROJECT_FILE())).toBe(false)
   })
 })
 
@@ -248,6 +219,84 @@ describe('损坏/高版本文件与工具回执', () => {
     const future = await resolveProjectWritingParams(cwd, 'novel')
     expect(future.warnings.some(item => item.code === 'UNSUPPORTED_SCHEMA')).toBe(true)
     await expect(saveProjectWritingParams(cwd, { overrides: {} }, 'novel')).rejects.toThrow('更高版本')
+  })
+
+  it('非对象/未知字段/不适用字段回退并告警', async () => {
+    await writeJson(PROJECT_FILE(), '[]')
+    expect((await resolveProjectWritingParams(cwd, 'novel')).warnings[0]?.code).toBe('INVALID_JSON')
+    await writeJson(GLOBAL_FILE(), {
+      schemaVersion: 1,
+      params: {
+        'novel.chapterWords': { min: 2000, max: 3000 },
+        'screenplay.episodeSeconds': { min: 80, max: 140 },
+        unknown: { min: 1, max: 2 },
+        bad: 'x',
+      },
+    })
+    const payload = await resolveProjectWritingParams(cwd, 'novel')
+    expect(payload.warnings.some(item => item.code === 'UNKNOWN_FIELD')).toBe(true)
+    expect(payload.effective['novel.chapterWords']).toEqual({ min: 2000, max: 3000 })
+    // 项目文件含不适用字段：忽略并告警，不删除原文件
+    await writeJson(PROJECT_FILE(), { schemaVersion: 1, overrides: { 'screenplay.episodeSeconds': { min: 70, max: 90 } } })
+    const screenplayInNovel = await resolveProjectWritingParams(cwd, 'novel')
+    expect(screenplayInNovel.warnings.some(item => item.scope === 'project' && item.code === 'UNKNOWN_FIELD')).toBe(true)
+  })
+
+  it('非对象 params/overrides 告警回退；文件不可读（目录占用）回退；工作空间根读取失败按无根处理', async () => {
+    await writeJson(GLOBAL_FILE(), { schemaVersion: 1, params: [] })
+    expect((await getGlobalWritingParams()).warnings[0]).toMatchObject({ code: 'INVALID_FIELD', scope: 'global' })
+    await writeJson(PROJECT_FILE(), { schemaVersion: 1, overrides: [] })
+    const projectPayload = await resolveProjectWritingParams(cwd, 'novel')
+    expect(projectPayload.warnings.some(item => item.scope === 'project' && item.code === 'INVALID_FIELD')).toBe(true)
+
+    await rm(GLOBAL_FILE(), { recursive: true, force: true })
+    await rm(PROJECT_FILE(), { recursive: true, force: true })
+    await mkdir(GLOBAL_FILE(), { recursive: true })
+    await mkdir(PROJECT_FILE(), { recursive: true })
+    const unreadableGlobal = await getGlobalWritingParams()
+    expect(unreadableGlobal.warnings[0]?.code).toBe('INVALID_JSON')
+    const unreadableProject = await resolveProjectWritingParams(cwd, 'novel')
+    expect(unreadableProject.warnings.some(item => item.scope === 'project' && item.code === 'INVALID_JSON')).toBe(true)
+
+    state.failRoot = true
+    const noRoot = await getGlobalWritingParams()
+    expect(noRoot.warnings).toEqual([])
+    expect(noRoot.params['novel.chapterWords']).toEqual({ min: 2100, max: 2500 })
+  })
+
+  it('出厂区间非法时回退到 1..rangeMaxValue；未知参数键拒绝', () => {
+    const original = structuredClone(C())
+    try {
+      const next = structuredClone(original)
+      next.writing.defaultChapterWords = 'bad'
+      next.writing.screenplay.defaultEpisodeSeconds = 'bad'
+      setAppConstants(next)
+      expect(factoryWritingParamRange('novel.chapterWords')).toEqual({ min: 1, max: next.writing.rangeMaxValue })
+      expect(factoryWritingParamRange('screenplay.episodeSeconds')).toEqual({ min: 1, max: next.writing.rangeMaxValue })
+      expect(() => writingParamSpec('unknown' as never)).toThrow('未知写作参数')
+    } finally {
+      setAppConstants(original)
+    }
+  })
+
+  it('工作空间文件损坏/高版本/非法字段：回退默认且高版本拒绝保存', async () => {
+    await writeJson(GLOBAL_FILE(), '{bad')
+    expect((await getGlobalWritingParams()).warnings[0]?.code).toBe('INVALID_JSON')
+    await writeJson(GLOBAL_FILE(), '[]')
+    expect((await getGlobalWritingParams()).warnings[0]?.code).toBe('INVALID_JSON')
+    await writeJson(GLOBAL_FILE(), { schemaVersion: 99, params: {} })
+    expect((await getGlobalWritingParams()).warnings[0]?.code).toBe('UNSUPPORTED_SCHEMA')
+    await expect(saveGlobalWritingParams({ params: {} })).rejects.toThrow('更高版本')
+    await writeJson(GLOBAL_FILE(), {
+      schemaVersion: 1,
+      params: {
+        'novel.chapterWords': '2100-2500',
+        unknown: { min: 1, max: 2 },
+      },
+    })
+    const payload = await getGlobalWritingParams()
+    expect(payload.warnings.map(item => item.code)).toEqual(['INVALID_FIELD', 'UNKNOWN_FIELD'])
+    expect(payload.params['novel.chapterWords']).toEqual({ min: 2100, max: 2500 })
   })
 
   it('get_writing_params 回执：项目按类型只返回适用字段（数值+单位+来源+revision）', async () => {

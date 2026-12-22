@@ -16,10 +16,10 @@ import { saveGlobalAction } from './global-action-store.js'
 import { getAgentIdentity } from './agent-identity.js'
 import {
   capabilityOf,
-  capabilityResultText,
   workspaceCapabilities,
   type WorkspaceCapability,
 } from '../workspace-tools/capabilities.js'
+import { capabilityResultText } from '../workspace-tools/result-text.js'
 
 import { describeError } from '../../shared/error-text.js'
 /**
@@ -191,4 +191,4 @@ export function createGlobalCapabilityTools(): ReturnType<typeof defineTool>[] {
 }
 
 /** 能力清单的只读导出（parity 单测与设置面板共用） */
-export { workspaceCapabilities, capabilityResultText, capabilityOf }
+export { workspaceCapabilities, capabilityOf }

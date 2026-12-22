@@ -19,7 +19,6 @@ import type { TransferKind, TransferManifest } from '../../shared/types/transfer
 import type { WorkKind } from '../../shared/work-kind.js'
 import { generateNovelDirId, validateNovelDisplayName } from './novel-ops.js'
 import { pathContains } from './path-fence.js'
-import { STATUS_SCHEMA_VERSION } from './status-store.js'
 
 /** 包内顶层前缀（容器结构契约，与文件头注释一致）：真源 transfer.novelPrefix/workspacePrefix，惰性函数封装 */
 function novelPrefix(): string { return C().transfer.novelPrefix }
@@ -665,11 +664,6 @@ export async function importNovelArchive(
       if (!entryName.startsWith(novelPrefix())) throw new Error('导出包结构无效：存在小说目录之外的条目')
       await writeEntryFile(novelDir, entryName.slice(novelPrefix().length), data)
       contentCount++
-    }
-    // 手工重打包/旧版包缺失应用私有状态时补齐最小结构（与 createNovel 初始形态一致）
-    if (!existsSync(join(novelDir, INKMIND_DIR, C().paths.novelStatusFile))) {
-      await mkdir(join(novelDir, INKMIND_DIR), { recursive: true })
-      await writeFile(join(novelDir, INKMIND_DIR, C().paths.novelStatusFile), JSON.stringify({ schemaVersion: STATUS_SCHEMA_VERSION, files: {}, directories: {} }, null, 2), 'utf-8')
     }
     console.log(`[transfer] 小说导入完成 id=${id} 展示名=${name} 写入文件数=${contentCount}`)
   } catch (err) {

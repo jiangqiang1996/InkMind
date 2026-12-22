@@ -1457,6 +1457,7 @@
       "modeInternalHint": "使用墨灵内置代理与模型：提供对话、工作流、版本历史、建作品（小说/剧本）与现有工具；需要配置模型。",
       "modeExternalHint": "不使用内置模型：MCP 提供建作品（小说/剧本，支持基于另一类型项目复制参考）、目录与路径、格式规范、校验、统计、章节/剧本事务、技能包读取与脚本执行、导入程序搬运与流程提示词；内容生成与其余内容文件读写由外部软件完成。",
       "externalReconnectHint": "外部驱动模式已生效：外部客户端需要重新连接，以刷新工具与提示词列表。",
+      "modeSwitchedHint": "运行模式已切换：外部客户端需要重新连接，以刷新工具与提示词列表。",
       "externalDocsHint": "外部驱动模式不记录版本历史；导入的原稿会保留在资料库/导入原稿。",
       "endpointLabel": "服务地址",
       "tokenLabel": "接入令牌",
@@ -1822,7 +1823,10 @@
     },
     "stats": {
       "booksLabel": "作品数",
-      "chaptersLabel": "总章节"
+      "novelsLabel": "小说作品",
+      "screenplaysLabel": "剧本作品",
+      "chaptersLabel": "总章节",
+      "episodesLabel": "总集数"
     },
     "header": {
       "importTriggerLabel": "导入小说",
@@ -2707,7 +2711,6 @@
     },
     "screenplay": {
       "unitLabel": "第{n}集",
-      "episodeSecondsKey": "episodeSeconds",
       "defaultEpisodeSeconds": "60-120",
       "timing": {
         "speechSyllablesPerSecond": 4,
@@ -2730,8 +2733,6 @@
     },
     "wordCountInstruction": "【章节字数硬约束】\n撰写或改写章节正文（正文/ 目录 .txt 文件）时，本章字数必须落在当前章节字数区间内。写作前调用 get_writing_params 读取真实区间，写完用 count_words 以及章节写入/提交回执核对；不要读取 00-剧本设定.md、AGENTS.md 或配置文件自行推断区间，也不要自己估算字数。字数口径与各网络小说平台后台一致：汉字与标点逐字各计 1 字，连续英文单词与连续数字串各整体计 1 字，空白不计；用 count_words 工具取真实数字。用户在当前指令中给出明确字数或范围时以用户指令为准。低于下限时补充事件、动作与对话细节，禁止用环境描写、内心独白或重复信息凑字；高于上限时删减重复与低密度内容，禁止砍掉章纲要求的情节节点。",
     "writingPolicyInstruction": "【正文与产物冲突硬规则】\n1. 正文格式：正文（正文/ 下 .txt）第 1 行章节标题、第 2 行全文唯一空行、第 3 行起每段两个全角空格缩进，段落之间不得出现任何空白行；LF 换行、末尾一个换行。\n2. 产物冲突：只有同一事实的明确对立才算冲突；一方有、另一方未涉及不算。优先级（高 → 低）：世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔。低优先级修改以符合高优先级，不得反向修改。同类型靠前者优先：章纲/正文按章号，卷纲按卷序，其它多文件按文件名自然序，单文件内条目按出现顺序。作者当轮明确指定裁决时以作者指令为准。\n3. 导入保真例外：导入搬运不改写原稿正文，设计层归纳以原稿正文为准；导入完成后的新生成内容按上表。\n本段为宿主硬规则，优先于工作空间指令、项目指令与技能正文中的旧口径。",
-    "settingsNamespace": "inkmind-writing",
-    "chapterWordsKey": "chapterWords",
     "defaultChapterWords": "2100-2500",
     "rangeMaxValue": 20000,
     "rangeSeparator": "-",

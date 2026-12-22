@@ -638,7 +638,7 @@ export async function patchChapterBody(
   domain: ChapterWriteDomain,
   relPath: string,
   patches: readonly ChapterPatchRange[],
-  options: { agentId: string; taskId: string },
+  options: { agentId: string; taskId: string; baseline?: string | null },
 ): Promise<ChapterPatchResult> {
   const messages = C().uiMessages
   if (!isBodyPath(relPath)) return { ok: false, reason: messages.chapterDraftBeginRefused }
@@ -664,6 +664,10 @@ export async function patchChapterBody(
       throw error
     }
     if (original.trim() === '') return { ok: false, reason: messages.chapterPatchNothing }
+    if (options.baseline === null) return { ok: false, reason: messages.writeTargetNotObserved }
+    if (typeof options.baseline === 'string' && options.baseline !== original) {
+      return { ok: false, reason: messages.writeConflictDetected }
+    }
     const applied = applyLinePatches(original, patches)
     if ('error' in applied) return { ok: false, reason: applied.error }
     const prepared = prepareBodyText(target.normalizedRel, applied.content)

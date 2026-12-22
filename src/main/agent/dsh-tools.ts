@@ -914,9 +914,11 @@ export function createChapterPatchTool() {
         if (sandboxDenied) return errorText('EAGENT_PERM', sandboxDenied, { path: displayPath, tool: 'chapter_patch' })
         const denied = await enforceWritePermission(identity, auditTarget, 'chapter_patch', writeDomain.cwd)
         if (denied) return denied
+        const baseline = await writeBaseline(identity, displayPath)
         const patched = await patchChapterBody(writeDomain, filePath, parsed.ranges, {
           agentId: identity.agentId,
           taskId: identity.scope.taskId,
+          baseline,
         })
         if (!patched.ok) {
           return errorText(patched.reason === C().uiMessages.chapterDraftBeginRefused ? 'EAGENT_PATH' : 'EAGENT_MODEL', patched.reason ?? '修补失败')
@@ -1131,10 +1133,12 @@ function createScriptPatchAction() {
         const denied = await enforceWritePermission(identity, auditTarget, 'script', writeDomain.cwd)
         if (denied) return denied
         const ranges = await readScriptRanges(writeDomain.cwd)
+        const baseline = await writeBaseline(identity, displayPath)
         const patched = await patchScript(writeDomain, filePath, parsed.ranges, {
           agentId: identity.agentId,
           taskId: identity.scope.taskId,
           ranges,
+          baseline,
         })
         if (!patched.ok) return errorText('EAGENT_MODEL', patched.reason ?? '剧本修补失败')
         if (patched.fileChange) {
@@ -1223,6 +1227,7 @@ function createScriptInspectAction() {
           files.push({ path: rawPath, error: read.message })
           continue
         }
+        identity.onRead?.({ relPath: target.normalizedRel, content: read.content })
         const doc = parseScript(read.content, { fileName: scriptRel })
         const range = checkScriptRanges(doc.stats, targetRanges)
         const rangeFailures = describeScriptRangeFailures(range)
@@ -1959,6 +1964,7 @@ export function createInspectBodyTool() {
             files.push({ path: resolved.normalizedRel, inspection: null, error: read.message })
             continue
           }
+          identity.onRead?.({ relPath: resolved.normalizedRel, content: read.content })
           const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
           const resolvedNovel = await resolveNovelTarget(identity.cwd, resolved.normalizedRel, globalSession ? null : identity.scope.novelId).catch(() => null)
           const projectCwd = resolvedNovel?.cwd ?? identity.cwd

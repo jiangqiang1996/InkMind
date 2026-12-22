@@ -52,7 +52,7 @@ describe('work-kind 领域隔离', () => {
 
   it('通用技能（common）在所有领域可用，其他技能保持对应领域隔离', () => {
     expect(normalizeSkillDomain('common')).toBe('common')
-    expect(normalizeSkillDomain('shared')).toBe('common')
+    expect(normalizeSkillDomain('shared')).toBeNull()
     expect(normalizeSkillDomain('novel')).toBe('novel')
     expect(normalizeSkillDomain('bogus')).toBeNull()
     expect(skillDomainOf(undefined)).toBe('novel')

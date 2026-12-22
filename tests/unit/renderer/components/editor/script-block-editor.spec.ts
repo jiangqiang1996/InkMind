@@ -59,15 +59,22 @@ function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string
 
 beforeEach(() => {
   window.inkmind = {
-    writing: { get: vi.fn(async () => ({ chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } })) },
     editor: {
       getProjectWritingParams: vi.fn(async () => ({
+        schemaVersion: 1,
         kind: 'screenplay',
+        revision: 'rev',
+        globalRevision: 'grev',
+        projectRevision: 'prev',
         project: {},
-        global: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
-        projectFile: null,
-        effective: { chapterWords: '2100-2500', screenplay: { seconds: '60-120', words: '300-600', scenes: '3-6' } },
-        sources: { chapterWords: 'global', screenplay: { seconds: 'global', words: 'global', scenes: 'global' } },
+        global: {
+          'novel.chapterWords': { min: 2100, max: 2500 },
+          'screenplay.episodeSeconds': { min: 60, max: 120 },
+        },
+        effective: { 'screenplay.episodeSeconds': { min: 60, max: 120 } },
+        sources: { 'screenplay.episodeSeconds': 'factory' },
+        inherited: { 'screenplay.episodeSeconds': { value: { min: 60, max: 120 }, source: 'factory' } },
+        warnings: [],
       })),
     },
   } as unknown as typeof window.inkmind

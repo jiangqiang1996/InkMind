@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
-const state = vi.hoisted(() => ({ root: '' }))
+const state = vi.hoisted(() => ({ root: '', failBuild: false }))
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => '/fake/userData'), getAppPath: () => process.cwd() },
   ipcMain: { handle: vi.fn() },
@@ -18,6 +18,23 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/fs/workspace-init')>()
   return { ...actual, getWorkspaceRoot: async () => state.root }
+})
+vi.mock('../../../src/main/settings/writing-params', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/settings/writing-params')>()
+  const failIfNeeded = () => {
+    if (state.failBuild) throw new Error('写作参数构建失败')
+  }
+  return {
+    ...actual,
+    buildProjectWritingParamsToolResult: async (...args: Parameters<typeof actual.buildProjectWritingParamsToolResult>) => {
+      failIfNeeded()
+      return actual.buildProjectWritingParamsToolResult(...args)
+    },
+    buildGlobalWritingParamsToolResult: async () => {
+      failIfNeeded()
+      return actual.buildGlobalWritingParamsToolResult()
+    },
+  }
 })
 
 import { createGetWritingParamsTool, setAgentIdentity } from '../../../src/main/agent/dsh-tools'
@@ -53,6 +70,7 @@ beforeEach(async () => {
   project = join(workspace, 'nv-tool')
   await mkdir(join(project, '.inkmind'), { recursive: true })
   state.root = workspace
+  state.failBuild = false
 })
 
 afterEach(async () => {
@@ -121,6 +139,18 @@ describe('get_writing_params 工具', () => {
     expect(global).not.toHaveProperty('projectId')
   })
 
+  it('回执 render 与读取失败错误面', async () => {
+    const rendered = (tool.output as { render: (args: unknown, value: unknown) => unknown }).render({}, '{"ok":true}')
+    expect(rendered).toEqual([{ type: 'text', text: '{"ok":true}' }])
+    state.failBuild = true
+    const raw = await tool.execute({}, {
+      agent: bindAgent('novel-writer', 'nv-tool', 'novel'),
+      signal: new AbortController().signal,
+    } as unknown as ToolRunContext) as string
+    expect(raw).toContain('EAGENT_MODEL')
+    expect(raw).toContain('读取写作参数失败')
+  })
+
   it('模型不读取 00-剧本设定.md 或 .inkmind 配置：工具只需会话身份，无路径参数；默认绑定与工具目录齐备', async () => {
     expect(tool.name).toBe('get_writing_params')
     expect(tool.parameters).toEqual({ type: 'object', properties: {} })
@@ -131,7 +161,7 @@ describe('get_writing_params 工具', () => {
     expect(toolLabelOf('get_writing_params')).not.toBe('get_writing_params')
     expect(toolGroupOf('get_writing_params')).toBe(C().agents.groupOf.get_writing_params)
 
-    // 出厂绑定：写作/审校/设定/大纲代理及全局助手默认可读（升级工作空间由种子增量交付补齐）
+    // 出厂绑定：写作/审校/设定/大纲代理及全局助手默认可读（出厂绑定表即包含）
     const bundled = JSON.parse(await readFile(join(process.cwd(), 'defaults', 'agents', 'tool-bindings.json'), 'utf-8')) as {
       bindings: Record<string, string[]>
     }
@@ -139,7 +169,7 @@ describe('get_writing_params 工具', () => {
       expect(bundled.bindings[agentId], agentId).toContain('get_writing_params')
     }
 
-    // 即使项目里放了旧设定时长数字，结果仍只取 JSON 真源（迁移标记已存在的项目不受影响）
+    // 即使项目里放了旧设定时长数字，结果仍只取 JSON 真源（旧设定文件不参与参数解析）
     await mkdir(join(project, '设计', '剧本设定'), { recursive: true })
     await writeFile(join(project, '设计', '剧本设定', '00-剧本设定.md'), '- 单集时长：999-1000 秒\n', 'utf-8')
     await saveProjectWritingParams(project, {

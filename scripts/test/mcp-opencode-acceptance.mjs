@@ -283,12 +283,15 @@ async function rawToolCall(name, args) {
   return toolJson(result)
 }
 
-/** 读取出厂缺省章节字数区间（清理时若此前没有该键，用它恢复无副作用语义） */
+/** 读取出厂缺省章节字数区间（结构化 { min, max }；清理时若此前没有该键，用它恢复无副作用语义） */
 async function defaultChapterWordsValue() {
   try {
     const raw = await readFile(join(APP_ROOT, 'defaults', 'constants.json'), 'utf8')
     const value = JSON.parse(raw)?.writing?.defaultChapterWords
-    return typeof value === 'string' && value ? value : null
+    if (typeof value !== 'string') return null
+    const parts = value.split('-').map(Number)
+    if (parts.length !== 2 || parts.some(n => !Number.isSafeInteger(n)) || parts[0] > parts[1]) return null
+    return { min: parts[0], max: parts[1] }
   } catch (error) {
     console.warn(`[mcp-acceptance] 读取出厂缺省写作参数失败：${error instanceof Error ? error.message : String(error)}`)
     return null
@@ -330,8 +333,11 @@ async function cleanupSideEffects() {
   }
   if (sideEffects.writingChanged) {
     await attempt('恢复 writing 设置', async () => {
-      const previous = sideEffects.previousWriting && typeof sideEffects.previousWriting.chapterWords === 'string'
+      const prior = sideEffects.previousWriting && typeof sideEffects.previousWriting.chapterWords === 'object'
         ? sideEffects.previousWriting.chapterWords
+        : null
+      const previous = prior && Number.isSafeInteger(prior.min) && Number.isSafeInteger(prior.max)
+        ? { min: prior.min, max: prior.max }
         : await defaultChapterWordsValue()
       if (!previous) throw new Error('无法确定原 chapterWords 缺省值，无法恢复 writing 设置')
       const payload = await rawToolCall('set_setting', { namespace: 'writing', section: { chapterWords: previous } })
@@ -481,7 +487,7 @@ try {
     }
 
     await call('get_writing_params', { novelId }, (payload) => {
-      const range = payload?.params?.['novel.chapterWords'] as { min?: number; max?: number; unit?: string; source?: string } | undefined
+      const range = payload?.params?.['novel.chapterWords']
       if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' || range.unit !== 'word' || !range.source) {
         throw new Error(`get_writing_params 回执无效：${JSON.stringify(payload)}`)
       }
@@ -535,12 +541,21 @@ try {
     if (payload?.ok !== true || !(payload?.chars > 0)) throw new Error(`save_draft 回执无效：${JSON.stringify(payload)}`)
   })
 
-  // ── 剧本面：新建剧本项目并验证完整剧本元素经 script 写入/体检 ──────────────
-  const screenplay = await call('create_screenplay', { name: 'MCP 验收剧本', author: '验收' }, (payload) => {
+  // ── 剧本面：新建剧本项目（同时验证 drafts 复制草稿）并验证完整剧本元素经 script 写入/体检 ──
+  const screenplay = await call('create_screenplay', {
+    name: 'MCP 验收剧本',
+    author: '验收',
+    drafts: [{ draftName: DRAFT_NAME, fileName: '设定.md', targetPath: '设计/验收草稿设定.md' }],
+  }, (payload) => {
     if (!payload?.id) throw new Error(`create_screenplay 未回执剧本 id：${JSON.stringify(payload)}`)
     if (payload.kind !== 'screenplay') throw new Error(`create_screenplay 类型不符：${String(payload.kind)}`)
+    if (payload.draftsCopied !== 1) throw new Error(`create_screenplay drafts 未复制草稿：${JSON.stringify(payload)}`)
   })
   const screenplayId = screenplay?.id ?? ''
+  if (typeof screenplay?.path === 'string') {
+    const copied = await readFile(join(screenplay.path, '设计', '验收草稿设定.md'), 'utf8')
+    if (!copied.includes('验收草稿')) throw new Error('create_screenplay drafts 复制内容与草稿不一致')
+  }
   if (screenplayId) {
     // 剧本正文目录为 剧本/（与小说的 正文/ 隔离）
     const scriptRel = '剧本/0001-完整元素.script'
@@ -625,7 +640,7 @@ try {
     if (typeof payload !== 'object' || payload === null) throw new Error('get_settings 未回执对象')
   })
   sideEffects.previousWriting = writingSnapshot && typeof writingSnapshot === 'object' ? writingSnapshot : null
-  const settingSaved = await call('set_setting', { namespace: 'writing', section: { chapterWords: '2600-3000' } }, (payload) => {
+  const settingSaved = await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2600, max: 3000 } } }, (payload) => {
     if (payload?.success !== true) throw new Error('set_setting 未回执 success')
   })
   if (settingSaved) sideEffects.writingChanged = true

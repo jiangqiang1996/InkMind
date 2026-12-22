@@ -123,7 +123,7 @@
       :mask-closable="!submitting"
       :closable="!submitting"
       :close-on-esc="!submitting"
-      @update:show="value => { if (!value) void closeForm() }"
+      @update:show="(value: boolean) => { if (!value) void closeForm() }"
     >
       <n-form
         ref="formRef"

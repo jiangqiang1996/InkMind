@@ -44,11 +44,11 @@
             <div v-if="listStatusForKind === 'loaded'" class="page-intro-stats">
               <div class="stat">
                 <b>{{ kindNovels.length }}</b>
-                <span>{{ store.listKind === 'screenplay' ? '剧本作品' : '小说作品' }}</span>
+                <span>{{ store.listKind === 'screenplay' ? LIST_UI.stats.screenplaysLabel : LIST_UI.stats.novelsLabel }}</span>
               </div>
               <div class="stat">
                 <b>{{ totalChapters.toLocaleString() }}</b>
-                <span>{{ store.listKind === 'screenplay' ? LIST_UI.card.episodeCountLabel.replace('{count}', '').trim() : '总章节' }}</span>
+                <span>{{ store.listKind === 'screenplay' ? LIST_UI.stats.episodesLabel : LIST_UI.stats.chaptersLabel }}</span>
               </div>
             </div>
           </header>

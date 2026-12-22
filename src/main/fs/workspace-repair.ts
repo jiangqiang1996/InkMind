@@ -148,83 +148,6 @@ function configSpecs(): ConfigSpec[] {
 }
 
 
-/** 值级深比较（覆盖层裁剪用；数组按顺序、对象按键集比较，不含 undefined 语义） */
-function sameJsonValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((item, index) => sameJsonValue(item, b[index]))
-  }
-  if (isPlainObject(a) && isPlainObject(b)) {
-    const aKeys = Object.keys(a)
-    const bKeys = Object.keys(b)
-    return aKeys.length === bKeys.length && aKeys.every(key => Object.hasOwn(b, key) && sameJsonValue(a[key], b[key]))
-  }
-  return false
-}
-
-/** 出厂已删/未改常量键收敛：出厂已无的键整键剔除；与当前出厂值完全相同的键也剔除
- *  （旧版全量快照里的默认值不是用户定制，删掉后升级可拿到新值；用户改过的键原样保留）。
- *  深合并下未知键本就在加载时被忽略并 warn 留痕，滞留只会让每次启动重复告警。 */
-function pruneToFactoryKeys(overlay: Record<string, unknown>, factory: Record<string, unknown>, path: string, removed: string[]): void {
-  for (const key of Object.keys(overlay)) {
-    const child = `${path}${path ? '.' : ''}${key}`
-    if (!(key in factory)) {
-      delete overlay[key]
-      removed.push(child)
-      continue
-    }
-    if (isPlainObject(overlay[key]) && isPlainObject(factory[key])) {
-      const nested = overlay[key] as Record<string, unknown>
-      pruneToFactoryKeys(nested, factory[key] as Record<string, unknown>, child, removed)
-      // 整段都回归出厂默认（或只剩被删键）：整段剔除，避免留空壳段
-      if (Object.keys(nested).length === 0) {
-        delete overlay[key]
-        removed.push(child)
-      }
-      continue
-    }
-    if (sameJsonValue(overlay[key], factory[key])) {
-      delete overlay[key]
-      removed.push(child)
-    }
-  }
-}
-
-/** 覆盖层键收敛执行体：返回是否有键被剔除（缺失/损坏/非对象交给配置修复路径，这里不碰） */
-async function pruneOverlayKeys(inkmindDir: string): Promise<boolean> {
-  const target = join(inkmindDir, CONSTANTS_FILE)
-  let raw: string
-  try {
-    raw = await readFile(target, 'utf-8')
-  } catch {
-    return false
-  }
-  let overlay: unknown
-  try {
-    overlay = JSON.parse(raw)
-  } catch {
-    return false
-  }
-  if (!isPlainObject(overlay)) return false
-  let factory: unknown
-  try {
-    // 复用 app-config 已解析/校验/冻结的出厂快照（启动早期必然已装载），
-    // 不再二次读盘解析 180KB 常量文件；动态导入避免 app-config → workspace-init → 本模块的静态环。
-    const { getBundledConstantsSnapshot } = await import('../app-config.js')
-    factory = getBundledConstantsSnapshot()
-  } catch (error) {
-    writeLog('warn', 'main', `[workspace-repair] 出厂常量读取失败（跳过覆盖层键收敛）: ${describeError(error)}`)
-    return false
-  }
-  const removed: string[] = []
-  pruneToFactoryKeys(overlay, factory as Record<string, unknown>, '', removed)
-  if (removed.length === 0) return false
-  assertCanonicalPathWithinRoot(inkmindDir, target, { kind: 'file', blockConfig: false })
-  await writeTextAtomically(target, `${JSON.stringify(overlay, null, 2)}\n`)
-  writeLog('warn', 'main', `[workspace-repair] 覆盖层出厂已删键已剔除: ${removed.join(', ')}`)
-  return true
-}
-
 /** .inkmind 内相对路径的 POSIX 形态（日志与报告口径；脱离平台分隔符差异） */
 function relKey(inkmindDir: string, target: string): string {
   return target.slice(inkmindDir.length).replace(/\\/g, '/').replace(/^\//, '')
@@ -353,15 +276,7 @@ export async function repairWorkspaceConfig(inkmindDir: string): Promise<Workspa
     if (spec.rel === CONSTANTS_FILE) constantsRestored = true
   }
   // 常量覆盖层落盘后必须重载：主进程快照是 preload 同步取数通道的唯一数据源
-  // 出厂已删键收敛（覆盖层残留键剔除）同样需要重载才能让快照丢掉陈旧键
-  let overlayPruned = false
-  try {
-    overlayPruned = await pruneOverlayKeys(inkmindDir)
-  } catch (error) {
-    report.failures.push({ target: CONSTANTS_FILE, reason: `覆盖层键收敛失败：${describeError(error)}` })
-    writeLog('error', 'main', `[workspace-repair] 覆盖层键收敛失败（保留现状）: ${describeError(error)}`)
-  }
-  if (constantsRestored || overlayPruned) {
+  if (constantsRestored) {
     try {
       const { reloadAppConstants } = await import('../app-config.js')
       reloadAppConstants()

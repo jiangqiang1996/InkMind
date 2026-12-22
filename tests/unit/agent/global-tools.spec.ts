@@ -809,6 +809,28 @@ describe('manage_skills 技能管理确认卡', () => {
     ])
   })
 
+  it('create 支持 common 通用技能分类；非法分类拒绝', async () => {
+    const agent = globalAgent()
+    const out = parsed(await run(skillsTool, {
+      operation: 'create',
+      id: 'common-skill',
+      projectKind: 'common',
+      description: '通用技能',
+      content: '正文',
+    }, agent))
+    expect(out.ok).toBe(true)
+    const card = getGlobalAction(out.actionId as string)
+    expect(card?.params).toMatchObject({ operation: 'create', projectKind: 'common' })
+    expect(card?.preview?.[0]).toContain('分类：common')
+    expect(parsed(await run(skillsTool, {
+      operation: 'create',
+      id: 'bad-kind',
+      projectKind: 'shared',
+      description: 'x',
+      content: 'x',
+    }, agent))).toEqual({ code: 'EAGENT_MODEL', message: 'projectKind 必须是 common / novel / screenplay / global 之一' })
+  })
+
   it('create files 多文件结构：附加文件随确认卡入队，预览给出数量与路径', async () => {
     const agent = globalAgent()
     const out = parsed(await run(skillsTool, {
@@ -822,7 +844,7 @@ describe('manage_skills 技能管理确认卡', () => {
         { path: 'references/清单.md', content: '# 清单\n\n- 第一步\n' },
         { path: 'scripts/token.mjs', content: "console.log('TOKEN')\n" },
       ],
-      bindAgentIds: ['global'],
+      bindAgentIds: ['novel-writer'],
     }, agent))
     expect(out.ok).toBe(true)
     const card = getGlobalAction(out.actionId as string)

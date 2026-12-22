@@ -261,6 +261,21 @@ describe('script-write / 按行修补', () => {
     expect(parseScript(disk).scenes).toHaveLength(2)
   })
 
+  it('观察台账基线：未观察拒绝、观察后被外部修改拒绝、基线一致放行', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const base = { agentId: 'screenplay-writer', taskId: 't1' }
+    const patch = [{ startLine: 8, endLine: 8, text: '△ 雨点砸在窗棂上，灯影摇晃。' }]
+    const unobserved = await patchScript(domain(), SCRIPT, patch, { ...base, baseline: null })
+    expect(unobserved.ok).toBe(false)
+    expect(unobserved.reason).toBe(C().uiMessages.writeTargetNotObserved)
+    const drifted = await patchScript(domain(), SCRIPT, patch, { ...base, baseline: '旧内容' })
+    expect(drifted.ok).toBe(false)
+    expect(drifted.reason).toBe(C().uiMessages.writeConflictDetected)
+    const matched = await patchScript(domain(), SCRIPT, patch, { ...base, baseline: SAMPLE })
+    expect(matched.ok).toBe(true)
+    expect(await readFile(join(cwd, SCRIPT), 'utf-8')).toContain('灯影摇晃')
+  })
+
   it('越界/重叠补丁拒绝且不改盘', async () => {
     await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
     const outOfRange = await patchScript(domain(), SCRIPT, [{ startLine: 999, endLine: 1000, text: 'x' }], { agentId: 'screenplay-writer', taskId: 't1' })

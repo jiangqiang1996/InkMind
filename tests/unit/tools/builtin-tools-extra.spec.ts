@@ -383,6 +383,33 @@ describe('工具变量（通用段）', () => {
     await expect(saveBuiltinToolVariables('vars_tool', { level: '9' })).rejects.toThrow('不能大于')
     await expect(saveBuiltinToolVariables('vars_tool', { enabled: 'maybe' })).rejects.toThrow('必须是 true 或 false')
   })
+
+  it('range 变量校验并归一；变量段损坏时状态回退出厂默认', async () => {
+    const next = structuredClone(factoryConstants)
+    next.builtinTools.tools.push({
+      id: 'vars_range',
+      toolName: 'vars_range',
+      displayName: '区间变量工具',
+      description: '测试区间变量',
+      runtime: {},
+      keyLabel: 'k',
+      keyPlaceholder: 'p',
+      variables: [
+        { key: 'ratio', label: '比例', kind: 'range', default: '3000-5000' },
+        { key: 'noDefault', label: '空', kind: 'text' },
+      ],
+    } as never)
+    setAppConstants(next)
+
+    await saveBuiltinToolVariables('vars_range', { ratio: ' 100-200 ' })
+    let status = (await builtinToolStatuses()).find(item => item.id === 'vars_range')
+    expect(status?.variables).toEqual({ ratio: '100-200', noDefault: '' })
+    await expect(saveBuiltinToolVariables('vars_range', { ratio: 'bad' })).rejects.toThrow('区间')
+
+    await writeFile(join(root, '.inkmind', 'settings.yaml'), `${C().builtinTools.variablesNamespace}: bad\n`, 'utf-8')
+    status = (await builtinToolStatuses()).find(item => item.id === 'vars_range')
+    expect(status?.variables).toEqual({ ratio: '3000-5000', noDefault: '' })
+  })
 })
 
 describe('humanize_text 边界分支', () => {

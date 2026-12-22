@@ -63,7 +63,7 @@ describe('全局助手能力工具（界面适配层）', () => {
   })
 
   it('变更类能力：只建确认卡（不直接改全局配置）', async () => {
-    const text = await runTool('set_setting', { namespace: 'writing', section: { chapterWords: '2100-2500' } })
+    const text = await runTool('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2100, max: 2500 } } })
     const parsed = JSON.parse(text) as { ok: boolean; actionId: string }
     expect(parsed.ok).toBe(true)
     expect(parsed.actionId).toBe('card-1')
@@ -82,7 +82,7 @@ describe('全局助手能力工具（界面适配层）', () => {
   })
 
   it('预览行覆盖各类能力（设置段 / 自定义代理 / 插件）', async () => {
-    await runTool('set_setting', { namespace: 'writing', section: { chapterWords: '2100-2500' } })
+    await runTool('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2100, max: 2500 } } })
     expect(h.saved[0]?.preview.join('|')).toContain('设置段：writing')
 
     await runTool('save_custom_agent', { id: 'c1', domain: 'novel', name: '自定义甲', instructions: '做点事', tools: ['read'], skills: [] })

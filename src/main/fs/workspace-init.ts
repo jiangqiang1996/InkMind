@@ -218,7 +218,7 @@ export async function getWorkspaceRoot(): Promise<string | null> {
 }
 
 // 确保工作空间结构与出厂数据种子（ADR-004/005）
-// 三段幂等：目录补齐 → 出厂种子（首次全量 / 已有工作空间增量交付）→ 配置修复
+// 三段幂等：目录补齐 → 出厂种子（仅首次全量种子；已有标记直接跳过）→ 配置修复
 // （缺失或损坏的出厂配置与技能包从捆绑恢复落盘，损坏原件先备份；用户按删除语义移除的内容不复活）
 // 导出供「恢复出厂设置」复用：清盘后走同一条种子/修复链路，与启动初始化同源。
 export async function ensureWorkspaceStructure(workspaceRoot: string, options: { healImportStates?: boolean } = {}): Promise<void> {

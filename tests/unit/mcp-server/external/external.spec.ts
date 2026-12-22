@@ -262,6 +262,11 @@ describe('外部驱动模式能力集', () => {
       '- 每集场数：1-2',
       '- 大纲分组：每 3 集一纲',
     ].join('\n'), 'utf-8')
+    // 生效时长只来自结构化 JSON 写作参数（设定文档里的旧数值不参与区间）
+    await writeFile(join(screenplay.novelPath, '.inkmind', 'writing-params.json'), JSON.stringify({
+      schemaVersion: 1,
+      overrides: { 'screenplay.episodeSeconds': { min: 1, max: 120 } },
+    }), 'utf-8')
 
     const layout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
       screenplay?: { outlineBatch: number | null; ranges: { seconds?: { min: number; max: number } } }

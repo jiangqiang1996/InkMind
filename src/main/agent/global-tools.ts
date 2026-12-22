@@ -45,7 +45,7 @@ import { isKebabSkillId, normalizeSkillPackageFiles } from '../skills/skills-man
 import { abandonStagedImport, assertActiveImport, stageImport, finishImport } from './import-staging.js'
 import { placeImportFromDisk } from './import-ops.js'
 import { capabilityOf, createGlobalCapabilityTools } from './global-capability-tools.js'
-import { agentDomainOf, normalizeWorkDomain, type WorkKind } from '../../shared/work-kind.js'
+import { agentDomainOf, normalizeSkillDomain, type WorkKind } from '../../shared/work-kind.js'
 import { findCustomAgent } from '../fs/custom-agent-store.js'
 import type { NovelItem } from '../../shared/types/index.js'
 
@@ -559,11 +559,11 @@ export function createUpdateMcpConfigTool() {
 export function createManageSkillsTool() {
   return defineTool({
     name: 'manage_skills',
-    description: '技能管理（生成确认卡，用户确认后执行）。operation=install：从本会话已挂载的外部目录安装技能包（sourceDir 为已挂载目录绝对路径，目录内须含 SKILL.md 指令文件的技能文件夹，skill.json 清单可选）；operation=uninstall：卸载已安装技能（skillId）；operation=bind：全量设置某代理的技能绑定（agentId + skillIds 数组）；operation=create：按用户口述的新建一个技能（id 为 kebab-case 技能 ID，projectKind 为 novel / screenplay / global 分类，content 为 SKILL.md 正文且不含 frontmatter，name 可选、description 必填——写清什么情况下应使用该技能；files 为技能包内附加文件数组，每项 {path, content}，用于 references/、scripts/ 等多文件结构——SKILL.md 与 skill.json 由宿主生成，不得放进 files；scripts/ 下 .mjs/.js/.cjs 会自动登记为可执行脚本；bindAgentIds 可同时把新技能绑定给指定代理，一次完成「建技能 + 绑定」）。',
+    description: '技能管理（生成确认卡，用户确认后执行）。operation=install：从本会话已挂载的外部目录安装技能包（sourceDir 为已挂载目录绝对路径，目录内须含 SKILL.md 指令文件的技能文件夹，skill.json 清单可选）；operation=uninstall：卸载已安装技能（skillId）；operation=bind：全量设置某代理的技能绑定（agentId + skillIds 数组）；operation=create：按用户口述的新建一个技能（id 为 kebab-case 技能 ID，projectKind 为 common / novel / screenplay / global 分类，content 为 SKILL.md 正文且不含 frontmatter，name 可选、description 必填——写清什么情况下应使用该技能；files 为技能包内附加文件数组，每项 {path, content}，用于 references/、scripts/ 等多文件结构——SKILL.md 与 skill.json 由宿主生成，不得放进 files；scripts/ 下 .mjs/.js/.cjs 会自动登记为可执行脚本；bindAgentIds 可同时把新技能绑定给指定代理，一次完成「建技能 + 绑定」）。',
     parameters: {
       operation: { type: 'string', required: true, description: 'install / uninstall / bind / create' },
       sourceDir: { type: 'string', description: 'install：已挂载的技能源目录绝对路径' },
-      projectKind: { type: 'string', description: 'create：技能分类，novel / screenplay / global 之一' },
+      projectKind: { type: 'string', description: 'create：技能分类，common / novel / screenplay / global 之一' },
       skillId: { type: 'string', description: 'uninstall：技能 ID' },
       agentId: { type: 'string', description: 'bind：代理 ID' },
       skillIds: { type: 'array', items: { type: 'string' }, description: 'bind：技能 ID 全量列表' },
@@ -615,8 +615,8 @@ export function createManageSkillsTool() {
           // 描述是模型侧唯一触发条件：缺失的技能在官方目录里只剩名字，永远无法按需加载。
           const description = requireStringParam(raw.description)
           if (!description) return errorText('EAGENT_MODEL', '缺少 description 参数（写清什么情况下应使用该技能）')
-          const projectKind = normalizeWorkDomain(raw.projectKind)
-          if (!projectKind) return errorText('EAGENT_MODEL', 'projectKind 必须是 novel / screenplay / global 之一')
+          const projectKind = normalizeSkillDomain(raw.projectKind)
+          if (!projectKind) return errorText('EAGENT_MODEL', 'projectKind 必须是 common / novel / screenplay / global 之一')
           // 绑定清单元素形态：非字符串条目整体拒绝（静默过滤会把绑定目标悄悄丢掉）
           const parsedBindAgents = parseSkillIdsParam(raw.bindAgentIds ?? [])
           if ('error' in parsedBindAgents) {

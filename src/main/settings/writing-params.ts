@@ -2,14 +2,12 @@
 //
 // 固定位置（两者都是应用管理的 .inkmind 隐藏元数据，不进目录树/版本历史/模型文件访问范围）：
 // - 工作空间默认：<工作空间>/.inkmind/writing-params.json  → { schemaVersion, params }
-// - 项目覆盖：<项目>/.inkmind/writing-params.json          → { schemaVersion, overrides, migrations? }
+// - 项目覆盖：<项目>/.inkmind/writing-params.json          → { schemaVersion, overrides }
 //
 // 生效（按字段独立）：项目覆盖 > 工作空间默认 > 出厂默认。
-// 00-剧本设定.md 的数字只在迁移时读取一次（迁入项目覆盖后不再参与优先级）；
 // 不提供模型写入口——作者经可视化面板（IPC）修改，模型只能经 get_writing_params 读取。
 import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
-import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { hashString } from '../../shared/hash.js'
 import type { WorkKind } from '../../shared/work-kind.js'
@@ -24,7 +22,6 @@ import {
   factoryWritingParamRange,
   isWritingParamKey,
   normalizeWritingParamRange,
-  parseLegacyWritingParamRange,
   validateWritingParamRange,
   writingParamKeysForKind,
   writingParamSpec,
@@ -42,11 +39,6 @@ import {
 import type { WordRange } from '../../shared/writing-range.js'
 import type { ScriptRanges } from '../../shared/script-format.js'
 import { withSettingsFileLock } from './settings-write-queue.js'
-import {
-  readLegacyWritingParamsSection,
-  removeLegacyWritingParamsSection,
-} from './runtime-settings.js'
-import { loadScreenplayProjectSettings } from '../agent/screenplay-settings.js'
 
 const WRITING_PARAMS_FILE = 'writing-params.json'
 
@@ -102,25 +94,18 @@ function stringifyGlobalFile(params: ParamMap): string {
   return `${JSON.stringify({ schemaVersion: WRITING_PARAMS_SCHEMA_VERSION, params: ordered }, null, 2)}\n`
 }
 
-function stringifyProjectFile(overrides: ParamMap, migrations?: { screenplayMarkdown?: boolean }): string {
+function stringifyProjectFile(overrides: ParamMap): string {
   const ordered: ParamMap = {}
   for (const key of WRITING_PARAM_KEYS) {
     const value = overrides[key]
     if (value) ordered[key] = { min: value.min, max: value.max }
   }
-  const payload: Record<string, unknown> = {
-    schemaVersion: WRITING_PARAMS_SCHEMA_VERSION,
-    overrides: ordered,
-  }
-  if (migrations?.screenplayMarkdown === true) {
-    payload.migrations = { screenplayMarkdown: true }
-  }
-  return `${JSON.stringify(payload, null, 2)}\n`
+  return `${JSON.stringify({ schemaVersion: WRITING_PARAMS_SCHEMA_VERSION, overrides: ordered }, null, 2)}\n`
 }
 
 // ── 工作空间默认 ─────────────────────────────────────────────────────────────
 
-type FileState = 'missing' | 'current' | 'legacy' | 'invalid' | 'unsupported'
+type FileState = 'missing' | 'current' | 'invalid' | 'unsupported'
 
 interface LoadedGlobal {
   rawState: FileState
@@ -133,7 +118,6 @@ interface LoadedGlobal {
 interface LoadedProject {
   rawState: FileState
   overrides: ParamMap
-  migrations: { screenplayMarkdown?: boolean }
   revision: string
   warnings: WritingParamWarning[]
 }
@@ -142,7 +126,6 @@ function readParamObject(
   raw: unknown,
   scope: 'global' | 'project',
   label: string,
-  allowedKeys?: readonly WritingParamKey[],
 ): { values: ParamMap; warnings: WritingParamWarning[] } {
   const values: ParamMap = {}
   const warnings: WritingParamWarning[] = []
@@ -154,10 +137,6 @@ function readParamObject(
   for (const [key, value] of Object.entries(raw)) {
     if (!isWritingParamKey(key)) {
       warnings.push({ code: 'UNKNOWN_FIELD', scope, key, message: `${label}包含未知字段 ${key}，已忽略` })
-      continue
-    }
-    if (allowedKeys && !allowedKeys.includes(key)) {
-      warnings.push({ code: 'UNKNOWN_FIELD', scope, key, message: `${label}字段 ${key} 不适用于当前作品类型，已忽略` })
       continue
     }
     const normalized = normalizeWritingParamRange(key, value)
@@ -226,58 +205,7 @@ async function readGlobalFile(root: string): Promise<LoadedGlobal> {
   }
 }
 
-/** 一次性迁移：旧 settings.yaml 的 inkmind-writing 段 → 工作空间 JSON；先写 JSON 再清理旧段 */
-async function migrateLegacyGlobalSection(root: string): Promise<LoadedGlobal> {
-  let legacy: Record<string, unknown>
-  try {
-    legacy = await readLegacyWritingParamsSection()
-  } catch {
-    return {
-      rawState: 'missing',
-      params: {},
-      revision: revisionOfParams({}),
-      warnings: [{ code: 'MIGRATION_FAILED', scope: 'global', message: '旧 settings.yaml 写作参数段读取失败，已使用出厂默认' }],
-    }
-  }
-  if (Object.keys(legacy).length === 0) {
-    return { rawState: 'missing', params: {}, revision: revisionOfParams({}), warnings: [] }
-  }
-  const cfg = C().writing
-  const next: ParamMap = {}
-  const warnings: WritingParamWarning[] = []
-  const pairs: Array<{ legacyKey: string; paramKey: WritingParamKey }> = [
-    { legacyKey: cfg.chapterWordsKey, paramKey: 'novel.chapterWords' },
-    { legacyKey: cfg.screenplay.episodeSecondsKey, paramKey: 'screenplay.episodeSeconds' },
-  ]
-  for (const { legacyKey, paramKey } of pairs) {
-    const raw = legacy[legacyKey]
-    const parsed = typeof raw === 'string' ? parseLegacyWritingParamRange(raw, cfg.rangeSeparator) : null
-    const normalized = parsed ? normalizeWritingParamRange(paramKey, parsed) : null
-    if (normalized) next[paramKey] = normalized
-    else if (raw !== undefined) {
-      warnings.push({ code: 'INVALID_FIELD', scope: 'global', key: paramKey, message: `旧写作参数 ${legacyKey} 非法，已回退出厂默认` })
-    }
-  }
-  // 文件写全量（旧值缺失字段补出厂默认），此后该 JSON 即唯一真源
-  const complete: ParamMap = {
-    'novel.chapterWords': next['novel.chapterWords'] ?? factoryWritingParamRange('novel.chapterWords'),
-    'screenplay.episodeSeconds': next['screenplay.episodeSeconds'] ?? factoryWritingParamRange('screenplay.episodeSeconds'),
-  }
-  try {
-    await writeTextAtomically(globalWritingParamsPath(root), stringifyGlobalFile(complete))
-    await removeLegacyWritingParamsSection().catch(() => undefined)
-  } catch {
-    warnings.push({ code: 'MIGRATION_FAILED', scope: 'global', message: '旧写作参数迁移落盘失败，本次已按迁移值生效' })
-  }
-  return {
-    rawState: 'current',
-    params: complete,
-    revision: revisionOfParams(complete),
-    warnings,
-  }
-}
-
-/** 读取工作空间默认（缺文件时惰性执行一次性 YAML 迁移；迁移失败不阻断工具调用） */
+/** 读取工作空间默认（缺文件按出厂默认，不落盘） */
 async function loadGlobal(): Promise<{ root: string | null; loaded: LoadedGlobal }> {
   const root = await getWorkspaceRoot().catch(() => null)
   if (!root) {
@@ -286,14 +214,7 @@ async function loadGlobal(): Promise<{ root: string | null; loaded: LoadedGlobal
       loaded: { rawState: 'missing', params: {}, revision: revisionOfParams({}), warnings: [] },
     }
   }
-  const loaded = await readGlobalFile(root)
-  if (loaded.rawState !== 'missing') return { root, loaded }
-  const migrated = await withSettingsFileLock(async () => {
-    const fresh = await readGlobalFile(root)
-    if (fresh.rawState !== 'missing') return fresh
-    return migrateLegacyGlobalSection(root)
-  })
-  return { root, loaded: migrated }
+  return { root, loaded: await readGlobalFile(root) }
 }
 
 function buildGlobalPayload(loaded: LoadedGlobal): GlobalWritingParamsPayload {
@@ -341,14 +262,7 @@ async function writeGlobalValues(
     if (unknown.length > 0) throw new Error(`写作参数不支持字段：${unknown.join('、')}`)
   }
   return withSettingsFileLock(async () => {
-    let current = await readGlobalFile(root)
-    if (current.rawState === 'missing') {
-      const legacy = await readLegacyWritingParamsSection().catch(() => ({}))
-      if (Object.keys(legacy).length > 0) {
-        await migrateLegacyGlobalSection(root)
-        current = await readGlobalFile(root)
-      }
-    }
+    const current = await readGlobalFile(root)
     if (current.rawState === 'unsupported') {
       throw new Error('工作空间默认写作参数文件来自更高版本，拒绝覆盖；请升级软件或手动处理该文件')
     }
@@ -395,13 +309,11 @@ function hashProjectOverrides(overrides: ParamMap): string {
 function buildLoadedProject(
   rawState: FileState,
   overrides: ParamMap,
-  migrations: { screenplayMarkdown?: boolean },
   warnings: WritingParamWarning[],
 ): LoadedProject {
   return {
     rawState,
     overrides,
-    migrations,
     revision: hashProjectOverrides(overrides),
     warnings,
   }
@@ -413,136 +325,38 @@ async function readProjectFile(cwd: string): Promise<LoadedProject> {
   try {
     rawText = await readTextIfExists(path)
   } catch {
-    return buildLoadedProject('invalid', {}, {}, [{
+    return buildLoadedProject('invalid', {}, [{
       code: 'INVALID_JSON', scope: 'project', message: '项目写作参数文件无法读取，已回退到继承值',
     }])
   }
-  if (rawText === null) return buildLoadedProject('missing', {}, {}, [])
+  if (rawText === null) return buildLoadedProject('missing', {}, [])
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
   } catch {
-    return buildLoadedProject('invalid', {}, {}, [{
+    return buildLoadedProject('invalid', {}, [{
       code: 'INVALID_JSON', scope: 'project', message: '项目写作参数文件不是合法 JSON，已回退到继承值',
     }])
   }
   if (!isPlainObject(parsed)) {
-    return buildLoadedProject('invalid', {}, {}, [{
+    return buildLoadedProject('invalid', {}, [{
       code: 'INVALID_JSON', scope: 'project', message: '项目写作参数文件顶层必须是对象，已回退到继承值',
     }])
   }
-  if ('schemaVersion' in parsed) {
-    if (parsed.schemaVersion !== WRITING_PARAMS_SCHEMA_VERSION) {
-      return buildLoadedProject('unsupported', {}, {}, [{
+  if (parsed.schemaVersion !== WRITING_PARAMS_SCHEMA_VERSION) {
+    if ('schemaVersion' in parsed) {
+      return buildLoadedProject('unsupported', {}, [{
         code: 'UNSUPPORTED_SCHEMA',
         scope: 'project',
         message: `项目写作参数 schemaVersion=${String(parsed.schemaVersion)} 不受支持，已按继承值只读回退`,
       }])
     }
-    const picked = readParamObject(parsed.overrides, 'project', '项目写作参数覆盖')
-    const migrations: { screenplayMarkdown?: boolean } = {}
-    if (isPlainObject(parsed.migrations) && parsed.migrations.screenplayMarkdown === true) {
-      migrations.screenplayMarkdown = true
-    }
-    return buildLoadedProject('current', picked.values, migrations, picked.warnings)
-  }
-  // 旧版项目文件：{ version: 1, chapterWords?: "a-b", screenplay?: { seconds: "a-b" } }
-  const hasLegacyShape = parsed.version === 1
-    || Object.hasOwn(parsed, 'chapterWords')
-    || Object.hasOwn(parsed, 'screenplay')
-  if (!hasLegacyShape) {
-    return buildLoadedProject('invalid', {}, {}, [{
-      code: 'INVALID_JSON', scope: 'project', message: '项目写作参数文件缺少 schemaVersion 或旧版 version 标记，已回退到继承值',
+    return buildLoadedProject('invalid', {}, [{
+      code: 'INVALID_JSON', scope: 'project', message: '项目写作参数文件缺少 schemaVersion，已回退到继承值',
     }])
   }
-  const overrides: ParamMap = {}
-  const warnings: WritingParamWarning[] = []
-  const legacyChapter = parsed.chapterWords
-  if (legacyChapter !== undefined && legacyChapter !== null && legacyChapter !== '') {
-    const range = typeof legacyChapter === 'string' ? parseLegacyWritingParamRange(legacyChapter, C().writing.rangeSeparator) : null
-    const normalized = range ? normalizeWritingParamRange('novel.chapterWords', range) : null
-    if (normalized) overrides['novel.chapterWords'] = normalized
-    else warnings.push({ code: 'INVALID_FIELD', scope: 'project', key: 'novel.chapterWords', message: '旧版项目章节字数区间非法，迁移时已忽略' })
-  }
-  const legacyScreenplay = parsed.screenplay
-  if (isPlainObject(legacyScreenplay)) {
-    const rawSeconds = legacyScreenplay.seconds
-    if (rawSeconds !== undefined && rawSeconds !== null && rawSeconds !== '') {
-      const range = typeof rawSeconds === 'string' ? parseLegacyWritingParamRange(rawSeconds, C().writing.rangeSeparator) : null
-      const normalized = range ? normalizeWritingParamRange('screenplay.episodeSeconds', range) : null
-      if (normalized) overrides['screenplay.episodeSeconds'] = normalized
-      else warnings.push({ code: 'INVALID_FIELD', scope: 'project', key: 'screenplay.episodeSeconds', message: '旧版项目单集时长区间非法，迁移时已忽略' })
-    }
-  }
-  return buildLoadedProject('legacy', overrides, {}, warnings)
-}
-
-/** 迁移专用：读取一次 00-剧本设定.md 的单集时长（仅此一次；之后该文件数字不再生效） */
-async function legacyScreenplaySecondsFromMarkdown(cwd: string): Promise<WritingParamRange | null> {
-  try {
-    const settings = await loadScreenplayProjectSettings(cwd)
-    const range = settings?.episodeSeconds
-    if (!range) return null
-    return normalizeWritingParamRange('screenplay.episodeSeconds', { min: range.min, max: range.max })
-  } catch {
-    return null
-  }
-}
-
-function needsProjectMigration(loaded: LoadedProject, kind: WorkKind, cwd: string): boolean {
-  if (loaded.rawState === 'legacy') return true
-  if (kind !== 'screenplay') return false
-  if (loaded.migrations.screenplayMarkdown === true) return false
-  // 已有当前格式但缺迁移标记、或项目尚无参数文件：检查旧设定文件一次（只读，不写标记除非确有导入）
-  if (loaded.rawState === 'current' || loaded.rawState === 'missing') return true
-  void cwd
-  return false
-}
-
-/**
- * 惰性迁移/对齐项目文件（在写锁内二次读盘，避免覆盖并发写入）：
- * - 旧版 { version: 1, chapterWords, screenplay.seconds } → 新版 overrides，保留原有效值；
- * - 剧本项目从 00-剧本设定.md 导入一次单集时长到项目覆盖（无显式覆盖时），随后打 migration 标记；
- * - 小说项目不读设定文件，也不做无关字段转换；
- * - 不覆盖损坏文件或更高版本 schema（仅回退并告警）。
- */
-async function ensureProjectLoaded(cwd: string, kind: WorkKind): Promise<LoadedProject> {
-  const initial = await readProjectFile(cwd)
-  if (!needsProjectMigration(initial, kind, cwd)) return initial
-  return withSettingsFileLock(async () => {
-    const fresh = await readProjectFile(cwd)
-    if (!needsProjectMigration(fresh, kind, cwd)) return fresh
-    if (fresh.rawState === 'unsupported' || fresh.rawState === 'invalid') return fresh
-    const allowed = new Set(writingParamKeysForKind(kind))
-    const overrides: ParamMap = {}
-    for (const [key, value] of Object.entries(fresh.overrides) as Array<[WritingParamKey, WritingParamRange]>) {
-      if (allowed.has(key)) overrides[key] = value
-    }
-    let shouldWrite = fresh.rawState === 'legacy'
-    let marker = fresh.migrations.screenplayMarkdown === true
-    if (kind === 'screenplay') {
-      if (!marker) {
-        const fromMd = await legacyScreenplaySecondsFromMarkdown(cwd)
-        if (fromMd) {
-          if (overrides['screenplay.episodeSeconds'] === undefined) {
-            overrides['screenplay.episodeSeconds'] = fromMd
-            shouldWrite = true
-          }
-          // 旧文件有值：无论是否导入都记为已处理，防止用户以后清空项目值时旧 md 数值再次生效
-          marker = true
-          shouldWrite = true
-        }
-      }
-      // 旧版项目文件重写为新 schema 时视为已完成该项目的旧设定迁移（即使 md 缺失也不再回头读）
-      if (fresh.rawState === 'legacy') marker = true
-    }
-    if (!shouldWrite) return fresh
-    await writeTextAtomically(
-      projectWritingParamsPath(cwd),
-      stringifyProjectFile(overrides, kind === 'screenplay' && marker ? { screenplayMarkdown: true } : undefined),
-    )
-    return buildLoadedProject('current', overrides, kind === 'screenplay' && marker ? { screenplayMarkdown: true } : {}, [])
-  })
+  const picked = readParamObject(parsed.overrides, 'project', '项目写作参数覆盖')
+  return buildLoadedProject('current', picked.values, picked.warnings)
 }
 
 /** 保存项目覆盖（整组替换：未出现在 overrides 的字段 = 恢复继承；带并发保护） */
@@ -565,20 +379,18 @@ export async function saveProjectWritingParams(
     next[key] = validateSaveParam(key, raw)
   }
   await withSettingsFileLock(async () => {
-    // 保存前先完成迁移（旧字符串覆盖、设定文件数值），确保 expectedRevision/覆盖语义基于新版文件
-    const current = await ensureProjectLoaded(cwd, resolvedKind)
+    const current = await readProjectFile(cwd)
     if (current.rawState === 'unsupported') {
       throw new Error('项目写作参数文件来自更高版本，拒绝覆盖；请升级软件或手动处理该文件')
     }
     if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
       throw new Error('项目写作参数已在其他窗口修改，请重新加载后再保存')
     }
-    const marker = resolvedKind === 'screenplay' ? { screenplayMarkdown: true } : undefined
-    if (Object.keys(next).length === 0 && resolvedKind !== 'screenplay') {
+    if (Object.keys(next).length === 0) {
       await rm(projectWritingParamsPath(cwd), { force: true })
       return
     }
-    await writeTextAtomically(projectWritingParamsPath(cwd), stringifyProjectFile(next, marker))
+    await writeTextAtomically(projectWritingParamsPath(cwd), stringifyProjectFile(next))
   })
   return resolveProjectWritingParams(cwd, resolvedKind)
 }
@@ -645,7 +457,7 @@ function pickOverridesForKind(overrides: ParamMap, kind: WorkKind): ParamMap {
 export async function resolveProjectWritingParams(cwd: string, kind?: WorkKind): Promise<ProjectWritingParamsPayload> {
   const resolvedKind = kind ?? detectProjectKind(cwd) ?? 'novel'
   const { loaded: globalLoaded } = await loadGlobal()
-  const projectLoaded = await ensureProjectLoaded(cwd, resolvedKind)
+  const projectLoaded = await readProjectFile(cwd)
   const allowed = new Set(writingParamKeysForKind(resolvedKind))
   const warnings: WritingParamWarning[] = [...globalLoaded.warnings]
   for (const warning of projectLoaded.warnings) warnings.push(warning)
