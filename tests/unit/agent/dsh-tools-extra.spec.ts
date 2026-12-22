@@ -399,6 +399,12 @@ describe('registerInkMindGlobalTools 注册与 guard', () => {
         .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 pwsh')
       expect(deny('delegate_task', { allowedTools: granted, workflowScope: writeScope }))
         .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止调用工具 delegate_task')
+      // 目录级声明（以 / 结尾）覆盖该目录下运行期才确定文件名的产物，但不越出该目录
+      const dirScope = { ...writeScope, allowedWrites: ['集纲/'] }
+      expect(deny('write', { allowedTools: granted, workflowScope: dirScope, cwd: '/ws' }, { file_path: '集纲/0001-0010.md' })).toBeUndefined()
+      expect(deny('write', { allowedTools: granted, workflowScope: dirScope, cwd: '/ws' }, { file_path: '集纲/第一卷/0001.md' })).toBeUndefined()
+      expect(deny('write', { allowedTools: granted, workflowScope: dirScope, cwd: '/ws' }, { file_path: '集纲之外/0001.md' }))
+        .toBe('EWORKFLOW_TOOL_DENIED: 工作流会话禁止写入未声明产物 集纲之外/0001.md')
     })
   })
 })

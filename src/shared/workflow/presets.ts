@@ -310,8 +310,8 @@ export const WORKFLOW_NODE_PRESETS: readonly WorkflowNodePreset[] = [
     title: '剧本大纲节点',
     agentId: 'screenplay-outline',
     outputMode: 'write',
-    writes: ['总纲/00-总纲.md'],
-    instruction: '读取剧本设定、角色表与已有纲目，编写或更新一季总纲：主线一句话、阶段方向、季终落点与下季悬念；需要分集时按每 x 集滚动写入 集纲/NNNN-标题.md。写入 总纲/00-总纲.md。',
+    writes: ['总纲/00-总纲.md', '集纲/'],
+    instruction: '读取剧本设定、角色表与已有纲目，编写或更新一季总纲：主线一句话、阶段方向、季终落点与下季悬念；需要分集时按每 x 集滚动写入集纲（布局以设定的「集纲文件」为准：每集一个文件，或每批一个 集纲/<起始>-<结束>.md）。写入 总纲/00-总纲.md。',
   },
   {
     id: 'screenplay-prompt-writer',

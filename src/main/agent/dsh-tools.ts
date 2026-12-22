@@ -339,7 +339,12 @@ function workflowUndeclaredWrite(identity: AgentIdentity, toolName: string, args
     normalized = raw.trim().replaceAll('\\', '/')
   }
   const allowed = scope.allowedWrites ?? []
-  return allowed.includes(normalized) ? undefined : normalized
+  // 精确路径，或以 / 结尾的目录级声明（集纲等运行期才确定文件名的节点用，如 集纲/）
+  const permitted = allowed.some(entry => {
+    const declared = entry.replaceAll('\\', '/')
+    return declared === normalized || (declared.endsWith('/') && normalized.startsWith(declared))
+  })
+  return permitted ? undefined : normalized
 }
 
 function permissionDenyReason(exec: Readonly<ToolExecution>): string | undefined {
@@ -1279,6 +1284,7 @@ function createScriptInspectAction() {
                 seasons: projectSettings.seasons,
                 episodeCount: projectSettings.episodeCount,
                 outlineBatch: projectSettings.outlineBatch ?? 1,
+                outlineFileMode: projectSettings.outlineFileMode ?? 'per-episode',
               },
             }
           : {}),

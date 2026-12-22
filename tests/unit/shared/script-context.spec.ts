@@ -61,6 +61,23 @@ describe('script-context / 材料包', () => {
     ])
   })
 
+  it('分组集纲：正文按集号命中覆盖文件，分组锚点不注入某一集正文', () => {
+    const grouped = plan({
+      outlineFiles: [`${outline}/0001-0010.md`, `${outline}/0011-0020.md`],
+    })
+    expect(itemOf(grouped, 'episodeOutline').paths).toEqual([`${outline}/0001-0010.md`])
+    expect(itemOf(grouped, 'episodeOutline').note).toContain('## 0002')
+    const anchor = plan({
+      anchorRelPath: `${outline}/0001-0010.md`,
+      outlineFiles: [`${outline}/0001-0010.md`],
+    })
+    expect(anchor.unitNumber).toBe(1)
+    expect(itemOf(anchor, 'episodeOutline').paths).toEqual([`${outline}/0001-0010.md`])
+    expect(itemOf(anchor, 'episodeOutline').note).toContain('第 1-10 集')
+    // 分组锚点覆盖多集：只取前后集，不把某一集正文当作「同集正文」
+    expect(itemOf(anchor, 'scriptNeighbors').paths).toEqual([`${body}/0002-夜雨.script`])
+  })
+
   it('缺件即缺省，各件互不影响', () => {
     const result = plan({
       mainOutlineFiles: [],

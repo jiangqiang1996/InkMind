@@ -50,6 +50,7 @@ describe('screenplay-settings / 解析', () => {
     expect(parsed.sceneCount).toBeNull()
     expect(parsed).not.toHaveProperty('sceneSeconds')
     expect(parsed.outlineBatch).toBeNull()
+    expect(parsed.outlineFileMode).toBeNull()
   })
 
   it('宽容中英文冒号、强调、列表前缀与全角数字', () => {
@@ -107,5 +108,14 @@ describe('screenplay-settings / 解析', () => {
     expect(parseScreenplaySettings('- 大纲分组：（每 x 集一纲，x 可为任意正整数，缺省 1）').outlineBatch).toBeNull()
     expect(parseScreenplaySettings('- 大纲分组：每 0 集一纲').outlineBatch).toBeNull()
     expect(parseScreenplaySettings('- 大纲分组：按批次').outlineBatch).toBeNull()
+  })
+
+  it('集纲文件布局：每集一个 / 每批一个；缺省与占位回退 null（按每集一个处理）', () => {
+    expect(parseScreenplaySettings('- 集纲文件：每集一个').outlineFileMode).toBe('per-episode')
+    expect(parseScreenplaySettings('- 集纲文件：一个文件多集').outlineFileMode).toBe('per-batch')
+    expect(parseScreenplaySettings('- 集纲文件：每 10 集一个文件').outlineFileMode).toBe('per-batch')
+    expect(parseScreenplaySettings('- 集纲落点：分组').outlineFileMode).toBe('per-batch')
+    expect(parseScreenplaySettings('- 集纲文件：（每集一个或每批一个）').outlineFileMode).toBeNull()
+    expect(parseScreenplaySettings('').outlineFileMode).toBeNull()
   })
 })

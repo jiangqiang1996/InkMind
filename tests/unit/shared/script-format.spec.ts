@@ -17,6 +17,8 @@ import {
   isScriptOutlineBodyPath,
   scriptBodyPathForOutline,
   scriptOutlineCandidates,
+  parseOutlineEpisodeRange,
+  resolveOutlineForEpisode,
   formatScriptDuration,
   parseScriptUnitTitle,
   scriptDisplayTitle,
@@ -224,6 +226,22 @@ describe('script-format / 路径与区间', () => {
     expect(scriptBodyPathForOutline('集纲/0001-夜雨.md')).toBe('剧本/0001-夜雨.script')
     expect(scriptBodyPathForOutline('集纲/第一卷/0001-夜雨.mind')).toBe('剧本/第一卷/0001-夜雨.script')
     expect(scriptBodyPathForOutline('剧本/0001-夜雨.md')).toBeNull()
+  })
+
+  it('分组集纲：范围解析与按集号覆盖解析（同名优先、跨度最小）', () => {
+    expect(parseOutlineEpisodeRange('0001-0010.md')).toEqual({ start: 1, end: 10 })
+    expect(parseOutlineEpisodeRange('集纲/0001-0010-第一卷.md')).toEqual({ start: 1, end: 10 })
+    expect(parseOutlineEpisodeRange('0001-夜雨.md')).toBeNull()
+    expect(parseOutlineEpisodeRange('0005-0005.md')).toBeNull()
+    expect(parseOutlineEpisodeRange('0010-0001.md')).toBeNull()
+    expect(parseOutlineEpisodeRange('0001-2012末日.md')).toBeNull()
+    expect(scriptBodyPathForOutline('集纲/0001-0010.md')).toBeNull()
+    const files = ['集纲/0001-0010.md', '集纲/0005-0008.md', '集纲/0005-夜雨.md', '集纲/0011-0020.md']
+    expect(resolveOutlineForEpisode('剧本/0005-夜雨.script', files)).toBe('集纲/0005-夜雨.md')
+    expect(resolveOutlineForEpisode('剧本/0006-转折.script', files)).toBe('集纲/0005-0008.md')
+    expect(resolveOutlineForEpisode('剧本/0002-开端.script', files)).toBe('集纲/0001-0010.md')
+    expect(resolveOutlineForEpisode('剧本/0015-反转.script', files)).toBe('集纲/0011-0020.md')
+    expect(resolveOutlineForEpisode('剧本/0021-未知.script', files)).toBeNull()
   })
 
   it('区间核对：唯一门槛是单集总时长（各场估算之和）；字数与场数只统计、单场时长不设门槛', () => {
