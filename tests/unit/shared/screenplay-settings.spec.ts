@@ -116,6 +116,7 @@ describe('screenplay-settings / 解析', () => {
     expect(parseScreenplaySettings('- 集纲文件：每 10 集一个文件').outlineFileMode).toBe('per-batch')
     expect(parseScreenplaySettings('- 集纲落点：分组').outlineFileMode).toBe('per-batch')
     expect(parseScreenplaySettings('- 集纲文件：（每集一个或每批一个）').outlineFileMode).toBeNull()
+    expect(parseScreenplaySettings('- 集纲文件：按需').outlineFileMode).toBeNull()
     expect(parseScreenplaySettings('').outlineFileMode).toBeNull()
   })
 })
