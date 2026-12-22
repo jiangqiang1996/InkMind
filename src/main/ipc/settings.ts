@@ -305,7 +305,7 @@ function validateCatalogFields(
   const form = C().settings.form
   // 「可选即可用」：不可选条目（仅 OAuth、无 Key 通道）既不出现在选择器，也不接受保存
   if (!catalogModule.catalogProviderSelectable(catalog)) throw invalidSettingsInput(form.catalogUnsupported)
-  // 端点仅 requiresBaseUrl（Azure）必填
+  // 端点可选：requiresBaseUrl（Azure）必填，其余留空即继承目录官方端点
   const baseUrlRaw = data.baseUrl
   const baseUrl = typeof baseUrlRaw === 'string' ? baseUrlRaw.trim() : ''
   if (baseUrlRaw !== undefined && typeof baseUrlRaw !== 'string') throw invalidSettingsInput(form.baseUrlRequired)
@@ -564,6 +564,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
 
   // EP-07-provider-catalog：官方目录供应商清单（设置页选择器数据源）。
   // 全量目录实时读取（pi-ai 内置目录，模型 id 零写死）；configured 标记已配置条目避免重复添加。
+  // baseUrl 为目录官方端点：表单以占位符展示，用户留空即继承该地址。
   ipcMain.handle(C().ipcChannels.SETTINGS_PROVIDER_CATALOG, async () => {
     const catalog = await loadProviderCatalog()
     const root = await requireWorkspaceRoot()
@@ -573,6 +574,7 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
       providers: catalog.listCatalogProviders().filter(catalog.catalogProviderSelectable).map(provider => ({
         id: provider.id,
         name: provider.name,
+        ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
         modelCount: provider.models.length,
         keySupported: provider.keySupported,
         oauthSupported: provider.oauthSupported,

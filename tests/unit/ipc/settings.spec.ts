@@ -120,7 +120,7 @@ const { mockCatalogState } = vi.hoisted(() => ({
   mockCatalogState: {
     providers: [
       {
-        id: 'openrouter', name: 'OpenRouter',
+        id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1',
         models: [
           { id: 'or-1', name: 'OR One', api: 'openai-completions', reasoning: true, contextWindow: 200000, maxTokens: 32000, reasoningEfforts: { off: null, high: 'high' } },
           { id: 'or-2', name: 'OR Two', api: 'openai-completions', reasoning: false, contextWindow: 100000, maxTokens: 8000 },
@@ -291,6 +291,16 @@ describe('settings helper functions', () => {
         baseUrl: 'https://api.example.com',
         api: 'invalid-api-type'
       })).rejects.toThrow('API 类型无效')
+    })
+
+    it('Gemini 兼容协议（google-generative-ai）在 apiTypes 白名单内可保存', async () => {
+      mockReadJson
+        .mockResolvedValueOnce({ providers: [] })
+        .mockResolvedValueOnce({})
+      const result = await getHandler('settings:provider:save')({}, {
+        name: 'Gemini 网关', apiKey: 'key123', baseUrl: 'https://gemini.example', api: 'google-generative-ai'
+      })
+      expect(result.success).toBe(true)
     })
 
     it('headers 非对象时抛出异常', async () => {
@@ -1794,7 +1804,7 @@ describe('settings 官方目录供应商（catalog）', () => {
     return call?.[1] as Record<string, unknown> | undefined
   }
 
-  it('settings:provider:catalog：仅下发可用条目（Key 通道齐备且带模型）+ configured 标记 + 环境字段', async () => {
+  it('settings:provider:catalog：仅下发可用条目（Key 通道齐备且带模型）+ configured 标记 + 环境字段 + 官方端点', async () => {
     mockReadJson.mockResolvedValueOnce({ providers: [{ id: 'openrouter', catalog: true }] })
     const result = await getHandler('settings:provider:catalog')({})
     // 不可选条目不出现在选择器：openai-codex（仅 OAuth）、vertex-ai（零模型）
@@ -1802,11 +1812,13 @@ describe('settings 官方目录供应商（catalog）', () => {
       'openrouter', 'amazon-bedrock', 'azure-openai-responses', 'cloudflare-ai-gateway',
     ])
     expect(result.providers[0]).toMatchObject({
-      id: 'openrouter', name: 'OpenRouter', modelCount: 2,
+      id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelCount: 2,
       keySupported: true, oauthSupported: true, keyOptional: false, requiresBaseUrl: false,
       configured: true, helpUrl: 'https://openrouter.ai/keys',
     })
     const cloudflare = result.providers.find((provider: { id: string }) => provider.id === 'cloudflare-ai-gateway')
+    // 目录未声明端点时不伪造字段：表单占位符回退通用示例
+    expect('baseUrl' in cloudflare).toBe(false)
     expect(cloudflare.envFields).toEqual([
       { name: 'CLOUDFLARE_ACCOUNT_ID', label: '账户 ID' },
       { name: 'CLOUDFLARE_GATEWAY_ID', label: '网关 ID' },
@@ -1882,6 +1894,17 @@ describe('settings 官方目录供应商（catalog）', () => {
     await expect(handler({}, { ...base, baseUrl: 'https://res.openai.azure.com/' })).resolves.toEqual({ success: true, id: 'azure-openai-responses' })
     const models = writtenFile(C().paths.modelsFile)
     expect((models?.providers as Array<Record<string, unknown>>)[0].baseUrl).toBe('https://res.openai.azure.com/')
+  })
+
+  it('provider:save 目录创建：非 requiresBaseUrl 条目也可自定义端点（留空则继承官方端点），非法端点仍拒绝', async () => {
+    const handler = getHandler('settings:provider:save')
+    await expect(handler({}, { id: 'openrouter', catalog: true, name: 'OpenRouter', apiKey: 'k', baseUrl: 'ftp://proxy.example.com' }))
+      .rejects.toThrow(C().settings.form.urlInvalid)
+    mockReadJson.mockResolvedValueOnce({ providers: [] }).mockResolvedValueOnce({})
+    await expect(handler({}, { id: 'openrouter', catalog: true, name: 'OpenRouter', apiKey: 'k', baseUrl: 'https://proxy.example.com/v1' }))
+      .resolves.toEqual({ success: true, id: 'openrouter' })
+    const models = writtenFile(C().paths.modelsFile)
+    expect((models?.providers as Array<Record<string, unknown>>)[0].baseUrl).toBe('https://proxy.example.com/v1')
   })
 
   it('provider:save 目录创建：环境值形状非法拒绝，合法环境值消毒落盘', async () => {

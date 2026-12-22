@@ -38,7 +38,8 @@ export interface ProviderEntry {
   headers?: Record<string, string>
   compat?: unknown
   /** 官方目录供应商（id = pi-ai 内置目录键）：端点/协议/模型目录/鉴权由目录实时提供，
-   *  条目只承载显示名、凭据引用与附加环境值；baseUrl 仅在 requiresBaseUrl（Azure）时使用 */
+   *  条目只承载显示名、凭据引用与附加环境值；baseUrl 可选（留空继承目录官方端点，
+   *  requiresBaseUrl 如 Azure 时必填） */
   catalog?: boolean
   /** 目录供应商的附加环境值（如 CLOUDFLARE_ACCOUNT_ID）：经凭据缝按环境名解析，非密钥 */
   env?: Record<string, string>
@@ -52,7 +53,7 @@ export type ImageApiType = 'openai-images' | 'google-generative-ai'
 
 /** DeepSeek 原生线协议标识（真源 app.apiTypes 清单项；代码内比较键，与 discovery 分流
  *  'anthropic-messages' 字面量同性质）：走官方 @deepseek-ai/dsh-llm-deepseek 适配器，
- *  不经 dsh-llm-pi-ai 的三协议 profile 层 */
+ *  不经 dsh-llm-pi-ai 的多协议 profile 层 */
 export const DEEPSEEK_NATIVE_API = 'deepseek-native'
 /** dsh-llm-deepseek 官方适配器硬编码的唯一路由 id（其 PROVIDER 常量，随包版本固定）：
  *  本协议供应商的 models.json 条目 id 必须等于它，模型绑定（provider:model）才能命中适配器路由 */

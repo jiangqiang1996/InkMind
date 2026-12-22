@@ -376,6 +376,8 @@ export interface ProviderFormData {
 export interface CatalogProviderOption {
   id: string
   name: string
+  /** 目录官方端点：表单占位符展示，用户留空即继承该地址 */
+  baseUrl?: string
   modelCount: number
   /** 目录声明 apiKey 认证（可填 Key） */
   keySupported: boolean

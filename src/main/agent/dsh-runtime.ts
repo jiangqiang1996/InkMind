@@ -329,7 +329,7 @@ function sanitizeStringHeaders(provider: ProviderConfig): Record<string, string>
  * 官方目录路由的最小 profile（dsh 桥 reuseCatalogProvider 复用目录 provider，端点/协议/模型目录全继承）：
  * - apiKeyEnv 仅在已配置 Key 时写入：引用未配置会让桥在请求前抛 MISSING_CREDENTIAL，
  *   把 OAuth 记录与云凭据链/ADC 的认证路径整体挡住；Key 可否留空由目录覆盖层声明。
- * - baseURL 仅用户显式配置时写入（Azure 等 requiresBaseUrl 供应商），空值走目录默认端点。
+ * - baseURL 仅用户显式配置时写入（留空继承目录官方端点；requiresBaseUrl 供应商在保存入口已要求填写）。
  * - headers/compat/modelOverrides 与手写路由同口径消毒透传（目录路由的 modelOverrides 作用于目录模型）。
  */
 function buildCatalogProfile(providerId: string, provider: ProviderConfig, catalog: CatalogProviderInfo, hasKey: boolean): DshProviderProfile {
