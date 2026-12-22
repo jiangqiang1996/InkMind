@@ -37,7 +37,7 @@ import { normalizeSelectionActions } from '../../shared/selection-actions.js'
 import { isAdvancedObject } from '../../shared/provider-advanced.js'
 import { PREFERENCE_LEVELS, THINKING_LEVELS, sanitizeModelReasoningEfforts, validateReasoningEffortsDeclaration } from '../../shared/reasoning-efforts.js'
 import { THINKING_AUTO } from '../../shared/model-thinking.js'
-import { normalizeAgentTemperature } from '../../shared/model-temperature.js'
+import { normalizeAgentTemperature, temperatureRangeForApi } from '../../shared/model-temperature.js'
 
 /** 思考档位偏好词表（@shared/reasoning-efforts PREFERENCE_LEVELS：pi-ai 协议档位；
  *  绑定偏好与模型声明共用同一份取值域） */
@@ -50,7 +50,22 @@ function normalizeThinkingLevel(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value || value === THINKING_AUTO || !THINKING_LEVEL_IDS.includes(value)) return undefined
   return value
 }
-import { modelListEndpointPlan } from '../../shared/model-endpoint.js'
+
+/** 模型引用的生效线协议（与挂载侧 resolveModelApi 同源）：温度协议上限按它裁决。
+ *  引用缺失/供应商未知返回 undefined（调用方按全局取值域处理）。 */
+function effectiveApiForModelRef(
+  providers: ReadonlyArray<{ id: string; api?: string; models?: ReadonlyArray<{ id: string; api?: string }> }>,
+  modelId: string | null | undefined,
+): string | undefined {
+  if (typeof modelId !== 'string') return undefined
+  const separator = modelId.indexOf(':')
+  if (separator <= 0) return undefined
+  const provider = providers.find(item => item.id === modelId.slice(0, separator))
+  if (!provider) return undefined
+  const model = (provider.models ?? []).find(item => item.id === modelId.slice(separator + 1))
+  return resolveModelApi(model?.api, provider.api, C().app.apiTypes)
+}
+import { modelListEndpointPlan, resolveModelApi } from '../../shared/model-endpoint.js'
 import { normalizeDiscoveredModelEntry, type DiscoveredModelEntry } from '../../shared/model-discovery.js'
 import { normalizeAgentSuggestionsMap } from '../../shared/agent-suggestions.js'
 import { normalizeFontSizes } from '../../shared/font-sizes.js'
@@ -1477,6 +1492,17 @@ export function registerSettingsIpc(windowManager: WindowManager): void {
         if (binding.temperature !== undefined && binding.temperature !== null
           && normalizeAgentTemperature(binding.temperature) === undefined) {
           throw new Error(C().settings.ui.temperatureInvalid)
+        }
+        // 协议上限（Anthropic ≤1）：按该条目生效模型（绑定模型优先，未绑定即默认模型）的线协议裁决，
+        // 与请求装配同一实现；只改温度上限，不改变「温度与模型绑定解耦」的落盘规则
+        if (typeof binding.temperature === 'number') {
+          const { max } = temperatureRangeForApi(effectiveApiForModelRef(
+            models.providers,
+            typeof binding.modelId === 'string' ? binding.modelId : defaultModelId,
+          ))
+          if (binding.temperature > max) {
+            throw new Error(replacePlaceholder(C().settings.ui.temperatureInvalidForApi, '{max}', String(max)))
+          }
         }
       }
       await writeJson(bindingPath, {

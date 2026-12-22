@@ -17,9 +17,10 @@ import type { DshSessionEvent } from '../../src/main/agent/dsh-stream.js'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createServer, request as httpRequest } from 'node:http'
 import { rmWithRetry } from '../helpers/cleanup'
 // 真实模型目标（env 注入的 provider 车道）：单一真源 helper
-import { identityCipher, probeRealModel, resolveRealModelTarget, seedRealModelProvider, writeRealModelBindings } from '../helpers/model-preflight'
+import { identityCipher, probeRealModel, readEnvProviderProfile, resolveRealModelTarget, seedRealModelProvider, writeRealModelBindings } from '../helpers/model-preflight'
 // 出厂绑定/代理配置真源（仓库 defaults/，集成测试允许直读）：全量文件夹具以其为基底覆盖被测条目
 import { readBundledToolBindings } from '../../src/main/fs/builtin-defaults.js'
 import { readFactoryAgentPresets } from '../../src/main/agent/agent-presets.js'
@@ -252,6 +253,69 @@ describeReal('真实模型：dsh 完整链路', () => {
       expect(outcome.text.trim()).not.toBe('')
     } finally {
       await session.dispose()
+    }
+  })
+
+  it('代理温度真正进入请求体（绑定温度、临时模型覆盖、清空不注入）', { timeout: 180_000, retry: 2 }, async () => {
+    const lane = readEnvProviderProfile('INKMIND_TEST_LLM_')
+    if (!lane) return // describeReal 已保证 provider 车道，这里只做类型收窄
+    const upstream = new URL(lane.baseUrl)
+    /** 经过代理的真实请求体（温度只能在线上证据里验证：SDK 内部序列化不可直读） */
+    const captured: Array<{ body: Record<string, unknown> }> = []
+    // 记录代理：原样转发到真实网关并截获 JSON 请求体（不改写请求，模型仍是真实模型）
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', chunk => chunks.push(chunk as Buffer))
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf-8')
+        try { captured.push({ body: JSON.parse(raw) as Record<string, unknown> }) } catch { /* 非 JSON 请求不参与断言 */ }
+        const forwarded = httpRequest({
+          hostname: upstream.hostname,
+          port: upstream.port,
+          path: req.url,
+          method: req.method,
+          headers: { ...req.headers, host: upstream.host },
+        }, upstreamRes => {
+          res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
+          upstreamRes.pipe(res)
+        })
+        forwarded.on('error', () => { res.writeHead(502).end() })
+        forwarded.end(raw)
+      })
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const proxyDir = await mkdtemp(join(tmpdir(), 'inkmind-temperature-wire-'))
+    try {
+      const proxyTarget = {
+        ...target!,
+        supplier: { ...(target!.supplier as Record<string, unknown>), baseUrl: `http://127.0.0.1:${port}/v1` },
+      }
+      await seedRealModelProvider(proxyDir, proxyTarget, identityCipher)
+      const { createDshSession } = await import('../../src/main/agent/dsh-runtime.js')
+      const runTurn = async (options: Record<string, unknown> = {}) => {
+        const session = await createDshSession({ agentDir: proxyDir, cwd: root, agentId: 'novel-writer', ...options })
+        try { await session.prompt('只回答一个字：好') } finally { await session.dispose() }
+      }
+      const completionBodies = () => captured
+        .map(item => item.body)
+        .filter(body => body.model === lane.modelId)
+      await writeRealModelBindings(proxyDir, proxyTarget, { agentIds: ['novel-writer'], temperature: 0.7 })
+      await runTurn()
+      expect(completionBodies().some(body => body.temperature === 0.7)).toBe(true)
+      // 临时模型覆盖不改代理采样配置：同一绑定温度仍然下发
+      captured.length = 0
+      await runTurn({ modelOverride: target!.bindingModelId })
+      expect(completionBodies().some(body => body.temperature === 0.7)).toBe(true)
+      // 清空温度 = 不注入：请求体里不存在该键（resume 也不得复活旧值）
+      captured.length = 0
+      await writeRealModelBindings(proxyDir, proxyTarget, { agentIds: ['novel-writer'] })
+      await runTurn()
+      expect(completionBodies().length).toBeGreaterThan(0)
+      expect(completionBodies().every(body => !('temperature' in body))).toBe(true)
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await rmWithRetry(proxyDir)
     }
   })
 })

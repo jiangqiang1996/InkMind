@@ -538,11 +538,15 @@ export function createTestWriteLane(input: {
 export async function writeRealModelBindings(
   inkmindDir: string,
   target: RealModelTarget,
-  opts: { agentIds?: string[] } = {},
+  opts: { agentIds?: string[]; temperature?: number } = {},
 ): Promise<string | null> {
   const bindingModelId = target.bindingModelId
   if (!bindingModelId) return null
-  const bindings = (opts.agentIds ?? []).map(agentId => ({ agentId, modelId: bindingModelId }))
+  const bindings = (opts.agentIds ?? []).map(agentId => ({
+    agentId,
+    modelId: bindingModelId,
+    ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }),
+  }))
   await mkdir(inkmindDir, { recursive: true })
   await writeFile(join(inkmindDir, 'model-bindings.json'), JSON.stringify({
     defaultModelId: bindingModelId,

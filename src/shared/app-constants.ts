@@ -1133,6 +1133,8 @@ interface AgentRegistryConfig {
     max: number
     /** 输入框步进 */
     step: number
+    /** 协议级上限覆盖（键 = 线协议 id）：上游协议硬约束（Anthropic 上限 1），未列出的协议用 max */
+    maxByApi?: Record<string, number>
   }
 }
 
@@ -2875,6 +2877,8 @@ interface SettingsUiText {
   temperatureHint: string
   /** 温度取值域外/非数字时的中文拒绝原因 */
   temperatureInvalid: string
+  /** 温度超出该模型线协议上限时的中文拒绝原因（{max} 为该协议上限） */
+  temperatureInvalidForApi: string
   removeModelFailed: string
   discoverFailed: string
   defaultModelSaved: string

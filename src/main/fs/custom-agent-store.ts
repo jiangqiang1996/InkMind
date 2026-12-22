@@ -4,10 +4,12 @@
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { readJson, writeJson } from './json-ops.js'
+import { readModelsFile } from './models-config.js'
 import { createSerialQueue } from './serial-queue.js'
 import { assertCanonicalPathWithinRoot } from './workspace-path-guard.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
-import { normalizeAgentTemperature } from '../../shared/model-temperature.js'
+import { normalizeAgentTemperature, temperatureRangeForApi } from '../../shared/model-temperature.js'
+import { resolveModelApi } from '../../shared/model-endpoint.js'
 import { isBindableToolName } from '../../shared/tool-catalog.js'
 import { agentIds, isAgentScope, type AgentScope } from '../../shared/types/agent.js'
 import { normalizeWorkDomain, type WorkDomain } from '../../shared/work-kind.js'
@@ -318,12 +320,35 @@ function validateDraft(existing: readonly CustomAgentRecord[], draft: CustomAgen
   }
 }
 
+/**
+ * 协议级温度上限校验（Anthropic 只接受 ≤1）：按模型引用的生效线协议裁决，
+ * 与请求装配同一实现。models.json 读取是宽容解析（缺失/损坏按未知协议 → 全局取值域），
+ * 不因供应商配置问题阻断代理保存；消息复用 invalidTemperature 的 {min}/{max} 模板。
+ */
+async function assertTemperatureWithinApiLimit(inkmindDir: string, modelId: string | null, temperature: number | undefined): Promise<void> {
+  if (temperature === undefined || modelId === null) return
+  const separator = modelId.indexOf(':')
+  if (separator <= 0) return
+  const models = await readModelsFile(join(inkmindDir, C().paths.modelsFile))
+  const provider = models.providers.find(item => item.id === modelId.slice(0, separator))
+  const model = (provider?.models ?? []).find(item => item.id === modelId.slice(separator + 1))
+  const api = resolveModelApi(model?.api, provider?.api, C().app.apiTypes)
+  const { min, max } = temperatureRangeForApi(api)
+  if (temperature <= max) return
+  const msg = messages()
+  throw new Error(replacePlaceholder(
+    replacePlaceholder(msg.invalidTemperature, '{min}', String(min)),
+    '{max}', String(max),
+  ))
+}
+
 /** 保存（新建或重命名更新）自定义代理：校验通过后整份回写。返回落盘记录。
  *  用户代理数据覆盖/销毁必留痕（id/originalId） */
 export async function saveCustomAgent(inkmindDir: string, draft: CustomAgentDraft, originalId?: string): Promise<CustomAgentRecord> {
   return withWriteLock(async () => {
     const current = await readCustomAgentsForWrite(inkmindDir)
     const record = validateDraft(current, draft, originalId)
+    await assertTemperatureWithinApiLimit(inkmindDir, record.model.id, record.temperature)
     const next = current.filter(item => item.id !== (originalId ?? record.id))
     next.push(record)
     next.sort((a, b) => a.id.localeCompare(b.id))

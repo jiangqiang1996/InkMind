@@ -1166,6 +1166,24 @@ describe('registerSettingsIpc', () => {
       }
       expect('temperature' in bindingArg.bindings[0]).toBe(false)
     })
+
+    it('Anthropic 协议模型的温度上限为 1：越界拒绝落盘，边界值放行', async () => {
+      stubBindingDisk({ defaultModelId: null, bindings: [] })
+      mockReadJson.mockResolvedValue({ providers: [{ id: 'claude', api: 'anthropic-messages', models: [{ id: 'sonnet' }] }] })
+      const handler = getHandler('settings:binding:save')
+      const expected = C().settings.ui.temperatureInvalidForApi.replace('{max}', '1')
+      await expect(handler({}, {
+        bindings: [{ agentId: 'novel-writer', modelId: 'claude:sonnet', temperature: 1.5 }]
+      })).rejects.toThrow(expected)
+      // 未自选模型时按默认模型的协议裁决：默认模型是 Anthropic，同样限 1
+      await expect(handler({}, {
+        defaultModelId: 'claude:sonnet',
+        bindings: [{ agentId: 'novel-general', modelId: null, temperature: 1.5 }]
+      })).rejects.toThrow(expected)
+      await expect(handler({}, {
+        bindings: [{ agentId: 'novel-writer', modelId: 'claude:sonnet', temperature: 1 }]
+      })).resolves.toEqual({ success: true })
+    })
   })
 
   describe('settings:workspace:get', () => {

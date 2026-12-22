@@ -28,7 +28,7 @@
           <n-input-number
             :value="binding.temperature ?? null"
             :min="TEMPERATURE_RANGE.min"
-            :max="TEMPERATURE_RANGE.max"
+            :max="temperatureMaxFor(binding)"
             :step="TEMPERATURE_RANGE.step"
             :placeholder="UI.temperatureUnset"
             size="small"
@@ -53,7 +53,7 @@ import { useSettingsStore } from '../../stores/settings'
 /** 档位偏好归一与 main 装配同口径（单源 @shared/model-thinking） */
 import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
 /** 温度归一与 main 装配同口径（单源 @shared/model-temperature）：界面与请求携带值不得漂移 */
-import { normalizeAgentTemperature } from '@shared/model-temperature'
+import { clampTemperatureForApi, normalizeAgentTemperature, temperatureRangeForApi } from '@shared/model-temperature'
 
 /** 设置窗口界面文案（真源 defaults/constants.json settings.ui）：空态与重试按钮不硬编码 */
 const UI = C().settings.ui
@@ -64,7 +64,7 @@ const props = withDefaults(defineProps<{ bindings: AgentModelBinding[]; models?:
 const emit = defineEmits<{ (e: 'save', bindings: AgentModelBinding[]): void; (e: 'reload'): void }>()
 const settingsStore = useSettingsStore()
 const instance = getCurrentInstance()
-const localBindings = ref<AgentModelBinding[]>(props.bindings.map(binding => ({ ...binding })))
+const localBindings = ref<AgentModelBinding[]>(props.bindings.map(binding => clampBindingTemperature({ ...binding })))
 /** 本地草稿与已落盘配置是否一致（温度在防抖窗口内也算未保存修改） */
 function bindingsEqual(left: AgentModelBinding[], right: AgentModelBinding[]): boolean {
   return left.length === right.length &&
@@ -84,7 +84,7 @@ usePanelDirtyFlag('model-binding', () => localDirty.value)
 // 父组件保存后会回写与本地内容一致的数组；内容比对一致时跳过重置，避免打断进行中的下拉/开关交互
 watch(() => props.bindings, value => {
   if (bindingsEqual(localBindings.value, value)) return
-  localBindings.value = value.map(binding => ({ ...binding }))
+  localBindings.value = value.map(binding => clampBindingTemperature({ ...binding }))
 })
 const modelOptions = computed(() => props.models.map(model => ({
   label: model.providerName ? `${model.providerName} / ${model.label}` : model.label,
@@ -95,6 +95,24 @@ const modelOptions = computed(() => props.models.map(model => ({
 function bindingModelFor(binding: AgentModelBinding): Model | undefined {
   if (!binding.modelId) return undefined
   return props.models.find(model => model.id === binding.modelId)
+}
+/** 该绑定生效模型的线协议：模型级覆盖优先，其次供应商级（未加载到供应商时按未知处理） */
+function bindingApiFor(binding: AgentModelBinding): string | undefined {
+  const model = bindingModelFor(binding)
+  const provider = model === undefined ? undefined : settingsStore.providers.find(item => item.id === model.providerId)
+  return model?.api ?? provider?.api
+}
+/** 温度输入框上限：协议硬约束（Anthropic ≤1）随所选模型变化，其余协议用全局取值域 */
+function temperatureMaxFor(binding: AgentModelBinding): number {
+  return temperatureRangeForApi(bindingApiFor(binding)).max
+}
+/** 越界（历史文件/换到 Anthropic 模型）就地钳到协议上限：界面不得展示必然被主进程拒绝的值 */
+function clampBindingTemperature(binding: AgentModelBinding): AgentModelBinding {
+  const clamped = clampTemperatureForApi(binding.temperature, bindingApiFor(binding))
+  if (clamped === binding.temperature) return binding
+  if (clamped === undefined) delete binding.temperature
+  else binding.temperature = clamped
+  return binding
 }
 /** 变体变更即改即存（与同屏模型下拉同口径）：'auto' 落「默认」 */
 function handleThinkingLevel(binding: AgentModelBinding, level: string) {
@@ -114,13 +132,15 @@ function handleModelChange(binding: AgentModelBinding, next: string | null) {
   if ((binding.modelId ?? null) === modelId) return
   binding.modelId = modelId
   binding.thinkingLevel = undefined
+  // 温度不随模型清空，但协议上限可能更低（如切到 Anthropic）：越界即钳制后同批落盘
+  clampBindingTemperature(binding)
   queueSave(0)
 }
 
 /** 温度草稿在输入期间只改本地值，去抖后落盘：naive 的数字框逐击键派发 update:value，
  *  即刻保存会让「正在输入 0.7」的第一个字符就触发一次保存，而保存态又会禁用控件。 */
 function handleTemperature(binding: AgentModelBinding, value: number | null) {
-  const next = normalizeAgentTemperature(value)
+  const next = clampTemperatureForApi(normalizeAgentTemperature(value), bindingApiFor(binding))
   if (next === binding.temperature) return
   binding.temperature = next
   queueSave(TEMPERATURE_SAVE_DEBOUNCE_MS)
