@@ -113,6 +113,9 @@ test('FR-1 对话发起恢复出厂设置：确认卡写明清除范围与保留
 })
 
 test('FR-2 确认后清自定义设置并回到出厂基线', async () => {
+  // 先等发起恢复出厂设置的那一轮真实模型回合收口：确认卡在回合进行中即可点，但执行器忙判定会把
+  // 仍在途的对话任务视为在途 AI 任务并拒绝（“有 AI 任务、工作流或导入正在进行”），不是产品缺陷。
+  await waitTurnIdle(panel)
   // 只认在途卡（终态卡收成单行回执后预览不再渲染）
   const card = panel.locator('.action-card:not(.action-card-settled)').filter({ hasText: '恢复出厂设置' })
   await confirmActionCard(card, 300_000)

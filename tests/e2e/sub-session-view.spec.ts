@@ -22,6 +22,7 @@ import { factoryToolBindingsWith } from './fixtures/factory-json'
 import { novelDir as resolveNovelDir } from './helpers/workspace'
 import { encryptTestSecret } from './helpers/mock-credentials'
 import { e2eResultsRoot, launchElectronApp } from './helpers/electron-session'
+import { expandChatProcess } from './helpers/chat-process'
 
 /** 环境注入的 provider 目标；未配置时整组跳过。 */
 let realModel: RealModelTarget | null = null
@@ -170,7 +171,11 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     const inspector = page.locator('.sub-session-view')
     let hasToolRow = false
     for (let attempt = 0; attempt < 3 && !hasToolRow; attempt++) {
-      await page.locator('.sub-agent-card').last().getByText('进入子代理会话').click()
+      // 过程组正文默认收起：展开整轮过程与过程组后子会话卡片才可见
+      await expandChatProcess(page.locator('.workspace-panel.open'))
+      const enterButton = page.locator('.sub-agent-card').last().getByText('进入子代理会话')
+      await expect(enterButton).toBeVisible({ timeout: 10_000 })
+      await enterButton.click()
       await expect(inspector).toBeVisible()
       hasToolRow = await expect(inspector.locator('.tool-row').first()).toBeVisible({ timeout: 8_000 }).then(() => true).catch(() => false)
       if (!hasToolRow && attempt < 2) {
