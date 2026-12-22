@@ -1,6 +1,6 @@
 // 剧本上下文「材料包」的纯路径推导（宿主注入用，不做文件权限裁决）。
 //
-// 锚点是作者选中的剧本正文（剧本/NNNN-标题.script）或集纲（集纲/NNNN-标题.*）。
+// 锚点是作者选中的剧本正文（剧本/NNNN-标题.script）或集纲（集纲/NNNN-标题.*，或分组文件 集纲/NNNN-NNNN.*）。
 // 目录与小说同构（顶层没有 剧本/ 一层）：
 //   1) 剧本设定（设计/剧本设定/00-剧本设定.md）+ 总纲全部文件
 //   2) 本集集纲（同 stem 的 集纲/ 文件）
@@ -8,7 +8,7 @@
 //   4) 角色表（设计/角色设计/角色表.md）+ 连续性台账（伏笔/连续性台账.md）
 //   5) 剧本头部〔改编自〕声明的来源章节（改编任务）
 // 本模块只做路径运算，目录清单由调用方读盘后传入；缺件即缺省，不报错。
-import { parseScriptUnitNumber, scriptOutlineCandidates, isScriptBodyPath, isScriptOutlineBodyPath } from './script-format.js'
+import { parseScriptUnitNumber, parseOutlineEpisodeRange, resolveOutlineForEpisode, scriptOutlineCandidates, isScriptBodyPath, isScriptOutlineBodyPath } from './script-format.js'
 import { parseChapterNumber } from './chapter-title.js'
 import { screenplayCharacterPath, screenplayContinuityPath, screenplaySettingsPath } from './screenplay-settings.js'
 
@@ -82,10 +82,13 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
   const prefix = input.rootPrefix
   const isScriptAnchor = isScriptBodyPath(anchor)
   const isOutlineAnchor = isScriptOutlineBodyPath(anchor)
+  const anchorName = anchor.slice(anchor.lastIndexOf('/') + 1)
+  // 分组集纲（0001-0010.md）按范围起始集推导前后集；单集集纲按自身集号
+  const anchorRange = isOutlineAnchor ? parseOutlineEpisodeRange(anchorName) : null
   const anchorNumber = isOutlineAnchor
-    ? parseChapterNumber(anchor.slice(anchor.lastIndexOf('/') + 1))
+    ? anchorRange?.start ?? parseChapterNumber(anchorName)
     : isScriptAnchor
-      ? parseScriptUnitNumber(anchor.slice(anchor.lastIndexOf('/') + 1))
+      ? parseScriptUnitNumber(anchorName)
       : null
   const items: ScriptContextItem[] = []
 
@@ -96,16 +99,25 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
     note: input.mainOutlineFiles.length > 0 ? `总纲 ${input.mainOutlineFiles.length} 份` : '缺省：总纲/ 不存在或为空',
   })
 
-  // 本集大纲：正文锚点按同 stem 找大纲；大纲锚点直接用自身
+  // 本集大纲：单集文件按同 stem 精确匹配；分组文件（一个文件多集）按集号找覆盖范围
   if (isOutlineAnchor) {
-    items.push({ kind: 'episodeOutline', paths: [anchor], note: '当前剧本大纲' })
+    items.push({
+      kind: 'episodeOutline',
+      paths: [anchor],
+      note: anchorRange ? `当前剧本大纲（分组文件：第 ${anchorRange.start}-${anchorRange.end} 集）` : '当前剧本大纲',
+    })
   } else if (isScriptAnchor) {
-    const candidates = scriptOutlineCandidates(anchor)
-    const hit = input.outlineFiles.map(posix).find(file => candidates.includes(file))
+    const hit = resolveOutlineForEpisode(anchor, input.outlineFiles)
+    const hitRange = hit ? parseOutlineEpisodeRange(hit) : null
+    const episodeNumber = parseScriptUnitNumber(anchorName)
     items.push({
       kind: 'episodeOutline',
       paths: hit ? [hit] : [],
-      note: hit ? `本集大纲 ${hit}` : `缺省：无同名剧本大纲（${candidates[0] ?? ''}）`,
+      note: hit
+        ? hitRange && episodeNumber !== null
+          ? `本集大纲 ${hit}（分组文件，定位 ## ${String(episodeNumber).padStart(4, '0')}）`
+          : `本集大纲 ${hit}`
+        : `缺省：无覆盖本集的剧本大纲（${scriptOutlineCandidates(anchor)[0] ?? ''}）`,
     })
   } else {
     items.push({ kind: 'episodeOutline', paths: [], note: '不适用：锚点不是剧本正文或剧本大纲' })
@@ -114,8 +126,9 @@ export function planScriptContext(input: ScriptContextInput): ScriptContextPlan 
   // 前后集剧本：按集号取最近；大纲锚点则取同集正文并保留前后集
   if (anchorNumber !== null) {
     const scriptFiles = input.scriptFiles.map(posix)
-    // 正文锚点只注入前后集（当前集由模型按需 read）；大纲锚点额外注入同集正文，便于从大纲直接落地
-    const anchorBody = isOutlineAnchor
+    // 正文锚点只注入前后集（当前集由模型按需 read）；单集大纲锚点额外注入同集正文，
+    // 便于从大纲直接落地；分组大纲锚点覆盖多集，不注入单集正文
+    const anchorBody = isOutlineAnchor && !anchorRange
       ? scriptFiles.find(file => parseScriptUnitNumber(file.slice(file.lastIndexOf('/') + 1)) === anchorNumber) ?? null
       : null
     const previous = nearest(scriptFiles, anchorNumber, 'before')

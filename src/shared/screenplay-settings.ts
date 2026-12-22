@@ -71,6 +71,8 @@ export interface ScreenplayProjectSettings {
   sceneCount: WordRange | null
   /** 大纲分组：每 x 集一纲（1 至任意正整数；缺省按 1 处理） */
   outlineBatch: number | null
+  /** 集纲文件布局：每集一个文件 / 每批一个文件（跟随大纲分组 x）；缺省按每集一个处理 */
+  outlineFileMode: 'per-episode' | 'per-batch' | null
   /** 已解析的原始字段（键为去空白后的中文字段名） */
   fields: Record<string, string>
 }
@@ -84,6 +86,7 @@ const EMPTY_SETTINGS: ScreenplayProjectSettings = {
   episodeWords: null,
   sceneCount: null,
   outlineBatch: null,
+  outlineFileMode: null,
   fields: {},
 }
 
@@ -173,6 +176,16 @@ export function parseDurationSecondsRange(raw: string): WordRange | null {
   return { min, max }
 }
 
+/** 集纲文件布局：一个文件多集（每批/分组/每 N 集一个）→ per-batch；每集一个（逐集/单集）→ per-episode。
+ *  同时命中时以「多集」写法优先（如「每 10 集一个文件」）；无法识别返回 null（调用方按每集一个处理）。 */
+function parseOutlineFileMode(value: string): 'per-episode' | 'per-batch' | null {
+  const cleaned = normalizeDigits(stripValueDecorations(value)).replace(/\s+/g, '')
+  if (!cleaned) return null
+  if (/(每批|一批|分组|多集|合并|合订|每\d+集一|每\d+集一个)/.test(cleaned)) return 'per-batch'
+  if (/(每集一|一集一|逐集|单集|分集)/.test(cleaned)) return 'per-episode'
+  return null
+}
+
 function parseOutlineBatch(value: string): number | null {
   const cleaned = normalizeDigits(stripValueDecorations(value))
   const direct = /(\d+)/.exec(cleaned)
@@ -208,6 +221,8 @@ export function parseScreenplaySettings(markdown: string): ScreenplayProjectSett
       result.sceneCount = parseFlexibleRange(value)
     } else if (key === '大纲分组' || key === '每几集大纲' || key === '每x集大纲' || key === '每X集大纲' || key.includes('大纲分组')) {
       result.outlineBatch = parseOutlineBatch(value)
+    } else if (key === '集纲文件' || key === '集纲落点' || key === '集纲布局' || key.includes('集纲文件')) {
+      result.outlineFileMode = parseOutlineFileMode(value)
     }
   }
   return result

@@ -11,7 +11,7 @@
       </div>
       <button v-if="!collapsed" type="button" class="script-panel-action" title="按标准剧本版式预览" @click="emit('preview')">预览</button>
       <n-dropdown v-if="!collapsed" trigger="click" :options="exportOptions" @select="onExport">
-        <button type="button" class="script-panel-action" title="导出剧本（PDF / TXT / HTML）">导出</button>
+        <button type="button" class="script-panel-action" title="导出剧本（单集或全剧：PDF / TXT / HTML）">导出</button>
       </n-dropdown>
       <button type="button" class="script-icon-btn" :aria-label="collapsed ? '展开场次导航' : '收起场次导航'" :title="collapsed ? '展开场次导航' : '收起场次导航'" @click="collapsed = !collapsed">
         {{ collapsed ? '‹' : '›' }}
@@ -179,18 +179,31 @@ const emit = defineEmits<{
   insert: [text: string]
   preview: []
   export: [format: 'txt' | 'html' | 'pdf']
+  'export-all': [format: 'txt' | 'html' | 'pdf']
   'open-path': [path: string]
   'update:mode': [mode: 'source' | 'structure']
 }>()
 
-const exportOptions = [
-  { label: 'PDF（标准剧本版式）', key: 'pdf' },
-  { label: 'TXT（纯文本）', key: 'txt' },
-  { label: 'HTML（可打印网页）', key: 'html' },
-]
+const exportOptions = computed(() => {
+  const options: Array<Record<string, unknown>> = [
+    { label: 'PDF（标准剧本版式）', key: 'pdf' },
+    { label: 'TXT（纯文本）', key: 'txt' },
+    { label: 'HTML（可打印网页）', key: 'html' },
+  ]
+  if ((props.episodes?.length ?? 0) > 1) {
+    options.push(
+      { type: 'divider', key: 'divider-all' },
+      { label: `全剧 PDF（合并 ${props.episodes!.length} 集）`, key: 'all-pdf' },
+      { label: '全剧 TXT（合并全部集）', key: 'all-txt' },
+      { label: '全剧 HTML（合并全部集）', key: 'all-html' },
+    )
+  }
+  return options
+})
 
 function onExport(key: string | number): void {
   if (key === 'txt' || key === 'html' || key === 'pdf') emit('export', key)
+  else if (key === 'all-txt' || key === 'all-html' || key === 'all-pdf') emit('export-all', key.slice(4) as 'txt' | 'html' | 'pdf')
 }
 
 const collapsed = ref(false)

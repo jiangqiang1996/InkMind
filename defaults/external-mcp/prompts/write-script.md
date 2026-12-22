@@ -2,7 +2,7 @@
 
 ## 1. 准备
 
-先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md。写稿前先调用 `get_writing_params({ novelId })` 取当前项目生效的 `screenplay.episodeSeconds`（单集时长是唯一硬约束；单场时长只估算展示、不设门槛），不要从 `00-剧本设定.md` 读取旧时长数字；再读 `设计/剧本设定/00-剧本设定.md`、`设计/角色设计/角色表.md`、`总纲/`、当前集 `集纲/NNNN-标题.md`、`伏笔/连续性台账.md` 与前一集剧本（若存在）；视觉资产是剧本完成后的下游提取产物，不读取也不依赖视觉资产。需要完整写作方法时用 `list_skills` / `read_skill_file` 参考 `write-script` 技能。
+先确认剧本项目（`list_novels` / `resolve_novel` 或已确认的 novelId），用 `get_novel_layout` 取 `novelPath`、`projectInstructionsPath`，用 `get_instructions` 读项目 AGENTS.md。写稿前先调用 `get_writing_params({ novelId })` 取当前项目生效的 `screenplay.episodeSeconds`（单集时长是唯一硬约束；单场时长只估算展示、不设门槛），不要从 `00-剧本设定.md` 读取旧时长数字；再读 `设计/剧本设定/00-剧本设定.md`、`设计/角色设计/角色表.md`、`总纲/`、覆盖本集的集纲（每集一个为 `集纲/NNNN-标题.md`；每批一个为分组文件中的本集小节）、`伏笔/连续性台账.md` 与前一集剧本（若存在）；视觉资产是剧本完成后的下游提取产物，不读取也不依赖视觉资产。需要完整写作方法时用 `list_skills` / `read_skill_file` 参考 `write-script` 技能。
 
 ## 2. 逐场增量写入（宿主闸门）
 

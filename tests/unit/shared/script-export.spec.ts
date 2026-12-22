@@ -1,7 +1,7 @@
 // 剧本导出装配单测：TXT 可读性、HTML 转义、标题页与场次块。
 import { describe, it, expect } from 'vitest'
 import { parseScript } from '../../../src/shared/script-format'
-import { scriptToText, scriptToHtml } from '../../../src/shared/script-export'
+import { scriptToText, scriptToHtml, scriptsToText, scriptsToHtml } from '../../../src/shared/script-export'
 
 const SAMPLE = `〔集〕第1集 夜雨
 〔改编自〕正文/0001-开端.txt 9f2c8a1d
@@ -107,5 +107,65 @@ describe('script-export / HTML', () => {
     const html = scriptToHtml(parseScript(SAMPLE))
     expect(html).toMatch(/body \{ width: 100%; max-width: 210mm; margin: 0 auto; padding: 22mm 18mm 20mm;/)
     expect(html).toMatch(/@media print \{ body \{ max-width: none; margin: 0; padding: 0;/)
+  })
+})
+
+describe('script-export / 多集（全剧导出）', () => {
+  const FIRST = `〔集〕第1集 开端
+〔改编自〕正文/0001-开端.txt 9f2c8a1d
+
+场1 内景 书房 夜
+人物：甲
+
+甲：第一集。
+
+场2 内景 走廊 夜
+
+> 灯灭。
+
+`
+  const SECOND = `〔集〕第2集 转折
+〔改编自〕正文/0002-转折.txt a4b7e210
+
+场1 外景 街头 日
+人物：乙
+
+乙：第二集。
+
+`
+  const units = [
+    { doc: parseScript(FIRST, { fileName: '0001-开端.script' }), title: '第1集 开端' },
+    { doc: parseScript(SECOND, { fileName: '0002-转折.script' }) },
+  ]
+
+  it('TXT：一个总标题页 + 每集分节，按传入顺序，不重复逐集标题页', () => {
+    const text = scriptsToText(units, { title: '雨夜', author: '作者甲' })
+    expect(text).toContain('雨夜')
+    expect(text).toContain('作者甲')
+    expect(text).toContain('共 2 集 · 3 场')
+    expect(text).toContain('第1集 开端')
+    expect(text).toContain('第2集 转折')
+    expect(text.indexOf('第1集 开端')).toBeLessThan(text.indexOf('第2集 转折'))
+    expect(text.indexOf('甲：第一集。')).toBeLessThan(text.indexOf('乙：第二集。'))
+    expect(text.match(/作者甲/g)).toHaveLength(1)
+    expect(text).not.toContain('〔改编自〕')
+  })
+
+  it('HTML：总标题页 + 每集 episode 分节与集间分页，来源去重汇总', () => {
+    const html = scriptsToHtml(units, { title: '雨夜', author: '作者<甲>' })
+    expect(html).toContain('class="title-page"')
+    expect(html).toContain('作者&lt;甲&gt;')
+    expect(html.match(/class="episode"/g)).toHaveLength(2)
+    expect(html).toContain('class="episode-title"')
+    expect(html).toContain('.episode + .episode { page-break-before: always; }')
+    expect(html).toContain('共 2 集 · 3 场')
+    expect(html).toContain('第2集 转折')
+    expect(html).toContain('改编自：正文/0001-开端.txt、正文/0002-转折.txt')
+  })
+
+  it('titlePage=false：不输出总标题页，集分节仍保留', () => {
+    const html = scriptsToHtml(units, { titlePage: false })
+    expect(html).not.toContain('class="title-page"')
+    expect(html.match(/class="episode"/g)).toHaveLength(2)
   })
 })

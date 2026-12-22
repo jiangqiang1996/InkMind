@@ -421,6 +421,7 @@
           @insert="handleScriptInsert"
           @preview="scriptPreviewOpen = true"
           @export="handleScriptExport"
+          @export-all="handleScriptExportAll"
           @update:mode="setScriptEditorMode"
         />
         </div>
@@ -643,6 +644,19 @@
         <button v-if="canCreateDirectory" type="button" role="menuitem" @click="beginCreate('directory')"><n-icon><FolderPlus /></n-icon>新建目录</button>
         <button v-if="contextMenuState.node?.path === CHAPTER_OUTLINE_DIR" type="button" role="menuitem" @click="openBatchGenerate"><n-icon><Wand /></n-icon>批量生成章节…</button>
         <button v-if="contextMenuState.node?.path === MAIN_TEXT_DIR" type="button" role="menuitem" @click="handleExportBook"><n-icon><Download /></n-icon>{{ bookExportUI.menuLabel }}</button>
+        <div
+          v-if="contextMenuState.node?.path === SCREENPLAY_BODY_DIR"
+          class="submenu-trigger"
+          @mouseenter="scriptExportSubmenuVisible = true"
+          @mouseleave="scriptExportSubmenuVisible = false"
+        >
+          <button type="button" role="menuitem" aria-haspopup="true" @click="scriptExportSubmenuVisible = !scriptExportSubmenuVisible"><n-icon><Download /></n-icon>导出全剧 ▸</button>
+          <div v-if="scriptExportSubmenuVisible" class="path-submenu">
+            <button type="button" role="menuitem" @click="handleScriptExportAll('pdf')">PDF（标准剧本版式）</button>
+            <button type="button" role="menuitem" @click="handleScriptExportAll('txt')">TXT（纯文本）</button>
+            <button type="button" role="menuitem" @click="handleScriptExportAll('html')">HTML（可打印网页）</button>
+          </div>
+        </div>
         <div class="menu-divider" />
         <button type="button" role="menuitem" @click="handleExpandAll"><n-icon><ChevronsDown /></n-icon>展开全部</button>
         <button type="button" role="menuitem" @click="handleCollapseAll"><n-icon><ChevronsUp /></n-icon>折叠全部</button>
@@ -1748,6 +1762,27 @@ async function handleScriptExport(format: 'txt' | 'html' | 'pdf'): Promise<void>
     message.success(`已导出到：${result.path}`)
   } catch (error) {
     message.error(describeThrown(error, '导出剧本失败'))
+  }
+}
+
+/** 全剧导出：主进程枚举 剧本/ 全部集并合并为一个文件；先把所有脏剧本缓冲落盘，任一失败即取消 */
+async function handleScriptExportAll(format: 'txt' | 'html' | 'pdf'): Promise<void> {
+  closeContextMenu()
+  try {
+    const pending = editor.tabs.filter(tab => isScriptPath(tab.path)
+      && ['dirty', 'saving'].includes(editor.editorContents[tab.id]?.saveState ?? 'clean'))
+    for (const tab of pending) {
+      const saved = await writeTab(tab.id, tab.path)
+      if (!saved) {
+        message.error('剧本保存失败，已取消导出')
+        return
+      }
+    }
+    const result = await window.inkmind.editor.exportScript({ all: true, format })
+    if (result.canceled) return
+    message.success(`已导出 ${result.episodeCount} 集到：${result.path}`)
+  } catch (error) {
+    message.error(describeThrown(error, '导出全剧失败'))
   }
 }
 
@@ -3769,6 +3804,7 @@ async function handleCreateConfirm(data: { name: string; type: 'file' | 'directo
 // ── 「复制路径」子菜单（IDEA Copy Path/Reference 同构）──
 /** 子菜单可见态：hover/click/键盘三入口共用；菜单关闭时强制收起（防下次开菜单残留展开态） */
 const pathSubmenuVisible = ref(false)
+const scriptExportSubmenuVisible = ref(false)
 /** 子菜单容器引用：mouseleave 收起前判定焦点是否仍在子树内（键盘展开后鼠标划过不得误收） */
 const pathSubmenuRef = ref<HTMLElement | null>(null)
 /** 主菜单贴近右缘时子菜单翻转向左展开（预估宽度真源 defaults/constants.json editor 段） */

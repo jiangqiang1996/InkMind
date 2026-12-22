@@ -313,8 +313,42 @@ export function scriptOutlineCandidates(scriptRelPath: string): string[] {
     .map(ext => [...prefix, d.screenplayOutline, ...middle, `${stem}${ext}`].join('/'))
 }
 
-/** 集纲/NNNN-标题.* → 剧本/NNNN-标题.script（同构映射；保留来源副本前缀，用于工作流锚点） */
+/** 集纲分组文件名范围：`0001-0010[-标题].md` → { start: 1, end: 10 }；单集命名（`0001-标题`）返回 null。
+ *  第二段必须是纯数字且其后结束或接 `-`，避免把「0001-2012末日」这类单集标题误判成分组；
+ *  start === end 视为单集文件（返回 null）。 */
+export function parseOutlineEpisodeRange(fileNameOrPath: string): { start: number; end: number } | null {
+  const stem = fileNameOf(fileNameOrPath).replace(/\.[^.]+$/, '')
+  const matched = /^(\d{1,4})-(\d{1,4})(?:-|$)/.exec(stem)
+  if (!matched) return null
+  const start = Number(matched[1])
+  const end = Number(matched[2])
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start <= 0 || end <= start) return null
+  return { start, end }
+}
+
+/** 按集号在 集纲/ 文件里找覆盖该集的大纲：同名 stem 精确匹配优先（单集文件），
+ *  其次取范围覆盖该集且跨度最小的分组文件（同跨度按路径稳定排序）。 */
+export function resolveOutlineForEpisode(scriptRelPath: string, outlineFiles: readonly string[]): string | null {
+  const files = outlineFiles.map(posix)
+  const candidates = scriptOutlineCandidates(scriptRelPath)
+  const exact = candidates.find(candidate => files.includes(candidate))
+  if (exact) return exact
+  const episode = parseScriptUnitNumber(fileNameOf(scriptRelPath))
+  if (episode === null) return null
+  let best: { path: string; span: number } | null = null
+  for (const file of files) {
+    const range = parseOutlineEpisodeRange(file)
+    if (!range || episode < range.start || episode > range.end) continue
+    const span = range.end - range.start
+    if (!best || span < best.span || (span === best.span && file < best.path)) best = { path: file, span }
+  }
+  return best?.path ?? null
+}
+
+/** 集纲/NNNN-标题.* → 剧本/NNNN-标题.script（同构映射；保留来源副本前缀，用于工作流锚点）。
+ *  分组文件（一个文件多集）无法唯一对应一集，返回 null，需要时改用集号解析。 */
 export function scriptBodyPathForOutline(outlineRelPath: string): string | null {
+  if (parseOutlineEpisodeRange(outlineRelPath)) return null
   const d = dirs()
   const segments = posix(outlineRelPath).split('/').filter(segment => segment !== '' && segment !== '.')
   const outlineDir = normalizePathSegmentForCompare(d.screenplayOutline)

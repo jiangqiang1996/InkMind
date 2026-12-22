@@ -104,6 +104,7 @@ export interface NovelLayout extends NovelContext {
     seasons: string
     episodeCount: string
     outlineBatch: number | null
+    outlineFileMode: 'per-episode' | 'per-batch' | null
     ranges: ScriptRanges
   }
   directories: Array<{ relPath: string; absPath: string; depth: number; description: string }>
@@ -149,6 +150,7 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
       seasons: projectSettings?.seasons ?? '',
       episodeCount: projectSettings?.episodeCount ?? '',
       outlineBatch: projectSettings?.outlineBatch ?? null,
+      outlineFileMode: projectSettings?.outlineFileMode ?? null,
       ranges,
     }
   }

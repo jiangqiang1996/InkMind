@@ -202,6 +202,7 @@ describe('script inspect：跨项目 cwd 切换重置并刷新项目汇总', () 
       '- 总集数：24',
       '- 单集时长：100-200 秒',
       '- 大纲分组：每 3 集一纲',
+      '- 集纲文件：每批一个',
     ].join('\n'))
 
     mockScript.perProject.set(projectA, { seconds: { min: 1, max: 5 } })
@@ -232,7 +233,7 @@ describe('script inspect：跨项目 cwd 切换重置并刷新项目汇总', () 
     const out = JSON.parse(raw) as {
       files: Array<{ error?: string; range: { seconds: { min: number | null; max: number | null } } }>
       range: { seconds: { min: number | null; max: number | null } }
-      project?: { form: string; episodeCount: string; outlineBatch: number }
+      project?: { form: string; episodeCount: string; outlineBatch: number; outlineFileMode: 'per-episode' | 'per-batch' }
     }
 
     expect(out.files).toHaveLength(2)
@@ -242,6 +243,6 @@ describe('script inspect：跨项目 cwd 切换重置并刷新项目汇总', () 
     expect(out.files[1]!.range.seconds).toMatchObject({ min: 100, max: 200 })
     // 第二次 cwd 切换重置 summaryFromProject 后顶层汇总刷新为项目 B
     expect(out.range.seconds).toMatchObject({ min: 100, max: 200 })
-    expect(out.project).toMatchObject({ form: '短剧', episodeCount: '24', outlineBatch: 3 })
+    expect(out.project).toMatchObject({ form: '短剧', episodeCount: '24', outlineBatch: 3, outlineFileMode: 'per-batch' })
   })
 })

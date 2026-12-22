@@ -149,7 +149,7 @@ describe('外部驱动模式能力集', () => {
       chapterCount: number
       volumes: string[]
       directories: Array<{ relPath: string }>
-      screenplay?: { settingsPath: string; outlineBatch: number | null; ranges: { seconds?: { min: number; max: number } } }
+      screenplay?: { settingsPath: string; outlineBatch: number | null; outlineFileMode: 'per-episode' | 'per-batch' | null; ranges: { seconds?: { min: number; max: number } } }
     }
     expect(spLayout.kind).toBe('screenplay')
     expect(spLayout.chapterCount).toBe(1)
@@ -162,6 +162,7 @@ describe('外部驱动模式能力集', () => {
     expect(spLayout.directories.some(entry => entry.relPath === '卷纲')).toBe(false)
     expect(spLayout.screenplay?.settingsPath).toBe('设计/剧本设定/00-剧本设定.md')
     expect(spLayout.screenplay?.outlineBatch).toBeNull()
+    expect(spLayout.screenplay?.outlineFileMode).toBeNull()
     expect(spLayout.screenplay?.ranges).toEqual({ seconds: { min: 60, max: 120 } })
     // 剧本项目不得落回小说章节规划（否则会产出小说正文路径）
     await expect(tool('plan_chapter').run({ novelId: screenplay.novelId, title: '误用' })).rejects.toThrow('只服务小说项目')
@@ -261,6 +262,7 @@ describe('外部驱动模式能力集', () => {
       '- 单集字数：1-200',
       '- 每集场数：1-2',
       '- 大纲分组：每 3 集一纲',
+      '- 集纲文件：每批一个',
     ].join('\n'), 'utf-8')
     // 生效时长只来自结构化 JSON 写作参数（设定文档里的旧数值不参与区间）
     await writeFile(join(screenplay.novelPath, '.inkmind', 'writing-params.json'), JSON.stringify({
@@ -269,9 +271,10 @@ describe('外部驱动模式能力集', () => {
     }), 'utf-8')
 
     const layout = await tool('get_novel_layout').run({ novelId: screenplay.novelId }) as {
-      screenplay?: { outlineBatch: number | null; ranges: { seconds?: { min: number; max: number } } }
+      screenplay?: { outlineBatch: number | null; outlineFileMode: 'per-episode' | 'per-batch' | null; ranges: { seconds?: { min: number; max: number } } }
     }
     expect(layout.screenplay?.outlineBatch).toBe(3)
+    expect(layout.screenplay?.outlineFileMode).toBe('per-batch')
     expect(layout.screenplay?.ranges).toEqual({ seconds: { min: 1, max: 120 } })
 
     const count = await tool('count_words').run({ path: scriptPath }) as {

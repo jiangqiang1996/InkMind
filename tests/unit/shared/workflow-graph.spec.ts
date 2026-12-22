@@ -88,6 +88,12 @@ describe('基础构造与工具函数', () => {
   it('写入路径模板校验：允许 {{item}}，拒绝越界/配置目录/过长/空', () => {
     expect(normalizeArtifactTemplatePath('正文/{{item}}.txt')).toEqual({ path: '正文/{{item}}.txt' })
     expect(normalizeArtifactTemplatePath('a\\b.md')).toEqual({ path: 'a/b.md' })
+    // 目录级声明：以 / 结尾表示该目录下运行期才确定文件名（仍拒绝越界与配置目录）
+    expect(normalizeArtifactTemplatePath('集纲/')).toEqual({ path: '集纲/' })
+    expect(normalizeArtifactTemplatePath('集纲/{{item}}/')).toEqual({ path: '集纲/{{item}}/' })
+    expect(normalizeArtifactTemplatePath('../escape/')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath('.inkmind/')).toMatchObject({ error: expect.any(String) })
+    expect(normalizeArtifactTemplatePath('/')).toMatchObject({ error: expect.any(String) })
     expect(normalizeArtifactTemplatePath('')).toMatchObject({ error: expect.any(String) })
     expect(normalizeArtifactTemplatePath('a\0b')).toMatchObject({ error: expect.any(String) })
     expect(normalizeArtifactTemplatePath('../escape.md')).toMatchObject({ error: expect.any(String) })
