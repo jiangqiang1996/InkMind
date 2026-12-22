@@ -128,7 +128,7 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       // ── R0：流式期间显示「正在对话」状态标识（消息列表内本轮执行标识行 .turn-status） ──
       const streamingStatus = page.locator('.chat-message-list .turn-status').first()
       await expect(streamingStatus).toBeVisible({ timeout: 30_000 })
-      await expect(streamingStatus).toHaveText(/(深度思考中|正在调用工具|正在对话)/)
+      await expect(streamingStatus).toHaveText(/(深度求索中)/)
       // 结束后状态行消失
       await expect(streamingStatus).not.toBeVisible({ timeout: 200_000 })
       // 真实模型可能忽略委派指令直接回答：本轮是否新增子会话卡片决定是否需要纠偏轮
@@ -214,12 +214,10 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
     }
     if (reasoningCount > 0) {
       const thinkCard = inspector.locator('.reasoning-row').first()
-      await expect(thinkCard.locator('.disclosure-title')).toHaveText('深度思考')
+      await expect(thinkCard.locator('.disclosure-title')).toHaveText('思考')
       await expect(thinkCard.locator('.disclosure-summary')).toBeVisible()
-      // 状态徽标：settled 后显示「已完成」
-      await expect(thinkCard.locator('.think-state')).toHaveText('已完成')
-      // 卡片形式：agent-card 盒模型（chat-cards.css 家族类）
-      await expect(thinkCard).toHaveClass(/agent-card/)
+      // 卡片形式：Harness ReasoningRow 24px 披露行（无卡片盒与状态徽标）
+      await expect(thinkCard).not.toHaveClass(/agent-card/)
       // 展开：整行点击后正文可见，再点折叠隐藏
       await thinkCard.locator('.disclosure-row').click()
       await expect(thinkCard.locator('.think-body')).toBeVisible()

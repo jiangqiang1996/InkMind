@@ -33,7 +33,7 @@ const { registerMcpTools } = await import('../../../../src/main/mcp-server/tools
 const { attachMcpServerWindowManager, detachMcpServerWindowManager } =
   await import('../../../../src/main/mcp-server/window-manager.js')
 const { stopPluginWatch } = await import('../../../../src/main/agent/plugin-loader.js')
-const { getChapterWordsSetting } = await import('../../../../src/main/settings/runtime-settings.js')
+const { getGlobalWritingParams } = await import('../../../../src/main/settings/writing-params.js')
 
 // 窗口管理器登记（与真实启动同序）：自服务面写盘后经它广播渲染层刷新
 const fakeManager = { broadcastRendererConfigChanged: () => { state.broadcasts += 1 } } as never
@@ -87,25 +87,30 @@ afterEach(async () => {
 
 describe('设置段读写', () => {
   it('读不到某段时回空对象（不因缺段报错）', async () => {
-    const result = await call('get_settings', { namespace: 'writing' })
+    const result = await call('get_settings', { namespace: 'websearch' })
     expect(payload(result)).toEqual({})
   })
 
-  it('写入后读回同值，并广播一次配置变更', async () => {
-    const saved = await call('set_setting', { namespace: 'writing', section: { chapterWords: '2000-3000' } })
+  it('writing 段读写结构化 JSON，写入后读回同值并广播一次配置变更', async () => {
+    const saved = await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2000, max: 3000 } } })
     expect(payload(saved).success).toBe(true)
     const read = await call('get_settings', { namespace: 'writing' })
-    expect(payload(read)).toEqual({ chapterWords: '2000-3000' })
-    // 写的是真实落盘段：设置页/写作硬约束的消费方必须读到同一个值（影子段会让两处静默分叉）
-    await expect(getChapterWordsSetting()).resolves.toBe('2000-3000')
+    expect(payload(read)).toEqual({
+      chapterWords: { min: 2000, max: 3000 },
+      episodeSeconds: { min: 60, max: 120 },
+    })
+    // 写的是真实 JSON 落盘值：工具/设置页与自服务面读同一份数据
+    expect((await getGlobalWritingParams()).params['novel.chapterWords']).toEqual({ min: 2000, max: 3000 })
+    expect(existsSync(join(workspace, '.inkmind', 'writing-params.json'))).toBe(true)
     expect(state.broadcasts).toBe(1)
   })
 
   it('非法设置值整单拒绝，不落盘不广播', async () => {
     const before = state.broadcasts
-    expect(rejection(await call('set_setting', { namespace: 'writing', section: { chapterWords: '3000' } }))).toContain('下限-上限')
+    expect(rejection(await call('set_setting', { namespace: 'writing', section: { chapterWords: '3000' } }))).toContain('区间对象')
+    expect(rejection(await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 3000, max: 2000 } } }))).toContain('上限')
     expect(rejection(await call('set_setting', { namespace: 'writing', section: { unknownKey: 'x' } }))).toContain('不支持键')
-    await expect(getChapterWordsSetting()).resolves.toBeNull()
+    expect(existsSync(join(workspace, '.inkmind', 'writing-params.json'))).toBe(false)
     expect(state.broadcasts).toBe(before)
   })
 
@@ -235,16 +240,23 @@ describe('dsh 插件目录', () => {
     expect(rejection(await call('remove_plugin', { name: 'mcp-demo' }))).toContain('不存在')
   })
 
-  it('设置段损坏：读写都以中文原因失败（不静默成功）', async () => {
+  it('settings.yaml 损坏：其它 YAML 段读写以中文原因失败，独立 JSON 的 writing 段照常可读', async () => {
     const settingsPath = join(workspace, '.inkmind', 'settings.yaml')
     await writeFile(settingsPath, ':: 坏 YAML ::', 'utf-8')
-    const read = await call('get_settings', { namespace: 'writing' })
+    const read = await call('get_settings', { namespace: 'mcp' })
     expect(rejection(read)).toContain('settings.yaml')
-    const write = await call('set_setting', { namespace: 'writing', section: { chapterWords: '1-2' } })
+    const write = await call('set_setting', { namespace: 'websearch', section: { lang: 'zh' } })
     expect(rejection(write)).toBeTruthy()
+    const writing = payload(await call('get_settings', { namespace: 'writing' }))
+    expect(writing).toEqual({ chapterWords: { min: 2100, max: 2500 }, episodeSeconds: { min: 60, max: 120 } })
     // 整段读取：单段失败按空段处理（坏一份配置不该让整页设置不可读）
     const all = await call('get_settings', {})
-    expect(payload(all)).toEqual({ writing: {}, websearch: {}, 'builtin-tools': {}, mcp: {} })
+    expect(payload(all)).toEqual({
+      writing: { chapterWords: { min: 2100, max: 2500 }, episodeSeconds: { min: 60, max: 120 } },
+      websearch: {},
+      'builtin-tools': {},
+      mcp: {},
+    })
   })
 
   it('工作空间根缺失：依赖工作空间的工具全部中文拒绝（fail-closed）', async () => {
@@ -296,10 +308,10 @@ describe('dsh 插件目录', () => {
   })
 
   it('get_settings 缺省整段读取：四段各自成键（单段读取失败按空段处理）', async () => {
-    await call('set_setting', { namespace: 'writing', section: { chapterWords: '2000-2600' } })
+    await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2000, max: 2600 } } })
     const all = await call('get_settings', {})
     expect(Object.keys(payload(all)).sort()).toEqual(['builtin-tools', 'mcp', 'websearch', 'writing'])
-    expect((payload(all).writing as Record<string, unknown>).chapterWords).toBe('2000-2600')
+    expect((payload(all).writing as Record<string, unknown>).chapterWords).toEqual({ min: 2000, max: 2600 })
   })
 
   it('install_plugin 拒绝路径（缺入口 / 非法名）回执为中文 isError', async () => {

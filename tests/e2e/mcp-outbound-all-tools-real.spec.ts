@@ -5,7 +5,7 @@
  *   MCP-1 手动开启对外 MCP 服务后端点真实监听，令牌可读；
  *   MCP-2 opencode 能连上本项目的 MCP 服务器（仓库根 opencode.json 的 inkmind 条目，
  *        令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不落进配置文件）；
- *   MCP-3 全部 46 个对外工具逐个真调用成功（含小说/文件/章节事务/代理对话/导入/版本历史/
+ *   MCP-3 全部 47 个对外工具逐个真调用成功（含小说/文件/章节事务/代理对话/导入/版本历史/
  *        自服务（设置·代理·技能·插件）与治理面）；generate_image 在未配置图像模型时显式 skipped 记录。
  *
  * 工具功能面的逐工具调用走独立 Node 进程（scripts/test/mcp-opencode-acceptance.mjs）：
@@ -123,12 +123,12 @@ test('MCP-2/3 opencode 连接面 + 全部对外工具逐个真调用', async () 
     results: Array<{ name: string; ok: boolean; skipped?: boolean; reason?: string }>
     opencode: { connected: boolean; skipped?: boolean; stdout: string; stderr: string }
   }
-  // 工具清单完整性：对外 MCP 全族 46 个工具一个都不能少、也不能多出未登记工具
+  // 工具清单完整性：对外 MCP 全族 47 个工具一个都不能少、也不能多出未登记工具
   const expectedTools = [
     'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
     'list_agents', 'chat', 'chat_status', 'chat_abort',
     'list_versions', 'read_version_diff', 'rollback_version',
-    'get_settings', 'set_setting',
+    'get_writing_params', 'get_settings', 'set_setting',
     'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
     'list_skills', 'read_skill_file', 'create_skill',
     'list_plugins', 'install_plugin', 'remove_plugin',

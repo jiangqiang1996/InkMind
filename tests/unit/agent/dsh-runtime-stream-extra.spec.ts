@@ -86,6 +86,29 @@ describe('summarizeToolArguments 三路径', () => {
     processSessionEvent(toolCallEvent('{oops'), new Map(), e => events.push(e))
     expect((events[0] as { paramsSummary?: string }).paramsSummary).toBe('{oops')
   })
+
+  it('按 Harness 详情优先级提取单行裸值（file_path 优先 path / questions 取首问 / queries 数组连接）', () => {
+    const summaryOf = (args: string): string | undefined => {
+      const events: DshSessionEvent[] = []
+      processSessionEvent(toolCallEvent(args), new Map(), e => events.push(e))
+      return (events[0] as { paramsSummary?: string }).paramsSummary
+    }
+    expect(summaryOf('{"path":"fallback.ts","file_path":"src/app.ts"}')).toBe('src/app.ts')
+    expect(summaryOf('{"description":"  Review\\n parser  ","prompt":"Long"}')).toBe('Review parser')
+    expect(summaryOf('{"queries":["React hooks","external store"]}')).toBe('React hooks, external store')
+    expect(summaryOf('{"questions":[{"header":"Scope","question":"Which package?"},{"question":"Which mode?"}]}')).toBe('Which package?')
+    expect(summaryOf('{"action":"inspect","paths":"a,b"}')).toBe('inspect')
+    expect(summaryOf('{"description":" ","command":42,"path":"src/app.ts"}')).toBe('src/app.ts')
+    // 超过 160 字素簇截断（省略号计入上限）；码元超限但字素未超限保持完整
+    const long = summaryOf(JSON.stringify({ description: '字'.repeat(200) }))
+    expect(long).toHaveLength(160)
+    expect(long?.endsWith('…')).toBe(true)
+    expect(summaryOf(JSON.stringify({ description: '😀'.repeat(100) }))).toBe('😀'.repeat(100))
+    // questions 非数组/混入非法项/全空：跳过并继续按后续优先键提取
+    expect(summaryOf('{"questions":"not-array","path":"src/app.ts"}')).toBe('src/app.ts')
+    expect(summaryOf('{"questions":[null,"bad",{"question":"第二问"},{"question":"第三问"}]}')).toBe('第二问')
+    expect(summaryOf('{"questions":[{"question":""}],"path":"src/app.ts"}')).toBe('src/app.ts')
+  })
 })
 
 describe('contentBlockText 块剔除', () => {

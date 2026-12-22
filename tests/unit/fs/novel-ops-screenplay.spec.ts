@@ -88,7 +88,8 @@ describe('novel-ops 剧本项目补充', () => {
     const instructions = await readFile(join(novel.path, C().paths.workspaceInstructionsFile), 'utf-8')
     expect(instructions).toContain('## 剧本格式与写入契约')
     expect(instructions).toContain('制作级正文自包含')
-    expect(instructions).toContain('项目写作参数中显式覆盖的字段优先于本文件')
+    expect(instructions).toContain('单集时长等可校验写作参数由应用管理的固定 JSON 配置决定')
+    expect(instructions).toContain('get_writing_params')
     expect(instructions.split('## 目录结构').length - 1).toBe(1)
   })
 

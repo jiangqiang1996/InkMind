@@ -13,6 +13,7 @@ import {
   type RealModelTarget,
 } from '../../helpers/model-preflight'
 import { encryptTestSecret } from './mock-credentials'
+import { expandChatProcess } from './chat-process'
 import type { ElectronSession } from './electron-session'
 
 /**
@@ -64,6 +65,7 @@ export async function waitForWithRateLimitRetry(
   let retried = 0
   while (Date.now() < deadline) {
     if (await targetLocator.isVisible().catch(() => false)) return
+    await expandChatProcess(scope)
     const hint = scope.locator(ERROR_HINT).last()
     if (await hint.count() > 0) {
       const text = (await hint.textContent().catch(() => '')) ?? ''

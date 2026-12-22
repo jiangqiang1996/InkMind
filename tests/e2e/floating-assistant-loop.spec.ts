@@ -34,6 +34,7 @@ import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import http from 'node:http'
 import { AddressInfo } from 'node:net'
+import { expandChatProcess } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial' })
 // 选区改写闭环每步都要过完整 dsh 回合与直写落盘：60s 文件级预算只够顺利时的链路，
@@ -519,6 +520,8 @@ test('E1: 深度思考卡严格按执行顺序渲染在正文之前', async () =
   await dock.locator('.dock-input .n-button--primary-type').click()
   const assistant = dock.locator('.message-item').last()
   await expect(assistant.locator('.message-content', { hasText: '正式回答内容' })).toBeVisible({ timeout: 10_000 })
+  // Harness 默认标准模式：整轮完成后过程折叠、组正文默认收起；展开后校验思考行
+  await expandChatProcess(assistant)
   await expect(assistant.locator('.reasoning-row')).toBeVisible()
   // DOM 顺序断言：思考卡必须位于其后的正文段之前（执行顺序渲染合同）
   const order = await assistant.evaluate(el => {

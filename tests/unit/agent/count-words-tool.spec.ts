@@ -168,7 +168,7 @@ describe('count_words 字数口径', () => {
     expect(out.total).toBeGreaterThan(countWords('他把杯子推到桌子对面。'))
   })
 
-  it('剧本路径未给 min/max 时按短剧单集字数区间自动核对并回执 autoRange=screenplay', async () => {
+  it('剧本路径未给 min/max 时不按字数设门槛（只统计字数，不返回 autoRange/range/within）', async () => {
     const scriptPath = `${C().dirNames.screenplayBody}/0001-夜雨.script`
     await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
     await writeFile(join(cwd, scriptPath), '〔集〕第1集 夜雨\n\n场1 内景 茶馆 夜\n△雨落屋檐。\n', 'utf-8')
@@ -176,11 +176,13 @@ describe('count_words 字数口径', () => {
       autoRange?: string
       range?: { min?: number; max?: number }
       within?: boolean
+      total?: number
+      files?: Array<{ path: string; words: number }>
     }
-    expect(out.autoRange).toBe('screenplay')
-    expect(out.range?.min).toBeGreaterThan(0)
-    expect(out.range?.max).toBeGreaterThanOrEqual(out.range?.min ?? 0)
-    expect(typeof out.within).toBe('boolean')
+    expect(out.autoRange).toBeUndefined()
+    expect(out.range).toBeUndefined()
+    expect(out.within).toBeUndefined()
+    expect(out.total ?? out.files?.[0]?.words).toBeGreaterThan(0)
   })
 
   it('给 min/max 时回 within 与 range；未给时章节正文自动按章节区间核对', async () => {
@@ -467,7 +469,7 @@ describe('count_words 读范围', () => {
  * 定义处的 name、出厂 tool-bindings.json 的条目、constants 的中文标签与分组。
  */
 describe('count_words 可见性契约', () => {
-  it('注册名与出厂绑定表逐字一致，且全部内置代理都已勾选', () => {
+  it('注册名与出厂绑定表逐字一致，除视觉资产代理外全部内置代理都已勾选', () => {
     const bindings = JSON.parse(
       readFileSync(new URL('../../../defaults/agents/tool-bindings.json', import.meta.url), 'utf-8'),
     ) as { bindings: Record<string, string[]> }
@@ -475,7 +477,8 @@ describe('count_words 可见性契约', () => {
     const missing = Object.entries(bindings.bindings)
       .filter(([, list]) => !list.includes(tool.name))
       .map(([agentId]) => agentId)
-    expect(missing, '这些内置代理未勾选 count_words，模型看不到该工具').toEqual([])
+    // 视觉资产代理只读取/写入/编辑资产文件，不承担字数统计
+    expect(missing, '这些内置代理未勾选 count_words，模型看不到该工具').toEqual(['screenplay-assets'])
   })
 
   it('constants 提供中文标签与分组（面板归类与工具卡标题不退化成裸工具名）', () => {

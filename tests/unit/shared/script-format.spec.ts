@@ -8,6 +8,7 @@ import {
   normalizeScriptContent,
   formatScriptBlock,
   checkScriptRanges,
+  describeScriptRangeFailures,
   effectiveScriptRanges,
   isScriptFileName,
   isScriptPath,
@@ -76,6 +77,23 @@ describe('script-format / 解析', () => {
     expect(second.number).toBe(2)
     expect(second.heading).toMatchObject({ interior: '外景', location: '老宅院', time: '夜' })
     expect(doc.issues.filter(item => item.severity === 'error')).toEqual([])
+  })
+
+  it('人物表带身份注释时按角色名匹配对白，人物表保留身份且角色统计用角色名', () => {
+    const doc = parseScript(`〔集〕第1集 身份
+
+场1 内景 老宅书房 夜
+人物：沈砚（修表学徒）、管家（老宅管家）
+沈砚（低声）：把灯点上。
+管家：是。
+`, { fileName: '0001-身份.script' })
+    expect(doc.scenes[0].cast).toEqual(['沈砚（修表学徒）', '管家（老宅管家）'])
+    expect(doc.scenes[0].blocks[0]).toMatchObject({ type: 'dialogue', character: '沈砚', parenthetical: '低声', text: '把灯点上。' })
+    expect(doc.stats.characters).toEqual(['管家', '沈砚'])
+    expect(doc.issues.some(item => item.code === 'dialogue-character-not-in-cast')).toBe(false)
+    const normalized = normalizeScriptContent(serializeScript(doc))
+    expect(normalized).toContain('人物：沈砚（修表学徒）、管家（老宅管家）')
+    expect(normalized).toContain('沈砚（低声）：把灯点上。')
   })
 
   it('地点为空时场次头的时间不被误读为地点', () => {
@@ -207,38 +225,91 @@ describe('script-format / 路径与区间', () => {
     expect(scriptBodyPathForOutline('剧本/0001-夜雨.md')).toBeNull()
   })
 
-  it('区间核对：字数/单集时长/单集场数各自判定，单场不设时长限制', () => {
+  it('区间核对：唯一门槛是单集总时长（各场估算之和）；字数与场数只统计、单场时长不设门槛', () => {
     const doc = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
-    const ranges = effectiveScriptRanges('1-20000', '1-20000', '1-100')
+    const ranges = effectiveScriptRanges('60-120')
     const result = checkScriptRanges(doc.stats, ranges)
-    expect(result.ok).toBe(true)
-    expect(result.words.actual).toBe(doc.stats.words)
-    expect(result).not.toHaveProperty('sceneSeconds')
+    expect(result.seconds.actual).toBe(doc.stats.estimatedSeconds)
+    expect(result).not.toHaveProperty('words')
+    expect(result).not.toHaveProperty('scenes')
     expect('sceneSeconds' in ranges).toBe(false)
     expect(doc.stats.sceneDurations.length).toBeGreaterThan(0)
-
-    const tooShort = checkScriptRanges(doc.stats, { words: { min: 99999, max: 100000 } })
-    expect(tooShort.ok).toBe(false)
-    expect(tooShort.words.ok).toBe(false)
-    expect(tooShort.seconds.ok).toBe(true)
+    expect(doc.stats.sceneDurations.every(item =>
+      Math.abs(item.speechSeconds + item.pauseSeconds + item.actionSeconds + item.transitionSeconds + item.subtitleSeconds - item.seconds) < 1e-9,
+    )).toBe(true)
 
     // 项目设定允许写单值（解析为 min=max），生效区间不得因严格要求 min<max 而回退默认
-    expect(effectiveScriptRanges('400-400', '90-90', '4-4')).toEqual({
-      words: { min: 400, max: 400 },
-      seconds: { min: 90, max: 90 },
-      scenes: { min: 4, max: 4 },
-    })
-    expect(effectiveScriptRanges('600-300', '90-90', '4-4').words).toEqual(effectiveScriptRanges(null, null, null).words)
+    expect(effectiveScriptRanges('90-90')).toEqual({ seconds: { min: 90, max: 90 } })
+    expect(effectiveScriptRanges('120-60').seconds).toEqual(effectiveScriptRanges().seconds)
+    expect(effectiveScriptRanges(null).seconds).toEqual({ min: 60, max: 120 })
   })
 
-  it('单场预计时长超过 30 秒不会触发区间失败（仅限制每集时长）', () => {
+  it('单场时长只展示不校验；整集总时长越界才失败', () => {
     const stats = parseScript(SAMPLE, { fileName: '0001-夜雨.script' }).stats
     expect('sceneSeconds' in effectiveScriptRanges()).toBe(false)
-    const longScene = { ...stats, sceneDurations: [{ number: 1, seconds: 999 }] }
+    // 任意单场时长都只是展示，不参与判定
+    const longScene = {
+      ...stats,
+      sceneDurations: stats.sceneDurations.map((item, index) => ({
+        ...item,
+        ...(index === 0 ? { seconds: 999 } : {}),
+      })),
+    }
+    expect(checkScriptRanges(stats, { seconds: { min: 1, max: 10000 } }).ok).toBe(true)
+    expect(checkScriptRanges(longScene, { seconds: { min: 1, max: 10000 } }).ok).toBe(true)
+    // 整集总时长是唯一门槛
     expect(checkScriptRanges({ ...stats, estimatedSeconds: 60 }, { seconds: { min: 60, max: 120 } }).ok).toBe(true)
-    expect(checkScriptRanges(longScene, { scenes: { min: 1, max: 100 } }).ok).toBe(true)
-    // 单集时长仍按集判定
     expect(checkScriptRanges({ ...stats, estimatedSeconds: 121 }, { seconds: { min: 60, max: 120 } }).ok).toBe(false)
+    expect(checkScriptRanges({ ...stats, estimatedSeconds: 59.5 }, { seconds: { min: 60, max: 120 } }).ok).toBe(false)
+    const failures = describeScriptRangeFailures(checkScriptRanges({ ...stats, estimatedSeconds: 121 }, { seconds: { min: 60, max: 120 } }))
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toContain('单集时长')
+    expect(failures[0]).toContain('高于上限 1 秒')
+  })
+
+  it('分块时长估算：语音音节/停顿、动作节拍、独立字幕与转场；制作说明不额外计时', () => {
+    const base = `〔集〕第1集 计时
+
+场1 内景 房间 日
+人物：甲
+
+> 甲推开门，放下包，坐到椅上。
+甲（慢）：你好，世界。
+（停顿 2 秒）
+甲：快走！
+字幕：出口在左边
+镜头：全景 缓慢推进
+美术：墙上挂着一幅很长的油画，桌上有三本书和一只旧茶杯。
+音乐：低沉鼓点渐强。
+道具：一把钥匙。
+特效：窗外闪电划过。
+-> 硬切
+`
+    const doc = parseScript(base)
+    const scene = doc.scenes[0]!
+    // 标题、场次头、人物、镜头/美术/音乐/道具/特效制作说明均不计时
+    expect(scene.timing.actionSeconds).toBeGreaterThan(0)
+    expect(scene.timing.speechSeconds).toBeGreaterThan(0)
+    expect(scene.timing.pauseSeconds).toBeGreaterThan(0)
+    expect(scene.timing.transitionSeconds).toBe(0) // 硬切不计时
+    expect(scene.timing.subtitleSeconds).toBeGreaterThan(0)
+    // 同样的制作说明加料不改变时长
+    const notesOnly = base.replace('美术：墙上挂着一幅很长的油画，桌上有三本书和一只旧茶杯。', '美术：墙上挂着一幅很长的油画，桌上有三本书和一只旧茶杯，窗帘、台灯、地毯、挂钟与花瓶一应俱全。')
+    const changed = parseScript(notesOnly)
+    expect(changed.scenes[0]!.estimatedSeconds).toBe(scene.estimatedSeconds)
+
+    // 对白选段单独验证：中文 6 音节 + 慢速提示 + 停顿时长
+    const speech = parseScript(`〔集〕第1集 仅对白\n\n场1 内景 房间 日\n甲（慢）：一二三四五六。\n`)
+    const speechScene = speech.scenes[0]!
+    expect(speechScene.timing.actionSeconds).toBe(0)
+    expect(speechScene.timing.speechSeconds).toBeCloseTo(6 / (4 * 0.85), 1)
+    expect(speechScene.timing.pauseSeconds).toBeGreaterThan(0)
+    // 叠化转场计时
+    const dissolve = parseScript('〔集〕第1集 转场\n\n场1 内景 房间 日\n> 甲走。\n-> 叠化\n')
+    expect(dissolve.scenes[0]!.timing.transitionSeconds).toBe(0.8)
+    // 数字/英文按读音估算，不复用平台字数
+    const numeric = parseScript('〔集〕第1集 数字\n\n场1 内景 房间 日\n甲：2026年，OK。\n')
+    expect(numeric.scenes[0]!.timing.speechSeconds).toBeGreaterThan(0)
   })
 
   it('来源副本路径同样推导同集集纲与正文（保留前缀）', () => {

@@ -833,7 +833,7 @@ export function createListNovelsTool() {
 export function createDelegateTaskTool() {
   return defineTool({
     name: 'delegate_task',
-    description: `把一件边界清晰的整件事交给目标作品的指定代理直做到完成（写文件/跑技能/问答均可；进度以子会话卡片呈现）。agentId 为目标代理 ID（可用 list_agents 查询：小说域如 novel-general、novel-writer、novel-worldview、novel-outline，剧本域如 screenplay-general、screenplay-writer、screenplay-setting、screenplay-character、screenplay-outline）；task 为具体要求；skillIds 可选。作品工作台内调用时目标就是当前作品，不要传 novelId；列表页调用时才需要 novelId（经 list_novels 查询，重名时先用 ask_user_question 消歧）。执行完毕后在回复中告知用户书名、引导其在列表手动点击进入（不要承诺自动开窗，你没有开窗能力）。外部小说导入由 import_novel / import_place / import_finish 三个工具在本会话内走完，不要再委派出去重做。`,
+    description: `把一件边界清晰的整件事交给目标作品的指定代理直做到完成（写文件/跑技能/问答均可；进度以子会话卡片呈现）。agentId 为目标代理 ID（可用 list_agents 查询：小说域如 novel-general、novel-writer、novel-worldview、novel-outline，剧本域如 screenplay-general、screenplay-writer、screenplay-setting、screenplay-character、screenplay-assets、screenplay-outline）；task 为具体要求；skillIds 可选。作品工作台内调用时目标就是当前作品，不要传 novelId；列表页调用时才需要 novelId（经 list_novels 查询，重名时先用 ask_user_question 消歧）。执行完毕后在回复中告知用户书名、引导其在列表手动点击进入（不要承诺自动开窗，你没有开窗能力）。外部小说导入由 import_novel / import_place / import_finish 三个工具在本会话内走完，不要再委派出去重做。`,
     parameters: {
       novelId: { type: 'string', description: '目标作品 ID（仅列表页会话需要；作品工作台内不要传）' },
       agentId: { type: 'string', required: true, description: '目标代理 ID（如 novel-general、novel-writer、screenplay-general、screenplay-writer；先用 list_agents 确认）' },

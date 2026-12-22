@@ -35,6 +35,7 @@ import {
 } from './helpers/global-assistant'
 import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '../helpers/model-preflight'
 import { allowApprovalIfAsked } from './helpers/approval'
+import { waitForProcessRowVisible } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial', retries: 1 })
 test.setTimeout(1_800_000)
@@ -119,11 +120,11 @@ async function waitNovelTurnIdle(timeoutMs = 600_000): Promise<void> {
 /** 技能加载 + 脚本执行成功（工具轨迹是权威证据：回答里的措辞不做硬断言） */
 async function expectSkillUsed(page: Page, scope: Locator, token: string): Promise<void> {
   const skillRow = scope.locator('.tool-row[data-state="ok"]').filter({ hasText: '加载技能' }).last()
-  await expect(skillRow, '必须出现成功的「加载技能」工具行').toBeVisible({ timeout: 300_000 })
+  await waitForProcessRowVisible(skillRow, scope, 300_000)
   const readRow = scope.locator('.tool-row[data-state="ok"]').filter({ hasText: 'checklist.md' }).last()
-  await expect(readRow, '必须出现读取包内参考文件的成功工具行').toBeVisible({ timeout: 300_000 })
+  await waitForProcessRowVisible(readRow, scope, 300_000)
   const scriptRow = scope.locator('.tool-row[data-state="ok"]').filter({ hasText: '执行技能脚本' }).last()
-  await expect(scriptRow, '必须出现执行包内脚本的成功工具行').toBeVisible({ timeout: 300_000 })
+  await waitForProcessRowVisible(scriptRow, scope, 300_000)
   // 令牌只可能来自脚本真实执行：最终回答里必须出现
   const assistantText = (await page.locator('.chat-message.assistant').allInnerTexts()).join('\n')
   expect(assistantText, '最终回答必须含脚本 stdout 的令牌').toContain(token)

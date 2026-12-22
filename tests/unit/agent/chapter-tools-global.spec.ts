@@ -24,13 +24,20 @@ vi.mock('electron', () => ({
   webContents: { getAllWebContents: () => [] },
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
-  return {
-    ...actual,
-    getChapterWordsSetting: async () => mockWriting.chapterWords,
-  }
-})
+vi.mock('../../../src/main/settings/writing-params', () => ({
+  resolveChapterWordRange: async () => {
+    const matched = /^(\d+)-(\d+)$/.exec(mockWriting.chapterWords ?? '')
+    const min = Number(matched?.[1])
+    const max = Number(matched?.[2])
+    return matched && Number.isSafeInteger(min) && Number.isSafeInteger(max) && min < max
+      ? { min, max }
+      : { min: 2100, max: 2500 }
+  },
+  resolveScriptRanges: async () => ({ seconds: { min: 60, max: 120 } }),
+  resolveProjectWritingParams: async () => ({}),
+  buildProjectWritingParamsToolResult: async () => ({}),
+  buildGlobalWritingParamsToolResult: async () => ({}),
+}))
 
 import {
   createChapterAppendTool,

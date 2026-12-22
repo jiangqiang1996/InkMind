@@ -1,6 +1,6 @@
 // 工作空间级能力清单（对外 MCP 与内置全局助手共用的单一真源）。
 //
-// 为什么是清单而不是两份实现：对外 MCP 暴露 46 个工作空间级能力，内置全局助手必须能做同样的事
+// 为什么是清单而不是两份实现：对外 MCP 暴露 47 个工作空间级能力，内置全局助手必须能做同样的事
 // （产品口径：MCP 能做的，全局助手默认全都能做——出厂绑定表默认给全局助手开满）。两份实现必然漂移，
 // 故把「工具名 + 描述 + 参数规格 + 执行体」收敛到本清单，两套界面各自注册同一份：
 //   · 对外 MCP：参数规格转 zod（main/mcp-server/tools.ts）
@@ -36,6 +36,10 @@ import { detectProjectKind } from '../fs/project-kind.js'
 import { isGeneralAgentId, normalizeSkillDomain, normalizeWorkDomain } from '../../shared/work-kind.js'
 import { sendRendererEvent } from '../renderer-events.js'
 import { PUBLIC_SETTINGS_SECTION_NAMES, getPublicSettingsSection, savePublicSettingsSection } from '../settings/runtime-settings.js'
+import { buildGlobalWritingParamsToolResult, buildProjectWritingParamsToolResult } from '../settings/writing-params.js'
+import { getAppConfigPath } from '../fs/workspace-init.js'
+import { getNovelRecord } from '../fs/novel-ops.js'
+import { resolveProjectKind } from '../fs/project-kind.js'
 import { listCustomAgents, saveCustomAgent } from '../fs/custom-agent-store.js'
 import { deleteCustomAgentChecked } from '../fs/custom-agent-delete.js'
 import { updateAgentToolBindings } from '../fs/tool-binding-edit.js'
@@ -538,11 +542,28 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     },
   },
   {
+    name: 'get_writing_params',
+    title: '读取写作参数',
+    description: '直接读取结构化 JSON 写作参数（数值区间、单位、来源），不读取设定文档或配置文件。不传 novelId 返回工作空间默认（全部字段）；传 novelId 返回该作品当前生效的字段（小说 novel.chapterWords，剧本 screenplay.episodeSeconds；项目覆盖 > 工作空间默认 > 出厂默认）。写正文/剧本前、核对写作要求或作者询问时调用；写完仍用 count_words / validate_file / script 等校验工具取真实统计。只读，不修改参数。',
+    parameters: {
+      novelId: { type: 'string', description: '作品 ID（可选；缺省返回工作空间默认写作参数）' },
+    },
+    mutation: 'direct',
+    run: async (args) => {
+      const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
+      if (!novelId) return buildGlobalWritingParamsToolResult()
+      const { root } = await requireWorkspace()
+      const record = await getNovelRecord(root, novelId, getAppConfigPath())
+      if (!record) throw new Error(`作品不存在：${novelId}`)
+      return buildProjectWritingParamsToolResult(record.path, resolveProjectKind(record, record.path), record.id)
+    },
+  },
+  {
     name: 'get_settings',
     title: '读取软件设置',
     description: '读取工作空间设置的分段内容（写作参数、联网搜索、内置工具开关、MCP 服务器）。'
-      + '返回的是真实落盘内容（写作段含 chapterWords/episodeSeconds/episodeWords/sceneCount，内置工具段含 enabled，MCP 段含 servers）。'
-      + '写作区间的生效值由 count_words、章节写入/提交回执与 script（action=inspect）等具体工具自动核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
+      + '返回的是真实落盘内容（writing 段为工作空间默认写作参数：{ chapterWords: {min,max}, episodeSeconds: {min,max} }，结构化 JSON；内置工具段含 enabled，MCP 段含 servers）。'
+      + '项目级生效写作参数优先用 get_writing_params；剧本唯一硬约束是单集总时长区间，由 script（action=inspect）核对；单场时长只估算展示，剧本字数与场数只统计不设门槛。章节字数区间由 count_words 与章节写入/提交回执核对；密钥类设置不在此暴露（加密存储，永不回传明文），MCP 服务器的 headers/env 同样不回传，经 set_setting 写回时省略这两个字段会保留既有值。',
     parameters: {
       namespace: {
         type: 'string',
@@ -566,7 +587,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
   {
     name: 'set_setting',
     title: '修改软件设置',
-    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds / episodeWords / sceneCount（均为「下限-上限」区间，如 2000-3000，缺省不改）；'
+    description: '按段写入工作空间设置：writing 段接受 chapterWords / episodeSeconds，值必须是结构化区间对象 { min, max }（整数，min <= max；也可兼容旧「下限-上限」文本，落盘统一为 JSON 对象，缺省不改）；'
       + 'builtin-tools 段接受 enabled（工具 id → 布尔开关）；websearch 段接受 provider / bingMarket / lang / searxngInstances；'
       + 'mcp 段接受 servers（与设置页同源的条目校验，非法条目整单拒绝）。未知键与非法值一律拒绝，不静默落盘。',
     parameters: {

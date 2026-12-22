@@ -58,7 +58,7 @@ interface BuiltinToolConfig {
 interface BuiltinToolsConfig {
   /** settings.yaml 分节键（开关意图；密钥走 local/auth.json 加密存储） */
   settingsNamespace: string
-  /** settings.yaml 通用工具变量分节键（writing_params 走 inkmind-writing 兼容存量） */
+  /** settings.yaml 通用工具变量分节键（写作参数已独立存 .inkmind/writing-params.json） */
   variablesNamespace: string
   /** auth.json 中密钥条目名前缀（keyRefPrefix + id） */
   keyRefPrefix: string
@@ -916,6 +916,8 @@ export interface IpcChannelNames {
   SETTINGS_CUSTOMAGENT_DELETE: string
   SETTINGS_BUILTIN_TOOLS_GET: string
   SETTINGS_BUILTIN_TOOLS_SAVE: string
+  SETTINGS_WRITING_PARAMS_GET: string
+  SETTINGS_WRITING_PARAMS_SAVE: string
   SETTINGS_APPROVAL_GET: string
   SETTINGS_APPROVAL_SET: string
   SETTINGS_TRAY_GET: string
@@ -1445,6 +1447,8 @@ interface LimitsConfig {
   readPolicyOrder: number
   /** 章节字数硬约束注入排序（目录指南之后的系统提示上下文优先级） */
   wordCountPolicyOrder: number
+  /** 剧本正文代理写稿前取时长口径的提示注入排序 */
+  screenplayTimingPolicyOrder: number
   /** 正文格式与产物冲突优先级硬规则段（全代理注入，不依赖可被作者改写的工作空间 AGENTS.md） */
   writingPolicyOrder: number
   /** 文件产出规则注入排序（代理契约之后；仅在 write 已授权时注入） */
@@ -1573,8 +1577,6 @@ interface EditorConfig {
   treeRefreshDebounceMs: number
   /** mermaid 渲染防抖（毫秒） */
   mermaidRenderDebounceMs: number
-  /** 聊天气泡流式 markdown 的合帧步长（字符）：尾段增量未达该步长时沿用上一次 HTML，避免逐 token 重解析 */
-  chatStreamMarkdownMinChars: number
   /** 预览渲染防抖（毫秒）：markdown 预览从即时 computed 改为 watch + debounce 的窗口 */
   previewRenderDebounceMs: number
   /** 分屏双向同步滚动的防回环抑制窗口（毫秒） */
@@ -2017,7 +2019,43 @@ interface ScreenplaySeedConfig {
   continuityTemplate: string
 }
 
-/** 短剧/剧本写作参数（单集时长、字数、场数区间；剧本工具、体检与工作流判定共用） */
+/** 剧本时长估算参数（纯自动估算，仅展示与单集总时长核对；单场不设门槛） */
+interface ScreenplayTimingConfig {
+  /** 对白基准语速（发音音节/秒） */
+  speechSyllablesPerSecond: number
+  /** 旁白相对对白的语速倍率 */
+  narrationRateFactor: number
+  /** 逗号/顿号/分号/冒号停顿（秒） */
+  commaPauseSeconds: number
+  /** 句末标点停顿（秒） */
+  sentencePauseSeconds: number
+  /** 省略号停顿（秒） */
+  ellipsisPauseSeconds: number
+  /** 破折号停顿（秒） */
+  dashPauseSeconds: number
+  /** 标「停顿」未写秒数时的默认停顿（秒） */
+  defaultCuePauseSeconds: number
+  /** 每句对白/旁白结束后的换人/换行间隙（秒） */
+  turnGapSeconds: number
+  /** 「慢/拖长」表演提示的语速倍率 */
+  slowCueRateFactor: number
+  /** 「快/急促」表演提示的语速倍率 */
+  fastCueRateFactor: number
+  /** 动作行基础停留（秒） */
+  actionBaseSeconds: number
+  /** 每个动作节拍增量（秒） */
+  actionBeatSeconds: number
+  /** 单行动作估算上限（秒） */
+  actionMaxSeconds: number
+  /** 叠化/淡入淡出等转场固定估算（秒） */
+  transitionSeconds: number
+  /** 独立字幕阅读速度（字/秒） */
+  subtitleCharsPerSecond: number
+  /** 独立字幕最短停留（秒） */
+  subtitleMinSeconds: number
+}
+
+/** 剧本写作参数（单集总时长是唯一硬约束；单场时长只估算展示；字数与场数只统计） */
 interface ScreenplayWritingConfig {
   /** 集序显示模板（{n} 为集号） */
   unitLabel: string
@@ -2025,16 +2063,8 @@ interface ScreenplayWritingConfig {
   episodeSecondsKey: string
   /** 出厂缺省单集时长区间（秒） */
   defaultEpisodeSeconds: string
-  /** settings.yaml 分节内单集字数区间的键名 */
-  episodeWordsKey: string
-  /** 出厂缺省单集字数区间 */
-  defaultEpisodeWords: string
-  /** settings.yaml 分节内单集场数区间的键名 */
-  sceneCountKey: string
-  /** 出厂缺省单集场数区间 */
-  defaultSceneCount: string
-  /** 时长估算语速（字/分钟） */
-  wordsPerMinute: number
+  /** 时长估算参数 */
+  timing: ScreenplayTimingConfig
 }
 
 /** 写作段（章节字数区间硬约束：区间在「设置 → 模型工具 → 写作参数」维护，由 count_words 与写入回执自动核对） */
@@ -2051,8 +2081,10 @@ interface WritingConfig {
   rangeMaxValue: number
   /** 小说章节字数硬约束注入文案（静态政策；区间由 count_words 与写入回执自动核对） */
   wordCountInstruction: string
-  /** 剧本区间硬约束注入文案（静态政策；区间由 script action=inspect 自动核对） */
+  /** 剧本区间硬约束注入文案（静态政策；单集时长区间由 script action=inspect 自动核对） */
   screenplayWordCountInstruction: string
+  /** 剧本正文代理系统提示词：写稿前先调用 get_writing_params 获取当前生效时长口径 */
+  screenplayTimingInstruction: string
   /** 小说正文格式与产物冲突优先级硬规则文案 */
   writingPolicyInstruction: string
   /** 剧本格式与产物冲突优先级硬规则文案 */
@@ -2061,7 +2093,7 @@ interface WritingConfig {
   bodyIndent: string
   /** 章节标题行装配（序号取自文件名的章号，标题取自文件名标题段或模型首行） */
   chapterTitle: ChapterTitleConfig
-  /** 剧本写作参数（单集时长、单集字数、单集场数区间与时长估算语速） */
+  /** 剧本写作参数（单集总时长区间与分块时长估算参数） */
   screenplay: ScreenplayWritingConfig
   /** 写作参数校验文案（真源 defaults/constants.json writing.ui 段；面板已并入模型工具页，
    *  仅保留 writing-range 区间校验实际消费的消息） */

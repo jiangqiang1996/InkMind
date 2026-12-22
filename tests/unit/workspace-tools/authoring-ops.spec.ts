@@ -11,7 +11,7 @@ import { INKMIND_DIR } from '../../../src/shared/protocol.js'
 const state = vi.hoisted(() => ({
   root: '',
   chapterWords: '1-20000',
-  scriptRanges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' },
+  scriptRanges: { seconds: { min: 1, max: 20000 } } as { seconds: { min: number; max: number } },
   chapterWordsFail: false,
   scriptRangesFail: false,
   flavorAvailable: false,
@@ -57,16 +57,32 @@ vi.mock('../../../src/main/fs/workspace-init', () => ({
   getAppConfigPath: () => `${state.root}/.inkmind/app.json`,
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', () => ({
-  getChapterWordsSetting: async () => {
-    if (state.chapterWordsFail) throw new Error('chapter range unavailable')
-    return state.chapterWords
-  },
-  getScreenplayRangesSetting: async () => {
-    if (state.scriptRangesFail) throw new Error('script range unavailable')
-    return state.scriptRanges
-  },
-}))
+vi.mock('../../../src/main/settings/writing-params', () => {
+  const parseRange = (text: string, fallback: { min: number; max: number }) => {
+    const matched = /^(\d+)-(\d+)$/.exec(text)
+    const min = Number(matched?.[1])
+    const max = Number(matched?.[2])
+    return matched && Number.isSafeInteger(min) && Number.isSafeInteger(max) && min < max ? { min, max } : fallback
+  }
+  const scriptSeconds = () => state.scriptRangesFail ? { min: 60, max: 120 } : state.scriptRanges.seconds
+  const chapterRange = () => state.chapterWordsFail ? { min: 2100, max: 2500 } : parseRange(state.chapterWords, { min: 2100, max: 2500 })
+  return {
+    resolveChapterWordRange: async () => chapterRange(),
+    resolveScriptRanges: async () => ({ seconds: scriptSeconds() }),
+    resolveProjectWritingParams: async () => {
+      const range = scriptSeconds()
+      return {
+        schemaVersion: 1,
+        kind: 'screenplay',
+        revision: 'rev-test',
+        effective: { 'screenplay.episodeSeconds': range },
+        sources: { 'screenplay.episodeSeconds': state.scriptRangesFail ? 'factory' : 'global' },
+      }
+    },
+    buildProjectWritingParamsToolResult: async () => ({}),
+    buildGlobalWritingParamsToolResult: async () => ({}),
+  }
+})
 
 vi.mock('../../../src/main/image/image-service.js', () => ({
   hasImageModelConfigured: vi.fn(async () => state.imageConfigured),
@@ -156,7 +172,7 @@ let screenplay: Awaited<ReturnType<typeof createNovel>>
 beforeEach(async () => {
   state.root = await mkdtemp(join(tmpdir(), 'inkmind-authoring-'))
   state.chapterWords = '1-20000'
-  state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+  state.scriptRanges = { seconds: { min: 1, max: 20000 } }
   state.chapterWordsFail = false
   state.scriptRangesFail = false
   state.flavorAvailable = false
@@ -286,6 +302,19 @@ describe('authoring-ops 错误分支与补充路径', () => {
   const SCRIPT_REL = `${C().dirNames.screenplayBody}/0001-夜雨.script`
 
   it('script：参数/路径/格式/回执 notes 与范围回退', async () => {
+    state.scriptRanges = { seconds: { min: 60, max: 120 } }
+    const limits = await scriptOperation({ action: 'limits', novelId: screenplay.id }) as {
+      episodeSeconds: { min: number; max: number }; maxSeconds: number; enforced: boolean
+      sceneSeconds: { enforced: boolean }; source: string
+    }
+    expect(limits.episodeSeconds).toEqual({ min: 60, max: 120 })
+    expect(limits.maxSeconds).toBe(120)
+    expect(limits.enforced).toBe(true)
+    expect(limits.sceneSeconds.enforced).toBe(false)
+    expect(limits.source).toBe('global')
+  })
+
+  it('script：参数/路径/格式/回执 notes 与范围回退', async () => {
     await expect(scriptOperation({ action: 'write', novelId: screenplay.id, content: 'x' })).rejects.toThrow('file_path')
     await expect(scriptOperation({ action: 'write', novelId: 'ghost', file_path: SCRIPT_REL, content: SCRIPT_SAMPLE })).rejects.toThrow('小说不存在')
     await expect(scriptOperation({
@@ -321,7 +350,7 @@ describe('authoring-ops 错误分支与补充路径', () => {
     } finally {
       state.scriptRangesFail = false
     }
-    state.scriptRanges = { words: '1-2', seconds: '1-2', scenes: '1-2' }
+    state.scriptRanges = { seconds: { min: 1, max: 2 } }
     try {
       const narrowRel = `${C().dirNames.screenplayBody}/0005-区间.script`
       const narrow = await scriptOperation({
@@ -329,8 +358,8 @@ describe('authoring-ops 错误分支与补充路径', () => {
         file_path: narrowRel,
         content: SCRIPT_SAMPLE,
       }) as { notes?: string[]; rangeFailures?: string[]; validation?: { ok: boolean } }
-      expect(narrow.notes?.join('|')).toContain('字数')
-      expect(narrow.rangeFailures?.join('|')).toContain('字数')
+      expect(narrow.notes?.join('|')).toContain('单集时长')
+      expect(narrow.rangeFailures?.join('|')).toContain('高于上限')
       expect(narrow.validation?.ok).toBe(false)
       const narrowInspect = await scriptOperation({
         action: 'inspect', novelId: screenplay.id, paths: narrowRel,
@@ -338,10 +367,10 @@ describe('authoring-ops 错误分支与补充路径', () => {
       expect(narrowInspect.ok).toBe(false)
       expect(narrowInspect.files[0]?.ok).toBe(false)
       expect(narrowInspect.files[0]?.validation).toMatchObject({ ok: false, rangeOk: false })
-      expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('字数')
+      expect(narrowInspect.files[0]?.rangeFailures?.join('|')).toContain('单集时长')
       expect(narrowInspect.files[0]?.sceneList?.[0]).not.toHaveProperty('withinSceneSeconds')
     } finally {
-      state.scriptRanges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+      state.scriptRanges = { seconds: { min: 1, max: 20000 } }
     }
 
     // patch：补丁形态错误、非剧本路径、目标缺失与补丁后格式错误
@@ -706,11 +735,13 @@ describe('authoring-ops 错误分支与补充路径', () => {
     } finally {
       await rmWithRetry(externalRoot)
     }
-    // 剧本 .script 自动区间 + 显式 min/max
+    // 剧本 .script 仅统计字数，不自动核对字数区间；显式 min/max 仍可生效
     const scriptRel = `${C().dirNames.screenplayBody}/0001-夜雨.script`
     await scriptOperation({ action: 'write', novelId: screenplay.id, file_path: scriptRel, content: SCRIPT_SAMPLE })
-    const scriptCount = await countWordsOperation({ path: `${screenplay.id}/${scriptRel}` }) as { autoRange?: string; within: boolean }
-    expect(scriptCount.autoRange).toBe('screenplay')
+    const scriptCount = await countWordsOperation({ path: `${screenplay.id}/${scriptRel}` }) as { autoRange?: string; within?: boolean; files?: Array<{ words: number }> }
+    expect(scriptCount.autoRange).toBeUndefined()
+    expect(scriptCount.within).toBeUndefined()
+    expect(scriptCount.files?.[0]?.words).toBeGreaterThan(0)
     const manual = await countWordsOperation({ path: `${screenplay.id}/${scriptRel}`, min: 1, max: 2 }) as { within: boolean; autoRange?: string }
     expect(manual.within).toBe(false)
     expect(manual.autoRange).toBeUndefined()

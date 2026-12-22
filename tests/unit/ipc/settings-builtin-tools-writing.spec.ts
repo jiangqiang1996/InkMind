@@ -106,21 +106,11 @@ afterEach(async () => {
 })
 
 describe('settings:builtin-tools:get', () => {
-  it('返回逐工具状态（出厂缺省开启、未配置密钥；写作参数返回四个变量默认值）', async () => {
+  it('返回逐工具状态（出厂缺省开启、未配置密钥；写作参数已独立为 JSON 不再混在内置工具清单）', async () => {
     const response = await getHandler<{ tools: Array<{ id: string; enabled: boolean; hasKey: boolean; toolName: string; variables: Record<string, string> }> }>(CH().SETTINGS_BUILTIN_TOOLS_GET)({})
-    expect(response.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
+    expect(response.tools.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque'])
     expect(response.tools.find(tool => tool.id === 'jiang_de_kuai')?.enabled).toBe(C().builtinTools.defaultEnabled)
     expect(response.tools.find(tool => tool.id === 'zhuque')?.hasKey).toBe(false)
-    expect(response.tools.find(tool => tool.id === 'writing_params')).toMatchObject({
-      enabled: true,
-      hasKey: false,
-      variables: {
-        chapterWords: C().writing.defaultChapterWords,
-        episodeSeconds: C().writing.screenplay.defaultEpisodeSeconds,
-        episodeWords: C().writing.screenplay.defaultEpisodeWords,
-        sceneCount: C().writing.screenplay.defaultSceneCount,
-      },
-    })
   })
 })
 
@@ -157,51 +147,59 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({ enabled: true })).rejects.toThrow()
   })
 
-  it('写作参数变量：四个区间一次落盘 settings.yaml，其他 namespace 段保留', async () => {
-    const keys = C().writing
-    const { writeFile } = await import('node:fs/promises')
-    await writeFile(settingsPath(), YAML.stringify({ 'inkmind-other': { keep: true } }), 'utf8')
-    const response = await save({
-      id: 'writing_params',
-      variables: {
-        chapterWords: '1800-2200',
-        episodeSeconds: '90-150',
-        episodeWords: '350-650',
-        sceneCount: '4-7',
+})
+
+describe('settings:writing-params（工作空间默认 JSON 写作参数）', () => {
+  interface WpPayload {
+    revision: string
+    params: Record<string, { min: number; max: number }>
+    sources: Record<string, string>
+    warnings: unknown[]
+  }
+  const getWp = () => getHandler<WpPayload>(CH().SETTINGS_WRITING_PARAMS_GET)({})
+  const saveWp = (data: unknown) => getHandler<WpPayload>(CH().SETTINGS_WRITING_PARAMS_SAVE)({}, data)
+  const wpPath = () => join(INKMIND(), 'writing-params.json')
+
+  it('GET 返回结构化默认值；SAVE 写固定 JSON 文件（不写 settings.yaml）并广播 writingParams', async () => {
+    const initial = await getWp()
+    expect(initial.params['novel.chapterWords']).toEqual({ min: 2100, max: 2500 })
+    expect(initial.sources['novel.chapterWords']).toBe('factory')
+
+    const saved = await saveWp({
+      expectedRevision: initial.revision,
+      params: {
+        'novel.chapterWords': { min: 1800, max: 2200 },
+        'screenplay.episodeSeconds': { min: 90, max: 150 },
       },
     })
-    expect(response.tools.find(tool => tool.id === 'writing_params')?.variables).toEqual({
-      chapterWords: '1800-2200',
-      episodeSeconds: '90-150',
-      episodeWords: '350-650',
-      sceneCount: '4-7',
+    expect(saved.params['novel.chapterWords']).toEqual({ min: 1800, max: 2200 })
+    expect(saved.params['screenplay.episodeSeconds']).toEqual({ min: 90, max: 150 })
+    expect(saved.sources['novel.chapterWords']).toBe('global')
+    const raw = JSON.parse(await readFile(wpPath(), 'utf8')) as Record<string, unknown>
+    expect(raw).toEqual({
+      schemaVersion: 1,
+      params: {
+        'novel.chapterWords': { min: 1800, max: 2200 },
+        'screenplay.episodeSeconds': { min: 90, max: 150 },
+      },
     })
-    const doc = YAML.parse(await readFile(settingsPath(), 'utf8')) as Record<string, Record<string, unknown>>
-    expect(doc['inkmind-other']).toEqual({ keep: true })
-    expect(doc[keys.settingsNamespace]).toMatchObject({
-      [keys.chapterWordsKey]: '1800-2200',
-      [keys.screenplay.episodeSecondsKey]: '90-150',
-      [keys.screenplay.episodeWordsKey]: '350-650',
-      [keys.screenplay.sceneCountKey]: '4-7',
-    })
+    expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'writingParams' })
+    // 未写 settings.yaml 旧段
+    await expect(readFile(settingsPath(), 'utf8')).rejects.toThrow()
   })
 
-  it('写作参数变量非法（区间反了 / 未知变量 / 常驻工具关闭）整次拒绝且不落盘', async () => {
-    await expect(save({
-      id: 'writing_params',
-      variables: { chapterWords: '2500-2100' },
-    })).rejects.toThrow()
-    await expect(save({
-      id: 'writing_params',
-      variables: { nope: '1-2' },
-    })).rejects.toThrow()
-    await expect(save({
-      id: 'writing_params',
-      variables: { sceneSeconds: '1-30' },
-    })).rejects.toThrow()
-    await expect(save({ id: 'writing_params', enabled: false })).rejects.toThrow()
-    await expect(save({ id: 'writing_params', variables: [] })).rejects.toThrow()
-    await expect(readFile(settingsPath(), 'utf8')).rejects.toThrow()
+  it('非法值 / 未知字段 / 过期版本 / 非对象载荷整次拒绝且不落盘', async () => {
+    await expect(saveWp({ params: { 'novel.chapterWords': { min: 2500, max: 2100 } } })).rejects.toThrow('下限不能大于上限')
+    await expect(saveWp({ params: { 'novel.chapterWords': '2100-2500' } })).rejects.toThrow('区间对象')
+    await expect(saveWp({ params: { nope: { min: 1, max: 2 } } })).rejects.toThrow('不支持字段')
+    await expect(saveWp({ params: [] })).rejects.toThrow()
+    await expect(saveWp(null)).rejects.toThrow()
+    const initial = await getWp()
+    await saveWp({ expectedRevision: initial.revision, params: { 'novel.chapterWords': { min: 2000, max: 2600 } } })
+    await expect(saveWp({ expectedRevision: initial.revision, params: { 'novel.chapterWords': { min: 2000, max: 2700 } } }))
+      .rejects.toThrow('其他窗口')
+    // 失败请求未改动已落盘值
+    expect((await getWp()).params['novel.chapterWords']).toEqual({ min: 2000, max: 2600 })
   })
 })
 

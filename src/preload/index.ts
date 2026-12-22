@@ -316,6 +316,12 @@ const api = {
     save: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_BUILTIN_TOOLS_SAVE, data)
   },
 
+  // 写作参数（工作空间默认，结构化 JSON；项目级覆盖走 editor.getProjectWritingParams/saveProjectWritingParams）
+  writingParams: {
+    get: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WRITING_PARAMS_GET),
+    save: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WRITING_PARAMS_SAVE, data)
+  },
+
   // 13-notifications 系统通知
   notifications: {
     show: (data: unknown) => ipcRenderer.invoke(IPC_CHANNELS.NOTIFICATION_SHOW, data)

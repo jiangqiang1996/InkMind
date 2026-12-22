@@ -335,7 +335,8 @@ describe('build-worldview 只交付最核心设定并与规划分工', () => {
     expect(presets.agents['novel-worldview']!.prefix).not.toContain('边界与代价')
     // 人设只立身份/品味：流程与产物契约归技能正文，人设不再承载「来源标注」「核心人物补建」等流程口径
     expect(presets.agents['novel-worldview']!.prefix).not.toContain('标注来源')
-    expect(presets.agents['novel-character']!.prefix).toContain('骨相')
+    expect(presets.agents['novel-character']!.prefix).toContain('只写对小说叙事真正有用的角色事实')
+    expect(presets.agents['novel-character']!.prefix).toContain('不写造型与服装清单')
     expect(presets.agents['novel-character']!.prefix).not.toContain('动机、缺陷')
     expect(presets.agents['novel-character']!.prefix).not.toContain('按需补建')
     // 大纲代理只立身份与品味：层级结构（总纲/卷纲/章纲）与写法由技能承载，人设不定义大纲结构
@@ -414,7 +415,7 @@ describe('write-body 专注正文交付', () => {
 
   it('正文不出现模型腔/去 AI 味概念（各司其职）', async () => {
     const { body, fields } = await readSkill('write-body')
-    for (const banned of ['AI 味', '模型腔', '去AI味', '朱雀', '降得快']) {
+    for (const banned of ['AI 味', '模型腔', '去 AI 味', '朱雀', '降得快']) {
       expect(body, `write-body 正文不应出现「${banned}」`).not.toContain(banned)
     }
     expect(fields.description).not.toContain('AI 味')
@@ -646,10 +647,11 @@ describe('技能正文承载平台作家课堂的投稿前自查口径', () => {
     expect(body).toContain('常识不要为了剧情让步')
   })
 
-  it('角色技能要求把情绪反应写成人物的专属形态', async () => {
+  it('角色技能按小说需要取舍：情绪反应与性格均为可选，不强制填满角色卡', async () => {
     const { body } = await readSkill('build-character')
-    expect(body).toContain('情绪怎么露出来')
-    expect(body).toContain('人物就全糊成一个人')
+    expect(body).toContain('情绪怎么露出来（可选）')
+    expect(body).toContain('不要求给每种情绪建档')
+    expect(body).toContain('性格（可选）')
   })
 
   it('角色技能写明人名取名禁区：禁用字 24 个、禁用全名 61 个，且只约束人名', async () => {
@@ -720,6 +722,48 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(body).toContain('不可替代的功能')
   })
 
+  it('AI 短剧正文要素与必要性铁律：写作、改编、体检技能与宿主注入规则同口径，语气按需且禁多余形容词/副词，正文不写分镜表与提示词', async () => {
+    const terms = ['AI 短剧正文要素', '必要性', '可有可无', '形容词', '副词', '按需', '语气', '大声说', '轻声', '吼叫', '场次', '身份', '氛围', '站位', '神态', '肢体行为', '音效', '落点', '不写分镜表', '提示词']
+    for (const id of ['write-script', 'adapt-to-script', 'script-doctor']) {
+      const { fields, body } = await readSkill(id)
+      expect(fields.description, `${id} 描述应注明面向 AI 短剧与正文要素`).toContain('AI 短剧')
+      for (const term of terms) {
+        expect(body, `${id} 应说明「${term}」`).toContain(term)
+      }
+      expect(body, `${id} 应说明语气只在必要处写、不逐句加形容词`).toMatch(/不是每句台词|不逐句/)
+    }
+    const policy = C().writing.screenplayWritingPolicyInstruction
+    const seed = C().paths.workspaceInstructionsSeedTemplates.screenplay
+    const scriptWhole = C().fileOutputInstructions.scriptWhole
+    for (const [label, text] of [['policy', policy], ['seed', seed], ['scriptWhole', scriptWhole]] as const) {
+      expect(text, `${label} 应含 AI 短剧正文口径`).toContain('AI 短剧')
+      expect(text, `${label} 应写不写分镜表与提示词`).toContain('不写分镜表')
+      expect(text, `${label} 应写必要性铁律`).toContain('必要性')
+      expect(text, `${label} 应写明可有可无内容一律不写`).toContain('可有可无')
+      expect(text, `${label} 应禁止多余形容词/副词`).toContain('形容词')
+      expect(text, `${label} 应禁止多余形容词/副词`).toContain('副词')
+      expect(text, `${label} 应要求对白按需带语气/发声提示`).toContain('大声说')
+      expect(text, `${label} 应说明不逐句加形容词/提示`).toMatch(/不逐句|不是每句/)
+      expect(text, `${label} 应写带身份人物`).toContain('身份')
+      expect(text, `${label} 应限制场景描述不重复长描`).toMatch(/同场景|同一场景/)
+    }
+    const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
+    const externalWrite = await readFile(join(promptsDir, 'write-script.md'), 'utf-8')
+    expect(externalWrite).toContain('AI 短剧正文要素')
+    expect(externalWrite).toContain('必要性')
+    expect(externalWrite).toContain('不写分镜表')
+    expect(externalWrite).toContain('对白按需带语气')
+    expect(externalWrite).toContain('形容词')
+    expect(externalWrite).toContain('副词')
+    const presets = parseAgentPresetsText(await readBundledAgentPresets())
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('AI 短剧')
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('必要性铁律')
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('不写分镜表')
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('对白只在必要处')
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('形容词')
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('副词')
+  })
+
   it('剧本体检写明问题卡、分级、保护性反例与修后复检', async () => {
     const { body } = await readSkill('script-doctor')
     expect(body).toContain('## 诊断—修复协议')
@@ -750,8 +794,10 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     }
     const { body: writeBody } = await readSkill('write-script')
     const { body: doctorBody } = await readSkill('script-doctor')
-    expect(writeBody).toContain('不套用短剧区间')
-    expect(doctorBody).toContain('其他形态核对 `设计/剧本设定/00-剧本设定.md` 的目标时长与篇幅')
+    expect(writeBody).toContain('不套用短剧模板')
+    expect(writeBody).toContain('get_writing_params')
+    expect(doctorBody).toContain('get_writing_params')
+    expect(doctorBody).toContain('不读取设定文件旧数值')
   })
 
   it('红果题材与合规参考三包同口径，写明最新政策、应避免与推荐题材、轻量可拍和续集钩子', async () => {
@@ -783,27 +829,36 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     }
   })
 
-  it('剧本技能统一要求台词通俗易懂并贴合剧本设定与角色身份，仅限制每集时长而不限制单场时长', async () => {
+  it('剧本技能统一要求台词通俗易懂并贴合剧本设定与角色身份；单集时长为唯一硬约束，单场时长仅估算展示', async () => {
     for (const id of ['write-script', 'script-doctor', 'adapt-to-script']) {
       const { body } = await readSkill(id)
       expect(body, `${id} 应要求通俗易懂`).toContain('通俗易懂')
       expect(body, `${id} 应要求符合角色身份`).toContain('角色身份')
-      expect(body, `${id} 应写明仅限制单集时长`).toContain('不限制单场时长')
+      expect(body, `${id} 应写明单集时长硬约束`).toContain('单集时长')
+      expect(body, `${id} 应写明单场时长仅展示`).toContain('单场时长')
+      expect(body, `${id} 不应再把字数/场数作为门槛`).toContain('不设门槛')
     }
     const write = (await readSkill('write-script')).body
     expect(write).toContain('古代剧本')
     expect(write).toContain('古代设定')
+    expect(write).toContain('get_writing_params')
+    expect(write).toContain('00-剧本设定.md')
+    expect(write).not.toContain('script`（action=limits）')
     const adapt = (await readSkill('adapt-to-script')).body
     expect(adapt).toContain('古代剧本')
     expect(adapt).toContain('现代网络梗')
     const doctor = (await readSkill('script-doctor')).body
     expect(doctor).toContain('语言通俗与设定/身份适配')
-    expect(doctor).toContain('单场不设时长限制')
+    expect(doctor).toContain('单场时长只展示、不设门槛')
     const check = (await readSkill('script-check')).body
-    expect(check).toContain('单场时长不设限制')
+    expect(check).toContain('单集总时长（唯一硬约束）')
+    expect(check).toContain('单场时长不校验')
+    expect(check).toContain('字数与场数不设门槛')
     expect(check).not.toContain('range.sceneSeconds')
     const setting = (await readSkill('build-script-setting')).body
-    expect(setting).toContain('不设单场时长限制')
+    expect(setting).toContain('不作为通过门槛')
+    expect(setting).toContain('项目写作参数面板')
+    expect(setting).toContain('get_writing_params')
     const deai = (await readSkill('script-de-ai-flavor')).body
     expect(deai).toContain('通俗易懂 + 符合剧本设定与角色身份')
     // 剧本去模型腔不能退化成词库同义词替换：剧情连贯与台词像人话是必查项
@@ -840,12 +895,20 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(deaiRef).toContain('朗读测试')
     expect(deaiRef).toContain('换人说')
     expect(deaiRef).toContain('保护性反例')
-    // 宿主注入文案同口径：项目指令与剧本写入规则都要求通俗语言且不再含单场时长限制
+    // 宿主注入文案同口径：项目指令与剧本写入规则都要求通俗语言，并写明单集时长硬约束与单场仅展示
     expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('台词与全部语言必须通俗易懂')
-    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).not.toContain('单场时长')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('整集自动估算总时长是唯一硬约束')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('单场时长只自动估算展示、不设门槛')
+    expect(C().paths.workspaceInstructionsSeedTemplates.screenplay).toContain('get_writing_params')
     expect(C().fileOutputInstructions.scriptWhole).toContain('台词与全部语言必须通俗易懂')
     expect(C().fileOutputInstructions.scriptWhole).not.toContain('range.sceneSeconds')
-    expect(C().writing.screenplayWordCountInstruction).toContain('不限制单场时长')
+    expect(C().fileOutputInstructions.scriptWhole).toContain('整集自动估算总时长是唯一硬约束')
+    expect(C().fileOutputInstructions.scriptWhole).toContain('get_writing_params')
+    expect(C().writing.screenplayWordCountInstruction).toContain('单场时长仅作自动估算与节奏展示，不校验')
+    expect(C().writing.screenplayWordCountInstruction).toContain('get_writing_params')
+    expect(C().writing.screenplayTimingInstruction).toContain('写剧本前')
+    expect(C().writing.screenplayTimingInstruction).toContain('get_writing_params')
+    expect(C().writing.screenplayTimingInstruction).toContain('单集时长')
     expect(C().writing.screenplayWritingPolicyInstruction).toContain('语言基线')
   })
 
@@ -883,6 +946,78 @@ describe('剧本相关技能的交付、诊断与改编边界', () => {
     expect(doctorBody).toContain('云岚宗')
     expect(doctorBody).toContain('AI 味模板名')
   })
+
+  it('每集剧本生成后必查总纲集纲一致、前集连贯与去 AI 味；任何审查失败先修复下游兼容上游，视觉设定冲突只改视觉设定', async () => {
+    const universal = ['下游修复规则', '设定（背景、世界观、角色）', '视觉设定', '与设定冲突改剧本不改设定', '与前一集冲突改本集兼容前一集']
+    const write = (await readSkill('write-script')).body
+    for (const term of ['每集写完后必须审查', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '先生成的设定', '不读取也不依赖视觉资产', ...universal]) {
+      expect(write, `write-script 应含「${term}」`).toContain(term)
+    }
+    expect(write).not.toContain('相关视觉资产与世界观设定')
+    const adapt = (await readSkill('adapt-to-script')).body
+    for (const term of ['每一集写完后必须审查三项', '与总纲、集纲一致', '与前一集剧情连贯', '去 AI 味', '后生成的产物', '不读取也不依赖视觉资产', '先修复下游以适配上游', '视觉设定冲突改视觉设定']) {
+      expect(adapt, `adapt-to-script 应含「${term}」`).toContain(term)
+    }
+    const deaiFields = (await readSkill('script-de-ai-flavor')).fields
+    expect(deaiFields.description).toContain('与总纲集纲是否一致')
+    expect(deaiFields.description).toContain('先修复下游以适配上游')
+    const deai = (await readSkill('script-de-ai-flavor')).body
+    for (const term of ['总纲、集纲一致', '下游修复规则', '只改本集', '先生成的设定、角色表、总纲、集纲', '与设定冲突改剧本不改设定', '视觉设定是最终产物']) {
+      expect(deai, `script-de-ai-flavor 应含「${term}」`).toContain(term)
+    }
+    // 设定/角色/大纲技能不把视觉资产当输入，也不在设定阶段产出视觉资产；角色技能声明与上游设定兼容
+    for (const id of ['build-script-setting', 'build-script-character', 'build-script-outline']) {
+      const { body } = await readSkill(id)
+      const scopeLine = body.split('\n').find(line => line.startsWith('> 读取范围')) ?? ''
+      expect(scopeLine, `${id} 读取范围不应把视觉资产列为输入`).not.toContain('设计/视觉资产/')
+    }
+    expect((await readSkill('build-script-character')).body).toContain('与其他产物的关系与冲突修复')
+    expect((await readSkill('build-script-setting')).body).toContain('上下游与冲突修复')
+    expect((await readSkill('build-script-outline')).body).toContain('上下游与冲突修复')
+    const setting = (await readSkill('build-script-setting')).body
+    expect(setting).toContain('视觉资产不在本技能内产出')
+    expect(setting).toContain('角色表与剧本设定冲突时修改角色表')
+    expect(setting).toContain('视觉设定是最终产物')
+    const outlineSkill = (await readSkill('build-script-outline')).body
+    expect(outlineSkill).toContain('前一集集纲')
+    expect(outlineSkill).toContain('修改当前集纲')
+    // 独立后置技能：按复用与同一性提取、只写可拍可听事实且不得与上游冲突
+    const extractFields = (await readSkill('extract-visual-assets')).fields
+    expect(extractFields.description).toContain('AI 漫剧')
+    expect(extractFields.description).toContain('可复用视觉资产')
+    expect(extractFields.description).toContain('只写镜头可拍')
+    expect(extractFields.description).toContain('禁止情绪、性格')
+    expect(extractFields.description).toContain('不得与角色设计及上游设定冲突')
+    const extract = (await readSkill('extract-visual-assets')).body
+    for (const term of ['同一个具体元素', '路人和群演', '一次性临时元素', '禁止写', '以角色设计及更高优先级的上游为准', '场景只写实际入镜范围', '不要求', '造型版本', '复用依据']) {
+      expect(extract, `extract-visual-assets 应含「${term}」`).toContain(term)
+    }
+    // 宿主项目指令与外部流程提示词同口径
+    const seed = C().paths.workspaceInstructionsSeedTemplates.screenplay
+    expect(seed).toContain('剧本完成后的下游提取产物')
+    expect(seed).toContain('每集剧本写完后必须做完三项审查')
+    expect(seed).toContain('创作流程与上下游修复总规则')
+    expect(seed).toContain('修复第三集集纲以解决与第二集集纲的冲突')
+    expect(seed).toContain('剧本与设定（背景、世界观、角色）冲突时修复剧本而不是改设定')
+    expect(seed).toContain('视觉设定是最终产物')
+    expect(seed).toContain('> 视觉设定')
+    const policy = C().writing.screenplayWritingPolicyInstruction
+    expect(policy).toContain('每集审查与下游修复')
+    expect(policy).toContain('后生成的产物')
+    expect(policy).toContain('视觉资产是剧本完成后的最终下游提取产物')
+    expect(policy).toContain('与设定冲突改剧本不改设定')
+    expect(policy).toContain('视觉设定冲突改视觉设定')
+    const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
+    const externalWrite = await readFile(join(promptsDir, 'write-script.md'), 'utf-8')
+    expect(externalWrite).not.toContain('`设计/视觉资产/`')
+    expect(externalWrite).toContain('三项审查')
+    expect(externalWrite).toContain('先修复下游以适配上游')
+    expect(externalWrite).toContain('与设定冲突改剧本不改设定')
+    const externalCheck = await readFile(join(promptsDir, 'check-screenplay.md'), 'utf-8')
+    expect(externalCheck).toContain('与前一集剧情连贯')
+    expect(externalCheck).toContain('去 AI 味')
+    expect(externalCheck).toContain('先修复下游以适配上游')
+  })
 })
 
 describe('技能合并与下线的出厂形态', () => {
@@ -913,38 +1048,53 @@ describe('技能合并与下线的出厂形态', () => {
   })
 })
 
-describe('角色设定必含年龄、性别与音色分类', () => {
+describe('角色设计目的导向与视觉资产可观察边界', () => {
   const voiceRequired = ['男声/女声', '儿童/青少年/青年/中年/老年', '极低音/低音/中音/高音/极高音']
 
-  it('小说角色技能：年龄、性别必写，声线含三类分类且不再把年龄列为时变禁写项', async () => {
+  it('小说角色技能：只写对小说有用的事实，年龄可用通用阶段，不强制具体岁数/性格/造型清单/音色分类', async () => {
     const { fields, body } = await readSkill('build-character')
-    expect(body).toContain('## 角色设定必含元素')
-    for (const term of ['年龄', '性别', ...voiceRequired]) expect(body, `build-character 应含「${term}」`).toContain(term)
-    expect(fields.description).toContain('年龄')
-    expect(fields.description).toContain('男声/女声')
-    expect(body).not.toContain('不该写进来**：随剧情推进会变的东西——年龄')
+    expect(fields.description).toContain('只写对剧情')
+    expect(fields.description).toContain('不写造型')
+    expect(body).toContain('按小说需要取舍')
+    expect(body).toContain('不强制具体岁数')
+    expect(body).toContain('性格（可选）')
+    expect(body).toContain('不要求男声/女声、年龄感、音高分类或完整音质规格')
+    expect(body).toContain('显著外貌（按需）')
+    expect(body).not.toContain('## 角色设定必含元素（硬要求）')
+    for (const term of voiceRequired) expect(body, `build-character 不应再把「${term}」设为必写`).not.toContain(`必须写明${term}`)
   })
 
-  it('剧本角色技能与设定技能：角色表每名角色必须写明年龄、性别与完整声线', async () => {
+  it('剧本角色技能与设定技能：角色设计服务剧本，不强制具体年龄/完整声线/造型清单', async () => {
     for (const id of ['build-script-character', 'build-script-setting']) {
       const { body } = await readSkill(id)
-      for (const term of ['年龄', '性别', ...voiceRequired]) {
-        expect(body, `${id} 应含「${term}」`).toContain(term)
-      }
+      expect(body).toContain('造型')
+      expect(body).toMatch(/不强制|不写造型|不再要求|不要求/)
+      expect(body).toMatch(/通用年龄阶段|年龄阶段|不强制具体岁数/)
     }
+    const character = (await readSkill('build-script-character')).body
+    expect(character).toContain('角色设计**为剧本写作服务**')
+    expect(character).toContain('性格（可选，不强制）')
+    expect(character).toContain('允许与视觉资产重叠')
   })
 
-  it('视觉资产提取与外形规范：角色字段含年龄、性别与音色三项分类', async () => {
+  it('视觉资产提取与外形规范：只写可拍可听客观事实，禁止情绪/性格/评价，场景只写入镜视角', async () => {
     const { body } = await readSkill('extract-visual-assets')
     const ref = (await readFile(join(skillsDir, 'extract-visual-assets', 'references', '资产外形规范.md'), 'utf-8')).replaceAll('\r\n', '\n')
     for (const [label, text] of [['extract-visual-assets', body], ['资产外形规范', ref]] as const) {
-      for (const term of ['年龄', '性别', ...voiceRequired]) {
+      for (const term of ['性别', '外观年龄', '情绪', '性格', '主观评价', '入镜', '视角', '冲突']) {
         expect(text, `${label} 应含「${term}」`).toContain(term)
       }
+      // 以“不是必须”的方式说明不强制完整四周，不能把“不需要完整房源”写成缺失
+      expect(text).not.toContain('必须写清四周')
+      expect(text).not.toMatch(/情绪变化下的声线/)
+      expect(text).not.toContain('根据年龄、体型、身份与性格')
+    }
+    for (const term of voiceRequired) {
+      expect(body.replaceAll(' / ', '/'), `extract 应含「${term}」`).toContain(term)
     }
   })
 
-  it('剧本写作、改编与体检技能同口径：造型写清年龄、性别与完整声线', async () => {
+  it('剧本写作、改编与体检技能：正文造型写清年龄、性别与完整声线（正文自包含口径保持）', async () => {
     for (const id of ['write-script', 'adapt-to-script', 'script-doctor']) {
       const { body } = await readSkill(id)
       for (const term of ['年龄', '性别', ...voiceRequired]) {
@@ -953,52 +1103,65 @@ describe('角色设定必含年龄、性别与音色分类', () => {
     }
   })
 
-  it('宿主注入规则与项目指令同口径：角色设定与剧本造型都带年龄、性别和音色要求', async () => {
+  it('宿主注入规则与项目指令：单集时长为唯一硬约束，角色设计不强制完整声线，正文造型保持自包含', async () => {
     const novelSeed = C().paths.workspaceInstructionsSeedTemplates.novel
     const screenplaySeed = C().paths.workspaceInstructionsSeedTemplates.screenplay
     const scriptWhole = C().fileOutputInstructions.scriptWhole
     const policy = C().writing.screenplayWritingPolicyInstruction
-    for (const [label, text] of [
-      ['小说项目指令', novelSeed],
-      ['剧本项目指令', screenplaySeed],
-      ['剧本写入规则', scriptWhole],
-      ['剧本宿主硬规则', policy],
-    ] as const) {
-      expect(text, `${label} 应含年龄`).toContain('年龄')
-      expect(text, `${label} 应含性别`).toContain('性别')
-      for (const term of voiceRequired) expect(text, `${label} 应含「${term}」`).toContain(term)
+    expect(novelSeed).toContain('只写对剧情、人物行动、对白或读者理解真正有用的内容')
+    expect(novelSeed).toContain('不强制具体岁数')
+    expect(novelSeed).toContain('不写造型与服装清单')
+    expect(novelSeed).toContain('不要求完整音色分类')
+    expect(screenplaySeed).toContain('整集自动估算总时长是唯一硬约束')
+    expect(screenplaySeed).toContain('get_writing_params')
+    expect(screenplaySeed).toContain('不写造型与服装清单')
+    expect(screenplaySeed).toContain('不要求完整外貌、声线分类或必写性格')
+    expect(screenplaySeed).toContain('只写镜头可拍、麦克风可录的客观外形与音色')
+    expect(screenplaySeed).toContain('禁止情绪、性格、主观评价、氛围与象征意义')
+    expect(policy).toContain('角色设计：角色表服务剧本写作')
+    expect(policy).toContain('视觉资产服务 AI 漫剧制作')
+    expect(policy).toContain('禁止情绪、性格、主观评价')
+    for (const text of [screenplaySeed, scriptWhole, policy]) {
+      expect(text).toContain('造型：')
+      expect(text).toContain('单集')
     }
-    for (const text of [screenplaySeed, scriptWhole, policy]) expect(text).toContain('造型：')
-    const template = C().screenplay.characterTemplate
-    for (const term of ['年龄', '性别', ...voiceRequired]) expect(template, `角色表模板应含「${term}」`).toContain(term)
+    // 正文造型自包含仍要求完整可听音色
+    for (const term of ['年龄', '性别', ...voiceRequired]) {
+      expect(scriptWhole, `scriptWhole 正文造型应含「${term}」`).toContain(term)
+      expect(policy, `policy 正文造型应含「${term}」`).toContain(term)
+    }
+    expect(C().screenplay.characterTemplate).toContain('按需')
+    expect(C().screenplay.characterTemplate).toContain('年龄阶段')
+    expect(C().screenplay.characterTemplate).not.toContain('声线（男声/女声、儿童/青少年')
+    expect(C().writing.screenplayTimingInstruction).toContain('get_writing_params')
+    expect(C().writing.screenplayTimingInstruction).toContain('单集时长')
   })
 
-  it('外部接入角色提示词与工作流节点同口径携带年龄、性别和音色要求', async () => {
+  it('外部接入角色提示词与工作流节点：角色设计不强制完整声线，视觉资产由独立代理负责', async () => {
     const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
-    for (const file of [
-      'build-characters.md',
-      'character-card.md',
-      'create-screenplay.md',
-      'build-script-characters.md',
-      'build-screenplay-setting.md',
-      'write-script.md',
-      'adapt-screenplay.md',
-      'check-screenplay.md',
-    ]) {
-      const text = (await readFile(join(promptsDir, file), 'utf-8')).replaceAll('\r\n', '\n')
-      expect(text, `${file} 应含年龄`).toContain('年龄')
-      expect(text, `${file} 应含性别`).toContain('性别')
-      for (const term of voiceRequired) expect(text, `${file} 应含「${term}」`).toContain(term)
+    const novelCharacter = (await readFile(join(promptsDir, 'character-card.md'), 'utf-8')).replaceAll('\r\n', '\n')
+    const buildCharacters = (await readFile(join(promptsDir, 'build-characters.md'), 'utf-8')).replaceAll('\r\n', '\n')
+    for (const text of [novelCharacter, buildCharacters]) {
+      expect(text).toContain('通用年龄阶段')
+      expect(text).toContain('不写造型')
     }
+    expect(novelCharacter).not.toContain('必须写明年龄与性别，声线部分必须写明')
+    expect(buildCharacters).not.toContain('每名角色必须写明年龄与性别')
+    const scriptCharacters = (await readFile(join(promptsDir, 'build-script-characters.md'), 'utf-8')).replaceAll('\r\n', '\n')
+    expect(scriptCharacters).toContain('只写对剧本有用的内容')
+    expect(scriptCharacters).toContain('不写造型与服装清单')
+    expect(scriptCharacters).toContain('允许在性别/年龄阶段/显著外貌等事实上重叠')
+    expect(scriptCharacters).not.toContain('必须写明男声/女声、儿童/青少年')
     const externalInstructions = (await readFile(join(repoRoot, 'defaults', 'external-mcp', 'instructions.md'), 'utf-8')).replaceAll('\r\n', '\n')
-    expect(externalInstructions).toContain('年龄')
-    expect(externalInstructions).toContain('性别')
-    for (const term of voiceRequired) expect(externalInstructions, `外部 instructions 应含「${term}」`).toContain(term)
-    for (const rel of [['src', 'shared', 'workflow', 'templates.ts'], ['src', 'shared', 'workflow', 'presets.ts']]) {
-      const text = await readFile(join(repoRoot, ...rel), 'utf-8')
-      expect(text).toContain('年龄')
-      expect(text).toContain('性别')
-      for (const term of voiceRequired) expect(text, `${rel.join('/')} 应含「${term}」`).toContain(term)
+    expect(externalInstructions).toContain('不强制具体岁数')
+    expect(externalInstructions).toContain('不写造型清单')
+    expect(externalInstructions).toContain('视觉资产由独立代理')
+    const templates = await readFile(join(repoRoot, 'src', 'shared', 'workflow', 'templates.ts'), 'utf-8')
+    const presets = await readFile(join(repoRoot, 'src', 'shared', 'workflow', 'presets.ts'), 'utf-8')
+    for (const text of [templates, presets]) {
+      expect(text).toContain('agentId: \'screenplay-assets\'')
+      expect(text).toContain('不写造型与服装清单')
+      expect(text).toContain('单集总时长')
     }
   })
 })

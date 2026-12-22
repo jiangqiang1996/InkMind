@@ -136,15 +136,16 @@ describe('0.9.0 重构审计 · 第一波（用户变量移除 / 写作参数 / 
       requiresKey?: boolean
       variables?: Array<{ key: string }>
     }>
-    expect(builtinDecls.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque', 'writing_params'])
-    expect(builtinDecls.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text', ''])
-    expect((builtinDecls.find(tool => tool.id === 'writing_params') as { configOnly?: boolean } | undefined)?.configOnly).toBe(true)
+    expect(builtinDecls.map(tool => tool.id)).toEqual(['jiang_de_kuai', 'zhuque'])
+    expect(builtinDecls.map(tool => tool.toolName)).toEqual(['humanize_text', 'detect_ai_text'])
+    // 写作参数已迁出内置工具声明，改存独立结构化 JSON（固定位置 + 可视面板 + get_writing_params）
+    expect(appFileExists('src/main/settings/writing-params.ts')).toBe(true)
+    expect(appFileExists('src/shared/project-writing-params.ts')).toBe(true)
     for (const tool of builtinDecls) {
-      // 外部服务工具必须有运行时配置；本地写作参数工具无 runtime，四变量在 variables 里
-      if (tool.requiresKey !== false) expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
+      // 外部服务工具必须有运行时配置与密钥要求
+      expect(Object.keys(tool.runtime ?? {}).length, tool.id).toBeGreaterThan(0)
+      expect(tool.variables ?? []).toEqual([])
     }
-    expect(builtinDecls.find(tool => tool.id === 'writing_params')?.variables?.map(variable => variable.key))
-      .toEqual(['chapterWords', 'episodeSeconds', 'episodeWords', 'sceneCount'])
     // 构建接线：内置工具随主进程打包，不再有独立服务入口与解包目录
     const viteConfig = readApp('electron.vite.config.ts')
     expect(viteConfig).not.toContain('mcp/jiang_de_kuai')

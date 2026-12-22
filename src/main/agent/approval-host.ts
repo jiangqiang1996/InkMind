@@ -144,7 +144,7 @@ function needsApproval(toolName: string, args: unknown): boolean {
  *  非 manualToolNames 的写入口）一律逐调用审查，避免「文档说每次原生调用、实现只查一小撮」。
  *  `script` 按 action 分权（不在固定白名单里）：inspect 只读免审，write/patch 按写入口审查。 */
 const AUTO_REVIEW_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
-  'read', 'read_image', 'count_words', 'check_chapter_titles', 'inspect_body',
+  'read', 'read_image', 'count_words', 'get_writing_params', 'check_chapter_titles', 'inspect_body',
   'get_selection',
   'web_search', 'web_fetch',
   'detect_ai_text', 'humanize_text', 'rename_scan',

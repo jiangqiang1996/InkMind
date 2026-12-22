@@ -218,13 +218,13 @@ vi.mock('../../../src/main/fs/character-graph-store.js', () => ({
   readCharacterGraph: (...args: unknown[]) => mockReadCharacterGraph(...args)
 }))
 
-const { mockResolveProjectWritingParams, mockSaveProjectWritingOverrides } = vi.hoisted(() => ({
+const { mockResolveProjectWritingParams, mockSaveProjectWritingParams } = vi.hoisted(() => ({
   mockResolveProjectWritingParams: vi.fn(),
-  mockSaveProjectWritingOverrides: vi.fn(),
+  mockSaveProjectWritingParams: vi.fn(),
 }))
-vi.mock('../../../src/main/settings/project-writing-params.js', () => ({
+vi.mock('../../../src/main/settings/writing-params.js', () => ({
   resolveProjectWritingParams: mockResolveProjectWritingParams,
-  saveProjectWritingOverrides: mockSaveProjectWritingOverrides,
+  saveProjectWritingParams: mockSaveProjectWritingParams,
 }))
 
 const { mockSend } = vi.hoisted(() => ({ mockSend: vi.fn() }))
@@ -236,7 +236,8 @@ const mockWindowManager = {
   getNovelCwd: vi.fn(),
   getNovelCwdByEvent: vi.fn(),
   getNovelIdByWebContents: vi.fn(),
-  getWebContents: vi.fn()
+  getWebContents: vi.fn(),
+  broadcastRendererConfigChanged: vi.fn()
 }
 const windowManager = mockWindowManager as unknown as WindowManager
 
@@ -1309,7 +1310,7 @@ describe('registerEditorIpc 补充覆盖', () => {
       mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
       await expect(get({ sender: {} })).rejects.toThrow('小说窗口未打开')
       mockWindowManager.getNovelCwdByEvent.mockReturnValueOnce(null)
-      await expect(save({ sender: {} }, { chapterWords: '1-2' })).rejects.toThrow('小说窗口未打开')
+      await expect(save({ sender: {} }, { overrides: {} })).rejects.toThrow('小说窗口未打开')
 
       mockWindowManager.getNovelCwdByEvent.mockReturnValue('/mock/cwd')
       mockGetWorkspaceRoot.mockResolvedValue('/mock/workspace')
@@ -1319,12 +1320,20 @@ describe('registerEditorIpc 补充覆盖', () => {
       expect(mockResolveProjectWritingParams).toHaveBeenCalledWith('/mock/cwd', 'screenplay')
 
       await expect(save({ sender: {} }, 'bad')).rejects.toThrow('项目写作参数无效')
-      expect(mockSaveProjectWritingOverrides).not.toHaveBeenCalled()
+      expect(mockSaveProjectWritingParams).not.toHaveBeenCalled()
 
-      mockSaveProjectWritingOverrides.mockResolvedValue(undefined)
-      mockResolveProjectWritingParams.mockResolvedValueOnce({ kind: 'screenplay', saved: true })
-      await expect(save({ sender: {} }, { screenplay: { seconds: '10-20' } })).resolves.toEqual({ kind: 'screenplay', saved: true })
-      expect(mockSaveProjectWritingOverrides).toHaveBeenCalledWith('/mock/cwd', { screenplay: { seconds: '10-20' } })
+      const savedPayload = { kind: 'screenplay', revision: 'r2' }
+      mockSaveProjectWritingParams.mockResolvedValue(savedPayload)
+      const request = {
+        expectedRevision: 'r1',
+        overrides: { 'screenplay.episodeSeconds': { min: 10, max: 20 } },
+      }
+      await expect(save({ sender: {} }, request)).resolves.toEqual(savedPayload)
+      expect(mockSaveProjectWritingParams).toHaveBeenCalledWith('/mock/cwd', {
+        expectedRevision: 'r1',
+        overrides: { 'screenplay.episodeSeconds': { min: 10, max: 20 } },
+      }, 'screenplay')
+      expect(mockWindowManager.broadcastRendererConfigChanged).toHaveBeenCalledWith({ kind: 'writingParams' })
     })
   })
 

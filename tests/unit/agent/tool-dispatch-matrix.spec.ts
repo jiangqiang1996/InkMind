@@ -1,5 +1,5 @@
 /**
- * 46 个自研工具的 execute 入口冒烟矩阵。
+ * 47 个自研工具的 execute 入口冒烟矩阵。
  *
  * 这层不复制各工具的成功路径（各领域 spec 已覆盖业务与错误分支），只证明：
  * 每个工具定义都真的可调用（存在 execute、能在统一宿主上下文里执行并返回字符串），
@@ -52,6 +52,7 @@ const tools: ExecutableTool[] = [
   dshTools.createChapterWriteTool(), dshTools.createChapterBeginTool(), dshTools.createChapterAppendTool(),
   dshTools.createChapterCommitTool(), dshTools.createChapterPatchTool(), dshTools.createChapterAbortTool(),
   dshTools.createRunSkillScriptTool(), dshTools.createGenerateImageTool(), dshTools.createCountWordsTool(),
+  dshTools.createGetWritingParamsTool(),
   dshTools.createInspectBodyTool(), createGetSelectionTool(),
   dshTools.createCheckChapterTitlesTool(), dshTools.createScriptTool(),
   globalTools.createSaveDraftTool(), globalTools.createCreateNovelTool(), globalTools.createCreateScreenplayTool(),
@@ -63,9 +64,9 @@ const tools: ExecutableTool[] = [
   renameTools.createRenameScanTool(),
 ] as unknown as ExecutableTool[]
 
-describe('46 个自研工具 execute 入口', () => {
+describe('47 个自研工具 execute 入口', () => {
   it('逐个真实调用 execute：未注册身份的会话统一返回字符串错误回执，不抛 TypeError', async () => {
-    expect(tools).toHaveLength(46)
+    expect(tools).toHaveLength(47)
     const exec = { agent: {}, signal: new AbortController().signal }
     const failures: string[] = []
     for (const tool of tools) {

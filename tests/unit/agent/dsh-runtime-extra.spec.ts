@@ -2246,6 +2246,30 @@ describe('createDshSession 装配', () => {
     await full.session.dispose()
   })
 
+  it('剧本正文代理系统提示注入写稿前先取单集时长口径；其他代理或无 get_writing_params 工具时不注入', async () => {
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script', 'get_writing_params'])
+    const writer = await openSession({ agentId: 'screenplay-writer' })
+    const timing = writer.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')
+    expect(timing).toEqual({
+      name: 'inkmind:screenplay-timing',
+      order: C().limits.screenplayTimingPolicyOrder,
+      text: C().writing.screenplayTimingInstruction,
+    })
+    expect(timing?.text).toContain('get_writing_params')
+    expect(timing?.text).toContain('单集时长')
+    await writer.session.dispose()
+
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script', 'get_writing_params'])
+    const general = await openSession({ agentId: 'screenplay-general' })
+    expect(general.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
+    await general.session.dispose()
+
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'script'])
+    const noTool = await openSession({ agentId: 'screenplay-writer' })
+    expect(noTool.agentCtx.contextCalls.find(c => c.name === 'inkmind:screenplay-timing')).toBeUndefined()
+    await noTool.session.dispose()
+  })
+
   it('读取观察通道接线：会话选项的 onRead 落到代理身份（提供方读成功后回报宿主台账）', async () => {
     // 观察台账闭环的一段：宿主（session-manager）下发 onRead → 会话装配期挂到身份 →
     // InkMindFileSystem 读成功后经 identity.onRead 回报。任一段断链都会让「读过的既有文件
@@ -2861,7 +2885,7 @@ describe('createDshSession 事件流', () => {
       type: 'tool/call',
       data: { callId: 'c1', name: 'read', arguments: '{"file_path":"a.md"}' },
     })
-    expect(events[0]).toEqual({ type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'file_path: a.md' })
+    expect(events[0]).toEqual({ type: 'tool_start', tool: 'read', callId: 'c1', paramsSummary: 'a.md' })
     fireSessionEvent(agentCtx, agent.session, {
       type: 'tool/result',
       data: {
@@ -3158,7 +3182,7 @@ describe('官方子代理身份桥', () => {
     })
     expect(events[1]).toEqual({
       type: 'sub_session', subTaskId: 'subagent:child-1', agentId: 'novel-writer',
-      phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'file_path: b.md',
+      phase: 'tool', tool: 'read', toolPhase: 'start', callId: 'c1', paramsSummary: 'b.md',
     })
     // 子代理 turn/end：冲刷扣留残留（与父会话同口径）
     childCtx.fire('agent/assistant-stream', { frame: { type: 'chunk', chunk: { type: 'text-delta', text: '尾<th' } } })

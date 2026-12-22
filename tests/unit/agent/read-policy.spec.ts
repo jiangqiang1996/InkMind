@@ -49,16 +49,29 @@ describe('buildReadPolicyText', () => {
     }
   })
 
-  it('编剧代理改编可读正文来源，上下文注入覆盖编剧/小说化双向', () => {
+  it('编剧代理改编可读正文来源，上下文注入覆盖编剧/小说化双向，默认域不把视觉资产当创作输入', () => {
     const scope = scopeBlock(buildReadPolicyText('screenplay-writer'))
     for (const path of [
-      '设计/剧本设定/00-剧本设定.md', '设计/角色设计/角色表.md', '设计/视觉资产/',
+      '设计/剧本设定/00-剧本设定.md', '设计/角色设计/角色表.md',
       '伏笔/连续性台账.md', '总纲/', '集纲/', '剧本/', '资料库/来源参考/',
     ]) {
       expect(scope, `screenwriter 默认域应包含 ${path}`).toContain(path)
     }
+    expect(scope, '视觉资产不是剧本创作输入').not.toContain('设计/视觉资产/')
     expect(C().agents.readPolicy.scriptContextAgentIds).toEqual(expect.arrayContaining(['screenplay-writer', 'novel-writer']))
     expect(C().agents.readPolicy.writingContextAgentIds).toEqual(expect.arrayContaining(['novel-writer', 'screenplay-writer']))
+  })
+
+  it('角色设计代理只负责剧本角色，不把视觉资产当输入；独立视觉资产代理可读设定、剧本与台账', () => {
+    const characterScope = scopeBlock(buildReadPolicyText('screenplay-character'))
+    for (const path of ['设计/角色设计/', '设计/剧本设定/', '总纲/', '集纲/']) {
+      expect(characterScope, `character 默认域应包含 ${path}`).toContain(path)
+    }
+    expect(characterScope, '角色设计不读取视觉资产').not.toContain('设计/视觉资产/')
+    const assetScope = scopeBlock(buildReadPolicyText('screenplay-assets'))
+    for (const path of ['设计/视觉资产/', '设计/角色设计/', '设计/剧本设定/', '总纲/', '集纲/', '剧本/', '伏笔/连续性台账.md']) {
+      expect(assetScope, `assets 默认域应包含 ${path}`).toContain(path)
+    }
   })
 
   it('所有内置代理都有默认读取域（漏配即红）', () => {

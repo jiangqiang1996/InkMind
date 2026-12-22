@@ -30,6 +30,7 @@ import { launchElectronSession, closeElectronSession, e2eResultsRoot, setViewpor
 import { mockAuthMap } from './helpers/mock-credentials'
 import { readFactoryJson, factoryToolBindingsWith } from './fixtures/factory-json'
 import { writeAgentPresetsFixture } from './helpers/agent-presets'
+import { expandChatProcess } from './helpers/chat-process'
 
 test.setTimeout(300_000)
 
@@ -394,6 +395,8 @@ test('S3 技能官方栈：skill 工具调用与正文加载', async () => {
 
 test('S4 多层子代理：L1 卡片与完成摘要', async () => {
   await sendChat('【剧本:subagent】请委派子代理完成。')
+  // 过程组正文默认收起：展开整轮过程与过程组后才能看到组内的子会话卡片
+  await expandChatProcess(workspace.locator('.workspace-panel.open'))
   const card = workspace.locator('.sub-agent-card').last()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.locator('strong')).toContainText('L1 子会话')

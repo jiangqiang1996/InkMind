@@ -1,4 +1,4 @@
-// 剧本事务三动词的宿主工具层契约（dsh-tools 的 script_* 段）：
+// 剧本事务三动词的宿主工具层契约（dsh-tools 的 script_* 段，含 limits 只读口径）：
 // 参数守卫、路径准入（只收 正文/*.script）、写执法链、回执形状与体检读取。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 
 const mockScript = vi.hoisted(() => ({
-  ranges: { words: '1-20000', seconds: '1-20000', scenes: '1-100' },
+  ranges: { seconds: { min: 1, max: 20000 } } as { seconds: { min: number; max: number } },
   throwRanges: false,
   fenceFailure: null as Error | null,
 }))
@@ -32,16 +32,21 @@ vi.mock('electron', () => ({
   webContents: { getAllWebContents: () => [] },
 }))
 
-vi.mock('../../../src/main/settings/runtime-settings', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings')>()
-  return {
-    ...actual,
-    getScreenplayRangesSetting: async () => {
-      if (mockScript.throwRanges) throw new Error('ranges unavailable')
-      return mockScript.ranges
-    },
-  }
-})
+vi.mock('../../../src/main/settings/writing-params', () => ({
+  resolveScriptRanges: async () => {
+    if (mockScript.throwRanges) return { seconds: { min: 60, max: 120 } }
+    return mockScript.ranges
+  },
+  resolveProjectWritingParams: async () => ({
+    kind: 'screenplay',
+    revision: 'rev-test',
+    effective: { 'screenplay.episodeSeconds': mockScript.ranges.seconds },
+    sources: { 'screenplay.episodeSeconds': 'global' },
+  }),
+  resolveChapterWordRange: async () => ({ min: 2100, max: 2500 }),
+  buildProjectWritingParamsToolResult: async () => ({}),
+  buildGlobalWritingParamsToolResult: async () => ({}),
+}))
 
 import {
   createScriptTool,
@@ -120,7 +125,7 @@ async function run(_write: boolean, agent: Agent | undefined, params: Record<str
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
-  mockScript.ranges = { words: '1-20000', seconds: '1-20000', scenes: '1-100' }
+  mockScript.ranges = { seconds: { min: 1, max: 20000 } }
   mockScript.throwRanges = false
   mockScript.fenceFailure = null
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-tools-'))
@@ -174,9 +179,11 @@ describe('script write action', () => {
     expect(String(await tool.execute({ action: 'write', file_path: SCRIPT, content: SAMPLE } as never, execWith(denied)))).toContain('EAGENT_PATH')
     mockScript.throwRanges = true
     const fallback = await run(true, bindAgent(), { file_path: SCRIPT, content: SAMPLE })
-    expect(fallback.range).toMatchObject({ words: expect.any(Object), seconds: expect.any(Object), scenes: expect.any(Object) })
+    expect(fallback.range).toMatchObject({ seconds: expect.any(Object) })
+    expect(fallback.range).not.toHaveProperty('words')
+    expect(fallback.range).not.toHaveProperty('scenes')
     mockScript.throwRanges = false
-    mockScript.ranges = { words: '1-2', seconds: '1-2', scenes: '1-2' }
+    mockScript.ranges = { seconds: { min: 1, max: 2 } }
     const miss = await run(true, bindAgent(), { file_path: SCRIPT, content: SAMPLE })
     expect(Array.isArray(miss.notes)).toBe(true)
     expect((tool.output as { render?: (args: unknown, value: unknown) => unknown }).render?.({}, 'x')).toBeTruthy()

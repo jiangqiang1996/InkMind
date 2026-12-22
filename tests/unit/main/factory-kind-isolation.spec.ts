@@ -65,6 +65,7 @@ const EXPECTED_AGENTS: Record<string, WorkDomain> = {
   'screenplay-general': 'screenplay',
   'screenplay-setting': 'screenplay',
   'screenplay-character': 'screenplay',
+  'screenplay-assets': 'screenplay',
   'screenplay-outline': 'screenplay',
   'screenplay-writer': 'screenplay',
   'screenplay-research': 'screenplay',
@@ -95,7 +96,7 @@ describe('出厂领域隔离契约', () => {
     }
   })
 
-  it('15 个内置代理人设齐全，代理 ID 与领域归属一致', async () => {
+  it('16 个内置代理人设齐全，代理 ID 与领域归属一致', async () => {
     const yaml = await readFile(join(repoRoot, 'defaults', 'agent-presets.yml'), 'utf-8')
     const parsed = parseAgentPresetsText(yaml)
     const ids = Object.keys(parsed.agents).sort()
@@ -103,7 +104,7 @@ describe('出厂领域隔离契约', () => {
     for (const id of ids) expect(agentDomainOf(id)).toBe(EXPECTED_AGENTS[id])
   })
 
-  it('技能绑定与工具绑定覆盖全部 15 个代理，技能绑定不跨领域', async () => {
+  it('技能绑定与工具绑定覆盖全部 16 个代理，技能绑定不跨领域', async () => {
     const skillBindings = JSON.parse(await readFile(join(agentsDir, 'skill-bindings.json'), 'utf-8')) as {
       bindings: Record<string, string[]>
     }
@@ -126,13 +127,42 @@ describe('出厂领域隔离契约', () => {
     }
   })
 
-  it('资产提取技能保持在剧本领域且只交付文字描述', async () => {
+  it('视觉资产独立代理：预设、目录归属与工具面均与角色设计代理分离', async () => {
+    const yaml = await readFile(join(repoRoot, 'defaults', 'agent-presets.yml'), 'utf-8')
+    const presets = parseAgentPresetsText(yaml)
+    expect(presets.agents['screenplay-assets']?.prefix).toContain('只负责为 AI 漫剧制作提取与维护可复用资产')
+    expect(presets.agents['screenplay-assets']?.prefix).toContain('绝不写情绪、性格')
+    expect(presets.agents['screenplay-character']?.prefix).not.toContain('视觉资产设计师')
+    expect(presets.agents['screenplay-character']?.prefix).toContain('不为造型服务')
+    const mapping = JSON.parse(await readFile(join(agentsDir, 'directory-mapping.json'), 'utf-8')) as {
+      screenplay: Record<string, string>
+    }
+    expect(mapping.screenplay['设计/角色设计/']).toBe('screenplay-character')
+    expect(mapping.screenplay['设计/视觉资产/']).toBe('screenplay-assets')
+    const tools = JSON.parse(await readFile(join(agentsDir, 'tool-bindings.json'), 'utf-8')) as {
+      bindings: Record<string, string[]>
+    }
+    expect(tools.bindings['screenplay-assets']).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'skill', 'ask_user_question']))
+    expect(tools.bindings['screenplay-assets']).not.toContain('generate_image')
+    expect(tools.bindings['screenplay-assets']).not.toContain('script')
+    const scopes = JSON.parse(await readFile(join(agentsDir, 'scope-matrix.json'), 'utf-8')) as Record<string, string>
+    expect(scopes['screenplay-assets']).toBe('novel')
+  })
+
+  it('视觉资产提取技能归属视觉资产代理且只交付文字描述', async () => {
     const dir = join(skillsDir, 'extract-visual-assets')
     const skill = await readFile(join(dir, 'SKILL.md'), 'utf-8')
-    expect(skill).toContain('## 外形描述')
-    expect(skill).toContain('## 音色描述')
+    expect(skill).toContain('只写镜头拍得到、麦克风录得到的客观事实')
+    expect(skill).toContain('同一个具体元素')
+    expect(skill).toContain('不要求') // 场景可见视角按需，不要求完整四周
+    expect(skill).toContain('禁止写')
     expect(skill).not.toContain('generate_image')
     expect(existsSync(join(dir, 'references'))).toBe(true)
+    const skillBindings = JSON.parse(await readFile(join(agentsDir, 'skill-bindings.json'), 'utf-8')) as {
+      bindings: Record<string, string[]>
+    }
+    expect(skillBindings.bindings['screenplay-assets']).toEqual(['extract-visual-assets'])
+    expect(skillBindings.bindings['screenplay-character']).not.toContain('extract-visual-assets')
     const manifest = JSON.parse(await readFile(join(dir, 'skill.json'), 'utf-8')) as { tools?: string[] }
     expect(manifest.tools).toEqual(['read', 'write'])
   })

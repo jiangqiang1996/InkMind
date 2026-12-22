@@ -51,7 +51,7 @@ const OFFICIAL_FILE_TOOLS = ['read', 'write', 'edit']
 /** dsh-tools 注册到代理工具面的内置工具（全局助手出厂绑定默认包含；与能力清单同名同能力时无需重复注册） */
 const DSH_TOOL_NAMES = [
   'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_patch', 'chapter_abort',
-  'script', 'run_skill_script', 'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles',
+  'script', 'run_skill_script', 'generate_image', 'count_words', 'get_writing_params', 'inspect_body', 'check_chapter_titles',
   'get_selection', 'humanize_text', 'detect_ai_text', 'rename_scan',
 ]
 

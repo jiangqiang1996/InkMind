@@ -2713,6 +2713,16 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
         if (fileOutputInstructionText) {
           agentCtx.systemPrompt.context({ name: 'inkmind:file-output', order: C().limits.fileOutputOrder, text: fileOutputInstructionText })
         }
+        // 剧本正文代理专属：写稿前先调用 get_writing_params 取当前生效的单集时长口径（结构化 JSON 真源）
+        if (identity?.agentId === C().agents.screenplayWriterId
+          && promptTools.includes('get_writing_params')
+          && C().writing.screenplayTimingInstruction) {
+          agentCtx.systemPrompt.context({
+            name: 'inkmind:screenplay-timing',
+            order: C().limits.screenplayTimingPolicyOrder,
+            text: C().writing.screenplayTimingInstruction,
+          })
+        }
         // 会话门控一次合流：绑定清单之外的工具、图像、技能、问答、toolsHidden 与调用方
         // denyTools 全部进入同一份 restrict + identity 名单，官方子代理桥据此逐层继承。
         // setup 时刻的注册表是最终形态（装配期已算好的绑定清单在此与它复核一次，
