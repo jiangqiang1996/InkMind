@@ -425,6 +425,11 @@ describe('模板与节点预设按领域隔离', () => {
     expect(script.instruction).toContain('副词')
     expect(script.instruction).toContain('单场落点')
     expect(script.instruction).toContain('神态与肢体行为')
+    expect(script.instruction).toContain('造型按跨集去重')
+    expect(script.instruction).toContain('全剧首次出场')
+    expect(script.instruction).toContain('只写变化项')
+    expect(review.instruction).toContain('重复声明了前集已交代且未变化的造型/声线')
+    expect(review.instruction).toContain('跨集已声明且无变化的造型/声线未重复声明')
     expect(script.instruction).not.toContain('总纲、角色表、视觉资产')
     const outline = promptNode('p-outline')
     expect(outline.instruction).toContain('不作为总纲输入')
@@ -445,6 +450,7 @@ describe('模板与节点预设按领域隔离', () => {
     expect(judge.instruction).toContain('形容词')
     expect(judge.instruction).toContain('副词')
     expect(judge.instruction).toContain('单场落点')
+    expect(judge.instruction).toContain('跨集已声明且无变化的造型/声线未重复声明')
     expect(template.description).toContain('视觉资产提取')
     expect(template.description).toContain('独立视觉资产代理')
     expect(template.description).toContain('单集时长硬约束')
@@ -480,6 +486,7 @@ describe('模板与节点预设按领域隔离', () => {
     // 连续性台账是剧本的下游：冲突时只改台账，不改剧本
     expect(instructionOf('p-continuity')).toContain('只修改台账以兼容上游')
     expect(instructionOf('p-continuity')).toContain('不改写剧本正文或上游文件')
+    expect(instructionOf('p-continuity')).toContain('造型/声线基线')
     expect(instructionOf('d-continuity-judge')).toContain('只要求修改连续性台账')
 
     // 视觉资产是最终下游产物：只修改视觉资产以兼容角色设计、设定与剧本，不反向修改上游
@@ -527,6 +534,7 @@ describe('模板与节点预设按领域隔离', () => {
     expect(screenplayWriter.instruction).toContain('形容词')
     expect(screenplayWriter.instruction).toContain('副词')
     expect(screenplayWriter.instruction).toContain('单场落点')
+    expect(screenplayWriter.instruction).toContain('造型跨集去重')
   })
 })
 
