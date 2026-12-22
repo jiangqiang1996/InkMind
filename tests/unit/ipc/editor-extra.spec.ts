@@ -13,7 +13,7 @@
  * 一并删除，本文件不再有对应分支；路径台账登记只落版本仓库，不再改写提案目标路径。
  */
 import { join } from 'node:path'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdir as fsMkdir, mkdtemp, rm as fsRm, writeFile as fsWriteFileReal } from 'node:fs/promises'
 import { hashString } from '../../../src/shared/hash.js'
 import { tmpdir } from 'node:os'
@@ -1267,6 +1267,32 @@ describe('registerEditorIpc 补充覆盖', () => {
       mockGetNovelRecord.mockResolvedValue({ id: 'novel-1', name: '我的书' })
       mockShowSaveDialogFor.mockResolvedValue({ canceled: true })
       await expect(handler({ sender: {} }, { path: SCRIPT_REL, format: 'txt' })).resolves.toEqual({ canceled: true })
+    })
+
+    it('全剧导出：枚举 剧本/ 全部集按集号排序合并，跳过空集并返回集数', async () => {
+      const handler = getHandler(C().ipcChannels.EDITOR_EXPORT_SCRIPT)
+      await fsWriteFileReal(join(dir, '剧本/0002-转折.script'), '〔集〕第2集 转折\n\n场1 外景 街头 日\n乙：第二集。\n', 'utf-8')
+      await fsWriteFileReal(join(dir, '剧本/0010-空.script'), '〔集〕第10集 空\n', 'utf-8')
+      // dir-listing 走真实 readdir（本 spec 为 catalog 用例 mock 了 readdir）
+      mockReaddir.mockImplementation((target: string, options: unknown) => Promise.resolve(readdirSync(target, options as { withFileTypes: true })))
+      try {
+        const out = join(dir, 'out-all.txt')
+        mockShowSaveDialogFor.mockResolvedValue({ canceled: false, filePath: out })
+        await expect(handler({ sender: {} }, { all: true, format: 'txt' }))
+          .resolves.toMatchObject({ canceled: false, success: true, format: 'txt', episodeCount: 2 })
+        const text = readFileSync(out, 'utf-8')
+        expect(text).toContain('共 2 集')
+        expect(text.indexOf('第1集 夜雨')).toBeLessThan(text.indexOf('第2集 转折'))
+        expect(text).not.toContain('第10集 空')
+        // all 模式下没有可导出的集：弹保存框前报错
+        await fsRm(join(dir, '剧本'), { recursive: true, force: true })
+        await fsMkdir(join(dir, '剧本'), { recursive: true })
+        await expect(handler({ sender: {} }, { all: true, format: 'txt' })).rejects.toThrow('剧本目录为空')
+        // path 与 all 互斥
+        await expect(handler({ sender: {} }, { path: SCRIPT_REL, all: true, format: 'txt' })).rejects.toThrow('二选一')
+      } finally {
+        mockReaddir.mockReset()
+      }
     })
 
     it('血缘：来源文件同步/变更/缺失/未记录版本', async () => {

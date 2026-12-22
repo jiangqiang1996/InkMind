@@ -16,8 +16,8 @@ import { resolveProjectWritingParams, saveProjectWritingParams } from '../settin
 import { projectKindOfEvent as resolveEventProjectKind } from './project-kind-of.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
-import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
-import { scriptToHtml, scriptToText } from '../../shared/script-export.js'
+import { isScriptPath, parseScript, parseScriptUnitNumber, scriptDisplayTitle, type ScriptLinkRef } from '../../shared/script-format.js'
+import { scriptToHtml, scriptToText, scriptsToHtml, scriptsToText, type ScriptExportUnit } from '../../shared/script-export.js'
 import { scriptLineageRefStatus, type ScriptLineageRefStatus } from '../../shared/script-lineage.js'
 import { hashString } from '../../shared/hash.js'
 import { loadVersionRepository } from '../agent/version-repository-loader.js'
@@ -27,6 +27,7 @@ import { getWorkspaceRoot, getAppConfigPath } from '../fs/workspace-init.js'
 import { getNovelRecord } from '../fs/novel-ops.js'
 import { sanitizeFileName } from '../fs/transfer.js'
 import { collectBookChapters, writeBookTxt } from '../fs/book-export.js'
+import { listScriptFiles } from '../fs/dir-listing.js'
 import { showSaveDialogFor } from './workspace.js'
 import type { FileTreeNodeData } from '../../shared/types/index.js'
 import { requireRecord, requireString, requireLiteralString, requireRelativePath as validateRelativePath } from './validation.js'
@@ -425,27 +426,50 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     return { canceled: false as const, success: true, path: save.filePath, chapterCount: chapters.length }
   })
 
-  // EP-02-export-script：导出单集/单幕剧本（TXT / 可打印 HTML / PDF，标题页与场次版式共用 shared/script-export）
+  // EP-02-export-script：导出单集/单幕剧本或全剧（TXT / 可打印 HTML / PDF，标题页与场次版式共用 shared/script-export）
+  // all=true 枚举顶层 剧本/ 下全部 .script 按集号排序合并为一个文件；path 单集导出保持原有行为
   ipcMain.handle(C().ipcChannels.EDITOR_EXPORT_SCRIPT, async (event, data: unknown) => {
     const cwd = windowManager.getNovelCwdByEvent(event)
     if (!cwd) throw new Error('小说窗口未打开')
     const novelId = windowManager.getNovelIdByWebContents(event.sender)
     if (!novelId) throw new Error('小说窗口未打开')
     const input = requireRecord(data, '导出剧本参数无效')
-    const scriptPath = requireRelativePath(input.path, '剧本路径无效')
-    if (!isScriptPath(scriptPath)) throw new Error(`只能导出 ${C().dirNames.screenplayBody}/ 下的 .script 文件`)
     const format = input.format
     if (format !== 'txt' && format !== 'html' && format !== 'pdf') throw new Error('导出格式无效')
+    const all = input.all === true
+    const singlePath = input.path === undefined ? null : requireRelativePath(input.path, '剧本路径无效')
+    if (all === (singlePath !== null)) throw new Error('导出剧本参数无效：path 与 all 只能二选一')
+    if (singlePath !== null && !isScriptPath(singlePath)) throw new Error(`只能导出 ${C().dirNames.screenplayBody}/ 下的 .script 文件`)
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
     const novel = await getNovelRecord(root, novelId, getAppConfigPath())
     if (!novel) throw new Error('小说不存在')
-    const content = await readScriptTextCapped(resolveEntryAbsPath(cwd, scriptPath).absPath, '剧本文件过大，无法导出')
-    const doc = parseScript(content, { fileName: basename(scriptPath) })
-    if (doc.scenes.length === 0) throw new Error('剧本没有任何场次，无法导出')
     const author = novel.author?.trim() || ''
-    const stem = basename(scriptPath, extname(scriptPath))
-    const base = sanitizeFileName(stem, novelId)
+    // 全剧：枚举 剧本/ 下全部 .script（含分组子目录）按集号自然序；单集：只导这一个文件
+    const relPaths = all
+      ? [...new Set(await listScriptFiles(cwd, C().dirNames.screenplayBody))]
+        .filter(isScriptPath)
+        .sort((a, b) => {
+          const na = parseScriptUnitNumber(basename(a)) ?? Number.MAX_SAFE_INTEGER
+          const nb = parseScriptUnitNumber(basename(b)) ?? Number.MAX_SAFE_INTEGER
+          return na === nb ? a.localeCompare(b, 'zh-Hans-CN') : na - nb
+        })
+      : [singlePath as string]
+    if (relPaths.length === 0) throw new Error('剧本目录为空，没有可导出的集')
+    const units: ScriptExportUnit[] = []
+    for (const relPath of relPaths) {
+      const content = await readScriptTextCapped(resolveEntryAbsPath(cwd, relPath).absPath, '剧本文件过大，无法导出')
+      const doc = parseScript(content, { fileName: basename(relPath) })
+      if (doc.scenes.length === 0) {
+        if (!all) throw new Error('剧本没有任何场次，无法导出')
+        continue
+      }
+      units.push({ doc, title: scriptDisplayTitle(doc, basename(relPath)) })
+    }
+    if (units.length === 0) throw new Error('剧本没有任何场次，无法导出')
+    const base = all
+      ? sanitizeFileName(`${novel.name}-全剧`, novelId)
+      : sanitizeFileName(basename(singlePath as string, extname(singlePath as string)), novelId)
     const formats = {
       txt: { extension: 'txt', name: '剧本文本' },
       html: { extension: 'html', name: '剧本网页' },
@@ -453,17 +477,23 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     } as const
     const target = formats[format]
     const save = await showSaveDialogFor(event, {
-      title: '导出剧本',
+      title: all ? '导出全剧' : '导出剧本',
       defaultPath: `${base}.${target.extension}`,
       filters: [{ name: target.name, extensions: [target.extension] }],
     })
     if (save.canceled || !save.filePath) return { canceled: true }
     if (format === 'txt') {
-      await writeTextAtomically(save.filePath, scriptToText(doc, { title: doc.header.title, author }))
+      await writeTextAtomically(save.filePath, all
+        ? scriptsToText(units, { title: novel.name, author })
+        : scriptToText(units[0].doc, { title: units[0].doc.header.title, author }))
     } else if (format === 'html') {
-      await writeTextAtomically(save.filePath, scriptToHtml(doc, { title: doc.header.title, author }))
+      await writeTextAtomically(save.filePath, all
+        ? scriptsToHtml(units, { title: novel.name, author })
+        : scriptToHtml(units[0].doc, { title: units[0].doc.header.title, author }))
     } else {
-      const html = scriptToHtml(doc, { title: doc.header.title, author })
+      const html = all
+        ? scriptsToHtml(units, { title: novel.name, author })
+        : scriptToHtml(units[0].doc, { title: units[0].doc.header.title, author })
       try {
         const pdf = await renderScriptPdf(html)
         // 二进制 PDF 同样走临时文件 + rename：生成/落盘中失败不截断既有导出文件
@@ -480,7 +510,7 @@ export function registerEditorIpc(windowManager: WindowManager): void {
         throw error
       }
     }
-    return { canceled: false as const, success: true, path: save.filePath, format }
+    return { canceled: false as const, success: true, path: save.filePath, format, episodeCount: units.length }
   })
 
   // EP-02-script-lineage：剧本〔改编自〕/〔已小说化〕血缘状态（源文件是否存在/是否已变化）

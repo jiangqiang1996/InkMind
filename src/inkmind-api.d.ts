@@ -261,9 +261,9 @@ declare global {
       deleteEntry: (data: { path: string }) => Promise<{ success: boolean }>
       /** 整书导出为单 txt（保存对话框由主进程弹出，取消返回 canceled） */
       exportBook: () => Promise<ExportBookResponse>
-      /** 导出单集/单幕剧本：txt/html/pdf；保存对话框由主进程弹出 */
-      exportScript: (data: { path: string; format: 'txt' | 'html' | 'pdf' }) => Promise<
-        { canceled: true } | { canceled: false; success: boolean; path: string; format: 'txt' | 'html' | 'pdf' }
+      /** 导出剧本：单集（path）或全剧（all=true 合并 剧本/ 下全部 .script）；txt/html/pdf；保存对话框由主进程弹出 */
+      exportScript: (data: { path: string; all?: never; format: 'txt' | 'html' | 'pdf' } | { path?: never; all: true; format: 'txt' | 'html' | 'pdf' }) => Promise<
+        { canceled: true } | { canceled: false; success: boolean; path: string; format: 'txt' | 'html' | 'pdf'; episodeCount: number }
       >
       /** 剧本血缘状态：〔改编自〕与〔已小说化〕的源文件是否存在、内容指纹是否已变化 */
       scriptLineage: (data: { path: string; content?: string }) => Promise<{
