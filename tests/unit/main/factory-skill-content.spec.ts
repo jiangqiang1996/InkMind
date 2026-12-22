@@ -1103,6 +1103,31 @@ describe('角色设计目的导向与视觉资产可观察边界', () => {
     }
   })
 
+  it('跨集造型与声线去重：全剧首次出场写全，后续集不重复、变化只写变化项', async () => {
+    const terms = ['全剧首次出场', '不重复', '换装', '年龄跨度', '声线变化', '只写变化']
+    for (const id of ['write-script', 'adapt-to-script', 'script-doctor']) {
+      const { body } = await readSkill(id)
+      for (const term of terms) {
+        expect(body, `${id} 应含「${term}」`).toContain(term)
+      }
+    }
+    const scriptWhole = C().fileOutputInstructions.scriptWhole
+    const policy = C().writing.screenplayWritingPolicyInstruction
+    const seed = C().paths.workspaceInstructionsSeedTemplates.screenplay
+    for (const [label, text] of [['scriptWhole', scriptWhole], ['policy', policy], ['seed', seed]] as const) {
+      for (const term of ['跨集', '全剧首次出场', '不重复', '变化项']) {
+        expect(text, `${label} 应含「${term}」`).toContain(term)
+      }
+    }
+    const promptsDir = join(repoRoot, 'defaults', 'external-mcp', 'prompts')
+    for (const file of ['write-script.md', 'adapt-screenplay.md', 'workspace-guide.md', 'check-screenplay.md', 'create-screenplay.md']) {
+      const text = await readFile(join(promptsDir, file), 'utf-8')
+      expect(text, file).toContain('不重复')
+    }
+    const presets = parseAgentPresetsText(await readBundledAgentPresets())
+    expect(presets.agents['screenplay-writer']!.prefix).toContain('跨集去重')
+  })
+
   it('宿主注入规则与项目指令：单集时长为唯一硬约束，角色设计不强制完整声线，正文造型保持自包含', async () => {
     const novelSeed = C().paths.workspaceInstructionsSeedTemplates.novel
     const screenplaySeed = C().paths.workspaceInstructionsSeedTemplates.screenplay

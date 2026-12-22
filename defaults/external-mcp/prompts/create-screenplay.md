@@ -6,6 +6,6 @@
 4. 回执会给出 `novelId`、`kind`、`novelPath`、`projectInstructionsPath`、`globalInstructionsPath` 与 `context`。把 `novelId` 记在当前对话上下文；后续所有作品级工具都必须带它。
 5. 调用 `get_novel_layout({ novelId: novelId })`，并用 `get_instructions` 读该项目的 `AGENTS.md`，按项目指令继续。
 
-后续流程见对应流程提示词：剧本设定与角色表 `inkmind_build_screenplay_setting`，角色设计 `inkmind_build_screenplay_characters`，总纲/集纲 `inkmind_build_screenplay_outline`，逐场写剧本 `inkmind_write_script`，校验 `inkmind_check_screenplay`，小说改编剧本 `inkmind_adapt_screenplay`，剧本小说化 `inkmind_novelize_screenplay`（也可直接使用 MCP Prompts）。剧本项目目录与小说同构（顶层为 设计/ 总纲/ 集纲/ 剧本/ 伏笔/ 资料库/），详细目录、设定真源与格式契约以项目 AGENTS.md 与 `get_novel_layout` 回执为准：单集总时长区间是唯一硬约束，单场时长仅自动估算展示，字数与场数只统计；角色设计只写对剧本有用的内容（通用年龄阶段、可选性格、显著外貌按需，不写造型清单或强制完整声线），视觉资产由独立代理在剧本完成后提取；本集首次出场角色写 `造型：` 时须自包含可拍外形与可听音色；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份，不堆生僻词与解释腔。
+后续流程见对应流程提示词：剧本设定与角色表 `inkmind_build_screenplay_setting`，角色设计 `inkmind_build_screenplay_characters`，总纲/集纲 `inkmind_build_screenplay_outline`，逐场写剧本 `inkmind_write_script`，校验 `inkmind_check_screenplay`，小说改编剧本 `inkmind_adapt_screenplay`，剧本小说化 `inkmind_novelize_screenplay`（也可直接使用 MCP Prompts）。剧本项目目录与小说同构（顶层为 设计/ 总纲/ 集纲/ 剧本/ 伏笔/ 资料库/），详细目录、设定真源与格式契约以项目 AGENTS.md 与 `get_novel_layout` 回执为准：单集总时长区间是唯一硬约束，单场时长仅自动估算展示，字数与场数只统计；角色设计只写对剧本有用的内容（通用年龄阶段、可选性格、显著外貌按需，不写造型清单或强制完整声线），视觉资产由独立代理在剧本完成后提取；全剧首次出场角色写 `造型：` 时须自包含可拍外形与可听音色，后续集不重复前集已声明且未变化的造型/声线、变化只写变化项；台词与全部语言通俗易懂、口语自然，用词、称谓与语气符合剧本设定的时代语境与角色身份，不堆生僻词与解释腔。
 
 来源作品只读：禁止直接修改原小说或原剧本；所有改编产物只写入新建项目的目录。
