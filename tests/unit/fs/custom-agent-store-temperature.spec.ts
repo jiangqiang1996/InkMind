@@ -58,6 +58,19 @@ describe('saveCustomAgent 温度字段', () => {
     expect(await listCustomAgents(dir)).toEqual([])
   })
 
+  it('Anthropic 协议模型的温度上限为 1：越界中文拒绝，边界值放行', async () => {
+    await writeFile(join(dir, C().paths.modelsFile), JSON.stringify({
+      providers: [{ id: 'claude', api: 'anthropic-messages', models: [{ id: 'sonnet' }] }],
+    }), 'utf-8')
+    const expected = MESSAGES.invalidTemperature
+      .replace('{min}', String(min))
+      .replace('{max}', '1')
+    await expect(saveCustomAgent(dir, draft({ modelId: 'claude:sonnet', temperature: 1.5 }) as never))
+      .rejects.toThrow(expected)
+    const saved = await saveCustomAgent(dir, draft({ modelId: 'claude:sonnet', temperature: 1 }) as never)
+    expect(saved.temperature).toBe(1)
+  })
+
   it('重命名时清空温度即从记录上移除该键', async () => {
     await saveCustomAgent(dir, draft({ temperature: 1.1 }) as never)
     const renamed = await saveCustomAgent(dir, draft({ id: 'renamed-agent', temperature: undefined }) as never, 'my-agent')

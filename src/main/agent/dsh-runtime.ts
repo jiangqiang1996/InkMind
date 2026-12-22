@@ -37,7 +37,7 @@ import { rememberCallIdentity } from './fs-context.js'
 import { readModelsFile, readBindingsFile, DEEPSEEK_NATIVE_API, DEEPSEEK_NATIVE_ROUTE_ID, type ProviderEntry, type ProviderModelEntry } from '../fs/models-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C } from '../../shared/app-config.js'
-import { normalizeAgentTemperature } from '../../shared/model-temperature.js'
+import { normalizeAgentTemperature, clampTemperatureForApi } from '../../shared/model-temperature.js'
 import { installAgentTemperature } from './agent-temperature.js'
 import type { TaskReadGrant } from './task-read-grant.js'
 import { loadApiKeys } from '../fs/local-credentials.js'
@@ -2008,11 +2008,17 @@ export function parseModelRef(modelRef: string, errors?: DshRuntimeErrorMessages
  * 解析代理的 provider/model 引用、思考档位偏好与采样温度（errors 覆盖默认错误文案）。
  *  modelOverride 传入时跳过绑定文件直用覆盖值（临时切换模型入口）：档位按「跟随目录默认」处理
  *  （临时换模型的用户没同时选档，让目录默认档生效比沿用上一个模型的档更可预期）；
- *  温度属于代理本身、与模型无关，覆盖形态同样不携带温度（临时换模型不改代理的采样配置）。 */
+ *  温度属于代理本身、与模型无关，覆盖形态同样取该代理的温度（临时换模型不改采样配置）。 */
 async function resolveAgentModelCall(agentDir: string, agentId?: string, errors?: DshRuntimeErrorMessages, modelOverride?: string): Promise<{ provider: string; model: string; thinkingLevel?: string; temperature?: number }> {
   if (modelOverride !== undefined) {
     const route = parseModelRef(modelOverride, errors)
-    return { ...route }
+    // 覆盖形态不读绑定文件解析模型，但温度仍从代理配置取（温度属于代理、与模型无关）；
+    // 两个来源都是宽容读取，缺失/损坏自然归到未设置
+    const binding = await readBindingsFile(join(agentDir, C().paths.modelBindingsFile))
+    const entry = agentId ? (binding.bindings ?? []).find(item => item?.agentId === agentId) : undefined
+    const custom = agentId && entry === undefined ? await findCustomAgent(agentDir, agentId) : null
+    const temperature = normalizeAgentTemperature(entry?.temperature ?? custom?.temperature)
+    return { ...route, ...(temperature === undefined ? {} : { temperature }) }
   }
   const messages = resolveErrorMessages(errors)
   // 宽容解析单一来源 readBindingsFile：文件可能被手工改成 null / bindings 非数组，一律按未配置处理
@@ -2085,7 +2091,8 @@ export async function resolveReviewRouteForAgent(
  * 生效引用逻辑与 createDshSession 的请求装配逐字同源（resolveAgentModelCall）：
  * 代理绑定条目优先，未绑定回退全局默认模型；两者皆无返回 null。
  * modelOverride 传入时预览该覆盖模型（临时切换入口；形态非法按未绑定处理并留痕）——
- * 与装配同口径，该形态不携带绑定级档位偏好与代理温度，档位只解出目录默认档。
+ * 与装配同口径，该形态不携带绑定级档位偏好，档位只解出目录默认档（温度不在预览字段内，
+ * 装配侧的温度仍取自代理配置）。
  * contextWindow 取值与 toProfile 注入 pi-ai 的口径一致：显式配置优先，
  * 未配置时经运行时 resolveModelInfo 解析（与请求装配读同一 catalog/路由默认）。
  * thinkingLevel 与请求装配走同一条真值表（resolveThinkingLevel + 同一次能力查询）：
@@ -2366,6 +2373,18 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   }
   const gateError = checkProviderRoute(modelCall.provider, providerConfig, modelCall.model, messages.missingProvider)
   if (gateError) throw new Error(gateError)
+  // 采样温度的协议上限（Anthropic 只接受 ≤1）：手改坏文件越界时在此钳制并留痕。
+  // 保存入口与设置界面已先行拦截，这里是必然 400 的值到达上游前的最后一道防线
+  const requestApi = resolveModelApi(
+    (Array.isArray(providerConfig.models) ? providerConfig.models : [])
+      .find(model => isValidModelEntry(model) && model.id === modelCall.model)?.api,
+    providerConfig.api,
+    C().app.apiTypes,
+  )
+  const temperature = clampTemperatureForApi(modelCall.temperature, requestApi)
+  if (temperature !== modelCall.temperature) {
+    console.warn(`[dsh-runtime] 代理温度 ${modelCall.temperature} 超出 ${requestApi} 协议上限，已钳制为 ${temperature}`)
+  }
   if (!apiKeys.has(modelCall.provider)) {
     // Key 非必填：官方目录供应商的 Key 可缺省（OAuth 记录 / 云凭据链 / ADC 等认证不走 auth.json），
     // 手工供应商同样允许匿名请求（本地 Ollama / LM Studio 等无需密钥的端点）——
@@ -2524,7 +2543,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
       ...(taskScopePolicyText ? { taskScopePolicyText } : {}),
       ...(readPolicyText ? { readPolicyText } : {}),
       // 代理采样温度：随身份下发，子代理身份桥同步继承（同一 agentId 的委派会话同温度）
-      ...(modelCall.temperature === undefined ? {} : { temperature: modelCall.temperature }),
+      ...(temperature === undefined ? {} : { temperature }),
       // 章节字数硬约束文本：静态政策（区间由 count_words / 写入回执自动核对），随身份下发供子代理同步复用
       ...(wordCountPolicyText ? { wordCountPolicyText } : {}),
       ...(fileOutputInstructionText ? { fileOutputInstructionText } : {}),
@@ -2657,9 +2676,8 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     ...(reasoningEffort === undefined ? {} : { reasoningEffort: dshLlm.ReasoningEffortId(reasoningEffort) }),
   }
   console.log(`[dsh-runtime] 会话思考档位：provider=${modelCall.provider} model=${modelCall.model} 档位能力=${reasoningCapability !== undefined} 偏好来源=${thinking.source} 绑定级=${modelCall.thinkingLevel ?? '(未设)'} 会话级=${options.thinkingLevel ?? '(未设)'} effort=${reasoningEffort ?? '(不注入)'}${thinking.degradedFrom ? ` 偏好漂移=${thinking.degradedFrom}` : ''}${thinking.cannotDisable ? ' 该模型无关闭档' : ''}`)
-  // 代理采样温度：装配期一次性取自代理配置（resolveAgentModelCall 已归一），随身份下发；
-  // 未设置即不注入（请求里不出现 temperature 键），上游不采信的场景由供应商自行处理
-  const temperature = modelCall.temperature
+  // 代理采样温度：装配期一次性取自代理配置（resolveAgentModelCall 已归一，并按协议上限钳制），
+  // 随身份下发；未设置即不注入（请求里不出现 temperature 键），上游不采信的场景由供应商自行处理
   console.log(`[dsh-runtime] 会话采样温度：provider=${modelCall.provider} model=${modelCall.model} 温度=${temperature ?? '(不注入)'}`)
   // 书名/作者名系统提示注入（封面图须把书名与作者文字渲染进画面）：书名/作者名经
   // getEffectiveNovelMeta 单一解析点（记录展示名 + 两级作者名回退；书号解耦后目录名是随机 ID，

@@ -124,13 +124,13 @@
           <template #feedback>仅可选择通用技能与当前领域技能。</template>
         </n-form-item>
         <n-form-item label="绑定模型">
-          <n-select v-model:value="draft.modelId" clearable :options="modelOptions" placeholder="使用默认模型" />
+          <n-select :value="draft.modelId" clearable :options="modelOptions" placeholder="使用默认模型" @update:value="handleModelChange" />
         </n-form-item>
         <n-form-item :label="settingsUi.temperatureLabel">
           <n-input-number
             :value="draft.temperature ?? null"
             :min="TEMPERATURE_RANGE.min"
-            :max="TEMPERATURE_RANGE.max"
+            :max="temperatureMax"
             :step="TEMPERATURE_RANGE.step"
             :placeholder="settingsUi.temperatureUnset"
             clearable
@@ -165,7 +165,7 @@ import type { CustomAgentRecord } from '@shared/types/plan-features'
 import { CAPABILITY_CATEGORIES, skillDomainAllowedForAgentDomain, skillDomainOf, type CapabilityCategory, type WorkDomain } from '@shared/work-kind'
 import { toolAllowedForDomain } from '@shared/tool-catalog'
 import { C } from '@shared/app-config'
-import { normalizeAgentTemperature } from '@shared/model-temperature'
+import { normalizeAgentTemperature, clampTemperatureForApi, temperatureRangeForApi } from '@shared/model-temperature'
 import { useCustomAgentsStore } from '../../stores/custom-agents'
 import { useSettingsStore } from '../../stores/settings'
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
@@ -253,6 +253,15 @@ const modelOptions = computed(() => settings.selectableModelOptions.map(model =>
   // main 侧 modelList 已把 id 拼成完整引用 providerId:modelId（与 BindingPanel/SettingsLayout 同口径），此处再拼前缀会得双前缀坏引用
   value: model.id,
 })))
+/** 模型引用的线协议：模型级覆盖优先，其次供应商级（未选模型即未知 → 全局取值域） */
+function apiForModelRef(modelId: string | null): string | undefined {
+  const model = settings.selectableModelOptions.find(item => item.id === modelId)
+  if (model === undefined) return undefined
+  return model.api ?? settings.providers.find(item => item.id === model.providerId)?.api
+}
+const temperatureApi = computed(() => apiForModelRef(draft.value.modelId))
+/** 温度输入框上限：协议硬约束（Anthropic ≤1）随所选模型变化 */
+const temperatureMax = computed(() => temperatureRangeForApi(temperatureApi.value).max)
 /** 打开时的表单快照：长人设指令/工具勾选误点 X/遮罩即丢，关闭前必须能看出「改过」 */
 let formBaseline = ''
 
@@ -296,7 +305,7 @@ function openEdit(agent: CustomAgentRecord) {
     tools: [...agent.tools],
     skills: [...agent.skills],
     modelId: agent.model.id,
-    temperature: agent.temperature,
+    temperature: clampTemperatureForApi(agent.temperature, apiForModelRef(agent.model.id)),
     domain: agent.domain,
   }
   pruneDraftSelections()
@@ -304,9 +313,16 @@ function openEdit(agent: CustomAgentRecord) {
   showForm.value = true
 }
 
-/** 温度变更：经主进程同一个归一函数（清空/越界一律归到未设置），界面与落盘口径一致 */
+/** 温度变更：经主进程同一个归一函数（清空/越界一律归到未设置），再按所选模型协议上限钳制，
+ *  界面与落盘口径一致 */
 function handleTemperature(value: number | null) {
-  draft.value.temperature = normalizeAgentTemperature(value)
+  draft.value.temperature = clampTemperatureForApi(normalizeAgentTemperature(value), temperatureApi.value)
+}
+
+/** 换模型：温度不清（代理级配置），但新模型协议上限可能更低，越界即钳制 */
+function handleModelChange(value: string | null) {
+  draft.value.modelId = value
+  draft.value.temperature = clampTemperatureForApi(draft.value.temperature, temperatureApi.value)
 }
 
 async function handleSave() {

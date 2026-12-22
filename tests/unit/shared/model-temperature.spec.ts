@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { C } from '../../../src/shared/app-config'
-import { applyRequestTemperature, normalizeAgentTemperature } from '../../../src/shared/model-temperature'
+import { applyRequestTemperature, clampTemperatureForApi, normalizeAgentTemperature, temperatureRangeForApi } from '../../../src/shared/model-temperature'
 
 describe('normalizeAgentTemperature', () => {
   it('取值域内的有限数原样返回', () => {
@@ -38,6 +38,27 @@ describe('normalizeAgentTemperature', () => {
     expect(step).toBeGreaterThan(0)
     expect(min).toBe(0)
     expect(max).toBe(2)
+  })
+})
+
+describe('temperatureRangeForApi / clampTemperatureForApi', () => {
+  it('未声明的协议沿用全局取值域（api 未知同口径）', () => {
+    const { min, max, step } = C().agents.temperature
+    expect(temperatureRangeForApi(undefined)).toEqual({ min, max, step })
+    expect(temperatureRangeForApi('openai-completions')).toEqual({ min, max, step })
+    expect(temperatureRangeForApi('no-such-api')).toEqual({ min, max, step })
+  })
+
+  it('Anthropic 协议上限为 1（上游硬约束，范围真源 constants maxByApi）', () => {
+    expect(temperatureRangeForApi('anthropic-messages').max).toBe(1)
+    expect(temperatureRangeForApi('anthropic-messages').min).toBe(C().agents.temperature.min)
+  })
+
+  it('越界按协议上限钳制，未设置保持未设置', () => {
+    expect(clampTemperatureForApi(1.5, 'anthropic-messages')).toBe(1)
+    expect(clampTemperatureForApi(0.7, 'anthropic-messages')).toBe(0.7)
+    expect(clampTemperatureForApi(1.5, 'openai-completions')).toBe(1.5)
+    expect(clampTemperatureForApi(undefined, 'anthropic-messages')).toBeUndefined()
   })
 })
 

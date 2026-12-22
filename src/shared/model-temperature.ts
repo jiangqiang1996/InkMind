@@ -13,6 +13,8 @@
 //    原样返回会让「已取消的温度」借种子复活，故删键是必需分支而非可选优化。
 // 3. 与思考档位（shared/model-thinking）是并列的第二维度：温度不随模型绑定变化，
 //    换模型/清空模型绑定都不清除它。
+// 4. 协议上限是上游硬约束：Anthropic 只接受 ≤1（且扩展思考下拒收），故取值域按线协议收窄
+//    （constants agents.temperature.maxByApi），保存入口与请求装配共用本模块的同一裁决。
 
 import { C } from './app-config.js'
 
@@ -28,6 +30,26 @@ export function normalizeAgentTemperature(value: unknown): number | undefined {
   const { min, max } = C().agents.temperature
   if (value < min || value > max) return undefined
   return value
+}
+
+/**
+ * 该线协议的采样温度取值域：协议级上限（constants agents.temperature.maxByApi）优先，
+ * 未声明的协议沿用全局取值域。api 未知（未绑定模型）即全局取值域。
+ */
+export function temperatureRangeForApi(api?: string): { min: number; max: number; step: number } {
+  const range = C().agents.temperature
+  const apiMax = api === undefined ? undefined : range.maxByApi?.[api]
+  return { min: range.min, max: apiMax ?? range.max, step: range.step }
+}
+
+/**
+ * 按协议上限收敛温度：超出即钳到该协议上限（上游对越界温度是必然的 400，
+ * 保存入口与界面已先行拦截，这里是手改坏文件时的最后一道防线）。
+ */
+export function clampTemperatureForApi(value: number | undefined, api?: string): number | undefined {
+  if (value === undefined) return undefined
+  const { min, max } = temperatureRangeForApi(api)
+  return Math.min(max, Math.max(min, value))
 }
 
 /**

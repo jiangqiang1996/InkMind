@@ -39,7 +39,10 @@
     "temperature": {
       "min": 0,
       "max": 2,
-      "step": 0.1
+      "step": 0.1,
+      "maxByApi": {
+        "anthropic-messages": 1
+      }
     },
     "labels": {
       "novel-general": "小说通用代理",
@@ -3153,12 +3156,13 @@
       "bindingsSaveFailed": "保存绑定失败",
       "saveBusy": "其他保存操作进行中，请稍后重试",
       "agentBindingEmpty": "暂无代理绑定数据",
-      "bindingsNote": "模型、思考档位与温度会立即保存，并应用于该代理新建的会话；档位选项来自该模型官方声明的可选档位，对话输入区可临时改本轮档位（不改这里的默认）。温度留空表示不注入，由供应商自行决定。",
+      "bindingsNote": "模型、思考档位与温度会立即保存，并应用于该代理新建的会话；档位选项来自该模型官方声明的可选档位，对话输入区可临时改本轮档位（不改这里的默认）。温度留空表示不注入，由供应商自行决定；Anthropic 协议模型温度上限为 1。",
       "bindingThinkingFollowDefault": "跟随默认模型的变体",
       "temperatureLabel": "温度",
       "temperatureUnset": "不设置",
-      "temperatureHint": "该代理每次模型请求的采样温度；留空 = 不注入，由供应商自行决定。部分模型开启深度思考后不采信温度。",
+      "temperatureHint": "该代理每次模型请求的采样温度；留空 = 不注入，由供应商自行决定。Anthropic 协议模型的温度上限为 1；部分模型开启深度思考后不采信甚至拒收温度。",
       "temperatureInvalid": "温度设置无效",
+      "temperatureInvalidForApi": "温度超出该模型协议的上限（最大 {max}）",
       "refresh": "刷新",
       "apiKeyKeepPlaceholder": "留空表示不修改",
       "modelContextWindowLabel": "上下文窗口",

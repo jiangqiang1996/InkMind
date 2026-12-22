@@ -947,6 +947,14 @@ function fireSessionEvent(agentCtx: AgentCtxFake, session: unknown, event: Recor
   agentCtx.fire('session/event', session, event)
 }
 
+/** 该 agentCtx 上注册的 agent/request waterfall 监听（温度注入点）：官方 selection 在测试里是桩，
+ *  这里取到的就是 installAgentTemperature 注册的那一个 */
+function requestWaterfall(agentCtx: AgentCtxFake): (payload: unknown, next: () => Promise<Record<string, unknown>>) => Promise<Record<string, unknown>> {
+  const listener = agentCtx.handlers.get('agent/request')?.[0]
+  if (!listener) throw new Error('agent/request 监听未注册')
+  return listener as never
+}
+
 const originalConstants = C()
 let logSpies: { log: Mock; info: Mock; warn: Mock; error: Mock }
 
@@ -1842,6 +1850,31 @@ describe('createDshSession modelOverride 临时覆盖', () => {
     const dir = nextDir()
     await expect(createDshSession({ agentDir: dir, cwd: '/ws/novel', modelOverride: 'ghost:m1' }))
       .rejects.toThrow('供应商 ghost 配置缺失')
+  })
+
+  it('临时覆盖模型仍保留代理温度（温度属于代理，与模型无关）', async () => {
+    setModels([providerEntry(), providerEntry({ id: 'moonshot', name: '月之暗面', models: [{ id: 'kimi' }] })])
+    setBindings({
+      defaultModelId: 'deepseek:deepseek-chat',
+      bindings: [{ agentId: 'novel-writer', modelId: 'deepseek:deepseek-chat', temperature: 0.7 }],
+    })
+    setApiKeys({ deepseek: 'k1', moonshot: 'k2' })
+    const { agentCtx } = await openSession({ modelOverride: 'moonshot:kimi' })
+    await expect(requestWaterfall(agentCtx)({}, async () => ({ provider: 'moonshot', model: 'kimi' })))
+      .resolves.toEqual({ provider: 'moonshot', model: 'kimi', temperature: 0.7 })
+  })
+
+  it('手改越界的 Anthropic 温度在装配期钳到协议上限并留痕', async () => {
+    setModels([providerEntry({ id: 'claude', api: 'anthropic-messages', models: [{ id: 'sonnet' }] })])
+    setBindings({
+      defaultModelId: 'claude:sonnet',
+      bindings: [{ agentId: 'novel-writer', modelId: 'claude:sonnet', temperature: 1.5 }],
+    })
+    setApiKeys({ claude: 'k1' })
+    const { agentCtx } = await openSession()
+    await expect(requestWaterfall(agentCtx)({}, async () => ({ provider: 'claude', model: 'sonnet' })))
+      .resolves.toEqual({ provider: 'claude', model: 'sonnet', temperature: 1 })
+    expect(logSpies.warn).toHaveBeenCalledWith(expect.stringContaining('超出 anthropic-messages 协议上限'))
   })
 })
 
