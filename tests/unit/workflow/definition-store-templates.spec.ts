@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: vi.fn() }))
 
-import { createWorkflow } from '../../../src/main/workflow/definition-store.js'
+import { createWorkflow, updateWorkflow } from '../../../src/main/workflow/definition-store.js'
 import { listWorkflows } from '../../../src/main/workflow/definition-store.js'
 import {
   endWorkflowStart,
@@ -59,6 +59,24 @@ describe('createWorkflow 模板创建', () => {
       novelId: 'nv-1', name: '自定义描述', templateId: 'novel-short', description: '保留我的描述', projectKind: 'novel', agentDir,
     })
     expect(custom.description).toBe('保留我的描述')
+  })
+
+  it('模板参数复制进定义；更新可整表覆盖与清空，非法参数拒绝', async () => {
+    const definition = await createWorkflow(cwd, {
+      novelId: 'nv-1', name: '带参数模板', templateId: 'novel-short', projectKind: 'novel', agentDir,
+    })
+    expect(definition.parameters?.map(parameter => parameter.key)).toEqual(['topic', 'audience', 'style'])
+    const updated = await updateWorkflow(cwd, {
+      novelId: 'nv-1', workflowId: definition.id,
+      parameters: [{ key: 'topic', label: '选题', required: true }],
+    })
+    expect(updated.parameters).toEqual([{ key: 'topic', label: '选题', required: true }])
+    const cleared = await updateWorkflow(cwd, { novelId: 'nv-1', workflowId: definition.id, parameters: [] })
+    expect(cleared.parameters).toBeUndefined()
+    await expect(updateWorkflow(cwd, {
+      novelId: 'nv-1', workflowId: definition.id, parameters: [{ key: 'item', label: '保留名' }],
+    })).rejects.toThrow('保留占位符')
+    expect((await listWorkflows(cwd, 'nv-1')).find(item => item.id === definition.id)?.parameters).toBeUndefined()
   })
 })
 

@@ -72,6 +72,7 @@ function isRun(value: unknown): value is WorkflowRun {
     && typeof run.startedAt === 'string'
     && typeof run.status === 'string'
     && RUN_STATUSES.includes(run.status)
+    && (run.params === undefined || (isRecord(run.params) && Object.values(run.params).every(value => typeof value === 'string')))
     && isRecord(run.nodeStates)
     && Object.values(run.nodeStates).every(isNodeState)
     && Array.isArray(run.transitions)

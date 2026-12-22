@@ -189,13 +189,15 @@ describe('节点提示词组装', () => {
     instruction: '检查 {{item}} 是否满足 {{input}}',
   }
 
-  it('buildPromptNodePrompt：起点/执行节点/写入与只读规则/运行输入替换', () => {
-    const start = buildPromptNodePrompt({ node: promptNode, runInput: '本次要求' })
+  it('buildPromptNodePrompt：起点/执行节点/写入与只读规则/运行输入替换/运行参数段', () => {
+    const start = buildPromptNodePrompt({ node: promptNode, runInput: '本次要求', params: { topic: '雨夜剑客', style: '' } })
     expect(start).toContain('【无人值守执行规则】')
     expect(start).toContain('按 本次要求 写 {{item}}')
     expect(start).toContain('本次运行补充要求】\n本次要求')
     expect(start).toContain('没有上游交接内容')
     expect(start).toContain('本节点为写入模式，允许写入的产物路径：正文/{{item}}.txt')
+    expect(start).toContain('【运行参数】\n- topic：雨夜剑客')
+    expect(start).not.toContain('style：')
     const readonly = buildPromptNodePrompt({ node: { ...promptNode, outputMode: 'readonly', writes: [], instruction: '' } })
     expect(readonly).toContain('本节点为只读模式')
     expect(readonly).toContain('【任务输入｜本次运行补充要求】\n（无）')
@@ -260,6 +262,7 @@ describe('节点提示词组装', () => {
     const text = buildDecisionNodePrompt({
       node: decisionNode,
       runInput: '本轮',
+      params: { topic: '雨夜剑客' },
       previousVerdicts: [verdict()],
       incoming: {
         when: 'always',
@@ -274,6 +277,7 @@ describe('节点提示词组装', () => {
     expect(text).toContain('检查 {{item}} 是否满足 本轮')
     expect(text).toContain('【历史判断结论】')
     expect(text).toContain('第 1 次判断')
+    expect(text).toContain('【运行参数】\n- topic：雨夜剑客')
     expect(text).toContain('【输出格式】')
     expect(text).toContain('摘录：摘录')
     const start = buildDecisionNodePrompt({ node: { ...decisionNode, instruction: '' } })

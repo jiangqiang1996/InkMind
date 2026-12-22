@@ -896,6 +896,9 @@ export interface IpcChannelNames {
   WORKFLOW_NODE_SETTLED: string
   WORKFLOW_TRANSITION: string
   WORKFLOW_COMPLETE: string
+  WORKFLOW_NODE_TEMPLATES_LIST: string
+  WORKFLOW_NODE_TEMPLATES_SAVE: string
+  WORKFLOW_NODE_TEMPLATES_DELETE: string
   GLOBAL_CHAT: string
   GLOBAL_SWITCH_AGENT: string
   GLOBAL_LIST_AGENTS: string
@@ -1181,6 +1184,8 @@ interface PathConfig {
   backgroundTasksDir: string
   /** 工作流定义目录名（小说 .inkmind/ 下） */
   workflowsDir: string
+  /** 自定义节点模板文件名（工作空间 .inkmind/ 下） */
+  workflowNodeTemplatesFile: string
   /** 全局工作空间日志目录名（工作空间根下） */
   logsDir: string
   /** 三区域字号文件名（.inkmind/ 下） */
@@ -1496,6 +1501,18 @@ interface WorkflowConfig {
   writesMaxLength: number
   loopItemsMaxLength: number
   loopItemMaxLength: number
+  /** 单个工作流的参数定义数量上限 */
+  parametersMaxLength: number
+  /** 参数 key（占位符名）长度上限 */
+  parameterKeyMaxLength: number
+  /** 参数显示名称长度上限 */
+  parameterLabelMaxLength: number
+  /** 参数说明长度上限 */
+  parameterDescriptionMaxLength: number
+  /** 单次运行单个参数值长度上限 */
+  parameterValueMaxLength: number
+  /** 自定义节点模板数量上限 */
+  nodeTemplateMaxCount: number
   attemptLimit: number
   /** 中止运行等待引擎收口的上限（毫秒）；超时只留痕并返回，避免 IPC 永久悬挂 */
   abortTimeoutMs: number

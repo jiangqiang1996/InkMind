@@ -7,6 +7,7 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import type { WorkflowRun } from '../../shared/types/workflow.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
+import { resolveWorkflowParameterValues } from '../../shared/workflow/parameters.js'
 import { isImportBusy } from '../agent/import-staging.js'
 import { writeLog } from '../logger.js'
 import { requireSafeId } from '../ipc/validation.js'
@@ -63,7 +64,7 @@ function validateRunInput(value: unknown): string | undefined {
 
 export async function startWorkflow(
   context: WorkflowCommandContext,
-  input: { workflowId: string; input?: unknown },
+  input: { workflowId: string; input?: unknown; params?: unknown },
 ): Promise<{ runId: string; handle: ActiveWorkflowEntry }> {
   return withWorkflowStartLock(context.novelId, async () => {
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
@@ -74,6 +75,7 @@ export async function startWorkflow(
     const parsed = parseWorkflowGraph(workflow.graph)
     if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流图无效')
     await assertWorkflowAgentsRegistered(context.agentDir, parsed.graph, context.projectKind)
+    const params = resolveWorkflowParameterValues(workflow.parameters, input.params)
     const runId = newWorkflowRunId()
     const run = createFreshRun({
       runId,
@@ -82,6 +84,7 @@ export async function startWorkflow(
       workflowName: workflow.name,
       graph: parsed.graph,
       ...(runInput !== undefined ? { input: runInput } : {}),
+      ...(params !== undefined ? { params } : {}),
     })
     await writeGraphSnapshot(context.cwd, runId, parsed.graph)
     await writeRun(context.cwd, run)

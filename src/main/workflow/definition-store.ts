@@ -9,10 +9,12 @@ import {
   WORKFLOW_SCHEMA_VERSION,
   type WorkflowDefinition,
   type WorkflowGraph,
+  type WorkflowParameter,
   type WorkflowViewport,
 } from '../../shared/types/workflow.js'
 import { agentDomainOf, type WorkKind } from '../../shared/work-kind.js'
 import { normalizeWorkflowViewport, parseWorkflowGraph, starterWorkflowGraph, workflowDefaultAgentId } from '../../shared/workflow/graph.js'
+import { normalizeWorkflowParameters } from '../../shared/workflow/parameters.js'
 import { getWorkflowTemplate } from '../../shared/workflow/templates.js'
 import { writeJson } from '../fs/json-ops.js'
 import { listCustomAgents } from '../fs/custom-agent-store.js'
@@ -55,6 +57,12 @@ function parseRecord(raw: unknown, novelId: string, fileHint?: string): Workflow
     const description = validateDescription(record.description)
     const parsed = parseWorkflowGraph(record.graph)
     if (!parsed.graph) return null
+    let parameters: WorkflowParameter[] | undefined
+    if (record.parameters !== undefined) {
+      const normalized = normalizeWorkflowParameters(record.parameters)
+      if (normalized.errors.length > 0) return null
+      if (normalized.parameters.length > 0) parameters = normalized.parameters
+    }
     let viewport: WorkflowViewport | undefined
     if (record.viewport !== undefined) {
       const normalized = normalizeWorkflowViewport(record.viewport)
@@ -68,6 +76,7 @@ function parseRecord(raw: unknown, novelId: string, fileHint?: string): Workflow
       name,
       ...(description !== undefined ? { description } : {}),
       graph: parsed.graph,
+      ...(parameters ? { parameters } : {}),
       ...(viewport ? { viewport } : {}),
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -130,6 +139,7 @@ export async function createWorkflow(
   const now = new Date().toISOString()
   let graph = starterWorkflowGraph(input.projectKind)
   let description = input.description === undefined ? undefined : validateDescription(input.description)
+  let parameters: WorkflowParameter[] | undefined
   if (input.templateId !== undefined) {
     const template = getWorkflowTemplate(input.templateId)
     if (!template) throw new Error('工作流模板不存在')
@@ -140,6 +150,11 @@ export async function createWorkflow(
     if (!parsed.graph) throw new Error(parsed.errors[0] ?? '工作流模板图无效')
     graph = parsed.graph
     if (description === undefined) description = template.description
+    if (template.parameters && template.parameters.length > 0) {
+      const normalized = normalizeWorkflowParameters(template.parameters)
+      if (normalized.errors.length > 0) throw new Error(normalized.errors[0] ?? '工作流模板参数无效')
+      parameters = normalized.parameters
+    }
   }
   await assertWorkflowAgentsRegistered(input.agentDir, graph, input.projectKind)
   const definition: WorkflowDefinition = {
@@ -149,6 +164,7 @@ export async function createWorkflow(
     name: validateName(input.name),
     ...(description !== undefined ? { description } : {}),
     graph,
+    ...(parameters ? { parameters } : {}),
     createdAt: now,
     updatedAt: now,
   }
@@ -164,6 +180,7 @@ export async function updateWorkflow(
     name?: string
     description?: string
     graph?: unknown
+    parameters?: unknown
     viewport?: unknown
   },
 ): Promise<WorkflowDefinition> {
@@ -182,6 +199,12 @@ export async function updateWorkflow(
       if (!normalized) throw new Error('画布视口无效')
       viewport = normalized
     }
+    let parameters = existing.parameters
+    if (input.parameters !== undefined) {
+      const normalized = normalizeWorkflowParameters(input.parameters)
+      if (normalized.errors.length > 0) throw new Error(normalized.errors[0] ?? '运行参数无效')
+      parameters = normalized.parameters.length > 0 ? normalized.parameters : undefined
+    }
     const updated: WorkflowDefinition = {
       ...existing,
       name: input.name === undefined ? existing.name : validateName(input.name),
@@ -190,6 +213,8 @@ export async function updateWorkflow(
       ...(viewport ? { viewport } : {}),
       updatedAt: new Date().toISOString(),
     }
+    if (parameters && parameters.length > 0) updated.parameters = parameters
+    else delete updated.parameters
     await writeJson(join(workflowsDir(cwd), `${input.workflowId}.json`), updated)
     return updated
   })

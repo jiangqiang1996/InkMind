@@ -82,7 +82,14 @@ export interface NodeIncomingContext {
 export interface PromptNodePromptInput {
   node: WorkflowPromptNode
   runInput?: string
+  params?: Record<string, string>
   incoming?: NodeIncomingContext
+}
+
+/** 运行参数段：只展示有值的参数（键与值都由定义/用户输入约束，按纯文本渲染）；无参数时整段省略 */
+function renderRunParameters(params: Record<string, string> | undefined): string {
+  const entries = Object.entries(params ?? {}).filter(([, value]) => value.trim() !== '')
+  return entries.map(([key, value]) => `- ${key}：${value}`).join('\n')
 }
 
 const UNATTENDED_PROMPT_RULES = [
@@ -133,6 +140,7 @@ export function buildPromptNodePrompt(input: PromptNodePromptInput): string {
   const { node, incoming } = input
   const runInput = (input.runInput ?? '').trim()
   const instruction = replacePlaceholder(node.instruction, '{{input}}', runInput)
+  const paramsText = renderRunParameters(input.params)
   const contextText = buildContextSections(incoming, false, '（这是工作流的起点节点，没有上游交接内容。）')
   const outputRule = node.outputMode === 'write'
     ? `本节点为写入模式，允许写入的产物路径：${node.writes.join('、')}。必须按路径交付产物。`
@@ -143,6 +151,7 @@ export function buildPromptNodePrompt(input: PromptNodePromptInput): string {
     `【节点：${node.title}】`,
     `【执行目标】\n${instruction || node.instruction}`,
     `【任务输入｜本次运行补充要求】\n${runInput || '（无）'}`,
+    ...(paramsText ? [`【运行参数】\n${paramsText}`] : []),
     `【交接上下文】\n${contextText}`,
     `【交付要求】\n${outputRule}\n完成后用简洁文本给出交接摘要与遗留事项。`,
   ].join('\n\n')
@@ -151,6 +160,7 @@ export function buildPromptNodePrompt(input: PromptNodePromptInput): string {
 export interface DecisionNodePromptInput {
   node: WorkflowDecisionNode
   runInput?: string
+  params?: Record<string, string>
   incoming?: NodeIncomingContext
   previousVerdicts?: WorkflowDecisionVerdict[]
 }
@@ -171,6 +181,7 @@ export function buildDecisionNodePrompt(input: DecisionNodePromptInput): string 
   const { node, incoming } = input
   const runInput = (input.runInput ?? '').trim()
   const instruction = replacePlaceholder(node.instruction, '{{input}}', runInput)
+  const paramsText = renderRunParameters(input.params)
   const contextText = buildContextSections(incoming, true, '（这是工作流的起点节点，没有上游交接内容。）')
   const history = truncateText(formatVerdictHistory(input.previousVerdicts), C().workflow.handoffContextMaxChars)
   const schemaExample = '{"pass":true,"summary":"一句话判断结论","defects":[{"subject":"缺陷主题","detail":"具体问题","suggestion":"修复建议"}],"requiredFixes":["必须修复"]}'
@@ -179,6 +190,7 @@ export function buildDecisionNodePrompt(input: DecisionNodePromptInput): string 
     `【判断节点：${node.title}】`,
     `【判断提示词】\n${instruction || node.instruction}`,
     `【任务输入｜本次运行补充要求】\n${runInput || '（无）'}`,
+    ...(paramsText ? [`【运行参数】\n${paramsText}`] : []),
     `【上下游上下文】\n${contextText}`,
     `【历史判断结论】\n${history}`,
     `【输出格式】\n只输出一个 JSON 对象，不要输出 Markdown 代码块或任何其它文字。格式：${schemaExample}\n判定为真时 pass=true，defects 与 requiredFixes 可为空数组；判定为假时 pass=false，必须在 defects 或 requiredFixes 中给出可执行的修复要求。`,

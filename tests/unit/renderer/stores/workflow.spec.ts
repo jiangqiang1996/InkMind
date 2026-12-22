@@ -9,6 +9,7 @@ import type {
   WorkflowNodeProgressPayload,
   WorkflowNodeSettledPayload,
   WorkflowNodeStartPayload,
+  WorkflowNodeTemplate,
   WorkflowRun,
   WorkflowTransitionPayload,
 } from '@shared/types/workflow'
@@ -93,6 +94,25 @@ function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
   }
 }
 
+function makeNodeTemplate(overrides: Partial<WorkflowNodeTemplate> = {}): WorkflowNodeTemplate {
+  return {
+    id: 'nt-1',
+    projectKind: 'novel',
+    label: '我的模板',
+    description: '说明',
+    kind: 'prompt',
+    title: '写作节点',
+    instruction: '写 {{topic}}',
+    agentId: 'novel-general',
+    outputMode: 'readonly',
+    writes: [],
+    items: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
@@ -110,6 +130,9 @@ beforeEach(() => {
     runs: vi.fn(async () => ({ runs: [] })),
     runDetail: vi.fn(async () => ({ run: null })),
     attempt: vi.fn(async () => ({ attempt: null })),
+    nodeTemplates: vi.fn(async () => ({ templates: [] })),
+    saveNodeTemplate: vi.fn(),
+    deleteNodeTemplate: vi.fn(async () => ({ deleted: true })),
     onNodeStart: subscribe('nodeStart'),
     onNodeProgress: subscribe('nodeProgress'),
     onNodeSettled: subscribe('nodeSettled'),
@@ -268,18 +291,18 @@ describe('运行历史与启动/中止', () => {
 
     // 成功：构造乐观运行并绑定任务
     api.run.mockResolvedValueOnce({ runId: 'run-new', accepted: true })
-    const runId = await store.runWorkflow('nv-1', 'wf-1', ' 写第一章 ')
+    const runId = await store.runWorkflow('nv-1', 'wf-1', ' 写第一章 ', { topic: '雨夜剑客' })
     expect(runId).toBe('run-new')
     expect(store.activeRun).toMatchObject({
       runId: 'run-new', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '测试工作流',
-      status: 'running', input: '写第一章', currentNodeId: store.activeRun!.entryNodeId,
+      status: 'running', input: '写第一章', params: { topic: '雨夜剑客' }, currentNodeId: store.activeRun!.entryNodeId,
     })
     expect(store.activeRun!.entryNodeId).toBe(store.workflows[0]!.graph.entryNodeId)
     expect(Object.keys(store.activeRun!.nodeStates)).toHaveLength(store.workflows[0]!.graph.nodes.length)
     expect(store.runs[0]!.runId).toBe('run-new')
     expect(aiMode.activeMode).toBe('workflow')
     expect(aiMode.taskId).toBe('run-new')
-    expect(api.run).toHaveBeenLastCalledWith({ novelId: 'nv-1', workflowId: 'wf-1', input: '写第一章' })
+    expect(api.run).toHaveBeenLastCalledWith({ novelId: 'nv-1', workflowId: 'wf-1', input: '写第一章', params: { topic: '雨夜剑客' } })
 
     // 已有同 runId 实时对象时复用，不覆盖
     const existing = makeRun({ runId: 'run-existing', stats: { nodeRuns: 3, attempts: 4 } })
@@ -288,6 +311,32 @@ describe('运行历史与启动/中止', () => {
     aiMode.clear()
     await store.runWorkflow('nv-1', 'wf-1')
     expect(store.activeRun!.stats).toEqual({ nodeRuns: 3, attempts: 4 })
+  })
+
+  it('节点模板：加载失败清空、保存去重置顶、删除按 deleted 结果更新', async () => {
+    const store = useWorkflowStore()
+    api.nodeTemplates.mockResolvedValueOnce({ templates: [makeNodeTemplate()] })
+    await store.loadNodeTemplates()
+    expect(store.nodeTemplates).toHaveLength(1)
+
+    api.nodeTemplates.mockRejectedValueOnce(new Error('读盘失败'))
+    await store.loadNodeTemplates()
+    expect(store.nodeTemplates).toEqual([])
+
+    store.nodeTemplates = [makeNodeTemplate({ id: 'nt-2', label: '旧版' }), makeNodeTemplate({ id: 'nt-3' })]
+    const saved = makeNodeTemplate({ id: 'nt-2', label: '新模板' })
+    api.saveNodeTemplate.mockResolvedValueOnce({ template: saved })
+    const node = makeWorkflow().graph.nodes[0]!
+    await expect(store.saveNodeTemplate({ projectKind: 'novel', label: '新模板', node })).resolves.toEqual(saved)
+    expect(api.saveNodeTemplate).toHaveBeenCalledWith({ projectKind: 'novel', label: '新模板', node })
+    expect(store.nodeTemplates.map(item => item.id)).toEqual(['nt-2', 'nt-3'])
+
+    api.deleteNodeTemplate.mockResolvedValueOnce({ deleted: false })
+    await store.deleteNodeTemplate('nt-2')
+    expect(store.nodeTemplates).toHaveLength(2)
+    api.deleteNodeTemplate.mockResolvedValueOnce({ deleted: true })
+    await store.deleteNodeTemplate('nt-2')
+    expect(store.nodeTemplates.map(item => item.id)).toEqual(['nt-3'])
   })
 
   it('abortRun：跨书忽略、未中止抛错、成功标记 aborted 并清理占位刷新历史', async () => {

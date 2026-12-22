@@ -25,6 +25,9 @@ const h = vi.hoisted(() => ({
   listWorkflowRunsWithLive: vi.fn(),
   getWorkflowRunDetail: vi.fn(),
   getWorkflowAttemptDetail: vi.fn(),
+  listNodeTemplates: vi.fn(),
+  saveNodeTemplate: vi.fn(),
+  deleteNodeTemplate: vi.fn(),
 }))
 
 vi.mock('electron', () => ({
@@ -50,6 +53,11 @@ vi.mock('../../../src/main/workflow/run-registry.js', () => ({
   hasActiveWorkflowRun: h.hasActiveWorkflowRun,
   hasActiveWorkflowRunForWorkflow: h.hasActiveWorkflowRunForWorkflow,
   isWorkflowStartInProgress: h.isWorkflowStartInProgress,
+}))
+vi.mock('../../../src/main/workflow/node-template-store.js', () => ({
+  listNodeTemplates: h.listNodeTemplates,
+  saveNodeTemplate: h.saveNodeTemplate,
+  deleteNodeTemplate: h.deleteNodeTemplate,
 }))
 vi.mock('../../../src/main/workflow/command-bus.js', () => ({
   startWorkflow: h.startWorkflow,
@@ -106,13 +114,16 @@ beforeEach(() => {
 })
 
 describe('registerWorkflowIpc 注册与通用守卫', () => {
-  it('注册 9 个画布/运行 IPC 处理器且频道常量与契约一致', () => {
+  it('注册 12 个画布/运行/节点模板 IPC 处理器且频道常量与契约一致', () => {
     expect([...h.handlers.keys()].sort()).toEqual([
       C().ipcChannels.WORKFLOW_ABORT,
       C().ipcChannels.WORKFLOW_ATTEMPT,
       C().ipcChannels.WORKFLOW_CREATE,
       C().ipcChannels.WORKFLOW_DELETE,
       C().ipcChannels.WORKFLOW_LIST,
+      C().ipcChannels.WORKFLOW_NODE_TEMPLATES_DELETE,
+      C().ipcChannels.WORKFLOW_NODE_TEMPLATES_LIST,
+      C().ipcChannels.WORKFLOW_NODE_TEMPLATES_SAVE,
       C().ipcChannels.WORKFLOW_RUN,
       C().ipcChannels.WORKFLOW_RUNS_LIST,
       C().ipcChannels.WORKFLOW_RUN_DETAIL,
@@ -176,11 +187,12 @@ describe('定义 CRUD 处理器', () => {
     expect(h.assertWorkflowAgentsRegistered).toHaveBeenCalledWith('/ws/.inkmind', expect.objectContaining({ entryNodeId: workflow.graph.entryNodeId }), 'novel')
 
     h.updateWorkflow.mockResolvedValueOnce(workflow)
+    const parameters = [{ key: 'topic', label: '选题', required: true }]
     await expect(update(eventOf('nv-1'), {
-      workflowId: 'wf-1', name: ' 改名 ', description: '新描述', graph: workflow.graph, viewport: { x: 1, y: 2, zoom: 1 },
+      workflowId: 'wf-1', name: ' 改名 ', description: '新描述', graph: workflow.graph, parameters, viewport: { x: 1, y: 2, zoom: 1 },
     })).resolves.toEqual({ workflow })
     expect(h.updateWorkflow).toHaveBeenCalledWith('/ws/nv-1', {
-      novelId: 'nv-1', workflowId: 'wf-1', name: '改名', description: '新描述', graph: workflow.graph, viewport: { x: 1, y: 2, zoom: 1 },
+      novelId: 'nv-1', workflowId: 'wf-1', name: '改名', description: '新描述', graph: workflow.graph, parameters, viewport: { x: 1, y: 2, zoom: 1 },
     })
 
     h.updateWorkflow.mockResolvedValueOnce(workflow)
@@ -210,6 +222,10 @@ describe('运行与历史处理器', () => {
     await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', input: 'x'.repeat(C().workflow.inputMaxLength + 1) }))
       .rejects.toThrow('任务输入无效')
     await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', input: 'a\0b' })).rejects.toThrow('任务输入无效')
+    await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', params: [] })).rejects.toThrow('运行参数格式无效')
+    await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', params: { topic: 1 } })).rejects.toThrow('运行参数值无效')
+    await expect(run(eventOf('nv-1'), { workflowId: 'wf-1', params: { topic: 'x'.repeat(C().workflow.parameterValueMaxLength + 1) } }))
+      .rejects.toThrow('运行参数值无效')
 
     h.hasActiveWorkflowRun.mockReturnValueOnce(true)
     await expect(run(eventOf('nv-1'), { workflowId: 'wf-1' })).rejects.toThrow(C().workflow.ui.activeRunHint)
@@ -229,6 +245,33 @@ describe('运行与历史处理器', () => {
     h.getWorkflow.mockResolvedValueOnce(workflow)
     await run(eventOf('nv-1'), { workflowId: 'wf-1' })
     expect(h.startWorkflow).toHaveBeenLastCalledWith(expect.anything(), { workflowId: 'wf-1' })
+
+    h.getWorkflow.mockResolvedValueOnce(workflow)
+    await run(eventOf('nv-1'), { workflowId: 'wf-1', params: { topic: '雨夜剑客' } })
+    expect(h.startWorkflow).toHaveBeenLastCalledWith(expect.anything(), { workflowId: 'wf-1', params: { topic: '雨夜剑客' } })
+  })
+
+  it('节点模板：列表/保存/删除都经工作空间 .inkmind，参数形状校验', async () => {
+    const list = handler(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_LIST)
+    h.listNodeTemplates.mockResolvedValueOnce([])
+    await expect(list(eventOf('nv-1'), {})).resolves.toEqual({ templates: [] })
+    expect(h.listNodeTemplates).toHaveBeenCalledWith('/ws/.inkmind')
+
+    const save = handler(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_SAVE)
+    await expect(save(eventOf('nv-1'), 'bad')).rejects.toThrow('节点模板保存参数无效')
+    const template = { id: 'nt-1', label: '模板' }
+    h.saveNodeTemplate.mockResolvedValueOnce(template)
+    const node = workflow.graph.nodes[0]!
+    await expect(save(eventOf('nv-1'), { projectKind: 'novel', label: '模板', node })).resolves.toEqual({ template })
+    expect(h.saveNodeTemplate).toHaveBeenCalledWith('/ws/.inkmind', {
+      projectKind: 'novel', label: '模板', description: undefined, node,
+    })
+
+    const remove = handler(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_DELETE)
+    await expect(remove(eventOf('nv-1'), { id: '../bad' })).rejects.toThrow('节点模板 ID 无效')
+    h.deleteNodeTemplate.mockResolvedValueOnce(true)
+    await expect(remove(eventOf('nv-1'), { id: 'nt-1' })).resolves.toEqual({ deleted: true })
+    expect(h.deleteNodeTemplate).toHaveBeenCalledWith('/ws/.inkmind', 'nt-1')
   })
 
   it('ABORT / RUNS_LIST / RUN_DETAIL / ATTEMPT：校验参数并转发', async () => {

@@ -119,7 +119,7 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
           kind: 'prompt',
           title: '写雨夜开头',
           position: { x: 80, y: 160 },
-          instruction: '请调用 write 工具，把一段约 80 字的中文小说开头写入文件 资料/雨夜开头.md，内容必须包含雨夜、剑客、酒馆三个元素。写完后用一句话总结你写了什么。',
+          instruction: '本次选题：{{topic}}。请调用 write 工具，把一段约 80 字的中文小说开头写入文件 资料/雨夜开头.md，内容必须包含雨夜、剑客、酒馆三个元素。写完后用一句话总结你写了什么。',
           agentId: 'novel-writer',
           outputMode: 'write',
           writes: ['资料/雨夜开头.md'],
@@ -139,8 +139,12 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
     }
     // 通过 updateWorkflow 写回图，确保定义落盘校验通过
     const { updateWorkflow } = await import('../../src/main/workflow/definition-store.js')
-    const workflow = await updateWorkflow(novelDir, { novelId: NOVEL_ID, workflowId: base.id, graph })
+    const workflow = await updateWorkflow(novelDir, {
+      novelId: NOVEL_ID, workflowId: base.id, graph,
+      parameters: [{ key: 'topic', label: '选题', required: true }],
+    })
     expect(workflow.graph.nodes).toHaveLength(2)
+    expect(workflow.parameters).toEqual([{ key: 'topic', label: '选题', required: true }])
 
     await getVersionRepository(novelDir, NOVEL_ID).initialize()
 
@@ -152,6 +156,7 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
       workflowName: workflow.name,
       graph,
       input: '开头节奏要快',
+      params: { topic: '雨夜剑客' },
     })
     await writeGraphSnapshot(novelDir, runId, graph)
     await writeRun(novelDir, run)
@@ -176,6 +181,7 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
       throw new Error(`工作流未完成：status=${stored!.status} reason=${stored!.terminalReason ?? ''} dir=${detailPath}`)
     }
     expect(stored!.status).toBe('completed')
+    expect(stored!.params).toEqual({ topic: '雨夜剑客' })
     expect(stored!.stats.nodeRuns).toBe(2)
     expect(stored!.transitions.map(t => `${t.from}>${t.to ?? 'END'}:${t.when}`)).toEqual([
       `${promptId}>${reviewId}:always`,
@@ -192,6 +198,9 @@ describeReal('真实模型：工作流引擎（独立会话/交接/审查/无人
     expect(reviewDetail!.sessionKey).toMatch(new RegExp(`^wf:${runId}:${reviewId}:v1:a1:`))
     expect(promptDetail!.sessionKey).not.toBe(reviewDetail!.sessionKey)
     expect(promptDetail!.prompt).toContain('【无人值守执行规则】')
+    expect(promptDetail!.prompt).toContain('本次选题：雨夜剑客')
+    expect(promptDetail!.prompt).not.toContain('{{topic}}')
+    expect(promptDetail!.prompt).toContain('【运行参数】\n- topic：雨夜剑客')
     expect(reviewDetail!.prompt).toContain('【无人值守判断规则】')
     expect(reviewDetail!.prompt).toContain('【上下游上下文】')
     expect(reviewDetail!.verdict).toMatchObject({ pass: true })

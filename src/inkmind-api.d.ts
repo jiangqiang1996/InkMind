@@ -119,6 +119,12 @@ import type {
   WorkflowRunDetailResponse,
   WorkflowAttemptRequest,
   WorkflowAttemptResponse,
+  WorkflowNodeTemplateListRequest,
+  WorkflowNodeTemplateListResponse,
+  WorkflowNodeTemplateSaveRequest,
+  WorkflowNodeTemplateSaveResponse,
+  WorkflowNodeTemplateDeleteRequest,
+  WorkflowNodeTemplateDeleteResponse,
   WorkflowNodeStartPayload,
   WorkflowNodeProgressPayload,
   WorkflowNodeSettledPayload,
@@ -362,6 +368,10 @@ declare global {
       runs: (data: WorkflowRunsListRequest) => Promise<WorkflowRunsListResponse>
       runDetail: (data: WorkflowRunDetailRequest) => Promise<WorkflowRunDetailResponse>
       attempt: (data: WorkflowAttemptRequest) => Promise<WorkflowAttemptResponse>
+      /** 自定义节点模板（工作空间级）：列出 / 保存 / 删除 */
+      nodeTemplates: (data?: WorkflowNodeTemplateListRequest) => Promise<WorkflowNodeTemplateListResponse>
+      saveNodeTemplate: (data: WorkflowNodeTemplateSaveRequest) => Promise<WorkflowNodeTemplateSaveResponse>
+      deleteNodeTemplate: (data: WorkflowNodeTemplateDeleteRequest) => Promise<WorkflowNodeTemplateDeleteResponse>
       onNodeStart: (callback: (data: WorkflowNodeStartPayload) => void) => (() => void)
       onNodeProgress: (callback: (data: WorkflowNodeProgressPayload) => void) => (() => void)
       onNodeSettled: (callback: (data: WorkflowNodeSettledPayload) => void) => (() => void)
