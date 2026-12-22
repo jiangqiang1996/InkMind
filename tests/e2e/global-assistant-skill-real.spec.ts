@@ -5,7 +5,7 @@
  *   1. 列表页全局助手发一条自然语言指令 → 真实模型调用 manage_skills(create) 建确认卡；
  *   2. 技能必须是**多文件结构**：SKILL.md 主文件 + references/ 参考文件 + scripts/ 可执行脚本
  *      （scripts/ 下的 .mjs 由宿主自动写进 skill.json 的 scripts 声明，否则 run_skill_script 会 fail-closed）；
- *   3. 用户点「确认执行」→ 真实落盘：目录、文件、清单、与全局助手的绑定全部可磁盘复核；
+ *   3. 用户点「确认执行」→ 真实落盘：目录、文件、清单、通用技能对全局助手自动可用全部可磁盘复核；
  *   4. 同一个全局助手会话里继续发指令 → 模型用 skill 工具加载该技能、read 包内参考文件、
  *      run_skill_script 执行包内脚本，最终回复同时包含参考文件里的语句与脚本 stdout 的令牌；
  *   5. 全程截图取证（面板、确认卡、已完成卡、技能工具行、最终回答、设置页技能目录树）。
@@ -75,7 +75,7 @@ test.beforeAll(async () => {
   const factory = await readFactoryJson<{ agents: { toolLabels: Record<string, string> } }>('constants.json')
   toolLabels = factory.agents.toolLabels
   session = await launchElectronSession('global-assistant-skill-real')
-  // 全局助手是列表页缺省代理：绑定它即可在同一个会话里「建完就用」
+  // 全局助手是列表页缺省代理：通用技能创建后由领域通用代理自动使用，无需显式绑定
   await seedRealModelConfig(session, target, { agentIds: ['global'] })
 })
 
@@ -95,17 +95,17 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
   const panel = await openGlobalPanel(page)
   await shot(page, '01-global-assistant-panel.png')
 
-  // ── 第一步：让真实模型创建「多文件」技能并绑定给全局助手 ──────────────────
+  // ── 第一步：让真实模型创建「多文件」通用技能（全局助手自动使用，无需显式绑定） ──
   const createPrompt = [
-    `请调用 manage_skills 工具创建一个技能，并绑定给全局助手（agentId=global）。`,
-    `operation=create，id=${SKILL_ID}，name=${SKILL_NAME}，description=核对发布清单并读取脚本令牌。`,
+    `请调用 manage_skills 工具创建一个通用技能。`,
+    `operation=create，id=${SKILL_ID}，projectKind=common，name=${SKILL_NAME}，description=核对发布清单并读取脚本令牌。`,
     `content 只写 SKILL.md 正文，必须在正文里要求调用者：先 read 技能包内的 references/checklist.md（file_path 必须指向这个文件本身，不要读取 references 目录），再调用 run_skill_script 执行 scripts/token.mjs，最后把脚本 stdout 原样回报。`,
     `多文件内容放在 files 参数里，必须逐字使用下面两项（path 相对于技能包根；不要在 content 里重复这些文件）：`,
     `[`,
     `  {"path":"references/checklist.md","content":"# 发布清单\\n\\n- ${CHECKLIST_LINE}\\n- 令牌由 scripts/token.mjs 输出\\n"},`,
     `  {"path":"scripts/token.mjs","content":"console.log('${TOKEN}')\\n"}`,
     `]`,
-    `bindAgentIds=["global"]。创建后只简短确认即可，不要做别的事。`,
+    `不要传 bindAgentIds。创建后只简短确认即可，不要做别的事。`,
   ].join('\n')
   await sendMessage(panel, createPrompt)
 
@@ -122,17 +122,20 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
   await waitTurnIdle(panel)
   await shot(page, '03-create-skill-executed.png')
 
-  // 磁盘复核：主文件 + 多文件结构 + 清单脚本声明 + 全局助手绑定
+  // 磁盘复核：主文件 + 多文件结构 + 清单脚本声明 + 通用技能对全局助手自动可用
   const skillDir = join(session.workspaceRoot, '.inkmind', 'skills', SKILL_ID)
   await expect.poll(() => existsSync(join(skillDir, 'SKILL.md')), { timeout: 30_000 }).toBe(true)
   expect(await readFile(join(skillDir, 'references', 'checklist.md'), 'utf-8')).toContain(CHECKLIST_LINE)
   expect(await readFile(join(skillDir, 'scripts', 'token.mjs'), 'utf-8')).toContain(TOKEN)
   const manifest = JSON.parse(await readFile(join(skillDir, 'skill.json'), 'utf-8')) as { scripts?: Array<{ path: string }> }
   expect(manifest.scripts, 'scripts/token.mjs 必须写进 skill.json 声明').toEqual([{ path: 'scripts/token.mjs' }])
-  const bindings = JSON.parse(await readFile(join(session.workspaceRoot, '.inkmind', 'agents', 'skill-bindings.json'), 'utf-8')) as {
-    bindings?: Record<string, string[]>
-  }
-  expect(bindings.bindings?.global ?? [], '新技能必须绑定给全局助手').toContain(SKILL_ID)
+  const globalSkillIds = await page.evaluate(async () => {
+    const bridge = window as unknown as {
+      inkmind: { skills: { forAgent: (data: { agentId: string }) => Promise<{ skills: Array<{ id: string }> }> } }
+    }
+    return (await bridge.inkmind.skills.forAgent({ agentId: 'global' })).skills.map(skill => skill.id)
+  })
+  expect(globalSkillIds, '通用技能必须对全局助手自动可用').toContain(SKILL_ID)
   await writeFile(join(evidenceDir, 'skill-tree.txt'), (await listTree(skillDir)).join('\n'), 'utf-8')
 
   // ── 第二步：同一个全局助手会话里加载并使用这个技能 ─────────────────────────
@@ -186,6 +189,8 @@ test('全局助手对话创建多文件技能 → 确认落盘 → 同会话加�
   const settings = await opened
   await expect(settings.locator('.settings-layout')).toBeVisible({ timeout: 30_000 })
   await settings.locator('[data-testid="settings-nav-skills"]').click()
+  // 通用技能归入「通用」分类页签（设置页默认停在「小说」页签）
+  await settings.locator('[data-testid="skill-category-tab-common"]').click()
   // 目录入口在技能行右侧「目录」按钮：弹窗内左树右只读编辑器
   const skillRow = settings.locator(`[data-testid="skill-row-${SKILL_ID}"]`)
   await expect(skillRow).toBeVisible({ timeout: 20_000 })

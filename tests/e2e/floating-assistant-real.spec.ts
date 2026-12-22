@@ -222,13 +222,18 @@ test('R3: 选区改写闭环——仅选区被替换，其余段落保留', asyn
   await expect(dock.locator('.selection-text')).toContainText('第二段')
 
   // 提交选区改写并等落盘：指令已明确要求「调用 write 一次」，但真实模型偶发只回文本不调工具
-  // （回执文本正确、就是没走写车道）——用户视角的重试就是再点一次「润色」。
-  // 按有界轮次重发直到文件变更卡出现（与 real-missing-dirs 的追问兜底同款）。
+  // （回执文本正确、就是没走写车道）——用户视角的重试就是重新选中段落后再点一次「润色」。
+  // 发送被受理后宿主会清空当前选区，故每轮重试前必须重新选中第二段（不能直接复用上一轮选区）。
   const changeItem = dock.locator('.file-change-item').first()
   let written = false
   for (let round = 0; round < 3 && !written; round += 1) {
     // 互斥门只认 floating.hasActiveTask：上一轮未收口时提交会被拒，先等运行中按钮消失
     await expect(dock.locator('.dock-input .n-button--info-type')).toHaveCount(0, { timeout: 30_000 })
+    if (!(await dock.locator('.dock-selection').isVisible().catch(() => false))) {
+      await selectLine(1)
+      await expect(dock.locator('.dock-selection')).toBeVisible({ timeout: 5_000 })
+      await expect(dock.locator('.selection-text')).toContainText('第二段')
+    }
     const polish = dock.locator('.selection-btn', { hasText: '润色' }).first()
     await expect(polish).toBeVisible({ timeout: 10_000 })
     await polish.click()

@@ -162,15 +162,15 @@ test('SK-A 对话框途径：对话创建技能 → 同会话加载并使用', a
   const token = 'INKMIND-SKILL-DIALOG-TOKEN'
   const checklist = '对话框途径的清单条目'
   await sendMessage(panel, [
-    `请调用 manage_skills 工具创建一个技能并绑定给全局助手（agentId=global）。`,
-    `operation=create，id=${DIALOG_SKILL_ID}，name=对话框途径技能，description=对话框途径验证。`,
+    `请调用 manage_skills 工具创建一个通用技能。`,
+    `operation=create，id=${DIALOG_SKILL_ID}，projectKind=common，name=对话框途径技能，description=对话框途径验证。`,
     `content 写 SKILL.md 正文，要求先 read 技能包内的 references/checklist.md，再 run_skill_script 执行 scripts/token.mjs。`,
     `files 参数逐字使用下面两项：`,
     `[`,
     `  {"path":"references/checklist.md","content":"# 清单\\n\\n- ${checklist}\\n- 令牌由 scripts/token.mjs 输出\\n"},`,
     `  {"path":"scripts/token.mjs","content":"console.log('${token}')\\n"}`,
     `]`,
-    `bindAgentIds=["global"]。创建后只简短确认即可。`,
+    `不要传 bindAgentIds。创建后只简短确认即可。`,
   ].join('\n'))
   // 只认在途卡（终态卡收成单行回执后预览不再渲染）
   const card = panel.locator('.action-card:not(.action-card-settled)').filter({ hasText: DIALOG_SKILL_ID })
@@ -184,6 +184,14 @@ test('SK-A 对话框途径：对话创建技能 → 同会话加载并使用', a
   await expect.poll(() => existsSync(join(skillDir, 'SKILL.md')), { timeout: 30_000 }).toBe(true)
   const manifest = JSON.parse(await readFile(join(skillDir, 'skill.json'), 'utf-8')) as { scripts?: Array<{ path: string }> }
   expect(manifest.scripts).toEqual([{ path: 'scripts/token.mjs' }])
+  // 通用技能创建后对全局助手自动可用（无需显式绑定）
+  const globalSkillIds = await listPage.evaluate(async () => {
+    const bridge = window as unknown as {
+      inkmind: { skills: { forAgent: (data: { agentId: string }) => Promise<{ skills: Array<{ id: string }> }> } }
+    }
+    return (await bridge.inkmind.skills.forAgent({ agentId: 'global' })).skills.map(skill => skill.id)
+  })
+  expect(globalSkillIds, '通用技能必须对全局助手自动可用').toContain(DIALOG_SKILL_ID)
 
   // 同会话加载并使用
   await sendMessage(panel, [
