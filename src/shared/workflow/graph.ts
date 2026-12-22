@@ -75,12 +75,12 @@ export function resolveWorkflowItemTemplate(template: string, item: string): str
   return template.replaceAll(WORKFLOW_ITEM_PLACEHOLDER, () => item)
 }
 
-/** 写入路径模板校验：允许 {{item}}，替换为占位段后必须仍是合法的工作空间相对路径 */
+/** 写入路径模板校验：允许 {{item}} 与参数占位符 {{key}}，替换为占位段后必须仍是合法的工作空间相对路径 */
 export function normalizeArtifactTemplatePath(raw: unknown): { path: string } | { error: string } {
   if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) return { error: '路径为空或非法' }
   const normalized = raw.trim().replaceAll('\\', '/')
   if (normalized.length > C().workflow.pathMaxLength) return { error: '路径过长' }
-  const probe = normalized.replaceAll(WORKFLOW_ITEM_PLACEHOLDER, 'item')
+  const probe = normalized.replace(/\{\{[^{}\/\\]{1,128}\}\}/g, 'item')
   if (!isSafeRelativePath(probe)) return { error: '路径越界或形态非法' }
   if (probe.split('/').some(segment => normalizePathSegmentForCompare(segment) === normalizePathSegmentForCompare(INKMIND_DIR))) {
     return { error: '不得写入配置目录' }

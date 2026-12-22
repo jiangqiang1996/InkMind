@@ -8,6 +8,7 @@ import type {
   WorkflowGraph,
   WorkflowNode,
   WorkflowNodeKind,
+  WorkflowParameter,
 } from '../types/workflow.js'
 
 export interface WorkflowTemplate {
@@ -17,8 +18,24 @@ export interface WorkflowTemplate {
   projectKind: WorkKind
   /** 概括模板流程的短标签 */
   badge: string
+  /** 运行参数定义：创建时复制进工作流，节点指令用 {{key}} 引用 */
+  parameters?: readonly WorkflowParameter[]
   buildGraph: () => WorkflowGraph
 }
+
+/** 小说流水线通用参数：选题必填，其余可选（节点提示词中按需引用） */
+const NOVEL_PARAMETERS: readonly WorkflowParameter[] = [
+  { key: 'topic', label: '选题', description: '本次写作的核心选题或一句话故事种子，必填。', required: true, multiline: true },
+  { key: 'audience', label: '目标读者', description: '期望的读者群体；留空按题材常规受众处理。' },
+  { key: 'style', label: '风格偏好', description: '叙事视角、文风或节奏要求；留空由代理按题材决定。' },
+]
+
+/** 剧本流水线通用参数 */
+const SCREENPLAY_PARAMETERS: readonly WorkflowParameter[] = [
+  { key: 'topic', label: '选题', description: '本次剧本的核心选题或故事种子，必填。', required: true, multiline: true },
+  { key: 'genre', label: '题材类型', description: '如都市甜宠、悬疑反转、古装权谋；留空由代理判断。' },
+  { key: 'audience', label: '目标观众', description: '期望的观众群体；留空按题材常规受众处理。' },
+]
 
 interface TemplateNodeSpec {
   key: string
@@ -106,7 +123,7 @@ function shortNovelGraph(): WorkflowGraph {
   const specs: TemplateNodeSpec[] = [
     {
       key: 'premise', kind: 'prompt', title: '核心设定', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/核心设定.md'],
-      instruction: '结合本次任务输入与已有项目文件，写出短篇必需的核心设定：时代背景、关键场所、世界规则与不可违背的限制。只保留会被情节用到的设定，使用确定专名，不写百科式条目。若文件已存在，先读取后整合，不覆盖无关内容。使用 write 工具写入 设计/世界观/核心设定.md。',
+      instruction: '本次选题：{{topic}}。目标读者：{{audience}}（留空则按题材常规受众）。风格偏好：{{style}}（留空则按题材与选题自定）。结合本次任务输入与已有项目文件，写出短篇必需的核心设定：时代背景、关键场所、世界规则与不可违背的限制。只保留会被情节用到的设定，使用确定专名，不写百科式条目。若文件已存在，先读取后整合，不覆盖无关内容。使用 write 工具写入 设计/世界观/核心设定.md。',
     },
     {
       key: 'premise-judge', kind: 'decision', title: '判断核心设定', col: 1, row: 0,
@@ -153,7 +170,7 @@ function mediumNovelGraph(): WorkflowGraph {
   const specs: TemplateNodeSpec[] = [
     {
       key: 'premise', kind: 'prompt', title: '核心设定', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/核心设定.md'],
-      instruction: '结合本次任务输入与已有项目文件，写出中篇必需的核心设定：世界规则、时代背景、关键场所、主要势力与不可违背的限制。只保留会支撑主线和关键冲突的设定，使用确定专名。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/核心设定.md。',
+      instruction: '本次选题：{{topic}}。目标读者：{{audience}}（留空则按题材常规受众）。风格偏好：{{style}}（留空则按题材与选题自定）。结合本次任务输入与已有项目文件，写出中篇必需的核心设定：世界规则、时代背景、关键场所、主要势力与不可违背的限制。只保留会支撑主线和关键冲突的设定，使用确定专名。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/核心设定.md。',
     },
     {
       key: 'premise-judge', kind: 'decision', title: '判断核心设定', col: 1, row: 0,
@@ -222,7 +239,7 @@ function longNovelGraph(): WorkflowGraph {
   const specs: TemplateNodeSpec[] = [
     {
       key: 'premise', kind: 'prompt', title: '世界观总览', col: 0, row: 0, agentId: 'novel-worldview', outputMode: 'write', writes: ['设计/世界观/世界观总览.md'],
-      instruction: '结合本次任务输入与已有项目文件，写出支撑长篇多卷推进的世界观总览：世界规则、时代背景、主要地域与势力、力量或制度体系、核心限制与冲突来源。设定要做到够用可执行，避免无关百科；所有专名保持唯一且确定。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/世界观总览.md。',
+      instruction: '本次选题：{{topic}}。目标读者：{{audience}}（留空则按题材常规受众）。风格偏好：{{style}}（留空则按题材与选题自定）。结合本次任务输入与已有项目文件，写出支撑长篇多卷推进的世界观总览：世界规则、时代背景、主要地域与势力、力量或制度体系、核心限制与冲突来源。设定要做到够用可执行，避免无关百科；所有专名保持唯一且确定。若文件已存在，先读取后整合。使用 write 工具写入 设计/世界观/世界观总览.md。',
     },
     {
       key: 'premise-judge', kind: 'decision', title: '判断世界观', col: 1, row: 0,
@@ -305,7 +322,7 @@ function screenplayGraph(): WorkflowGraph {
   const specs: TemplateNodeSpec[] = [
     {
       key: 'setting', kind: 'prompt', title: '剧本设定', col: 0, row: 0, agentId: 'screenplay-setting', outputMode: 'write', writes: ['设计/剧本设定/00-剧本设定.md'],
-      instruction: '根据本次任务输入与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、大纲分组（每 x 集一纲）、题材受众与改编尺度；单集字数、每集场数如写仅作创作参考，不作为校验门槛。单集时长等可校验写作参数由作者在项目写作参数面板以 JSON 维护、写作时用 get_writing_params 读取，不写进本文件；作者给出时长要求时提示其在面板设置。未指定的项给出可执行默认值并说明取舍，不写空占位；文件已存在时保留有效项并整合。剧本设定（背景、世界观）是创作流程最上游，角色表、总纲、集纲、剧本与视觉设定均须适配本设定，本设定不反向迁就下游。若从判断失败分支返回并收到修复要求：只修正本设定中后生成或矛盾的条目以兼容已确认的上游背景与世界观，修复后重新等待判断。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
+      instruction: '本次选题：{{topic}}。题材类型：{{genre}}（留空由你判断）。目标观众：{{audience}}（留空按题材常规受众）。根据本次任务输入与已有项目文件，完整填写或更新 设计/剧本设定/00-剧本设定.md：形态（短剧/剧集/电影/舞台剧）、画幅与呈现、季数、总集数、大纲分组（每 x 集一纲）、题材受众与改编尺度；单集字数、每集场数如写仅作创作参考，不作为校验门槛。单集时长等可校验写作参数由作者在项目写作参数面板以 JSON 维护、写作时用 get_writing_params 读取，不写进本文件；作者给出时长要求时提示其在面板设置。未指定的项给出可执行默认值并说明取舍，不写空占位；文件已存在时保留有效项并整合。剧本设定（背景、世界观）是创作流程最上游，角色表、总纲、集纲、剧本与视觉设定均须适配本设定，本设定不反向迁就下游。若从判断失败分支返回并收到修复要求：只修正本设定中后生成或矛盾的条目以兼容已确认的上游背景与世界观，修复后重新等待判断。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
     },
     {
       key: 'setting-judge', kind: 'decision', title: '判断剧本设定', col: 1, row: 0,
@@ -389,6 +406,73 @@ function screenplayGraph(): WorkflowGraph {
   return buildTemplateGraph('screenplay', 'setting', specs, links)
 }
 
+function novelPolishGraph(): WorkflowGraph {
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'review', kind: 'prompt', title: '审校分析', col: 0, row: 0, agentId: 'novel-general', outputMode: 'readonly',
+      instruction: '待精修稿件：{{manuscript}}。修订要求：{{requirements}}（留空则按通用质量标准）。只读审阅该稿件（必要时读取相关设定、大纲与相邻章节），逐项列出：事实/设定冲突、结构与逻辑问题、语病与错别字、节奏与冗余、格式问题；按优先级给出可直接执行的修订清单与必须保住的内容。不修改任何文件。',
+    },
+    {
+      key: 'revise', kind: 'prompt', title: '修订成稿', col: 1, row: 0, agentId: 'novel-writer', outputMode: 'write', writes: ['正文/精修稿.txt'],
+      instruction: '读取 {{manuscript}} 与上游审校清单，按优先级逐条修订，保持原意、人物声线与既定事实。必须调用 chapter_write 工具写入 正文/精修稿.txt（file_path 为 正文/精修稿.txt；content 第 1 行只写标题，其后每行一个自然段，不加缩进、空行或章节序号）。只做必要修改，不重写无关段落；完成后给出改动摘要与未处理项。',
+    },
+    {
+      key: 'revise-judge', kind: 'decision', title: '判断精修稿', col: 2, row: 0,
+      instruction: `检查 正文/精修稿.txt 是否满足：1. 上游审校清单的高优先级问题已全部处理或明确说明不处理理由；2. 未引入新的事实冲突、语病或格式错误；3. 保留原稿关键内容与人物声线，无无故删改；4. 格式合规（标题行、无段间空行、段首缩进）。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'summary', kind: 'prompt', title: '精修总结', col: 3, row: 0, agentId: 'novel-general', outputMode: 'readonly',
+      instruction: '汇总本轮精修：已处理项、保留项、仍需作者决策的问题与建议下一步操作。只输出简洁总结，不改文件。',
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  links.push({ from: 'review', to: 'revise', when: 'always' })
+  links.push({ from: 'revise', to: 'revise-judge', when: 'always' })
+  links.push({ from: 'revise-judge', to: 'summary', when: 'pass' }, { from: 'revise-judge', to: 'revise', when: 'fail' })
+  return buildTemplateGraph('novel', 'review', specs, links)
+}
+
+function screenplaySingleGraph(): WorkflowGraph {
+  const specs: TemplateNodeSpec[] = [
+    {
+      key: 'setting', kind: 'prompt', title: '单集剧本设定', col: 0, row: 0, agentId: 'screenplay-setting', outputMode: 'write', writes: ['设计/剧本设定/00-剧本设定.md'],
+      instruction: '本次选题：{{topic}}。题材类型：{{genre}}（留空由你判断）。目标观众：{{audience}}。根据本次任务输入与已有项目文件，填写或更新 设计/剧本设定/00-剧本设定.md 中本集必需项：形态、画幅、题材受众、单集时长参考（以项目写作参数为准，不写死旧数值）。未指定项给出可执行默认值并说明取舍。使用 write 工具写入 设计/剧本设定/00-剧本设定.md。',
+    },
+    {
+      key: 'characters', kind: 'prompt', title: '单集角色表', col: 1, row: 0, agentId: 'screenplay-character', outputMode: 'write', writes: ['设计/角色设计/角色表.md'],
+      instruction: '读取剧本设定与本集任务，补充或更新 设计/角色设计/角色表.md：只写本集有用角色的身份、剧情功能、按需的目标与阻碍、关键关系；不写造型/服装清单。使用 write 工具写入 设计/角色设计/角色表.md。',
+    },
+    {
+      key: 'outline', kind: 'prompt', title: '本集集纲', col: 2, row: 0, agentId: 'screenplay-outline', outputMode: 'write', writes: ['集纲/{{episode}}.md'],
+      instruction: '当前集号：{{episode}}。选题：{{topic}}。读取剧本设定、角色表与前一集集纲（若存在），为 {{episode}} 写出极简集纲：一句话写清谁要什么、谁在拦、局面发生什么变化、结尾留下什么具体问题。使用 write 工具写入 集纲/{{episode}}.md。',
+    },
+    {
+      key: 'script', kind: 'prompt', title: '本集剧本', col: 3, row: 0, agentId: 'screenplay-writer', outputMode: 'write', writes: ['剧本/{{episode}}.script'],
+      instruction: '当前集号：{{episode}}。读取 集纲/{{episode}}.md、剧本设定、角色表、连续性台账与前一集剧本（若存在），编写本集剧本。先调用 get_writing_params 获取单集时长区间，再调用 script 工具（action=write）写入 剧本/{{episode}}.script；按 AI 短剧正文交付：必要性铁律、每场有目标/阻碍/变化/落点、必要的美术与人物、对白按需带语气、本集首次出场或状态变化角色写造型（含年龄、性别、声线）。不写分镜表、镜头清单或图像/视频生成提示词。完成后调用 script（action=inspect）复核并修正问题。',
+    },
+    {
+      key: 'review', kind: 'prompt', title: '本集剧本审查', col: 4, row: 0, agentId: 'screenplay-general', outputMode: 'readonly',
+      instruction: '当前集号：{{episode}}。只读审查 剧本/{{episode}}.script、集纲/{{episode}}.md、设定、角色表与前一集剧本：1. 是否落实集纲的目标、阻碍、反转与结尾钩子；2. 与前集的时间线、称谓、声线、道具状态、知情链是否连贯；3. 去 AI 味与台词人话程度；4. AI 短剧正文要素、必要性与制作自包含；5. script inspect 无格式错误、单集总时长在项目区间。给出通过/不通过结论、按优先级的问题清单（含位置、证据、可执行修复要求）与必须保住的内容。不修改任何文件。',
+    },
+    {
+      key: 'script-judge', kind: 'decision', title: '判断本集剧本', col: 5, row: 0,
+      instruction: `核对当前集 {{episode}} 的审查结论：1. 与集纲、设定、角色表一致且未擅自改人物动机；2. 与前一集剧情连贯（无前集时检查开场建立）；3. 无模板套话、解释腔、全员同声线，台词可说；4. 文件存在、格式合规、单集总时长在项目区间；5. 正文自包含、必要性与去 AI 味达标。\n${COMMON_DECISION_NOTE}`,
+    },
+    {
+      key: 'summary', kind: 'prompt', title: '本集交付总结', col: 6, row: 0, agentId: 'screenplay-general', outputMode: 'readonly',
+      instruction: '汇总本集交付：集号、核心冲突、关键改动、遗留问题与下一步建议。只输出简洁总结，不改文件。',
+    },
+  ]
+  const links: TemplateLinkSpec[] = []
+  links.push({ from: 'setting', to: 'characters', when: 'always' })
+  links.push({ from: 'characters', to: 'outline', when: 'always' })
+  links.push({ from: 'outline', to: 'script', when: 'always' })
+  links.push({ from: 'script', to: 'review', when: 'always' })
+  links.push({ from: 'review', to: 'script-judge', when: 'always' })
+  links.push({ from: 'script-judge', to: 'summary', when: 'pass' }, { from: 'script-judge', to: 'script', when: 'fail' })
+  return buildTemplateGraph('screenplay', 'setting', specs, links)
+}
+
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: 'novel-short',
@@ -396,6 +480,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     description: '核心设定 → 人物设计 → 短篇大纲 → 短篇成稿，四步均带判断节点与失败回修，适合单篇短篇小说。',
     projectKind: 'novel',
     badge: '短篇 · 4 步',
+    parameters: NOVEL_PARAMETERS,
     buildGraph: shortNovelGraph,
   },
   {
@@ -404,6 +489,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     description: '核心设定、人物、总纲后，用「章纲循环」逐章产出章纲，再用「正文循环」逐章写作与判断；默认 6 章，可自由修改循环项扩展。',
     projectKind: 'novel',
     badge: '中篇 · 双循环',
+    parameters: NOVEL_PARAMETERS,
     buildGraph: mediumNovelGraph,
   },
   {
@@ -412,7 +498,20 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     description: '世界观、核心人物、全书总纲、三卷卷纲、伏笔台账，再用双循环逐一生成 12 章章纲与正文；循环项可任意增删或扩展为更多卷章。',
     projectKind: 'novel',
     badge: '长篇 · 多卷双循环',
+    parameters: NOVEL_PARAMETERS,
     buildGraph: longNovelGraph,
+  },
+  {
+    id: 'novel-polish',
+    name: '成稿精修 · 审校修订',
+    description: '指定待精修稿件与修订要求：只读审校 → 修订成稿 → 判断 → 通过后输出精修总结，不通过回到修订；适合已有初稿的二次打磨。',
+    projectKind: 'novel',
+    badge: '精修 · 循环',
+    parameters: [
+      { key: 'manuscript', label: '待精修稿件', description: '工作空间相对路径，例如 正文/0001-开端.txt。', required: true },
+      { key: 'requirements', label: '修订要求', description: '希望重点修改的方向；留空按通用质量标准。', multiline: true },
+    ],
+    buildGraph: novelPolishGraph,
   },
   {
     id: 'screenplay-full',
@@ -420,7 +519,20 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     description: '剧本设定 → 角色表 → 一季总纲 → 逐集集纲循环 → 逐集剧本循环（单集时长硬约束、逐场时长仅估算展示）→ 连续性台账 → 视觉资产提取；视觉资产由独立视觉资产代理在剧本完成后基于剧本与设定提取，排除路人、群演、泛用物品与一次性临时元素，只写可拍可听的客观外形与音色且不得与上游冲突。任何审查不通过时先修复下游以兼容上游。',
     projectKind: 'screenplay',
     badge: '剧本 · 双循环',
+    parameters: SCREENPLAY_PARAMETERS,
     buildGraph: screenplayGraph,
+  },
+  {
+    id: 'screenplay-single',
+    name: '剧本单集 · 快速交付',
+    description: '单集快写：剧本设定 → 角色表 → 本集集纲 → 本集剧本 → 只读审查 → 判断，通过后输出交付总结，不通过回到本集剧本；集号与选题都由参数传入。',
+    projectKind: 'screenplay',
+    badge: '单集 · 快写',
+    parameters: [
+      ...SCREENPLAY_PARAMETERS,
+      { key: 'episode', label: '集号', description: '如 0001-开端；用于集纲与剧本文件名。', defaultValue: '0001-开端', required: true },
+    ],
+    buildGraph: screenplaySingleGraph,
   },
 ]
 

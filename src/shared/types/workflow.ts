@@ -16,6 +16,28 @@ export type WorkflowSessionProfile = 'prompt-write' | 'prompt-readonly' | 'decis
 /** 循环项占位符：节点指令与写入路径中用 {{item}} 引用当前循环项 */
 export const WORKFLOW_ITEM_PLACEHOLDER = '{{item}}'
 
+/** 保留参数名：{{item}} 与 {{input}} 是宿主占位符，参数不得占用 */
+export const WORKFLOW_RESERVED_PARAMETER_KEYS = ['item', 'input'] as const
+
+/**
+ * 工作流参数定义：运行前由用户填写，节点指令与写入路径用 {{key}} 引用。
+ * 参数是流水线的对外输入（如选题、风格、目标字数），节点只是消费方。
+ */
+export interface WorkflowParameter {
+  /** 占位符名（{{key}}），同一工作流内唯一且不能是 item/input */
+  key: string
+  /** 显示名称（运行对话框与参数面板） */
+  label: string
+  /** 补充说明（运行对话框提示） */
+  description?: string
+  /** 默认值：运行时未填写则使用 */
+  defaultValue?: string
+  /** 必填：运行前必须填写非空值 */
+  required?: boolean
+  /** 多行输入（长文本参数） */
+  multiline?: boolean
+}
+
 /** 工作流节点会话身份（主进程会话装配与工具守卫共用） */
 export interface WorkflowSessionBinding {
   runId: string
@@ -97,9 +119,62 @@ export interface WorkflowDefinition {
   name: string
   description?: string
   graph: WorkflowGraph
+  /** 运行参数定义（可空）：运行前填写，节点指令用 {{key}} 引用 */
+  parameters?: WorkflowParameter[]
   viewport?: WorkflowViewport
   createdAt: string
   updatedAt: string
+}
+
+// ============================================================
+// 自定义节点模板（工作空间级节点库扩展）
+// ============================================================
+
+/** 用户基于画布节点保存的可复用节点模板（跨工作流，按作品领域隔离） */
+export interface WorkflowNodeTemplate {
+  id: string
+  projectKind: 'novel' | 'screenplay'
+  label: string
+  description: string
+  kind: WorkflowNodeKind
+  title: string
+  instruction?: string
+  agentId?: string
+  outputMode?: 'write' | 'readonly'
+  writes: string[]
+  items: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WorkflowNodeTemplateListRequest {
+  novelId?: string
+}
+
+export interface WorkflowNodeTemplateListResponse {
+  templates: WorkflowNodeTemplate[]
+}
+
+export interface WorkflowNodeTemplateSaveRequest {
+  novelId?: string
+  projectKind: 'novel' | 'screenplay'
+  label: string
+  description?: string
+  /** 画布上的节点原型；只保留可复用配置，ID 与坐标由实例化时重新生成 */
+  node: WorkflowNode
+}
+
+export interface WorkflowNodeTemplateSaveResponse {
+  template: WorkflowNodeTemplate
+}
+
+export interface WorkflowNodeTemplateDeleteRequest {
+  novelId?: string
+  id: string
+}
+
+export interface WorkflowNodeTemplateDeleteResponse {
+  deleted: boolean
 }
 
 // ============================================================
@@ -213,6 +288,8 @@ export interface WorkflowRun {
   workflowName: string
   status: WorkflowRunStatus
   input?: string
+  /** 本次运行的用户参数值（键为参数定义 key） */
+  params?: Record<string, string>
   startedAt: string
   finishedAt?: string
   terminalReason?: string
@@ -287,6 +364,8 @@ export interface WorkflowUpdateRequest {
   name?: string
   description?: string
   graph?: WorkflowGraph
+  /** 整表覆盖参数定义；空数组表示清空 */
+  parameters?: WorkflowParameter[]
   viewport?: WorkflowViewport
 }
 
@@ -307,6 +386,8 @@ export interface WorkflowRunRequest {
   novelId: string
   workflowId: string
   input?: string
+  /** 参数值（键必须在该工作流的参数定义中） */
+  params?: Record<string, string>
 }
 
 export interface WorkflowRunResponse {

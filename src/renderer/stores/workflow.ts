@@ -7,11 +7,13 @@ import type {
   WorkflowCompletePayload,
   WorkflowDefinition,
   WorkflowLoopProgress,
+  WorkflowNode,
   WorkflowNodeKind,
   WorkflowNodeProgressPayload,
   WorkflowNodeRunState,
   WorkflowNodeSettledPayload,
   WorkflowNodeStartPayload,
+  WorkflowNodeTemplate,
   WorkflowRun,
   WorkflowTransitionPayload,
   WorkflowVisitSummary,
@@ -44,6 +46,8 @@ export const useWorkflowStore = defineStore('workflow', () => {
   const runsError = ref<string | null>(null)
   const panelOpen = ref(false)
   const nodeProgress = ref<Record<string, WorkflowNodeLiveProgress>>({})
+  /** 自定义节点模板（工作空间级，跨工作流；按作品领域在视图层过滤） */
+  const nodeTemplates = ref<WorkflowNodeTemplate[]>([])
 
   let currentNovelId = ''
   let workflowsVersion = 0
@@ -155,7 +159,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
   async function updateWorkflow(
     novelId: string,
     workflowId: string,
-    patch: { name?: string; description?: string; graph?: WorkflowDefinition['graph']; viewport?: WorkflowDefinition['viewport'] },
+    patch: { name?: string; description?: string; graph?: WorkflowDefinition['graph']; parameters?: WorkflowDefinition['parameters']; viewport?: WorkflowDefinition['viewport'] },
   ): Promise<WorkflowDefinition> {
     const result = await window.inkmind.workflow.update({ novelId, workflowId, ...patch })
     if (currentNovelId === novelId) {
@@ -176,7 +180,34 @@ export const useWorkflowStore = defineStore('workflow', () => {
     if (activeRun.value?.workflowId === workflowId) activeRun.value = null
   }
 
-  function buildOptimisticRun(workflow: WorkflowDefinition, runId: string, input?: string): WorkflowRun {
+  async function loadNodeTemplates(): Promise<void> {
+    try {
+      const result = await window.inkmind.workflow.nodeTemplates({})
+      nodeTemplates.value = Array.isArray(result?.templates) ? result.templates : []
+    } catch (err) {
+      nodeTemplates.value = []
+      console.warn('[workflow] 节点模板加载失败:', err)
+    }
+  }
+
+  async function saveNodeTemplate(payload: {
+    projectKind: 'novel' | 'screenplay'
+    label: string
+    description?: string
+    node: WorkflowNode
+  }): Promise<WorkflowNodeTemplate> {
+    const result = await window.inkmind.workflow.saveNodeTemplate(payload)
+    nodeTemplates.value = [result.template, ...nodeTemplates.value.filter(item => item.id !== result.template.id)]
+    return result.template
+  }
+
+  async function deleteNodeTemplate(id: string): Promise<void> {
+    const result = await window.inkmind.workflow.deleteNodeTemplate({ id })
+    if (!result.deleted) return
+    nodeTemplates.value = nodeTemplates.value.filter(item => item.id !== id)
+  }
+
+  function buildOptimisticRun(workflow: WorkflowDefinition, runId: string, input?: string, params?: Record<string, string>): WorkflowRun {
     const nodeStates: Record<string, WorkflowNodeRunState> = {}
     for (const node of workflow.graph.nodes) {
       nodeStates[node.id] = { nodeId: node.id, kind: node.kind, title: node.title, status: 'pending', visits: [] }
@@ -189,6 +220,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
       workflowName: workflow.name,
       status: 'running',
       ...(input ? { input } : {}),
+      ...(params ? { params } : {}),
       startedAt: nowIso(),
       currentNodeId: workflow.graph.entryNodeId,
       entryNodeId: workflow.graph.entryNodeId,
@@ -199,7 +231,7 @@ export const useWorkflowStore = defineStore('workflow', () => {
     }
   }
 
-  async function runWorkflow(novelId: string, workflowId: string, input?: string): Promise<string> {
+  async function runWorkflow(novelId: string, workflowId: string, input?: string, params?: Record<string, string>): Promise<string> {
     selectNovel(novelId)
     if (aiMode.isBusy) throw new Error(C().uiMessages.aiMutexBusy)
     if (!aiMode.activate('workflow')) throw new Error(C().uiMessages.aiMutexBusy)
@@ -210,11 +242,12 @@ export const useWorkflowStore = defineStore('workflow', () => {
         novelId,
         workflowId,
         ...(input && input.trim() ? { input: input.trim() } : {}),
+        ...(params && Object.keys(params).length > 0 ? { params } : {}),
       })
       if (result.accepted !== true || !result.runId) throw new Error(C().workflow.ui.runNotAccepted)
       if (currentNovelId !== novelId) return result.runId
       const existing = runs.value.find(run => run.runId === result.runId) ?? (activeRun.value?.runId === result.runId ? activeRun.value : null)
-      const optimistic = existing ?? (workflow ? buildOptimisticRun(workflow, result.runId, input?.trim()) : null)
+      const optimistic = existing ?? (workflow ? buildOptimisticRun(workflow, result.runId, input?.trim(), params) : null)
       if (optimistic) {
         activeRun.value = optimistic
         runs.value = [optimistic, ...runs.value.filter(run => run.runId !== result.runId)]
@@ -441,9 +474,10 @@ export const useWorkflowStore = defineStore('workflow', () => {
   }
 
   return {
-    workflows, runs, activeRun, liveRun, activeWorkflow, loading, error, runsError, panelOpen, nodeProgress,
+    workflows, runs, activeRun, liveRun, activeWorkflow, loading, error, runsError, panelOpen, nodeProgress, nodeTemplates,
     hasActiveRun, runProgress,
     selectNovel, loadWorkflows, loadRuns, createWorkflow, updateWorkflow, deleteWorkflow,
+    loadNodeTemplates, saveNodeTemplate, deleteNodeTemplate,
     runWorkflow, abortRun, loadAttemptDetail, subscribeWorkflowEvents, togglePanel, setPanelOpen,
     findWorkflow, findRun,
   }

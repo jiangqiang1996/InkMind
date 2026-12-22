@@ -35,6 +35,7 @@ import {
   listWorkflowNodePresets,
 } from '../../../src/shared/workflow/presets.js'
 import { WORKFLOW_ITEM_PLACEHOLDER, type WorkflowGraph, type WorkflowPromptNode } from '../../../src/shared/types/workflow.js'
+import { normalizeWorkflowParameters, resolveWorkflowParameterValues, resolveWorkflowTemplateValues } from '../../../src/shared/workflow/parameters.js'
 import { agentDomainOf } from '../../../src/shared/work-kind.js'
 
 const prompt = (overrides: Partial<WorkflowPromptNode> = {}): WorkflowPromptNode => ({
@@ -300,8 +301,10 @@ describe('图操作与默认图', () => {
 })
 
 describe('模板与节点预设按领域隔离', () => {
-  it('4 套模板均通过图校验、节点代理与项目领域一致、不含旧代理 ID', () => {
-    expect(WORKFLOW_TEMPLATES.map(t => t.id)).toEqual(['novel-short', 'novel-medium', 'novel-long', 'screenplay-full'])
+  it('6 套模板均通过图校验、节点代理与项目领域一致、参数合法', () => {
+    expect(WORKFLOW_TEMPLATES.map(t => t.id)).toEqual([
+      'novel-short', 'novel-medium', 'novel-long', 'novel-polish', 'screenplay-full', 'screenplay-single',
+    ])
     for (const template of WORKFLOW_TEMPLATES) {
       const built = buildWorkflowTemplateGraph(template)
       const parsed = parseWorkflowGraph(built)
@@ -313,12 +316,28 @@ describe('模板与节点预设按领域隔离', () => {
         expect(agentDomainOf(node.agentId!), `${template.id}/${node.id}`).toBe(template.projectKind)
       }
       expect(template.buildGraph().nodes.length).toBeGreaterThan(3)
+      expect(template.parameters?.length ?? 0, template.id).toBeGreaterThan(0)
+      expect(normalizeWorkflowParameters(template.parameters).errors, template.id).toEqual([])
     }
-    expect(listWorkflowTemplates('novel').map(t => t.id)).toEqual(['novel-short', 'novel-medium', 'novel-long'])
-    expect(listWorkflowTemplates('screenplay').map(t => t.id)).toEqual(['screenplay-full'])
-    expect(listWorkflowTemplates(null)).toHaveLength(4)
+    expect(listWorkflowTemplates('novel').map(t => t.id)).toEqual(['novel-short', 'novel-medium', 'novel-long', 'novel-polish'])
+    expect(listWorkflowTemplates('screenplay').map(t => t.id)).toEqual(['screenplay-full', 'screenplay-single'])
+    expect(listWorkflowTemplates(null)).toHaveLength(6)
     expect(getWorkflowTemplate('novel-short')?.name).toContain('短篇')
     expect(getWorkflowTemplate('nope')).toBeUndefined()
+  })
+
+  it('模板参数：选题必填、占位符单遍解析且不级联展开', () => {
+    const short = getWorkflowTemplate('novel-short')!
+    const topic = short.parameters?.find(parameter => parameter.key === 'topic')
+    expect(topic).toMatchObject({ label: '选题', required: true })
+    const values = resolveWorkflowParameterValues(short.parameters, { topic: '雨夜剑客', style: '$& 风格' })
+    expect(values).toMatchObject({ topic: '雨夜剑客', style: '$& 风格', audience: '' })
+    expect(() => resolveWorkflowParameterValues(short.parameters, {})).toThrow('请填写必填参数：选题')
+    expect(() => resolveWorkflowParameterValues(short.parameters, { topic: 'x', unknown: 'y' })).toThrow('未知运行参数：unknown')
+    expect(resolveWorkflowTemplateValues('选题 {{topic}}，风格 {{style}}，未知 {{other}}', { topic: 'A', style: '{{topic}}' }))
+      .toBe('选题 A，风格 {{topic}}，未知 {{other}}')
+    expect(resolveWorkflowParameterValues(undefined, {})).toBeUndefined()
+    expect(() => resolveWorkflowParameterValues(undefined, { topic: 'x' })).toThrow('该工作流没有定义运行参数')
   })
 
   it('模板包含循环节点与判断节点（双循环模板含章纲/正文循环）', () => {

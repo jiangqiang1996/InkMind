@@ -252,6 +252,54 @@ describe('WorkflowEngine · 顺序流程、判断分支与持久化', () => {
     expect(calls.map(c => c.runInput)).toEqual(['要求', '要求'])
   })
 
+  it('运行参数在指令与写入路径中解析并传给节点会话；写入路径残留未知占位符确定性失败', async () => {
+    const graph: WorkflowGraph = {
+      entryNodeId: 'p-1',
+      nodes: [prompt('p-1', {
+        instruction: '选题 {{topic}}，风格 {{style}}（{{input}}）',
+        outputMode: 'write',
+        writes: ['正文/{{topic}}.txt'],
+      })],
+      edges: [],
+    }
+    const run = createFreshRun({
+      runId: 'run-params', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '参数流', graph,
+      params: { topic: '雨夜剑客', style: '克制' },
+    })
+    const { run: stored } = await startEngine(graph, { run })
+    expect(stored.status).toBe('completed')
+    expect(stored.params).toEqual({ topic: '雨夜剑客', style: '克制' })
+    const call = mocks.executeNodeAttempt.mock.calls[0]![0] as any
+    expect(call.node.instruction).toBe('选题 雨夜剑客，风格 克制（{{input}}）')
+    expect(call.node.writes).toEqual(['正文/雨夜剑客.txt'])
+    expect(call.params).toEqual({ topic: '雨夜剑客', style: '克制' })
+
+    const badGraph: WorkflowGraph = {
+      entryNodeId: 'p-1',
+      nodes: [prompt('p-1', { instruction: '写 {{unknown}}', outputMode: 'write', writes: ['正文/{{unknown}}.txt'] })],
+      edges: [],
+    }
+    const bad = await startEngine(badGraph, {
+      run: createFreshRun({ runId: 'run-bad-param', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '坏参数流', graph: badGraph }),
+    })
+    expect(bad.run.status).toBe('failed')
+    expect(bad.run.terminalReason).toContain('未解析占位符')
+
+    const emptyParamGraph: WorkflowGraph = {
+      entryNodeId: 'p-1',
+      nodes: [prompt('p-1', { instruction: '写', outputMode: 'write', writes: ['正文/{{topic}}.txt'] })],
+      edges: [],
+    }
+    const emptyParam = await startEngine(emptyParamGraph, {
+      run: createFreshRun({
+        runId: 'run-empty-param', workflowId: 'wf-1', novelId: 'nv-1', workflowName: '空参数流',
+        graph: emptyParamGraph, params: { topic: '' },
+      }),
+    })
+    expect(emptyParam.run.status).toBe('failed')
+    expect(emptyParam.run.terminalReason).toContain('写入路径参数「topic」为空')
+  })
+
   it('窗口发送异常被吞掉，不影响运行完成', async () => {
     throwOnSend = true
     const graph: WorkflowGraph = { entryNodeId: 'p-1', nodes: [prompt('p-1')], edges: [] }

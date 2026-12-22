@@ -43,6 +43,7 @@ import {
 } from '../../../src/main/workflow/command-bus.js'
 import {
   createWorkflow,
+  updateWorkflow,
   workflowsDir,
 } from '../../../src/main/workflow/definition-store.js'
 import {
@@ -151,6 +152,25 @@ describe('startWorkflow / ensureWorkflowStartAllowed', () => {
     // 活动运行互斥
     await expect(startWorkflow(context(), { workflowId: created.id })).rejects.toThrow(C().workflow.ui.activeRunHint)
     expect(mocks.engineStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('运行参数：按定义补默认值并写入运行记录；未知键/必填缺失拒绝', async () => {
+    const created = await createWorkflow(cwd, { projectKind: 'novel', agentDir, novelId: 'nv-1', name: '带参数流' })
+    await updateWorkflow(cwd, {
+      novelId: 'nv-1', workflowId: created.id,
+      parameters: [
+        { key: 'topic', label: '选题', required: true },
+        { key: 'style', label: '风格', defaultValue: '克制' },
+      ],
+    })
+    await expect(startWorkflow(context(), { workflowId: created.id })).rejects.toThrow('请填写必填参数：选题')
+    await expect(startWorkflow(context(), { workflowId: created.id, params: { topic: 'x', ghost: 'y' } }))
+      .rejects.toThrow('未知运行参数：ghost')
+    const started = await startWorkflow(context(), { workflowId: created.id, params: { topic: '雨夜剑客' } })
+    expect(started.runId).toBeTruthy()
+    const engineInput = mocks.engineStart.mock.calls[0]![0] as { run: WorkflowRun }
+    expect(engineInput.run.params).toEqual({ topic: '雨夜剑客', style: '克制' })
+    for (const entry of allActiveWorkflowRuns()) unregisterWorkflowRun(entry)
   })
 
   it('空白输入归一为未提供；非法 workflowId/输入/不存在定义/导入中分别拒绝', async () => {

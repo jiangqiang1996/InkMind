@@ -32,8 +32,8 @@ import {
   hasWorkflowItemPlaceholder,
   normalizeArtifactTemplatePath,
   outgoingEdge,
-  resolveWorkflowItemTemplate,
 } from '../../shared/workflow/graph.js'
+import { hasUnresolvedWorkflowPlaceholder, resolveWorkflowTemplateValues } from '../../shared/workflow/parameters.js'
 import type { NodeIncomingContext } from '../../shared/workflow/handoff.js'
 import { executeNodeAttempt, type NodeAttemptOutcome } from './node-runner.js'
 import {
@@ -231,12 +231,13 @@ export class WorkflowEngine {
     return { item, index: top.index + 1, total: node.items.length, loopNodeId: node.id, loopTitle: node.title }
   }
 
-  /** 将 {{item}} 解析为当前循环项；不在循环中却使用该占位符时确定性失败 */
+  /** 将 {{item}}/{{参数名}} 解析为当前循环项与运行参数；不在循环中却使用 {{item}} 时确定性失败 */
   private materializeNode(node: WorkflowPromptNode | WorkflowDecisionNode, loop: LoopContext | undefined): WorkflowPromptNode | WorkflowDecisionNode {
+    const values: Record<string, string> = { ...(this.run.params ?? {}) }
+    if (loop) values.item = loop.item
     const resolveText = (text: string, field: string): string => {
-      if (!hasWorkflowItemPlaceholder(text)) return text
-      if (!loop) throw new Error(`节点「${node.title}」的${field}使用了 {{item}}，但当前不在循环中`)
-      return resolveWorkflowItemTemplate(text, loop.item)
+      if (hasWorkflowItemPlaceholder(text) && !loop) throw new Error(`节点「${node.title}」的${field}使用了 {{item}}，但当前不在循环中`)
+      return resolveWorkflowTemplateValues(text, values)
     }
     if (node.kind === 'decision') {
       return {
@@ -248,12 +249,23 @@ export class WorkflowEngine {
     const instruction = resolveText(node.instruction, '指令')
     let writes = node.writes
     if (node.outputMode === 'write') {
+      // 写入路径只允许循环项与已声明参数（不放行任意运行输入，避免自由文本改变产物落点）
+      const writeValues: Record<string, string> = { ...(this.run.params ?? {}) }
+      if (loop) writeValues.item = loop.item
       const resolved: string[] = []
       for (const write of node.writes) {
         if (hasWorkflowItemPlaceholder(write) && !loop) {
           throw new Error(`节点「${node.title}」的写入路径使用了 {{item}}，但当前不在循环中`)
         }
-        const path = hasWorkflowItemPlaceholder(write) ? resolveWorkflowItemTemplate(write, loop!.item) : write
+        for (const [key, value] of Object.entries(writeValues)) {
+          if (value === '' && write.includes(`{{${key}}}`)) {
+            throw new Error(`节点「${node.title}」的写入路径参数「${key}」为空`)
+          }
+        }
+        const path = resolveWorkflowTemplateValues(write, writeValues)
+        if (hasUnresolvedWorkflowPlaceholder(path)) {
+          throw new Error(`节点「${node.title}」的写入路径存在未解析占位符：${write}`)
+        }
         const normalized = normalizeArtifactTemplatePath(path)
         if ('error' in normalized) throw new Error(`节点「${node.title}」的写入路径无效：${write}（${normalized.error}）`)
         resolved.push(normalized.path)
@@ -513,6 +525,7 @@ export class WorkflowEngine {
           attempt: attemptNo,
           signal: this.controller.signal,
           ...(this.run.input !== undefined ? { runInput: this.run.input } : {}),
+          ...(this.run.params !== undefined ? { params: this.run.params } : {}),
           ...(incoming ? { incoming } : {}),
           ...(node.kind === 'decision' && previousVerdicts ? { previousVerdicts } : {}),
           ...(loop ? { loopItem: loop.item } : {}),
@@ -787,6 +800,7 @@ export function createFreshRun(params: {
   workflowName: string
   graph: WorkflowGraph
   input?: string
+  params?: Record<string, string>
 }): WorkflowRun {
   const nodeStates: WorkflowRun['nodeStates'] = {}
   for (const node of params.graph.nodes) {
@@ -806,6 +820,7 @@ export function createFreshRun(params: {
     workflowName: params.workflowName,
     status: 'pending',
     ...(params.input !== undefined ? { input: params.input } : {}),
+    ...(params.params !== undefined ? { params: params.params } : {}),
     startedAt: now(),
     currentNodeId: params.graph.entryNodeId,
     entryNodeId: params.graph.entryNodeId,

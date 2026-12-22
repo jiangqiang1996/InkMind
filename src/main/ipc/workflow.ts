@@ -18,6 +18,7 @@ import {
   updateWorkflow,
 } from '../workflow/definition-store.js'
 import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
+import { deleteNodeTemplate, listNodeTemplates, saveNodeTemplate } from '../workflow/node-template-store.js'
 import { hasActiveWorkflowRun, hasActiveWorkflowRunForWorkflow, isWorkflowStartInProgress } from '../workflow/run-registry.js'
 import {
   abortWorkflow,
@@ -33,6 +34,9 @@ import type {
   WorkflowCreateResponse,
   WorkflowDeleteResponse,
   WorkflowListResponse,
+  WorkflowNodeTemplateDeleteResponse,
+  WorkflowNodeTemplateListResponse,
+  WorkflowNodeTemplateSaveResponse,
   WorkflowRunDetailResponse,
   WorkflowRunResponse,
   WorkflowRunsListResponse,
@@ -82,6 +86,21 @@ function optionalDescription(value: unknown): string | undefined {
     throw new Error('工作流描述无效')
   }
   return value
+}
+
+/** 运行参数只做形状/长度守卫；键与必填由 command-bus 对照工作流参数定义裁决 */
+function optionalRunParams(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('运行参数格式无效')
+  const out: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (!key || key.length > C().workflow.parameterKeyMaxLength) throw new Error('运行参数名无效')
+    if (typeof item !== 'string' || item.length > C().workflow.parameterValueMaxLength || item.includes('\0')) {
+      throw new Error('运行参数值无效')
+    }
+    out[key] = item
+  }
+  return out
 }
 
 export function registerWorkflowIpc(windowManager: WindowManager): void {
@@ -134,6 +153,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
       ...(name !== undefined ? { name } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(input.graph !== undefined ? { graph: input.graph } : {}),
+      ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
       ...(input.viewport !== undefined ? { viewport: input.viewport } : {}),
     })
     return { workflow }
@@ -157,13 +177,14 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
     if (typeof input.input === 'string' && (input.input.length > C().workflow.inputMaxLength || input.input.includes('\0'))) {
       throw new Error('任务输入无效')
     }
+    const params = optionalRunParams(input.params)
     if (await hasActiveWorkflowRun(novelId)) throw new Error(C().workflow.ui.activeRunHint)
     await ensureWorkflowStartAllowed(novelId)
     const workflow = await getWorkflow(cwd, novelId, workflowId)
     if (!workflow) throw new Error(C().workflow.ui.notFound)
     const { runId } = await startWorkflow(
       { windowManager, cwd, novelId, projectKind, agentDir: await requireInkmindDir() },
-      { workflowId, ...(input.input !== undefined ? { input: input.input } : {}) },
+      { workflowId, ...(input.input !== undefined ? { input: input.input } : {}), ...(params !== undefined ? { params } : {}) },
     )
     return { runId, accepted: true }
   })
@@ -199,5 +220,32 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
       throw new Error('尝试定位参数无效')
     }
     return { attempt: await getWorkflowAttemptDetail(cwd, runId, nodeId, visit, attempt) }
+  })
+
+  // ── 自定义节点模板（工作空间级节点库扩展） ──────────────────────
+  ipcMain.handle(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_LIST, async (event, data: unknown): Promise<WorkflowNodeTemplateListResponse> => {
+    const input = data === undefined || data === null ? {} : requireRecord(data, '节点模板查询参数无效')
+    await requireNovelContext(windowManager, event, input.novelId)
+    return { templates: await listNodeTemplates(await requireInkmindDir()) }
+  })
+
+  ipcMain.handle(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_SAVE, async (event, data: unknown): Promise<WorkflowNodeTemplateSaveResponse> => {
+    const input = requireRecord(data, '节点模板保存参数无效')
+    await requireNovelContext(windowManager, event, input.novelId)
+    const template = await saveNodeTemplate(await requireInkmindDir(), {
+      projectKind: input.projectKind,
+      label: input.label,
+      description: input.description,
+      node: input.node,
+    })
+    writeLog('info', 'workflow', `node_template_saved id=${template.id} kind=${template.kind}`)
+    return { template }
+  })
+
+  ipcMain.handle(C().ipcChannels.WORKFLOW_NODE_TEMPLATES_DELETE, async (event, data: unknown): Promise<WorkflowNodeTemplateDeleteResponse> => {
+    const input = requireRecord(data, '节点模板删除参数无效')
+    await requireNovelContext(windowManager, event, input.novelId)
+    const id = requireSafeId(input.id, '节点模板 ID 无效')
+    return { deleted: await deleteNodeTemplate(await requireInkmindDir(), id) }
   })
 }

@@ -55,6 +55,8 @@ export interface ExecuteNodeAttemptInput {
   attempt: number
   signal: AbortSignal
   runInput?: string
+  /** 本次运行的用户参数值（已按定义收敛） */
+  params?: Record<string, string>
   /** 上游交接与分支上下文（执行/判断节点共用） */
   incoming?: NodeIncomingContext
   /** 判断节点历史结论（用于失败后重判时参考） */
@@ -150,11 +152,17 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
 
   let prompt: string
   if (node.kind === 'prompt') {
-    prompt = buildPromptNodePrompt({ node, runInput: input.runInput, incoming: input.incoming })
+    prompt = buildPromptNodePrompt({
+      node,
+      ...(input.runInput !== undefined ? { runInput: input.runInput } : {}),
+      ...(input.params ? { params: input.params } : {}),
+      ...(input.incoming ? { incoming: input.incoming } : {}),
+    })
   } else {
     prompt = buildDecisionNodePrompt({
       node,
       ...(input.runInput !== undefined ? { runInput: input.runInput } : {}),
+      ...(input.params ? { params: input.params } : {}),
       ...(input.incoming ? { incoming: input.incoming } : {}),
       ...(input.previousVerdicts ? { previousVerdicts: input.previousVerdicts } : {}),
     })

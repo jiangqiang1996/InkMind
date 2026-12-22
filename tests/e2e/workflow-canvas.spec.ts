@@ -41,6 +41,20 @@ async function savedWorkflow(name: string): Promise<Record<string, any> | undefi
   return (await readWorkflowFiles()).find(file => file.name === name)
 }
 
+/** 以原生 HTML5 拖放把节点库预设拖到画布指定位置（点击只选中、不添加）。 */
+async function dragPresetToCanvas(presetId: string, position: { x: number; y: number }): Promise<void> {
+  const studio = workspace.locator('[data-testid="workflow-studio"]')
+  const palette = studio.locator(`[data-testid="workflow-palette-${presetId}"]`)
+  const canvas = studio.locator('[data-testid="workflow-canvas"]')
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('工作流画布不可见')
+  const dataTransfer = await workspace.evaluateHandle(() => new DataTransfer())
+  await palette.dispatchEvent('dragstart', { dataTransfer })
+  const point = { clientX: box.x + position.x, clientY: box.y + position.y }
+  await canvas.dispatchEvent('dragover', { dataTransfer, ...point })
+  await canvas.dispatchEvent('drop', { dataTransfer, ...point })
+}
+
 async function createWorkflow(name: string, templateTestId: string): Promise<void> {
   const studio = workspace.locator('[data-testid="workflow-studio"]')
   await studio.locator('[data-testid="workflow-create"]').click()
@@ -122,13 +136,16 @@ test('WF-2 空白工作流：节点库添加/属性编辑/循环项/复制粘贴
     return node && { title: node.title, instruction: node.instruction, outputMode: node.outputMode }
   }, { timeout: 15_000 }).toEqual({ title: '写验收章节', instruction: '按任务输入写一段验收内容', outputMode: 'readonly' })
 
-  // 节点库点击添加判断节点与循环节点
+  // 节点库：点击只选中并提示，不添加；拖到画布才添加
   await studio.locator('[data-testid="workflow-palette-novel-decision-judge"]').click()
+  await expect(studio.locator('[data-testid="workflow-palette-hint"]')).toContainText('拖动到画布')
+  await expect(studio.locator('.wf-node')).toHaveCount(1, { timeout: 5_000 })
+  await dragPresetToCanvas('novel-decision-judge', { x: 280, y: 200 })
   await expect(studio.locator('.wf-node')).toHaveCount(2, { timeout: 15_000 })
   await expect(studio.locator('.wf-node[data-node-kind="decision"]')).toHaveCount(1)
   await studio.locator('[data-testid="workflow-decision-instruction-input"]').fill('判断正文是否满足要求')
   await expect(studio.locator('[data-testid="workflow-decision-instruction-input"]')).toHaveValue('判断正文是否满足要求')
-  await studio.locator('[data-testid="workflow-palette-novel-loop-chapter"]').click()
+  await dragPresetToCanvas('novel-loop-chapter', { x: 520, y: 320 })
   await expect(studio.locator('.wf-node')).toHaveCount(3, { timeout: 15_000 })
   await expect(studio.locator('.wf-node[data-node-kind="loop"]')).toHaveCount(1)
   await studio.locator('[data-testid="workflow-loop-items-input"]').fill('0001-开端\n0002-发展')
@@ -182,6 +199,33 @@ test('WF-2 空白工作流：节点库添加/属性编辑/循环项/复制粘贴
   // 合法图可运行：运行输入可见、运行按钮启用
   await expect(studio.locator('[data-testid="workflow-run-input"]')).toBeVisible()
   await expect(studio.locator('[data-testid="workflow-run"]')).toBeEnabled()
+
+  // 运行参数：添加「选题」参数并自动保存；运行前弹出参数填写对话框（取消则不启动运行）
+  await studio.locator('[data-testid="workflow-parameter-add"]').click()
+  await studio.locator('[data-testid="workflow-parameter-key-0"] input').fill('topic')
+  await studio.locator('[data-testid="workflow-parameter-label-0"] input').fill('选题')
+  await expect.poll(async () => (await savedWorkflow(BLANK_WORKFLOW))?.parameters?.[0], { timeout: 15_000 })
+    .toMatchObject({ key: 'topic', label: '选题' })
+  await studio.locator('[data-testid="workflow-run"]').click()
+  const runParamsDialog = workspace.locator('.n-modal').filter({ hasText: '填写运行参数' })
+  await expect(runParamsDialog).toBeVisible({ timeout: 10_000 })
+  await expect(runParamsDialog.locator('[data-testid="workflow-run-param-topic"]')).toBeVisible()
+  await runParamsDialog.getByRole('button', { name: '取消' }).click()
+  await expect(runParamsDialog).toBeHidden({ timeout: 10_000 })
+
+  // 自定义节点模板：从画布节点另存 → 出现在节点库 → 删除
+  await studio.locator('.wf-node[data-node-kind="prompt"]').click()
+  await studio.locator('[data-testid="workflow-node-template-save"]').click()
+  const templateDialog = workspace.locator('.n-modal').filter({ hasText: '保存节点模板' })
+  await expect(templateDialog).toBeVisible({ timeout: 10_000 })
+  await templateDialog.locator('[data-testid="workflow-node-template-name"] input').fill('验收节点模板')
+  await templateDialog.locator('[data-testid="workflow-node-template-confirm"]').click()
+  await expect(templateDialog).toBeHidden({ timeout: 10_000 })
+  const customRow = studio.locator('.wf-palette-row').filter({ hasText: '验收节点模板' })
+  await expect(customRow).toBeVisible({ timeout: 10_000 })
+  await customRow.locator('.wf-palette-remove').click()
+  await workspace.locator('.n-popconfirm').getByRole('button', { name: '确认' }).click()
+  await expect(customRow).toBeHidden({ timeout: 10_000 })
 })
 
 test('WF-3 运行历史与节点尝试详情弹窗（磁盘运行记录夹具）', async () => {

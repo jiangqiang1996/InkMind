@@ -1,10 +1,11 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 // 工作流画布工作台：工作流列表 + 可拖拽节点库 + 自由连线画布 + 属性/校验面板
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   NAlert,
   NButton,
+  NCheckbox,
   NInput,
   NModal,
   NPopconfirm,
@@ -35,6 +36,7 @@ import type {
   WorkflowEdgeWhen,
   WorkflowGraph,
   WorkflowNode,
+  WorkflowParameter,
   WorkflowPromptNode,
   WorkflowDecisionNode,
   WorkflowRun,
@@ -52,6 +54,8 @@ import {
   workflowDefaultAgentId,
 } from '@shared/workflow/graph'
 import { createWorkflowNodeFromPreset, getWorkflowNodePreset, listWorkflowNodePresets, type WorkflowNodePreset } from '@shared/workflow/presets'
+import { normalizeWorkflowParameters } from '@shared/workflow/parameters'
+import { nodeTemplateToPreset } from '@shared/workflow/node-templates'
 import { listWorkflowTemplates, type WorkflowTemplate } from '@shared/workflow/templates'
 import { useWorkflowStore } from '../../stores/workflow'
 import { registerEscapeLayer } from '../../utils/escape-layers'
@@ -67,7 +71,7 @@ const kind = computed<WorkKind>(() => props.projectKind ?? 'novel')
 const message = useMessage()
 const store = useWorkflowStore()
 const {
-  workflows, runs, activeRun, hasActiveRun, loading, panelOpen, nodeProgress,
+  workflows, runs, activeRun, hasActiveRun, loading, panelOpen, nodeProgress, nodeTemplates,
   error: storeError, runsError,
 } = storeToRefs(store)
 
@@ -78,6 +82,7 @@ const draftWorkflowId = ref<string | null>(null)
 const draftGraph = ref<WorkflowGraph | null>(null)
 const draftName = ref('')
 const draftDescription = ref('')
+const draftParameters = ref<WorkflowParameter[]>([])
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
 const writesDraft = ref('')
@@ -102,7 +107,14 @@ const clipboardHasNode = ref(false)
 const canUndo = ref(false)
 const canRedo = ref(false)
 const draggingPresetId = ref<string | null>(null)
+const paletteActiveId = ref<string | null>(null)
 const canvasRef = ref<HTMLElement | null>(null)
+const runParamsDialogShow = ref(false)
+const runParamValues = ref<Record<string, string>>({})
+const nodeTemplateDialogShow = ref(false)
+const nodeTemplateLabel = ref('')
+const nodeTemplateDescription = ref('')
+const nodeTemplateSubmitting = ref(false)
 
 const templates = computed(() => listWorkflowTemplates(kind.value).map(template => ({
   template,
@@ -110,12 +122,16 @@ const templates = computed(() => listWorkflowTemplates(kind.value).map(template 
 })))
 const selectedTemplate = computed<WorkflowTemplate | null>(() =>
   templates.value.find(item => item.template.id === createTemplateId.value)?.template ?? null)
-const palettePresets = computed(() => listWorkflowNodePresets(kind.value))
+const customPalettePresets = computed(() => nodeTemplates.value
+  .filter(template => template.projectKind === kind.value)
+  .map(template => nodeTemplateToPreset(template)))
+const palettePresets = computed(() => [...listWorkflowNodePresets(kind.value), ...customPalettePresets.value])
 const paletteGroups = computed(() => ([
   { kind: 'prompt' as const, label: ui.promptKindLabel, presets: palettePresets.value.filter(item => item.kind === 'prompt') },
   { kind: 'decision' as const, label: ui.decisionKindLabel, presets: palettePresets.value.filter(item => item.kind === 'decision') },
   { kind: 'loop' as const, label: ui.loopKindLabel, presets: palettePresets.value.filter(item => item.kind === 'loop') },
 ]).filter(group => group.presets.length > 0))
+const paletteActivePreset = computed(() => palettePresets.value.find(item => item.id === paletteActiveId.value) ?? null)
 
 const flowId = `wf-${Math.random().toString(36).slice(2, 10)}`
 const flow = useVueFlow(flowId)
@@ -131,11 +147,17 @@ let unregisterEscape: (() => void) | null = null
 let unregisterPendingSave: (() => void) | null = null
 let attemptRequestVersion = 0
 let runDialogRequestVersion = 0
-let undoStack: WorkflowGraph[] = []
-let redoStack: WorkflowGraph[] = []
+interface WorkflowHistoryEntry {
+  graph: WorkflowGraph
+  parameters: WorkflowParameter[]
+}
+let undoStack: WorkflowHistoryEntry[] = []
+let redoStack: WorkflowHistoryEntry[] = []
 let lastHistoryKey = ''
 let lastHistoryAt = 0
 let clipboardNodeText = ''
+/** 每个工作流上次运行的参数值（仅会话内存，用于运行对话框预填） */
+const paramValuesByWorkflow = new Map<string, Record<string, string>>()
 
 const selectedWorkflow = computed<WorkflowDefinition | null>(() =>
   workflows.value.find(item => item.id === selectedWorkflowId.value) ?? null)
@@ -184,6 +206,7 @@ const validationErrors = computed<string[]>(() => {
     const parsed = parseWorkflowGraph(draftGraph.value)
     if (!parsed.graph) errors.push(...parsed.errors)
   }
+  errors.push(...normalizeWorkflowParameters(draftParameters.value).errors)
   return errors
 })
 
@@ -322,14 +345,30 @@ function resetHistory(): void {
   updateHistoryFlags()
 }
 
+function historySnapshot(): WorkflowHistoryEntry | null {
+  if (!draftGraph.value) return null
+  return {
+    graph: cloneGraph(draftGraph.value),
+    parameters: draftParameters.value.map(parameter => ({ ...parameter })),
+  }
+}
+
+function restoreHistory(entry: WorkflowHistoryEntry): void {
+  draftGraph.value = entry.graph
+  draftParameters.value = entry.parameters.map(parameter => ({ ...parameter }))
+  if (selectedNodeId.value && !draftGraph.value.nodes.some(node => node.id === selectedNodeId.value)) selectedNodeId.value = null
+  if (selectedEdgeId.value && !draftGraph.value.edges.some(edge => edge.id === selectedEdgeId.value)) selectedEdgeId.value = null
+}
+
 function beginHistory(key: string): void {
-  if (!draftGraph.value) return
+  const snapshot = historySnapshot()
+  if (!snapshot) return
   const now = Date.now()
   if (key !== '' && key === lastHistoryKey && now - lastHistoryAt < 600) {
     lastHistoryAt = now
     return
   }
-  undoStack.push(cloneGraph(draftGraph.value))
+  undoStack.push(snapshot)
   if (undoStack.length > 50) undoStack.shift()
   redoStack = []
   lastHistoryKey = key
@@ -361,6 +400,8 @@ function selectWorkflow(workflowId: string): void {
   draftGraph.value = cloneGraph(workflow.graph)
   draftName.value = workflow.name
   draftDescription.value = workflow.description ?? ''
+  draftParameters.value = (workflow.parameters ?? []).map(parameter => ({ ...parameter }))
+  paletteActiveId.value = null
   selectedNodeId.value = null
   selectedEdgeId.value = null
   saveState.value = 'saved'
@@ -402,6 +443,7 @@ async function flushSave(): Promise<boolean> {
       name: draftName.value.trim(),
       description: draftDescription.value,
       graph: cloneGraph(graph),
+      parameters: draftParameters.value.map(parameter => ({ ...parameter })),
     }
     saveState.value = 'saving'
     const task = saveChain.then(async (): Promise<boolean> => {
@@ -614,6 +656,56 @@ function updateLoopItems(text: string): void {
   patchNode({ items }, `node:${node.id}:loop-items`)
 }
 
+/** 占位符展示文本（模板内不能用含 `}}` 的模板字符串，否则会提前闭合插值） */
+function parameterToken(key: string | undefined): string {
+  return `{{${key && key.trim() ? key.trim() : 'key'}}}`
+}
+
+function nextParameterKey(): string {
+  const used = new Set(draftParameters.value.map(parameter => parameter.key))
+  let index = draftParameters.value.length + 1
+  while (used.has(`param${index}`)) index += 1
+  return `param${index}`
+}
+
+function addParameter(): void {
+  if (editingLocked.value) return
+  beginHistory('parameter:add')
+  draftParameters.value = [...draftParameters.value, { key: nextParameterKey(), label: '新参数' }]
+  scheduleSave()
+}
+
+function updateParameter(index: number, patch: Partial<WorkflowParameter>, field: string): void {
+  if (editingLocked.value) return
+  const current = draftParameters.value[index]
+  if (!current) return
+  beginHistory(`parameter:${index}:${field}`)
+  const next = draftParameters.value.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item)
+  const updated = next[index]!
+  for (const key of ['description', 'defaultValue'] as const) {
+    if (updated[key] === '') delete updated[key]
+  }
+  draftParameters.value = next
+  scheduleSave()
+}
+
+function removeParameter(index: number): void {
+  if (editingLocked.value) return
+  beginHistory(`parameter:remove:${index}`)
+  draftParameters.value = draftParameters.value.filter((_, itemIndex) => itemIndex !== index)
+  scheduleSave()
+}
+
+/** 参数占位符一键插入当前节点指令（执行/判断节点） */
+function insertParameterPlaceholder(parameterKey: string): void {
+  const node = selectedNode.value
+  if (!node || editingLocked.value) return
+  const token = `{{${parameterKey}}}`
+  const append = (text: string): string => text ? `${text}\n${token}` : token
+  if (node.kind === 'prompt') updatePromptInstruction(append(node.instruction))
+  else if (node.kind === 'decision') updateDecisionInstruction(append(node.instruction))
+}
+
 function ensureNodeLimit(graph: WorkflowGraph): boolean {
   if (graph.nodes.length < config.nodesMaxLength) return true
   message.warning(ui.nodesLimitReached.replace('{max}', String(config.nodesMaxLength)))
@@ -651,14 +743,27 @@ function selectNodeFromPalette(preset: WorkflowNodePreset, position?: { x: numbe
   scheduleSave()
 }
 
+function handlePaletteClick(preset: WorkflowNodePreset): void {
+  paletteActiveId.value = paletteActiveId.value === preset.id ? null : preset.id
+}
+
+function isCustomPreset(preset: WorkflowNodePreset): boolean {
+  return nodeTemplates.value.some(template => template.id === preset.id)
+}
+
 function onPaletteDragStart(event: DragEvent, preset: WorkflowNodePreset): void {
   if (editingLocked.value) {
     event.preventDefault()
     return
   }
   draggingPresetId.value = preset.id
+  paletteActiveId.value = preset.id
   event.dataTransfer?.setData('application/x-inkmind-workflow-node', preset.id)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'
+}
+
+function onPaletteDragEnd(): void {
+  draggingPresetId.value = null
 }
 
 function onCanvasDragOver(event: DragEvent): void {
@@ -676,6 +781,49 @@ function onCanvasDrop(event: DragEvent): void {
   if (!preset) return
   const position = flow.screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
   selectNodeFromPalette(preset, position)
+}
+
+function openNodeTemplateDialog(): void {
+  const node = selectedNode.value
+  if (!node || editingLocked.value) return
+  nodeTemplateLabel.value = node.title
+  nodeTemplateDescription.value = ''
+  nodeTemplateDialogShow.value = true
+}
+
+async function confirmSaveNodeTemplate(): Promise<void> {
+  const node = selectedNode.value
+  if (!node || nodeTemplateSubmitting.value) return
+  const label = nodeTemplateLabel.value.trim()
+  if (!label) {
+    message.warning(ui.titleLabel)
+    return
+  }
+  nodeTemplateSubmitting.value = true
+  try {
+    await store.saveNodeTemplate({
+      projectKind: kind.value,
+      label,
+      ...(nodeTemplateDescription.value.trim() ? { description: nodeTemplateDescription.value.trim() } : {}),
+      node: JSON.parse(JSON.stringify(node)) as WorkflowNode,
+    })
+    nodeTemplateDialogShow.value = false
+    message.success(ui.nodeTemplateSaved.replace('{name}', label))
+  } catch (err) {
+    message.error(describeThrown(err, '节点模板保存失败'))
+  } finally {
+    nodeTemplateSubmitting.value = false
+  }
+}
+
+async function handleDeleteNodeTemplate(preset: WorkflowNodePreset): Promise<void> {
+  try {
+    await store.deleteNodeTemplate(preset.id)
+    if (paletteActiveId.value === preset.id) paletteActiveId.value = null
+    message.success(ui.nodeTemplateDeleted)
+  } catch (err) {
+    message.error(describeThrown(err, '节点模板删除失败'))
+  }
 }
 
 function copySelectedNode(notifyUser = true): boolean {
@@ -732,22 +880,20 @@ function duplicateSelectedNode(): void {
 }
 
 function undo(): void {
-  if (!draftGraph.value || editingLocked.value || undoStack.length === 0) return
-  redoStack.push(cloneGraph(draftGraph.value))
-  draftGraph.value = undoStack.pop()!
-  if (selectedNodeId.value && !draftGraph.value.nodes.some(node => node.id === selectedNodeId.value)) selectedNodeId.value = null
-  if (selectedEdgeId.value && !draftGraph.value.edges.some(edge => edge.id === selectedEdgeId.value)) selectedEdgeId.value = null
+  const snapshot = historySnapshot()
+  if (!snapshot || editingLocked.value || undoStack.length === 0) return
+  redoStack.push(snapshot)
+  restoreHistory(undoStack.pop()!)
   lastHistoryKey = ''
   updateHistoryFlags()
   scheduleSave()
 }
 
 function redo(): void {
-  if (!draftGraph.value || editingLocked.value || redoStack.length === 0) return
-  undoStack.push(cloneGraph(draftGraph.value))
-  draftGraph.value = redoStack.pop()!
-  if (selectedNodeId.value && !draftGraph.value.nodes.some(node => node.id === selectedNodeId.value)) selectedNodeId.value = null
-  if (selectedEdgeId.value && !draftGraph.value.edges.some(edge => edge.id === selectedEdgeId.value)) selectedEdgeId.value = null
+  const snapshot = historySnapshot()
+  if (!snapshot || editingLocked.value || redoStack.length === 0) return
+  undoStack.push(snapshot)
+  restoreHistory(redoStack.pop()!)
   lastHistoryKey = ''
   updateHistoryFlags()
   scheduleSave()
@@ -817,6 +963,7 @@ async function handleDeleteWorkflow(): Promise<void> {
     selectedWorkflowId.value = null
     draftWorkflowId.value = null
     draftGraph.value = null
+    draftParameters.value = []
     if (workflows.value.length > 0) selectWorkflow(workflows.value[0]!.id)
   } catch (err) {
     message.error(describeThrown(err, '删除工作流失败'))
@@ -827,8 +974,34 @@ async function handleDeleteWorkflowConfirm(): Promise<void> {
   await handleDeleteWorkflow()
 }
 
-async function handleRun(): Promise<void> {
+/** 运行入口：有参数定义时先弹参数对话框，否则直接运行 */
+function requestRun(): void {
   if (!selectedWorkflowId.value || runDisabled.value) return
+  if (draftParameters.value.length === 0) {
+    void handleRun()
+    return
+  }
+  const previous = paramValuesByWorkflow.get(selectedWorkflowId.value) ?? {}
+  runParamValues.value = Object.fromEntries(draftParameters.value.map(parameter =>
+    [parameter.key, previous[parameter.key] ?? parameter.defaultValue ?? '']))
+  runParamsDialogShow.value = true
+}
+
+async function confirmRunParams(): Promise<void> {
+  const missing = draftParameters.value
+    .filter(parameter => parameter.required && !(runParamValues.value[parameter.key] ?? '').trim())
+    .map(parameter => parameter.label)
+  if (missing.length > 0) {
+    message.warning(ui.runParamsRequiredMissing.replace('{names}', missing.join('、')))
+    return
+  }
+  runParamsDialogShow.value = false
+  await handleRun()
+}
+
+async function handleRun(): Promise<void> {
+  const workflowId = selectedWorkflowId.value
+  if (!workflowId || runDisabled.value) return
   try {
     if (!(await flushSave())) {
       message.warning(`当前工作流未保存：${saveError.value || ui.saveFailed}`)
@@ -836,7 +1009,12 @@ async function handleRun(): Promise<void> {
     }
     await flushViewportSave()
     if (validationErrors.value.length > 0) return
-    const runId = await store.runWorkflow(props.novelId, selectedWorkflowId.value, runInput.value)
+    const params = draftParameters.value.length > 0
+      ? Object.fromEntries(draftParameters.value.map(parameter =>
+          [parameter.key, runParamValues.value[parameter.key] ?? parameter.defaultValue ?? '']))
+      : undefined
+    const runId = await store.runWorkflow(props.novelId, workflowId, runInput.value, params)
+    if (params) paramValuesByWorkflow.set(workflowId, params)
     message.success(`已启动工作流运行（${runId}）`)
   } catch (err) {
     message.error(describeThrown(err, '启动运行失败'))
@@ -930,7 +1108,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function handleWorkflowKeydown(event: KeyboardEvent): void {
-  if (!panelOpen.value || createDialogShow.value || attemptDialogShow.value || showRunDialog.value) return
+  if (!panelOpen.value || createDialogShow.value || attemptDialogShow.value || showRunDialog.value
+    || runParamsDialogShow.value || nodeTemplateDialogShow.value) return
   if (isTypingTarget(event.target)) return
   const mod = event.ctrlKey || event.metaKey
   const key = event.key.toLowerCase()
@@ -992,6 +1171,7 @@ watch(panelOpen, open => {
       selectWorkflow(selectedWorkflowId.value)
     }
     void loadAgents()
+    void store.loadNodeTemplates()
   } else {
     void flushSave()
     void flushViewportSave()
@@ -1019,11 +1199,13 @@ onMounted(() => {
   void loadAgents()
   document.addEventListener('keydown', handleWorkflowKeydown)
   if (panelOpen.value) {
+    void store.loadNodeTemplates()
     if (!selectedWorkflowId.value && workflows.value.length > 0) selectWorkflow(workflows.value[0]!.id)
   }
   unregisterEscape = registerEscapeLayer(() => {
     if (!panelOpen.value) return false
-    if (attemptDialogShow.value || showRunDialog.value || createDialogShow.value) return false
+    if (attemptDialogShow.value || showRunDialog.value || createDialogShow.value
+      || runParamsDialogShow.value || nodeTemplateDialogShow.value) return false
     void flushSave()
     void flushViewportSave()
     store.setPanelOpen(false)
@@ -1127,30 +1309,50 @@ onUnmounted(() => {
           </section>
 
           <section class="wf-panel-section wf-node-library" data-testid="workflow-node-library">
-            <div class="wf-side-head"><span>{{ ui.nodeLibraryTitle }}</span></div>
+            <div class="wf-side-head">
+              <span>{{ ui.nodeLibraryTitle }}</span>
+              <span v-if="customPalettePresets.length > 0" class="wf-hint">{{ ui.nodeTemplateCount.replace('{count}', String(customPalettePresets.length)) }}</span>
+            </div>
             <p class="wf-hint">{{ ui.nodeLibraryHint }}</p>
             <div v-for="group in paletteGroups" :key="group.kind" class="wf-palette-group">
               <div class="wf-palette-group-title">{{ group.label }}</div>
-              <button
-                v-for="preset in group.presets"
-                :key="preset.id"
-                type="button"
-                class="wf-palette-item"
-                :class="`wf-palette-item--${preset.kind}`"
-                :data-testid="`workflow-palette-${preset.id}`"
-                :draggable="!editingLocked"
-                :disabled="editingLocked"
-                :title="preset.description"
-                @dragstart="onPaletteDragStart($event, preset)"
-                @click="selectNodeFromPalette(preset)"
-              >
-                <span class="wf-palette-dot" aria-hidden="true" />
-                <span class="wf-palette-text">
-                  <span class="wf-palette-label">{{ preset.label }}</span>
-                  <span class="wf-palette-desc">{{ preset.description }}</span>
-                </span>
-              </button>
+              <div v-for="preset in group.presets" :key="preset.id" class="wf-palette-row">
+                <button
+                  type="button"
+                  class="wf-palette-item"
+                  :class="[`wf-palette-item--${preset.kind}`, { 'is-active': paletteActiveId === preset.id, 'is-custom': isCustomPreset(preset) }]"
+                  :data-testid="`workflow-palette-${preset.id}`"
+                  :draggable="!editingLocked"
+                  :disabled="editingLocked"
+                  :title="preset.description"
+                  @dragstart="onPaletteDragStart($event, preset)"
+                  @dragend="onPaletteDragEnd"
+                  @click="handlePaletteClick(preset)"
+                >
+                  <span class="wf-palette-dot" aria-hidden="true" />
+                  <span class="wf-palette-text">
+                    <span class="wf-palette-label">{{ preset.label }}</span>
+                    <span class="wf-palette-desc">{{ preset.description }}</span>
+                  </span>
+                </button>
+                <NPopconfirm v-if="isCustomPreset(preset)" @positive-click="handleDeleteNodeTemplate(preset)">
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="wf-palette-remove"
+                      :aria-label="ui.nodeTemplateDeleteTitle"
+                      :title="ui.nodeTemplateDeleteTitle"
+                      @click.stop
+                      @mousedown.stop
+                    >✕</button>
+                  </template>
+                  {{ ui.nodeTemplateDeleteConfirm.replace('{name}', preset.label) }}
+                </NPopconfirm>
+              </div>
             </div>
+            <p v-if="paletteActivePreset" class="wf-hint wf-palette-active-hint" data-testid="workflow-palette-hint">
+              {{ ui.paletteClickHint.replace('{label}', paletteActivePreset.label) }}
+            </p>
           </section>
         </aside>
 
@@ -1171,7 +1373,7 @@ onUnmounted(() => {
                 :disabled="hasActiveRun"
                 style="max-width: 280px"
               />
-              <NButton size="tiny" type="primary" data-testid="workflow-run" :disabled="runDisabled" @click="handleRun">{{ ui.runButton }}</NButton>
+              <NButton size="tiny" type="primary" data-testid="workflow-run" :disabled="runDisabled" @click="requestRun">{{ ui.runButton }}</NButton>
               <NPopconfirm v-if="hasActiveRun" @positive-click="handleAbort">
                 <template #trigger>
                   <NButton size="tiny" type="error" secondary data-testid="workflow-abort">{{ ui.abortButton }}</NButton>
@@ -1255,6 +1457,63 @@ onUnmounted(() => {
               </NPopconfirm>
             </section>
 
+            <section class="wf-panel-section wf-parameters" data-testid="workflow-parameters">
+              <div class="wf-side-head">
+                <h3>{{ ui.parametersTitle }}</h3>
+                <NButton size="tiny" secondary data-testid="workflow-parameter-add" :disabled="editingLocked" @click="addParameter">{{ ui.parameterAdd }}</NButton>
+              </div>
+              <p class="wf-hint">{{ ui.parametersHint }}</p>
+              <p v-if="draftParameters.length === 0" class="wf-hint">{{ ui.parametersEmpty }}</p>
+              <div v-for="(parameter, index) in draftParameters" :key="index" class="wf-param-editor" :data-testid="`workflow-parameter-${index}`">
+                <div class="wf-param-editor-row">
+                  <NInput
+                    :value="parameter.key"
+                    size="tiny"
+                    :data-testid="`workflow-parameter-key-${index}`"
+                    :placeholder="ui.parameterKeyPlaceholder"
+                    :disabled="editingLocked"
+                    @update:value="value => updateParameter(index, { key: value }, 'key')"
+                  />
+                  <NInput
+                    :value="parameter.label"
+                    size="tiny"
+                    :data-testid="`workflow-parameter-label-${index}`"
+                    :placeholder="ui.parameterLabelPlaceholder"
+                    :disabled="editingLocked"
+                    @update:value="value => updateParameter(index, { label: value }, 'label')"
+                  />
+                  <NButton size="tiny" quaternary :aria-label="ui.parameterRemove" :title="ui.parameterRemove" :disabled="editingLocked" @click="removeParameter(index)">✕</NButton>
+                </div>
+                <NInput
+                  :value="parameter.defaultValue ?? ''"
+                  size="tiny"
+                  :placeholder="ui.parameterDefaultPlaceholder"
+                  :disabled="editingLocked"
+                  @update:value="value => updateParameter(index, { defaultValue: value }, 'default')"
+                />
+                <NInput
+                  :value="parameter.description ?? ''"
+                  size="tiny"
+                  :placeholder="ui.parameterDescriptionPlaceholder"
+                  :disabled="editingLocked"
+                  @update:value="value => updateParameter(index, { description: value }, 'description')"
+                />
+                <div class="wf-param-editor-flags">
+                  <NCheckbox
+                    :checked="parameter.required === true"
+                    :disabled="editingLocked"
+                    @update:checked="value => updateParameter(index, { required: value }, 'required')"
+                  >{{ ui.parameterRequired }}</NCheckbox>
+                  <NCheckbox
+                    :checked="parameter.multiline === true"
+                    :disabled="editingLocked"
+                    @update:checked="value => updateParameter(index, { multiline: value }, 'multiline')"
+                  >{{ ui.parameterMultiline }}</NCheckbox>
+                  <code class="wf-param-token">{{ parameterToken(parameter.key) }}</code>
+                </div>
+              </div>
+            </section>
+
             <section class="wf-panel-section">
               <h3>{{ ui.propertiesTitle }}</h3>
               <p v-if="!selectedNode && !selectedEdge" class="wf-hint">{{ ui.selectNodeHint }}</p>
@@ -1287,6 +1546,18 @@ onUnmounted(() => {
                       @update:value="updatePromptInstruction"
                     />
                   </label>
+                  <div v-if="draftParameters.length > 0" class="wf-param-chips">
+                    <span>{{ ui.parameterInsertHint }}</span>
+                    <button
+                      v-for="(parameter, index) in draftParameters"
+                      :key="index"
+                      type="button"
+                      class="wf-param-chip"
+                      :title="ui.parameterChipTitle"
+                      :disabled="editingLocked"
+                      @click="insertParameterPlaceholder(parameter.key)"
+                    >{{ parameterToken(parameter.key) }}</button>
+                  </div>
                   <label class="wf-field">
                     <span>{{ ui.agentLabel }}</span>
                     <NSelect
@@ -1335,6 +1606,18 @@ onUnmounted(() => {
                       @update:value="updateDecisionInstruction"
                     />
                   </label>
+                  <div v-if="draftParameters.length > 0" class="wf-param-chips">
+                    <span>{{ ui.parameterInsertHint }}</span>
+                    <button
+                      v-for="(parameter, index) in draftParameters"
+                      :key="index"
+                      type="button"
+                      class="wf-param-chip"
+                      :title="ui.parameterChipTitle"
+                      :disabled="editingLocked"
+                      @click="insertParameterPlaceholder(parameter.key)"
+                    >{{ parameterToken(parameter.key) }}</button>
+                  </div>
                   <label class="wf-field">
                     <span>{{ ui.decisionAgentLabel }}</span>
                     <NSelect
@@ -1366,6 +1649,7 @@ onUnmounted(() => {
                 </template>
                 <div class="wf-node-actions">
                   <NButton v-if="draftGraph.entryNodeId !== selectedNode.id" size="tiny" secondary :disabled="editingLocked" @click="setEntry">{{ ui.entryBadge }}</NButton>
+                  <NButton size="tiny" secondary data-testid="workflow-node-template-save" :disabled="editingLocked" @click="openNodeTemplateDialog">{{ ui.nodeTemplateSave }}</NButton>
                   <NPopconfirm @positive-click="deleteSelectedNode">
                     <template #trigger>
                       <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
@@ -1439,10 +1723,16 @@ onUnmounted(() => {
               <strong>{{ item.template.name }}</strong>
               <span>{{ item.template.description }}</span>
               <em>{{ ui.templateStepCount.replace('{count}', String(item.nodeCount)) }}</em>
+              <em v-if="(item.template.parameters?.length ?? 0) > 0">{{ ui.templateParamCount.replace('{count}', String(item.template.parameters?.length ?? 0)) }}</em>
             </button>
             <p v-if="templates.length === 0" class="wf-hint">{{ ui.templateEmpty }}</p>
           </div>
-          <div v-if="selectedTemplate" class="wf-template-summary">{{ selectedTemplate.description }}</div>
+          <div v-if="selectedTemplate" class="wf-template-summary">
+            {{ selectedTemplate.description }}
+            <div v-if="(selectedTemplate.parameters?.length ?? 0) > 0" class="wf-param-chips">
+              <span v-for="parameter in (selectedTemplate.parameters ?? [])" :key="parameter.key" class="wf-param-chip">{{ parameter.label }}</span>
+            </div>
+          </div>
         </div>
         <template #footer>
           <div class="wf-dialog-footer">
@@ -1471,6 +1761,9 @@ onUnmounted(() => {
             <span>{{ viewedRun.runId }}</span>
           </div>
           <p v-if="viewedRun.terminalReason" class="wf-hint">{{ viewedRun.terminalReason }}</p>
+          <div v-if="viewedRun.params && Object.keys(viewedRun.params).length > 0" class="wf-run-params">
+            <span v-for="(value, key) in viewedRun.params" :key="key" class="wf-run-param">{{ key }}：{{ value }}</span>
+          </div>
           <div v-for="state in Object.values(viewedRun.nodeStates)" :key="state.nodeId" class="wf-run-node">
             <div class="wf-run-node-title">
               <span>{{ state.title }}</span>
@@ -1503,6 +1796,90 @@ onUnmounted(() => {
         :attempt="attemptDetail"
         :loading="attemptDialogLoading"
       />
+
+      <NModal
+        :show="runParamsDialogShow"
+        preset="card"
+        :title="ui.runParamsTitle"
+        style="width: min(560px, 92vw)"
+        :bordered="false"
+        @update:show="value => { runParamsDialogShow = value }"
+      >
+        <p class="wf-hint">{{ ui.runParamsHint }}</p>
+        <div v-for="(parameter, index) in draftParameters" :key="index" class="wf-field">
+          <span>
+            {{ parameter.label }}<em v-if="parameter.required" class="wf-required">*</em>
+            <code class="wf-param-token">{{ parameterToken(parameter.key) }}</code>
+          </span>
+          <NInput
+            v-if="parameter.multiline"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 8 }"
+            :data-testid="`workflow-run-param-${parameter.key}`"
+            :value="runParamValues[parameter.key] ?? ''"
+            :placeholder="parameter.description ?? ''"
+            @update:value="value => { runParamValues = { ...runParamValues, [parameter.key]: value } }"
+          />
+          <NInput
+            v-else
+            :data-testid="`workflow-run-param-${parameter.key}`"
+            :value="runParamValues[parameter.key] ?? ''"
+            :placeholder="parameter.description ?? ''"
+            @update:value="value => { runParamValues = { ...runParamValues, [parameter.key]: value } }"
+          />
+          <span v-if="parameter.description" class="wf-hint">{{ parameter.description }}</span>
+        </div>
+        <label class="wf-field">
+          <span>{{ ui.runInputLabel }}</span>
+          <NInput
+            v-model:value="runInput"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+            :placeholder="ui.runInputPlaceholder"
+          />
+        </label>
+        <template #footer>
+          <div class="wf-dialog-footer">
+            <NButton @click="runParamsDialogShow = false">{{ ui.runParamsCancel }}</NButton>
+            <NButton type="primary" data-testid="workflow-run-params-confirm" @click="confirmRunParams">{{ ui.runParamsConfirm }}</NButton>
+          </div>
+        </template>
+      </NModal>
+
+      <NModal
+        :show="nodeTemplateDialogShow"
+        preset="card"
+        :title="ui.nodeTemplateDialogTitle"
+        style="width: min(480px, 92vw)"
+        :bordered="false"
+        @update:show="value => { nodeTemplateDialogShow = value }"
+      >
+        <label class="wf-field">
+          <span>{{ ui.nodeTemplateNameLabel }}</span>
+          <NInput
+            :value="nodeTemplateLabel"
+            data-testid="workflow-node-template-name"
+            :maxlength="config.titleMaxLength"
+            @update:value="value => { nodeTemplateLabel = value }"
+          />
+        </label>
+        <label class="wf-field">
+          <span>{{ ui.nodeTemplateDescriptionLabel }}</span>
+          <NInput
+            :value="nodeTemplateDescription"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            :maxlength="config.descriptionMaxLength"
+            @update:value="value => { nodeTemplateDescription = value }"
+          />
+        </label>
+        <template #footer>
+          <div class="wf-dialog-footer">
+            <NButton @click="nodeTemplateDialogShow = false">{{ ui.nodeTemplateSaveCancel }}</NButton>
+            <NButton type="primary" data-testid="workflow-node-template-confirm" :loading="nodeTemplateSubmitting" :disabled="nodeTemplateSubmitting" @click="confirmSaveNodeTemplate">{{ ui.nodeTemplateSaveConfirm }}</NButton>
+          </div>
+        </template>
+      </NModal>
     </section>
   </Transition>
 </template>
@@ -1610,12 +1987,33 @@ onUnmounted(() => {
 .wf-dialog-loading { display: flex; justify-content: center; padding: 20px; }
 .wf-run-detail { display: flex; flex-direction: column; gap: 10px; max-height: 64vh; overflow: auto; font-size: 12px; }
 .wf-run-detail-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wf-run-params { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-run-param { padding: 2px 8px; border-radius: var(--ink-radius-pill); background: var(--ink-panel-sub); color: var(--ink-text-sub); font-size: 11px; }
 .wf-run-node { border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-sm); padding: 8px; }
 .wf-run-node-title { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 6px; }
 .wf-run-visit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px dashed var(--ink-border-light); font-size: 11px; }
 .wf-run-attempts { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
 .wf-pass { color: var(--ink-success); }
 .wf-fail { color: var(--ink-error); }
+.wf-palette-row { display: flex; align-items: stretch; gap: 4px; margin-bottom: 5px; }
+.wf-palette-row .wf-palette-item { margin-bottom: 0; flex: 1; min-width: 0; }
+.wf-palette-item.is-active { border-color: var(--wf-item-color); background: var(--ink-accent-soft); box-shadow: var(--ink-focus); }
+.wf-palette-item.is-custom { border-style: dashed; }
+.wf-palette-remove { flex-shrink: 0; width: 24px; border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-sm); background: transparent; color: var(--ink-text-sub); cursor: pointer; }
+.wf-palette-remove:hover { color: var(--ink-error); border-color: var(--ink-error); }
+.wf-palette-active-hint { padding: 5px 8px; border-radius: var(--ink-radius-sm); background: var(--ink-accent-soft); color: var(--ink-accent); }
+.wf-parameters .wf-side-head { margin-bottom: 4px; }
+.wf-parameters h3 { margin: 0; }
+.wf-param-editor { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin-bottom: 8px; border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-sm); background: var(--ink-surface-card); }
+.wf-param-editor-row { display: flex; gap: 4px; align-items: center; }
+.wf-param-editor-row > :nth-child(1) { width: 34%; }
+.wf-param-editor-row > :nth-child(2) { flex: 1; min-width: 0; }
+.wf-param-editor-flags { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--ink-text-sub); }
+.wf-param-token { font-size: 10px; padding: 1px 5px; border-radius: var(--ink-radius-xs); background: var(--ink-panel-sub); color: var(--ink-accent); }
+.wf-param-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -4px 0 10px; font-size: 10px; color: var(--ink-text-sub); }
+.wf-param-chip { border: 1px solid var(--ink-border-light); border-radius: var(--ink-radius-pill); background: var(--ink-panel-sub); color: var(--ink-accent); padding: 1px 7px; font-size: 10px; cursor: pointer; }
+.wf-param-chip:disabled { cursor: not-allowed; opacity: 0.6; }
+.wf-required { color: var(--ink-error); font-style: normal; margin: 0 2px; }
 @media (max-width: 1100px) {
   .wf-studio-header { padding: 8px 10px; gap: 6px; flex-wrap: wrap; }
   .wf-name-input { width: 160px; }
