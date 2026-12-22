@@ -34,11 +34,11 @@ vi.mock('@deepseek-ai/dsh-mcp-client', () => ({ default: {} }))
 import {
   attachMcpSupervisor,
   disposeMcpSupervisor,
-  mcpServerNamespace,
   mcpSupervisorGeneration,
   mountedServerCount,
   syncMcpMounts,
 } from '../../../src/main/mcp/mcp-supervisor.js'
+import { mcpServerNamespace } from '../../../src/shared/tool-catalog.js'
 import { C } from '../../../src/shared/app-config.js'
 import type { McpServerConfig } from '../../../src/main/mcp/mcp-config.js'
 

@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
     toolNames: [...entries],
     target: 'builtin' as 'builtin' | 'custom',
   })),
+  copyDrafts: vi.fn(async () => 0),
+  globalWriting: vi.fn(async (): Promise<Record<string, unknown>> => ({ scope: 'global' })),
+  projectWriting: vi.fn(async (): Promise<Record<string, unknown>> => ({ scope: 'project' })),
 }))
 
 vi.mock('electron', () => ({
@@ -46,6 +49,10 @@ vi.mock('../../../src/main/fs/tool-binding-edit.js', () => ({
   updateAgentToolBindings: h.updateToolBindings,
 }))
 
+vi.mock('../../../src/main/agent/draft-copy.js', () => ({
+  copyDraftsIntoNovel: h.copyDrafts,
+}))
+
 vi.mock('../../../src/main/mcp-server/broadcast.js', () => ({
   attachBroadcastWindowManager: vi.fn(),
   broadcastConfigChanged: h.broadcastConfig,
@@ -56,6 +63,11 @@ vi.mock('../../../src/main/settings/runtime-settings.js', async importOriginal =
   const actual = await importOriginal<typeof import('../../../src/main/settings/runtime-settings.js')>()
   return { ...actual, savePublicSettingsSection: h.savePublicSettings }
 })
+
+vi.mock('../../../src/main/settings/writing-params.js', () => ({
+  buildGlobalWritingParamsToolResult: h.globalWriting,
+  buildProjectWritingParamsToolResult: h.projectWriting,
+}))
 
 vi.mock('../../../src/main/agent/dsh-runtime.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../src/main/agent/dsh-runtime.js')>()
@@ -75,6 +87,9 @@ describe('能力清单 · 变更类执行体', () => {
     h.reloadWebTools.mockReset().mockResolvedValue(undefined)
     h.savePublicSettings.mockClear()
     h.updateToolBindings.mockClear()
+    h.copyDrafts.mockReset().mockResolvedValue(0)
+    h.globalWriting.mockReset().mockResolvedValue({ scope: 'global' })
+    h.projectWriting.mockReset().mockResolvedValue({ scope: 'project' })
     h.updateToolBindings.mockImplementation(async (_dir: string, agentId: string, entries: readonly string[]) => ({
       agentId,
       label: agentId === 'novel-general' ? '通用代理' : '我的代理',
@@ -107,6 +122,43 @@ describe('能力清单 · 变更类执行体', () => {
     const screenplayResult = await screenplayCap!.run({ name: '短剧甲', author: '作者甲', sourceNovelId: 'nv-src' }) as { id: string; kind: string }
     expect(h.createNovel).toHaveBeenCalledWith('/ws', { name: '短剧甲', author: '作者甲', kind: 'screenplay', sourceNovelId: 'nv-src' }, '/cfg/app.json')
     expect(screenplayResult).toMatchObject({ id: 'nv-new', kind: 'screenplay' })
+  })
+
+  it('create_novel / create_screenplay 支持 drafts 复制草稿进新项目，并校验参数形态', async () => {
+    h.copyDrafts.mockResolvedValueOnce(2)
+    const drafts = [
+      { draftName: '构想', fileName: '世界观.md', targetPath: '设计/世界观/核心设定.md' },
+      { draftName: '构想', fileName: '总纲.md', targetPath: '总纲/00-总纲.md' },
+    ]
+    const novel = await capabilityOf('create_novel')!.run({ name: '新书', drafts }) as { draftsCopied?: number }
+    expect(h.copyDrafts).toHaveBeenCalledWith(join('/ws', '.inkmind'), '/ws/nv-new', drafts)
+    expect(novel.draftsCopied).toBe(2)
+
+    await capabilityOf('create_screenplay')!.run({ drafts: [drafts[0]] })
+    expect(h.copyDrafts).toHaveBeenLastCalledWith(join('/ws', '.inkmind'), '/ws/nv-new', [drafts[0]])
+
+    await expect(capabilityOf('create_novel')!.run({ drafts: 'bad' })).rejects.toThrow('drafts 必须是数组')
+    await expect(capabilityOf('create_novel')!.run({ drafts: [null] })).rejects.toThrow('drafts[0] 必须是对象')
+    await expect(capabilityOf('create_novel')!.run({ drafts: [{ draftName: '构想' }] })).rejects.toThrow('drafts[0] 缺 draftName/fileName/targetPath')
+
+    h.copyDrafts.mockRejectedValueOnce(new Error('目标被占用'))
+    await expect(capabilityOf('create_novel')!.run({ name: '新书', drafts: [drafts[0]] }))
+      .rejects.toThrow('作品「新书」（nv-new）已创建，但草稿复制失败：目标被占用')
+  })
+
+  it('get_writing_params：缺省/空白 novelId 返回工作空间默认；指定作品按项目解析，缺失作品拒绝', async () => {
+    const capability = capabilityOf('get_writing_params')
+    expect(capability).toBeTruthy()
+    await expect(capability!.run({})).resolves.toEqual({ scope: 'global' })
+    await expect(capability!.run({ novelId: '   ' })).resolves.toEqual({ scope: 'global' })
+    expect(h.globalWriting).toHaveBeenCalledTimes(2)
+
+    h.projectWriting.mockResolvedValueOnce({ scope: 'project', projectId: 'nv-1' })
+    await expect(capability!.run({ novelId: ' nv-1 ' })).resolves.toEqual({ scope: 'project', projectId: 'nv-1' })
+    expect(h.projectWriting).toHaveBeenCalledWith('/ws/nv-1', 'novel', 'nv-1')
+
+    h.novel = null
+    await expect(capability!.run({ novelId: 'missing' })).rejects.toThrow('作品不存在：missing')
   })
 
   it('创作事务与治理能力执行体可直接调用（同名能力转发到既有事务实现）', async () => {
@@ -154,7 +206,7 @@ describe('能力清单 · 变更类执行体', () => {
   })
 
   it('set_setting：writing / builtin-tools 广播 writingParams，mcp 广播 skillBindings', async () => {
-    await capabilityOf('set_setting')!.run({ namespace: 'writing', section: { chapterWords: '2000-3000' } })
+    await capabilityOf('set_setting')!.run({ namespace: 'writing', section: { chapterWords: { min: 2000, max: 3000 } } })
     expect(h.broadcastConfig).toHaveBeenLastCalledWith('writingParams')
     await capabilityOf('set_setting')!.run({ namespace: 'builtin-tools', section: { enabled: { zhuque: true } } })
     expect(h.broadcastConfig).toHaveBeenLastCalledWith('writingParams')

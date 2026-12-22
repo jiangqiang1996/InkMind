@@ -59,7 +59,7 @@
       :mask-closable="!store.saving"
       :closable="!store.saving"
       :close-on-esc="!store.saving"
-      @update:show="value => { if (!value) void requestCloseForm() }"
+      @update:show="(value: boolean) => { if (!value) void requestCloseForm() }"
     >
       <n-form label-placement="top">
         <n-form-item label="代理 ID" required>

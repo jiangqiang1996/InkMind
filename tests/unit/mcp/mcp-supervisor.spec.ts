@@ -33,12 +33,12 @@ import * as dshToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import * as dshAgent from '@deepseek-ai/dsh-agent'
 import { saveMcpServers, type McpServerEntry } from '../../../src/main/settings/runtime-settings.js'
 import {
-  mcpServerNamespace,
   syncMcpMounts,
   attachMcpSupervisor,
   disposeMcpSupervisor,
   mountedServerCount,
 } from '../../../src/main/mcp/mcp-supervisor.js'
+import { mcpServerNamespace } from '../../../src/shared/tool-catalog.js'
 
 const require = createRequire(import.meta.url)
 // 官方参考 MCP 服务器入口（devDependency；缺失即本测试环境未安装，require.resolve 显式失败给出线索）

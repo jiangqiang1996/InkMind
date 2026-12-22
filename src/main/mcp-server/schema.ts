@@ -10,7 +10,6 @@ import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tool
 import { describeError } from '../../shared/error-text.js'
 import type { ToolCapability } from '../workspace-tools/capability-types.js'
 import { capabilityResultText } from '../workspace-tools/result-text.js'
-export { capabilityResultText } from '../workspace-tools/result-text.js'
 
 /** 结构化工具错误：payload 会以 JSON 文本回给外部模型（如 NOVEL_REQUIRED 的可选小说列表） */
 export class ToolCallError extends Error {

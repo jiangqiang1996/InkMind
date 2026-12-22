@@ -1,6 +1,6 @@
 // 写作参数（小说/剧本共用契约）：字段注册表、结构化 JSON 存储形状、校验与工具/IPC 载荷。
 //
-// 存储（均为主进程管理的固定 JSON 文件，不再使用 YAML 文本或 00-剧本设定.md 数字）：
+// 存储（均为主进程管理的固定 JSON 文件）：
 // - 工作空间默认：<工作空间>/.inkmind/writing-params.json  → { schemaVersion, params }
 // - 项目覆盖：<项目>/.inkmind/writing-params.json          → { schemaVersion, overrides }
 //
@@ -31,7 +31,7 @@ export interface WritingParamRange {
 export interface WritingParamSpec {
   key: WritingParamKey
   domain: WritingParamDomain
-  /** 界面短键（沿用既有 DOM testid/兼容命名：chapterWords / seconds） */
+  /** 界面短键（chapterWords / seconds） */
   field: 'chapterWords' | 'seconds'
   label: string
   unit: WritingParamUnit
@@ -131,36 +131,12 @@ export function normalizeWritingParamRange(key: WritingParamKey, value: unknown)
   return { min: range.min, max: range.max }
 }
 
-/**
- * 历史/自服务入口兼容解析：接受结构化对象或旧「下限-上限」文本，返回规范化区间或错误。
- * 仅用于迁移与 get_settings/set_setting 兼容；落盘一律写结构化对象，IPC 保存入口只接受对象。
- */
+/** 自服务入口解析：只接受结构化 { min, max } 对象 */
 export function parseWritingParamInput(value: unknown, key: WritingParamKey): { range: WritingParamRange } | { error: string } {
-  const spec = writingParamSpec(key)
-  if (typeof value === 'string') {
-    const parsed = parseLegacyWritingParamRange(value)
-    if (!parsed) return { error: `${spec.label}必须是 { min, max } 形式的区间对象（旧文本形如 ${formatWritingParamRangeText(factoryWritingParamRange(key))}）` }
-    return { range: parsed }
-  }
   const error = validateWritingParamRange(key, value)
   if (error) return { error }
   const range = value as WritingParamRange
   return { range: { min: range.min, max: range.max } }
-}
-
-/** 解析旧版「下限-上限」整数文本（迁移与旧接口兼容专用；允许 min == max） */
-export function parseLegacyWritingParamRange(text: string, separator = '-'): WritingParamRange | null {
-  if (typeof text !== 'string') return null
-  const parts = text.trim().split(separator)
-  if (parts.length !== 2) return null
-  const [rawMin, rawMax] = parts
-  if (!/^\d+$/.test(rawMin) || !/^\d+$/.test(rawMax)) return null
-  const min = Number(rawMin)
-  const max = Number(rawMax)
-  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) return null
-  if (min > max) return null
-  if (max > C().writing.rangeMaxValue) return null
-  return { min, max }
 }
 
 /** 展示文本（仅 UI 文案/说明用；工具回执给数字，不要求模型解析此文本） */
@@ -169,7 +145,7 @@ export function formatWritingParamRangeText(range: WritingParamRange): string {
 }
 
 export interface WritingParamWarning {
-  code: 'INVALID_JSON' | 'INVALID_FIELD' | 'UNSUPPORTED_SCHEMA' | 'UNKNOWN_FIELD' | 'MIGRATION_FAILED'
+  code: 'INVALID_JSON' | 'INVALID_FIELD' | 'UNSUPPORTED_SCHEMA' | 'UNKNOWN_FIELD'
   scope: 'global' | 'project'
   key?: string
   message: string

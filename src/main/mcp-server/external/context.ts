@@ -96,7 +96,7 @@ export interface NovelLayout extends NovelContext {
   chapterCount: number
   volumes: string[]
   chapterWords: ChapterWordRange
-  /** 剧本项目专属设定与生效区间（设计/剧本设定/00-剧本设定.md 优先于全局缺省） */
+  /** 剧本项目专属设定展示字段与生效区间（形态等来自设定文档；生效区间来自结构化 JSON 写作参数） */
   screenplay?: {
     settingsPath: string
     form: string

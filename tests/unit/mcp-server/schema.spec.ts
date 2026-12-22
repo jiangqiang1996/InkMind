@@ -1,7 +1,8 @@
 /** MCP 公共注册层：回执截断、ToolCallError 结构化载荷、普通错误文本。 */
 import { describe, it, expect } from 'vitest'
 import { z } from 'zod'
-import { capabilityResultText, registerCapabilityTools, ToolCallError, zodShapeOf } from '../../../src/main/mcp-server/schema.js'
+import { registerCapabilityTools, ToolCallError, zodShapeOf } from '../../../src/main/mcp-server/schema.js'
+import { capabilityResultText } from '../../../src/main/workspace-tools/result-text.js'
 import type { ToolCapability } from '../../../src/main/workspace-tools/capability-types.js'
 
 interface Registered {

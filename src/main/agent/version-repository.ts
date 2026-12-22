@@ -8,7 +8,7 @@ import git from 'isomorphic-git'
 import { lineChanges, requireVersionId, requireVersionPath } from './version-paths.js'
 import { registerVersionRepository, registerVersionRepositoryReleaseHook, registeredVersionRepository } from './version-repository-registry.js'
 
-export { isVersionRepoPath, lineChanges, requireVersionId, requireVersionPath } from './version-paths.js'
+export { lineChanges, requireVersionId, requireVersionPath } from './version-paths.js'
 import { readFile as readWorkspaceFile, writeFile as writeWorkspaceFile } from '../fs/file-ops.js'
 import { writeJson, writeTextAtomically } from '../fs/json-ops.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'

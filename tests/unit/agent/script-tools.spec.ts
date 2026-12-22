@@ -10,6 +10,7 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 const mockScript = vi.hoisted(() => ({
   ranges: { seconds: { min: 1, max: 20000 } } as { seconds: { min: number; max: number } },
   throwRanges: false,
+  failProject: false,
   fenceFailure: null as Error | null,
 }))
 
@@ -37,12 +38,15 @@ vi.mock('../../../src/main/settings/writing-params', () => ({
     if (mockScript.throwRanges) return { seconds: { min: 60, max: 120 } }
     return mockScript.ranges
   },
-  resolveProjectWritingParams: async () => ({
-    kind: 'screenplay',
-    revision: 'rev-test',
-    effective: { 'screenplay.episodeSeconds': mockScript.ranges.seconds },
-    sources: { 'screenplay.episodeSeconds': 'global' },
-  }),
+  resolveProjectWritingParams: async () => {
+    if (mockScript.failProject) throw new Error('写作参数读取故障')
+    return {
+      kind: 'screenplay',
+      revision: 'rev-test',
+      effective: { 'screenplay.episodeSeconds': mockScript.ranges.seconds },
+      sources: { 'screenplay.episodeSeconds': 'global' },
+    }
+  },
   resolveChapterWordRange: async () => ({ min: 2100, max: 2500 }),
   buildProjectWritingParamsToolResult: async () => ({}),
   buildGlobalWritingParamsToolResult: async () => ({}),
@@ -127,6 +131,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   mockScript.ranges = { seconds: { min: 1, max: 20000 } }
   mockScript.throwRanges = false
+  mockScript.failProject = false
   mockScript.fenceFailure = null
   cwd = await mkdtemp(join(tmpdir(), 'inkmind-script-tools-'))
   await mkdir(join(cwd, C().dirNames.screenplayBody), { recursive: true })
@@ -202,6 +207,34 @@ describe('script patch action', () => {
     })
     expect(out.scenes).toBe(1)
     expect(await readFile(join(cwd, SCRIPT), 'utf-8')).toContain('灯影摇晃')
+  })
+
+  it('patch 走观察台账基线：inspect 读取登记基线，未观察或外部改动后拒绝', async () => {
+    await writeFile(join(cwd, SCRIPT), SAMPLE, 'utf-8')
+    const observed: Record<string, string> = {}
+    const agent = bindAgent({
+      getWriteBaseline: async relPath => observed[relPath] ?? null,
+      onRead: ({ relPath, content }) => { observed[relPath] = content },
+    })
+    const patch = { file_path: SCRIPT, patches: [{ start_line: 8, end_line: 8, text: '△ 雨点砸在窗棂上，灯影摇晃。' }] }
+    const unobserved = await run(false, agent, patch)
+    expect(unobserved.message).toBe(C().uiMessages.writeTargetNotObserved)
+
+    await createScriptTool().execute({ action: 'inspect', paths: SCRIPT } as never, execWith(agent))
+    expect(observed[SCRIPT]).toBe(SAMPLE)
+    const matched = await run(false, agent, patch)
+    expect(matched.filePath).toBe(SCRIPT)
+
+    await writeFile(join(cwd, SCRIPT), `${SAMPLE}外部改动。\n`, 'utf-8')
+    const drifted = await run(false, agent, patch)
+    expect(drifted.message).toBe(C().uiMessages.writeConflictDetected)
+  })
+
+  it('script limits：读取写作参数失败返回可读错误', async () => {
+    mockScript.failProject = true
+    const raw = await createScriptTool().execute({ action: 'limits' } as never, execWith(bindAgent())) as string
+    expect(raw).toContain('EAGENT_MODEL')
+    expect(raw).toContain('读取剧本时长口径失败')
   })
 
   it('非法补丁/越界/非剧本路径都拒绝', async () => {

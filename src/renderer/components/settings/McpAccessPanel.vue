@@ -272,7 +272,7 @@ async function handleModeChange(value: string) {
       enabled: serverStatus.value?.enabled === true,
       mode,
     })
-    if (serverStatus.value.running) message.success(C().mcpServer.ui.externalReconnectHint)
+    if (serverStatus.value.running) message.success(mcpUi.modeSwitchedHint)
   } catch (error) {
     message.error(describeThrown(error))
   } finally {

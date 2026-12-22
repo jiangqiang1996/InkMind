@@ -75,7 +75,7 @@ vi.mock('../../../src/main/logger.js', () => ({
 
 import { registerSettingsIpc } from '../../../src/main/ipc/settings.js'
 import { writeLog } from '../../../src/main/logger.js'
-import { C } from '../../../src/shared/app-config.js'
+import { C, setAppConstants } from '../../../src/shared/app-config.js'
 import { builtinToolKeyRef } from '../../../src/main/tools/builtin-tools.js'
 
 const CH = () => C().ipcChannels
@@ -145,6 +145,35 @@ describe('settings:builtin-tools:save', () => {
     await expect(save({ id: 'zhuque', enabled: 'yes' })).rejects.toThrow()
     await expect(save({ id: 'zhuque', apiKey: 42 })).rejects.toThrow()
     await expect(save({ enabled: true })).rejects.toThrow()
+  })
+
+  it('variables：非对象/常驻关闭/非法变量整次拒绝；合法变量校验后落盘', async () => {
+    const original = structuredClone(C())
+    try {
+      const next = structuredClone(original)
+      next.builtinTools.tools.push({
+        id: 'vars_ipc', toolName: 'vars_ipc', displayName: '变量IPC', description: 'x',
+        runtime: {}, keyLabel: 'k', keyPlaceholder: 'p',
+        variables: [
+          { key: 'ratio', label: '比例', kind: 'range', default: '3000-5000' },
+          { key: 'level', label: '等级', kind: 'number', default: '2', min: 1, max: 5 },
+        ],
+      } as never)
+      next.builtinTools.tools.push({
+        id: 'always_ipc', toolName: 'always_ipc', displayName: '常驻', description: 'x',
+        runtime: {}, keyLabel: 'k', keyPlaceholder: 'p', alwaysEnabled: true,
+      } as never)
+      setAppConstants(next)
+
+      await expect(save({ id: 'vars_ipc', variables: 'bad' })).rejects.toThrow(C().builtinTools.ui.saveFailed)
+      await expect(save({ id: 'always_ipc', enabled: false })).rejects.toThrow('常驻工具，不能关闭')
+      await expect(save({ id: 'vars_ipc', variables: { ratio: 'bad' } })).rejects.toThrow('区间')
+      const ok = await save({ id: 'vars_ipc', variables: { ratio: ' 100-200 ', level: 3 } })
+      expect(ok.success).toBe(true)
+      expect(ok.tools.find(tool => tool.id === 'vars_ipc')?.variables).toEqual({ ratio: '100-200', level: '3' })
+    } finally {
+      setAppConstants(original)
+    }
   })
 
 })

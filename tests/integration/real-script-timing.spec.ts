@@ -21,7 +21,7 @@ import { readFactoryAgentPresets } from '../../src/main/agent/agent-presets.js'
 import { serializeAgentPresets } from '../../src/main/fs/agent-presets-format.js'
 import { createNovel } from '../../src/main/fs/novel-ops.js'
 import { getAppConfigPath } from '../../src/main/fs/workspace-init.js'
-import { checkScriptRanges, effectiveScriptRanges, parseScript } from '../../src/shared/script-format.js'
+import { checkScriptRanges, parseScript } from '../../src/shared/script-format.js'
 
 const target = await resolveRealModelTarget()
 const configured = target !== null
@@ -79,7 +79,6 @@ beforeAll(async () => {
   await writeFile(join(project.path, '.inkmind', 'writing-params.json'), JSON.stringify({
     schemaVersion: 1,
     overrides: { 'screenplay.episodeSeconds': { min: 20, max: 40 } },
-    migrations: { screenplayMarkdown: true },
   }, null, 2), 'utf-8')
   await writeFile(join(agentDir, 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
@@ -128,7 +127,7 @@ describeReal('真实模型：剧本正文代理先取单集时长口径再写稿
       expect(toolEvents.filter(tool => tool === 'script').length).toBeGreaterThanOrEqual(2)
       expect(existsSync(scriptPath), `剧本未落盘：${outcome.text.slice(0, 300)}`).toBe(true)
       const doc = parseScript(await readFile(scriptPath, 'utf-8'), { fileName: '0001-限时试稿.script' })
-      const check = checkScriptRanges(doc.stats, effectiveScriptRanges('20-40'))
+      const check = checkScriptRanges(doc.stats, { seconds: { min: 20, max: 40 } })
       expect(doc.issues.filter(issue => issue.severity === 'error')).toEqual([])
       expect(check.ok, `estimatedSeconds=${doc.stats.estimatedSeconds} outcome=${outcome.text.slice(0, 300)}`).toBe(true)
       expect(doc.stats.estimatedSeconds).toBeGreaterThanOrEqual(20)

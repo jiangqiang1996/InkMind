@@ -1079,7 +1079,7 @@ export function checkScriptRanges(stats: ScriptStats, ranges: ScriptRanges): Scr
   return { seconds, ok: seconds.ok }
 }
 
-/** 剧本区间值解析：兼容项目设定里的单值区间（a-a，目标值明确时 min=max），其余口径与字数区间一致 */
+/** 剧本出厂默认区间：仅解析出厂配置，项目生效区间一律来自结构化写作参数 */
 function parseScriptRange(value: string | null | undefined): WordRange | null {
   if (typeof value !== 'string') return null
   const parts = value.trim().split(C().writing.rangeSeparator)
@@ -1093,10 +1093,10 @@ function parseScriptRange(value: string | null | undefined): WordRange | null {
   return { min, max }
 }
 
-/** 生效区间：仅单集总时长区间（项目覆盖/剧本设定优先由调用方解析；落盘非法回退出厂默认，出厂损坏按无上限兜底） */
-export function effectiveScriptRanges(rawSeconds?: string | null): ScriptRanges {
+/** 出厂默认单集时长区间（渲染层首帧占位用；真实生效区间由写作参数 IPC 提供） */
+export function effectiveScriptRanges(): ScriptRanges {
   const cfg = scriptCfg()
-  const seconds = parseScriptRange(rawSeconds) ?? parseScriptRange(cfg.defaultEpisodeSeconds) ?? undefined
+  const seconds = parseScriptRange(cfg.defaultEpisodeSeconds) ?? undefined
   return { seconds }
 }
 

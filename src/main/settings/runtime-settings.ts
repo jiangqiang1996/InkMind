@@ -240,22 +240,6 @@ async function updateSection(namespace: string, mutate: (section: Record<string,
   if (changed) for (const listener of [...listeners]) listener(namespace)
 }
 
-/** 删除整个 namespace 段（旧写作参数迁入 JSON 后的清理入口；其它段原样保留） */
-async function removeSection(namespace: string): Promise<void> {
-  let changed = false
-  await withSettingsFileLock(async () => {
-    const path = await settingsFilePath()
-    const doc = await readDocumentForWrite(path)
-    if (!Object.hasOwn(doc, namespace)) return
-    changed = true
-    delete doc[namespace]
-    const YAML = await import('yaml')
-    await writeTextAtomically(path, YAML.stringify(doc))
-    if (documentCache?.path === path) documentCache = null
-  })
-  if (changed) for (const listener of [...listeners]) listener(namespace)
-}
-
 // ── 对外自服务（全局助手 / 对外 MCP 的 get_settings / set_setting） ─────────────
 // 公开名是对作者/模型的可读标签；websearch/builtin-tools/mcp 的真实落盘键由 constants 的
 // namespace 配置决定。写作参数（writing）已迁出 settings.yaml 独立存 JSON：读写由下方的
@@ -265,13 +249,12 @@ async function removeSection(namespace: string): Promise<void> {
  *  成员 = 公开标签集，新增段两处随映射同步一处名单即可） */
 export const PUBLIC_SETTINGS_SECTION_NAMES = ['writing', 'websearch', 'builtin-tools', 'mcp'] as const
 
-/** 公开标签 → settings.yaml 真实 namespace（单一映射点；writing 走 JSON store，不映射到 YAML） */
+/** 公开标签 → settings.yaml 真实 namespace（单一映射点；writing 走 JSON store，不在映射内） */
 function publicSettingsNamespace(label: string): string {
   switch (label) {
     case 'websearch': return freeSearchNamespace()
     case 'builtin-tools': return builtinToolsNamespace()
     case 'mcp': return mcpNamespace()
-    case 'writing': return writingNamespace()
     default: throw new Error(`未知设置段：${label}`)
   }
 }
@@ -323,15 +306,14 @@ const PUBLIC_WRITING_KEYS: ReadonlyArray<{ publicKey: 'chapterWords' | 'episodeS
 
 /** 写入设置段（对外自服务单一入口）：逐段校验后走与设置页相同的落盘与热重载链路。 */
 export async function savePublicSettingsSection(label: string, section: Record<string, unknown>): Promise<void> {
-  // 先过映射层：未知标签在此抛出，后续分支不可能落到别的段
-  publicSettingsNamespace(label)
+  if (!(PUBLIC_SETTINGS_SECTION_NAMES as readonly string[]).includes(label)) throw new Error(`未知设置段：${label}`)
   const allowed = new Set(allowedSectionKeys(label))
   const unknown = Object.keys(section).filter(key => !allowed.has(key))
   if (unknown.length > 0) {
     throw new Error(`设置段「${label}」不支持键 ${unknown.join('、')}（可用键：${[...allowed].join('、')}）`)
   }
   if (label === 'writing') {
-    // 写作参数存 JSON：只接受 { min, max } 对象（兼容旧文本仅在解析层归一，落盘恒为结构化值）
+    // 写作参数只接受结构化 { min, max } 对象
     const parsed: Partial<Record<WritingParamKey, WritingParamRange>> = {}
     for (const { publicKey, paramKey } of PUBLIC_WRITING_KEYS) {
       const raw = section[publicKey]
@@ -478,21 +460,6 @@ export async function saveBuiltinToolIntent(id: string, enabled: boolean): Promi
     map[id] = enabled
     section.enabled = map
   })
-}
-
-/** 写作参数旧 YAML 段的 namespace 名（真源 constants writing.settingsNamespace；仅迁移读取用） */
-function writingNamespace(): string {
-  return C().writing.settingsNamespace
-}
-
-/** 旧版 settings.yaml 写作参数段（仅一次性迁移读取；正常运行时该段不再被读取/写入） */
-export async function readLegacyWritingParamsSection(): Promise<Record<string, unknown>> {
-  return getSection(writingNamespace())
-}
-
-/** 迁移完成并已落盘 JSON 后清理旧 YAML 段；其它设置段原样保留 */
-export async function removeLegacyWritingParamsSection(): Promise<void> {
-  await removeSection(writingNamespace())
 }
 
 /** 审批模式段的 namespace 名（真源 constants approval.settingsNamespace） */

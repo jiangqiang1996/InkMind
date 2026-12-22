@@ -282,9 +282,9 @@ describe('确认卡执行器 · 设置段与自定义代理、插件（能力清
   it('set_setting 成功：调能力清单同一执行体并回报已更新', async () => {
     const run = vi.fn(async () => ({ ok: true }))
     h.capabilities.set('set_setting', { run })
-    const card = await confirmAndRun('setSetting', { namespace: 'writing', section: { chapterWords: '2100-2500' } })
+    const card = await confirmAndRun('setSetting', { namespace: 'writing', section: { chapterWords: { min: 2100, max: 2500 } } })
     expect(card.status).toBe('executed')
-    expect(run).toHaveBeenCalledWith({ namespace: 'writing', section: { chapterWords: '2100-2500' } })
+    expect(run).toHaveBeenCalledWith({ namespace: 'writing', section: { chapterWords: { min: 2100, max: 2500 } } })
     expect(card.result?.message).toContain('设置段「writing」已更新')
   })
 
@@ -336,7 +336,7 @@ describe('确认卡执行器 · 设置段与自定义代理、插件（能力清
     const original = manager.getListWebContents
     manager.getListWebContents = () => ({ send: () => { throw new Error('destroyed') } })
     try {
-      const card = saveGlobalAction({ sessionId: 's-1', kind: 'setSetting', params: { namespace: 'writing', section: { chapterWords: '2000-3000' } } as never, preview: [] })
+      const card = saveGlobalAction({ sessionId: 's-1', kind: 'setSetting', params: { namespace: 'writing', section: { chapterWords: { min: 2000, max: 3000 } } } as never, preview: [] })
       expect(card.id).toBeTruthy()
       expect(warn).toHaveBeenCalled()
     } finally {

@@ -20,6 +20,7 @@ import {
   formatScriptDuration,
   parseScriptUnitTitle,
   scriptDisplayTitle,
+  countSpokenSyllables,
   type ScriptDocument,
 } from '../../../src/shared/script-format'
 import { countWords } from '../../../src/shared/word-count'
@@ -227,8 +228,9 @@ describe('script-format / 路径与区间', () => {
 
   it('区间核对：唯一门槛是单集总时长（各场估算之和）；字数与场数只统计、单场时长不设门槛', () => {
     const doc = parseScript(SAMPLE, { fileName: '0001-夜雨.script' })
-    const ranges = effectiveScriptRanges('60-120')
+    const ranges = effectiveScriptRanges()
     const result = checkScriptRanges(doc.stats, ranges)
+    expect(ranges).toEqual({ seconds: { min: 60, max: 120 } })
     expect(result.seconds.actual).toBe(doc.stats.estimatedSeconds)
     expect(result).not.toHaveProperty('words')
     expect(result).not.toHaveProperty('scenes')
@@ -237,11 +239,8 @@ describe('script-format / 路径与区间', () => {
     expect(doc.stats.sceneDurations.every(item =>
       Math.abs(item.speechSeconds + item.pauseSeconds + item.actionSeconds + item.transitionSeconds + item.subtitleSeconds - item.seconds) < 1e-9,
     )).toBe(true)
-
-    // 项目设定允许写单值（解析为 min=max），生效区间不得因严格要求 min<max 而回退默认
-    expect(effectiveScriptRanges('90-90')).toEqual({ seconds: { min: 90, max: 90 } })
-    expect(effectiveScriptRanges('120-60').seconds).toEqual(effectiveScriptRanges().seconds)
-    expect(effectiveScriptRanges(null).seconds).toEqual({ min: 60, max: 120 })
+    // 单值区间（min=max）同样参与核对：整集时长等于目标值即通过
+    expect(checkScriptRanges({ ...doc.stats, estimatedSeconds: 90 }, { seconds: { min: 90, max: 90 } }).ok).toBe(true)
   })
 
   it('单场时长只展示不校验；整集总时长越界才失败', () => {
@@ -310,6 +309,21 @@ describe('script-format / 路径与区间', () => {
     // 数字/英文按读音估算，不复用平台字数
     const numeric = parseScript('〔集〕第1集 数字\n\n场1 内景 房间 日\n甲：2026年，OK。\n')
     expect(numeric.scenes[0]!.timing.speechSeconds).toBeGreaterThan(0)
+
+    // 音节估算边界：万位零段、长编号逐位读、小数与百分数、英文缩写/静音 e、中文停顿数字
+    expect(countSpokenSyllables('10000')).toBe(2)
+    expect(countSpokenSyllables('13800138000')).toBe(11)
+    expect(countSpokenSyllables('3.5')).toBe(3)
+    expect(countSpokenSyllables('hello cake')).toBe(3)
+    const pauses = parseScript(`〔集〕第1集 停顿
+
+场1 内景 房间 日
+甲（停顿半秒）：一。
+甲（停顿三秒）：二。
+甲（停顿十二秒）：三。
+`)
+    // 三次对白各含句末停顿与轮次间隔，提示内停顿 0.5 + 3 + 12 秒必须全部计入
+    expect(pauses.scenes[0]!.timing.pauseSeconds).toBeGreaterThan(17)
   })
 
   it('来源副本路径同样推导同集集纲与正文（保留前缀）', () => {

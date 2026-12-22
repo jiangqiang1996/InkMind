@@ -136,7 +136,7 @@
       :title="browserTitle"
       :aria-label="browserTitle"
       class="ink-modal-2xl"
-      @update:show="value => { browserShow = value }"
+      @update:show="(value: boolean) => { browserShow = value }"
     >
       <div class="skill-explorer" data-testid="skill-explorer">
         <div class="skill-explorer-head">

@@ -336,7 +336,8 @@ describeReal('右侧对话真实修改文件（chat 模式）', () => {
       text: `请使用 read 工具读取 ${target}，再用 write 工具把读到的内容加上前缀「改写稿：」写回同一路径。必须真的调用 read 和 write 两个工具。不要输出多余解释。`,
       sessionId: 'real-chat-read-then-write',
     }) as { taskId: string }
-    await waitDone(taskId)
+    // 多步 read→write 工具链在慢模型网关下可超过 90 秒默认等待上限；单用例预算 240 秒内放宽到 150 秒
+    await waitDone(taskId, 150_000)
 
     const onDisk = await readFile(join(novelDir, '资料库', '参考资料', '题材.md'), 'utf-8')
     expect(onDisk.trim().length).toBeGreaterThan(0)

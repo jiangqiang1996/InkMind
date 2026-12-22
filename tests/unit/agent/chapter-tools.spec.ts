@@ -63,6 +63,7 @@ import {
   createChapterCommitTool,
   createChapterPatchTool,
   createChapterWriteTool,
+  createInspectBodyTool,
   setAgentIdentity,
   type AgentFileCommit,
   type AgentIdentity,
@@ -502,6 +503,28 @@ describe('chapter_patch', () => {
     const out = await runPatch(bindAgent(), { file_path: BODY, patches: patches(4, '第二段改写。') })
     expect(out).toMatchObject({ filePath: BODY, patched: 1, words: expect.any(Number) })
     expect(await readFile(join(cwd, BODY), 'utf-8')).toBe('第1章 起风\n\n　　第一段。\n　　第二段改写。\n')
+  })
+
+  it('patch 走观察台账基线：inspect_body 读取登记基线，未观察或外部改动后拒绝', async () => {
+    const observed: Record<string, string> = {}
+    const agent = bindAgent({
+      getWriteBaseline: async relPath => observed[relPath] ?? null,
+      onRead: ({ relPath, content }) => { observed[relPath] = content },
+    })
+    const patch = { file_path: BODY, patches: patches(4, '第二段改写。') }
+    const unobserved = await runPatch(agent, patch)
+    expect(unobserved.code).toBe('EAGENT_MODEL')
+    expect(unobserved.message).toBe(C().uiMessages.writeTargetNotObserved)
+
+    await createInspectBodyTool().execute({ paths: BODY, mode: 'format' } as never, execWith(agent))
+    expect(observed[BODY]).toBe(ASSEMBLED)
+    const matched = await runPatch(agent, patch)
+    expect(matched.patched).toBe(1)
+
+    await writeFile(join(cwd, BODY), `${ASSEMBLED}外部改动。\n`, 'utf-8')
+    const drifted = await runPatch(agent, patch)
+    expect(drifted.code).toBe('EAGENT_MODEL')
+    expect(drifted.message).toBe(C().uiMessages.writeConflictDetected)
   })
 
   it('修补成功后交回文件变更记账（与直写车道同一出口）', async () => {

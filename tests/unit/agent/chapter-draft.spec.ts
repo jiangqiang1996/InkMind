@@ -589,6 +589,29 @@ describe('chapter_patch 定向修补（正文第五动词）', () => {
       .toBe('第1章 起风\n\n　　第一段。\n　　第二段改写。\n　　第三段。\n')
   })
 
+  it('观察台账基线：未观察拒绝、观察后被外部修改拒绝、基线一致放行', async () => {
+    const unobserved = await patchChapterBody(identity(), BODY, [{ startLine: P2, endLine: P2, text: '第二段改写。' }], {
+      ...OPTIONS,
+      baseline: null,
+    })
+    expect(unobserved.ok).toBe(false)
+    expect(unobserved.reason).toBe(C().uiMessages.writeTargetNotObserved)
+
+    const drifted = await patchChapterBody(identity(), BODY, [{ startLine: P2, endLine: P2, text: '第二段改写。' }], {
+      ...OPTIONS,
+      baseline: '旧内容',
+    })
+    expect(drifted.ok).toBe(false)
+    expect(drifted.reason).toBe(C().uiMessages.writeConflictDetected)
+
+    const matched = await patchChapterBody(identity(), BODY, [{ startLine: P2, endLine: P2, text: '第二段改写。' }], {
+      ...OPTIONS,
+      baseline: ASSEMBLED,
+    })
+    expect(matched.ok).toBe(true)
+    expect(await readFile(join(cwd, BODY), 'utf-8')).toContain('第二段改写。')
+  })
+
   it('多区间替换：补丁按行号升序求值，互不重叠时一次落盘', async () => {
     const patched = await patchChapterBody(identity(), BODY, [
       { startLine: P3, endLine: P3, text: '第三段改写。' },

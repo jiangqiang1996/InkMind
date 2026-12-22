@@ -23,13 +23,12 @@ export function normalizeWorkDomain(value: unknown): WorkDomain | null {
   return value === 'novel' || value === 'screenplay' || value === 'global' ? value : null
 }
 
-/** 技能领域归一：接受 common / novel / screenplay / global；兼容旧值 shared（归一为 common） */
+/** 技能领域归一：只接受 common / novel / screenplay / global */
 export function normalizeSkillDomain(value: unknown): SkillDomain | null {
-  if (value === 'shared') return 'common'
   return value === 'common' || value === 'novel' || value === 'screenplay' || value === 'global' ? value : null
 }
 
-/** 技能分类（未声明/非法历史值按小说处理，与运行时缺省口径一致） */
+/** 技能分类（未声明/非法值按小说处理，与运行时缺省口径一致） */
 export function skillDomainOf(value: unknown): SkillDomain {
   return normalizeSkillDomain(value) ?? 'novel'
 }

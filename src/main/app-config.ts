@@ -274,12 +274,6 @@ function readWorkspaceRootSync(): string | null {
   }
 }
 
-/** 出厂常量快照（已解析/校验/冻结）。workspace-repair 的覆盖层键收敛复用同一份缓存，
- *  避免启动期为了拿出厂键再次读盘并解析 180KB 常量文件。 */
-export function getBundledConstantsSnapshot(): AppConstants {
-  return readBundledSync()
-}
-
 function readBundledSync(): AppConstants {
   if (bundledCache) return bundledCache
   const file = join(resolveBundledDefaultsDir(), CONSTANTS_FILE)

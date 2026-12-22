@@ -33,8 +33,7 @@ let syncChain: Promise<void> = Promise.resolve()
 let supervisorGeneration = 0
 
 
-// 命名空间归一单一实现在 shared/tool-catalog（设置页行/工具绑定保存/挂载共用同一口径）；此处转出兼容既有导入
-export { mcpServerNamespace }
+// 命名空间归一单一实现在 shared/tool-catalog（设置页行/工具绑定保存/挂载共用同一口径）
 
 /** 单服务器 → 官方插件配置（stdio / streamable-http 两种传输；返回导入的 Config 类型，schema 漂移编译期可见） */
 function toPluginConfig(serverName: string, config: McpServerConfig): DshMcpConfig {

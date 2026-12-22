@@ -59,7 +59,7 @@
               :disabled="isExisting(model) || busy"
               :aria-label="`选择模型 ${displayModelId(model.id)}`"
               @click.stop
-              @update:checked="checked => setSelected(model, checked)"
+              @update:checked="(checked: boolean) => setSelected(model, checked)"
             />
             <span class="fetch-main">
               <span class="fetch-name">{{ model.label || model.name || displayModelId(model.id) }}</span>
