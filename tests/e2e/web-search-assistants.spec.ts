@@ -28,7 +28,7 @@ import YAML from 'yaml'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { encryptApiKey } from './helpers/safe-storage-cipher'
 import { writeAgentPresetsFixture } from './helpers/agent-presets'
-import { expandChatProcess } from './helpers/chat-process'
+import { waitForProcessRowVisible } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -243,10 +243,10 @@ test('W1 全局助手（列表窗）：web_search 工具行落 ok 态且收束�
   const answer = panel.locator('.chat-message.assistant').last()
   await expect(answer).toContainText('全局助手联网：OK', { timeout: 120_000 })
   // 工具卡：标题取 toolLabels（web_search → 联网搜索），成功态 data-state=ok
-  // Harness 标准模式：整轮完成后过程折叠、组正文收起，展开后才断言工具行可见
-  await expandChatProcess(panel)
+  // Harness 标准模式：整轮完成后过程折叠、组正文收起；收束文本先于流式收口出现，
+  // 轮询展开整轮过程与过程组直到工具行可见（一次性展开会撞上「展开后又被收口隐藏」的竞态）
   const toolRow = panel.locator('.tool-row').filter({ hasText: '联网搜索' }).last()
-  await expect(toolRow).toBeVisible()
+  await waitForProcessRowVisible(toolRow, panel, 30_000)
   await expect(toolRow).toHaveAttribute('data-state', 'ok')
   await page.screenshot({ path: join(e2eResultsRoot, 'web-search-global-assistant.png') })
 })
@@ -257,9 +257,8 @@ test('W2 工作台右侧助手：web_search 工具行落 ok 态且收束带回�
   await panel.locator('.send-btn').click()
   const answer = workspace.locator('.chat-message.assistant').last()
   await expect(answer).toContainText('工作台联网：OK', { timeout: 120_000 })
-  await expandChatProcess(panel)
   const toolRow = panel.locator('.tool-row').filter({ hasText: '联网搜索' }).last()
-  await expect(toolRow).toBeVisible()
+  await waitForProcessRowVisible(toolRow, panel, 30_000)
   await expect(toolRow).toHaveAttribute('data-state', 'ok')
   await workspace.screenshot({ path: join(e2eResultsRoot, 'web-search-workspace-assistant.png') })
 })
