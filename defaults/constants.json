@@ -13,6 +13,7 @@
       "openai-completions",
       "openai-responses",
       "anthropic-messages",
+      "google-generative-ai",
       "deepseek-native"
     ],
     "ecosystemAdapters": {
@@ -29,6 +30,7 @@
       "openai-completions": "OpenAI 对话补全（/chat/completions）",
       "openai-responses": "OpenAI Responses（/responses）",
       "anthropic-messages": "Anthropic 消息（/messages）",
+      "google-generative-ai": "Gemini 兼容（/v1beta）",
       "deepseek-native": "DeepSeek 原生"
     }
   },
@@ -3227,6 +3229,7 @@
       "catalogKeyOptionalTag": "免 Key",
       "catalogEnvCountTag": "{count} 项环境值",
       "catalogBaseUrlTag": "需端点",
+      "catalogBaseUrlHint": "留空使用官方端点；填写后将按自定义地址请求。",
       "catalogIdentityIdLabel": "标识",
       "catalogIdentityDrift": "该供应商已不在当前官方目录中（可能随依赖版本升级而变化）；本次修改仅影响凭据与端点，模型清单需重新添加。",
       "advancedSectionTitle": "高级配置（按需展开）",

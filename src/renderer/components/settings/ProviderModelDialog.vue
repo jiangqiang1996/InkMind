@@ -127,7 +127,7 @@ const providerProtoLabel = computed(() => {
   if (!api) return ''
   return C().app.apiTypeLabels[api] ?? api
 })
-/** 模型级可选协议 = 文本三协议（排除 DeepSeek 原生，见上）；标签真源 app.apiTypeLabels */
+/** 模型级可选协议 = 文本协议（排除 DeepSeek 原生，见上）；标签真源 app.apiTypeLabels */
 const modelApiOptions = computed(() => {
   const labels = C().app.apiTypeLabels
   const suffix = providerProtoLabel.value ? `（${providerProtoLabel.value}）` : ''

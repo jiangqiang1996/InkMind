@@ -103,13 +103,16 @@
               <n-form-item v-if="!catalogMode" :label="FORM.nameLabel" path="name">
                 <n-input ref="nameInput" v-model:value="localForm.name" :placeholder="FORM.namePlaceholder" />
               </n-form-item>
-              <n-form-item v-if="baseUrlVisible" :label="FORM.baseUrlLabel" path="baseUrl">
-                <n-input v-model:value="localForm.baseUrl" :placeholder="FORM.baseUrlPlaceholder" class="ink-mono" />
+              <n-form-item :label="FORM.baseUrlLabel" path="baseUrl">
+                <div class="stack-field">
+                  <n-input v-model:value="localForm.baseUrl" :placeholder="baseUrlPlaceholder" class="ink-mono" />
+                  <p v-if="catalogMode && !catalogRequiresBaseUrl" class="hint">{{ UI.catalogBaseUrlHint }}</p>
+                </div>
               </n-form-item>
               <n-form-item v-if="!catalogMode" :label="FORM.apiTypeLabel" path="api" class="field-wide">
                 <n-select v-model:value="localForm.api" :placeholder="FORM.apiTypePlaceholder" class="full-width" :options="apiTypeOptions" />
               </n-form-item>
-              <n-form-item :label="FORM.apiKeyLabel" path="apiKey" :class="{ 'field-wide': !baseUrlVisible }">
+              <n-form-item :label="FORM.apiKeyLabel" path="apiKey">
                 <div class="stack-field">
                   <ApiKeyInput v-model="localForm.apiKey" :has-key="props.provider?.hasApiKey === true" />
                   <p v-if="apiKeyHint" class="hint">{{ apiKeyHint }}</p>
@@ -309,9 +312,19 @@ function envCountText(count: number) {
   return replacePlaceholder(UI.catalogEnvCountTag, '{count}', String(count))
 }
 
-/** 端点可见性：目录条目端点由目录提供，仅 requiresBaseUrl（Azure 等）展示；手工供应商必填 */
+/** 端点：目录条目均可自定义，留空即继承目录官方端点；requiresBaseUrl（Azure 等）仍必填 */
 const catalogRequiresBaseUrl = computed(() => selectedOption.value?.requiresBaseUrl === true)
-const baseUrlVisible = computed(() => !catalogMode.value || catalogRequiresBaseUrl.value)
+/** 端点占位符：目录条目展示官方端点（留空即使用该地址），手工接入用通用示例 */
+const baseUrlPlaceholder = computed(() => selectedOption.value?.baseUrl ?? FORM.baseUrlPlaceholder)
+/** 端点格式守卫：空值放行（必填由 required 规则裁决），非空时只接受 http/https URL */
+function validateBaseUrl(_rule: unknown, value: string) {
+  if (!value) return true
+  try {
+    const url = new URL(value)
+    if (!['http:', 'https:'].includes(url.protocol)) return new Error(FORM.urlInvalid)
+    return true
+  } catch { return new Error(FORM.urlInvalid) }
+}
 /** 环境值可见性：仅目录声明需要该供应商的环境字段（或既有环境值待保留——不展示即无从维护，
  *  且保存以表单单据为准会静默清空既有键）时展示；普通目录条目零附加表单项 */
 const envVisible = computed(() => catalogMode.value && ((selectedOption.value?.envFields.length ?? 0) > 0 || envRows.value.length > 0))
@@ -336,12 +349,12 @@ const rules = computed<FormRules>(() => ({
   apiKey: catalogMode.value && !isEdit.value && selectedOption.value && !selectedOption.value.keyOptional
     ? [{ required: true, message: UI.catalogKeyRequiredHint, trigger: 'blur' }]
     : [],
-  // 目录条目非 requiresBaseUrl 时端点区隐藏且不校验（留空即走目录默认端点）；手工与 Azure 目录条目照常必填
+  // 端点：目录条目均可自定义（留空继承官方端点），requiresBaseUrl 与手工接入必填
   baseUrl: (catalogMode.value && !catalogRequiresBaseUrl.value)
-    ? []
+    ? [{ validator: validateBaseUrl, trigger: ['blur'] }]
     : [
         { required: true, message: catalogRequiresBaseUrl.value ? FORM.catalogBaseUrlRequired : FORM.baseUrlRequired, trigger: ['blur'] },
-        { validator: (_rule: unknown, value: string) => { try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) return new Error(FORM.urlInvalid); return true } catch { return new Error(FORM.urlInvalid) } }, trigger: ['blur'] },
+        { validator: validateBaseUrl, trigger: ['blur'] },
       ],
   // 模板 path="api" 需配套规则才有内联校验：主进程对创建/编辑均强制 API 类型合法（app.apiTypes.includes(data.api)），
   // 缺失时创建模式可通过 validate() 再经 IPC 报「API 类型无效」顶部 alert，字段无内联定位；

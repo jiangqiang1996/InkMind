@@ -103,16 +103,20 @@ test.describe('官方目录供应商接入', () => {
     await expect(catalogItem(modal, CATALOG_NAME)).toContainText('需 Key')
 
     await catalogItem(modal, CATALOG_NAME).click()
-    // 官方内置表单只保留必要项：名称为身份行（无输入框），Base URL / API 类型 / 请求头 /
-    // 容量覆盖 / 高级配置 / 附加环境值（OpenRouter 未声明）全部不渲染
+    // 官方内置表单只保留必要项：名称为身份行（无输入框），API 类型 / 请求头 /
+    // 容量覆盖 / 高级配置 / 附加环境值（OpenRouter 未声明）不渲染；
+    // 端点恒可自定义，占位符 = 目录官方端点，留空即继承
     await expect(modal.locator('.identity-name')).toHaveText(CATALOG_NAME)
     await expect(modal.locator('.provider-identity')).toContainText('标识')
     // 名称字段不渲染（exact 定位：目录搜索框占位含「供应商名称」子串）
     await expect(modal.getByPlaceholder('供应商名称', { exact: true })).toHaveCount(0)
     const labels = (await modal.locator('.n-form-item').allInnerTexts()).join('\n')
-    for (const hidden of ['名称', 'Base URL', 'API 类型', '请求头', '模型容量覆盖', '高级配置', '附加环境值']) {
+    for (const hidden of ['名称', 'API 类型', '请求头', '模型容量覆盖', '高级配置', '附加环境值']) {
       expect(labels).not.toContain(hidden)
     }
+    const baseUrlInput = modal.locator('.n-form-item').filter({ hasText: 'Base URL' }).locator('input')
+    await expect(baseUrlInput).toBeVisible()
+    await expect(baseUrlInput).toHaveAttribute('placeholder', /^https:\/\//)
     // Key 字段可见且为创建态必填占位（目录声明 keySupported 且非 keyOptional）
     await expect(modal.getByPlaceholder('请输入 API Key')).toHaveValue('')
     await modal.screenshot({ path: join(e2eResultsRoot, 'provider-catalog', '目录接入.png') })
@@ -167,20 +171,33 @@ test.describe('官方目录供应商接入', () => {
     await expect(again).toBeHidden({ timeout: 10_000 })
   })
 
-  test('PC-03: 条件表单项按目录声明出现（Azure 端点 / Cloudflare 环境值预填字段名）', async () => {
+  test('PC-03: 端点在目录模式下恒可自定义（Azure 必填 / 其余留空继承官方端点），环境值按声明预填', async () => {
     const win = await openSettings()
     await gotoProviderPanel(win)
     await win.getByRole('button', { name: '添加供应商' }).click()
     const modal = win.locator('.n-modal').filter({ hasText: '添加供应商' })
-    // requiresBaseUrl：端点输入展示，其余无需项依旧屏蔽（pi-ai 目录当前展示名 Azure）
+    const baseUrlInput = modal.locator('.n-form-item').filter({ hasText: 'Base URL' }).locator('input')
+    const baseUrlHint = modal.getByText('留空使用官方端点；填写后将按自定义地址请求。')
+    // requiresBaseUrl（Azure）：端点输入展示且必填，不出现「留空使用官方端点」提示
     await pickCatalog(modal, 'Azure', 'Azure')
-    await expect(modal.getByPlaceholder('https://api.example.com/v1')).toBeVisible()
+    await expect(baseUrlInput).toBeVisible()
+    await expect(baseUrlHint).toHaveCount(0)
 
-    // 换选 Cloudflare AI Gateway：环境值分区出现且字段名已预填，值留空待填；端点项随声明消失
+    // 换选 Cloudflare AI Gateway：端点仍可自定义（提示留空即继承官方端点），
+    // 环境值分区出现且字段名已预填，值留空待填
     await pickCatalog(modal, 'Cloudflare AI Gateway', 'Cloudflare AI Gateway')
+    await expect(baseUrlInput).toBeVisible()
+    await expect(baseUrlHint).toBeVisible()
     await expect(modal.getByPlaceholder('环境变量名称，例如 CLOUDFLARE_ACCOUNT_ID').first()).toHaveValue('CLOUDFLARE_ACCOUNT_ID')
     await expect(modal.getByPlaceholder('环境变量名称，例如 CLOUDFLARE_ACCOUNT_ID').nth(1)).toHaveValue('CLOUDFLARE_GATEWAY_ID')
-    await expect(modal.getByPlaceholder('https://api.example.com/v1')).toHaveCount(0)
+
+    // 留空合法；填写非法地址时内联报错，清空后错误消失
+    await baseUrlInput.fill('not-a-url')
+    await baseUrlInput.blur()
+    await expect(modal.getByText('请输入合法 URL')).toBeVisible()
+    await baseUrlInput.fill('')
+    await baseUrlInput.blur()
+    await expect(modal.getByText('请输入合法 URL')).toHaveCount(0)
 
     await modal.getByRole('button', { name: '取消' }).click()
     await expect(modal).toBeHidden({ timeout: 10_000 })

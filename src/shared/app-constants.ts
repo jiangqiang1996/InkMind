@@ -2997,6 +2997,8 @@ interface SettingsUiText {
   catalogKeyOptionalTag: string
   catalogEnvCountTag: string
   catalogBaseUrlTag: string
+  /** 端点字段下说明：目录条目可自定义端点，留空即继承官方端点 */
+  catalogBaseUrlHint: string
   /** 身份块中的条目标识标签（对照 models.json 用） */
   catalogIdentityIdLabel: string
   /** 编辑时目录条目已从目录消失的提示（依赖升级导致） */
