@@ -659,7 +659,9 @@ function dropScene(target: number): void {
   dragOver.value = null
   if (!state || state.kind !== 'scene' || state.index === target) return
   const [scene] = model.value.scenes.splice(state.index, 1)
-  model.value.scenes.splice(target, 0, scene)
+  // 统一「放到目标之后」：源在目标前时，移除后目标左移一位，插回原 target 即落在目标之后；
+  // 源在目标后时目标不动，须插到 target + 1（否则向下拖是「之后」、向上拖变成「之前」）
+  model.value.scenes.splice(target + (state.index < target ? 0 : 1), 0, scene)
   dragState.value = null
   emitChange()
 }
@@ -676,9 +678,10 @@ function dropBlock(targetScene: number, targetBlock: number): void {
     return
   }
   const [block] = sourceScene.blocks.splice(state.block, 1)
-  // 统一采用「放到目标块之后」语义：移除源块后目标下标不变（源在目标前时目标左移一位，
-  // 恰好等于原 targetBlock），因此可把块拖到后续任意块之后直到末尾。
-  targetSceneObj.blocks.splice(targetBlock, 0, block)
+  // 统一「放到目标块之后」：同场景且源在目标前时目标已左移一位，插回原 target 即在其后；
+  // 其余情况（源在后 / 跨场景）目标不动，插到 target + 1
+  const insertAt = targetBlock + (state.scene === targetScene && state.block < targetBlock ? 0 : 1)
+  targetSceneObj.blocks.splice(insertAt, 0, block)
   dragState.value = null
   emitChange()
 }

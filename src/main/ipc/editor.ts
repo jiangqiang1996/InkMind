@@ -40,8 +40,10 @@ import { describeError } from '../../shared/error-text.js'
 // '.' 段合法（'.' 单独作为根路径 = 工作空间根，IDEA 同构树允许根级新建/移动/粘贴）、
 // 段内冒号拒绝（NTFS 备用数据流 'a.txt:stream'：与写入车道的路径校验、
 // dsh-tools validatePath 同口径——否则写路径经 isVersionRepoPath 判 false 走纯落盘旁路写入 ADS，
-// 绕开版本历史与文件树可见性）、按段校验前去除结尾斜杠（目录路径惯例，如 'dest/'，返回值保留原样以兼容下游）
-const EDITOR_PATH_RULES = { allowDot: true, rejectColon: true, stripTrailingSlash: true } as const
+// 绕开版本历史与文件树可见性）、按段校验前去除结尾斜杠（目录路径惯例，如 'dest/'，返回值保留原样以兼容下游）、
+// 纯空白段拒绝（Win32 剥掉段尾空格：'正文/ /x.txt' 与 '正文/x.txt' 是同一物理文件，
+// 放行会让写路径绕开版本历史与正文字段装配，落到普通落盘车道）
+const EDITOR_PATH_RULES = { allowDot: true, rejectColon: true, stripTrailingSlash: true, rejectBlankSegments: true } as const
 function requireRelativePath(value: unknown, message: string): string {
   return validateRelativePath(value, message, EDITOR_PATH_RULES)
 }

@@ -214,7 +214,11 @@ export class InkMindFileSystem extends LocalFileSystem {
     const grant = meta.identity.readGrant
     if (!grant || !meta.grantTarget) throw new FsError('临时读取授权失效', 'FS_PERMISSION_DENIED')
     try {
-      return await grant.readFileContent(meta.grantTarget)
+      // 选中目录的读取 = 一级条目清单：目录授权本来就允许模型进入查看，
+      // 让 read 对目录返回清单而不是「授权文件读取失败」
+      return meta.grantTarget.kind === 'directory'
+        ? await grant.listDirectory(meta.grantTarget)
+        : await grant.readFileContent(meta.grantTarget)
     } catch (error) {
       throw new FsError(`临时读取授权失效: ${describeError(error)}`, 'FS_PERMISSION_DENIED')
     }

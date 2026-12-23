@@ -17,7 +17,7 @@ export type WorkflowSessionProfile = 'prompt-write' | 'prompt-readonly' | 'decis
 export const WORKFLOW_ITEM_PLACEHOLDER = '{{item}}'
 
 /** 保留参数名：{{item}} 与 {{input}} 是宿主占位符，参数不得占用 */
-export const WORKFLOW_RESERVED_PARAMETER_KEYS = ['item', 'input'] as const
+export const WORKFLOW_RESERVED_PARAMETER_KEYS = ['item', 'input', '__proto__', 'constructor', 'prototype'] as const
 
 /**
  * 工作流参数定义：运行前由用户填写，节点指令与写入路径用 {{key}} 引用。

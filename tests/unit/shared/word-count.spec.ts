@@ -155,7 +155,11 @@ describe('countWords', () => {
 
   // --- NFC 归一：分解形式的组合附加符与基字符合计 1 字 ---
   it('NFD 分解的浊点假名与 NFC 同值（不因附加符多计 1 字）', () => {
-    expect(countWords('が')).toBe(countWords('が'))
+    // 源文件本身会被编辑器/仓库归一成 NFC：这里用码位显式构造，避免两个字面量其实是同一串的自证
+    const nfc = '\u304C' // が（NFC）
+    const nfd = '\u304B\u3099' // か + 浊点（NFD）
+    expect(nfd).not.toBe(nfc)
+    expect(countWords(nfd)).toBe(countWords(nfc))
   })
 })
 

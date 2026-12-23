@@ -683,6 +683,9 @@ export const useChatStore = defineStore('chat', () => {
         // 并定向中止已受理任务、释放互斥（槽位由 abortChat 同步清理，不得在此清理可能已归新发送的槽位）
         await window.inkmind.agent.abort({ taskId: response.taskId }).catch(() => undefined)
         retractUserMessage()
+        // 本地中止 = 本次发送未被受理：接力块放回待用位，下一次发送仍能带上；
+        // 期间若 switchAgent 已生成新接力块则不覆盖（与全局助手同分支同口径）
+        if (handoff && pendingHandoff.value === null) pendingHandoff.value = handoff
         return false
       }
 

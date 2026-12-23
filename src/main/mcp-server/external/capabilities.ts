@@ -333,10 +333,17 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
   const dirInput = typeof args.dir === 'string' ? args.dir.trim() : ''
   let baseRel = ''
   if (dirInput && dirInput !== '.' && dirInput !== './') {
-    baseRel = isAbsolute(dirInput)
-      ? novelRelativePath(context.novelPath, dirInput) ?? ''
-      : isSafeRelativePath(dirInput) ? dirInput.replace(/\\/g, '/') : ''
-    if (!baseRel) throw new Error('dir 必须是小说目录内的相对路径或绝对路径')
+    if (isAbsolute(dirInput)) {
+      const rel = novelRelativePath(context.novelPath, dirInput)
+      // 小说根自身：helper 对同路径返回 null（其余调用点把根视为非法落点），列表工具允许列根
+      if (rel === null && resolve(dirInput) !== resolve(context.novelPath)) {
+        throw new Error('dir 必须是小说目录内的相对路径或绝对路径')
+      }
+      baseRel = rel ?? ''
+    } else {
+      if (!isSafeRelativePath(dirInput)) throw new Error('dir 必须是小说目录内的相对路径或绝对路径')
+      baseRel = dirInput.replace(/\\/g, '/')
+    }
     if (baseRel.split('/').some(isInkmindPathSegment)) throw new Error('不能列出配置目录 .inkmind')
   }
   const baseAbs = join(context.novelPath, ...baseRel.split('/'))

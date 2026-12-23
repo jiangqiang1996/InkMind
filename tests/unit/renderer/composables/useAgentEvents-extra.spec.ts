@@ -40,6 +40,7 @@ function createHandlers(): WorkspaceAgentEventHandlers {
     onCompaction: vi.fn(),
     onPendingDelivered: vi.fn(),
     onPendingCancelled: vi.fn(),
+    onSessionPruned: vi.fn(),
   }
 }
 

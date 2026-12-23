@@ -67,7 +67,7 @@
     "test:e2e:acceptance": "playwright test -c tests/e2e/playwright.acceptance.config.ts",
     "test:real": "node scripts/test/real-model-lane.mjs",
     "test:real:check": "node scripts/test/real-model-lane.mjs --check",
-    "test:verify": "npm run typecheck:main && npm run typecheck && npm run typecheck:tests && npm run test:unit && npm run test:integration && npm run test:coverage",
+    "test:verify": "npm run typecheck:main && npm run typecheck && npm run typecheck:tests && npm run test:integration && npm run test:coverage",
     "test:e2e:workflow": "playwright test -c tests/e2e/playwright.config.ts workflow-canvas.spec.ts"
   },
   "dependencies": {

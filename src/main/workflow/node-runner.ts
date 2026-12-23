@@ -251,9 +251,6 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
     fileChanges = opened.fileChanges
     let lastProgressAt = Date.now()
     const markProgress = (): void => { lastProgressAt = Date.now() }
-    const onAbort = (): void => { try { session?.abort() } catch { /* ignore */ } }
-    signal.addEventListener('abort', onAbort, { once: true })
-    if (signal.aborted) onAbort()
     const subscribe = session.subscribe(event => {
       if (event.type === 'text_delta') {
         markProgress()
@@ -303,6 +300,10 @@ export async function executeNodeAttempt(input: ExecuteNodeAttemptInput): Promis
         })
       }
     })
+    // 订阅成功后才挂 abort 监听：subscribe 抛错时不会有监听留在运行级控制器上（无 finally 可摘）
+    const onAbort = (): void => { try { session?.abort() } catch { /* ignore */ } }
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
     try {
       markProgress()
       const result = await withPromptWatchdog(

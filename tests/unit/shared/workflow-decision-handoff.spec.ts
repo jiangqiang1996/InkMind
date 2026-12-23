@@ -145,6 +145,10 @@ describe('truncateText / summarizeOutput / renderHandoff', () => {
     expect(truncateText('abcdefghij', 8)).toBe('abcdefgh')
     expect(truncateText('abcdefghij', 3)).toBe('abc')
     expect(truncateText('abcdef', 0)).toBe('')
+    // 截断点落在代理对中间：回退一位，不产出孤立代理项（emoji 占 2 个码元）
+    const cut = truncateText(`a${String.fromCodePoint(0x1F600)}tail`, 2, '')
+    expect(cut).toBe('a')
+    expect(cut.isWellFormed()).toBe(true)
     expect(summarizeOutput('  hello  ')).toBe('hello')
     expect(summarizeOutput('x'.repeat(C().workflow.outputSummaryMaxChars + 100)).length).toBeLessThanOrEqual(C().workflow.outputSummaryMaxChars)
   })

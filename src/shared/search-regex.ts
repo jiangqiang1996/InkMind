@@ -34,6 +34,16 @@ export function buildSearchSource(query: string, options: SearchMatchOptions): s
   return options.wholeWord ? wrapWholeWord(body) : body
 }
 
+/** 空匹配后的手动前进（exec 对空匹配不会自行推进）：跳过完整代理对，
+ *  否则 lastIndex 落在代理对中间时 V8 会把匹配回退到对首并重置 lastIndex，循环原地打转。
+ *  主进程搜索与渲染端计数共用本函数，两端口径一致。 */
+export function advanceAfterEmptyMatch(content: string, index: number): number {
+  const high = content.charCodeAt(index)
+  const low = content.charCodeAt(index + 1)
+  const isPair = high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF
+  return isPair ? index + 2 : index + 1
+}
+
 /**
  * 构建全文档匹配正则：flags 恒含 g/m/u，大小写不敏感时追加 i。
  * 非法正则抛中文错误（IPC 层原样上抛；渲染端捕获后红框提示）。
@@ -61,7 +71,7 @@ export function countMatches(content: string, queryReIn: RegExp, head: number, c
   while ((m = queryRe.exec(content)) !== null) {
     total++
     if (current === 0 && m.index <= head && head <= m.index + m[0].length) current = total
-    if (m[0] === '') queryRe.lastIndex++
+    if (m[0] === '') queryRe.lastIndex = advanceAfterEmptyMatch(content, queryRe.lastIndex)
     if (total >= cap) {
       capped = true
       break

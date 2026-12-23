@@ -160,6 +160,16 @@ function assertModelsFileShape(parsed: unknown): asserts parsed is ModelsFile {
   }
 }
 
+/** 结构形状判定（写侧严格校验与启动修复共用同一真源）：true = 可作为 models.json 使用 */
+export function isModelsFileShape(parsed: unknown): parsed is ModelsFile {
+  try {
+    assertModelsFileShape(parsed)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function assertBindingsFileShape(parsed: unknown): asserts parsed is ModelBindingsFile {
   if (!isPlainRecord(parsed)) throw shapeError('model-bindings.json', '顶层必须是对象')
   if (parsed.defaultModelId !== undefined && parsed.defaultModelId !== null && typeof parsed.defaultModelId !== 'string') {

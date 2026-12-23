@@ -32,6 +32,10 @@ describe('normalizeWorkflowParameters', () => {
     expect(normalizeWorkflowParameters([null]).errors[0]).toContain('结构无效')
     expect(normalizeWorkflowParameters([{ key: 'item', label: '保留' }]).errors[0]).toContain('保留占位符')
     expect(normalizeWorkflowParameters([{ key: 'input', label: '保留' }]).errors[0]).toContain('保留占位符')
+    // 原型键：普通对象赋值不会产生自有属性，占位符永远解析不到（参数值静默丢失）
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      expect(normalizeWorkflowParameters([{ key, label: '保留' }]).errors[0]).toContain('保留占位符')
+    }
     expect(normalizeWorkflowParameters([
       { key: 'topic', label: '选题' },
       { key: 'topic', label: '重复' },

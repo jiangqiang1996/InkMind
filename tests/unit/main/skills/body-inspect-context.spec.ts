@@ -69,6 +69,15 @@ describe('AI 味词库取数面', () => {
     }
   })
 
+  it('包内相对路径含 .. 段：判不可用（不得越出技能包读任意文件）', async () => {
+    await installSkillDir(SKILL_ID)
+    // 技能包之外的文件：若校验只看首段 skills/<id>，join 会顺着 .. 读到它
+    await writeFile(join(cwd, 'secret.md'), '## 一、命中即候选\n\n|词条|改写建议|\n|---|---|\n|不禁让人|改成具体动作|\n', 'utf-8')
+    const escapePath = `skills/${SKILL_ID}/../../../secret.md`
+    const resolved = await resolveFlavorLexicons(agentDir, [escapePath])
+    expect(resolved.get(escapePath)).toEqual({ available: false })
+  })
+
   it('技能未安装：判不可用并留痕（不抛给调用方）', async () => {
     const resolved = await resolveFlavorLexicons(agentDir, [LEXICON_PATH])
     expect(resolved.get(LEXICON_PATH)).toEqual({ available: false })

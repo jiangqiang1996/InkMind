@@ -1,6 +1,7 @@
 import { computed, reactive, getCurrentInstance, onUnmounted, type ComputedRef } from 'vue'
 import type {
   AgentErrorPayload,
+  AgentSessionPrunedPayload,
   CompactionPayload,
   ContextUsagePayload,
   DonePayload,
@@ -35,6 +36,7 @@ export interface WorkspaceAgentEventHandlers {
   onCompaction: (payload: CompactionPayload) => void
   onPendingDelivered: (payload: PendingDeliveredPayload) => void
   onPendingCancelled: (payload: PendingCancelledPayload) => void
+  onSessionPruned: (payload: AgentSessionPrunedPayload) => void
 }
 
 export interface AgentEventBridge {
@@ -152,6 +154,7 @@ export function useAgentEvents(handlers: WorkspaceAgentEventHandlers): AgentEven
       register(window.inkmind.agent.onCompaction, handlers.onCompaction)
       register(window.inkmind.agent.onPendingDelivered, handlers.onPendingDelivered)
       register(window.inkmind.agent.onPendingCancelled, handlers.onPendingCancelled)
+      register(window.inkmind.agent.onSessionPruned, handlers.onSessionPruned)
     } catch (error) {
       stop()
       logBridgeFailure('useAgentEvents 事件订阅注册失败，已回滚全部监听', error)

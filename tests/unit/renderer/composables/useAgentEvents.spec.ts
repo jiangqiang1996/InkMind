@@ -24,6 +24,7 @@ interface InkmindMock {
     onCompaction: (handler: (payload: unknown) => void) => Remover
     onPendingDelivered: (handler: (payload: unknown) => void) => Remover
     onPendingCancelled: (handler: (payload: unknown) => void) => Remover
+    onSessionPruned: (handler: (payload: unknown) => void) => Remover
   }
   /** 已退役的 agent 事件通道：桩仍挂在 agent 命名空间上（生产侧 IPC 频道同在 agent 域），
    *  用于钉住「事件流不再订阅它们」——只列不进 AGENT_CHANNELS */
@@ -40,7 +41,7 @@ const EDITOR_CHANNELS: ReadonlyArray<keyof InkmindMock['editorMock']> = ['onTree
 const AGENT_CHANNELS: ReadonlyArray<keyof InkmindMock['agentMock']> = [
   'onTextDelta', 'onReasoning', 'onToolEvent', 'onDone', 'onError',
   'onContextUsage', 'onFileChange',
-  'onSubSessionEvent', 'onCompaction', 'onPendingDelivered', 'onPendingCancelled',
+  'onSubSessionEvent', 'onCompaction', 'onPendingDelivered', 'onPendingCancelled', 'onSessionPruned',
 ]
 
 /** 文件日志桩：事件桥的降级留痕只走文件日志（e2e 渲染进程控制台红线：不经 console.error） */
@@ -77,6 +78,7 @@ function setupInkmindMock(): InkmindMock {
     onCompaction: createSub('onCompaction'),
     onPendingDelivered: createSub('onPendingDelivered'),
     onPendingCancelled: createSub('onPendingCancelled'),
+    onSessionPruned: createSub('onSessionPruned'),
   } satisfies InkmindMock['agentMock']
 
   const retiredAgentMock = {
@@ -107,6 +109,7 @@ function createHandlers(): WorkspaceAgentEventHandlers {
     onCompaction: vi.fn(),
     onPendingDelivered: vi.fn(),
     onPendingCancelled: vi.fn(),
+    onSessionPruned: vi.fn(),
   }
 }
 
@@ -287,6 +290,18 @@ describe('useAgentEvents', () => {
     mocks.subscriptions.onCompaction(payload)
 
     expect(handlers.onCompaction).toHaveBeenCalledWith(payload)
+  })
+
+  // ——— sessionPruned event（持久会话修剪） ———
+
+  it('sessionPruned 事件原样转发（历史上下文已释放，渲染层据此提示）', () => {
+    const bridge = useAgentEvents(handlers)
+    bridge.start()
+
+    const payload = { novelId: 'nv-1', sessionId: 's1', reason: 'history-discard' }
+    mocks.subscriptions.onSessionPruned(payload)
+
+    expect(handlers.onSessionPruned).toHaveBeenCalledWith(payload)
   })
 
   // ——— toolEvent ———

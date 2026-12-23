@@ -55,7 +55,6 @@ export interface NovelOption {
   kind: 'novel' | 'screenplay'
   instructionsPath: string
   lastOpenedAt: string | null
-  chapterCount: number
   importState?: NovelItem['importState']
 }
 
@@ -76,7 +75,6 @@ export async function listNovelOptions(): Promise<NovelOption[]> {
       kind: novelKindOf(novel),
       instructionsPath: join(novel.path, C().paths.workspaceInstructionsFile),
       lastOpenedAt: novel.lastOpenedAt,
-      chapterCount: novel.chapterCount,
       ...(novel.importState ? { importState: novel.importState } : {}),
     }))
     .sort((left, right) => {

@@ -1587,6 +1587,10 @@ export class SessionManager {
     // 当前轮的归属任务 id：turn 1 是宿主任务本身；运行中追加的追问轮在 turn_start 换成本轮任务 id，
     // 使每轮的流式事件与终态帧归属各自的气泡（渲染层据此并列显示多轮对话）
     let turnTaskId = taskId
+    // 已被排队认领接管的轮次：官方事件序可能是「先 pending_claimed 后 turn_start」，
+    // 记录认领的轮次让随后的 turn_start 不再把归属改回宿主任务（否则该气泡永远收不到终态帧）。
+    // 轮次号单调递增，过期值不可能命中未来轮次，无需额外清理。
+    let claimedTurn: number | null = null
     /** 追问轮已产出的正文（空产出判定按轮独立：宿主轮的续写守卫只看宿主轮，追问轮无产出不拖垮整任务） */
     const turnTextByTask = new Map<string, string>()
     const abortSession = () => session.abort()
@@ -1599,8 +1603,9 @@ export class SessionManager {
         this.forwardContextUsage(novelId, turnTaskId, event)
       } else if (event.type === 'turn_start') {
         // 新轮开启先回落到宿主任务：排队消息由 pending_claimed（下一条）按 next-turn 认领后才把
-        // 本轮归属切到它的条目 id；max-tokens 续写轮无认领，输出留在宿主气泡（不另起气泡）
-        if (event.turn > 1) turnTaskId = taskId
+        // 本轮归属切到它的条目 id；max-tokens 续写轮无认领，输出留在宿主气泡（不另起气泡）。
+        // 认领先于 turn_start 到达时（官方事件序不保证先 start）不得覆盖已接管的归属。
+        if (event.turn > 1 && event.turn !== claimedTurn) turnTaskId = taskId
       } else if (event.type === 'pending_claimed') {
         const entry = state.pendingMessages.find(item => item.dshMessageId === event.messageId)
         if (!entry) return
@@ -1609,6 +1614,7 @@ export class SessionManager {
         // 插话（或首轮被并入的排队消息）并入当前轮上下文，只清待插入徽标，不新起气泡
         const asTurn = entry.delivery === 'queue' && event.turn > 1
         if (asTurn) {
+          claimedTurn = event.turn
           turnTaskId = entry.id
           writeLog('info', 'agent', `chat_pending_turn_started novel=${novelId} owner=${taskId} pending=${entry.id} turn=${event.turn} remaining=${state.pendingMessages.length}`)
         } else {

@@ -11,10 +11,17 @@ import type {
 } from '../types/workflow.js'
 import { formatDecisionVerdict } from './decision.js'
 
+/** 截断位置若落在代理对中间则回退一位：落盘 JSON / 提示词里不得出现孤立代理项 */
+function safeSliceEnd(text: string, end: number): number {
+  if (end <= 0 || end >= text.length) return end
+  const code = text.charCodeAt(end - 1)
+  return code >= 0xd800 && code <= 0xdbff ? end - 1 : end
+}
+
 export function truncateText(text: string, max: number, suffix = '\n…（内容过长已截断）'): string {
   if (text.length <= max) return text
-  if (max <= suffix.length) return text.slice(0, Math.max(0, max))
-  const keep = Math.max(0, max - suffix.length)
+  if (max <= suffix.length) return text.slice(0, safeSliceEnd(text, Math.max(0, max)))
+  const keep = safeSliceEnd(text, Math.max(0, max - suffix.length))
   return `${text.slice(0, keep)}${suffix}`
 }
 

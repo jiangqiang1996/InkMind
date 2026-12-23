@@ -26,11 +26,12 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     return value as AgentId
   }
 
-  /** 绑定条目的技能 ID 校验：requireString（非空/去空白/超长/内嵌 \0）+ 形状真源
-   *  validation.skillIdPattern（与 skills-manager safeSkillId 同源，长度上限 64 同由形状表达） */
+  /** 技能 ID 校验：requireString（非空/去空白/超长/内嵌 \0）+ 形状真源
+   *  validation.kebabSkillIdPattern（与安装闸门、官方注册表同一把尺：非 kebab 的技能
+   *  既装不进也加载不了，绑定/停用/读取都只面向真实可加载的 ID） */
   const requireSkillId = (value: unknown): string => {
     const id = requireString(value, '技能绑定格式无效')
-    if (!compiledRegex(C().validation.skillIdPattern).test(id)) throw new Error('技能绑定格式无效')
+    if (!compiledRegex(C().validation.kebabSkillIdPattern).test(id)) throw new Error('技能绑定格式无效')
     return id
   }
 
@@ -81,7 +82,10 @@ export function registerSkillsIpc(windowManager: WindowManager): void {
     requireKnownRenderer(event)
     const agentDir = await requireInkmindDir()
     const input = requireRecord(data, '技能停用参数无效')
-    await setSkillDisabled(agentDir, requireSkillId(input.skillId), input.disabled === true)
+    const skillId = requireSkillId(input.skillId)
+    // 显式布尔契约：'true'/1/缺省不得被静默当成 false（那会把已停用技能重新启用并回 success）
+    if (typeof input.disabled !== 'boolean') throw new Error('技能停用参数无效：disabled 必须是布尔值')
+    await setSkillDisabled(agentDir, skillId, input.disabled)
     // 停用/启用立即影响 AI 味词库的可用性：清掉已解析缓存，否则工作流仍拿停用技能的词库出结论
     invalidateFlavorLexiconCache()
     // 停用态改动后其余已打开窗口的技能目录与代理配置都要跟着收口

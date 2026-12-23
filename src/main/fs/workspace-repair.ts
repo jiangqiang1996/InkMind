@@ -22,6 +22,7 @@ import { CONSTANTS_FILE } from '../../shared/protocol.js'
 import { listBundledSkills, readBundleText } from './builtin-defaults.js'
 import { parseAgentPresetsText } from './agent-presets-format.js'
 import { readJson, writeTextAtomically } from './json-ops.js'
+import { isModelsFileShape } from './models-config.js'
 import { assertCanonicalPathWithinRoot } from './workspace-path-guard.js'
 import { mergeFactoryBindingsFor, replaceSkillPackage, seedMarkerPath, type SeedMarker } from './workspace-seed.js'
 import { writeLog } from '../logger.js'
@@ -66,17 +67,11 @@ function validateJsonObject(text: string): boolean {
   return parseJsonObject(text) !== null
 }
 
-/** models.json 严格形状（与 models-config 写侧同口径）：providers/imageProviders 数组、条目对象 */
+/** models.json 严格形状（与 models-config 写侧同一判定函数）：providers/imageProviders 数组、条目对象、
+ *  条目内 models 数组与 headers 字符串记录；不做运行时校验会让坏文件被判「完好」而写侧永久拒绝 */
 function validateModels(text: string): boolean {
-  const parsed = parseJsonObject(text)
-  if (!parsed) return false
-  for (const section of ['providers', 'imageProviders'] as const) {
-    const list = parsed[section]
-    if (list === undefined) continue
-    if (!Array.isArray(list) || list.some(entry => !isPlainObject(entry))) return false
-  }
-  if (parsed.defaultImageModelId !== undefined && parsed.defaultImageModelId !== null && typeof parsed.defaultImageModelId !== 'string') return false
-  return true
+  // parseJsonObject 已把语法错误收为 null；isModelsFileShape 对非对象返回 false
+  return isModelsFileShape(parseJsonObject(text))
 }
 
 /** { bindings: { agentId: string[] } } 严格形状：bindings 缺失/非对象或值非数组均判损坏 */
