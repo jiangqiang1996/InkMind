@@ -10,6 +10,8 @@
     :data-expanded="expanded || undefined"
     :data-preview="showPreview || undefined"
   >
+    <!-- Harness ReasoningRow：running 时向辅助技术播报运行状态（行内文案为「运行中」） -->
+    <span v-if="running" class="visually-hidden">运行中</span>
     <button
       type="button"
       class="disclosure-row reasoning-row-header"
@@ -55,7 +57,8 @@ const showPreview = computed(() => !expanded.value && summary.value !== '')
 
 <style scoped>
 .reasoning-row { display: flex; flex-direction: column; min-width: 0; }
-.reasoning-row:not([data-expanded]) { height: 24px; overflow: hidden; }
+/* Harness .root:not([data-expanded])：折叠态固定 24px，contain 隔离布局与尺寸计算 */
+.reasoning-row:not([data-expanded]) { contain: size layout; height: 24px; overflow: hidden; }
 .reasoning-row-header { overflow: hidden; }
 /* Harness ReasoningRow.module.css：展开头吸顶，折叠正文随组内滚动可达 */
 .reasoning-row[data-expanded] .reasoning-row-header {
