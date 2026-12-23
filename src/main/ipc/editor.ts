@@ -1,10 +1,7 @@
 // 02-editor 文件系统 IPC 处理器
-import { ipcMain, BrowserWindow, app } from 'electron'
-import { statSync } from 'node:fs'
+import { ipcMain } from 'electron'
 import { join, basename, extname, posix } from 'node:path'
-import { randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
-import { readFile as fsReadFile, writeFile as fsWriteFile, readdir, stat as fsStat, rename as fsRename, rm as fsRm, mkdtemp } from 'node:fs/promises'
+import { readFile as fsReadFile, readdir, stat as fsStat } from 'node:fs/promises'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { WindowManager } from '../window-manager.js'
 import { readTree, readFile, writeFile, createEntry, renameEntry, deleteEntry, moveEntry, copyEntry, importExternalEntries, resolveEntryAbsPath } from '../fs/file-ops.js'
@@ -16,8 +13,7 @@ import { resolveProjectWritingParams, saveProjectWritingParams } from '../settin
 import { projectKindOfEvent as resolveEventProjectKind } from './project-kind-of.js'
 import type { WorkKind } from '../../shared/work-kind.js'
 import { isVersionRepoPath } from '../agent/version-paths.js'
-import { isScriptPath, parseScript, parseScriptUnitNumber, scriptDisplayTitle, type ScriptLinkRef } from '../../shared/script-format.js'
-import { scriptToHtml, scriptToText, scriptsToHtml, scriptsToText, type ScriptExportUnit } from '../../shared/script-export.js'
+import { isScriptPath, parseScript, type ScriptLinkRef } from '../../shared/script-format.js'
 import { scriptLineageRefStatus, type ScriptLineageRefStatus } from '../../shared/script-lineage.js'
 import { hashString } from '../../shared/hash.js'
 import { loadVersionRepository } from '../agent/version-repository-loader.js'
@@ -27,7 +23,7 @@ import { getWorkspaceRoot, getAppConfigPath } from '../fs/workspace-init.js'
 import { getNovelRecord } from '../fs/novel-ops.js'
 import { sanitizeFileName } from '../fs/transfer.js'
 import { collectBookChapters, writeBookTxt } from '../fs/book-export.js'
-import { listScriptFiles } from '../fs/dir-listing.js'
+import { exportScriptToFile, readScriptTextCapped } from '../export/script-export.js'
 import { showSaveDialogFor } from './workspace.js'
 import type { FileTreeNodeData } from '../../shared/types/index.js'
 import { requireRecord, requireString, requireLiteralString, requireRelativePath as validateRelativePath } from './validation.js'
@@ -35,18 +31,11 @@ import type { SearchInFilesInput, ReplaceInFilesInput, ReplaceExclude, SearchMat
 import { isImageFileName } from '../../shared/text-files.js'
 import { writeLog } from '../logger.js'
 import { sendRendererEvent } from '../renderer-events.js'
-import { writeTextAtomically } from '../fs/json-ops.js'
 import { assertCanonicalWorkspacePath } from '../fs/workspace-path-guard.js'
 import { canUseVirtualCwd } from '../fs/path-fence.js'
 
 import { describeError } from '../../shared/error-text.js'
 
-/** 剧本 IPC 读盘上限：与编辑器读文件同口径 limits.readMaxBytes，避免超限文件拖垮主进程 */
-async function readScriptTextCapped(absPath: string, tooLargeMessage: string): Promise<string> {
-  const info = statSync(absPath)
-  if (info.size > C().limits.readMaxBytes) throw new Error(tooLargeMessage)
-  return fsReadFile(absPath, 'utf-8')
-}
 // 校验小说工作空间相对路径：单一来源 validation.ts requireRelativePath，editor 口径——
 // '.' 段合法（'.' 单独作为根路径 = 工作空间根，IDEA 同构树允许根级新建/移动/粘贴）、
 // 段内冒号拒绝（NTFS 备用数据流 'a.txt:stream'：与写入车道的路径校验、
@@ -251,93 +240,6 @@ async function recordEntryPathChange(windowManager: WindowManager, event: Electr
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    // setTimeout 透传参数直接调用 reject：不额外创建嵌套回调（覆盖统计与执行语义都更直白）
-    const timer = setTimeout(reject, ms, new Error(message))
-    promise.then(
-      value => { clearTimeout(timer); resolve(value) },
-      error => { clearTimeout(timer); reject(error) },
-    )
-  })
-}
-
-/** 隐藏窗口打印剧本 PDF：先把 HTML 落到独立临时目录再 loadFile，避开 data: URL 长度/编码上限；
- *  各阶段设上限，窗口在 finally 销毁并清理临时目录，失败不留下悬挂打印任务。
- *  防御：ELECTRON_RUN_AS_NODE 若残留在主进程环境，Chromium 拉起的打印合成器 utility 子进程会继承它，
- *  以 Node CLI 解析器拒绝 --type=utility 参数而崩溃（exit 9），printToPDF 永不返回（真实 Electron 实测）。
- *  dsh 子进程的 Node 语义由 electron-subprocess-runtime 在 spawn 窗口内限定；这里打印期间临时摘除、结束恢复。 */
-async function renderScriptPdf(html: string): Promise<Buffer> {
-  const savedRunAsNode = process.env.ELECTRON_RUN_AS_NODE
-  if (savedRunAsNode !== undefined) delete process.env.ELECTRON_RUN_AS_NODE
-  try {
-    return await printScriptHtml(html)
-  } finally {
-    if (savedRunAsNode !== undefined) process.env.ELECTRON_RUN_AS_NODE = savedRunAsNode
-  }
-}
-
-async function printScriptHtml(html: string): Promise<Buffer> {
-  const startedAt = Date.now()
-  const htmlBytes = Buffer.byteLength(html, 'utf8')
-  // 打印耗时随页数增长：10MB 级全剧实测可超 60s（本机实测约 74s），固定 60s 会把合法导出判成超时。
-  // 基础超时 + 每 MB 追加，小文件不变，大文件留足余量；真挂起仍由上限收口。
-  const timeoutMs = Math.max(
-    C().scriptExport.pdfTimeoutMs,
-    Math.ceil(htmlBytes / 1_000_000) * C().scriptExport.pdfTimeoutPerMbMs,
-  )
-  const tempDir = await mkdtemp(join(tmpdir(), 'inkmind-script-pdf-'))
-  const htmlPath = join(tempDir, 'script.html')
-  try {
-    await fsWriteFile(htmlPath, html, 'utf-8')
-    writeLog('info', 'editor', `剧本 PDF 打印开始: htmlBytes=${htmlBytes} timeoutMs=${timeoutMs}`)
-    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } })
-    // 打印合成器 utility 子进程崩溃时 printToPDF 永不返回：监听子进程退出，立即以中文原因失败而不是等满超时
-    let crashListener: ((event: Electron.Event, details: Electron.Details) => void) | undefined
-    let rejectCrash: ((error: Error) => void) | undefined
-    const crashed = new Promise<never>((_resolve, reject) => { rejectCrash = reject })
-    try {
-      win.webContents.setBackgroundThrottling(false)
-      crashListener = (_event, details) => {
-        if (details.type !== 'Utility' || details.reason === 'clean-exit') return
-        rejectCrash?.(new Error(`打印服务异常退出（${details.reason}，exitCode=${details.exitCode}），PDF 生成失败`))
-      }
-      app.on('child-process-gone', crashListener)
-      await withTimeout(win.loadFile(htmlPath), timeoutMs, '加载剧本版式超时')
-      // 字体等待只作尽力而为：系统字体无网络加载，超时/失败不阻塞打印（PDF 仍可生成）
-      await withTimeout(
-        win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true'),
-        C().scriptExport.pdfFontsTimeoutMs,
-        '等待剧本字体就绪超时',
-      ).catch(() => undefined)
-      const printedAt = Date.now()
-      const pdf = await withTimeout(
-        Promise.race([
-          win.webContents.printToPDF({
-            printBackground: true,
-            pageSize: 'A4',
-            margins: { top: 0.6, bottom: 0.6, left: 0.5, right: 0.5 },
-          }),
-          crashed,
-        ]),
-        timeoutMs,
-        '生成剧本 PDF 超时',
-      )
-      writeLog('info', 'editor', `剧本 PDF 已生成: bytes=${pdf.length} htmlBytes=${htmlBytes} 加载=${printedAt - startedAt}ms 打印=${Date.now() - printedAt}ms`)
-      return pdf
-    } finally {
-      if (crashListener) app.removeListener('child-process-gone', crashListener)
-      if (!win.isDestroyed()) win.destroy()
-    }
-  } finally {
-    try {
-      await fsRm(tempDir, { recursive: true, force: true })
-    } catch {
-      // 临时目录清理失败不掀翻打印结果（其余清理交由系统临时目录策略）
-    }
-  }
-}
-
 export function registerEditorIpc(windowManager: WindowManager): void {
   ipcMain.handle(C().ipcChannels.EDITOR_READ_TREE, async event => {
     const novelId = resolveNovelId(windowManager, event)
@@ -478,28 +380,6 @@ export function registerEditorIpc(windowManager: WindowManager): void {
     const novel = await getNovelRecord(root, novelId, getAppConfigPath())
     if (!novel) throw new Error('小说不存在')
     const author = novel.author?.trim() || ''
-    // 全剧：枚举 剧本/ 下全部 .script（含分组子目录）按集号自然序；单集：只导这一个文件
-    const relPaths = all
-      ? [...new Set(await listScriptFiles(cwd, C().dirNames.screenplayBody))]
-        .filter(isScriptPath)
-        .sort((a, b) => {
-          const na = parseScriptUnitNumber(basename(a)) ?? Number.MAX_SAFE_INTEGER
-          const nb = parseScriptUnitNumber(basename(b)) ?? Number.MAX_SAFE_INTEGER
-          return na === nb ? a.localeCompare(b, 'zh-Hans-CN') : na - nb
-        })
-      : [singlePath as string]
-    if (relPaths.length === 0) throw new Error('剧本目录为空，没有可导出的集')
-    const units: ScriptExportUnit[] = []
-    for (const relPath of relPaths) {
-      const content = await readScriptTextCapped(resolveEntryAbsPath(cwd, relPath).absPath, '剧本文件过大，无法导出')
-      const doc = parseScript(content, { fileName: basename(relPath) })
-      if (doc.scenes.length === 0) {
-        if (!all) throw new Error('剧本没有任何场次，无法导出')
-        continue
-      }
-      units.push({ doc, title: scriptDisplayTitle(doc, basename(relPath)) })
-    }
-    if (units.length === 0) throw new Error('剧本没有任何场次，无法导出')
     const base = all
       ? sanitizeFileName(`${novel.name}-全剧`, novelId)
       : sanitizeFileName(basename(singlePath as string, extname(singlePath as string)), novelId)
@@ -515,35 +395,22 @@ export function registerEditorIpc(windowManager: WindowManager): void {
       filters: [{ name: target.name, extensions: [target.extension] }],
     })
     if (save.canceled || !save.filePath) return { canceled: true }
-    if (format === 'txt') {
-      await writeTextAtomically(save.filePath, all
-        ? scriptsToText(units, { title: novel.name, author })
-        : scriptToText(units[0].doc, { title: units[0].doc.header.title, author }))
-    } else if (format === 'html') {
-      await writeTextAtomically(save.filePath, all
-        ? scriptsToHtml(units, { title: novel.name, author })
-        : scriptToHtml(units[0].doc, { title: units[0].doc.header.title, author }))
-    } else {
-      const html = all
-        ? scriptsToHtml(units, { title: novel.name, author })
-        : scriptToHtml(units[0].doc, { title: units[0].doc.header.title, author })
-      try {
-        const pdf = await renderScriptPdf(html)
-        // 二进制 PDF 同样走临时文件 + rename：生成/落盘中失败不截断既有导出文件
-        const tempPdf = `${save.filePath}.tmp-${randomUUID()}`
-        try {
-          await fsWriteFile(tempPdf, pdf)
-          await fsRename(tempPdf, save.filePath)
-        } catch (error) {
-          await fsRm(tempPdf, { force: true }).catch(() => undefined)
-          throw error
-        }
-      } catch (error) {
-        writeLog('error', 'editor', `剧本 PDF 导出失败: ${describeError(error)}`)
-        throw error
-      }
+    try {
+      // 枚举/解析/装配/打印/写盘统一在 main/export/script-export（与 MCP export_script 同一真源）
+      const receipt = await exportScriptToFile({
+        cwd,
+        novelName: novel.name,
+        author,
+        format,
+        all,
+        ...(singlePath !== null ? { path: singlePath } : {}),
+        outputPath: save.filePath,
+      })
+      return { canceled: false as const, success: true, path: receipt.path, format, episodeCount: receipt.episodeCount }
+    } catch (error) {
+      if (format === 'pdf') writeLog('error', 'editor', `剧本 PDF 导出失败: ${describeError(error)}`)
+      throw error
     }
-    return { canceled: false as const, success: true, path: save.filePath, format, episodeCount: units.length }
   })
 
   // EP-02-script-lineage：剧本〔改编自〕/〔已小说化〕血缘状态（源文件是否存在/是否已变化）
