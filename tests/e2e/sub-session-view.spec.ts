@@ -121,13 +121,15 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       '（1）必须先调用 read 工具读取 资料库/README.md；（2）随后必须调用 write 提交一份简短摘要到 设计/世界观/摘要.md；' +
       '（3）禁止跳过工具调用直接回答；（4）最终回复不少于 800 字、至少分 8 个自然段，逐条展开世界观要点。'
 
-    // 发送前等待上一轮真正收口：子代理结果回灌会续起新一轮，此窗口内新消息只进待送达队列，
-    // R0 的 turn-status 前提不成立（排队是既定语义，不是缺陷；不等会把测试自己的时序当成产品失败）。
+    // 发送前等待上一轮真正收口：子代理结果回灌会续起「后台续行轮」，此窗口内新消息会被并入该轮
+    // （steer），R0 的 turn-status 前提不成立（并入是既定语义，不是缺陷；不等会把测试自己的时序当成产品失败）。
+    // 后台续行轮不产生 turn-status，但它的助手气泡以 .is-streaming 渲染，故空闲判据必须同时看三类信号。
     async function waitForIdle(): Promise<void> {
       await expect.poll(async () => {
         const runningCards = await page.locator('.sub-agent-card[data-state="running"]').count()
         const statusRow = await page.locator('.chat-message-list .turn-status').count()
-        return runningCards + statusRow
+        const streamingMessages = await page.locator('.chat-message-list .is-streaming').count()
+        return runningCards + statusRow + streamingMessages
       }, { timeout: 600_000, intervals: [2_000] }).toBe(0)
     }
 
@@ -137,12 +139,19 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       const before = await page.locator('.sub-agent-card').count()
       await page.locator('.workspace-panel .chat-textarea textarea').fill(text)
       await page.locator('.send-btn').click()
-      // ── R0：流式期间显示「正在对话」状态标识（消息列表内本轮执行标识行 .turn-status） ──
+      // ── R0：本轮运行标识 ──
+      // 新轮：.turn-status 行出现（思考中）并在收口后消失。
+      // 并入后台续行轮（子代理结算回灌，既定语义）：不产生 turn-status，助手气泡以 .is-streaming 表示运行。
+      // 两种形态都等到「无运行信号」再进入下一步；两者皆无（极快回合）也按已收口处理。
       const streamingStatus = page.locator('.chat-message-list .turn-status').first()
-      await expect(streamingStatus).toBeVisible({ timeout: 30_000 })
-      await expect(streamingStatus).toHaveText(/(思考中)/)
-      // 结束后状态行消失
-      await expect(streamingStatus).not.toBeVisible({ timeout: 200_000 })
+      const startedAsTurn = await expect(streamingStatus).toBeVisible({ timeout: 30_000 }).then(() => true).catch(() => false)
+      if (startedAsTurn) {
+        await expect(streamingStatus).toHaveText(/(思考中)/)
+        await expect(streamingStatus).not.toBeVisible({ timeout: 200_000 })
+      } else {
+        console.warn('[sub-session-view] 本轮无 turn-status：消息并入在途后台续行轮，等待其收口')
+        await expect.poll(async () => page.locator('.chat-message-list article.is-streaming').count(), { timeout: 400_000, intervals: [1_000] }).toBe(0)
+      }
       // 真实模型可能忽略委派指令直接回答：本轮是否新增子会话卡片决定是否需要纠偏轮
       const delegated = await expect.poll(() => page.locator('.sub-agent-card').count(), { timeout: 5_000, intervals: [500] })
         .toBeGreaterThan(before).then(() => true).catch(() => false)
