@@ -88,6 +88,26 @@ describe('runBuiltinCommand', () => {
     expect(endCommand).toHaveBeenCalledTimes(1)
   })
 
+  it('会话临时模型与档位随命令透传（命令临时会话不退回持久绑定）', async () => {
+    runCommandMock.mockResolvedValue({ success: true, output: '已压缩' })
+    chatStore = {
+      ...chatStore,
+      sessionModelId: 'mock:model-b',
+      sessionThinkingLevel: 'high',
+    } as unknown as ChatStore
+
+    const accepted = await runBuiltinCommand(chatStore, '/compact', 'compact')
+
+    expect(accepted).toBe(true)
+    expect(runCommandMock).toHaveBeenCalledWith({
+      sessionId: SESSION_ID,
+      command: 'compact',
+      input: undefined,
+      modelId: 'mock:model-b',
+      thinkingLevel: 'high',
+    })
+  })
+
   it('成功但输出为空：回退「命令 /x 已执行」转录文案', async () => {
     runCommandMock.mockResolvedValue({ success: true, output: '' })
 

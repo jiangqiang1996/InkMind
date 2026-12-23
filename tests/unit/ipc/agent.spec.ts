@@ -438,7 +438,10 @@ describe('registerAgentIpc', () => {
       const dispose = vi.fn().mockResolvedValue(undefined)
       mockSessionManager.createCommandSession.mockResolvedValue({ runCommand, dispose })
       const handler = getHandler('agent:command-run')
-      const result = await handler({ sender: {} }, { novelId: 'novel-1', sessionId: 's1', command: 'compact', input: '附加参数' })
+      const result = await handler({ sender: {} }, {
+        novelId: 'novel-1', sessionId: 's1', command: 'compact', input: '附加参数',
+        modelId: 'mock:model-b', thinkingLevel: 'high',
+      })
       expect(result).toEqual({ success: true, output: '压缩完成' })
       // 建临时会话前先释放同键空闲保留句柄（否则 resume/create 同名冲突）
       expect(mockSessionManager.releaseRetainedSession).toHaveBeenCalledWith('novel-1', 's1')
@@ -452,6 +455,9 @@ describe('registerAgentIpc', () => {
         agentId: 'novel-writer',
         persistentId: 'inkmind:novel-1::s1',
         sandboxMode: expect.any(String),
+        // 会话临时模型/档位随命令透传，命令会话不退回代理持久绑定
+        modelId: 'mock:model-b',
+        thinkingLevel: 'high',
       }))
       expect(mockCreateDshSession).not.toHaveBeenCalled()
       expect(runCommand).toHaveBeenCalledWith('compact', '附加参数')

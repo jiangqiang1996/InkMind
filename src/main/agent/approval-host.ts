@@ -181,6 +181,17 @@ type PreExecuteApproval = {
   origin?: 'tool' | 'auto-review'
 } | { kind: 'deny'; reason: string }
 
+/** 会话当前模型路由（含临时切换）：dsh 的 selection 投影优先于初始路由；
+ *  形状不可用时返回 undefined，由审查器按绑定现算，不猜。 */
+function currentAgentRoute(agent: Agent | undefined): { provider: string, model: string } | undefined {
+  const model = (agent as unknown as {
+    model?: { current?: () => { provider?: unknown, model?: unknown } | undefined }
+  } | undefined)?.model
+  const current = typeof model?.current === 'function' ? model.current() : undefined
+  if (!current || typeof current.provider !== 'string' || typeof current.model !== 'string') return undefined
+  return { provider: current.provider, model: current.model }
+}
+
 /** 工具派发前：按四档权限模式裁决（沙箱轴已由文件系统写入口执法，这里只管审批轴）。 */
 async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteApproval | null> {
   const manual = needsApproval(exec.name, exec.arguments)
@@ -201,11 +212,13 @@ async function preExecuteApproval(exec: ToolExecutionLike): Promise<PreExecuteAp
     const paramsSummary = summarizeToolArgs(exec.arguments)
     const timeout = AbortSignal.timeout(C().approval.autoReviewTimeoutMs)
     const signal = exec.signal ? AbortSignal.any([exec.signal, timeout]) : timeout
+    const route = currentAgentRoute(exec.agent)
     const verdict = await reviewToolCall(runtimeContext, {
       toolName: exec.name,
       ...(paramsSummary ? { paramsSummary } : {}),
       workspaceRoot: approvalWorkspaceRoot(identity),
       agentId: identity.agentId,
+      ...(route ? { model: route } : {}),
       signal,
     })
     if (verdict === 'allow') {

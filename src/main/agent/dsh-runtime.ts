@@ -2871,10 +2871,11 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
     })
 
   const agent = handle.agent
-  // dsh 0.3 的模型选择持久化在会话日志（modelSelection 投影）：resume 后 agentOptions 只是「尚无选择时的
-  // 回退」，不会覆盖历史记录。当前绑定/本次显式切换的模型与思考档位必须经官方 agent.model.select() 落一条
-  // model/selection 事件，下一次请求（及模型切换提示）才跟随新路由；创建路径由 agentOptions 直接提供，无需补。
-  if (restoredFromPersistence) {
+  // dsh 0.3 的模型选择持久化在会话日志（modelSelection 投影）：resume 或 fork 种子都带着历史日志，
+  // agentOptions 只是「尚无选择时的回退」，不会覆盖历史记录的旧选择。当前绑定/本次显式切换的模型
+  // 与思考档位必须经官方 agent.model.select() 落一条 model/selection 事件，下一次请求（及模型
+  // 切换提示）才跟随新路由；全新空会话没有历史，agentOptions 直接生效，无需补。
+  if (restoredFromPersistence || (options.seed?.length ?? 0) > 0) {
     const model = (agent as unknown as { model?: { select?: (selection: { provider: string; model: string; reasoningEffort?: dshLlm.ReasoningEffortId }) => void } }).model
     if (typeof model?.select === 'function') model.select(sessionAgentOptions)
   }

@@ -913,6 +913,10 @@ export class SessionManager {
     agentId: string
     persistentId: string
     sandboxMode: string
+    /** 本会话临时模型覆盖（'provider:model'）：与普通对话同口径，缺省走绑定 */
+    modelId?: string
+    /** 本会话临时思考档位 */
+    thinkingLevel?: string
   }): Promise<DshSession> {
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
@@ -942,6 +946,8 @@ export class SessionManager {
       persistentId: input.persistentId,
       sandboxMode: input.sandboxMode,
       trackSandboxMode: false,
+      ...(input.modelId === undefined ? {} : { modelOverride: input.modelId }),
+      ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
       scope: {
         novelId: input.novelId,
         sessionId: input.sessionId,

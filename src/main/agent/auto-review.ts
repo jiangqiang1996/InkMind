@@ -28,6 +28,8 @@ export interface ReviewSubject {
   /** 会话工作区（模型据此判断是否越出工作区） */
   workspaceRoot: string
   agentId: string
+  /** 该会话当前实际使用的模型路由（含临时切换）：审查与对话同一模型，缺省按绑定现算 */
+  model?: { provider: string, model: string }
   signal?: AbortSignal
 }
 
@@ -119,11 +121,15 @@ export async function reviewToolCall(ctx: Context | undefined, subject: ReviewSu
   // 路由取该代理当前生效的模型：与官方「与当前 agent 相同的模型」同口径，
   // 由上层通过 subject 传入（缺省回退到默认绑定由 llm 服务自行解析会抛错，故显式要求）
   // 逐次现判：绑定可在运行期变更，审查必须跟着当前绑定走。
-  let route: ReviewRoute | undefined
-  try {
-    route = await resolveReviewRoute(subject.agentId)
-  } catch {
-    route = undefined
+  // 会话当前路由优先：用户临时切换模型后，审查也跟随同一模型（与官方「与当前 agent 相同的模型」同口径）；
+  // 未提供时按绑定现算。
+  let route: ReviewRoute | undefined = subject.model
+  if (!route) {
+    try {
+      route = await resolveReviewRoute(subject.agentId)
+    } catch {
+      route = undefined
+    }
   }
   if (!route) {
     writeLog('warn', 'agent', `[auto-review] 代理 ${subject.agentId} 没有可用模型，该次调用转人工确认`)

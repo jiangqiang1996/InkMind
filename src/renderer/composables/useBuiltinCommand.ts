@@ -21,7 +21,16 @@ export async function runBuiltinCommand(
     return false
   }
   try {
-    const result = await window.inkmind.agent.runCommand({ sessionId: chatStore.sessionId, command, input }) as AgentRunCommandResponse
+    // 命令建的是临时会话：把本会话的临时模型/档位一并带上，否则 /compact 会退回代理持久绑定
+    const modelId = chatStore.sessionModelId ?? undefined
+    const thinkingLevel = chatStore.sessionThinkingLevel ?? undefined
+    const result = await window.inkmind.agent.runCommand({
+      sessionId: chatStore.sessionId,
+      command,
+      input,
+      ...(modelId ? { modelId } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+    }) as AgentRunCommandResponse
     if (result.success) {
       chatStore.appendCommandTranscript(rawText, result.output || `命令 /${command} 已执行`)
       return true
