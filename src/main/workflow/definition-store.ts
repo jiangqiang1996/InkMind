@@ -36,7 +36,7 @@ function validateName(value: unknown): string {
   return value.trim()
 }
 
-function validateDescription(value: unknown): string | undefined {
+export function validateDescription(value: unknown): string | undefined {
   if (value === undefined) return undefined
   if (typeof value !== 'string' || value.length > C().workflow.descriptionMaxLength || value.includes('\0')) {
     throw new Error('工作流描述无效')

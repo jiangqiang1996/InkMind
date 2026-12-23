@@ -17,6 +17,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { bindEscapeDispatcher, registerEscapeLayer } from '@renderer/utils/escape-layers'
+import { reportRendererError } from '@renderer/utils/report-error'
 
 const rootRef = ref<HTMLElement | null>(null)
 const imageRef = ref<HTMLImageElement | null>(null)
@@ -27,20 +28,11 @@ const dragOffset = ref({ x: 0, y: 0 })
 let raf = 0
 let pending: { x: number; y: number } | null = null
 
-function reportError(source: string, error: unknown): void {
-  try {
-    const text = error instanceof Error ? (error.stack ?? error.message) : String(error)
-    void window.inkmind.log.write('error', text, source).catch(() => {})
-  } catch {
-    // 日志桥不可用时静默
-  }
-}
-
 function flushMove(): void {
   if (!pending) return
   const target = pending
   pending = null
-  void window.inkmind.pin.move(target).catch(err => reportError('pin-window', err))
+  void window.inkmind.pin.move(target).catch(err => reportRendererError('pin-window', err))
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -54,7 +46,7 @@ function onPointerDown(event: PointerEvent): void {
     // 指针捕获失败不阻断：窗口内普通移动仍可拖动
   }
   // 点击贴图即提升到最上层并取得焦点（Esc 关闭的前提）
-  void window.inkmind.pin.focus().catch(err => reportError('pin-window', err))
+  void window.inkmind.pin.focus().catch(err => reportRendererError('pin-window', err))
 }
 
 function onPointerMove(event: PointerEvent): void {
@@ -87,7 +79,7 @@ function onPointerUp(event: PointerEvent): void {
 }
 
 function showMenu(): void {
-  void window.inkmind.pin.menu().catch(err => reportError('pin-window', err))
+  void window.inkmind.pin.menu().catch(err => reportRendererError('pin-window', err))
 }
 
 function close(reason: string): void {
@@ -96,7 +88,7 @@ function close(reason: string): void {
   } catch {
     // 日志桥不可用时静默
   }
-  void window.inkmind.pin.close().catch(err => reportError('pin-window', err))
+  void window.inkmind.pin.close().catch(err => reportRendererError('pin-window', err))
 }
 
 // Escape 走 escape-layers 仲裁（全窗口唯一 document 级 Escape 分发器），
@@ -114,7 +106,7 @@ async function load(): Promise<void> {
     await window.inkmind.pin.ready()
     rootRef.value?.focus()
   } catch (err) {
-    reportError('pin-window', err)
+    reportRendererError('pin-window', err)
     try {
       void window.inkmind.log.write('warn', '贴图页面初始化失败，主动关闭窗口', 'pin-window').catch(() => {})
       await window.inkmind.pin.close()

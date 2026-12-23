@@ -790,7 +790,10 @@ export function getDshRuntime(agentDir: string): Promise<DshRuntime> {
     const cached = runtimePromise
     return pluginSetFingerprint()
       .then(fingerprint => {
-        if (fingerprint === mountedPluginFingerprint || fingerprint === bootingPluginFingerprint) return cached
+        // 引导在途：cached 是进入 .then 之前的快照，可能正被 rebootstrap 销毁；
+        // 一律复用当前在途的新引导（booting 非空即意味着 runtimePromise 已被替换为新代）。
+        if (bootingPluginFingerprint !== null) return runtimePromise!
+        if (fingerprint === mountedPluginFingerprint) return cached
         writeLog('info', 'agent', `plugin_set_changed rebuild (${mountedPluginFingerprint || '空'} → ${fingerprint || '空'})`)
         return rebootstrap(agentDir, fingerprint)
       }, () => cached)

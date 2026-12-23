@@ -475,6 +475,7 @@ describe('外部驱动模式能力集', () => {
   }, 60000)
 
   it('导入置备 / 搬运 / 收口：不写版本、原稿与台账保留', async () => {
+    await expect(tool('import_novel').run({ sources: [join(tmpdir(), 'inkmind-not-exist-原稿.txt')] })).rejects.toThrow('原稿路径不存在')
     const sourceDir = await mkdtemp(join(tmpdir(), 'inkmind-external-unit-src-'))
     const source = join(sourceDir, '原稿.txt')
     await writeFile(source, ['测试导入书', '第一章 开端', '第一段。', '第二章 继续', '第二段。', ''].join('\n'), 'utf-8')

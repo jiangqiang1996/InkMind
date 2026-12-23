@@ -31,9 +31,19 @@ export async function readMcpConfigText(): Promise<string> {
   return `${JSON.stringify({ servers }, null, 2)}\n`
 }
 
+/** headers/env 归一：非字符串值逐个点名丢弃并留痕（静默过滤会让「保存成功」掩盖凭据字段丢失） */
+function stringMapOf(serverName: string, field: string, value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === 'string') out[key] = item
+    else console.warn(`[mcp] 服务器 ${serverName} 的 ${field}.${key} 不是字符串，已丢弃`)
+  }
+  return out
+}
+
 /** 单条目归一校验：stdio 需非空 command；streamable-http 需 http(s) url；不合法返回 null（剔除并 warn 留痕） */
-function normalizeEntry(name: string, entry: unknown): McpServerConfig | null {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+function normalizeEntry(name: string, entry: unknown): McpServerConfig | null {  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
   const record = entry as Record<string, unknown>
   // 未知 transport 值不再静默降级 stdio：拼写错误按 stdio 拉子进程或被剔除都会造成「配置在但不挂载」的静默失效
   let transport: 'stdio' | 'streamable-http'
@@ -58,9 +68,7 @@ function normalizeEntry(name: string, entry: unknown): McpServerConfig | null {
     return {
       transport,
       url: record.url.trim(),
-      headers: record.headers && typeof record.headers === 'object' && !Array.isArray(record.headers)
-        ? Object.fromEntries(Object.entries(record.headers as Record<string, unknown>).filter(([, v]) => typeof v === 'string') as Array<[string, string]>)
-        : {},
+      headers: stringMapOf(name, 'headers', record.headers),
       disabled,
     }
   }
@@ -68,13 +76,14 @@ function normalizeEntry(name: string, entry: unknown): McpServerConfig | null {
     console.warn(`[mcp] 服务器 ${name} 为 stdio 但 command 缺失/非法，已剔除`)
     return null
   }
+  const rawArgs = Array.isArray(record.args) ? record.args : []
+  const args = rawArgs.filter((arg): arg is string => typeof arg === 'string')
+  if (args.length !== rawArgs.length) console.warn(`[mcp] 服务器 ${name} 的 args 含非字符串项，已丢弃`)
   return {
     transport,
     command: record.command.trim(),
-    args: Array.isArray(record.args) ? record.args.filter((arg): arg is string => typeof arg === 'string') : [],
-    env: record.env && typeof record.env === 'object' && !Array.isArray(record.env)
-      ? Object.fromEntries(Object.entries(record.env as Record<string, unknown>).filter(([, v]) => typeof v === 'string') as Array<[string, string]>)
-      : {},
+    args,
+    env: stringMapOf(name, 'env', record.env),
     ...(typeof record.cwd === 'string' && record.cwd.trim() ? { cwd: record.cwd.trim() } : {}),
     disabled,
   }

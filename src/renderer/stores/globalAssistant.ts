@@ -26,7 +26,7 @@ import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { createSessionModelLoader } from '../utils/session-model-loader'
 import { planDiscardedFiles as planDiscardedFilesFor } from '../utils/discarded-files'
-import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
+import { sessionThinkingOverride } from '@shared/model-thinking'
 import { renderTranscriptHandoff } from '../utils/transcript-handoff'
 import { clonePlain } from '../utils/plain-clone'
 import { createModelPreview } from '../utils/model-preview'
@@ -62,6 +62,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
     // 轮换前先冲刷防抖在途的尾部消息：历史槽是旧会话唯一的可见回看处，尾部不得丢
     flushPersistTranscript()
     sessionId.value = crypto.randomUUID()
+    // 旧会话的待恢复代理身份随轮换作废：loadAgents 迟到时不得把它装进新会话（与 chat 同口径）
+    pendingRestoredAgentId = null
     try { localStorage.setItem(sessionStorageKey(), sessionId.value) } catch { /* ignore */ }
     // 会话轮换：确认卡与待送达队列都属于会话现场，旧会话的持久化终态卡保留在旧槽供切回；
     // 新会话从空队列起步，由 newSession 随后 loadActions 与主进程同源。
@@ -100,8 +102,7 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
   /** 切换本会话临时模型（null = 回到默认）；非活动期同步清空上轮任务用量 */
   /** 本会话临时思考档位（'auto' 归一到跟随默认；不落盘、不改模型级与绑定级默认） */
   function setSessionThinkingLevel(level: string | null): void {
-    const normalized = level === null ? THINKING_AUTO : normalizeThinkingPreference(level)
-    const next = normalized === THINKING_AUTO ? null : normalized
+    const next = sessionThinkingOverride(level)
     if ((next ?? null) === (sessionThinkingLevel.value ?? null)) return
     sessionThinkingLevel.value = next
   }
@@ -544,13 +545,8 @@ export const useGlobalAssistantStore = defineStore('globalAssistant', () => {
    *  卡片插在本轮在制回复之前） */
   function handleCompaction(payload: CompactionPayload): void {
     if (payload.sessionId !== sessionId.value) return
-    insertCompactionMessage(messages.value, {
-      compactionId: payload.compactionId,
-      shadowedCount: payload.shadowedCount,
-      shadowedTokens: payload.shadowedTokens,
-      provider: payload.provider,
-      model: payload.model,
-    })
+    // CompactionPayload 是 CompactionCard 的超集（多 sessionId/taskId）：卡片只取需要的字段
+    insertCompactionMessage(messages.value, payload)
   }
   function handleDone(payload: DonePayload): void {
     streamHost.markStreamingDone(payload.taskId, payload.finishReason === 'aborted' ? 'aborted' : 'stop', payload.truncated)

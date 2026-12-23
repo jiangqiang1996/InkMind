@@ -45,6 +45,22 @@ describe('路径重命名台账', () => {
     expect((await reopened.listVersions()).items.every(item => item.filePath === '正文/第一章-定稿.txt')).toBe(true)
   })
 
+  it('两个实例并发登记重命名：后写者并入磁盘台账，不覆盖前者', async () => {
+    await mkdir(join(cwd, '正文'))
+    await repository.write({ filePath: '正文/甲.txt', content: '甲\n', source: 'ai' })
+    await repository.write({ filePath: '正文/乙.txt', content: '乙\n', source: 'ai' })
+    const other = new VersionRepository(cwd, '小说')
+    // 先让另一实例完成装载（内存台账为空）；重命名不产生提交，之后它的 HEAD 快速路径不会重读台账
+    await other.listVersions()
+    await repository.recordRename('正文/甲.txt', '正文/甲改.txt')
+    await other.recordRename('正文/乙.txt', '正文/乙改.txt')
+
+    const reopened = new VersionRepository(cwd, '小说')
+    const paths = (await reopened.listVersions()).items.map(item => item.filePath)
+    expect(paths).toContain('正文/甲改.txt')
+    expect(paths).toContain('正文/乙改.txt')
+  })
+
   it('目录重命名映射子树全部历史条目', async () => {
     await mkdir(join(cwd, '设计/角色设计'), { recursive: true })
     await repository.write({ filePath: '设计/角色设计/主角.json', content: '{"v":1}', source: 'ai' })

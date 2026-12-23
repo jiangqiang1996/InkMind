@@ -50,6 +50,16 @@ export function normalizeThinkingPreference(value: unknown): ThinkingPreference 
 }
 
 /**
+ * 会话临时档位的界面归一：null / 'auto' → null（跟随默认），非法值同样回 auto；其余返回具体档位 id。
+ * 三个会话宿主（右栏对话 / 全局助手 / 悬浮助手）共用，禁止各写一份。
+ */
+export function sessionThinkingOverride(level: string | null): string | null {
+  if (level === null) return null
+  const normalized = normalizeThinkingPreference(level)
+  return normalized === THINKING_AUTO ? null : normalized
+}
+
+/**
  * 档位钳制（禁发未声明档，pi-ai clampThinkingLevel 同语义）：
  * 先向更高档找最近可用，再向更低档找；两侧都没有、wanted 不在偏好词表、或 levels 为空
  * 都返回 undefined（不注入——沿供应商默认；落到 levels[0] 会在其恰为 'off' 时静默关思考）。

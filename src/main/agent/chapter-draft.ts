@@ -29,8 +29,7 @@ import { prepareBodyText, isBodyPath } from '../../shared/body-format.js'
 import { splitBodyParagraphs } from '../../shared/body-inspect.js'
 import { countWords } from '../../shared/word-count.js'
 import { loadVersionRepository } from './version-repository-loader.js'
-import { isWriteOkHistoryFailed } from './agent-write.js'
-import { lineChanges } from './version-paths.js'
+import { historyFailureOf } from './history-failure.js'
 import { validatePath } from '../fs/path-fence.js'
 import { filesystemPathKey } from '../fs/workspace-path-guard.js'
 import { writeLog } from '../logger.js'
@@ -320,30 +319,6 @@ interface ChapterCommitResult {
   content?: string
   /** 本次落盘对既有文件的形态（版本仓库自身不返回 create/replace） */
   operation?: 'create' | 'replace'
-}
-
-/** 版本历史部分成功：磁盘已写入、历史提交失败。章节事务仍应按成功收口，只带一条警告。
- *  version-repository.write 直接抛带哨兵前缀的普通 Error（writer 车道的 WriteOkHistoryFailedError
- *  同样命中该前缀）；两种形态都在这里归一成可记账的摘要。 */
-function historyFailureOf(
-  error: unknown,
-  fallback: { filePath: string; before: string; after: string; taskId: string },
-): { fileChange: FileChangeSummary; message: string } | null {
-  if (!isWriteOkHistoryFailed(error)) return null
-  const message = error instanceof Error ? error.message : String(error)
-  const changes = lineChanges(fallback.before, fallback.after)
-  return {
-    fileChange: {
-      versionId: '',
-      filePath: fallback.filePath,
-      operation: 'replace',
-      addedLines: changes.addedLines,
-      removedLines: changes.removedLines,
-      lineChanges: changes.addedLines + changes.removedLines,
-      taskId: fallback.taskId,
-    },
-    message,
-  }
 }
 
 /**

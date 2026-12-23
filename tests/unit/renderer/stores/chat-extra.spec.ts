@@ -806,6 +806,8 @@ describe('chat store — 补充', () => {
         options: { modelId: 'p1:m-a' },
       },
     } as unknown as ChatMessage
+    // 真实入口只会对列表中可见的消息发起重试：先放入列表（retryMessage 对不在列表的目标直接拒绝）
+    store.messages.push(failedMessage)
     store.setSessionModelId('p2:m-b')
     store.retryMessage(failedMessage)
     await vi.waitFor(() => {

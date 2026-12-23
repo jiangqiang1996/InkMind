@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useGlobalAssistantStore } from '../../../../src/renderer/stores/globalAssistant'
-import { listSessionHistory, loadSessionMessages, sessionTranscriptKey } from '../../../../src/renderer/utils/session-history'
+import { listSessionHistory, loadSessionMessages, saveSessionRecord, sessionTranscriptKey } from '../../../../src/renderer/utils/session-history'
 import { C } from '../../../../src/shared/app-config'
 import type { SubSessionCard } from '../../../../src/shared/types'
 
@@ -141,8 +141,22 @@ describe('globalAssistant store — 会话历史', () => {
     expect(sessionTranscriptKey(BASE, oldId)).not.toBe(sessionTranscriptKey(BASE, store.sessionId))
   })
 
-  it('switchAgent 不轮换会话：消息现场保留（跨代理上下文接力），浏览态复位', async () => {
+  it('轮换会话后迟到的 loadAgents 不恢复旧会话的代理身份', async () => {
+    localStorage.setItem(BASE, 's-old')
+    saveSessionRecord(BASE, 's-old', { agentId: 'ghost-agent', agentLabel: '已删除代理' }, [
+      { id: 'm1', role: 'user', content: '旧会话', timestamp: '2026-01-01T00:00:00.000Z', streamState: 'done' },
+    ])
     const store = makeStore()
+    expect(store.sessionId).toBe('s-old')
+    await store.newSession()
+    const rotated = store.sessionId
+    expect(rotated).not.toBe('s-old')
+    // 迟到的代理清单加载：已轮换会话的旧身份必须作废，不得触发再次轮换/清空
+    await store.loadAgents()
+    expect(store.sessionId).toBe(rotated)
+  })
+
+  it('switchAgent 不轮换会话：消息现场保留（跨代理上下文接力），浏览态复位', async () => {    const store = makeStore()
     await store.loadAgents()
     seedConversation(store)
     await nextTick()

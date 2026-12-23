@@ -41,14 +41,19 @@ vi.mock('../../../src/main/ipc/workspace-dir.js', () => ({ requireInkmindDir: h.
 vi.mock('../../../src/main/fs/workspace-init.js', () => ({ getWorkspaceRoot: h.getWorkspaceRoot, getAppConfigPath: h.getAppConfigPath }))
 vi.mock('../../../src/main/fs/novel-ops.js', () => ({ getNovelRecord: h.getNovelRecord }))
 vi.mock('../../../src/main/logger.js', () => ({ writeLog: h.writeLog }))
-vi.mock('../../../src/main/workflow/definition-store.js', () => ({
-  listWorkflows: h.listWorkflows,
-  createWorkflow: h.createWorkflow,
-  updateWorkflow: h.updateWorkflow,
-  deleteWorkflow: h.deleteWorkflow,
-  getWorkflow: h.getWorkflow,
-  assertWorkflowAgentsRegistered: h.assertWorkflowAgentsRegistered,
-}))
+vi.mock('../../../src/main/workflow/definition-store.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/workflow/definition-store.js')>()
+  return {
+    // 描述校验是纯函数：用真实实现，避免测试里再抄一份规则
+    validateDescription: actual.validateDescription,
+    listWorkflows: h.listWorkflows,
+    createWorkflow: h.createWorkflow,
+    updateWorkflow: h.updateWorkflow,
+    deleteWorkflow: h.deleteWorkflow,
+    getWorkflow: h.getWorkflow,
+    assertWorkflowAgentsRegistered: h.assertWorkflowAgentsRegistered,
+  }
+})
 vi.mock('../../../src/main/workflow/run-registry.js', () => ({
   hasActiveWorkflowRun: h.hasActiveWorkflowRun,
   hasActiveWorkflowRunForWorkflow: h.hasActiveWorkflowRunForWorkflow,

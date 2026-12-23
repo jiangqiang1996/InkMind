@@ -280,6 +280,7 @@ import {
 } from '@shared/script-format'
 import type { ProjectWritingParamsPayload } from '@shared/project-writing-params'
 import { isImeComposing } from '../../utils/ime'
+import { clonePlain } from '../../utils/plain-clone'
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved'
 
@@ -431,7 +432,7 @@ function removeScene(index: number): void {
 function duplicateScene(index: number): void {
   const source = model.value.scenes[index]
   if (!source) return
-  const copy: ScriptScene = JSON.parse(JSON.stringify(source)) as ScriptScene
+  const copy: ScriptScene = clonePlain(source)
   copy.number = nextSceneNumber()
   model.value.scenes.splice(index + 1, 0, copy)
   emitChange()

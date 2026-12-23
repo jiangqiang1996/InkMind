@@ -53,6 +53,11 @@ export function isPathRenameRule(value: unknown): value is PathRenameRule {
   return Number.isFinite(Date.parse(rule.at))
 }
 
+/** 台账规则的身份键（from/to/at 三元组）：跨实例合并与去重共用 */
+export function renameRuleKey(rule: PathRenameRule): string {
+  return `${rule.from}\u0000${rule.to}\u0000${rule.at}`
+}
+
 /**
  * 平台路径大小写语义：win32 与 macOS 常见默认卷大小写不敏感，Linux 敏感。
  * case-only 重命名（`第1章.md` → `第1章.MD`）在敏感卷上产生新文件，规则 from 与磁盘旧路径

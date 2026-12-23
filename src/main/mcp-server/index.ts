@@ -17,6 +17,7 @@ import { describeError } from '../../shared/error-text.js'
 import { resolveAppVersion } from '../app-version.js'
 import { getMcpServerSettings } from '../settings/runtime-settings.js'
 import { ensureMcpToken, rotateMcpToken } from './token.js'
+import { abortAllActiveMcpChats } from './active-chats.js'
 
 let httpServer: ReturnType<typeof createServer> | null = null
 let currentToken: string | null = null
@@ -168,6 +169,9 @@ async function startMcpServerOnce(userDataDir: string): Promise<McpServerRuntime
 export async function stopMcpServer(): Promise<void> {
   const pending = startInFlight
   if (pending) await Promise.allSettled([pending])
+  // 服务关闭后客户端已无法 chat_abort：先中止在跑对话，避免后台任务继续烧 token 并写文件
+  const abortedChats = abortAllActiveMcpChats()
+  if (abortedChats > 0) writeLog('info', 'mcp-server', `停服已中止在跑对话任务 ${abortedChats} 个`)
   const server = httpServer
   httpServer = null
   if (!server) return

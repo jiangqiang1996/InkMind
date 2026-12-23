@@ -41,7 +41,7 @@ import { loadScreenplayProjectSettings } from './screenplay-settings.js'
 import { isImageToolName, mcpServerOf, toolAllowedForDomain } from '../../shared/tool-catalog.js'
 import { agentDomainOf, agentDomainMatches } from '../../shared/work-kind.js'
 import { resolveChapterWordRange, resolveProjectWritingParams, resolveScriptRanges, buildProjectWritingParamsToolResult, buildGlobalWritingParamsToolResult } from '../settings/writing-params.js'
-import { writeWholeScript, patchScript } from './script-write.js'
+import { writeWholeScript, patchScript, scriptReceipt } from './script-write.js'
 import { registerGlobalAssistantTools } from './global-tools.js'
 import {
   appendChapterBlocks,
@@ -870,6 +870,9 @@ function readPatchRanges(raw: unknown): { ok: true; ranges: ChapterPatchRange[] 
   if (!Array.isArray(raw)) return { ok: false, reason: 'patches 必须是补丁数组' }
   const ranges: ChapterPatchRange[] = []
   for (const [index, item] of raw.entries()) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, reason: `第 ${index + 1} 个补丁必须是对象（含 start_line / end_line / text）` }
+    }
     const entry = item as { start_line?: unknown; end_line?: unknown; text?: unknown }
     const startLine = entry.start_line
     const endLine = entry.end_line
@@ -1008,32 +1011,6 @@ async function readScriptLimits(cwd: string): Promise<Record<string, unknown>> {
     enforced: true,
     sceneSeconds: { enforced: false, note: '单场时长只按正文自动估算展示，用于节奏参考，不参与校验。' },
     note: '唯一硬约束是整集总时长区间（各场自动估算时长之和）；剧本字数、场数与单场时长不设门槛。',
-  }
-}
-
-function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
-  const stats = written.stats
-  const notes: string[] = []
-  if (written.historyWarning) notes.push(written.historyWarning)
-  const rangeFailures = written.range ? describeScriptRangeFailures(written.range) : []
-  if (rangeFailures.length > 0) notes.push(...rangeFailures)
-  return {
-    filePath: written.filePath,
-    scenes: stats?.scenes ?? 0,
-    words: stats?.words ?? 0,
-    dialogueWords: stats?.dialogueWords ?? 0,
-    actionWords: stats?.actionWords ?? 0,
-    estimatedSeconds: stats?.estimatedSeconds ?? 0,
-    estimatedMinutes: stats?.estimatedMinutes ?? 0,
-    sceneDurations: stats?.sceneDurations ?? [],
-    characters: stats?.characters ?? [],
-    locations: stats?.locations ?? [],
-    range: written.range,
-    rangeFailures,
-    validation: { ok: written.range?.ok ?? true, formatOk: true, rangeOk: written.range?.ok ?? true, rangeFailures },
-    addedLines: written.addedLines,
-    removedLines: written.removedLines,
-    ...(notes.length ? { notes } : {}),
   }
 }
 

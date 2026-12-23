@@ -53,6 +53,7 @@ import {
 } from '../../../../src/main/mcp-server/index'
 // taskId 生成器经 task-id 模块直取：index 是服务生命周期模块，静态引入会拉整条 MCP 依赖图
 import { newMcpTaskId } from '../../../../src/main/mcp-server/task-id'
+import { registerActiveMcpChat, unregisterActiveMcpChat } from '../../../../src/main/mcp-server/active-chats'
 
 /** 模块加载时抓原始 listen：后续 spy 只做「记录实例 + 原样转发」，不改变监听行为 */
 const realListen = Server.prototype.listen
@@ -390,8 +391,17 @@ describe('异常兜底', () => {
 })
 
 describe('stopMcpServer 停服', () => {
-  it('幂等：先关已监听的再关一次都不报错', async () => {
+  it('停服中止在跑的后台对话任务（客户端断开后不再有中止入口）', async () => {
     await startMcpServer(userDataDir)
+    const controller = new AbortController()
+    registerActiveMcpChat(controller)
+    await stopMcpServer()
+    expect(controller.signal.aborted).toBe(true)
+    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '停服已中止在跑对话任务 1 个')
+    unregisterActiveMcpChat(controller)
+  })
+
+  it('幂等：先关已监听的再关一次都不报错', async () => {    await startMcpServer(userDataDir)
     const server = createdServers[0]
 
     await stopMcpServer()

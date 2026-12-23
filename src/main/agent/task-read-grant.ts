@@ -167,8 +167,11 @@ function displayPath(cwd: string, realPath: string): string {
   return toPosix(realPath)
 }
 
-function identityOf(stats: { dev: number; ino: number; size: number; mtimeMs: number; mode: number }): FileIdentity {
-  return { key: `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.mode}` }
+function identityOf(stats: { dev: number; ino: number; size: number; mtimeMs: number; mode: number; isDirectory(): boolean }): FileIdentity {
+  // 目录只认 dev:ino：目录的 size/mtime 随子项增删而变（在授权目录里新建一个文件就会漂移），
+  // 把它算进身份会让整棵授权在正常使用中永久失效。目录内容的可信度由链接分量复核 +
+  // realpath 包含性检查承担；文件仍保留完整身份（同 inode 的内容改写也能被发现）。
+  return { key: stats.isDirectory() ? `${stats.dev}:${stats.ino}` : `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.mode}` }
 }
 
 /** 路径安全形态拒绝（链接分量 / NTFS 备用数据流）：native 选择同样硬失败，不静默跳过——

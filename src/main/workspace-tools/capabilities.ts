@@ -29,7 +29,6 @@ import { isScriptPath } from '../../shared/script-format.js'
 import { discardDraftsForTask } from '../agent/chapter-draft.js'
 import { acquireBackgroundTaskLease, releaseBackgroundTaskLease } from '../fs/background-lease.js'
 import { loadVersionRepository } from '../agent/version-repository-loader.js'
-import { resolveAgentAllowedTools } from '../agent/tool-binding.js'
 import { buildAgentPersona } from '../agent/agent-presets.js'
 import { listScopedAgents } from '../ipc/agent-scope.js'
 import { detectProjectKind } from '../fs/project-kind.js'
@@ -54,6 +53,7 @@ import {
 import { listInstalledPlugins, pluginRootDir, installPluginPackage, removePluginPackage, startPluginWatch } from '../agent/plugin-loader.js'
 import { invalidateFlavorLexiconCache } from '../skills/body-inspect-context.js'
 import { broadcastConfigChanged } from '../mcp-server/broadcast.js'
+import { registerActiveMcpChat, unregisterActiveMcpChat } from '../mcp-server/active-chats.js'
 import { getWorkspaceWindowManager } from './window-manager.js'
 import { newMcpTaskId } from '../mcp-server/task-id.js'
 import { writeLog } from '../logger.js'
@@ -187,6 +187,7 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
     : undefined
   timer?.unref?.()
   chatControllers.set(taskId, controller)
+  registerActiveMcpChat(controller)
   trimChatTasks()
   const manager = getWorkspaceWindowManager()
   if (manager) manager.registerBackgroundCwd(novelId, cwd)
@@ -197,11 +198,10 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
     let session: Awaited<ReturnType<typeof import('../agent/dsh-runtime.js').createDshSession>> | undefined
     try {
       const dsh = await dshRuntimeModule()
-      const allowedTools = await resolveAgentAllowedTools(agentDir, input.agentId, dsh.runtimeToolNames(), 'novel')
       // 中止判定必须落在首个 await 之后：调用方拿到 taskId 才能调 chat_abort，
       // 放在 await 之前时信号必然为 false，那行判定是永不触发的死代码。
       if (controller.signal.aborted) throw new Error('任务已中止')
-      writeLog('info', 'mcp-server', `chat_start novel=${novelId} agent=${input.agentId} tools=${allowedTools.length}`)
+      writeLog('info', 'mcp-server', `chat_start novel=${novelId} agent=${input.agentId} projectKind=${projectKind}`)
       const persona = await buildAgentPersona(agentDir, input.agentId)
       const recordCommitted = (notice: AgentFileCommit): void => {
         // 普通写入与章节事务共用回填：下一次写同一文件以实际落盘内容为观察基线。
@@ -317,6 +317,7 @@ async function startWorkspaceChat(input: { novelId: string; agentId: string; tex
       releaseBackgroundTaskLease(cwd, taskId)
       if (manager) manager.unregisterBackgroundCwd(novelId)
       chatControllers.delete(taskId)
+      unregisterActiveMcpChat(controller)
       // 终态后再修剪一次（任务运行期间表可能暂时超过保留上限（运行中的条目不可淘汰）
       trimChatTasks()
     }
@@ -636,10 +637,17 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       const namespace = typeof args.namespace === 'string' ? args.namespace : undefined
       if (namespace) return getPublicSettingsSection(namespace)
       const sections: Record<string, unknown> = {}
+      const errors: Record<string, string> = {}
       for (const item of PUBLIC_SETTINGS_SECTION_NAMES) {
-        sections[item] = await getPublicSettingsSection(item).catch(() => ({}))
+        try {
+          sections[item] = await getPublicSettingsSection(item)
+        } catch (error) {
+          // 单段失败不拖垮其余段，但必须可辨：静默空段会让调用方把「读失败」当成「没配置」
+          errors[item] = describeError(error)
+          sections[item] = {}
+        }
       }
-      return sections
+      return Object.keys(errors).length > 0 ? { ...sections, errors } : sections
     },
   },
   {
@@ -855,6 +863,7 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
       ...req('name', '插件目录名'),
       files: {
         type: 'array',
+        required: true,
         description: '包内文件（相对路径 + 文本内容）',
         items: {
           type: 'object',
@@ -868,6 +877,8 @@ export const workspaceCapabilities: readonly WorkspaceCapability[] = [
     },
     mutation: 'confirm',
     run: async (args) => {
+      // schema 已声明必填，执行体再守一道：直接调用（非 MCP 协议层）时缺参不得抛英文 TypeError
+      if (!Array.isArray(args.files)) throw new Error('files 必须是文件数组（每项含 path 与 content）')
       const installed = await installPluginPackage(String(args.name), args.files as Array<{ path: string; content: string }>)
       // 目录监听外的兜底：监听关闭/从未启动时也立即生效（已驻留运行时才重建；
       // rebuildRuntimeForPlugins 契约 = 内部收口、永不拒绝，故不再叠加 catch）

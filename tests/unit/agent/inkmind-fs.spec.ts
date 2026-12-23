@@ -990,6 +990,146 @@ describe('InkMindFileSystem.editText（字面替换与写执法）', () => {
 })
 
 // ---------------------------------------------------------------------------
+// patchText / 未支持变更操作的 fail-closed（不得绕过写执法落到本机后端）
+// ---------------------------------------------------------------------------
+
+describe('InkMindFileSystem.patchText 与未支持变更操作', () => {
+  let root: string
+  let cwd: string
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'inkmind-fs-patch-'))
+    cwd = join(root, 'novel')
+    await mkdir(join(cwd, '卷纲'), { recursive: true })
+  })
+
+  afterEach(async () => {
+    await rmWithRetry(root)
+  })
+
+  const hunk = (oldLine: string, newLine: string) => ({
+    lineNumber: 1,
+    oldLines: [oldLine],
+    newLines: [newLine],
+    isEndOfFile: false,
+  })
+
+  it('补丁经官方纯文本算法求值后走直写车道：before/after 为 LF 归一文本，写回保持行尾风格', async () => {
+    await writeFile(join(cwd, '卷纲', '角色.md'), '甲\r\n乙\r\n', 'utf-8')
+    const { calls, onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const target = await fs.resolve('卷纲/角色.md', { cwd, signal })
+    const outcome = await fs.patchText(target, [hunk('乙', '乙改')], undefined, signal)
+    expect(outcome.before).toBe('甲\n乙\n')
+    expect(outcome.after).toBe('甲\n乙改\n')
+    expect(calls[0]?.content).toBe('甲\r\n乙改\r\n')
+    await expect(readFile(join(cwd, '卷纲', '角色.md'), 'utf-8')).resolves.toBe('甲\r\n乙改\r\n')
+  })
+
+  it('写后 stat 缺失时 version 走兜底形状', async () => {
+    await writeFile(join(cwd, '卷纲', '兜底.md'), 'a\n', 'utf-8')
+    const { onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const target = await fs.resolve('卷纲/兜底.md', { cwd, signal })
+    // 第一次 stat 裁决文件存在，写后第二次 stat 模拟目标已消失（并发删除窗口）
+    vi.spyOn(fs, 'stat')
+      .mockResolvedValueOnce({ version: 'v', type: 'file', size: 2 } as never)
+      .mockResolvedValueOnce(undefined as never)
+    const outcome = await fs.patchText(target, [hunk('a', 'b')], undefined, signal)
+    expect(outcome.version).toBe('inkmind-patch')
+  })
+
+  it('补丁不匹配按 FS_PATCH_MISMATCH 拒绝，磁盘不变', async () => {
+    await writeFile(join(cwd, '卷纲', '不匹配.md'), '原文\n', 'utf-8')
+    const { calls, onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const target = await fs.resolve('卷纲/不匹配.md', { cwd, signal })
+    const denied = await rejection(fs.patchText(target, [hunk('不存在', 'x')], undefined, signal))
+    expect((denied as FsError).code).toBe('FS_PATCH_MISMATCH')
+    expect(calls).toEqual([])
+  })
+
+  it('缺失文件与目录目标按官方错误码拒绝', async () => {
+    await mkdir(join(cwd, '卷纲', '目录.md'), { recursive: true })
+    const { onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const gone = await fs.resolve('卷纲/已删.md', { cwd, signal })
+    const missing = await rejection(fs.patchText(gone, [hunk('a', 'b')], undefined, signal))
+    expect((missing as FsError).code).toBe('FS_NOT_FOUND')
+    const directory = await fs.resolve('卷纲/目录.md', { cwd, signal })
+    const notFile = await rejection(fs.patchText(directory, [hunk('a', 'b')], undefined, signal))
+    expect((notFile as FsError).code).toBe('FS_NOT_REGULAR_FILE')
+  })
+
+  it('二进制与非法 UTF-8 按 FS_NOT_TEXT 拒绝', async () => {
+    const { onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    await writeFile(join(cwd, '卷纲', '图片.md'), Buffer.from([0x61, 0x00, 0x62]))
+    const binary = await fs.resolve('卷纲/图片.md', { cwd, signal })
+    expect(((await rejection(fs.patchText(binary, [hunk('a', 'b')], undefined, signal))) as FsError).code).toBe('FS_NOT_TEXT')
+    await writeFile(join(cwd, '卷纲', '坏编码.md'), Buffer.from([0xff, 0xfe, 0x61]))
+    const invalid = await fs.resolve('卷纲/坏编码.md', { cwd, signal })
+    const denied = await rejection(fs.patchText(invalid, [hunk('a', 'b')], undefined, signal))
+    expect((denied as FsError).code).toBe('FS_NOT_TEXT')
+  })
+
+  it('读取阶段中止按 FS_ABORTED 拒绝；非中止 IO 故障原样上抛', async () => {
+    await writeFile(join(cwd, '卷纲', '中止.md'), '内容', 'utf-8')
+    await mkdir(join(cwd, '卷纲', '坏读.md'), { recursive: true })
+    const { onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const target = await fs.resolve('卷纲/中止.md', { cwd, signal })
+    vi.spyOn(fs, 'stat').mockResolvedValue({ version: 'v', type: 'file', size: 6 } as never)
+    const aborted = new AbortController()
+    aborted.abort()
+    const abortedDenied = await rejection(fs.patchText(target, [hunk('内容', '改')], undefined, aborted.signal))
+    expect((abortedDenied as FsError).code).toBe('FS_ABORTED')
+
+    const badRead = await fs.resolve('卷纲/坏读.md', { cwd, signal })
+    const ioDenied = await rejection(fs.patchText(badRead, [hunk('a', 'b')], undefined, signal))
+    expect(['EISDIR', 'EPERM']).toContain((ioDenied as NodeJS.ErrnoException).code)
+  })
+
+  it('无调用身份（系统调用）：委派本机后端执行官方补丁语义', async () => {
+    await writeFile(join(cwd, '卷纲', '系统.md'), 'before\n', 'utf-8')
+    const { fs } = makeProvider(undefined)
+    const target = await fs.resolve(join(cwd, '卷纲', '系统.md'))
+    await fs.patchText(target, [hunk('before', 'after')])
+    await expect(readFile(join(cwd, '卷纲', '系统.md'), 'utf-8')).resolves.toBe('after\n')
+  })
+
+  it('代理会话内 writeBytes / deleteFile / moveFile 一律 fail-closed，不落盘', async () => {
+    await writeFile(join(cwd, '卷纲', '目标.txt'), 'keep', 'utf-8')
+    const { onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))
+    const target = await fs.resolve('卷纲/目标.txt', { cwd, signal })
+    const destination = await fs.resolve('卷纲/移动后.txt', { cwd, signal })
+
+    const writeDenied = await rejection(fs.writeBytes(target, new Uint8Array([1, 2, 3]), undefined, signal))
+    expect((writeDenied as FsError).code).toBe('FS_PERMISSION_DENIED')
+    const deleteDenied = await rejection(fs.deleteFile(target, undefined, signal))
+    expect((deleteDenied as FsError).code).toBe('FS_PERMISSION_DENIED')
+    const moveDenied = await rejection(fs.moveFile(target, destination, {}, signal))
+    expect((moveDenied as FsError).code).toBe('FS_PERMISSION_DENIED')
+    await expect(readFile(join(cwd, '卷纲', '目标.txt'), 'utf-8')).resolves.toBe('keep')
+    await expect(stat(join(cwd, '卷纲', '移动后.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('无调用身份：writeBytes / deleteFile / moveFile 照常委派本机后端', async () => {
+    const { fs } = makeProvider(undefined)
+    const target = await fs.resolve(join(cwd, '卷纲', '系统.txt'))
+    await fs.writeBytes(target, new Uint8Array([1, 2, 3]))
+    await expect(readFile(join(cwd, '卷纲', '系统.txt'))).resolves.toEqual(Buffer.from([1, 2, 3]))
+
+    const destination = await fs.resolve(join(cwd, '卷纲', '系统-移动.txt'))
+    await fs.moveFile(target, destination, {})
+    await expect(readFile(join(cwd, '卷纲', '系统-移动.txt'))).resolves.toEqual(Buffer.from([1, 2, 3]))
+    await fs.deleteFile(destination)
+    await expect(stat(join(cwd, '卷纲', '系统-移动.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 调用上下文桥：目标关联兜底
 // ---------------------------------------------------------------------------
 

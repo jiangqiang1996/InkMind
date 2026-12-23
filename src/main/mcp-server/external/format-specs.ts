@@ -21,13 +21,8 @@ export type FormatSpecKind =
   | 'volume-outline'
   | 'script'
 
-export type FormatSpecPurpose =
-  | 'worldview'
-  | 'character'
-  | 'outline'
-  | 'volume'
-  | 'chapter'
-  | 'research'
+export const formatSpecPurposes = ['worldview', 'character', 'outline', 'volume', 'chapter', 'research'] as const
+export type FormatSpecPurpose = typeof formatSpecPurposes[number]
 
 export const formatSpecKinds: readonly FormatSpecKind[] = [
   'mindmap',

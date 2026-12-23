@@ -1,6 +1,7 @@
 // 自定义节点模板：用户把画布节点存为可复用模板（工作空间级、按作品领域隔离）。
 // 本模块是读/写两侧共用的归一化真源：写侧严格校验，读侧宽容跳过坏条目。
 import { C, compiledRegex } from '../app-config.js'
+import { isRecord } from '../record.js'
 import type { WorkKind } from '../work-kind.js'
 import type { WorkflowNode, WorkflowNodeTemplate } from '../types/workflow.js'
 import type { WorkflowNodePreset } from './presets.js'
@@ -13,10 +14,6 @@ export interface NodeTemplateDraft {
   label: string
   description: string
   node: WorkflowNode
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
 function isWorkKind(value: unknown): value is WorkKind {

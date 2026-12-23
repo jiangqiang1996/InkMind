@@ -14,7 +14,7 @@ import { writeJson, writeTextAtomically } from '../fs/json-ops.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
-import { applyRenameRule, isPathRenameRule, type PathRenameRule } from '../../shared/path-rename.js'
+import { applyRenameRule, isPathRenameRule, renameRuleKey, type PathRenameRule } from '../../shared/path-rename.js'
 import type { VersionListItem, VersionListRequest, VersionListResponse, VersionFileStat, VersionDiffResponse, RollbackVersionResponse } from '../../shared/types/version.js'
 import { prepareBodyText } from '../../shared/body-format.js'
 import { pathContains } from '../fs/path-fence.js'
@@ -410,6 +410,15 @@ export class VersionRepository {
     if (from === to || !from || !to) return null
     return this.serial(async () => {
       await this.load()
+      // 台账跨实例共享，而 load() 的 HEAD 快速路径不会重读索引（重命名不产生提交）：
+      // 直接以本实例内存整体落盘会覆盖别的实例刚登记的规则。写前并入磁盘最新规则。
+      const diskIndex = await this.readIndexFile()
+      if (Array.isArray(diskIndex?.renames)) {
+        const known = new Set(this.renames.map(renameRuleKey))
+        for (const rule of diskIndex.renames.filter(isPathRenameRule)) {
+          if (!known.has(renameRuleKey(rule))) this.renames.push(rule)
+        }
+      }
       const at = new Date().toISOString()
       for (const rule of this.renames) {
         if (rule.to === from) rule.to = to

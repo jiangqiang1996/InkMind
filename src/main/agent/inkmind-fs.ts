@@ -21,12 +21,16 @@ import { isAbsolute, relative } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { FsError, FsVersion } from '@deepseek-ai/dsh-fs'
 import type {
+  FsDeleteOutcome,
   FsEditOutcome,
   FsEditRequest,
+  FsMoveOutcome,
   FsTarget,
+  FsWriteBytesOutcome,
   FsWriteIntent,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
+import { applyHunks, type PatchHunk } from '@deepseek-ai/dsh-fs-patch'
 import { LocalFileSystem, type Config } from '@deepseek-ai/dsh-fs-local'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -517,6 +521,103 @@ export class InkMindFileSystem extends LocalFileSystem {
       before,
       after: edited,
     }
+  }
+
+  /**
+   * 应用补丁：官方纯文本算法（@deepseek-ai/dsh-fs-patch 单一实现）在内存求值，
+   * 结果仍经直写车道落盘——与 editText 同一执法链、同一版本快照与广播。
+   * 不覆写本方法时官方 apply_patch 会落到父类本机后端，绕过写围栏/文件锁/版本历史。
+   */
+  async patchText(
+    target: FsTarget,
+    hunks: readonly PatchHunk[],
+    expected?: { version: FsVersion },
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsEditOutcome> {
+    const context = this.contextFor(target, signal)
+    if (!context) return await super.patchText(target, hunks, expected, signal)
+    const { identity } = context
+    const { fenced, absPath } = await this.enforceWrite(identity, target, 'edit', sandboxPolicy)
+    const info = await this.stat(target, signal)
+    if (!info) throw new FsError(`cannot patch "${target.displayPath}": not found`, 'FS_NOT_FOUND')
+    if (info.type !== 'file') throw new FsError(`cannot patch "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
+    let buffer: Buffer
+    try {
+      buffer = await readFile(absPath, signal ? { signal } : undefined)
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') throw new FsError('patch aborted', 'FS_ABORTED')
+      throw error
+    }
+    if (buffer.includes(0)) throw new FsError(`cannot patch "${target.displayPath}": binary file`, 'FS_NOT_TEXT')
+    let raw: string
+    try {
+      raw = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+    } catch {
+      throw new FsError(`cannot patch "${target.displayPath}": not valid UTF-8 text`, 'FS_NOT_TEXT')
+    }
+    const style = detectLineEndings(raw)
+    const before = normalizeLineEndings(raw)
+    const applied = applyHunks(before, hunks)
+    if (!applied.ok) {
+      const failure = applied.failure
+      throw new FsError(
+        `patch failed at hunk ${failure.hunkLineNumber} (${failure.stage}) in "${target.displayPath}"`,
+        'FS_PATCH_MISMATCH',
+      )
+    }
+    await identity.onWrite!({
+      relPath: fenced.normalizedRel,
+      content: style === 'CRLF' ? applied.after.split('\n').join('\r\n') : applied.after,
+      // 与 edit 同口径：补丁按读取时刻的磁盘原文算出，CAS 基线必须是同一份读数
+      baseline: raw,
+      agentId: identity.agentId,
+      taskId: identity.scope.taskId,
+    })
+    const afterInfo = await this.stat(target, signal)
+    return {
+      version: afterInfo?.version ?? FsVersion('inkmind-patch'),
+      before,
+      after: applied.after,
+    }
+  }
+
+  /**
+   * 二进制写入/直接删除/直接移动：代理会话内没有对应的产品策略（无工具面、无版本快照口径），
+   * fail-closed 拒绝，绝不落到父类本机后端绕过写执法。非代理调用（插件内部清理等无身份调用）照常委派。
+   */
+  async writeBytes(
+    target: FsTarget,
+    data: Uint8Array,
+    expected?: FsWriteIntent,
+    signal?: AbortSignal,
+    _sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsWriteBytesOutcome> {
+    if (this.contextFor(target, signal)) throw new FsError('代理会话不支持二进制写入', 'FS_PERMISSION_DENIED')
+    return await super.writeBytes(target, data, expected, signal)
+  }
+
+  async deleteFile(
+    target: FsTarget,
+    expected?: { version: FsVersion },
+    signal?: AbortSignal,
+    _sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsDeleteOutcome> {
+    if (this.contextFor(target, signal)) throw new FsError('代理会话不支持直接删除文件（请使用工作空间删除工具）', 'FS_PERMISSION_DENIED')
+    return await super.deleteFile(target, expected, signal)
+  }
+
+  async moveFile(
+    source: FsTarget,
+    destination: FsTarget,
+    options: { hunks?: readonly PatchHunk[]; expectedSource?: { version: FsVersion }; expectedDestination?: FsWriteIntent },
+    signal?: AbortSignal,
+    _sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome> {
+    if (this.contextFor(source, signal) || this.contextFor(destination, signal)) {
+      throw new FsError('代理会话不支持直接移动文件（请使用工作空间移动工具）', 'FS_PERMISSION_DENIED')
+    }
+    return await super.moveFile(source, destination, options, signal)
   }
 }
 

@@ -557,6 +557,11 @@ describe('chapter_patch', () => {
     const agent = bindAgent()
     expect((await runPatch(agent, { file_path: BODY, patches: [{ text: 'x' }] })).message).toContain('缺 start_line / end_line')
     expect((await runPatch(agent, { file_path: BODY, patches: [{ start_line: 3, end_line: 3 }] })).message).toContain('缺 text')
+    // 数组元素为 null / 标量：先判普通对象，不得抛裸 TypeError（相位翻转绕过 schema 校验）
+    const nullItem = invalidTypeArgs(agent, { file_path: BODY, patches: patches(3, 'x') }, { file_path: BODY, patches: [null] })
+    expect(JSON.parse(await patchTool.execute(nullItem.args as never, nullItem.exec) as string).message).toContain('必须是对象')
+    const scalarItem = invalidTypeArgs(agent, { file_path: BODY, patches: patches(3, 'x') }, { file_path: BODY, patches: ['x'] })
+    expect(JSON.parse(await patchTool.execute(scalarItem.args as never, scalarItem.exec) as string).message).toContain('必须是对象')
     // 必填项由 SDK schema 拦下，形态守卫只在绕过校验后生效（相位翻转 args）
     const badPath = invalidTypeArgs(agent, { file_path: BODY, patches: patches(3, 'x') }, { file_path: 42, patches: patches(3, 'x') })
     expect(JSON.parse(await patchTool.execute(badPath.args as never, badPath.exec) as string).message).toBe('缺少 file_path 参数')

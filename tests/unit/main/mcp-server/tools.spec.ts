@@ -92,8 +92,6 @@ const state = {
   writeCalls: [] as Array<Record<string, unknown>>,
   writeError: null as unknown,
   // 工具面与系统提示词
-  toolCalls: [] as Array<{ inkmindDir: string; agentId: string; registered: readonly string[] }>,
-  allowedTools: ['read', 'write', 'count_words'] as string[],
   systemPrompts: [] as Array<{ agentDir: string; agentId: string }>,
   // 对话会话
   sessionOptions: null as SessionOptionsStub | null,
@@ -245,10 +243,7 @@ vi.mock('../../../../src/main/agent/dsh-runtime.js', () => ({
 }))
 
 vi.mock('../../../../src/main/agent/tool-binding.js', () => ({
-  resolveAgentAllowedTools: async (inkmindDir: string, agentId: string, registered: readonly string[]) => {
-    state.toolCalls.push({ inkmindDir, agentId, registered })
-    return state.allowedTools
-  },
+  resolveAgentAllowedTools: async () => [],
 }))
 
 vi.mock('../../../../src/main/agent/agent-presets.js', () => ({
@@ -379,7 +374,6 @@ beforeEach(() => {
   state.textFilesCalls = []
   state.writeCalls = []
   state.writeError = null
-  state.toolCalls = []
   state.systemPrompts = []
   state.sessionOptions = null
   state.emit = null
@@ -575,12 +569,7 @@ describe('对外 MCP 工具：对话任务', () => {
       text: '模型答复',
     })
     expect(payload(await call('chat_status', { taskId })).finishedAt).toEqual(expect.any(String))
-    // 会话面：绑定表工具面 × 运行注册表求交 + 代理 persona（经官方 persona 行聚合）+ 会话身份
-    expect(state.toolCalls[0]).toMatchObject({
-      inkmindDir: join(root, '.inkmind'),
-      agentId: 'novel-writer',
-      registered: ['read', 'write', 'count_words'],
-    })
+    // 会话面：代理 persona（经官方 persona 行聚合）+ 会话身份
     expect(state.systemPrompts).toEqual([{ agentDir: join(root, '.inkmind'), agentId: 'novel-writer' }])
     expect(state.sessionOptions).toMatchObject({
       cwd: novelDir,
@@ -595,7 +584,7 @@ describe('对外 MCP 工具：对话任务', () => {
     // 续接守卫：已有可见产出（流式文本）→ hasOutput 为真、未中止
     expect(state.guardProbe).toEqual({ hasOutput: true, aborted: false })
     expect(state.unsubscribed).toBe(1)
-    expect(state.logLines.some(line => line.message.includes('chat_start novel=n1 agent=novel-writer tools=3'))).toBe(true)
+    expect(state.logLines.some(line => line.message.includes('chat_start novel=n1 agent=novel-writer projectKind=novel'))).toBe(true)
   })
 
   it('chat 非流式通道无 text_delta 时保留最终消息文本（不误报空回复 done）', async () => {
