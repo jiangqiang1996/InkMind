@@ -115,6 +115,7 @@ interface AgentStub {
   steer: Mock
   followup: Mock
   inbox: { nextStep: Array<{ id: string; content: Array<{ type: string; text: string }> }>; nextTurn: Array<{ id: string; content: Array<{ type: string; text: string }> }>; remove: Mock }
+  model: { select: Mock }
 }
 
 interface HandleStub {
@@ -336,6 +337,7 @@ const h = vi.hoisted(() => {
             steer: vi.fn(),
             followup: vi.fn(),
             inbox: { nextStep: [], nextTurn: [], remove: vi.fn(() => true) },
+            model: { select: vi.fn() },
           }
           opts.setup?.(agentCtx, agent as never)
           const handle: HandleStub = {
@@ -3851,6 +3853,11 @@ describe('会话门面补边', () => {
       inheritedEventCount: 2,
     }))
     expect(core.agents.resume).not.toHaveBeenCalled()
+    // 种子前缀里的旧 model/selection 会盖过 agentOptions：必须按当前路由重新 select
+    expect(lastCreated().agent.model.select).toHaveBeenCalledWith(expect.objectContaining({
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    }))
     await session.dispose()
   })
 

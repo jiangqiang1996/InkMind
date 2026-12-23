@@ -379,6 +379,9 @@ export function registerAgentIpc(windowManager: WindowManager): void {
     // 白名单外命令的提示文案由 SESSION_COMMANDS 键集派生，新增/移除命令只改白名单单一真源
     if (!SESSION_COMMAND_SET.has(command)) throw new Error(`不支持的会话命令：/${command}（仅支持 ${SESSION_COMMANDS.map(name => `/${name}`).join('、')}）`)
     const commandInput = optionalString(input.input, '命令输入无效')
+    // 与普通对话同口径的临时模型/档位：命令临时会话也按用户当前选择执行，不退回持久绑定
+    const modelId = optionalModelRef(input.modelId)
+    const thinkingLevel = optionalThinkingLevel(input.thinkingLevel)
     const cwd = windowManager.getNovelCwd(novelId)
     // 执行窗占用先行（先于任何 await，与 chat 的占位纪律同款）：同键在途任务（chat 任务或
     // 另一条命令）期间按忙拒绝——命令临时会话不登记 liveSessions，放行并发会让同键 chat
@@ -410,6 +413,8 @@ export function registerAgentIpc(windowManager: WindowManager): void {
         persistentId,
         // 命令面临时会话同样按当前模式写入沙箱档位（否则命令建的会话会落回部署默认）
         sandboxMode: await currentSessionSandboxMode(),
+        ...(modelId === undefined ? {} : { modelId }),
+        ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       })
       try {
         return await session.runCommand(command, commandInput)

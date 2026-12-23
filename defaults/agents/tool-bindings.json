@@ -68,7 +68,7 @@
       "rename_scan", "generate_image", "ask_user_question", "skill", "run_skill_script", "web_search", "web_fetch", "pwsh", "bash"
     ],
     "global": [
-      "read", "read_image", "write", "edit", "get_selection", "count_words", "get_writing_params",
+      "read", "read_image", "write", "edit", "count_words", "get_writing_params",
       "generate_image", "ask_user_question", "skill", "run_skill_script", "subagent", "fork_subagent", "delegate_task",
       "save_draft", "create_novel", "create_screenplay", "import_novel", "import_place", "import_finish",
       "list_novels", "update_app_settings", "update_mcp_config", "manage_skills", "update_tool_bindings",

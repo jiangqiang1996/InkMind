@@ -211,6 +211,9 @@ describe('空闲保留句柄与命令面临时会话', () => {
       agentId: C().agents.novelGeneralId,
       persistentId: 'persist-1',
       sandboxMode: 'workspace-write',
+      // 命令临时会话与普通对话同口径：会话临时模型/档位透传到建会话
+      modelId: 'mock:model-b',
+      thinkingLevel: 'high',
     })
     expect(created).toBe(session.handle)
     const options = mockSdk.createDshSession.mock.calls.at(-1)![0] as {
@@ -234,6 +237,8 @@ describe('空闲保留句柄与命令面临时会话', () => {
       persistentId: 'persist-1',
       sandboxMode: 'workspace-write',
       trackSandboxMode: false,
+      modelOverride: 'mock:model-b',
+      thinkingLevel: 'high',
       domain: 'novel',
       scope: { novelId: NOVEL, sessionId: 'cmd-session-1', taskId: expect.any(String), hostSurface: 'novel' },
     })

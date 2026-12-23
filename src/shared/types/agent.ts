@@ -36,7 +36,7 @@ export function agentIds(): ReadonlySet<string> {
 }
 
 /** 代理作用域（scope-matrix.json / CustomAgentRecord.scope 取值域）：
- *  list = 仅小说列表页全局助手；novel = 仅小说工作台；both = 两侧均可 */
+ *  list = 仅列表页全局助手；novel = 作品工作台（小说与剧本共用该值，运行期按作品领域裁决）；both = 两侧均可 */
 export type AgentScope = 'list' | 'novel' | 'both'
 
 /** 作用域合法性判定（归一化/裁决点共用单源） */
@@ -449,6 +449,10 @@ export interface AgentRunCommandRequest {
   sessionId: string
   command: SessionCommand
   input?: string
+  /** 本会话临时模型覆盖（'provider:model'）：命令建的临时会话与普通对话同口径，缺省走绑定 */
+  modelId?: string
+  /** 本会话临时思考档位：与 modelId 一起透传，缺省走绑定级偏好 */
+  thinkingLevel?: string
 }
 
 /** 会话命令响应：失败经 error 携带中文消息（渲染层 toast 展示），不抛异常 */

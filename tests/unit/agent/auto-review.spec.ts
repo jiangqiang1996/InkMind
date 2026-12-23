@@ -47,6 +47,18 @@ describe('auto 审查器', () => {
     expect(await reviewToolCall(ctx, SUBJECT)).toBe('allow')
   })
 
+  it('会话当前路由（含临时切换）优先于绑定解析', async () => {
+    // 绑定解析器若被调用就返回旧模型；subject 携带当前路由时不得走它
+    attachReviewRouteResolver(() => ({ provider: 'mock', model: 'bound-model' }))
+    const stream = vi.fn(async (options: { provider: string; model: string }) => {
+      expect(options).toMatchObject({ provider: 'mock', model: 'session-model-b' })
+      return streamOf([textDelta('ALLOW')])
+    })
+    const ctx = ctxWith({ llm: { stream } })
+    expect(await reviewToolCall(ctx, { ...SUBJECT, model: { provider: 'mock', model: 'session-model-b' } })).toBe('allow')
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
+
   it('模型答 ASK → 交人工', async () => {
     attachReviewRouteResolver(() => ({ provider: 'mock', model: 'test' }))
     const ctx = ctxWith({

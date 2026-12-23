@@ -13,7 +13,8 @@
 //   按交付范围逐代理差异化维护：正文事务族（chapter_*）只给小说域的 general/writer（剧本域走 script）；
 //   出图（generate_image）给两域 general/publish 与 global，读图（read_image）给两域
 //   general/research/publish 与 global；委派族（subagent/fork_subagent/delegate_task）只给两域
-//   general 与 global；rename_scan 给全部小说/剧本内置代理，global 绑定表不含它。
+//   general 与 global；rename_scan 给除视觉资产代理外的小说/剧本内置代理（视觉资产不改写作品专名），
+//   global 绑定表不含它。
 //   绑定表是授权面的必要条件而非充分条件——会话域与运行注册表仍会再裁决。
 // - list_subagent_models（官方 subagent 工具族的模型发现面）刻意不入出厂绑定：委派会话的模型
 //   由目标代理在设置页的绑定裁决，模型无需（也不应）在运行期改道其它委派路由；未勾选即对
