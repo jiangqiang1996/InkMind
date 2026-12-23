@@ -129,7 +129,7 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       // ── R0：流式期间显示「正在对话」状态标识（消息列表内本轮执行标识行 .turn-status） ──
       const streamingStatus = page.locator('.chat-message-list .turn-status').first()
       await expect(streamingStatus).toBeVisible({ timeout: 30_000 })
-      await expect(streamingStatus).toHaveText(/(深度求索中)/)
+      await expect(streamingStatus).toHaveText(/(思考中)/)
       // 结束后状态行消失
       await expect(streamingStatus).not.toBeVisible({ timeout: 200_000 })
       // 真实模型可能忽略委派指令直接回答：本轮是否新增子会话卡片决定是否需要纠偏轮
