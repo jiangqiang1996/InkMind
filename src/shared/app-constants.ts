@@ -1679,6 +1679,16 @@ interface BookExportConfig {
   emptyBook: string
 }
 
+/** 剧本导出段（真源 defaults/constants.json scriptExport 段：PDF 打印超时口径） */
+interface ScriptExportConfig {
+  /** PDF 打印基础超时（毫秒） */
+  pdfTimeoutMs: number
+  /** 每 1MB 可打印 HTML 追加的打印超时（毫秒）：打印耗时随页数增长，10MB 级全剧实测约 74s，固定 60s 会误判超时 */
+  pdfTimeoutPerMbMs: number
+  /** 等待 document.fonts.ready 的上限（毫秒）：系统字体无网络加载，超时只跳过等待、不阻塞打印 */
+  pdfFontsTimeoutMs: number
+}
+
 interface PomodoroConfig {
   /** 完成闪烁持续时长（毫秒） */
   completionFlashMs: number
@@ -3381,6 +3391,7 @@ export interface AppConstants {
   editor: EditorConfig
   /** 整书导出段（目录树「正文」右键菜单项与保存对话框） */
   bookExport: BookExportConfig
+  scriptExport: ScriptExportConfig
   pomodoro: PomodoroConfig
   log: LogConfig
   uiMessages: UiMessagesConfig

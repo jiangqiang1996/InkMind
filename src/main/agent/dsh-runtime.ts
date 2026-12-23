@@ -93,7 +93,7 @@ import * as dshJobsLocal from '@deepseek-ai/dsh-jobs-local'
 import * as dshSpillLocal from '@deepseek-ai/dsh-spill-local'
 import * as dshSpillPolicy from '@deepseek-ai/dsh-spill-policy'
 import * as dshAttachmentLocal from '@deepseek-ai/dsh-attachment-local'
-import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
+import { ElectronSubprocessRuntime } from './electron-subprocess-runtime.js'
 import * as dshShellEnv from '@deepseek-ai/dsh-shell-env'
 import * as dshPwshLocal from '@deepseek-ai/dsh-pwsh-local'
 import * as dshToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
@@ -1210,9 +1210,9 @@ async function bootstrapRuntime(ctx: Context, agentDir: string, generation: numb
   // Electron 主进程的 process.execPath 是 electron.exe，而官方 runner 以 [execPath, runner.js]
   // 拉起子进程：不带 ELECTRON_RUN_AS_NODE 时子进程会被当作新的 Electron 应用启动而不是执行
   // runner，句柄永不收口（真实模型验收实测 pwsh 工具调用卡死 20 分钟、执行器超时也救不回）。
-  // 子进程环境继承该变量后按 Node 模式执行 runner；pwsh / MCP 等非 Electron 子进程不受影响。
-  if (process.versions.electron) process.env.ELECTRON_RUN_AS_NODE = '1'
-  new LocalSubprocessRuntime(ctx)
+  // 该变量只在 spawn 的同步窗口内设置（electron-subprocess-runtime.ts）：常驻主进程环境会让
+  // Chromium 惰性拉起的 utility 子进程（打印合成器）继承它并以 exit 9 崩溃，printToPDF 永不返回。
+  new ElectronSubprocessRuntime(ctx)
 
   // 系统命令工具族（官方 shell 栈）：dsh-shell 抽象 seam 不得挂载（基类占住 'shell'
   // 服务名）——按平台挂具体执行器，executor 经 ctx.subprocess 管理进程（输出预算、

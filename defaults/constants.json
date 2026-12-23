@@ -933,6 +933,11 @@
     "failedToast": "导出整书失败",
     "emptyBook": "正文目录下暂无章节"
   },
+  "scriptExport": {
+    "pdfTimeoutMs": 60000,
+    "pdfTimeoutPerMbMs": 15000,
+    "pdfFontsTimeoutMs": 5000
+  },
   "pomodoro": {
     "defaultWorkMinutes": 25,
     "defaultBreakMinutes": 5,

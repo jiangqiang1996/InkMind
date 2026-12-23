@@ -59,6 +59,7 @@ import { formatSpec, formatSpecKinds, type FormatSpecKind, type FormatSpecPurpos
 import { externalPromptNames, renderWorkflow } from './prompts.js'
 import { ToolCallError } from '../schema.js'
 import { externalAuthoringCapabilities } from '../../workspace-tools/authoring-capabilities.js'
+import { exportScriptOperation } from '../../workspace-tools/export-ops.js'
 
 /** 外部模式统一的会话标识（只用于版本/任务字段，不落盘为“当前书”） */
 const EXTERNAL_AGENT_ID = 'external-mcp'
@@ -1335,6 +1336,25 @@ export const externalCapabilities: readonly ToolCapability[] = [
     },
     mutation: 'direct',
     run: runSkillScriptTool,
+  },
+  // 剧本导出：与桌面端 IPC 同一装配/打印/落盘实现（main/export/script-export），
+  // 外部 AI 软件无需自己拼标题页与 A4 版式即可拿到可交付的 TXT/HTML/PDF
+  {
+    name: 'export_script',
+    title: '导出剧本（TXT/HTML/PDF）',
+    description: '把一个剧本项目导出为可交付文件（单集或全剧合并）。format=txt 纯文本、html 可打印网页、pdf 标准剧本版式（A4，含标题页与场次排版）。'
+      + '单集传 path（作品内相对路径如 剧本/0001-夜雨.script，或作品目录内绝对路径）；全剧传 all=true（按集号自然序合并全部集）。'
+      + 'outputPath 可选（绝对路径或作品内相对路径），缺省写到 <作品目录>/导出/<名称>.<ext>。'
+      + 'PDF 由桌面应用打印生成，大篇幅全剧耗时更长。返回 { ok, novelId, path, format, episodeCount, bytes }。',
+    parameters: {
+      novelId: { type: 'string', required: true, description: '作品 ID（必须是剧本项目）' },
+      format: { type: 'string', required: true, enum: ['txt', 'html', 'pdf'], description: '导出格式' },
+      all: { type: 'boolean', description: 'true = 合并导出全剧；缺省导出单集（此时 path 必填）' },
+      path: { type: 'string', description: '单集剧本路径（作品内相对路径或作品目录内绝对路径）' },
+      outputPath: { type: 'string', description: '输出文件路径（绝对或作品内相对；缺省 <作品目录>/导出/<名称>.<ext>）' },
+    },
+    mutation: 'direct',
+    run: exportScriptOperation,
   },
   // 内置创作事务能力的 MCP 暴露（剧本事务 script / 正文事务 chapter_write、chapter_patch /
   // 章节标题查重 / 草稿保存）：与内置工具同名同能力，事务闸门与版本快照同源
