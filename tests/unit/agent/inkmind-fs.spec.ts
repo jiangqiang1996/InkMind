@@ -372,6 +372,20 @@ describe('InkMindFileSystem（grant 读取路由）', () => {
     expect((sibling as FsError).message).toContain('外部文件需由用户选择后授权访问')
   })
 
+  it('授权目录：readText 返回一级条目清单（目录被选中后可被模型读取）', async () => {
+    const dir = join(external, '素材目录')
+    await mkdir(join(dir, '子目录'), { recursive: true })
+    await writeFile(join(dir, 'a.txt'), 'a', 'utf-8')
+    const ticket = await issueNativeSelectionTicket({
+      novelId: NOVEL_ID, senderId: SENDER_ID, cwd: workspace, files: [], directoryRoots: [dir],
+    })
+    const grant = createTaskReadGrant('task-dir', consumeSelectionTicket(ticket, SENDER_ID, NOVEL_ID))
+    const { fs, signal } = makeProvider(makeIdentity(workspace, { readGrant: grant }))
+    const target = await fs.resolve(dir, { cwd: workspace, signal })
+    const listing = await fs.readText(target, signal)
+    expect(listing.split('\n').sort()).toEqual(['a.txt', '子目录/'])
+  })
+
   it('grant 命中外部 .inkmind 目录：探测分支越界按统一 FS_PERMISSION_DENIED 拒绝（错误形态与同函数其余路径一致）', async () => {
     // grant 只读授权的外部路径落在名为 .inkmind 的目录里：读侧判配置目录（EAGENT_PERM），
     // resolve 的探测兜底按 cwd 围栏复核时绝对路径越界会抛 WorkspaceBoundaryError——
