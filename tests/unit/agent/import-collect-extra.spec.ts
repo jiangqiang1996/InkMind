@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import {
@@ -420,6 +420,23 @@ describe('import-collect / 文本原稿收编', () => {
     expect(textPaths).toEqual(['稿-2/b.txt', '稿/a.txt'])
     const bodies = await Promise.all(textPaths.map(path => readFile(join(textRoot(), path), 'utf8')))
     expect(bodies.sort()).toEqual(['乙稿正文。\n', '甲稿正文。\n'])
+  })
+
+  it('来源目录名是 `..` 时前缀回退固定名：原件与文本都留在各自根内，不向上逃逸', async () => {
+    // `C:\x\子目录\..` 解析到 `C:\x`，basename 却是 `..`：直接当首段会让相对路径变成 `../a.txt`
+    await mkdir(join(externalDir, '子目录'), { recursive: true })
+    await writeFile(join(externalDir, 'a.txt'), '正文。\n', 'utf8')
+
+    // 不能用 join 拼接：path.join 会把 `..` 归一掉，必须保留字面 `..` 段才能命中前缀守卫
+    const outcome = await collectSources(novelPath, 'nv-1', [`${join(externalDir, '子目录')}${sep}..`])
+
+    const entry = outcome.manifest.entries[0]!
+    expect(entry.sourceRoot).toBe('source')
+    expect(entry.originalPath).toBe('source/a.txt')
+    expect(entry.textPath).toBe('source/a.txt')
+    // 两份产物都落在各自根下（逐字节可读回），而不是导入原稿根或更上层
+    expect(await readFile(join(originalRoot(), 'source', 'a.txt'), 'utf8')).toBe('正文。\n')
+    expect(await readFile(join(textRoot(), 'source', 'a.txt'), 'utf8')).toBe('正文。\n')
   })
 
   it('遍历遇非文件非目录条目（命名管道一类）静默跳过，不登记也不中断', async () => {

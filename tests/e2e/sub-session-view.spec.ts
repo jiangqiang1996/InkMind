@@ -121,7 +121,18 @@ test.describe('子代理会话视图：滚动与 think 分离', () => {
       '（1）必须先调用 read 工具读取 资料库/README.md；（2）随后必须调用 write 提交一份简短摘要到 设计/世界观/摘要.md；' +
       '（3）禁止跳过工具调用直接回答；（4）最终回复不少于 800 字、至少分 8 个自然段，逐条展开世界观要点。'
 
+    // 发送前等待上一轮真正收口：子代理结果回灌会续起新一轮，此窗口内新消息只进待送达队列，
+    // R0 的 turn-status 前提不成立（排队是既定语义，不是缺陷；不等会把测试自己的时序当成产品失败）。
+    async function waitForIdle(): Promise<void> {
+      await expect.poll(async () => {
+        const runningCards = await page.locator('.sub-agent-card[data-state="running"]').count()
+        const statusRow = await page.locator('.chat-message-list .turn-status').count()
+        return runningCards + statusRow
+      }, { timeout: 600_000, intervals: [2_000] }).toBe(0)
+    }
+
     async function sendTurn(text: string): Promise<'ok' | 'retry'> {
+      await waitForIdle()
       // 发送前记录卡片数量：只读取本轮新增的卡片，避免命中上一轮的陈旧卡片（假阳性）
       const before = await page.locator('.sub-agent-card').count()
       await page.locator('.workspace-panel .chat-textarea textarea').fill(text)

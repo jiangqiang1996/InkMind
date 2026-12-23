@@ -35,6 +35,22 @@ describe('buildSearchSource', () => {
     // 纯文本模式里这些字符会被转义，不构成量词
     expect(buildSearchSource('(a+)+', {})).toBe('\\(a\\+\\)\\+')
   })
+
+  it('重叠交替与相邻量词（灾难性/多项式回溯形态）：正则模式拒绝', () => {
+    for (const query of ['(a|aa)+', '(?:a|aa)+', '(?<x>a|aa)+', '(foo|foobar)*', 'a*a*', '.*.*', '\\w+\\w*']) {
+      expect(() => buildSearchSource(query, { regex: true }), query).toThrow(/高风险回溯形态/)
+    }
+  })
+
+  it('普通交替与不同原子的量词不被误杀', () => {
+    for (const query of [
+      '(foo|bar)+', '(ab|cd)*', 'a+b+', '(?:甲|乙)',
+      // 组体内的转义与字符类：`|`、`)` 在类内不切分支/不闭合组
+      '(a\\|b|ab)+', '([a|b]|cc)+', '(a\\)b)+', '([)]a)+',
+    ]) {
+      expect(buildSearchSource(query, { regex: true }), query).toBe(query)
+    }
+  })
 })
 
 describe('buildSearchRegExp', () => {

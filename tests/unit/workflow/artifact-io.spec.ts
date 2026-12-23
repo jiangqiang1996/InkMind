@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../../helpers/cleanup.js'
-import { C } from '../../../src/shared/app-config.js'
+import { C, setAppConstants } from '../../../src/shared/app-config.js'
 
 const fsControl = vi.hoisted(() => ({
   statError: null as NodeJS.ErrnoException | null,
@@ -169,6 +169,48 @@ describe('readArtifactFacts', () => {
     const failedDigest = await snapshotWorkspaceFiles(cwd, ['集纲/'])
     expect(failedDigest.get('集纲/')).toMatch(/^[a-f0-9]{64}$/)
     expect(failedDigest.get('集纲/')).not.toBe(okDigest.get('集纲/'))
+  })
+
+  it('目录快照受条目预算约束：预算内变化可见、预算外不再全量哈希、新增条目仍改变摘要', async () => {
+    await mkdir(join(cwd, '集纲'), { recursive: true })
+    for (const name of ['a.md', 'b.md', 'c.md', 'd.md']) await writeFile(join(cwd, '集纲', name), name, 'utf-8')
+    const factory = C()
+    setAppConstants({ ...factory, limits: { ...factory.limits, artifactDigestMaxEntries: 2, artifactDigestMaxDepth: 16 } })
+    try {
+      const first = await snapshotWorkspaceFiles(cwd, ['集纲/'])
+      // 排序后前两个在预算内：内容修改改变摘要
+      await writeFile(join(cwd, '集纲', 'a.md'), 'changed', 'utf-8')
+      const afterFirstEdit = await snapshotWorkspaceFiles(cwd, ['集纲/'])
+      expect(afterFirstEdit.get('集纲/')).not.toBe(first.get('集纲/'))
+      // 预算外条目不再哈希：内容修改不改变摘要（有界工作的直接证据）
+      await writeFile(join(cwd, '集纲', 'd.md'), 'changed-beyond-budget', 'utf-8')
+      const afterBeyondEdit = await snapshotWorkspaceFiles(cwd, ['集纲/'])
+      expect(afterBeyondEdit.get('集纲/')).toBe(afterFirstEdit.get('集纲/'))
+      // 截断标记带该层条目数：预算外新增条目仍能被感知
+      await writeFile(join(cwd, '集纲', 'e.md'), 'new', 'utf-8')
+      expect((await snapshotWorkspaceFiles(cwd, ['集纲/'])).get('集纲/')).not.toBe(afterBeyondEdit.get('集纲/'))
+    } finally {
+      setAppConstants(factory)
+    }
+  })
+
+  it('目录快照受深度预算约束：超深子树以标记收口，快照稳定不抛', async () => {
+    let dir = join(cwd, '深')
+    await mkdir(dir, { recursive: true })
+    for (let i = 0; i < 4; i += 1) {
+      dir = join(dir, `层${i}`)
+      await mkdir(dir)
+    }
+    await writeFile(join(dir, '底部.md'), 'x', 'utf-8')
+    const factory = C()
+    setAppConstants({ ...factory, limits: { ...factory.limits, artifactDigestMaxDepth: 1 } })
+    try {
+      const first = await snapshotWorkspaceFiles(cwd, ['深/'])
+      expect(first.get('深/')).toMatch(/^[a-f0-9]{64}$/)
+      expect(await snapshotWorkspaceFiles(cwd, ['深/'])).toEqual(first)
+    } finally {
+      setAppConstants(factory)
+    }
   })
 
   it('反斜杠路径按 POSIX 归一后可正确读取', async () => {
