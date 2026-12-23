@@ -315,6 +315,41 @@ describe('外部驱动模式能力集', () => {
     expect(flavor.inspection?.mode).toBe('flavor')
   })
 
+  it('export_script：单集与全剧真实导出 TXT/HTML，参数裁决与默认输出目录', async () => {
+    const screenplay = await tool('create_screenplay').run({ name: '剧本导出书' }) as { novelId: string; novelPath: string }
+    const d = C().dirNames
+    const scriptDir = join(screenplay.novelPath, d.screenplayBody)
+    await mkdir(scriptDir, { recursive: true })
+    await writeFile(join(scriptDir, '0001-夜雨.script'), '〔集〕第1集 夜雨\n\n场1 内景 老宅 夜\n人物：沈砚\n> 雨点砸在窗棂上。\n沈砚（低声）：把灯点上。\n', 'utf-8')
+    await writeFile(join(scriptDir, '0002-回声.script'), '〔集〕第2集 回声\n\n场1 内景 书房 日\n人物：顾秋\n顾秋：有人吗？\n', 'utf-8')
+
+    // 单集 TXT：显式绝对输出路径
+    const txtPath = join(screenplay.novelPath, '导出', '单集.txt')
+    const txt = await tool('export_script').run({
+      novelId: screenplay.novelId, format: 'txt', path: '剧本/0001-夜雨.script', outputPath: txtPath,
+    }) as { ok: boolean; path: string; format: string; episodeCount: number; bytes: number }
+    expect(txt).toMatchObject({ ok: true, path: txtPath, format: 'txt', episodeCount: 1 })
+    expect(txt.bytes).toBeGreaterThan(0)
+    expect(await readFile(txtPath, 'utf-8')).toContain('沈砚（低声）：把灯点上。')
+
+    // 全剧 HTML：缺省输出到 <作品目录>/导出/，两集合并
+    const html = await tool('export_script').run({ novelId: screenplay.novelId, format: 'html', all: true }) as {
+      path: string
+      episodeCount: number
+    }
+    expect(html.episodeCount).toBe(2)
+    expect(html.path.startsWith(join(screenplay.novelPath, '导出'))).toBe(true)
+    expect(await readFile(html.path, 'utf-8')).toContain('第2集 回声')
+
+    // 参数裁决：path/all 二选一、格式白名单、作品必须存在、路径不得越出作品目录
+    await expect(tool('export_script').run({ novelId: screenplay.novelId, format: 'txt' })).rejects.toThrow('path 与 all 只能二选一')
+    await expect(tool('export_script').run({ novelId: screenplay.novelId, format: 'epub', all: true })).rejects.toThrow('format')
+    await expect(tool('export_script').run({ novelId: 'not-exist', format: 'txt', all: true })).rejects.toThrow('作品不存在')
+    await expect(tool('export_script').run({
+      novelId: screenplay.novelId, format: 'txt', path: join(tmpdir(), '0001-越界.script'),
+    })).rejects.toThrow('必须位于作品目录内')
+  })
+
   it('小说清单按最近打开倒序（lastOpenedAt 不同）', async () => {
     const recordsPath = join(root, '.inkmind', 'app.json')
     const doc = JSON.parse(await readFile(recordsPath, 'utf-8')) as { novels: Array<{ id: string; lastOpenedAt: string | null }> }

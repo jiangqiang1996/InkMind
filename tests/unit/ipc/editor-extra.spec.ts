@@ -28,12 +28,25 @@ const pdfBehavior = vi.hoisted(() => ({
   printToPDF: (): Promise<Buffer> => Promise.resolve(Buffer.from('%PDF-1.4 test')),
   printStarted: () => undefined as void,
 }))
+const appListeners = vi.hoisted(() => new Map<string, Array<(...args: unknown[]) => void>>())
 
 vi.mock('electron', () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: IpcHandler) => {
       handlers.set(channel, handler)
     })
+  },
+  // 子进程崩溃快速失败（打印合成器）：app.on/removeListener 记录监听器供用例注入崩溃事件
+  app: {
+    on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+      const list = appListeners.get(event) ?? []
+      list.push(listener)
+      appListeners.set(event, list)
+    }),
+    removeListener: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+      const list = appListeners.get(event) ?? []
+      appListeners.set(event, list.filter(item => item !== listener))
+    }),
   },
   // PDF 导出车道：隐藏窗口加载临时 HTML 后 printToPDF；行为经 pdfBehavior 注入异常/超时
   BrowserWindow: class {
@@ -1233,6 +1246,19 @@ describe('registerEditorIpc 补充覆盖', () => {
         pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
         pdfBehavior.printStarted = () => undefined
       }
+
+      // 打印合成器 utility 子进程崩溃：立即以中文原因失败，不等满超时（崩溃后 printToPDF 永不返回）
+      pdfBehavior.printToPDF = () => new Promise(() => {})
+      const crashPending = handler({ sender: {} }, { path: SCRIPT_REL, format: 'pdf' }) as Promise<unknown>
+      let crashListener: ((...args: unknown[]) => void) | undefined
+      for (let i = 0; i < 400 && !crashListener; i++) {
+        await new Promise(resolve => realSetTimeout(resolve, 5))
+        crashListener = appListeners.get('child-process-gone')?.at(-1)
+      }
+      expect(crashListener).toBeTypeOf('function')
+      crashListener?.({}, { type: 'Utility', reason: 'crashed', exitCode: 9 })
+      await expect(crashPending).rejects.toThrow('打印服务异常退出')
+      pdfBehavior.printToPDF = () => Promise.resolve(Buffer.from('%PDF-1.4 test'))
 
       // 临时目录清理失败：finally 的 rm(...).catch 吞掉，不影响成功结果
       mockFsRm.mockImplementation((...args: unknown[]) => {

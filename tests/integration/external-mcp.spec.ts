@@ -121,7 +121,7 @@ describe('外部驱动模式（同一端点、无内置模型）', () => {
     const client = await connect()
     const tools = await client.listTools()
     const names = tools.tools.map(tool => tool.name)
-    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'get_writing_params', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script']) {
+    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'get_writing_params', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script', 'export_script']) {
       expect(names, expected).toContain(expected)
     }
     for (const forbidden of ['chat', 'write_file', 'read_file', 'list_versions', 'rollback_version']) {

@@ -4413,14 +4413,17 @@ describe('工具绑定解析失败', () => {
 // 官方 workflow 编排栈与 dsh 插件目录（引导期挂载分支）
 // ============================================================
 describe('Electron 子进程环境', () => {
-  it('引导期设置 ELECTRON_RUN_AS_NODE：Electron 主进程子进程以 Node 模式执行 runner', async () => {
+  it('引导期不常驻 ELECTRON_RUN_AS_NODE：只在 spawn 窗口内提供，不污染 Electron 自己的 utility 子进程', async () => {
     standardEnv()
     const versions = process.versions as unknown as Record<string, string | undefined>
     const before = versions.electron
     versions.electron = '44.0.0'
     try {
+      delete process.env.ELECTRON_RUN_AS_NODE
       await getDshRuntime(nextDir())
-      expect(process.env.ELECTRON_RUN_AS_NODE).toBe('1')
+      // 常驻会让 Chromium 之后惰性拉起的打印合成器继承该变量并以 exit 9 崩溃（printToPDF 永不返回）；
+      // runner 所需的 Node 语义由 ElectronSubprocessRuntime.spawn 的同步窗口提供（见 electron-subprocess-runtime 单测）
+      expect(process.env.ELECTRON_RUN_AS_NODE).toBeUndefined()
     } finally {
       if (before === undefined) delete versions.electron
       else versions.electron = before

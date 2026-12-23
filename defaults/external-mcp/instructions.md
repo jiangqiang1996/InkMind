@@ -38,6 +38,7 @@
 - 跨类型转换参考：`create_screenplay({ sourceNovelId })`（小说→剧本） / `create_novel({ kind: "novel", sourceNovelId })`（剧本→小说），源项目只读
 - 作品布局与 AGENTS.md：`get_novel_layout` / `get_instructions`
 - 剧本事务：`script`（write/patch/inspect）
+- 剧本导出（TXT/HTML/PDF，单集或全剧）：`export_script`
 - 章节事务：`chapter_write` / `chapter_patch`
 - 工作空间布局与工作区说明：`get_workspace_layout`
 - 写作参数与区间：`get_writing_params`（写入/核对前直接读取）；`plan_chapter` / `validate_file` / `count_words` / `script inspect` 回执自动按同一 JSON 核对
