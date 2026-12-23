@@ -6,7 +6,7 @@
       :assistant-open="assistant.panelOpen"
       :assistant-badge="fabBadgeCount"
       :create-label="store.listKind === 'screenplay' ? LIST_UI.header.createScreenplayLabel : LIST_UI.header.createNovelLabel"
-      :show-import="store.listKind === 'novel'"
+      :show-external-import="store.listKind === 'novel'"
       @create-novel="handleCreate"
       @import-novel="handleImport"
       @import-external="handleImportExternal"

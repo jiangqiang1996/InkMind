@@ -144,6 +144,18 @@ test.describe('头部导入单一入口', () => {
     await ctx.page.keyboard.press('Escape')
   })
 
+  test('剧本页签同样有导入入口，只保留作品包来源', async () => {
+    await ctx.page.getByTestId('list-kind-tab-screenplay').click()
+    // 包导入两页签共用（包内 manifest 自带作品类型），不再按小说页签隐藏整个入口
+    await expect(ctx.page.locator('.app-header').getByTestId('header-import-btn')).toBeVisible()
+    await ctx.page.getByTestId('header-import-btn').click()
+    await expect(ctx.page.getByTestId('header-import-novel-btn')).toBeVisible()
+    // 外部稿件导入只服务小说：剧本页签不出现该来源
+    await expect(ctx.page.getByTestId('header-import-external-btn')).toHaveCount(0)
+    await ctx.page.keyboard.press('Escape')
+    await ctx.page.getByTestId('list-kind-tab-novel').click()
+  })
+
   test('选「导入外部小说」唤起外部导入弹窗', async () => {
     await importViaHeader(ctx.page, 'external')
     const dialog = ctx.page.getByTestId('import-dialog')

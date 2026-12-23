@@ -30,12 +30,10 @@
       <n-button type="primary" data-testid="header-create-novel-btn" @click="emit('createNovel')">
         {{ createLabel || HEADER.createNovelLabel }}
       </n-button>
-      <!-- 导入单一入口 + 来源下拉：原先「导入小说」「导入外部小说」两枚同权重按钮并排，
-           两个「导入」并列时用户无从判断该点哪个（一个恢复本软件导出的包，一个导入外部稿件）。
-           收成一个入口后，来源选择落在「已决定导入」的下一步，头部也让位给内容。
+      <!-- 导入单一入口 + 来源下拉：小说/剧本共用同一个导入能力（包内 manifest 自带作品类型），
+           外部稿件导入只服务小说，选项按当前页签过滤。
            受控开合（不设 trigger）：开合与派发都在本组件内显式完成，见 importOptions 上方注释 -->
       <n-dropdown
-        v-if="showImport !== false"
         :show="importMenuOpen"
         :options="importOptions"
         placement="bottom-end"
@@ -54,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { h, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import { MessageCircle } from '@vicons/tabler'
 import type { DropdownOption } from 'naive-ui'
 import { C } from '@shared/app-config'
@@ -74,11 +72,11 @@ interface Props {
   assistantBadge?: number
   /** 新建按钮文案（小说/剧本列表各自显示「新建小说」「新建剧本」） */
   createLabel?: string
-  /** 是否显示导入入口（剧本列表不引入小说导入流程） */
-  showImport?: boolean
+  /** 是否显示「导入外部小说」来源（外部稿件导入只服务小说；作品包导入两页签共用） */
+  showExternalImport?: boolean
 }
 
-withDefaults(defineProps<Props>(), { importing: false, assistantOpen: false, assistantBadge: 0 })
+const props = withDefaults(defineProps<Props>(), { importing: false, assistantOpen: false, assistantBadge: 0, showExternalImport: true })
 
 const emit = defineEmits<{
   createNovel: []
@@ -113,42 +111,42 @@ function pickImportSource(source: ImportSourceKey): void {
  * 在选择前就说清差别。选项节点自带 data-testid，e2e 直接命中节点而不必依赖文案字面量。
  * render 型选项在 naive 侧落成裸 div（无选项类名），内衬与悬停态由 global.scss 的 .import-option 给全。
  */
-const importOptions: DropdownOption[] = [
-  {
-    type: 'render',
-    key: 'package',
-    render: () => h(
-      'button',
-      {
-        type: 'button',
-        class: 'import-option',
-        'data-testid': 'header-import-novel-btn',
-        onClick: () => pickImportSource('package'),
-      },
-      [
-        h('span', { class: 'import-option-label' }, HEADER.importPackageLabel),
-        h('span', { class: 'import-option-desc' }, HEADER.importPackageDesc),
-      ],
-    ),
-  },
-  {
-    type: 'render',
-    key: 'external',
-    render: () => h(
-      'button',
-      {
-        type: 'button',
-        class: 'import-option',
-        'data-testid': 'header-import-external-btn',
-        onClick: () => pickImportSource('external'),
-      },
-      [
-        h('span', { class: 'import-option-label' }, HEADER.importExternalLabel),
-        h('span', { class: 'import-option-desc' }, HEADER.importExternalDesc),
-      ],
-    ),
-  },
-]
+const packageOption: DropdownOption = {
+  type: 'render',
+  key: 'package',
+  render: () => h(
+    'button',
+    {
+      type: 'button',
+      class: 'import-option',
+      'data-testid': 'header-import-novel-btn',
+      onClick: () => pickImportSource('package'),
+    },
+    [
+      h('span', { class: 'import-option-label' }, HEADER.importPackageLabel),
+      h('span', { class: 'import-option-desc' }, HEADER.importPackageDesc),
+    ],
+  ),
+}
+const externalOption: DropdownOption = {
+  type: 'render',
+  key: 'external',
+  render: () => h(
+    'button',
+    {
+      type: 'button',
+      class: 'import-option',
+      'data-testid': 'header-import-external-btn',
+      onClick: () => pickImportSource('external'),
+    },
+    [
+      h('span', { class: 'import-option-label' }, HEADER.importExternalLabel),
+      h('span', { class: 'import-option-desc' }, HEADER.importExternalDesc),
+    ],
+  ),
+}
+/** 来源选项：包导入两页签共用；外部稿件导入只服务小说 */
+const importOptions = computed<DropdownOption[]>(() => props.showExternalImport ? [packageOption, externalOption] : [packageOption])
 </script>
 
 <style scoped>

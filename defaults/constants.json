@@ -1835,9 +1835,9 @@
       "episodesLabel": "总集数"
     },
     "header": {
-      "importTriggerLabel": "导入小说",
-      "importPackageLabel": "导入墨灵小说包",
-      "importPackageDesc": "从墨灵导出的 zip 包恢复一部作品",
+      "importTriggerLabel": "导入",
+      "importPackageLabel": "导入墨灵作品包",
+      "importPackageDesc": "从墨灵导出的 zip 包恢复一部小说或剧本",
       "importExternalLabel": "导入外部小说",
       "importExternalDesc": "从 txt、docx、epub 等外部稿件导入",
       "createNovelLabel": "新建小说",
@@ -2418,7 +2418,7 @@
     "novelFilterName": "墨灵小说导出包",
     "settingsFilterName": "墨灵设置导出包",
     "settingsDefaultNamePrefix": "InkMind-设置",
-    "importDefaultNovelName": "导入小说",
+    "importDefaultNovelName": "导入作品",
     "fileNameSanitize": {
       "illegalChars": {
         "pattern": "[<>:\"/\\\\|?*\\u0000-\\u001F]",

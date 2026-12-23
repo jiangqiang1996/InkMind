@@ -218,7 +218,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  /** 从 zip 包导入小说（打开对话框由主进程弹出）：成功后刷新列表。
+  /** 从 zip 包导入作品（小说/剧本共用，类型由包内 manifest 决定；打开对话框由主进程弹出）：成功后刷新列表。
    *  取消静默返回；renamedFrom 非空 = manifest 书名含非法字符被回退为合法展示名（书号解耦后同名直接放行，无派生） */
   async function importNovel() {
     if (importing.value) return
@@ -230,10 +230,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const renamed = result.renamedFrom
         ? `（原名「${result.renamedFrom}」含非法字符，已回退）`
         : ''
-      discreteMessage.success(`已导入小说：${result.novel.name}${renamed}`)
+      // 包内 manifest 自带作品类型：同一导入功能同时服务小说与剧本，提示按实际类型称呼
+      const kindLabel = result.novel.kind === 'screenplay' ? '剧本' : '小说'
+      discreteMessage.success(`已导入${kindLabel}：${result.novel.name}${renamed}`)
       await loadNovels({ silent: true })
     } catch (e) {
-      discreteMessage.error(describeThrown(e, '导入小说失败'))
+      discreteMessage.error(describeThrown(e, '导入作品失败'))
     } finally {
       importing.value = false
     }
