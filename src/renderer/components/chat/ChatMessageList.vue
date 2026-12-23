@@ -85,14 +85,8 @@
         @select="handleMenuSelect"
         @close="closeMessageMenu"
       />
-      <!-- 本轮运行指示（DeepSeek Harness RunningStatus）：鲸尾图标 + 微光「思考中，用时 X ···」 -->
-      <div v-if="isTurnRunning" class="turn-status" role="status" aria-live="polite">
-        <span class="visually-hidden">思考中</span>
-        <svg class="turn-status-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <span class="turn-status-text text-shimmer" aria-hidden="true">{{ turnStatusText }}</span>
-      </div>
+      <!-- 本轮运行指示：独立 RunningStatus 组件自持时钟，分隔线随上一可见行类型显隐 -->
+      <RunningStatus v-if="isTurnRunning" :start-time="turnStartedAt" :divider="runningDivider" />
       <!-- 脱锚后的悬浮「回到底部」：sticky 零高锚点不占内容流，按钮浮于列表底部居中；
            z-index 仅在列表内部层叠（输入区是容器外的 flex 兄弟，几何上不重叠不被遮挡） -->
       <div v-if="!isAtBottom" class="scroll-bottom-anchor">
@@ -112,12 +106,12 @@ import type { GlobalActionCard as GlobalActionCardType } from '@shared/types/glo
 import type { AgentSuggestionConfig } from '@shared/agent-suggestions'
 import ChatMessage from './ChatMessage.vue'
 import ChatMessageMenu from './ChatMessageMenu.vue'
+import RunningStatus from './RunningStatus.vue'
 import GlobalActionCard from '../workspace/GlobalActionCard.vue'
 import type { ChatMenuActionKey, ChatMessageMenuItem } from './message-menu-items'
 import SubSessionView from './cards/SubSessionView.vue'
 import CompactionCard from './cards/CompactionCard.vue'
 import { isScrollAtBottom } from '../../utils/chat-scroll'
-import { formatRunDuration } from '../../utils/chat-cards'
 import { copyMessageText } from '../../utils/chat-copy'
 import { useContextMenuCoordinator } from '../../composables/useContextMenuCoordinator'
 import { toolSignature } from './tool-signature'
@@ -336,35 +330,25 @@ const isStreamingMessage = (message: ChatMessageType): boolean => {
 // ── 本轮运行指示（对齐 DeepSeek Harness RunningStatus）──
 const isTurnRunning = computed(() => props.chatState === 'sending' || props.chatState === 'streaming')
 
-// 运行计时锚定本轮开始；运行指示始终展示自本轮开始以来的用时（最小 1 秒，整秒刷新）
+// 运行计时锚定本轮开始：耗时由 RunningStatus 自持时钟整秒刷新，父列表不因跳秒整体重渲染
 const turnStartedAt = ref<number | null>(null)
-const elapsedMs = ref(0)
-let clockTimer: ReturnType<typeof setInterval> | null = null
-// immediate：流式进行中挂载（如悬浮窗重开）时同样启动计时，避免时钟等到下次状态跳变
+// immediate：流式进行中挂载（如悬浮窗重开）时同样锚定开始时间，避免等到下次状态跳变
 watch(isTurnRunning, running => {
-  if (running) {
-    turnStartedAt.value = Date.now()
-    elapsedMs.value = 0
-    // 防御性清除：避免异常状态下重复进入 running 分支导致定时器泄漏
-    if (clockTimer) clearInterval(clockTimer)
-    clockTimer = setInterval(() => {
-      if (turnStartedAt.value) elapsedMs.value = Date.now() - turnStartedAt.value
-    }, 1000)
-  } else {
-    turnStartedAt.value = null
-    if (clockTimer) {
-      clearInterval(clockTimer)
-      clockTimer = null
-    }
-  }
+  turnStartedAt.value = running ? Date.now() : null
 }, { immediate: true })
-onUnmounted(() => {
-  if (clockTimer) clearInterval(clockTimer)
-  if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
+// 分隔线（Harness runningDivider）：状态行上方最近一条可见消息是助手产出而非用户输入时显示。
+// pending 插话气泡在 harness 中不参与判定，此处同样跳过。
+const runningDivider = computed(() => {
+  for (let index = props.messages.length - 1; index >= 0; index--) {
+    const message = props.messages[index]
+    if (message.pending) continue
+    return message.role === 'assistant'
+      && Boolean(message.content || message.timeline?.length || message.toolEvents?.length || message.subSessions?.length || message.fileChanges?.length)
+  }
+  return false
 })
-const turnStatusText = computed(() => {
-  if (turnStartedAt.value === null) return '思考中'
-  return `思考中，用时 ${formatRunDuration(Math.max(1000, elapsedMs.value))} ···`
+onUnmounted(() => {
+  if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
 })
 
 const scrollToBottom = () => {

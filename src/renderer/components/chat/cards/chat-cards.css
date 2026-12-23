@@ -124,17 +124,42 @@
 
 /* ── 本轮执行标识（对齐 Harness RunningStatus：深蓝主题色 + 鲸尾 + 微光耗时行） ── */
 .turn-status {
-  align-self: flex-start;
+  position: relative;
+  align-self: stretch;
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   margin-top: 4px;
   color: var(--ink-accent);
   font-size: var(--ink-fs-base);
   line-height: 22px;
   user-select: none;
+}
+/* 轮次停止运行但尚未收口：保留占位，不显示不播报（Harness .running[data-holding]） */
+.turn-status[data-holding] { visibility: hidden; opacity: 0; }
+/* 分隔线画在状态行上方的偏移内，显隐不改变行高（Harness .runningDivider） */
+.turn-status-divider {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 0.5px;
+  background: color-mix(in srgb, var(--ink-line-strong) 75%, var(--ink-line));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.turn-status-divider[data-visible] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .turn-status-divider { transition: none; }
+}
+.turn-status-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
 }
 .turn-status-icon {
   display: inline-flex;
@@ -143,6 +168,8 @@
   height: 14px;
   align-items: center;
   justify-content: center;
+  contain: strict;
+  overflow: hidden;
 }
 .turn-status-text { min-width: 0; font-variant-numeric: tabular-nums; }
 

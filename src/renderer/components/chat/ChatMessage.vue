@@ -72,10 +72,11 @@
                - 运行中显示过程组头（实时活动/类别摘要），组正文默认收起；
                - 整轮正常完成后过程折叠到顶部「已完成 / 已完成，用时 X」控件，所有回复始终可见；
                - 失败/中止保持过程展开（不可折叠）。 -->
-          <div class="assistant-flow">
+          <div ref="flowRef" class="assistant-flow">
             <template v-if="showTurnProcess">
               <span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ turnProcessAnnouncement }}</span>
               <button
+                ref="turnProcessRef"
                 type="button"
                 class="turn-process"
                 :data-open="turnProcessExpanded || undefined"
@@ -267,8 +268,17 @@ const canToggleTurnProcess = computed(() => turnClosed.value && hasProcessConten
 
 /** 手动/自动收起整轮时重置内部组与推理/工具开合（Harness：关闭整轮重置内部披露状态）。 */
 const processEpoch = ref(0)
+const flowRef = ref<HTMLElement | null>(null)
+const turnProcessRef = ref<HTMLButtonElement | null>(null)
 watch(hideProcess, hidden => {
-  if (hidden) processEpoch.value += 1
+  if (!hidden) return
+  processEpoch.value += 1
+  // 焦点回收（Harness：关闭整轮把焦点交还过程控件）：
+  // 自动收起时焦点可能停在即将隐藏的推理/工具控件上，移到仍可见的整轮控件，避免焦点落入 hidden 子树。
+  const active = document.activeElement as HTMLElement | null
+  if (active && flowRef.value?.contains(active) && active !== turnProcessRef.value) {
+    void nextTick(() => turnProcessRef.value?.focus())
+  }
 })
 
 function toggleTurnProcess(): void {
