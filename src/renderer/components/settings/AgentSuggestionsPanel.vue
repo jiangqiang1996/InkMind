@@ -281,11 +281,27 @@ async function handleSave() {
 // 无谓的整表重建，避免重载回填的重建落在用户正在编辑的草稿上）。
 // 面板进入必经设置窗口导航守卫（dirty 确认），draft 必为干净态。
 let unsubscribeConfigChanged: (() => void) | undefined
-/** 加载注册表并在表内缺键时重载建议表（新注册的代理即拿到可编辑的出厂种子） */
+/** 草稿有未保存编辑时被推迟的建议表重载（见 syncCustomAgentsAndTable） */
+let pendingTableReload = false
+/** 加载注册表并在表内缺键时重载建议表（新注册的代理即拿到可编辑的出厂种子）。
+ *  草稿有未保存编辑时推迟重载：source watcher 会整表重建草稿，正在编辑的内容将丢失；
+ *  保存/恢复默认让草稿转净后由下方 watcher 补跑。 */
 async function syncCustomAgentsAndTable(): Promise<void> {
   await customAgents.load()
-  if (customAgents.agents.some(agent => !(agent.id in store.suggestions))) void store.reload()
+  if (!customAgents.agents.some(agent => !(agent.id in store.suggestions))) {
+    pendingTableReload = false
+    return
+  }
+  if (dirty.value) {
+    pendingTableReload = true
+    return
+  }
+  pendingTableReload = false
+  void store.reload()
 }
+watch(dirty, value => {
+  if (!value && pendingTableReload) void syncCustomAgentsAndTable()
+})
 onMounted(() => {
   void syncCustomAgentsAndTable()
   unsubscribeConfigChanged = window.inkmind.settings.onRendererConfigChanged(payload => {

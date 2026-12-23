@@ -1,15 +1,12 @@
 // 工作流参数：定义校验、运行值收敛与 {{key}} 占位符解析（主进程/渲染层共用纯函数真源）。
 // 参数是流水线的对外输入（如选题、风格、目标字数）；节点指令与写入路径只是消费方。
 import { C, compiledRegex } from '../app-config.js'
+import { isRecord } from '../record.js'
 import type { WorkflowParameter } from '../types/workflow.js'
 import { WORKFLOW_RESERVED_PARAMETER_KEYS } from '../types/workflow.js'
 
 /** 占位符词法：{{key}}，key 与参数定义同一把尺（safeIdPattern） */
 const PLACEHOLDER_PATTERN = /\{\{([A-Za-z0-9_-]{1,128})\}\}/g
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
 
 function optionalText(value: unknown, max: number): string | undefined {
   if (value === undefined || value === null) return undefined

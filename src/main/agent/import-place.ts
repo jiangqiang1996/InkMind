@@ -143,6 +143,11 @@ function cleanLabel(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
 }
 
+/** 搬运计划章号上限：章号用于文件排序与 1..max 连续性核对，无限值会让一次
+ *  合法整数校验通过后按 1..max 线性展开（10 亿章 = 主进程卡死/数 GB 数组）。
+ *  十万章远超任何真实作品，超出即视为计划非法。 */
+export const IMPORT_CHAPTER_INDEX_LIMIT = 100_000
+
 function normalizeChapters(value: unknown): ImportPlanChapter[] | null {
   if (value === undefined) return []
   if (!Array.isArray(value)) return null
@@ -152,7 +157,11 @@ function normalizeChapters(value: unknown): ImportPlanChapter[] | null {
     const entry = item as Record<string, unknown>
     const title = typeof entry.title === 'string' ? cleanLabel(entry.title) : ''
     if (!title) return null
-    const index = typeof entry.index === 'number' && Number.isSafeInteger(entry.index) && entry.index > 0 ? entry.index : undefined
+    const index = typeof entry.index === 'number' && Number.isSafeInteger(entry.index) && entry.index > 0 && entry.index <= IMPORT_CHAPTER_INDEX_LIMIT
+      ? entry.index
+      : undefined
+    // 章号超上限是计划级错误（后续按 1..max 展开会卡死主进程），不是可忽略的单条坏字段
+    if (typeof entry.index === 'number' && entry.index > IMPORT_CHAPTER_INDEX_LIMIT) return null
     const volume = typeof entry.volume === 'string' ? cleanLabel(entry.volume) || null : null
     const source = typeof entry.source === 'string' && entry.source.trim() ? entry.source.trim() : undefined
     const startLine = typeof entry.startLine === 'number' && Number.isSafeInteger(entry.startLine) && entry.startLine > 0 ? entry.startLine : undefined
@@ -383,6 +392,20 @@ export async function placeImportPlan(input: PlaceInput): Promise<PlaceOutcome> 
     }
     // 重跑只允许覆盖「上次导入落盘、且其后未被修改」的同一目标；用户改过的章节拒绝覆盖
     if (previousContent !== null && priorPlaced.get(bodyPath) !== sha256Hex(previousContent)) {
+      // 上次搬运中途退出（写盘成功、台账尚未落盘）后的重跑：磁盘内容恰好等于本计划将写入的内容，
+      // 说明这一章已经搬过，补记成功继续，而不是把用户永久卡在「目标章节已存在」的死局
+      if (!priorPlaced.has(bodyPath) && previousContent === prepared.content) {
+        outcome.chapters.push({
+          index,
+          bodyPath,
+          source,
+          startLine,
+          endLine,
+          sha256: sha256Hex(previousContent),
+          bytes: Buffer.byteLength(previousContent, 'utf8'),
+        })
+        continue
+      }
       outcome.failed.push({
         index,
         reason: priorPlaced.has(bodyPath)

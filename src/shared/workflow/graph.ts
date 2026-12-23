@@ -2,6 +2,7 @@
 import { C, compiledRegex } from '../app-config.js'
 import { INKMIND_DIR } from '../protocol.js'
 import { isSafeRelativePath, normalizePathSegmentForCompare } from '../rel-path.js'
+import { isRecord } from '../record.js'
 import { agentIds } from '../types/agent.js'
 import type { WorkKind } from '../work-kind.js'
 import { WORKFLOW_ITEM_PLACEHOLDER } from '../types/workflow.js'
@@ -21,10 +22,6 @@ import type {
 export interface ParsedWorkflowGraph {
   graph: WorkflowGraph | null
   errors: string[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
 function nonEmptyString(value: unknown, max: number): value is string {

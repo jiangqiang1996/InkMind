@@ -55,7 +55,7 @@ import {
   workspaceRoot,
   type NovelLayout,
 } from './context.js'
-import { formatSpec, formatSpecKinds, type FormatSpecKind, type FormatSpecPurpose } from './format-specs.js'
+import { formatSpec, formatSpecKinds, formatSpecPurposes, type FormatSpecKind, type FormatSpecPurpose } from './format-specs.js'
 import { externalPromptNames, renderWorkflow } from './prompts.js'
 import { ToolCallError } from '../schema.js'
 import { externalAuthoringCapabilities } from '../../workspace-tools/authoring-capabilities.js'
@@ -806,6 +806,12 @@ async function checkBodyTextTool(args: Record<string, unknown>): Promise<unknown
 
 async function importNovelTool(args: Record<string, unknown>): Promise<unknown> {
   const sources = await resolveImportSources(args.sources)
+  // 存在性在本层逐条预检（resolveImportSources 只做形态/数量校验）：不存在的来源若照常置备，
+  // 会建出一本只有空台账的书，模型再去读候选表才发现什么都没有
+  for (const source of sources) {
+    const info = await stat(source).catch(() => null)
+    if (!info) throw new Error(`原稿路径不存在：${source}`)
+  }
   const taskId = newMcpTaskId()
   const staging = await stageImport(sources, { ownerTaskId: taskId })
   const context = await resolveNovelContext(staging.novelId)
@@ -916,7 +922,9 @@ async function getFormatSpecTool(args: Record<string, unknown>): Promise<unknown
     throw new Error(`kind 必须是：${formatSpecKinds.join(' / ')}`)
   }
   const novelId = typeof args.novelId === 'string' ? args.novelId.trim() : ''
-  const purpose = typeof args.purpose === 'string' ? args.purpose as FormatSpecPurpose : undefined
+  const purpose = typeof args.purpose === 'string' && (formatSpecPurposes as readonly string[]).includes(args.purpose)
+    ? args.purpose as FormatSpecPurpose
+    : undefined
   const name = typeof args.name === 'string' ? args.name : undefined
   const novelPath = novelId ? (await resolveNovelContext(novelId)).novelPath : undefined
   return formatSpec(kind as FormatSpecKind, { ...(novelPath ? { novelPath } : {}), ...(purpose ? { purpose } : {}), ...(name ? { name } : {}) })
@@ -1126,7 +1134,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     name: 'create_novel',
     title: '创建作品（小说/剧本）',
     description: '在工作空间创建一本新作品（标准目录 + 记录），不需要内置模型，也不写任何内容。返回 novelId、kind 与后续必须携带的上下文。'
-      + 'kind 可选 novel（缺省）或 screenplay；sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：只读源项目并把必要产物复制到新项目 资料库/来源参考/ 或 资料库/来源参考/，绝不修改源项目。',
+      + 'kind 可选 novel（缺省）或 screenplay；sourceNovelId 可选，为另一类型项目的 ID（新建剧本可基于已有小说，新建小说可基于已有剧本）：只读源项目并把必要产物复制到新项目的 资料库/来源参考/，绝不修改源项目。',
     parameters: {
       name: { type: 'string', description: '书名/剧本名（可留空）' },
       author: { type: 'string', description: '作者名（可留空）' },
@@ -1162,7 +1170,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     title: '读取作品布局',
     description: '返回指定作品的绝对目录、项目/全局 AGENTS.md、预设目录、下一章/集编号、卷目录、写作字数区间与导入原稿目录（按作品类型枚举对应目录与正文/剧本文件）。',
     parameters: {
-      novelId: { type: 'string', description: '作品 ID（必填；来自 list_novels / resolve_novel / create_novel / create_screenplay / import_novel）' },
+      novelId: { type: 'string', required: true, description: '作品 ID（必填；来自 list_novels / resolve_novel / create_novel / create_screenplay / import_novel）' },
     },
     mutation: 'direct',
     run: getNovelLayoutTool,
@@ -1209,7 +1217,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     parameters: {
       kind: { type: 'string', enum: [...formatSpecKinds], required: true, description: '格式种类' },
       novelId: { type: 'string', description: '小说 ID（提供时返回绝对目标目录）' },
-      purpose: { type: 'string', enum: ['worldview', 'character', 'outline', 'volume', 'chapter', 'research'], description: '用途（决定推荐目录）' },
+      purpose: { type: 'string', enum: [...formatSpecPurposes], description: '用途（决定推荐目录）' },
       name: { type: 'string', description: '示例文件名（不含扩展名）' },
     },
     mutation: 'direct',
@@ -1263,7 +1271,7 @@ export const externalCapabilities: readonly ToolCapability[] = [
     title: '整书字数统计',
     description: '统计整本书（或指定卷）的平台口径字数：总计、按卷聚合、逐章明细（有界）。字数口径与编辑器/发布一致（标题行计入）。',
     parameters: {
-      novelId: { type: 'string', description: '小说 ID（必填）' },
+      novelId: { type: 'string', required: true, description: '小说 ID（必填）' },
       volume: { type: 'string', description: '只统计该卷（可选；多卷大书建议按卷分批）' },
     },
     mutation: 'direct',

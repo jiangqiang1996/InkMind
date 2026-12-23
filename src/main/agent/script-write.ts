@@ -11,6 +11,7 @@ import { C } from '../../shared/app-config.js'
 import type { FileChangeSummary } from '../../shared/types/index.js'
 import {
   checkScriptRanges,
+  describeScriptRangeFailures,
   isScriptPath,
   normalizeScriptContent,
   parseScript,
@@ -22,7 +23,7 @@ import {
 import { hashString } from '../../shared/hash.js'
 import { inspectText, textIntegrityMessage } from '../../shared/text-integrity.js'
 import { loadVersionRepository } from './version-repository-loader.js'
-import { isWriteOkHistoryFailed } from './agent-write.js'
+import { historyFailureOf } from './history-failure.js'
 import { lineChanges } from './version-paths.js'
 import { resolveEntryAbsPath } from '../fs/file-ops.js'
 import { readTextIfExists } from '../fs/read-text.js'
@@ -65,29 +66,6 @@ function integrityReason(content: string): string | null {
   const findings = inspectText(content)
   if (findings.length === 0) return null
   return findings.map(textIntegrityMessage).join('；')
-}
-
-/** 版本历史部分成功（磁盘已写入、仅历史提交失败）：合成与正常写回一致的变更摘要，
- *  供调用方照常推送文件变更事件与回填观察台账，不把这次落盘当成「未写入」。 */
-function historyFailureOf(
-  error: unknown,
-  fallback: { filePath: string; before: string; after: string; taskId: string },
-): { fileChange: FileChangeSummary; message: string } | null {
-  if (!isWriteOkHistoryFailed(error)) return null
-  const message = error instanceof Error ? error.message : String(error)
-  const changes = lineChanges(fallback.before, fallback.after)
-  return {
-    fileChange: {
-      versionId: '',
-      filePath: fallback.filePath,
-      operation: 'replace',
-      addedLines: changes.addedLines,
-      removedLines: changes.removedLines,
-      lineChanges: changes.addedLines + changes.removedLines,
-      taskId: fallback.taskId,
-    },
-    message,
-  }
 }
 
 /** 补/刷新血缘指纹。整集重写（refreshSources）把来源指纹更新为当前源内容，重新改编后
@@ -316,5 +294,32 @@ export async function inspectScriptFile(
   }
   const doc = parseScript(content, { fileName: target.normalizedRel })
   return { ok: true, content, doc, range: checkScriptRanges(doc.stats, ranges ?? {}) }
+}
+
+/** `script` 工具写/补动作的对外回执：统计、区间核对与历史告警的统一投影（单一实现，两个调用方共用） */
+export function scriptReceipt(written: ScriptWriteResult): Record<string, unknown> {
+  const stats = written.stats
+  const notes: string[] = []
+  if (written.historyWarning) notes.push(written.historyWarning)
+  const rangeFailures = written.range ? describeScriptRangeFailures(written.range) : []
+  if (rangeFailures.length > 0) notes.push(...rangeFailures)
+  return {
+    filePath: written.filePath,
+    scenes: stats?.scenes ?? 0,
+    words: stats?.words ?? 0,
+    dialogueWords: stats?.dialogueWords ?? 0,
+    actionWords: stats?.actionWords ?? 0,
+    estimatedSeconds: stats?.estimatedSeconds ?? 0,
+    estimatedMinutes: stats?.estimatedMinutes ?? 0,
+    sceneDurations: stats?.sceneDurations ?? [],
+    characters: stats?.characters ?? [],
+    locations: stats?.locations ?? [],
+    range: written.range,
+    rangeFailures,
+    validation: { ok: written.range?.ok ?? true, formatOk: true, rangeOk: written.range?.ok ?? true, rangeFailures },
+    addedLines: written.addedLines,
+    removedLines: written.removedLines,
+    ...(notes.length ? { notes } : {}),
+  }
 }
 

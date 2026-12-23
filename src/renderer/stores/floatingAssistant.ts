@@ -22,7 +22,7 @@ import { discreteMessage, discreteWarnThrottled } from '../composables/discrete'
 import { C } from '@shared/app-config'
 import { describeThrown } from '../utils/errors'
 import { createModelPreview } from '../utils/model-preview'
-import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
+import { sessionThinkingOverride } from '@shared/model-thinking'
 import { createSessionModelLoader } from '../utils/session-model-loader'
 
 interface FloatingBinding {
@@ -209,7 +209,7 @@ export const useFloatingAssistantStore = defineStore('floatingAssistant', () => 
   function setSessionThinkingLevel(level: string | null): void {
     const path = boundPath.value
     if (!path) return
-    const next = level === null || level === THINKING_AUTO ? null : normalizeThinkingPreference(level)
+    const next = sessionThinkingOverride(level)
     if ((next ?? null) === (sessionThinkingLevels.value[path] ?? null)) return
     sessionThinkingLevels.value[path] = next
   }

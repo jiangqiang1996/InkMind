@@ -923,18 +923,20 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
       skipped.push({ name: entry, reason: `技能 ${skill.id} 安装失败：${describeError(e)}` })
       continue
     }
-    const targetState = assertCanonicalPathWithinRoot(agentDir, targetPath, { allowMissing: true, kind: 'any', blockConfig: false })
-    const hadExisting = targetState.exists
     const otherFormPath = join(skillsDir, isSingleFile ? skill.id : `${skill.id}.md`)
     const otherFormBackup = `${otherFormPath}.bak-${randomUUID()}`
+    let hadExisting = false
     let otherFormMoved = false
-    if (existsSync(otherFormPath)) {
-      assertCanonicalPathWithinRoot(agentDir, otherFormPath, { kind: 'any', blockConfig: false })
-      await rename(otherFormPath, otherFormBackup)
-      otherFormMoved = true
-    }
     let backupCreated = false
+    // 目标复核 / 跨形态移出 / 旧包备份 / 临时包提交全部纳入同一 try：
+    // 任一步失败都恢复旧包并清掉临时包，不留 .tmp 残留或「已装好但不广播」的半提交
     try {
+      hadExisting = assertCanonicalPathWithinRoot(agentDir, targetPath, { allowMissing: true, kind: 'any', blockConfig: false }).exists
+      if (existsSync(otherFormPath)) {
+        assertCanonicalPathWithinRoot(agentDir, otherFormPath, { kind: 'any', blockConfig: false })
+        await rename(otherFormPath, otherFormBackup)
+        otherFormMoved = true
+      }
       if (hadExisting) {
         await rename(targetPath, backupPath)
         backupCreated = true

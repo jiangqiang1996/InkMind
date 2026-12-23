@@ -34,10 +34,9 @@ import {
   discardChapterDraft,
   chapterDraftSnapshot,
   chapterDraftWriteTarget,
-  type ChapterPatchRange,
   type ChapterDraftOwner,
 } from '../agent/chapter-draft.js'
-import { writeWholeScript, patchScript, inspectScriptFile, type ScriptPatchRange } from '../agent/script-write.js'
+import { writeWholeScript, patchScript, inspectScriptFile, scriptReceipt, type ScriptPatchRange } from '../agent/script-write.js'
 import { resolveNovelTarget } from '../agent/novel-path.js'
 import { getNovelRecord, listNovelRecords } from '../fs/novel-ops.js'
 import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
@@ -175,45 +174,7 @@ async function owningProjectOf(absPath: string): Promise<{ cwd: string; relPath:
   return { cwd: record.path, relPath: normalizeRelInput(relative(record.path, absPath)) }
 }
 
-function scriptReceipt(written: Awaited<ReturnType<typeof writeWholeScript>>): Record<string, unknown> {
-  const stats = written.stats
-  const notes: string[] = []
-  if (written.historyWarning) notes.push(written.historyWarning)
-  const rangeFailures = written.range ? describeScriptRangeFailures(written.range) : []
-  if (rangeFailures.length > 0) notes.push(...rangeFailures)
-  return {
-    filePath: written.filePath,
-    scenes: stats?.scenes ?? 0,
-    words: stats?.words ?? 0,
-    dialogueWords: stats?.dialogueWords ?? 0,
-    actionWords: stats?.actionWords ?? 0,
-    estimatedSeconds: stats?.estimatedSeconds ?? 0,
-    estimatedMinutes: stats?.estimatedMinutes ?? 0,
-    sceneDurations: stats?.sceneDurations ?? [],
-    characters: stats?.characters ?? [],
-    locations: stats?.locations ?? [],
-    range: written.range,
-    rangeFailures,
-    validation: { ok: written.range?.ok ?? true, formatOk: true, rangeOk: written.range?.ok ?? true, rangeFailures },
-    addedLines: written.addedLines,
-    removedLines: written.removedLines,
-    ...(notes.length ? { notes } : {}),
-  }
-}
-
-function parseScriptPatches(raw: unknown): ScriptPatchRange[] {
-  if (!Array.isArray(raw)) throw new Error('patches 必须是补丁数组')
-  return raw.map((item, index) => {
-    const entry = item as { start_line?: unknown; end_line?: unknown; text?: unknown }
-    if (typeof entry?.start_line !== 'number' || typeof entry?.end_line !== 'number') {
-      throw new Error(`第 ${index + 1} 个补丁缺 start_line / end_line（1 起行号，含端点）`)
-    }
-    if (typeof entry.text !== 'string') throw new Error(`第 ${index + 1} 个补丁缺 text`)
-    return { startLine: entry.start_line, endLine: entry.end_line, text: entry.text }
-  })
-}
-
-function parseChapterPatches(raw: unknown): ChapterPatchRange[] {
+function parsePatchRanges(raw: unknown): ScriptPatchRange[] {
   if (!Array.isArray(raw)) throw new Error('patches 必须是补丁数组')
   return raw.map((item, index) => {
     const entry = item as { start_line?: unknown; end_line?: unknown; text?: unknown }
@@ -276,7 +237,7 @@ export async function scriptOperation(args: Record<string, unknown>): Promise<un
     const target = await resolveAuthoringTarget(args.novelId, args.file_path)
     requireProjectKind(target, 'screenplay', '剧本修补')
     if (!isScriptPath(target.relPath)) throw new Error(`只接受 ${C().dirNames.screenplayBody}/ 目录下的 .script 路径`)
-    const patches = parseScriptPatches(args.patches)
+    const patches = parsePatchRanges(args.patches)
     await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
     const ranges = await readScriptRanges(target.cwd)
     const patched = await patchScript({ novelId: target.novelId, cwd: target.cwd }, target.relPath, patches, {
@@ -399,7 +360,7 @@ export async function chapterWriteOperation(args: Record<string, unknown>): Prom
 export async function chapterPatchOperation(args: Record<string, unknown>): Promise<unknown> {
   const target = await resolveAuthoringTarget(args.novelId, args.file_path)
   requireProjectKind(target, 'novel', '章节修补')
-  const patches = parseChapterPatches(args.patches)
+  const patches = parsePatchRanges(args.patches)
   await assertAuthoringWriteUnlocked(target.cwd, target.relPath)
   const patched = await patchChapterBody({ novelId: target.novelId, cwd: target.cwd }, target.relPath, patches, {
     agentId: MCP_AGENT_ID,

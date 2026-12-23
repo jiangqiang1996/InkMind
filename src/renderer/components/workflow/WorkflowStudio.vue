@@ -61,6 +61,7 @@ import { useWorkflowStore } from '../../stores/workflow'
 import { registerEscapeLayer } from '../../utils/escape-layers'
 import { registerPendingSave } from '../../utils/pending-saves'
 import { describeThrown } from '../../utils/errors'
+import { clonePlain } from '../../utils/plain-clone'
 import WorkflowNodeCard, { type WorkflowNodeCardData } from './WorkflowNodeCard.vue'
 import WorkflowAttemptDialog from './WorkflowAttemptDialog.vue'
 
@@ -218,7 +219,7 @@ function agentLabel(agentId: string | undefined): string {
 }
 
 function cloneGraph(graph: WorkflowGraph): WorkflowGraph {
-  return JSON.parse(JSON.stringify(graph)) as WorkflowGraph
+  return clonePlain(graph)
 }
 
 function nodeTitleForAgent(node: WorkflowNode): string {
@@ -805,7 +806,7 @@ async function confirmSaveNodeTemplate(): Promise<void> {
       projectKind: kind.value,
       label,
       ...(nodeTemplateDescription.value.trim() ? { description: nodeTemplateDescription.value.trim() } : {}),
-      node: JSON.parse(JSON.stringify(node)) as WorkflowNode,
+      node: clonePlain(node),
     })
     nodeTemplateDialogShow.value = false
     message.success(ui.nodeTemplateSaved.replace('{name}', label))

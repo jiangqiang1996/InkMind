@@ -727,6 +727,11 @@ describe('04-chat-window store', () => {
         // sessionId 与当前会话一致，重试响应才会被接受
         retryContext: { text: 'retry', agentId: 'novel-writer' as const, sessionId: '00000000-0000-4000-8000-000000000000', fileScope: [], options: {} }
       }
+      // 真实入口只对列表中可见的消息发起重试：配对 user 气泡 + 助手错误气泡先放入列表
+      store.messages.push(
+        { id: 'u1', role: 'user', content: 'retry', timestamp: '', streamState: 'done' },
+        msg,
+      )
       store.retryMessage(msg)
 
       // 轮询等待重试完成（用户消息 + assistant 消息）

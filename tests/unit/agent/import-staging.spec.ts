@@ -54,6 +54,7 @@ vi.mock('../../../src/main/logger.js', () => ({ writeLog: mockWriteLog }))
 
 import {
   attachImportStagingWindowManager,
+  assertActiveImport,
   finishImport,
   isImportRunning,
   abandonStagedImport,
@@ -61,6 +62,7 @@ import {
   settleStagedImportsForTask,
   stageImport,
 } from '../../../src/main/agent/import-staging.js'
+import { IMPORT_CHAPTER_INDEX_LIMIT } from '../../../src/main/agent/import-place.js'
 import { getWorkspaceRoot } from '../../../src/main/fs/workspace-init.js'
 import { C } from '../../../src/shared/app-config.js'
 import { rmWithRetry } from '../../helpers/cleanup'
@@ -389,6 +391,7 @@ describe('import-staging / 收口', () => {
       { ledger: { chapters: [{ index: 1, bodyPath: '正文/一.md', sha256: 'a'.repeat(64) }, { index: 3, bodyPath: '正文/三.md', sha256: 'c'.repeat(64) }], design: [], failed: [], holes: [], rejections: [] }, pattern: /章号有空洞/, materialize: true },
       { ledger: { chapters: [{ index: 1, bodyPath: '正文/一.md', sha256: 'a'.repeat(64) }], design: [{ target: '设计/角色.md' }], failed: [], holes: [], rejections: [] }, pattern: /设计稿记录损坏/, materialize: true },
       { ledger: { chapters: [{ index: 1, bodyPath: '正文/一.md', sha256: 'a'.repeat(64) }], design: [{ target: '设计/角色.md', sha256: 'a'.repeat(64) }], failed: [], holes: [], rejections: [] }, pattern: /内容与搬运台账不一致/, materialize: true },
+      { ledger: { chapters: [{ index: IMPORT_CHAPTER_INDEX_LIMIT + 1, bodyPath: '正文/超限.md', sha256: 'a'.repeat(64) }], design: [], failed: [], holes: [], rejections: [] }, pattern: /章号超出上限/, materialize: true },
     ]
     for (const [position, item] of cases.entries()) {
       const dirName = `nv-case-${position}`
@@ -543,6 +546,28 @@ describe('import-staging / 任务收尾归一', () => {
       expect(holders.broadcastNovelsChanged).toHaveBeenCalled()
     } finally {
       timerSpy.mockRestore()
+    }
+  })
+
+  it('合法活动为导入租约续期：断言在途归属后重挂超时器', async () => {
+    const callbacks: Array<() => void> = []
+    const realSetTimeout = globalThis.setTimeout
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...args: unknown[]) => void, _ms?: number, ...args: unknown[]) => {
+      callbacks.push(() => fn(...args))
+      const timer = realSetTimeout(() => undefined, 60_000)
+      timer.unref?.()
+      return timer
+    }) as typeof setTimeout)
+    try {
+      await stageImport(['C:/稿'], { ownerTaskId: 'task-renew' })
+      expect(callbacks).toHaveLength(1)
+      // 每次合法活动（import_place / import_finish 前的归属校验）都续期：长导入不被固定窗口误杀
+      assertActiveImport('nv-abc', 'task-renew')
+      expect(callbacks).toHaveLength(2)
+      expect(isImportRunning('nv-abc')).toBe(true)
+    } finally {
+      timerSpy.mockRestore()
+      abandonStagedImport('nv-abc')
     }
   })
 

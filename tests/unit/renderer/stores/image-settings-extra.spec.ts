@@ -80,4 +80,26 @@ describe('image-settings store 作者名保存队列', () => {
     expect(store.authorName).toBe('作者乙')
     expect(api.authorSave).toHaveBeenLastCalledWith({ authorName: '作者乙' })
   })
+
+  it('连续入队两笔保存：authorSaving 保持到最后一笔结算', async () => {
+    const api = setupWindowMock()
+    let releaseFirst!: (value: unknown) => void
+    api.authorSave
+      .mockReturnValueOnce(new Promise(resolve => { releaseFirst = resolve }))
+      .mockResolvedValueOnce({ success: true })
+    const store = useImageSettingsStore()
+
+    const first = store.saveAuthor('甲')
+    const second = store.saveAuthor('乙')
+    // 两笔都已入队：保存中直到队列清空
+    expect(store.authorSaving).toBe(true)
+
+    releaseFirst({ success: true })
+    await first
+    // 第一笔结算时第二笔仍在途：不得提前熄灭保存中（单布尔实现会在此短暂为 false）
+    expect(store.authorSaving).toBe(true)
+
+    await second
+    expect(store.authorSaving).toBe(false)
+  })
 })

@@ -130,6 +130,26 @@ describe('TaskReadGrant 临时读取授权', () => {
     await expect(grant.resolvePath(workspace, join(external, '兄弟.txt'))).resolves.toMatchObject({ kind: 'file' })
   })
 
+  it('挂载目录内新增文件不使根身份失效（目录身份不随子项增删漂移）', async () => {
+    const selectionId = await issueNativeSelectionTicket({
+      novelId: NOVEL_ID,
+      senderId: SENDER_ID,
+      cwd: workspace,
+      files: [],
+      directoryRoots: [external],
+    })
+    const grant = createTaskReadGrant('task-directory-grow', consumeSelectionTicket(selectionId, SENDER_ID, NOVEL_ID))
+    const sibling = await grant.resolvePath(workspace, join(external, '兄弟.txt'))
+    await expect(grant.readFileContent(sibling!)).resolves.toBe('外部兄弟内容')
+    // 目录内新增文件会改变目录 mtime/size：根身份若把它们算进去，整棵授权会在此失效
+    await writeFile(join(external, '后加.txt'), '后加内容', 'utf8')
+    const added = await grant.resolvePath(workspace, join(external, '后加.txt'))
+    await expect(grant.readFileContent(added!)).resolves.toBe('后加内容')
+    // 根清单是挂载时刻的快照（设计如此）：这里只验证根身份复核不再因目录 mtime 漂移而失败
+    const rootTarget = await grant.resolvePath(workspace, external)
+    await expect(grant.listDirectory(rootTarget!)).resolves.toBe(['选中.txt', '兄弟.txt'].sort((a, b) => a.localeCompare(b, 'zh-CN')).join('\n'))
+  })
+
   it('挂载目录被替换后：子树读取与清单一并失效（根身份复核）', async () => {
     const selectionId = await issueNativeSelectionTicket({
       novelId: NOVEL_ID,

@@ -10,6 +10,10 @@ type NovelListStatus = 'loading' | 'empty' | 'loaded' | 'error'
 type CreateDialogStatus = 'closed' | 'open' | 'submitting' | 'closing'
 type DeleteDialogStatus = 'closed' | 'open' | 'submitting' | 'closing'
 
+/** 导出进度订阅的退订句柄（模块级单例）：store 工厂在 HMR/测试里会重复执行，
+ *  每次重新订阅前先退掉上一份，避免同一事件桥叠加多个监听。 */
+let exportProgressUnsubscribe: (() => void) | null = null
+
 export const useWorkspaceStore = defineStore('workspace', () => {
   // 状态
   const novels = ref<NovelItem[]>([])
@@ -303,11 +307,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   // 导出进度订阅（store 工厂每应用执行一次；早于任何导出发起，迟到事件按 novelId 投影）：
   // 主进程 200ms 节流推送 { novelId, done, total }，导出收口（finally）即清条目。
-  // 环境守卫：非应用环境（无 window 桥）跳过订阅，进度投影保持空表
+  // 环境守卫：非应用环境（无 window 桥）跳过订阅，进度投影保持空表。
+  // 重订阅前先退掉旧的：HMR/测试会重复执行工厂，不退订则监听叠加、旧 store 的投影继续被写入。
   if (typeof window !== 'undefined') {
-    window.inkmind?.workspace?.onNovelExportProgress?.(payload => {
+    exportProgressUnsubscribe?.()
+    exportProgressUnsubscribe = window.inkmind?.workspace?.onNovelExportProgress?.(payload => {
       exportProgress.value = { ...exportProgress.value, [payload.novelId]: { done: payload.done, total: payload.total } }
-    })
+    }) ?? null
   }
 
   return {

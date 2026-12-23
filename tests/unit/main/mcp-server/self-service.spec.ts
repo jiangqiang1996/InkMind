@@ -249,14 +249,13 @@ describe('dsh 插件目录', () => {
     expect(rejection(write)).toBeTruthy()
     const writing = payload(await call('get_settings', { namespace: 'writing' }))
     expect(writing).toEqual({ chapterWords: { min: 2100, max: 2500 }, episodeSeconds: { min: 60, max: 120 } })
-    // 整段读取：单段失败按空段处理（坏一份配置不该让整页设置不可读）
-    const all = await call('get_settings', {})
-    expect(payload(all)).toEqual({
-      writing: { chapterWords: { min: 2100, max: 2500 }, episodeSeconds: { min: 60, max: 120 } },
-      websearch: {},
-      'builtin-tools': {},
-      mcp: {},
-    })
+    // 整段读取：单段失败按空段处理（坏一份配置不该让整页设置不可读），失败段在 errors 里点名
+    const all = payload(await call('get_settings', {}))
+    expect(all.writing).toEqual({ chapterWords: { min: 2100, max: 2500 }, episodeSeconds: { min: 60, max: 120 } })
+    expect(all.websearch).toEqual({})
+    expect(all['builtin-tools']).toEqual({})
+    expect(all.mcp).toEqual({})
+    expect(Object.keys(all.errors as Record<string, string>).sort()).toEqual(['builtin-tools', 'mcp', 'websearch'])
   })
 
   it('工作空间根缺失：依赖工作空间的工具全部中文拒绝（fail-closed）', async () => {
@@ -315,6 +314,8 @@ describe('dsh 插件目录', () => {
   })
 
   it('install_plugin 拒绝路径（缺入口 / 非法名）回执为中文 isError', async () => {
+    const noFiles = await call('install_plugin', { name: 'x' })
+    expect(rejection(noFiles)).toContain('files 必须是文件数组')
     const missingEntry = await call('install_plugin', {
       name: 'no-entry',
       files: [{ path: 'package.json', content: JSON.stringify({ main: 'missing.js' }) }],

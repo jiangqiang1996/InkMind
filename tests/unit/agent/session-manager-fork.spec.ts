@@ -138,6 +138,8 @@ interface WhiteboxState {
   retainedSessions: Map<string, { dispose: () => Promise<void> }>
   liveSessions: Map<string, unknown>
   taskAnchors: Map<string, number>
+  messageAnchors: Map<string, { dshMessageId: string; historyKey: string }>
+  slotForks: Map<string, unknown>
   pendingMessages: Array<{ id: string }>
   activeTaskIds: Set<string>
   taskHistoryKeys: Map<string, string>
@@ -454,8 +456,48 @@ describe('forkSession 边界与种子消费', () => {
     expect(options.seed).toBeUndefined()
   })
 
-  it('命令面释放：releaseRetainedSession 释放同键保留句柄（临时会话建会话前防同名冲突）', async () => {
-    const slot = installSession({ seqAtCreate: () => 2 })
+  it('按会话键轮换：只清该对话的种子/锚点与保留句柄，其它对话停放态不受影响', async () => {
+    const other = installSession({ seqAtCreate: () => 2 })
+    const otherTask = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '别的对话', sessionId: 'slot-other' })
+    await waitForDone((otherTask as { taskId: string }).taskId)
+    const state = whiteboxState(NOVEL)
+    // 直接铺停放态：本次只验证轮换清理面，不重复 fork 主链
+    state.slotForks.set('slot-other', { persistKey: 'k-other', seed: [], events: [] })
+    state.slotForks.set('slot-a', { persistKey: 'k-a', seed: [], events: [] })
+    state.taskAnchors.set('task-other', 3)
+    state.taskAnchors.set('task-a', 1)
+    state.taskHistoryKeys.set('task-other', 'slot-other')
+    state.taskHistoryKeys.set('task-a', 'slot-a')
+    state.messageAnchors.set('pending-other', { dshMessageId: 'm-other', historyKey: 'slot-other' })
+    state.messageAnchors.set('pending-a', { dshMessageId: 'm-a', historyKey: 'slot-a' })
+
+    const rotated = await manager.newSession(NOVEL, C().agents.novelGeneralId, 'slot-a')
+
+    expect(rotated.rotated).toBe(true)
+    expect(state.slotForks.has('slot-other')).toBe(true)
+    expect(state.slotForks.has('slot-a')).toBe(false)
+    expect(state.taskAnchors.has('task-other')).toBe(true)
+    expect(state.taskAnchors.has('task-a')).toBe(false)
+    expect(state.messageAnchors.has('pending-other')).toBe(true)
+    expect(state.messageAnchors.has('pending-a')).toBe(false)
+    expect(state.taskHistoryKeys.get('task-other')).toBe('slot-other')
+    expect(state.taskHistoryKeys.has('task-a')).toBe(false)
+    // 别的对话的空闲保留句柄不随本次轮换释放
+    expect(other.disposed()).toBe(0)
+  })
+
+  it('回退边界按会话归属过滤：别的会话的任务锚点不能截断本会话', async () => {
+    installSession({ seqAtCreate: () => 2 })
+    const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '问', sessionId: 'slot-owner' })
+    await waitForDone((task as { taskId: string }).taskId)
+    const state = whiteboxState(NOVEL)
+    state.taskAnchors.set('task-foreign', 0)
+    state.taskHistoryKeys.set('task-foreign', 'slot-foreign')
+    await expect(manager.forkSession(NOVEL, { sessionId: 'slot-owner', targetId: 'task-foreign' }))
+      .rejects.toThrow(C().uiMessages.forkNoHistory)
+  })
+
+  it('命令面释放：releaseRetainedSession 释放同键保留句柄（临时会话建会话前防同名冲突）', async () => {    const slot = installSession({ seqAtCreate: () => 2 })
     const task = await manager.chat(NOVEL, { agentId: C().agents.novelGeneralId, text: '对话', sessionId: 'slot-release' })
     await waitForDone((task as { taskId: string }).taskId)
     // 空闲保留（任务收尾不销毁；命令面若直接 resume/create 会同名冲突 SessionAlreadyOwned → already exists）

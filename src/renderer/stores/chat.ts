@@ -31,7 +31,7 @@ import { useWritingStore } from './writing'
 import { describeThrown } from '../utils/errors'
 import { createSessionModelLoader } from '../utils/session-model-loader'
 import { planDiscardedFiles as planDiscardedFilesFor } from '../utils/discarded-files'
-import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinking'
+import { sessionThinkingOverride } from '@shared/model-thinking'
 import { renderTranscriptHandoff } from '../utils/transcript-handoff'
 import { createModelPreview } from '../utils/model-preview'
 import { listSessionHistory, loadSessionMessages, saveSessionRecord, removeSessionRecord, clearSessionRecords, type SessionHistoryEntry } from '../utils/session-history'
@@ -271,8 +271,7 @@ export const useChatStore = defineStore('chat', () => {
   /** 本会话临时思考档位（'auto' 归一到「默认」；不落盘、不改模型级与绑定级默认）。
    *  与临时模型切换不同：档位不改变生效模型，故不清空上下文用量读数 */
   function setSessionThinkingLevel(level: string | null): void {
-    const normalized = level === null ? THINKING_AUTO : normalizeThinkingPreference(level)
-    const next = normalized === THINKING_AUTO ? null : normalized
+    const next = sessionThinkingOverride(level)
     if ((next ?? null) === (sessionThinkingLevel.value ?? null)) return
     sessionThinkingLevel.value = next
   }
@@ -846,13 +845,8 @@ export const useChatStore = defineStore('chat', () => {
    */
   function appendCompaction(payload: CompactionPayload) {
     if (payload.sessionId !== sessionId.value) return
-    insertCompactionMessage(messages.value, {
-      compactionId: payload.compactionId,
-      shadowedCount: payload.shadowedCount,
-      shadowedTokens: payload.shadowedTokens,
-      provider: payload.provider,
-      model: payload.model,
-    })
+    // CompactionPayload 是 CompactionCard 的超集（多 sessionId/taskId）：卡片只取需要的字段
+    insertCompactionMessage(messages.value, payload)
   }
   function markStreamingDone(taskId: string, finishReason: 'stop' | 'aborted' = 'stop', truncated = false): boolean {
     const settled = streamHost.markStreamingDone(taskId, finishReason, truncated)
@@ -1081,12 +1075,14 @@ export const useChatStore = defineStore('chat', () => {
     // 再以 skipUserMessage 重发——配对的 user 气泡仍在列表中，不得重复推送。
     // 未受理（守卫拒绝，未推入任何新消息）时原位恢复；失败路径已推入带同款 retryContext 的错误消息则不恢复
     const index = messages.value.findIndex(item => item.id === message.id)
-    if (index >= 0) messages.value.splice(index, 1)
+    // 目标不在列表（已被删/切走）或不是助手消息：不重发，否则 skipUserMessage 为假会重复推送用户气泡
+    if (index === -1 || message.role !== 'assistant') return
+    messages.value.splice(index, 1)
     const sessionAtRetry = sessionId.value
-    void sendMessage(message.retryContext.text, message.retryContext.options, message.retryContext, index >= 0)
+    void sendMessage(message.retryContext.text, message.retryContext.options, message.retryContext, true)
       .then(accepted => {
         // 会话在重试在途期间轮换（newSession/切历史）时不得把旧气泡恢复进新会话
-        if (!accepted && index >= 0 && sessionId.value === sessionAtRetry && !messages.value.some(item => item.id === message.id)) {
+        if (!accepted && sessionId.value === sessionAtRetry && !messages.value.some(item => item.id === message.id)) {
           messages.value.splice(Math.min(index, messages.value.length), 0, message)
         }
       })

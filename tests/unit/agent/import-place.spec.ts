@@ -14,6 +14,7 @@ import {
   chapterBodyPath,
   findHoles,
   importSourceDirAbs,
+  IMPORT_CHAPTER_INDEX_LIMIT,
   parseImportPlan,
   placeImportPlan,
   readImportPlan,
@@ -203,6 +204,14 @@ describe('import-place / 计划解析', () => {
     expect(parseImportPlan(JSON.stringify({ design: '设计/角色设计/甲.md' }))).toBeNull()
   })
 
+  it('章号超过上限整体拒收（防 1..max 线性展开），上限本身接受', () => {
+    expect(parseImportPlan(JSON.stringify({ chapters: [{ title: '甲', index: IMPORT_CHAPTER_INDEX_LIMIT + 1 }] }))).toBeNull()
+    const atLimit = parseImportPlan(JSON.stringify({ chapters: [{ title: '甲', index: IMPORT_CHAPTER_INDEX_LIMIT }] }))
+    expect(atLimit?.chapters[0]?.index).toBe(IMPORT_CHAPTER_INDEX_LIMIT)
+    // 其它非法 index 形态仍按旧口径宽容省略（不因上限校验变成整体拒收）
+    expect(parseImportPlan(JSON.stringify({ chapters: [{ title: '乙', index: '3' }] }))?.chapters[0]?.index).toBeUndefined()
+  })
+
   it('缺省 chapters / design 视作空数组（只识别书名或只搬运设计稿都合法）', () => {
     expect(parseImportPlan(JSON.stringify({ title: '书名' }))).toEqual({ version: 1, title: '书名', chapters: [], design: [] })
     expect(parseImportPlan(JSON.stringify({}))).toEqual({ version: 1, chapters: [], design: [] })
@@ -232,6 +241,23 @@ describe('import-place / 正文搬运', () => {
     expect(first).not.toContain('雨下了三天')
     // 章节文件名由章号 + 标题派生（序号四位零填充、标题剥章号前缀）
     expect(outcome.chapters[0]!.bodyPath).toBe(chapterBodyPath(null, '0001-起风'))
+  })
+
+  it('上次搬运中途退出（文件已落盘、台账未写）后重跑：内容与计划一致即补记成功', async () => {
+    await writePlan({
+      chapters: [{ index: 1, title: '起风', source: TEXT, startLine: 1, endLine: 4 }],
+      design: [],
+    })
+    const plan = await readImportPlan(novelPath)
+    const first = await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+    expect(first.failed).toEqual([])
+    // 模拟写盘后、台账落盘前进程退出
+    await rm(join(novelPath, C().dirNames.material, CONFIG.sourceDir, CONFIG.checksumFile), { force: true })
+
+    const second = await placeImportPlan({ novelPath, novelId: 'nv-1', plan: plan!, agentId: 'global', taskId: 't1' })
+    expect(second.failed).toEqual([])
+    expect(second.chapters).toHaveLength(1)
+    expect(second.holes).toEqual([])
   })
 
   it('源区间首行是正文（无标题行）时首段完整保留，不被当作标题吞掉', async () => {

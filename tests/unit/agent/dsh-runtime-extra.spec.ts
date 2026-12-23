@@ -1270,6 +1270,26 @@ describe('bootstrapRuntime 引导', () => {
     await r1.dispose()
   })
 
+  it('插件重建在途：并发调用复用新引导，绝不返回正被销毁的旧运行时', async () => {
+    const dir = nextDir()
+    const old = await getDshRuntime(dir)
+    pluginLoaderGate.fingerprint = 'fp-rebuilt'
+    h.state.deferBridge = true
+    // 同一 tick 连发两次：两次都在首个 .then 之前捕获旧 runtimePromise 快照，竞态才成立
+    const rebooting = getDshRuntime(dir)
+    const concurrent = getDshRuntime(dir)
+    let concurrentResolved: unknown = null
+    void concurrent.then(runtime => { concurrentResolved = runtime })
+    await vi.waitFor(() => expect(h.state.pendingBridge).toHaveLength(1))
+    // 重建在途：后到调用必须等同一棵新树，而不是立刻拿到即将 dispose 的旧 runtime
+    expect(concurrentResolved).toBeNull()
+    h.state.pendingBridge[0](h.makeCore())
+    const [rebuilt, concurrentRuntime] = await Promise.all([rebooting, concurrent])
+    expect(concurrentRuntime).toBe(rebuilt)
+    expect(concurrentRuntime).not.toBe(old)
+    await rebuilt.dispose()
+  })
+
   it('引导在途（无驻留运行时）：驻留快照为空，桥接完成后才可读取', async () => {
     h.state.deferBridge = true
     const dir = nextDir()

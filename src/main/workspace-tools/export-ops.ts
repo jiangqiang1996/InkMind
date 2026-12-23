@@ -1,4 +1,4 @@
-// 剧本导出的 MCP 执行体（对外 MCP 与内置全局助手共用同一能力声明）：
+// 剧本导出的 MCP 执行体（仅对外 MCP 的 external 模式注册；内置全局助手没有该工具）：
 // 与桌面端 IPC 共用 main/export/script-export 的枚举/解析/装配/打印/落盘口径，
 // 本文件只补 MCP 侧的入参归一（作品内相对路径 / 绝对路径）与默认输出位置。
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'

@@ -12,6 +12,7 @@ import { THINKING_AUTO, normalizeThinkingPreference } from '@shared/model-thinki
 /** 温度归一与 main 装配同口径（单源 @shared/model-temperature）：保存序列化与请求注入不得漂移 */
 import { normalizeAgentTemperature } from '@shared/model-temperature'
 import { describeThrown } from '../utils/errors'
+import { clonePlain } from '../utils/plain-clone'
 
 export type SettingsPanel = 'workspace' | 'theme' | 'tray' | 'providers' | 'model-binding' | 'compaction' | 'agents' | 'custom-agents' | 'skills' | 'global' | 'model-tools' | 'mcp-access' | 'selection-actions' | 'agent-suggestions' | 'font-sizes' | 'transfer' | 'usage' | 'about'
 type FormState = 'empty' | 'submitting' | 'success' | 'error'
@@ -417,7 +418,7 @@ let discoverInFlight: Promise<Model[]> | null = null
     delete (model as Model & { modelId?: string }).modelId
     // 深 plain 拷贝后落盘：data 可能携带响应式嵌套对象（发现结果批量保存时的 reasoningEfforts 等），
     // 直接回传 Electron IPC 即抛「An object could not be cloned」（与 removeModel/updateModel 同款口径）
-    const plainModel = JSON.parse(JSON.stringify(model)) as Model
+    const plainModel = clonePlain(model)
     await window.inkmind.settings.modelSave({ providerId: data.providerId, models: [plainModel] })
     // 作废在途 loadModels 响应：防止其晚到结果覆盖下面的本地乐观合并
     modelsLoadVersion++
@@ -464,8 +465,8 @@ let discoverInFlight: Promise<Model[]> | null = null
       if (!currentModels.some(model => model.id === modelId)) return
       const updatedModels = currentModels.filter(model => model.id !== modelId)
       // 深 plain 拷贝后落盘：models.value 条目是 Vue 响应式代理，
-      // 直接回传 Electron IPC 即抛「An object could not be cloned」；JSON 中转同时剥离代理与 undefined
-      const plainModels = JSON.parse(JSON.stringify(updatedModels)) as typeof updatedModels
+      // 直接回传 Electron IPC 即抛「An object could not be cloned」（clonePlain 统一剥离代理）
+      const plainModels = clonePlain(updatedModels)
       await window.inkmind.settings.modelSave({ providerId, models: plainModels, replace: true })
       // 作废在途 loadModels 响应：防止其晚到结果复活刚删除的模型（与 saveModel/updateModel 同款口径）
       modelsLoadVersion++
@@ -530,7 +531,7 @@ let discoverInFlight: Promise<Model[]> | null = null
         .filter(m => m.providerId === original.providerId && m.id !== originalModelId)
         .concat(model)
       // 深 plain 拷贝后落盘：响应式代理直接回传 IPC 即抛克隆错
-      const plainModels = JSON.parse(JSON.stringify(nextModels)) as typeof nextModels
+      const plainModels = clonePlain(nextModels)
       await window.inkmind.settings.modelSave({ providerId: original.providerId, models: plainModels, replace: true })
       // 作废在途 loadModels 响应后乐观合并（与 saveModel 同款口径）
       modelsLoadVersion++
@@ -587,8 +588,8 @@ let discoverInFlight: Promise<Model[]> | null = null
       }
       if (newBare !== null) nextOverrides[newBare] = override
       // 响应式代理直接回传 IPC 即抛「An object could not be cloned」：headers/compat/env/覆盖表
-      // 来自 providers.value（Vue 响应式代理），与 modelSave 同款 JSON 中转剥离代理与 undefined
-      const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+      // 来自 providers.value（Vue 响应式代理），与 modelSave 同款 clonePlain 剥离代理
+      const clone = <T,>(value: T): T => clonePlain(value)
       await window.inkmind.settings.providerSave({
         id: provider.id,
         name: provider.name,

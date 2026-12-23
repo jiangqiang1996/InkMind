@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { readdir, readFile, stat, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { watch, type FSWatcher } from 'node:fs'
 import { C } from '../../shared/app-config.js'
@@ -54,17 +54,27 @@ function resolveManifestMain(raw: unknown): string | null {
   return isSafeRelativePath(main) ? main : null
 }
 
-/** 解析插件目录的入口（package.json main 缺省 index.js） */
+/** 解析插件目录的入口（package.json main 缺省 index.js）：失败原因写入日志，
+ *  否则「插件放进目录却完全不生效」在主进程日志里查不到任何线索 */
 async function resolveEntry(dir: string): Promise<string | null> {
+  const name = basename(dir)
   const manifestPath = join(dir, 'package.json')
   if (!existsSync(manifestPath)) return null
   try {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf-8')) as { main?: unknown; version?: unknown }
     const main = resolveManifestMain(manifest.main)
-    if (main === null) return null
+    if (main === null) {
+      writeLog('warn', 'agent', `plugin_skipped name=${name} reason=package.json main 不是合法相对路径`)
+      return null
+    }
     const entry = join(dir, ...main.split('/'))
-    return existsSync(entry) ? entry : null
-  } catch {
+    if (!existsSync(entry)) {
+      writeLog('warn', 'agent', `plugin_skipped name=${name} reason=入口不存在 main=${main}`)
+      return null
+    }
+    return entry
+  } catch (error) {
+    writeLog('warn', 'agent', `plugin_skipped name=${name} reason=package.json 无法解析 detail=${describeError(error)}`)
     return null
   }
 }
@@ -78,7 +88,11 @@ export async function listInstalledPlugins(): Promise<InstalledPlugin[]> {
     names = (await readdir(root, { withFileTypes: true }))
       .filter(entry => entry.isDirectory() && !entry.isSymbolicLink())
       .map(entry => entry.name)
-  } catch {
+  } catch (error) {
+    // 目录在 existsSync 之后消失（ENOENT）属正常竞态；权限/句柄等真实故障必须留痕
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      writeLog('warn', 'agent', `plugin_dir_read_failed root=${root} detail=${describeError(error)}`)
+    }
     return []
   }
   const plugins: InstalledPlugin[] = []

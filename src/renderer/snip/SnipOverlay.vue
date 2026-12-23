@@ -61,6 +61,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
 import { bindEscapeDispatcher, registerEscapeLayer } from '@renderer/utils/escape-layers'
+import { reportRendererError } from '@renderer/utils/report-error'
 import {
   moveSelectionRect,
   normalizeSelectionRect,
@@ -137,15 +138,6 @@ const sizeText = computed(() => {
     '{height}', String(Math.round(r?.height ?? 0)),
   )
 })
-
-function reportError(source: string, error: unknown): void {
-  try {
-    const text = error instanceof Error ? (error.stack ?? error.message) : String(error)
-    void window.inkmind.log.write('error', text, source).catch(() => {})
-  } catch {
-    // 日志桥不可用时静默
-  }
-}
 
 function pointerPoint(event: PointerEvent): { x: number; y: number } {
   return { x: event.clientX, y: event.clientY }
@@ -254,7 +246,7 @@ async function confirm(): Promise<void> {
     }
     // 成功时主进程会销毁选择层；保持 busy 直到窗口消失。
   } catch (err) {
-    reportError('snip-overlay', err)
+    reportRendererError('snip-overlay', err)
     busy.value = false
     errorText.value = err instanceof Error && err.message ? err.message : UI.captureFailedBody
   }
@@ -266,7 +258,7 @@ async function cancel(): Promise<void> {
   try {
     await window.inkmind.snip.cancel()
   } catch (err) {
-    reportError('snip-overlay', err)
+    reportRendererError('snip-overlay', err)
     busy.value = false
   }
 }
@@ -292,7 +284,7 @@ async function loadSession(): Promise<void> {
     await window.inkmind.snip.ready()
     rootRef.value?.focus()
   } catch (err) {
-    reportError('snip-overlay', err)
+    reportRendererError('snip-overlay', err)
     try {
       await window.inkmind.snip.cancel()
     } catch {

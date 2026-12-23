@@ -16,6 +16,7 @@ import {
   getWorkflow,
   listWorkflows,
   updateWorkflow,
+  validateDescription,
 } from '../workflow/definition-store.js'
 import { parseWorkflowGraph } from '../../shared/workflow/graph.js'
 import { deleteNodeTemplate, listNodeTemplates, saveNodeTemplate } from '../workflow/node-template-store.js'
@@ -80,14 +81,6 @@ function optionalName(value: unknown, required = false): string | undefined {
   return value.trim()
 }
 
-function optionalDescription(value: unknown): string | undefined {
-  if (value === undefined) return undefined
-  if (typeof value !== 'string' || value.length > C().workflow.descriptionMaxLength || value.includes('\0')) {
-    throw new Error('工作流描述无效')
-  }
-  return value
-}
-
 /** 运行参数只做形状/长度守卫；键与必填由 command-bus 对照工作流参数定义裁决 */
 function optionalRunParams(value: unknown): Record<string, string> | undefined {
   if (value === undefined) return undefined
@@ -114,7 +107,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
     const input = requireRecord(data, '工作流创建参数无效')
     const { novelId, cwd, projectKind } = await requireNovelContext(windowManager, event, input.novelId)
     const name = optionalName(input.name, true)!
-    const description = optionalDescription(input.description)
+    const description = validateDescription(input.description)
     let templateId: string | undefined
     if (input.templateId !== undefined) {
       if (typeof input.templateId !== 'string' || !input.templateId.trim() || input.templateId.includes('\0')) {
@@ -138,7 +131,7 @@ export function registerWorkflowIpc(windowManager: WindowManager): void {
     const { novelId, cwd, projectKind } = await requireNovelContext(windowManager, event, input.novelId)
     const workflowId = requireSafeId(input.workflowId, '工作流 ID 无效')
     const name = optionalName(input.name)
-    const description = optionalDescription(input.description)
+    const description = validateDescription(input.description)
     if (hasActiveWorkflowRunForWorkflow(novelId, workflowId) || isWorkflowStartInProgress(novelId)) {
       throw new Error('该工作流正在运行，请先中止运行再修改工作流定义')
     }

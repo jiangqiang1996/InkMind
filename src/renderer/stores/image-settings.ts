@@ -176,9 +176,10 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
       return response
     })()
     discoverInFlight = { providerId, promise }
+    // finally 派生出的 promise 在 promise 拒绝时同样拒绝：必须接住，否则未处理拒绝只进全局日志
     void promise.finally(() => {
       if (discoverInFlight?.promise === promise) discoverInFlight = null
-    })
+    }).catch(() => undefined)
     return promise
   }
 
@@ -238,6 +239,8 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
 
   // ── 全局默认作者名 ──
   let authorSavingQueue: Promise<boolean> = Promise.resolve(false)
+  /** 已入队但未结算的保存数：authorSaving 的唯一判定（见 saveAuthor） */
+  let authorSavesInFlight = 0
   const authorName = ref('')
   const authorState = ref<ImageListState>('loading')
   const authorError = ref('')
@@ -264,8 +267,10 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
   /** 保存全局默认作者名（空串=清除）：成功后回写 trim 值与磁盘对齐。
    *  主进程契约恒返回 { success: true }（参数非法直接抛错），失败统一走 catch 归一 */
   async function saveAuthor(name: string): Promise<boolean> {
+    // 在途计数而非单布尔：队列里的第二笔保存开始时，第一笔的 finally 不得把「保存中」提前清掉
+    authorSavesInFlight += 1
+    authorSaving.value = true
     const task = authorSavingQueue.then(async () => {
-      authorSaving.value = true
       authorLoadVersion += 1
       // 保存前清掉上一轮错误提示：一次失败不应在成功保存后继续挂着
       authorError.value = ''
@@ -283,12 +288,15 @@ export const useImageSettingsStore = defineStore('imageSettings', () => {
         // 会把输入框整个换掉、用户刚输入的内容无处可改）。保持 loaded，错误就地显示在输入框旁。
         authorState.value = 'loaded'
         return false
-      } finally {
-        authorSaving.value = false
       }
     })
     authorSavingQueue = task.catch(() => false)
-    return task
+    try {
+      return await task
+    } finally {
+      authorSavesInFlight -= 1
+      if (authorSavesInFlight === 0) authorSaving.value = false
+    }
   }
 
   /** 清掉保存错误（用户重新编辑输入时调用；不影响加载错误槽） */

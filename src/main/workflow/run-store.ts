@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { describeError } from '../../shared/error-text.js'
+import { isRecord } from '../../shared/record.js'
 import type {
   WorkflowAttemptDetail,
   WorkflowGraph,
@@ -39,10 +40,6 @@ function runJsonPath(cwd: string, runId: string): string {
 }
 
 const RUN_STATUSES: readonly WorkflowRun['status'][] = ['pending', 'running', 'completed', 'failed', 'aborted']
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
 
 function isLoopFrame(value: unknown): boolean {
   if (!isRecord(value)) return false

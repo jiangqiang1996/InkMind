@@ -9,6 +9,7 @@ import { writeFile, mkdir, readFile } from 'node:fs/promises'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
 import { C } from '../../shared/app-config.js'
 import { collectSources } from './import-collect.js'
+import { IMPORT_CHAPTER_INDEX_LIMIT } from './import-place.js'
 import { buildCandidateTable, type CandidateTable } from './import-candidates.js'
 import { createNovel, deleteNovel, getNovelRecord, updateNovelImportState } from '../fs/novel-ops.js'
 import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
@@ -48,13 +49,15 @@ export function isImportRunning(novelId: string): boolean {
 }
 
 /** 校验在途导入归属（工具调用前）：非在途作品或其它任务发起的导入一律拒绝，避免任意
- *  novelId 借 import_place/import_finish 改写他书导入态或跳过搬运台账。 */
+ *  novelId 借 import_place/import_finish 改写他书导入态或跳过搬运台账。
+ *  通过校验即续期：租约超时按「最后一次合法活动之后」计，长导入不会被置备时的固定窗口误杀。 */
 export function assertActiveImport(novelId: string, ownerTaskId?: string): string {
   const entry = activeImports.get(novelId)
   if (!entry) throw new Error(`作品 ${novelId} 当前没有进行中的导入（未发起或已收口）`)
   if (ownerTaskId !== undefined && entry.ownerTaskId !== ownerTaskId) {
     throw new Error(`无权操作其它任务发起的导入：${novelId}`)
   }
+  armImportExpiry(novelId, entry)
   return entry.ownerTaskId
 }
 
@@ -67,19 +70,25 @@ export async function isImportBusy(novelId: string): Promise<boolean> {
   return record?.importState === 'importing'
 }
 
+/** 重挂租约超时器：置备与每次合法活动（assertActiveImport）共用；无配置/已停用则不挂 */
+function armImportExpiry(novelId: string, entry: ActiveImport): void {
+  const timeoutMs = C().novelImport.stagingTimeoutMs
+  if (entry.timer) clearTimeout(entry.timer)
+  entry.timer = null
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return
+  entry.timer = setTimeout(() => { void expireStagedImport(novelId, entry.ownerTaskId) }, timeoutMs)
+  // 租约定时器不阻止进程退出
+  entry.timer.unref?.()
+}
+
 /** 在途登记（置备成功后登记；收口、任务结束或租约超时摘除）。
  *  同时写跨进程后台租约：GUI 启动自愈与其它进程的删除守卫据存活租约识别 CLI/外部导入仍在进行。 */
 function markImportActive(novelId: string, novelDir: string, ownerTaskId: string): void {
-  const timeoutMs = C().novelImport.stagingTimeoutMs
   const leaseTaskId = `import-${ownerTaskId}`
   acquireBackgroundTaskLease(novelDir, leaseTaskId)
-  let timer: ReturnType<typeof setTimeout> | null = null
-  if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-    timer = setTimeout(() => { void expireStagedImport(novelId, ownerTaskId) }, timeoutMs)
-    // 租约定时器不阻止进程退出
-    timer.unref?.()
-  }
-  activeImports.set(novelId, { ownerTaskId, timer, novelDir, leaseTaskId })
+  const entry: ActiveImport = { ownerTaskId, timer: null, novelDir, leaseTaskId }
+  activeImports.set(novelId, entry)
+  armImportExpiry(novelId, entry)
 }
 
 /** 摘除在途登记并清理租约定时器与跨进程租约 */
@@ -101,8 +110,12 @@ export function abandonStagedImport(novelId: string): void {
 async function expireStagedImport(novelId: string, ownerTaskId: string): Promise<void> {
   const current = activeImports.get(novelId)
   if (!current || current.ownerTaskId !== ownerTaskId) return
-  clearActiveImport(novelId)
   const root = await getWorkspaceRoot().catch(() => null)
+  // 写盘前复核：等待期间 import_finish 可能已收口并摘除登记（它的终态写盘优先），
+  // 此时不得再用 unfinished 覆盖刚写好的 done
+  const still = activeImports.get(novelId)
+  if (!still || still.ownerTaskId !== ownerTaskId) return
+  clearActiveImport(novelId)
   if (root) {
     await updateNovelImportState(root, novelId, 'unfinished', getAppConfigPath()).catch(error => {
       writeLog('warn', 'main', `[import-staging] 导入租约超时归一失败 novel=${novelId}: ${describeError(error)}`)
@@ -273,11 +286,17 @@ async function inspectPlaceLedger(root: string, novelId: string): Promise<string
     return '搬运台账存在重复章号：先重跑 import_place，或改用 outcome=unfinished'
   }
   const maxIndex = Math.max(...indexes)
+  // 台账可被手工改写：章号上限先于 1..max 展开校验，否则一行超大章号就能让主进程长时间空转
+  if (maxIndex > IMPORT_CHAPTER_INDEX_LIMIT) {
+    return `搬运台账章号超出上限（最大 ${maxIndex}）：先修计划重跑 import_place，或改用 outcome=unfinished`
+  }
   const present = new Set(indexes)
-  const actualHoles: number[] = []
-  for (let index = 1; index <= maxIndex; index += 1) if (!present.has(index)) actualHoles.push(index)
-  if (actualHoles.length > 0) {
-    return `章号有空洞（缺第 ${actualHoles.slice(0, 5).join('、')} 章${actualHoles.length > 5 ? '…' : ''}）：先修计划重跑 import_place 补齐，或改用 outcome=unfinished`
+  // 空洞总数 O(1) 可得（章号唯一），只为提示收集前 5 个缺失章号，不做全量展开
+  const holeCount = maxIndex - present.size
+  if (holeCount > 0) {
+    const firstHoles: number[] = []
+    for (let index = 1; index <= maxIndex && firstHoles.length < 5; index += 1) if (!present.has(index)) firstHoles.push(index)
+    return `章号有空洞（缺第 ${firstHoles.join('、')} 章${holeCount > 5 ? '…' : ''}）：先修计划重跑 import_place 补齐，或改用 outcome=unfinished`
   }
   for (const [position, value] of design.entries()) {
     const entry = value as { target?: unknown; sha256?: unknown } | null

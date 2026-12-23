@@ -89,6 +89,16 @@ describe('image-settings store 模型发现', () => {
     expect(store.discoveredModels).toEqual([])
   })
 
+  it('discoverModels：IPC 返回畸形载荷时 finally 派生的 promise 不产生未处理拒绝', async () => {
+    // undefined 响应：IIFE 内 response.success 抛 TypeError，主 promise 拒绝；
+    // finally 派生的 promise 同样拒绝，必须被接住（否则只进全局未处理拒绝日志）
+    setupWindowMock({ discover: vi.fn().mockResolvedValue(undefined) })
+    const store = useImageSettingsStore()
+    await expect(store.discoverModels('img-1')).rejects.toThrow()
+    // 让派生链的拒绝在事件循环里结算：未接住时 vitest 会以未处理拒绝判失败
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
   it('discoverProviderModels：草稿参数直接透传 IPC，IPC 抛错归一中文原因', async () => {
     const discover = vi.fn()
       .mockResolvedValueOnce({ success: true, models: [{ id: 'gpt-image-x' }] })

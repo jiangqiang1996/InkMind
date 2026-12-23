@@ -571,13 +571,9 @@ export class SessionManager {
     // fork 回退锚点/种子与空闲保留句柄属旧上下文，一并作废（保留句柄不释放会挡住后续 resume）
     await this.rotateContext(state, () => {
       this.purgePending(novelId, state, entry => purgeKey === '' || entry.historyKey === purgeKey, 'switch-agent')
-      state.slotForks.clear()
-      state.taskAnchors.clear()
-      state.messageAnchors.clear()
-      // 锚点作废后其归属会话键一并摘除（收尾后的任务映射只为锚点归属而保留）
-      state.taskHistoryKeys.clear()
+      this.clearRotationScopedState(state, purgeKey)
       state.currentAgent = agentId
-    })
+    }, purgeKey)
     writeLog('info', 'agent', `session_switch_agent novelId=${novelId} agentId=${agentId}`)
     return { agentId, switched: true }
   }
@@ -602,12 +598,8 @@ export class SessionManager {
     // fork 回退种子/锚点与空闲保留句柄同样作废
     await this.rotateContext(state, () => {
       this.purgePending(novelId, state, entry => purgeKey === '' || entry.historyKey === purgeKey, 'new-session')
-      state.slotForks.clear()
-      state.taskAnchors.clear()
-      state.messageAnchors.clear()
-      // 锚点作废后其归属会话键一并摘除（收尾后的任务映射只为锚点归属而保留）
-      state.taskHistoryKeys.clear()
-    })
+      this.clearRotationScopedState(state, purgeKey)
+    }, purgeKey)
     writeLog('info', 'agent', `session_rotate novelId=${novelId} agentId=${targetAgent ?? 'none'}`)
     return { agentId: targetAgent, rotated: true }
   }
@@ -673,7 +665,7 @@ export class SessionManager {
       throw new Error(C().uiMessages.forkNoHistory)
     }
     const length = source.kind === 'session' ? source.session.sessionSeq() : source.events.length
-    const boundary = this.resolveRewindBoundary(state, source, targetId)
+    const boundary = this.resolveRewindBoundary(state, source, targetId, historyKey)
     if (boundary === null) {
       // 边界缺失的完整现场留痕（锚点表规模 + 会话长度）：排查「明明刚说过话却无可回退」必需
       writeLog('warn', 'agent', `fork_boundary_missing novel=${novelId} key=${historyKey} target=${targetId} taskAnchors=${state.taskAnchors.size} messageAnchors=${state.messageAnchors.size} len=${length}`)
@@ -737,6 +729,7 @@ export class SessionManager {
     state: SessionState,
     source: { kind: 'session'; session: DshSession } | { kind: 'prefix'; events: readonly SessionEvent[] },
     targetId: string,
+    historyKey: string,
   ): number | null {
     const length = source.kind === 'session' ? source.session.sessionSeq() : source.events.length
     // 「之前」前缀边界多接受 -1：目标消息之前没有事件时是合法空前缀（重置），
@@ -746,13 +739,17 @@ export class SessionManager {
     // 台账消息（插话/排队/送达物化）优先按 dsh 消息标识在日志里精确定位；
     // 定位不到（消息还在 inbox 未成为日志事件）时按任务锚点回退到该任务首条消息之前
     const messageAnchor = state.messageAnchors.get(targetId)
-    if (messageAnchor !== undefined) {
+    // 归属校验：锚点表跨会话共享，别的会话的 targetId 不得截断本会话
+    if (messageAnchor !== undefined && messageAnchor.historyKey === historyKey) {
       const seq = source.kind === 'session'
         ? source.session.anchorSeqOfUserMessage(messageAnchor.dshMessageId)
         : anchorSeqInEvents(source.events, messageAnchor.dshMessageId)
       // seq - 1 = 该用户消息之前的最后一个事件；seq 为 0 时前缀为空（-1）
       if (seq !== undefined) return prefix(seq - 1)
     }
+    // 任务锚点同样按归属过滤（缺失归属为防御态：保持旧行为，由 prune 侧留痕）
+    const owner = state.taskHistoryKeys.get(targetId)
+    if (owner !== undefined && owner !== historyKey) return null
     return prefix(state.taskAnchors.get(targetId))
   }
 
@@ -807,13 +804,37 @@ export class SessionManager {
    * 只留一段「旧保留句柄尚未释放完」的异步尾巴；建任务（chat）同步占位后等这段尾巴收尾
    * 再建会话（否则撞 SessionAlreadyOwned / 半销毁句柄），fork 与命令面读句柄前同样先等。
    */
-  private rotateContext(state: SessionState, reset: () => void): Promise<void> {
+  private rotateContext(state: SessionState, reset: () => void, purgeKey = ''): Promise<void> {
     reset()
-    const rotating = this.disposeAllRetained(state)
+    // 有会话键时只释放该对话的保留句柄：其它对话（浮窗/工作流/批量）的停放态不随主栏切换作废
+    const rotating = purgeKey
+      ? disposeRetainedEntry(state, purgeKey)
+      : this.disposeAllRetained(state)
     state.rotating = rotating
     return rotating.finally(() => {
       if (state.rotating === rotating) state.rotating = null
     })
+  }
+
+  /** 轮换清理（switchAgent/newSession 共用）：有会话键时只清该对话的 fork 种子/锚点/任务归属，
+   *  其余对话的停放态原样保留；无键（旧调用）保持全量清理语义。 */
+  private clearRotationScopedState(state: SessionState, purgeKey: string): void {
+    if (!purgeKey) {
+      state.slotForks.clear()
+      state.taskAnchors.clear()
+      state.messageAnchors.clear()
+      state.taskHistoryKeys.clear()
+      return
+    }
+    state.slotForks.delete(purgeKey)
+    for (const [pendingId, anchor] of state.messageAnchors) {
+      if (anchor.historyKey === purgeKey) state.messageAnchors.delete(pendingId)
+    }
+    for (const [taskId, historyKey] of state.taskHistoryKeys) {
+      if (historyKey !== purgeKey) continue
+      state.taskAnchors.delete(taskId)
+      state.taskHistoryKeys.delete(taskId)
+    }
   }
 
   /** 历史会话销毁（渲染层删除单条历史、清空历史、容量淘汰三条路径共用）：
@@ -2360,7 +2381,12 @@ export class SessionManager {
         absolutePath = join(cwd, relPath)
       }
       return await readFile(absolutePath, 'utf-8')
-    } catch {
+    } catch (error) {
+      // 候选文件不存在是常态（按需材料，静默跳过）；其余 IO 故障与围栏拒绝必须留痕，
+      // 不得伪装成「没有这份材料」让上下文静默缩水
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        writeLog('warn', 'agent', `上下文候选读取失败（已跳过）: ${relPath} ${describeError(error)}`)
+      }
       return null
     }
   }
