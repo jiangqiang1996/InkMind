@@ -47,8 +47,6 @@ function endpointOf(port: number): string {
   return `http://${host}:${port}/mcp`
 }
 
-/** 错误对象转可读原因（状态出口、日志与协议错误共用同一口径） */
-
 /** 单会话传输 + 无状态模式：每次请求建会话、用完即关（外部客户端自行管理会话 ID） */
 function buildTransport(): StreamableHTTPServerTransport {
   return new StreamableHTTPServerTransport({

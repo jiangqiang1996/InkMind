@@ -10,7 +10,7 @@ import type { AppConstants } from '@shared/app-constants'
 const here = dirname(fileURLToPath(import.meta.url))
 const constantsPath = resolve(here, '../../defaults/constants.json')
 const constants = JSON.parse(readFileSync(constantsPath, 'utf-8')) as AppConstants
-// 装载无类型检查（本文件不在任何 tsconfig include 内）：最小形态断言把「段缺失」变成引导期可读错误，
+// JSON 装载只有编译期断言（运行时无形状校验）：最小形态断言把「段缺失」变成引导期可读错误，
 // 而非被测代码深处的 undefined/静默默认
 for (const section of ['app', 'ipcChannels', 'novelImport'] as const) {
   if (typeof constants[section] !== 'object' || constants[section] === null) {

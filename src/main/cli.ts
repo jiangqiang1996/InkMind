@@ -226,7 +226,6 @@ async function commandConfig(positional: string[], flags: Map<string, string | t
     }, null, 2))
     return 0
   }
-  void flags
   throw new CliUsageError(`未知的 config 子命令：${sub ?? '(空)'}`)
 }
 
@@ -360,7 +359,6 @@ async function commandSkills(positional: string[], flags: Map<string, string | t
     io.stdout(JSON.stringify({ id, enabled: sub === 'enable' }))
     return 0
   }
-  void flags
   throw new CliUsageError(`未知的 skills 子命令：${sub ?? '(空)'}`)
 }
 

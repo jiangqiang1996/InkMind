@@ -16,6 +16,8 @@ export default defineConfig({
     setupFiles: ['tests/setup/app-constants.ts'],
     // 真实 FS / git 写入类用例在满载 worker 下偶发超默认 5s 上限：全局放宽测试超时防误报
     testTimeout: 30_000,
+    // 真实 FS 种子类 beforeEach 在满载下会超过默认 10s（与集成配置同口径）
+    hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary', 'json'],

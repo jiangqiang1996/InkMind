@@ -1170,8 +1170,24 @@ async function reloadDiskVersion() {
     negativeText: '取消',
   })
   if (!ok) return
+  // 确认框等待期间自动保存可能已启动（300ms 防抖在对话框打开时照样到点）：应用重载结果前
+  // 再查一次在途写盘与标签存活，否则写盘回执会把磁盘基准回填成新内容，而缓冲已被旧磁盘内容替换，
+  // 下一次按键就把旧内容覆盖回去（静默丢失最近一次保存）
+  const tabState = editor.editorContents[tab.id]
+  if (!tabState) return
+  if (tabState.saveState === 'saving') {
+    message.warning(saveBusyMessage('重新加载'))
+    return
+  }
   try {
     const result = await window.inkmind.editor.readFile(tab.path)
+    const latestState = editor.editorContents[tab.id]
+    // 等待期间标签可能已关闭（读盘回来后不得重建幽灵缓冲）或在途写盘已启动
+    if (!latestState) return
+    if (latestState.saveState === 'saving') {
+      message.warning(saveBusyMessage('重新加载'))
+      return
+    }
     // 重载即丢弃本地未保存版本：在途防抖排程必须一并取消，否则它会在重载后把旧缓冲写回磁盘
     saveTimers.cancelPending(tab.id)
     editor.setTabContent(tab.id, result.content, false)
@@ -2016,15 +2032,22 @@ function openGlobalSearch(mode: 'find' | 'replace') {
   pendingGlobalSearch = { mode, prefill }
 }
 
+/** 搜索预览请求序号：快速连点命中时只有最后一次允许定位。
+ *  ensureTabForPath 先激活标签再异步读盘，慢的旧请求回来后会把旧文件偏移选中到新文件上。 */
+let searchPreviewSeq = 0
+
 /** 单击命中：编辑器内预览（开标签 + 按文件偏移选中命中区间），面板保持打开；返回是否成功定位 */
 async function handleSearchPreview(payload: { path: string; match: SearchMatch }): Promise<boolean> {
+  const seq = ++searchPreviewSeq
   try {
     const opened = await ensureTabForPath(payload.path)
+    if (seq !== searchPreviewSeq) return false
     if (!opened) {
       message.warning(`文件「${payload.path}」保存失败，已取消打开`)
       return false
     }
   } catch (error) {
+    if (seq !== searchPreviewSeq) return false
     message.error(`打开文件失败：${describeThrown(error)}`)
     return false
   }
@@ -2032,6 +2055,8 @@ async function handleSearchPreview(payload: { path: string; match: SearchMatch }
   if (activeScriptTab.value && scriptEditorMode.value === 'structure') setScriptEditorMode('source')
   markdownViewMode.value = 'edit'
   await nextTick()
+  // 等待期间可能有更新的预览或用户手动切标签：只在目标仍是当前活动标签时定位
+  if (seq !== searchPreviewSeq || activeTab.value?.path !== payload.path) return false
   editorCanvasRef.value?.revealMatchRange(payload.match.from, payload.match.to)
   return true
 }
@@ -3190,7 +3215,10 @@ async function ensureTabForPath(path: string, options?: { missingAsEmpty?: boole
     syncWordCountBaseline(path, result.content)
     return true
   }
-  return false
+  // 标签已存在且无需读盘：本来就是成功态。
+  // 返回值只表达成败（false = 失败），调用方据此提示「保存失败/取消打开」，
+  // 把「无需加载」也报成 false 会让已打开文件的搜索预览/版本查看被误判为失败。
+  return true
 }
 
 /** store 视觉标签入口的宿主守卫：文本标签切换用真实写盘链。 */
@@ -3986,6 +4014,11 @@ watch(globalSearchPanelRef, panel => {
 async function handleRenameEntry() {
   const node = contextMenuState.value.node
   const oldPath = node?.path
+  // 锁定守卫与右键菜单的置灰同口径：键盘 F2 绕不过菜单的 disabled（后端另有一道执法）
+  if (oldPath && status.isLocked(oldPath)) {
+    message.warning('已锁定，请先解除锁定')
+    return
+  }
   // 在途保存守卫：同 handleFileMove（旧路径复活 + saving 卡死竞态）
   if (oldPath && hasSavingTabUnder(oldPath)) {
     message.warning(saveBusyMessage('重命名'))
@@ -4015,6 +4048,11 @@ async function handleRenameEntry() {
 /** 删除入口：成功后关闭目标路径（目录时含其下所有文件）的标签并清理待保存队列 */
 async function handleRemoveEntry() {
   const removedPath = contextMenuState.value.node?.path
+  // 锁定守卫与右键菜单的置灰同口径：键盘 Delete 绕不过菜单的 disabled（后端另有一道执法）
+  if (removedPath && status.isLocked(removedPath)) {
+    message.warning('已锁定，请先解除锁定')
+    return
+  }
   // 在途保存守卫：删除后在途 writeFile 会在已删除路径复活文件（同 handleFileMove 竞态口径）
   if (removedPath && hasSavingTabUnder(removedPath)) {
     message.warning(saveBusyMessage('删除'))
@@ -4334,6 +4372,7 @@ const agentEvents = useAgentEvents({
   onCompaction: payload => chat.appendCompaction(payload),
   onPendingDelivered: chat.onPendingDelivered,
   onPendingCancelled: chat.onPendingCancelled,
+  onSessionPruned: () => message.info(C().uiMessages.sessionPruned),
 })
 const aiProgressText = agentEvents.aiProgressText
 

@@ -6,7 +6,7 @@
 
 ## 门禁规则（fail-closed）
 
-0. **统计范围**：只统计 `vitest.config.ts` 的 `coverage.include` 中 `.ts` 源文件（`src/main/**/*.ts`、`src/shared/**/*.ts`、`src/renderer/**/*.ts`），再剔除 `coverage.exclude` 的 27 个条目（入口/bootstrap、纯声明 `.d.ts`、`app-constants.ts` / `catalog-types.ts`、类型表、窗口管理与 preload 薄封装等）；114 个 `.vue` 组件不在 V8 单元覆盖统计范围内，由组件/端到端测试与真实模型验收覆盖。门禁只强制行与函数 100%，分支与语句仅作参考展示。
+0. **统计范围**：只统计 `vitest.config.ts` 的 `coverage.include` 中 `.ts` 源文件（`src/main/**/*.ts`、`src/shared/**/*.ts`、`src/renderer/**/*.ts`），再剔除 `coverage.exclude` 的 27 个条目（入口/bootstrap、纯声明 `.d.ts`、`app-constants.ts` / `catalog-types.ts`、类型表、窗口管理与 preload 薄封装等）；119 个 `.vue` 组件不在 V8 单元覆盖统计范围内，由组件/端到端测试与真实模型验收覆盖。门禁只强制行与函数 100%，分支与语句仅作参考展示。
 1. 预期文件集由 `vitest.config.ts` 的 `coverage.include` / `coverage.exclude` 独立推导；摘要缺少任一
    预期文件、摘要为空或预期文件集为空，一律失败。
 2. 摘要中每个文件必须行、函数均 100%（`lines.total === 0` 视为达标）；任何未达标的文件若未登记豁免，

@@ -281,6 +281,7 @@ const bridge = useAgentEvents({
   onCompaction: payload => store.handleCompaction(payload),
   onPendingDelivered: payload => store.handlePendingDelivered(payload),
   onPendingCancelled: payload => store.handlePendingCancelled(payload),
+  onSessionPruned: () => discreteMessage.info(C().uiMessages.sessionPruned),
 })
 
 // 确认卡推送：模型经全局工具创建后主进程广播到列表窗

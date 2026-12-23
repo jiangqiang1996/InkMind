@@ -18,6 +18,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseFlavorLexicon } from '../../shared/body-inspect.js'
+import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 interface CheckBodyLexiconResolution {
   available: boolean
   lexicon?: import('../../shared/body-inspect.js').FlavorLexicon
@@ -61,11 +62,14 @@ export function invalidateFlavorLexiconCache(): void {
 }
 
 async function loadFlavorLexicon(agentDir: string, lexiconPath: string): Promise<CheckBodyLexiconResolution> {
-  // 词库路径恒为出厂常量（形态 skills/<技能id>/<包内相对路径>），非该形态直接判不可用
+  // 词库路径恒为出厂常量（形态 skills/<技能id>/<包内相对路径>），非该形态直接判不可用。
+  // 两段都按共享词法守卫校验：skillId 是单段、relative 是包内相对路径——
+  // '..'（配置键可被 update_app_settings 改写）会把 join 变成越出技能包的任意文件读取
   const segments = lexiconPath.replace(/\\/g, '/').split('/')
   if (segments.length < 3 || segments[0] !== 'skills') return { available: false }
-  const skillId = segments[1]
+  const skillId = segments[1]!
   const relative = segments.slice(2).join('/')
+  if (!isSafePathSegment(skillId) || !isSafeRelativePath(relative)) return { available: false }
   const state = await resolveSkillEnableState(agentDir, skillId)
   if (state?.state !== 'on') return { available: false }
   const dir = await resolveSkillDir(agentDir, skillId)

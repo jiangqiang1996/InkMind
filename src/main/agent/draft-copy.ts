@@ -3,11 +3,12 @@
 // .inkmind 黑名单与包含性复核，复制前后各复核一次以缩小链接替换窗口。
 import { dirname, join, relative, resolve } from 'node:path'
 import { copyFile, lstat, mkdir, realpath } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { C } from '../../shared/app-config.js'
 import { replacePlaceholder } from '../../shared/text-template.js'
 import { isSafePathSegment, isSafeRelativePath } from '../../shared/rel-path.js'
 import { pathContains } from '../fs/path-fence.js'
-import { isInkmindPathSegment } from '../fs/workspace-path-guard.js'
+import { assertCanonicalPathWithinRoot, isInkmindPathSegment } from '../fs/workspace-path-guard.js'
 import { draftsRootDir } from './global-mount-registry.js'
 import type { CreateNovelActionParams } from '../../shared/types/global-assistant.js'
 
@@ -73,6 +74,17 @@ export async function copyDraftsIntoNovel(agentDir: string, novelPath: string, d
     }
     const target = resolve(novelPath, draft.targetPath)
     if (!pathContains(resolve(novelPath), target)) throw new Error(C().globalAssistant.draftPathInvalid)
+    // mkdir 之前先按最近存在祖先做 realpath 包含性复核：否则链接父目录会先被建出目录
+    // （写到工作空间之外），再由下方复核拒绝，留下越界副作用。
+    // 建书目录尚不存在时没有可逃逸的链接父目录（整链将由 mkdir 真实创建），跳过预检。
+    if (existsSync(novelPath)) {
+      try {
+        assertCanonicalPathWithinRoot(novelPath, dirname(target), { allowMissing: true, blockConfig: true })
+      } catch {
+        // 与下方建目录后的复核同文案：越界（含经链接父目录）一律按目标路径非法回绝
+        throw new Error(C().globalAssistant.draftPathInvalid)
+      }
+    }
     await mkdir(dirname(target), { recursive: true })
     // mkdir 后复核源文件与目标父目录的 realpath 包含性，缩小检查到复制之间的链接替换窗口
     await assertDraftSourceInside(root, source)

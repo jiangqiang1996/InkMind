@@ -34,13 +34,16 @@ const mocks = vi.hoisted(() => ({
   review: 'ask' as 'allow' | 'ask',
   /** 最近一次审查收到的参数摘要（断言摘要只取短标量） */
   lastReviewParams: null as string | null,
+  /** 最近一次审查收到的会话模型路由（selection 投影优先） */
+  lastReviewModel: null as { provider: string; model: string } | null,
 }))
 
 // auto 档的审查器在派发热路径上调用：单测不让它真去打模型，只按 mocks.review 作答，
 // 并把收到的参数摘要记下来供断言（真实审查器行为由 auto-review.spec.ts 覆盖）。
 vi.mock('../../../src/main/agent/auto-review.js', () => ({
-  reviewToolCall: vi.fn(async (_ctx: unknown, subject: { paramsSummary?: string }) => {
+  reviewToolCall: vi.fn(async (_ctx: unknown, subject: { paramsSummary?: string; model?: { provider: string; model: string } }) => {
     mocks.lastReviewParams = subject.paramsSummary ?? null
+    mocks.lastReviewModel = subject.model ?? null
     return mocks.review
   }),
   attachReviewRouteResolver: vi.fn(),
@@ -310,6 +313,15 @@ describe('approval host', () => {
       expect(next).toHaveBeenCalledOnce()
       expect(send).not.toHaveBeenCalled()
       expect(result).toEqual({ kind: 'allow' })
+    })
+
+    it('会话模型路由可用时随审查请求下发（selection 投影优先于绑定）', async () => {
+      mocks.mode = 'auto'
+      mocks.review = 'allow'
+      const agent = registerAgent()
+      ;(agent as unknown as { model: unknown }).model = { current: () => ({ provider: 'p1', model: 'm1' }) }
+      await preExecute(agent, 'write', { file_path: '资料库/设定.md' })
+      expect(mocks.lastReviewModel).toEqual({ provider: 'p1', model: 'm1' })
     })
 
     it('审查拒绝：转人工确认，卡片标注来由是自动审查', async () => {

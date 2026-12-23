@@ -199,6 +199,26 @@ describe('节点变更', () => {
     expect(addMindParent(doc, [9], 'x')).toBeNull()
   })
 
+  it('写侧深度守卫：链式追加到读侧上限后拒绝更深一层，产物始终可被解析', () => {
+    const doc: MindmapDocument = createMindmapDocument('根')
+    let path: number[] = []
+    let added = 0
+    for (;;) {
+      const next = addMindChild(doc, path, `第${added + 1}层`)
+      if (next === null) break
+      path = next
+      added += 1
+      if (added > 100) throw new Error('深度守卫未生效：无限追加')
+    }
+    expect(added).toBeGreaterThan(0)
+    // 守卫拒绝的正是「读侧打不开」的那一层：当前文档必须仍然可解析
+    expect(parseMindmap(serializeMindmap(doc)).ok).toBe(true)
+    // 旁支与已到上限的位置：插上级 / 移动子树同样拒绝
+    expect(addMindParent(doc, path, '上级')).toBeNull()
+    const side = addMindChild(doc, [], '旁支')!
+    expect(moveMindSubtree(doc, side, path)).toBeNull()
+  })
+
   it('updateMindNode：只写传入字段；越界返回 false', () => {
     const doc = sampleDoc()
     expect(updateMindNode(doc, [0], { title: '甲改', body: '新正文' })).toBe(true)

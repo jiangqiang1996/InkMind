@@ -324,6 +324,20 @@ describe('executeNodeAttempt · 执行节点', () => {
     expect(same.status).toBe('completed')
   })
 
+  it('目录级声明（集纲/）：节点在目录下产出运行期命名的文件即视为已交付', async () => {
+    const dirNode: WorkflowPromptNode = { ...promptWriteNode, writes: ['集纲/'] }
+    installSession(makeSession({
+      run: async () => {
+        await mkdir(join(cwd, '集纲'), { recursive: true })
+        await writeFile(join(cwd, '集纲', '0001-开端.md'), '第一集', 'utf-8')
+        return { text: '完成' }
+      },
+    }))
+    const outcome = await executeNodeAttempt(makeInput(dirNode))
+    expect(outcome.status).toBe('completed')
+    expect(outcome.handoff!.artifacts).toEqual([expect.objectContaining({ path: '集纲/', exists: true })])
+  })
+
   it('写入节点输出为空但声明产物已交付：存在产物时不判定空产出', async () => {
     await writeFile(join(cwd, '正文', '001.txt'), '已有正文', 'utf-8')
     mocks.openWorkflowNodeSession.mockImplementationOnce(async (input: any) => ({

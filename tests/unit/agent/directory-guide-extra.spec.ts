@@ -226,6 +226,21 @@ describe('buildDirectoryGuide 补充边界', () => {
     expect(existing).not.toContain('03.md')
   })
 
+  it('恰好用满文件预算且无剩余条目不误报截断；确有剩余才提示清单不完整', async () => {
+    withLimits({ directoryScanMaxFiles: 2 })
+    await writeFile(join(cwd, '01.md'), 'a', 'utf-8')
+    await writeFile(join(cwd, '02.md'), 'b', 'utf-8')
+
+    const exact = existingBlockOf(await buildDirectoryGuide(cwd))
+    expect(exact).toContain('- 01.md')
+    expect(exact).toContain('- 02.md')
+    expect(exact).not.toContain('清单已达上限')
+
+    await writeFile(join(cwd, '03.md'), 'c', 'utf-8')
+    const overflow = existingBlockOf(await buildDirectoryGuide(cwd))
+    expect(overflow).toContain('清单已达上限')
+  })
+
   it('文件预算耗尽后目录条目收集即停', async () => {
     withLimits({ directoryScanMaxFiles: 1 })
     await writeFile(join(cwd, 'note.md'), 'n', 'utf-8')

@@ -313,10 +313,13 @@ describe('normalizeAnchor', () => {
     expect(normalizeAnchor('   ')).toBeNull()
   })
 
-  it('非法值返回 undefined（零/负数/小数/非数字文本/非标量）', () => {
+  it('非法值返回 undefined（零/负数/小数/超安全整数/非数字文本/非标量）', () => {
     expect(normalizeAnchor(0)).toBeUndefined()
     expect(normalizeAnchor(-3)).toBeUndefined()
     expect(normalizeAnchor(1.5)).toBeUndefined()
+    // 超过 Number.MAX_SAFE_INTEGER：读回会被舍入/变字符串，落盘后下次加载失败
+    expect(normalizeAnchor('9007199254740993')).toBeUndefined()
+    expect(normalizeAnchor(2 ** 53)).toBeUndefined()
     expect(normalizeAnchor('零点')).toBeUndefined()
     expect(normalizeAnchor('2024-05-03')).toBeUndefined()
     expect(normalizeAnchor(true)).toBeUndefined()

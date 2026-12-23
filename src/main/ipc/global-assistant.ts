@@ -679,7 +679,7 @@ export function registerGlobalAssistantIpc(windowManager: WindowManager): void {
       if (rawSkillIds.some(id => typeof id !== 'string')) throw new Error('技能绑定格式无效')
       const normalizedRaw = rawSkillIds.map(id => id.trim()).filter(id => id !== '')
       if (normalizedRaw.length > C().validation.maxSkillIds
-        || normalizedRaw.some(id => !compiledRegex(C().validation.skillIdPattern).test(id))) {
+        || normalizedRaw.some(id => !compiledRegex(C().validation.kebabSkillIdPattern).test(id))) {
         throw new Error('技能绑定格式无效')
       }
       // 技能必须已安装且与代理同领域（与运行时领域隔离同源），已停用技能不进入绑定

@@ -1,11 +1,26 @@
 // 写作参数存储与生效解析：结构化 JSON 固定位置（工作空间默认 + 项目覆盖）、并发与工具回执。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const state = vi.hoisted(() => ({ workspaceRoot: '', failRoot: false }))
+const state = vi.hoisted(() => ({ workspaceRoot: '', failRoot: false, copyFileError: null as Error | null }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    // 备份失败注入：损坏文件覆盖前的留底动作必须可验证「失败即拒绝」路径
+    copyFile: async (...args: Parameters<typeof actual.copyFile>) => {
+      if (state.copyFileError) {
+        const error = state.copyFileError
+        state.copyFileError = null
+        throw error
+      }
+      return actual.copyFile(...args)
+    },
+  }
+})
 vi.mock('../../../src/main/fs/workspace-init', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/fs/workspace-init')>()
   return {
@@ -42,6 +57,7 @@ beforeEach(async () => {
   await mkdir(join(cwd, '.inkmind'), { recursive: true })
   state.workspaceRoot = workspaceRoot
   state.failRoot = false
+  state.copyFileError = null
 })
 
 afterEach(async () => {
@@ -160,6 +176,19 @@ describe('写作参数 JSON 存储与生效优先级', () => {
     expect((await resolveProjectWritingParams(cwd, 'novel')).sources['novel.chapterWords']).toBe('global')
   })
 
+  it('项目文件含另一作品类型的覆盖：expectedRevision 按当前类型比对，保存不吞掉另一类型的覆盖', async () => {
+    await saveProjectWritingParams(cwd, { overrides: { 'screenplay.episodeSeconds': { min: 90, max: 120 } } }, 'screenplay')
+    const novelView = await resolveProjectWritingParams(cwd, 'novel')
+    const saved = await saveProjectWritingParams(cwd, {
+      expectedRevision: novelView.projectRevision,
+      overrides: { 'novel.chapterWords': { min: 2200, max: 2800 } },
+    }, 'novel')
+    expect(saved.project['novel.chapterWords']).toEqual({ min: 2200, max: 2800 })
+    // 剧本的覆盖仍在盘上，未被小说保存整体替换掉
+    const screenplayView = await resolveProjectWritingParams(cwd, 'screenplay')
+    expect(screenplayView.project['screenplay.episodeSeconds']).toEqual({ min: 90, max: 120 })
+  })
+
   it('局部合并（set_setting）只更新指定字段并保留其余字段', async () => {
     await saveGlobalWritingParams({
       params: {
@@ -214,11 +243,35 @@ describe('损坏/高版本文件与工具回执', () => {
       overrides: { 'novel.chapterWords': { min: 2000, max: 2600 } },
     }, 'novel')
     expect(repaired.project['novel.chapterWords']).toEqual({ min: 2000, max: 2600 })
+    // 损坏原件先留底再覆盖：坏编辑的原始字节可回查
+    const backups = readdirSync(dirname(PROJECT_FILE())).filter(name => name.includes(C().paths.configCorruptBackupSuffix))
+    expect(backups).toHaveLength(1)
+    expect(await readFile(join(dirname(PROJECT_FILE()), backups[0]!), 'utf-8')).toBe('{broken')
 
     await writeJson(PROJECT_FILE(), { schemaVersion: 99, overrides: {} })
     const future = await resolveProjectWritingParams(cwd, 'novel')
     expect(future.warnings.some(item => item.code === 'UNSUPPORTED_SCHEMA')).toBe(true)
     await expect(saveProjectWritingParams(cwd, { overrides: {} }, 'novel')).rejects.toThrow('更高版本')
+  })
+
+  it('损坏文件备份失败：拒绝覆盖并保留原字节', async () => {
+    await writeJson(PROJECT_FILE(), '{broken')
+    const broken = await resolveProjectWritingParams(cwd, 'novel')
+    state.copyFileError = new Error('EPERM: 备份不可写')
+    await expect(saveProjectWritingParams(cwd, {
+      expectedRevision: broken.projectRevision,
+      overrides: { 'novel.chapterWords': { min: 2000, max: 2600 } },
+    }, 'novel')).rejects.toThrow('无法备份')
+    expect(await readFile(PROJECT_FILE(), 'utf-8')).toBe('{broken')
+  })
+
+  it('工作空间默认文件损坏：保存前留底，成功写入新值', async () => {
+    await writeJson(GLOBAL_FILE(), '{broken')
+    const payload = await saveGlobalWritingParams({ params: { 'novel.chapterWords': { min: 2000, max: 2200 } } })
+    expect(payload.params['novel.chapterWords']).toEqual({ min: 2000, max: 2200 })
+    const backups = readdirSync(dirname(GLOBAL_FILE())).filter(name => name.includes(C().paths.configCorruptBackupSuffix))
+    expect(backups).toHaveLength(1)
+    expect(await readFile(join(dirname(GLOBAL_FILE()), backups[0]!), 'utf-8')).toBe('{broken')
   })
 
   it('非对象/未知字段/不适用字段回退并告警', async () => {

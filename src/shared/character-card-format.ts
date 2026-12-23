@@ -127,14 +127,15 @@ export function bodyDigestOf(body: string): string {
 export function normalizeAnchor(value: unknown): RelationAnchor | undefined {
   if (value === null || value === undefined) return null
   if (typeof value === 'number') {
-    return Number.isInteger(value) && value >= 1 ? value : undefined
+    // 必须安全整数：超界数序列化成 YAML 后被读回字符串，下次加载即失败
+    return Number.isSafeInteger(value) && value >= 1 ? value : undefined
   }
   if (typeof value === 'string') {
     const trimmed = value.trim()
     if (trimmed === '') return null
     if (!/^\d+$/.test(trimmed)) return undefined
     const numeric = Number(trimmed)
-    return numeric >= 1 ? numeric : undefined
+    return Number.isSafeInteger(numeric) && numeric >= 1 ? numeric : undefined
   }
   return undefined
 }

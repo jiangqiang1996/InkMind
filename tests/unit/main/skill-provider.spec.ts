@@ -161,7 +161,7 @@ describe('候选过滤与无身份会话', () => {
   })
 
   it('非 kebab 名与空白描述候选被过滤，同批合法技能不被连坐', async () => {
-    // 目录名通过 skillIdPattern（可枚举）但不是 kebab：官方注册表会整批抛错，须在返回前剔除
+    // 目录名是大写/下划线形态（磁盘上可能存在，但不是 kebab）：官方注册表会整批抛错，须在返回前剔除
     await mkdir(join(skillsDir, 'Bad_Skill'), { recursive: true })
     await writeFile(join(skillsDir, 'Bad_Skill', 'SKILL.md'), '---\nname: 大写技能\ndescription: 有描述\n---\n\n正文', 'utf-8')
     // skill.json 描述为纯空白：候选描述 trim 后为空，同样不进入候选

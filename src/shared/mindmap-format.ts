@@ -124,10 +124,19 @@ export function countMindNodes(node: MindmapNode): number {
   return total
 }
 
-/** 在 path 节点下追加子节点（path=[] 表示根），返回新子节点路径；path 越界返回 null */
+/** 子树相对高度（节点自身为 1）：写侧深度守卫用，保证产出仍能被 readNode 的深度上限接受 */
+function subtreeHeight(node: MindmapNode): number {
+  let deepest = 0
+  for (const child of node.children) deepest = Math.max(deepest, subtreeHeight(child))
+  return deepest + 1
+}
+
+/** 在 path 节点下追加子节点（path=[] 表示根），返回新子节点路径；path 越界或超深度返回 null */
 export function addMindChild(doc: MindmapNode, path: readonly number[], title: string): number[] | null {
   const parent = mindNodeAt(doc, path)
   if (!parent) return null
+  // path 节点深度 = path.length；新子节点再深一层，超上限的文件保存后无法再打开
+  if (path.length + 1 > MAX_NODE_DEPTH) return null
   parent.children.push(createMindmapNode(title))
   return [...path, parent.children.length - 1]
 }
@@ -147,6 +156,8 @@ export function addMindSibling(doc: MindmapNode, path: readonly number[], title:
 export function addMindParent(doc: MindmapNode, path: readonly number[], title: string): number[] | null {
   const located = locateMindNode(doc, path)
   if (!located || located.parent === null) return null
+  // 新上级占据原节点位置（深度 path.length），原子树整体下沉一层：最深节点 = path.length + 子树高度
+  if (path.length + subtreeHeight(located.node) > MAX_NODE_DEPTH) return null
   const parent = createMindmapNode(title)
   parent.children.push(located.node)
   located.parent.children.splice(located.index, 1, parent)
@@ -196,6 +207,8 @@ export function moveMindSubtree(doc: MindmapNode, fromPath: readonly number[], t
   if (targetParentPath.length >= fromPath.length && fromPath.every((segment, index) => targetParentPath[index] === segment)) return null
   const target = mindNodeAt(doc, targetParentPath)
   if (!target) return null
+  // 目标深度 = targetParentPath.length，移动子树的最深节点不得超过读侧上限
+  if (targetParentPath.length + subtreeHeight(located.node) > MAX_NODE_DEPTH) return null
   const moving = located.node
   located.parent.children.splice(located.index, 1)
   target.children.push(moving)

@@ -542,9 +542,6 @@
     "pathTraversalPattern": {
       "pattern": "[/\\\\]|\\.\\.[/\\\\]?"
     },
-    "skillIdPattern": {
-      "pattern": "^[A-Za-z0-9_\\u4e00-\\u9fa5-]{1,64}$"
-    },
     "slashSkillPattern": {
       "pattern": "^\\/([A-Za-z0-9_\\u4e00-\\u9fa5-]+)(?:\\s+([\\s\\S]*))?$"
     },
@@ -999,7 +996,7 @@
     "switchAgentBusy": "AI 任务运行中，请等待完成或先中止再切换代理。",
     "switchAgentFailed": "切换代理失败，请稍后重试。",
     "sessionRotatedRetry": "会话已轮换，请基于当前会话重新提问。",
-    "sessionPruned": "会话已修剪：历史消息已被压缩以释放上下文",
+    "sessionPruned": "会话已修剪：历史上下文已释放，该对话无法再续聊",
     "contextWindowExceeded": "上下文已超出当前模型的窗口上限：自动压缩后仍放不下，请压缩会话（/compact）或改用上下文更大的模型。",
     "actionCompleted": "操作已完成",
     "editorVisualCommandUnsupported": "当前标签为可视化编辑面，该命令不适用",

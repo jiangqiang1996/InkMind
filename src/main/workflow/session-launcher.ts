@@ -13,6 +13,7 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { describeError } from '../../shared/error-text.js'
 import { hashString } from '../../shared/hash.js'
 import { isSafeRelativePath } from '../../shared/rel-path.js'
+import { matchesDeclaredWrite } from '../../shared/workflow/graph.js'
 import { buildAgentPersona } from '../agent/agent-presets.js'
 import { currentSessionSandboxMode } from '../agent/sandbox-enforcement.js'
 import { createDshSession, type DshSession } from '../agent/dsh-runtime.js'
@@ -55,7 +56,6 @@ export async function openWorkflowNodeSession(input: OpenNodeSessionInput): Prom
   const { cwd, novelId, agentDir, runId, nodeId, visit, attempt, profile, agentId, signal, sessionKey } = input
   const taskId = `workflow-${hashString(`${runId}\u0000${nodeId}\u0000${visit}\u0000${attempt}`).slice(0, 12)}`
   const fileChanges: FileChangeSummary[] = []
-  const declared = new Set(input.declaredWrites.map(path => path.replace(/\\/g, '/')))
 
   const recordChange = (summary: FileChangeSummary): void => {
     fileChanges.push(summary)
@@ -66,7 +66,7 @@ export async function openWorkflowNodeSession(input: OpenNodeSessionInput): Prom
     if (signal.aborted) throw new Error('任务已中止')
     if (profile !== 'prompt-write') throw new Error('只读节点不得写入文件')
     const relPath = params.relPath.replace(/\\/g, '/')
-    if (!isSafeRelativePath(relPath) || !declared.has(relPath)) {
+    if (!isSafeRelativePath(relPath) || !matchesDeclaredWrite(input.declaredWrites, relPath)) {
       throw new Error(`工作流节点不得写入未声明路径：${params.relPath}`)
     }
     const existing = params.baseline !== undefined

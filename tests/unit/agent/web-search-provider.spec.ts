@@ -48,6 +48,14 @@ describe('搜索页解析（纯函数）', () => {
     expect(out).toEqual([{ url: 'https://ddg-target.example/a', title: 'DDG 结果', snippet: 'DDG 摘要' }])
   })
 
+  it('DuckDuckGo：站内相对链接按 duckduckgo 域解析后剔除（不误当 bing.com 外链）', () => {
+    const html = [
+      '<a class="result__a" href="/l/?kh=-1">站内相对</a>',
+      '<a class="result__a" href="//duckduckgo.com/about">站内绝对</a>',
+    ].join('')
+    expect(parseDuckDuckGoHtml(html)).toEqual([])
+  })
+
   it('SearXNG：解析 JSON 结果并过滤无效条目', () => {
     const out = parseSearxngJson({
       results: [

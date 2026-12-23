@@ -165,12 +165,12 @@ export async function buildDirectoryGuide(
   // filesystem 服务器。把现有文件清单注入系统提示词，代理「先定位再读写」有据可依；
   // 扫描上限与自定义目录扫描同口径防撑爆提示词
   const existingFiles: string[] = []
-  const budget = { used: 0 }
+  const budget = { used: 0, truncated: false }
   const customDirs: Array<{ path: string; depth: number }> = []
   // 无读取工具（纯模型/纯生成会话）不需要现有内容清单：跳过整棵文件域扫描，
   // 只保留清单内的目录结构（大工作空间下这是一次可感知的启动/面板开销）。
   if (canRead) await scanWorkspaceFiles(cwd, '', catalogPaths, existingFiles, 0, budget, customDirs)
-  const truncated = budget.used >= C().limits.directoryScanMaxFiles
+  const truncated = budget.truncated
   const existingBlock = !canRead
     ? null
     : existingFiles.length > 0
@@ -233,7 +233,7 @@ async function scanWorkspaceFiles(
   catalogPaths: Set<string>,
   out: string[],
   depth: number,
-  budget: { used: number },
+  budget: { used: number; truncated: boolean },
   customDirs: Array<{ path: string; depth: number }>,
 ): Promise<void> {
   const MAX_CUSTOM_FILES = C().limits.directoryScanMaxFiles
@@ -252,10 +252,16 @@ async function scanWorkspaceFiles(
   }
   if (budget.used < MAX_CUSTOM_FILES) {
     for (const file of visibleNames(entries, 'file')) {
-      if (budget.used >= MAX_CUSTOM_FILES) break
+      if (budget.used >= MAX_CUSTOM_FILES) {
+        // 还有文件没列：清单确实不完整（恰好用满上限且无剩余时不得误报截断）
+        budget.truncated = true
+        break
+      }
       out.push(prefix ? `${prefix}/${file}` : file)
       budget.used++
     }
+  } else if (visibleNames(entries, 'file').length > 0) {
+    budget.truncated = true
   }
   const dirs = visibleNames(entries, 'dir')
   const descendable: string[] = []
@@ -263,10 +269,15 @@ async function scanWorkspaceFiles(
     const rel = prefix ? `${prefix}/${name}` : name
     // 自建目录清单与现有文件清单共用同一次遍历，但预算各自独立：
     // 文件预算先耗尽时，目录结构指南仍需拿到自建目录（否则文档说「含用户自建目录」却缺失）。
-    if (!catalogPaths.has(rel) && customDirs.length < MAX_CUSTOM_DIRS) customDirs.push({ path: rel, depth })
+    if (!catalogPaths.has(rel) && customDirs.length < MAX_CUSTOM_DIRS) {
+      customDirs.push({ path: rel, depth })
+    }
     if (budget.used < MAX_CUSTOM_FILES) {
       // 自建目录整体列出（模型需先知道目录名才能读其中文件）；预设目录已在目录结构指南中，只列其中文件
       if (!catalogPaths.has(rel)) { out.push(`${rel}/`); budget.used++ }
+    } else if (!catalogPaths.has(rel)) {
+      // 自建目录本该列入却被预算挡下
+      budget.truncated = true
     }
     descendable.push(rel)
   }

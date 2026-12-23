@@ -1327,8 +1327,6 @@ interface ValidationConfig {
   contentHashPattern: RegexSpec
   /** 路径分隔符/遍历符检测 */
   pathTraversalPattern: RegexSpec
-  /** 技能包 ID 形态（允许中文） */
-  skillIdPattern: RegexSpec
   /** 斜杠技能命令形态 */
   slashSkillPattern: RegexSpec
   /** 内置斜杠命令形态（/compact 等命令词与参数提取；与 slashSkillPattern 同构） */

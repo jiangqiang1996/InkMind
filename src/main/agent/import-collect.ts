@@ -5,7 +5,7 @@
 //   ② 文本/ 是模型与搬运的唯一读取面（编码归一 + docx/epub 解包），原件永不被改写；
 //   ③ 同内容副本按 sha256 标注（不同格式的同一份稿不重复进入模型裁决，也不重复导入）。
 
-import { constants as fsConstants, createReadStream } from 'node:fs'
+import { constants as fsConstants, createReadStream, type Dirent } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
@@ -103,7 +103,17 @@ async function expandSource(
       skipped.push({ sourcePath: toPosix(relative(root, dir) || '.'), reason: 'depth_exceed' })
       return
     }
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    let entries: Dirent[]
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (error) {
+      // ENOENT 是并发删除（与 directory-guide 同口径静默）；其余失败（权限/句柄/非目录）
+      // 不能伪装成空目录：登记 unreadable，报告与清单里能看到这部分来源没被收编
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        skipped.push({ sourcePath: toPosix(relative(root, dir) || '.'), reason: 'unreadable' })
+      }
+      return
+    }
     for (const entry of entries) {
       if (budget.remaining <= 0) {
         skipped.push({ sourcePath: toPosix(relative(root, join(dir, entry.name))), reason: 'count_exceed' })

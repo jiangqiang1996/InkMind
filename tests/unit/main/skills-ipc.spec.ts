@@ -188,7 +188,7 @@ describe('skill:bindings:save', () => {
   })
 
   it('技能 ID 形状不符（空白/分隔符）与条目超限均被拒绝', async () => {
-    // requireString 放行但 skillIdPattern 拒绝：形状真源必须挡住可落盘却永不可解析的 ID
+    // requireString 放行但 kebab 形状拒绝：形状真源必须挡住可落盘却永不可解析的 ID
     await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['bad id'] } })).rejects.toThrow('技能绑定格式无效')
     await expect(handler('skill:bindings:save')(LIST_EVENT, { bindings: { 'novel-writer': ['a/b'] } })).rejects.toThrow('技能绑定格式无效')
     // 单代理条数上限（validation.maxSkillIds）：绑定原样落盘且全量解析，无界条目会持续膨胀
@@ -229,6 +229,9 @@ describe('skill:disabled:set', () => {
     await expect(handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, 'nope')).rejects.toThrow('技能停用参数无效')
     await expect(handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, {})).rejects.toThrow('技能绑定格式无效')
     await expect(handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 'a/b' })).rejects.toThrow('技能绑定格式无效')
+    // disabled 必须是显式布尔：字符串/数字/缺省不得被当成「启用」静默落盘
+    await expect(handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 's1', disabled: 'true' })).rejects.toThrow('disabled 必须是布尔值')
+    await expect(handler(C().ipcChannels.SKILL_DISABLED_SET)(LIST_EVENT, { skillId: 's1' })).rejects.toThrow('disabled 必须是布尔值')
     const list = await handler('skill:list')(LIST_EVENT, undefined) as { disabled: string[] }
     expect(list.disabled).toEqual([])
   })

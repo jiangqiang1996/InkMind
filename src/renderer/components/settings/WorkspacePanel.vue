@@ -117,8 +117,11 @@ onUnmounted(() => {
 async function loadPath(keepError = false) {
   try {
     const response = await window.inkmind.settings.workspaceGet()
+    const previousCurrent = currentPath.value
     currentPath.value = response.path || ''
-    selectedPath.value = currentPath.value
+    // 用户已挑选新目标（与上次当前路径不同）时不让后台推送把它重置：选择是有价值的输入，
+    // 重置会让「保存并迁移」重新禁用、重试需再走一遍目录选择器；未改选则跟随当前路径
+    if (!selectedPath.value || selectedPath.value === previousCurrent) selectedPath.value = currentPath.value
   } catch (error) {
     if (keepError && message.value) return
     messageType.value = 'error'
@@ -186,7 +189,6 @@ async function savePath() {
   }
 }
 
-/** 打开运行日志目录（main 侧 shell.openPath）：软失败/异常统一落到面板 message 区 */
 /** 导出完整/精简诊断包（主进程本地程序化打包；取消保存对话框静默留在弹窗） */
 async function exportDiagnostics() {
   if (exportingDiagnostics.value) return
@@ -208,6 +210,7 @@ async function exportDiagnostics() {
   }
 }
 
+/** 打开运行日志目录（main 侧 shell.openPath）：软失败/异常统一落到面板 message 区 */
 async function openLogsDir() {
   openingLogs.value = true
   message.value = ''

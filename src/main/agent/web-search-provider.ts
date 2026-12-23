@@ -75,11 +75,11 @@ function stripHtml(input: string): string {
   return decodeHtmlEntities(input.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
 }
 
-function normalizeHref(raw: string): string | undefined {
+function normalizeHref(raw: string, base = 'https://www.bing.com'): string | undefined {
   const href = decodeHtmlEntities(raw.trim())
   if (!href) return undefined
   try {
-    const url = new URL(href, 'https://www.bing.com')
+    const url = new URL(href, base)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
     // Bing 跳转包装：/ck/a?...&u=a1<base64url(目标 URL)>
     if (/(\.|^)bing\.com$/i.test(url.hostname) && url.pathname.startsWith('/ck/a')) {
@@ -135,7 +135,7 @@ export function parseDuckDuckGoHtml(html: string): WebSearchSource[] {
     } catch {
       // 交给 normalizeHref 判定
     }
-    const url = normalizeHref(raw)
+    const url = normalizeHref(raw, 'https://duckduckgo.com')
     const title = stripHtml(match[2] ?? '')
     if (!url || !title || /duckduckgo\.com$/i.test(new URL(url).hostname)) continue
     if (seen.has(url)) continue

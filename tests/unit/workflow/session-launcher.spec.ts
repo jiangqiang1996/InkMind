@@ -192,6 +192,22 @@ describe('openWorkflowNodeSession', () => {
     expect(mocks.repoWrite).toHaveBeenCalledTimes(1)
   })
 
+  it('目录级声明（集纲/）：目录下任意产物可写，越出目录仍拒绝', async () => {
+    const opened = await openWorkflowNodeSession(makeInput({ declaredWrites: ['集纲/'] }))
+    const opts = mocks.createDshSession.mock.calls[0]![0] as {
+      onWrite: (p: { relPath: string; content: string; agentId: string; taskId: string }) => Promise<{ filePath: string }>
+    }
+    await expect(opts.onWrite({ relPath: '集纲/0001-开端.md', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
+      .resolves.toEqual({ filePath: '集纲/0001-开端.md' })
+    await expect(opts.onWrite({ relPath: '集纲/第一卷/0002.md', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
+      .resolves.toEqual({ filePath: '集纲/第一卷/0002.md' })
+    // 前缀必须整段命中：相似目录名与目录外路径都拒绝
+    await expect(opts.onWrite({ relPath: '集纲子目录/x.md', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
+      .rejects.toThrow('不得写入未声明路径')
+    await expect(opts.onWrite({ relPath: '正文/x.md', content: 'x', agentId: 'novel-writer', taskId: opened.taskId }))
+      .rejects.toThrow('不得写入未声明路径')
+  })
+
   it('写入契约：已有文件走替换基线；中止后拒绝写入；onFileCommitted 也汇总变更', async () => {
     await mkdir(join(cwd, '正文'), { recursive: true })
     await writeFile(join(cwd, '正文', '001.txt'), '旧内容', 'utf-8')

@@ -2260,6 +2260,31 @@ describe('追问队列补边', () => {
     await waitForDone(wm, taskId)
   })
 
+  it('排队认领先于 turn_start：turn_start 不覆盖条目归属（气泡仍能收到终态帧）', async () => {
+    const promptGate = deferred<unknown>()
+    let emit: ((event: DshSessionEvent) => void) | undefined
+    let session: MockSession | undefined
+    captureSession(() => {
+      session = makeDshSession({ promptImpl: (_prompt, emitEvent) => { emit = emitEvent; return promptGate.promise } })
+      return session
+    })
+    const { taskId } = await chatN(manager, 'novel1', { agentId: WRITER, text: 'first', sessionId: 's1' })
+    await vi.waitFor(() => expect(emit).toBeTypeOf('function'), { timeout: 5000 })
+    const pending = await manager.chat('novel1', { agentId: WRITER, text: 'second', sessionId: 's1', delivery: 'queue' })
+    const pendingId = (pending as { taskId: string }).taskId
+    await vi.waitFor(() => expect(session!.followup).toHaveBeenCalledWith('second'), { timeout: 5000 })
+    // 官方事件序不保证先 turn_start：认领已把本轮接管给条目时，随后的 turn_start 不得改回宿主任务
+    emit!({ type: 'pending_claimed', messageId: 'dsh-followup-second', turn: 2 } as DshSessionEvent)
+    emit!({ type: 'turn_start', turn: 2 } as DshSessionEvent)
+    emit!({ type: 'text_delta', delta: '第二轮正文' } as DshSessionEvent)
+    expect(sendPayloads(wm.send.mock.calls, IPC.AGENT_TEXT_DELTA).some(p => p.taskId === pendingId && p.delta === '第二轮正文')).toBe(true)
+    emit!({ type: 'turn_end', turn: 2, reason: 'completed' } as DshSessionEvent)
+    expect(wm.send).toHaveBeenCalledWith(IPC.AGENT_DONE, expect.objectContaining({ taskId: pendingId, finishReason: 'stop' }))
+    await manager.abort('novel1', taskId)
+    promptGate.resolve({ text: '', interrupted: true })
+    await waitForDone(wm, taskId)
+  })
+
   it('排队轮被 max-tokens 截断：该轮 DONE 携带 truncated 标记（与宿主轮同口径，不报「已正常完成」）', async () => {
     const promptGate = deferred<unknown>()
     let emit: ((event: DshSessionEvent) => void) | undefined

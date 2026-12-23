@@ -71,6 +71,7 @@ import {
   type WriteToolName,
 } from './fs-access.js'
 import { rememberCallIdentity } from './fs-context.js'
+import { matchesDeclaredWrite } from '../../shared/workflow/graph.js'
 import type { TaskReadGrant } from './task-read-grant.js'
 
 /** 会话作用域：事件转发与工具面归属的寻址键 */
@@ -340,10 +341,7 @@ function workflowUndeclaredWrite(identity: AgentIdentity, toolName: string, args
   }
   const allowed = scope.allowedWrites ?? []
   // 精确路径，或以 / 结尾的目录级声明（集纲等运行期才确定文件名的节点用，如 集纲/）
-  const permitted = allowed.some(entry => {
-    const declared = entry.replaceAll('\\', '/')
-    return declared === normalized || (declared.endsWith('/') && normalized.startsWith(declared))
-  })
+  const permitted = matchesDeclaredWrite(allowed, normalized)
   return permitted ? undefined : normalized
 }
 

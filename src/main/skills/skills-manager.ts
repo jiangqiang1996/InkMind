@@ -1251,7 +1251,11 @@ async function createSkillLocked(agentDir: string, spec: CreateSkillSpec): Promi
   if (existsSync(targetDir) || existsSync(legacyFile)) {
     throw new Error(replacePlaceholder(C().skills.ui.idExists, '{id}', id))
   }
+  // 与安装/卸载同口径：skills 根可能是被替换成链接的目录（种子标记存在时启动不再重种子），
+  // 不在建目录前复核，技能包会写到工作空间之外
+  assertCanonicalPathWithinRoot(agentDir, skillsDir, { allowMissing: true, blockConfig: false })
   await mkdir(skillsDir, { recursive: true })
+  assertCanonicalPathWithinRoot(agentDir, skillsDir, { kind: 'directory', blockConfig: false })
   const projectKind = normalizeSkillDomain(spec.projectKind)
   if (!projectKind) throw new Error('技能分类无效（必须是 common / novel / screenplay / global）')
   const name = (spec.name?.trim() || id).replace(/[\r\n\t]+/g, ' ')

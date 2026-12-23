@@ -108,7 +108,7 @@ export async function manageSkillsOperation(args: Record<string, unknown>): Prom
   if (isGeneralAgentId(agentId)) throw new Error('领域通用代理的技能绑定不可配置（恒为全部本领域技能）')
   const skillIds = stringArrayArg(args.skillIds, 'skillIds')
   if (skillIds.length > C().validation.maxSkillIds
-    || skillIds.some(id => !compiledRegex(C().validation.skillIdPattern).test(id))) {
+    || skillIds.some(id => !compiledRegex(C().validation.kebabSkillIdPattern).test(id))) {
     throw new Error('技能绑定格式无效')
   }
   const builtin = agentLabels()

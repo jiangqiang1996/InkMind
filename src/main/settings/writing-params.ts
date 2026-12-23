@@ -7,7 +7,8 @@
 // 生效（按字段独立）：项目覆盖 > 工作空间默认 > 出厂默认。
 // 不提供模型写入口——作者经可视化面板（IPC）修改，模型只能经 get_writing_params 读取。
 import { join } from 'node:path'
-import { rm } from 'node:fs/promises'
+import { copyFile, rm } from 'node:fs/promises'
+import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { hashString } from '../../shared/hash.js'
 import type { WorkKind } from '../../shared/work-kind.js'
@@ -266,6 +267,7 @@ async function writeGlobalValues(
     if (current.rawState === 'unsupported') {
       throw new Error('工作空间默认写作参数文件来自更高版本，拒绝覆盖；请升级软件或手动处理该文件')
     }
+    if (current.rawState === 'invalid') await backupCorruptWritingParams(globalWritingParamsPath(root))
     if (expectedRevision !== undefined && expectedRevision !== current.revision) {
       throw new Error('写作参数已在其他窗口或位置修改，请重新加载后再保存')
     }
@@ -301,6 +303,17 @@ export async function mergeGlobalWritingParams(params: Partial<Record<WritingPar
 }
 
 // ── 项目覆盖 ─────────────────────────────────────────────────────────────────
+
+/** 损坏的写作参数文件在覆盖前留底（与工作空间配置修复同后缀）：一次坏编辑不该被下一次保存静默销毁。
+ *  备份失败即拒绝覆盖——宁可让用户先处理文件，也不丢原始字节。 */
+async function backupCorruptWritingParams(path: string): Promise<void> {
+  const backup = `${path}${C().paths.configCorruptBackupSuffix}${Date.now()}`
+  try {
+    await copyFile(path, backup)
+  } catch (error) {
+    throw new Error(`写作参数文件已损坏且无法备份，拒绝覆盖（请手动处理该文件）：${path}（${(error as Error).message}）`)
+  }
+}
 
 function hashProjectOverrides(overrides: ParamMap): string {
   return revisionOfParams(overrides)
@@ -383,14 +396,25 @@ export async function saveProjectWritingParams(
     if (current.rawState === 'unsupported') {
       throw new Error('项目写作参数文件来自更高版本，拒绝覆盖；请升级软件或手动处理该文件')
     }
-    if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+    if (current.rawState === 'invalid') await backupCorruptWritingParams(projectWritingParamsPath(cwd))
+    // 版本号比对必须与下发给 UI 的 projectRevision 同口径（都只看当前作品类型的覆盖）：
+    // 文件里残留另一类型的键时，用未过滤的 revision 比会让保存永远被判「已修改」
+    const currentForKind = pickOverridesForKind(current.overrides, resolvedKind)
+    if (input.expectedRevision !== undefined && input.expectedRevision !== revisionOfParams(currentForKind)) {
       throw new Error('项目写作参数已在其他窗口修改，请重新加载后再保存')
     }
-    if (Object.keys(next).length === 0) {
+    // 保留另一作品类型的覆盖（手工编辑 / 类型判定变化留下的键）：本次保存只整组替换当前类型，
+    // 不因一次小说保存顺手删掉剧本的覆盖
+    const foreign: ParamMap = {}
+    for (const [key, value] of Object.entries(current.overrides)) {
+      if (isWritingParamKey(key) && !allowed.has(key)) foreign[key] = value
+    }
+    const merged = { ...foreign, ...next }
+    if (Object.keys(merged).length === 0) {
       await rm(projectWritingParamsPath(cwd), { force: true })
       return
     }
-    await writeTextAtomically(projectWritingParamsPath(cwd), stringifyProjectFile(next))
+    await writeTextAtomically(projectWritingParamsPath(cwd), stringifyProjectFile(merged))
   })
   return resolveProjectWritingParams(cwd, resolvedKind)
 }

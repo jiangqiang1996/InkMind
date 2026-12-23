@@ -134,8 +134,12 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
   let entries: string[]
   try {
     entries = readdirSync(leaseDir(novelDir))
-  } catch {
-    return false
+  } catch (error) {
+    // ENOENT = 从未有委派租约（常态）；其余（权限/句柄故障）无法判定，按仍有存活租约保守处理：
+    // 删除守卫宁可拒绝删书，也不能在后台任务仍在写目录时把书删掉
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    writeLog('warn', 'agent', `background_lease_scan_failed novel=${novelDir} error=${String(error)}`)
+    return true
   }
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue
@@ -143,9 +147,13 @@ export function hasForeignLiveTaskLease(novelDir: string): boolean {
     let raw: string
     try {
       raw = readFileSync(path, 'utf-8')
-    } catch {
-      // 读取故障（权限/占用/并发删除）：无法判定，不删除且继续看其余租约
-      continue
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      // ENOENT = 并发删除；EISDIR = 同名目录残留（不是租约文件）。其余（权限/占用）无法判定，
+      // 保守按存活处理并停止扫描，不让一次读故障把删除守卫放行
+      if (code === 'ENOENT' || code === 'EISDIR') continue
+      writeLog('warn', 'agent', `background_lease_read_failed path=${path} error=${String(error)}`)
+      return true
     }
     let parsed: unknown
     let malformed = false

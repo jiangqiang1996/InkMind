@@ -543,7 +543,7 @@ describe('import-collect / 文本原稿收编', () => {
     }
   })
 
-  it('子目录 readdir 失败时该子树按空清单跳过（不中断其余条目、不记 skipped）', async () => {
+  it('子目录 readdir 失败时该子树记 unreadable（不中断其余条目，也不伪装成空目录）', async () => {
     const dir = join(externalDir, '稿')
     const locked = join(dir, '锁定')
     await mkdir(locked, { recursive: true })
@@ -551,14 +551,16 @@ describe('import-collect / 文本原稿收编', () => {
     await writeFile(join(locked, '深处.txt'), '深处。\n', 'utf8')
     // 不走真实权限：Windows 提权进程默认带「跳过遍历检查」特权，`icacls /deny :(RD)`（含 /inheritance:r 全拒）
     // 仍让 Node 的 readdir 成功——B0 门禁首轮实测七种 ACL 形态无一使 readdir 失败，用例会以「深处.txt 也被收编」假红。
-    // 故经 readdir 注入桩复现目录级读取失败，走 collectSources 的 `readdir(...).catch(() => [])` 分支，两端平台同覆盖。
+    // 故经 readdir 注入桩复现目录级读取失败，走 collectSources 的 readdir 失败分支，两端平台同覆盖。
     readdirInjection.rule = { target: locked, reject: true }
     try {
       const outcome = await collectSources(novelPath, 'nv-1', [dir])
-      // 不可读子树贡献零条目，且不记跳过（读不到的东西不算「跳过」），同级的可读文件照常迁入
+      // 不可读子树贡献零条目，但必须在清单/报告里登记 unreadable：静默丢失等于谎报「全部收编」
       expect(outcome.texts.map(item => item.relPath)).toEqual(['稿/a.txt'])
-      expect(outcome.manifest.skipped).toEqual([])
+      expect(outcome.manifest.skipped).toEqual([{ sourcePath: '锁定', reason: 'unreadable' }])
       expect(outcome.manifest.entries.map(item => item.sourcePath)).toEqual(['a.txt'])
+      const report = await readFile(join(sourceRoot(), fidelity().encodingReportFile), 'utf8')
+      expect(report).toContain(`锁定：${fidelity().skipReasons.unreadable}`)
     } finally {
       readdirInjection.rule = null
     }

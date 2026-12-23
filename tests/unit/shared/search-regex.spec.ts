@@ -96,6 +96,14 @@ describe('countMatches', () => {
     expect(total).toBe(4)
   })
 
+  it('空匹配落在代理对中间：按码点前进，不被 V8 回退原地打转到 cap', () => {
+    // 😀 是代理对：旧实现 lastIndex++ 落在低代理项，exec 回退到对首并重置 lastIndex → 恒同一命中
+    const content = String.fromCodePoint(0x1F600) + 'hello'
+    const result = countMatches(content, /a*/gu, 0, 10)
+    // 空匹配位置：0、2..7（😀 占 2 个码元）= 7 次；旧实现会在代理对中间原地打转直到 cap
+    expect(result).toEqual({ total: 7, current: 1, capped: false })
+  })
+
   it('达 cap 即停并置 capped', () => {
     const re = buildSearchRegExp('a', {})
     const { total, capped } = countMatches('a'.repeat(50), re, 0, 10)

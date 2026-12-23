@@ -92,6 +92,16 @@ export function normalizeArtifactTemplatePath(raw: unknown): { path: string } | 
   return { path: normalized }
 }
 
+/** 写入路径是否命中声明：精确路径，或以 / 结尾的目录级声明（目录声明覆盖其下任意产物，如 集纲/）。
+ *  session 写守卫与工具权限判定共用同一口径，避免两处对目录声明的解释漂移。 */
+export function matchesDeclaredWrite(declaredWrites: readonly string[], relPath: string): boolean {
+  const normalized = relPath.replaceAll('\\', '/')
+  return declaredWrites.some(entry => {
+    const declared = entry.replaceAll('\\', '/')
+    return declared === normalized || (declared.endsWith('/') && normalized.startsWith(declared))
+  })
+}
+
 function normalizeLoopItems(raw: unknown, label: string, errors: string[]): string[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > C().workflow.loopItemsMaxLength) {
     errors.push(`${label}循环项列表无效（需要 1–${C().workflow.loopItemsMaxLength} 项）`)

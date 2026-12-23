@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { readFile as fsReadFile, stat } from 'node:fs/promises'
 import { readTree } from './file-ops.js'
 import { StatusStore } from './status-store.js'
-import { buildSearchRegExp } from '../../shared/search-regex.js'
+import { advanceAfterEmptyMatch, buildSearchRegExp } from '../../shared/search-regex.js'
 import { globToRegExp } from '../../shared/glob-match.js'
 import { C, compiledRegex } from '../../shared/app-config.js'
 import { writeLog } from '../logger.js'
@@ -209,14 +209,6 @@ function buildPreview(content: string, from: number, to: number): { before: stri
   return { before, match: render(content.slice(from, to)), after }
 }
 
-function isHighSurrogate(code: number): boolean {
-  return code >= 0xD800 && code <= 0xDBFF
-}
-
-function isLowSurrogate(code: number): boolean {
-  return code >= 0xDC00 && code <= 0xDFFF
-}
-
 /** 全文档匹配：返回原始命中（含 exec 结果，供 $ 引用展开）。
  * 收集至 search.maxTotalMatches + 1 条即止：多出的 1 条仅作「还有更多」哨兵。 */
 function matchContent(content: string, queryRe: RegExp): RawHit[] {
@@ -231,10 +223,7 @@ function matchContent(content: string, queryRe: RegExp): RawHit[] {
     const end = locateOffset(lineStarts, Math.max(to - 1, from))
     hits.push({ exec: match, from, to, line: start.line, column: start.column, endLine: end.line })
     if (match[0] === '') {
-      const index = queryRe.lastIndex
-      const high = isHighSurrogate(content.charCodeAt(index))
-      const low = isLowSurrogate(content.charCodeAt(index + 1))
-      queryRe.lastIndex = high && low ? index + 2 : index + 1
+      queryRe.lastIndex = advanceAfterEmptyMatch(content, queryRe.lastIndex)
     }
     if (hits.length > C().search.maxTotalMatches) break
   }

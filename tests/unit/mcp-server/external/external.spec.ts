@@ -842,6 +842,12 @@ describe('外部驱动模式能力集', () => {
     const scoped = await tool('list_novel_files').run({ novelId: created.novelId, dir: C().dirNames.mainText }) as { files: Array<{ relPath: string }> }
     expect(scoped.files.every(file => file.relPath.startsWith(`${C().dirNames.mainText}/`))).toBe(true)
 
+    // 小说根以绝对路径传入（文档允许绝对路径）：列同一棵树，而不是被判「必须是小说目录内」
+    const fromRoot = await tool('list_novel_files').run({ novelId: created.novelId, dir: created.novelPath }) as { ok: boolean; dir: string; files: Array<{ relPath: string }> }
+    expect(fromRoot.ok).toBe(true)
+    expect(fromRoot.dir).toBe('.')
+    expect(fromRoot.files.map(file => file.relPath).sort()).toEqual(listed.files.map(file => file.relPath).sort())
+
     setAppConstants({ ...baseConstants, mcpServer: { ...baseConstants.mcpServer, external: { ...baseConstants.mcpServer.external, fileListLimit: 2 } } })
     try {
       const truncated = await tool('list_novel_files').run({ novelId: created.novelId }) as { fileCount: number; truncated: boolean }
@@ -853,6 +859,8 @@ describe('外部驱动模式能力集', () => {
     }
 
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: '../outside' })).rejects.toThrow('dir 必须是')
+    // 绝对路径但不在小说目录内：同样拒绝（不是「绝对路径一律放行」）
+    await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, '..', 'outside-abs') })).rejects.toThrow('dir 必须是')
     await expect(tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, '不存在') })).rejects.toThrow('目录不存在')
     for (const dir of ['.inkmind', '.INKMIND', '集纲/.inkmind']) {
       await expect(tool('list_novel_files').run({ novelId: created.novelId, dir })).rejects.toThrow('.inkmind')

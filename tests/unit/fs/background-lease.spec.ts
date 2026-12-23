@@ -12,6 +12,7 @@ const fsRace = vi.hoisted(() => ({
   beforeClaim: null as null | ((path: string) => void),
   failClaimedRead: false,
   recreateOnClaimedRead: false,
+  failLeaseRead: false,
 }))
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -27,6 +28,9 @@ vi.mock('node:fs', async (importOriginal) => {
       return actual.renameSync(from, to)
     },
     readFileSync: ((path: Parameters<typeof actual.readFileSync>[0], ...rest: unknown[]) => {
+      if (fsRace.failLeaseRead && String(path).endsWith('blocked.json')) {
+        throw Object.assign(new Error('模拟权限拒绝'), { code: 'EACCES' })
+      }
       if (String(path).includes('.dead-')) {
         if (fsRace.failClaimedRead) throw Object.assign(new Error('模拟读取失败'), { code: 'EACCES' })
         if (fsRace.recreateOnClaimedRead) {
@@ -98,6 +102,7 @@ afterEach(() => {
   fsRace.beforeClaim = null
   fsRace.failClaimedRead = false
   fsRace.recreateOnClaimedRead = false
+  fsRace.failLeaseRead = false
   vi.restoreAllMocks()
 })
 
@@ -264,6 +269,19 @@ describe('hasForeignLiveTaskLease', () => {
     expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
     expect(Number.isFinite(Date.parse(readLease(novelDir, 'recreated').at))).toBe(true)
     expect(readdirSync(leaseDirOf(novelDir)).filter(name => name.includes('.dead-'))).toEqual([])
+  })
+
+  it('租约目录不可列（非 ENOENT）：无法判定按存活处理（删除守卫 fail-closed）', () => {
+    mkdirSync(join(novelDir, '.inkmind'), { recursive: true })
+    // 同名文件顶替租约目录：readdirSync 抛 ENOTDIR（权限故障同属无法判定）
+    writeFileSync(leaseDirOf(novelDir), 'not-a-dir', 'utf-8')
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
+  })
+
+  it('租约文件读取遇到权限故障：保守按存活处理（不把不确定当无租约）', () => {
+    writeForeignLease(novelDir, 'blocked', { pid: 424242, at: new Date().toISOString() })
+    fsRace.failLeaseRead = true
+    expect(hasForeignLiveTaskLease(novelDir)).toBe(true)
   })
 
   it('非 .json 条目跳过；读取失败的 .json 条目（目录占用）跳过且不删除；残畸形对象/非法 pid 清理', () => {
