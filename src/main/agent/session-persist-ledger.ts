@@ -83,5 +83,7 @@ export function writeSessionPersistLedger(cwd: string, entries: PersistLedger): 
   }
   const next = (writeChains.get(path) ?? Promise.resolve()).then(run, run)
   writeChains.set(path, next)
+  // run 内部吞掉全部错误，next 永不 reject；结算后按「尾部仍是自己」回收，Map 不随书数增长
+  void next.finally(() => { if (writeChains.get(path) === next) writeChains.delete(path) })
   return next
 }

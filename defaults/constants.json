@@ -667,6 +667,8 @@
     "directoryScanMaxDepth": 6,
     "directoryScanMaxDirs": 200,
     "directoryScanMaxFiles": 300,
+    "artifactDigestMaxDepth": 16,
+    "artifactDigestMaxEntries": 5000,
     "agentHandoffMaxChars": 24000,
     "streamingTailMaxChars": 20000,
     "atomicWriteRenameRetries": 3,

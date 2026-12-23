@@ -340,7 +340,7 @@ describe('安装残留自愈与回收目录滚动清理', () => {
     await mkdir(join(skillsDir, '.tmp-stale'), { recursive: true })
     const source = join(workDir, 'src-stale-fail')
     await writeSkill(source, 'ok-c', '技能C')
-    // 回收目录创建失败（如磁盘满）：随后的移入 rename 因父目录缺失必然失败，均被静默吞掉
+    // 回收目录创建失败（如磁盘满）：本轮跳过移入（不向不存在的目录 rename），残留原地保留并留痕
     rules.push({
       method: 'mkdir',
       match: args => String(args[0]).includes('.trash-'),
@@ -355,6 +355,29 @@ describe('安装残留自愈与回收目录滚动清理', () => {
     expect(entries).toContain('.tmp-stale') // 残留原地保留，等待下次安装再自愈
     expect(entries.filter(n => n.startsWith('.trash-'))).toEqual([])
     expect(entries).toContain('ok-c')
+  })
+
+  it('移入回收目录 rename 失败：该条残留原地保留并留痕，其余残留照常移走', async () => {
+    await mkdir(join(skillsDir, '.tmp-stale-a'), { recursive: true })
+    await mkdir(join(skillsDir, '.tmp-stale-b'), { recursive: true })
+    const source = join(workDir, 'src-stale-rename-fail')
+    await writeSkill(source, 'ok-r', '技能R')
+    rules.push({
+      method: 'rename',
+      match: args => String(args[0]).endsWith('.tmp-stale-a') && String(args[1]).includes('.trash-'),
+      error: errno('EBUSY'),
+      once: true,
+    })
+
+    const result = await installSkillsFromDirectory(agentDir, source)
+    expect(result.installed.map(s => s.id)).toEqual(['ok-r'])
+
+    const entries = await readdir(skillsDir)
+    expect(entries).toContain('.tmp-stale-a') // 单条失败：原地保留，下次触发再试
+    expect(entries).not.toContain('.tmp-stale-b') // 其余残留不受牵连
+    const trash = entries.filter(n => n.startsWith('.trash-'))
+    expect(trash).toHaveLength(1)
+    expect(await readdir(join(skillsDir, trash[0]!))).toEqual(['.tmp-stale-b'])
   })
 
   it('过期回收目录删除失败静默跳过，不阻断安装', async () => {

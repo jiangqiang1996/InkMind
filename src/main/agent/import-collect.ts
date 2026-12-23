@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { C } from '../../shared/app-config.js'
+import { isSafePathSegment } from '../../shared/rel-path.js'
 import { detectAndDecode } from '../../shared/import-encoding.js'
 import { countLines } from '../../shared/import-text.js'
 import { convertContainer, detectContainerKind, type ContainerKind } from './import-container.js'
@@ -146,9 +147,11 @@ class SourceLayout {
   private readonly usedDirs = new Set<string>()
   private readonly usedFiles = new Set<string>()
 
-  /** 目录源：返回首段目录名 */
+  /** 目录源：返回首段目录名（basename 可能是 `..`/`:` 等非法段：`C:\x\sub\..` 上溯到 `C:\x`，
+   *  直接拼进 原件/文本 相对路径会逃出目标目录，故不合法时回退固定名） */
   dirPrefix(source: string): string {
-    const raw = basename(source) || 'source'
+    const name = basename(source)
+    const raw = isSafePathSegment(name) ? name : 'source'
     let candidate = raw
     let suffix = 2
     while (this.usedDirs.has(candidate.toLowerCase())) {

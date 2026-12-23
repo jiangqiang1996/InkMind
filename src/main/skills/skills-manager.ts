@@ -825,9 +825,26 @@ async function installSkillsFromDirectoryLocked(agentDir: string, sourceDir: str
     const trashName = `.trash-${Date.now()}`
     const trashDir = join(skillsDir, trashName)
     console.warn(`[skills] 清理陈旧安装残留（移入回收目录）: ${staleEntries.join(', ')}`)
-    await mkdir(trashDir, { recursive: true }).then(() => { newTrashName = trashName }, () => undefined)
-    await Promise.all(staleEntries.map(name =>
-      rename(join(skillsDir, name), join(trashDir, name)).catch(() => undefined)))
+    // 回收目录建不出来（磁盘满/杀软占用）时不做 rename：目标不存在只会整批失败，
+    // 还会把失败吞成「已清理」的假象。残留原样保留，留痕后下次触发重试。
+    let trashReady = false
+    try {
+      await mkdir(trashDir, { recursive: true })
+      newTrashName = trashName
+      trashReady = true
+    } catch (error) {
+      writeLog('warn', 'main', `[skills] 回收目录创建失败，跳过本轮残留清理 dir=${trashName}: ${describeError(error)}`)
+    }
+    if (trashReady) {
+      await Promise.all(staleEntries.map(async name => {
+        try {
+          await rename(join(skillsDir, name), join(trashDir, name))
+        } catch (error) {
+          // 逐条留痕：单条失败不影响其余残留移动，也不伪装成全部成功
+          writeLog('warn', 'main', `[skills] 陈旧残留移入回收目录失败 entry=${name}: ${describeError(error)}`)
+        }
+      }))
+    }
   }
   // 回收目录滚动清理（触发式，与上方残留清理同入口）：目录名 .trash-<毫秒时间戳> 字典序即时间序，
   // 超出保留上限的最旧目录递归删除；失败静默跳过（下次触发重试），不阻断安装流程。

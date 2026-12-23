@@ -40,7 +40,11 @@ async function fileDigest(abs: string): Promise<string | null> {
 
 /** 目录声明的快照：递归按相对路径序累加「路径 + 文件内容摘要」。
  *  只跟随普通目录/普通文件（链接一律跳过），缺失/不可读返回 null（与单文件同口径）；
- *  遍历中不可读的文件以 <unreadable> 参与摘要，下一次快照仍能感知整体变化。 */
+ *  遍历中不可读的文件以 <unreadable> 参与摘要，下一次快照仍能感知整体变化。
+ *  遍历受 artifactDigestMaxDepth / artifactDigestMaxEntries 约束：声明目录一旦指向
+ *  素材库/依赖目录这类深树大目录，前后两次快照不得无界哈希。截断标记带上该层条目数，
+ *  于是预算外的「新增条目」仍会改变摘要（预算外的内容修改不可见——比较用于判「本轮是否
+ *  有产出」，不可见时只会保守判未产出，不会误判为已完成）。 */
 async function directoryDigest(abs: string): Promise<string | null> {
   let rootInfo
   try {
@@ -49,8 +53,14 @@ async function directoryDigest(abs: string): Promise<string | null> {
     return null
   }
   if (!rootInfo.isDirectory()) return null
+  const maxDepth = C().limits.artifactDigestMaxDepth
+  const budget = { entries: C().limits.artifactDigestMaxEntries }
   const hash = createHash('sha256')
-  const walk = async (dir: string, prefix: string): Promise<void> => {
+  const walk = async (dir: string, prefix: string, depth: number): Promise<void> => {
+    if (depth > maxDepth) {
+      hash.update(`${prefix}\u0000<depth-limit>\n`)
+      return
+    }
     let entries
     try {
       entries = await readdir(dir, { withFileTypes: true })
@@ -59,19 +69,26 @@ async function directoryDigest(abs: string): Promise<string | null> {
       return
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
+    let truncated = false
     for (const entry of entries) {
+      if (budget.entries <= 0) {
+        truncated = true
+        break
+      }
+      budget.entries -= 1
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name
       if (entry.isSymbolicLink()) continue
       if (entry.isDirectory()) {
         hash.update(`${rel}/\n`)
-        await walk(join(dir, entry.name), rel)
+        await walk(join(dir, entry.name), rel, depth + 1)
         continue
       }
       if (!entry.isFile()) continue
       hash.update(`${rel}\u0000${await fileDigest(join(dir, entry.name)) ?? '<unreadable>'}\n`)
     }
+    if (truncated) hash.update(`${prefix}\u0000<entries-limit:${entries.length}>\n`)
   }
-  await walk(abs, '')
+  await walk(abs, '', 0)
   return hash.digest('hex')
 }
 

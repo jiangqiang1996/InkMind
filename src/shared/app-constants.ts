@@ -1419,6 +1419,9 @@ interface LimitsConfig {
   directoryScanMaxDepth: number
   directoryScanMaxDirs: number
   directoryScanMaxFiles: number
+  /** 工作流产物目录快照的遍历预算（深度 / 条目数）：防声明目录指向深树大目录时无界哈希 */
+  artifactDigestMaxDepth: number
+  artifactDigestMaxEntries: number
   /** 流式长文本渲染尾部截断窗口（字符） */
   streamingTailMaxChars: number
   /** 跨代理上下文交接的文字稿上限（超出即截断，防无限膨胀的会话把上下文吃满） */

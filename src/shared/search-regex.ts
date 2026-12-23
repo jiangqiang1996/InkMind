@@ -19,17 +19,116 @@ export function wrapWholeWord(body: string): string {
   return `(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L}\\p{N}_])`
 }
 
-/** 灾难性回溯防护：量化组内部再带量词（`(a+)+`、`(.*)*`、`(a{2,}){3}` 等）会在输入不匹配时
- *  产生指数级回溯，主进程事件循环被单次搜索挂死。形态判定在表达式入口统一拦下——
+/** 灾难性回溯防护：以下三类形态在输入不匹配时会产生指数级回溯，主进程事件循环被单次
+ *  exec 挂死（JS 正则无法从外部打断同一次 exec，只能在表达式入口拦下）：
+ *  ① 量化组内部再带量词：`(a+)+`、`(.*)*`、`(a{2,}){3}`；
+ *  ② 量化组内交替且分支互为前缀：`(a|aa)+`、`(foo|foobar)*`（每次失败都要重试整组）；
+ *  ③ 同一原子相邻量词：`a*a*`、`.*.*`、`\w+\w*`（多项式回溯，长度一大多重）。
  *  宁可给用户一条明确的改写原因，也不在匹配阶段赌运气。 */
 const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[*+{](?:[^()\\]|\\.)*\)\s*[*+{]/
+
+/** 相邻量词：同一原子（字面字符 / 转义类 / 字符类）连续两次被量词修饰 */
+const ADJACENT_QUANTIFIER = /((?:\\[a-zA-Z]+|\[[^\]]*\]|[^\\()[\]{}|]))(?:[*+]|\{\d+,\})\1(?:[*+]|\{\d+,\})/
+
+/** 顶层交替分支（忽略转义、字符类与嵌套组内的 `|`） */
+function topLevelAlternatives(body: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let inClass = false
+  let current = ''
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!
+    if (ch === '\\') {
+      current += ch + (body[i + 1] ?? '')
+      i++
+      continue
+    }
+    if (inClass) {
+      current += ch
+      if (ch === ']') inClass = false
+      continue
+    }
+    if (ch === '[') {
+      inClass = true
+      current += ch
+      continue
+    }
+    if (ch === '(') depth++
+    else if (ch === ')') depth = Math.max(0, depth - 1)
+    if (ch === '|' && depth === 0) {
+      parts.push(current)
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  parts.push(current)
+  return parts
+}
+
+/** 去掉组前缀（`?:` / `?=` / `?!` / `?<name>`），返回真正的分支体 */
+function stripGroupPrefix(body: string): string {
+  return body.replace(/^\?(?::|=|!|<[^>]*>)/, '')
+}
+
+/** 分支互为前缀（任一分支是另一分支的前缀）：量化后每轮失败都要回到组入口重试 */
+function hasPrefixOverlap(branches: readonly string[]): boolean {
+  return branches.some((a, i) => a.length > 0 && branches.some((b, j) => i !== j && b.startsWith(a)))
+}
+
+/** 被量词修饰的组的内部表达式（配对右括号，忽略转义与字符类） */
+function quantifiedGroupBodies(query: string): string[] {
+  const bodies: string[] = []
+  for (let i = 0; i < query.length; i++) {
+    if (query[i] !== '(') continue
+    let depth = 0
+    let inClass = false
+    let end = -1
+    for (let j = i; j < query.length; j++) {
+      const ch = query[j]!
+      if (ch === '\\') {
+        j++
+        continue
+      }
+      if (inClass) {
+        if (ch === ']') inClass = false
+        continue
+      }
+      if (ch === '[') {
+        inClass = true
+        continue
+      }
+      if (ch === '(') depth++
+      else if (ch === ')') {
+        depth--
+        if (depth === 0) {
+          end = j
+          break
+        }
+      }
+    }
+    if (end < 0) continue
+    if (!/^\s*(?:[*+]|\{\d+(?:,\d*)?\})/.test(query.slice(end + 1))) continue
+    bodies.push(query.slice(i + 1, end))
+  }
+  return bodies
+}
+
+/** 表达式是否含已知的灾难性回溯形态（共享入口：主进程搜索与渲染端面板同一判定） */
+export function hasCatastrophicBacktrackingShape(query: string): boolean {
+  if (NESTED_QUANTIFIER.test(query) || ADJACENT_QUANTIFIER.test(query)) return true
+  return quantifiedGroupBodies(query).some(body => {
+    const branches = topLevelAlternatives(stripGroupPrefix(body))
+    return branches.length > 1 && hasPrefixOverlap(branches)
+  })
+}
 
 /** 构建正则源串（不含 flags）：CM6 SearchQuery 以 regexp 模式消费同一源串，两端匹配语义一致。
  *  表达式长度与嵌套量词两道防护在此统一生效（主进程全局搜索与渲染端面板共用本函数） */
 export function buildSearchSource(query: string, options: SearchMatchOptions): string {
   const maxLength = C().search.maxQueryLength
   if (query.length > maxLength) throw new Error(`搜索表达式过长（上限 ${maxLength} 字符）`)
-  if (options.regex && NESTED_QUANTIFIER.test(query)) throw new Error('正则表达式含嵌套量词（易触发灾难性回溯），请改写表达式')
+  if (options.regex && hasCatastrophicBacktrackingShape(query)) throw new Error('正则表达式含高风险回溯形态（嵌套量词 / 重叠交替 / 相邻量词），请改写表达式')
   const body = options.regex ? query : escapeRegExp(query)
   return options.wholeWord ? wrapWholeWord(body) : body
 }
