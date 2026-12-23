@@ -17,7 +17,7 @@
           <span class="welcome-step-index">2</span>
           <div class="welcome-step-body">
             <strong>创建第一本小说</strong>
-            <span>进入列表页后即可新建或导入小说。</span>
+            <span>进入列表页后即可新建或导入作品。</span>
           </div>
         </li>
         <li class="welcome-step">

@@ -327,6 +327,20 @@ describe('workspace store — 覆盖率补充', () => {
       expect(store.importing).toBe(false)
     })
 
+    it('导入剧本包时按作品类型提示为「已导入剧本」', async () => {
+      setupWorkspaceMock({
+        importNovel: vi.fn().mockResolvedValue({
+          canceled: false, success: true, novel: makeNovel({ name: '新剧本', kind: 'screenplay' }), renamedFrom: null,
+        }),
+      })
+      const store = useWorkspaceStore()
+
+      await store.importNovel()
+
+      expect(discreteMessage.success).toHaveBeenCalledWith('已导入剧本：新剧本')
+      expect(store.importing).toBe(false)
+    })
+
     it('manifest 书名含非法字符被回退时提示原名与回退结果', async () => {
       setupWorkspaceMock({
         importNovel: vi.fn().mockResolvedValue({
@@ -365,13 +379,13 @@ describe('workspace store — 覆盖率补充', () => {
       expect(store.importing).toBe(false)
     })
 
-    it('IPC 抛出 undefined 时使用「导入小说失败」兜底文案', async () => {
+    it('IPC 抛出 undefined 时使用「导入作品失败」兜底文案', async () => {
       setupWorkspaceMock({ importNovel: vi.fn().mockRejectedValue(undefined) })
       const store = useWorkspaceStore()
 
       await store.importNovel()
 
-      expect(discreteMessage.error).toHaveBeenCalledWith('导入小说失败')
+      expect(discreteMessage.error).toHaveBeenCalledWith('导入作品失败')
       expect(store.importing).toBe(false)
     })
 

@@ -558,12 +558,12 @@ export function registerWorkspaceIpc(windowManager: WindowManager): void {
     }
   })
 
-  // 小说导入：zip 包解出小说目录（目录名=新随机 ID，书名落展示字段、允许重名）并注册进小说记录
+  // 作品导入（小说/剧本共用）：zip 包解出作品目录（目录名=新随机 ID，书名落展示字段、允许重名）并注册进作品记录
   ipcMain.handle(C().ipcChannels.WORKSPACE_IMPORT_NOVEL, async event => {
     const root = await getWorkspaceRoot()
     if (!root) throw new Error('工作空间未初始化')
     const pick = await showOpenDialogFor(event, {
-      title: '导入小说',
+      title: '导入作品',
       properties: ['openFile'],
       filters: [{ name: C().transfer.novelFilterName, extensions: [zipExtension()] }]
     })

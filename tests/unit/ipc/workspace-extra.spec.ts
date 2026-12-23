@@ -790,7 +790,7 @@ describe('import-novel', () => {
     expect(result).toEqual({ canceled: true })
     expect(mockImportNovelArchive).not.toHaveBeenCalled()
     expect(mockShowOpenDialog).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), {
-      title: '导入小说',
+      title: '导入作品',
       properties: ['openFile'],
       filters: [{ name: C().transfer.novelFilterName, extensions: [ZIP_EXT] }]
     })
