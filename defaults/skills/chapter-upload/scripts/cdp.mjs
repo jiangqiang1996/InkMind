@@ -386,12 +386,13 @@ export async function ensureCdp(opts = {}) {
   const cdp = normalizeCdp(opts.cdp || 'http://127.0.0.1:9333');
   if (await cdpAlive(cdp)) return;
   const homeUrl = opts.home || 'https://fanqienovel.com/main/writer/home';
+  const openScript = opts.openScript || 'scripts/open-fanqie-browser.mjs';
   if (opts.launch === false) {
-    throw new Error(`连不上发布浏览器（${cdp}）。请先运行技能包内 scripts/open-fanqie-browser.mjs，或去掉 --no-launch 让脚本自动拉起。`);
+    throw new Error(`连不上发布浏览器（${cdp}）。请先运行技能包内 ${openScript}，或去掉 --no-launch 让脚本自动拉起。`);
   }
   const browser = opts.browser && fs.existsSync(opts.browser) ? opts.browser : findBrowserExecutable();
   if (!browser) {
-    throw new Error('找不到可用的 Chromium 内核浏览器（Edge / Chrome / Chromium）。请安装浏览器、用 --cdp 连接已启动的浏览器，或设置环境变量 BROWSER_PATH 指定浏览器可执行文件路径。');
+    throw new Error(`找不到可用的 Chromium 内核浏览器（Edge / Chrome / Chromium）。请安装浏览器、用 --cdp 连接已启动的浏览器、运行 ${openScript}，或设置环境变量 BROWSER_PATH 指定浏览器可执行文件路径。`);
   }
   const port = new URL(cdp).port || '9333';
   const profile = opts.profile || path.join(process.cwd(), '.cache', 'pw-profile');
