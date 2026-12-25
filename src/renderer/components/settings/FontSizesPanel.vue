@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Minus, Plus } from '@vicons/tabler'
 import { C } from '@shared/app-config'
@@ -97,7 +98,7 @@ watch(() => store.saving, (saving, prev) => {
 const ranges = fontSizeRanges()
 const rows: Array<{ area: FontSizeArea; label: string; desc: string; range: (typeof ranges)[FontSizeArea] }> = [
   { area: 'sidebar', label: '左侧文件树', desc: '目录树与分区导航', range: ranges.sidebar },
-  { area: 'editor', label: '编辑区正文', desc: '写作正文（Ctrl+= / Ctrl+- 同口径）', range: ranges.editor },
+  { area: 'editor', label: '编辑区正文', desc: shortcut('写作正文（Ctrl+= / Ctrl+- 同口径）'), range: ranges.editor },
   { area: 'timeline', label: '底部版本时间轴', desc: '版本历史列表与行内差异预览', range: ranges.timeline },
 ]
 

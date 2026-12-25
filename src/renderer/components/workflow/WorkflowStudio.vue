@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 // 工作流画布工作台：工作流列表 + 可拖拽节点库 + 自由连线画布 + 属性/校验面板
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -1256,8 +1257,8 @@ onUnmounted(() => {
           </span>
         </div>
         <div class="wf-studio-header-spacer" />
-        <NButton size="small" quaternary data-testid="workflow-undo" :disabled="!canUndo || editingLocked" title="撤销 (Ctrl+Z)" @click="undo">↶</NButton>
-        <NButton size="small" quaternary data-testid="workflow-redo" :disabled="!canRedo || editingLocked" title="重做 (Ctrl+Y)" @click="redo">↷</NButton>
+        <NButton size="small" quaternary data-testid="workflow-undo" :disabled="!canUndo || editingLocked" :title="shortcut('撤销 (Ctrl+Z)')" @click="undo">↶</NButton>
+        <NButton size="small" quaternary data-testid="workflow-redo" :disabled="!canRedo || editingLocked" :title="shortcut('重做 (Ctrl+Y)')" @click="redo">↷</NButton>
         <NButton size="small" quaternary data-testid="workflow-auto-layout" :disabled="!selectedWorkflowId || editingLocked" @click="autoLayout">{{ ui.autoLayout }}</NButton>
         <NButton size="small" quaternary data-testid="workflow-open-history" @click="openHistory">{{ ui.openHistory }} ({{ runs.length }})</NButton>
         <NButton size="small" quaternary aria-label="关闭工作流画布" @click="store.setPanelOpen(false)">✕</NButton>
@@ -1655,7 +1656,7 @@ onUnmounted(() => {
                     <template #trigger>
                       <NButton size="tiny" type="error" secondary data-testid="workflow-delete-node" :disabled="editingLocked">{{ ui.deleteNode }}</NButton>
                     </template>
-                    确定删除节点「{{ selectedNode.title }}」及其全部连线吗？可使用 Ctrl+Z 撤销。
+                    确定删除节点「{{ selectedNode.title }}」及其全部连线吗？可使用 {{ shortcut('Ctrl+Z') }} 撤销。
                   </NPopconfirm>
                 </div>
               </template>
@@ -1665,7 +1666,7 @@ onUnmounted(() => {
                   <template #trigger>
                     <NButton size="tiny" type="error" secondary :disabled="editingLocked">删除连线</NButton>
                   </template>
-                  确定删除这条连线吗？可使用 Ctrl+Z 撤销。
+                  确定删除这条连线吗？可使用 {{ shortcut('Ctrl+Z') }} 撤销。
                 </NPopconfirm>
               </template>
             </section>

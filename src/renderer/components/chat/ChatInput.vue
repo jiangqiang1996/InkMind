@@ -26,6 +26,7 @@
           ref="inputRef"
           v-model:value="messageText"
            type="textarea"
+           :bordered="false"
            :autosize="{ minRows: inputMinRows, maxRows: inputMaxRows }"
            :placeholder="placeholder"
            :disabled="isDisabled"
@@ -51,6 +52,7 @@
             type="primary"
             :disabled="!canSend || submitting"
             :loading="submitting"
+            :bordered="false"
             class="send-btn"
             :aria-label="resolvedSendAriaLabel"
             @click="handleSend('steer')"
@@ -67,6 +69,7 @@
             @select="handleDeliverySelect"
           >
             <n-button
+              :bordered="false"
               class="delivery-btn"
               :disabled="!canSend"
               :aria-label="deliveryMenuLabel"
@@ -79,6 +82,7 @@
         <n-button
           v-if="showAbortButton"
           type="info"
+          :bordered="false"
           class="abort-btn"
           :aria-label="abortAriaLabel"
           @click="handleAbort"
@@ -93,6 +97,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Send, PlayerPause, ChevronDown } from '@vicons/tabler'
 import type { ChatState, PendingDelivery } from '@shared/types'
@@ -198,7 +203,7 @@ const deliveryHint = computed(() => C().uiMessages.deliveryHint)
 /** 发送方式菜单项：插话（默认）/ 排队 / 结束后发送；键位提示与提示行同源 */
 const deliveryOptions = computed(() => [
   { key: 'steer', label: `${C().uiMessages.deliverySteerSend}（Enter）` },
-  { key: 'queue', label: `${C().uiMessages.deliveryQueueSend}（Ctrl+Enter）` },
+  { key: 'queue', label: `${C().uiMessages.deliveryQueueSend}（${shortcut('Ctrl+Enter')}）` },
   { key: 'after', label: C().uiMessages.deliveryAfterSend },
 ])
 function handleDeliverySelect(key: string): void {
@@ -393,25 +398,21 @@ function handleKeydown(ke: KeyboardEvent) {
 
 <style scoped>
 .chat-input {
-  padding: var(--ink-sp-3) var(--ink-sp-3) var(--ink-sp-4);
-  border-top: 1px solid var(--ink-line);
-  background: var(--ink-panel);
+  padding: 8px;
+  border: 1px solid var(--ink-border);
+  border-radius: 14px;
+  background: var(--ink-surface-card);
+  transition: border-color var(--ink-duration-fast), box-shadow var(--ink-duration-fast);
 }
-
+.chat-input:focus-within {
+  border-color: var(--ink-accent-line);
+  box-shadow: 0 0 0 3px var(--ink-focus-ring);
+}
 .input-row { display: flex; align-items: flex-end; gap: var(--ink-sp-2); }
 .input-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
-.chat-textarea { flex: 1; }
-.chat-textarea :deep(.n-input-wrapper) { border-radius: var(--ink-radius-lg); }
-.chat-textarea :deep(.n-input__textarea-el) {
-  padding: var(--ink-sp-3) var(--ink-sp-3);
-  border-radius: var(--ink-radius-lg);
-  background: var(--ink-surface-card);
-  color: var(--ink-text);
-  font-size: var(--ink-fs-base);
-  line-height: 1.7;
-  resize: none;
-}
-.chat-textarea :deep(.n-input__textarea-el:focus) { box-shadow: 0 0 0 3px var(--ink-focus-ring); }
+.chat-textarea.n-input { background: transparent; box-shadow: none; }
+.chat-textarea :deep(.n-input-wrapper) { padding-inline: 5px; }
+.chat-textarea :deep(.n-input__textarea-el) { resize: none; }
 /* naive-ui 的 placeholder 是独立绝对定位覆盖层（原生 ::placeholder 已被其置透明），
    显隐只看值空与 IME 合成、不看焦点，空值聚焦时光标与 placeholder 同屏。
    聚焦态类 .n-input--focus 与 .chat-textarea 同在 n-input 根元素：同元素复合后 :deep 收覆盖层，失焦恢复提示 */
@@ -430,7 +431,9 @@ function handleKeydown(ke: KeyboardEvent) {
 .delivery-btn {
   display: grid;
   width: 22px;
-  height: 38px;
+  background: transparent;
+  height: 32px;
+  border: 0;
   place-items: center;
   padding: 0;
   border-radius: var(--ink-radius-md);
@@ -441,11 +444,12 @@ function handleKeydown(ke: KeyboardEvent) {
 .send-btn,
 .abort-btn {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
+  border: 0;
   place-items: center;
   padding: 0;
-  border-radius: var(--ink-radius-md);
+  border-radius: 50%;
 }
 /* 发送钮 = 实心主色块（与主按钮同一品牌动作层，不再叠加金色渐变与辉光） */
 .send-btn { border-color: transparent; background: var(--ink-primary); color: var(--ink-on-primary); box-shadow: var(--ink-shadow-xs); }
@@ -476,4 +480,23 @@ function handleKeydown(ke: KeyboardEvent) {
 .slash-name { flex: 0 0 auto; font-weight: 600; }
 .slash-desc { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 
+@container assistant (max-height: 450px) {
+  .chat-input { padding: 6px; }
+  /* Naive UI 将自动行数写到镜像的内联样式。拖动分栏只改变高度时，
+     直接按实际行高限幅，既不重挂输入框也不打断中文输入。 */
+  .chat-textarea :deep(.n-input__textarea-el),
+  .chat-textarea :deep(.n-input__textarea-mirror) { padding-block: 0; }
+  .chat-textarea :deep(.n-input__textarea-mirror) {
+    min-height: 2lh !important;
+    max-height: 3lh !important;
+  }
+  .input-footer { margin-top: 4px; }
+  .slash-menu { max-height: min(260px, 45cqh); }
+}
+@container assistant (max-height: 330px) {
+  .chat-textarea :deep(.n-input__textarea-mirror) {
+    min-height: 1lh !important;
+    max-height: 1lh !important;
+  }
+}
 </style>

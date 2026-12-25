@@ -24,7 +24,7 @@
                包含式比较（IPC 错误消息可能带通道前缀，与 SelectionActionsPanel 工作空间未就绪判定同口径） -->
           <div v-else-if="store.providersState === 'error'" class="panel-error"><n-alert :title="store.providersError || UI.providersLoadFailed" type="error" show-icon><template v-if="store.providersError.includes(workspaceNotReadyMessage)">{{ UI.workspaceNotReadyGuide }}</template></n-alert><n-button @click="store.loadProviders()">{{ UI.retry }}</n-button></div>
           <template v-else>
-            <!-- safeStorage 不可用时 API Key 以明文落盘：安全警示常驻供应商面板顶部（apiKeyStatus IPC 查询） -->
+            <!-- 安全存储不可用时主进程会拒绝保存新的 API Key。 -->
             <n-alert v-if="store.keyStorageAvailable === false" type="warning" :title="UI.keyStorageWarningTitle" class="storage-warning">
               {{ UI.keyStorageWarningBody }}
             </n-alert>
@@ -166,6 +166,7 @@ import type { AgentModelBinding, Model, Provider, ProviderFormData } from '@shar
 import { useConfirmDialog } from '../../composables/useConfirmDialog'
 import { bindEscapeDispatcher } from '../../utils/escape-layers'
 import { describeThrown } from '../../utils/errors'
+import { isMac } from '../../utils/shortcut'
 import SettingsNav from './SettingsNav.vue'
 import ThinkingLevelTags from './ThinkingLevelTags.vue'
 import SettingsHeader from './SettingsHeader.vue'
@@ -281,7 +282,10 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
       allowWindowClose = true
       window.close()
     }
-  }).finally(() => { windowClosePending = false })
+  }).finally(() => {
+    windowClosePending = false
+    if (!allowWindowClose) window.inkmind.app.notifyCloseCancelled()
+  })
 }
 
 onMounted(async () => {
@@ -308,7 +312,9 @@ onMounted(async () => {
     store.loadCatalogProviders(),
     store.loadBindings(),
     store.loadToolBindings(),
-    store.loadKeyStorageStatus()
+    // macOS 的可用性探测本身可能要求解锁钥匙串。浏览设置无需密钥，
+    // 仅在用户保存非空 API Key 时由主进程检查并加密，失败时表单直接显示原因。
+    !isMac && store.loadKeyStorageStatus(),
   ])
   // 供应商/绑定失败另有面板 n-alert + 重试兜底（providers 与 model-binding 模板的 error 分支），
   // 但默认面板是 workspace：任何一项失败都按共享错误槽补 toast，保证挂载期失败必有可见提示
@@ -631,10 +637,11 @@ async function handleSaveBindings(bindings: AgentModelBinding[]) {
 </script>
 
 <style scoped>
+.settings-layout :deep(.n-switch) { min-height: 24px; }
 .settings-layout { display: flex; flex: 1; min-height: 0; height: auto; background: var(--ink-bg); }
 .settings-content { min-width: 0; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.settings-header-row { display: flex; align-items: center; gap: var(--ink-sp-4); padding: var(--ink-sp-4) var(--ink-sp-6) 0; }
-.settings-header-row :deep(.settings-header) { flex: 1; min-width: 0; padding: 0 0 var(--ink-sp-3); border-bottom: none; }
+.settings-header-row { display: flex; align-items: center; gap: var(--ink-sp-4); padding: var(--ink-sp-3) var(--ink-sp-6); }
+.settings-header-row :deep(.settings-header) { flex: 1; min-width: 0; padding: 0; border-bottom: none; }
 .settings-header-row + .settings-scroll { border-top: 1px solid var(--ink-border); }
 .settings-scroll { flex: 1; overflow: auto; padding: var(--ink-sp-6) var(--ink-sp-6) var(--ink-sp-8); }
 /* 内容带居中收窄：设置是「读一栏配置」的语义，超宽窗下把表单拉到 2000px 宽会毁掉扫读。

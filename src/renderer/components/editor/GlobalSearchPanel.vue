@@ -32,8 +32,8 @@
         </div>
       </div>
       <div class="gsp-mode-tabs" role="group" aria-label="查找或替换模式">
-        <button type="button" :class="{ 'is-active': mode === 'find' }" :aria-pressed="mode === 'find'" title="在工作空间中查找（Ctrl+Shift+F）" @click="mode = 'find'">查找</button>
-        <button type="button" :class="{ 'is-active': mode === 'replace' }" :aria-pressed="mode === 'replace'" title="在工作空间中替换（Ctrl+Shift+R）" @click="mode = 'replace'">替换</button>
+        <button type="button" :class="{ 'is-active': mode === 'find' }" :aria-pressed="mode === 'find'" :title="shortcut('在工作空间中查找（Ctrl+Shift+F）')" @click="mode = 'find'">查找</button>
+        <button type="button" :class="{ 'is-active': mode === 'replace' }" :aria-pressed="mode === 'replace'" :title="shortcut('在工作空间中替换（Ctrl+Shift+R）')" @click="mode = 'replace'">替换</button>
       </div>
       <button
         v-for="opt in MATCH_OPTION_DEFS"
@@ -180,6 +180,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 // IDEA「Find in Files」弹出面板：非模态，编辑区顶部悬浮。
 // 作用域单一事实源在主进程（search-ops 当场 readTree 展平），本组件只传查询条件与勾选结果。
 // 即输即搜（editor.searchInputDebounceMs 防抖：query/replacement/mask；开关与 mode 变更立即重搜）；↑↓ 命中级导航、Enter 跳转、Esc 关闭、Alt+C/W/X 切换开关。

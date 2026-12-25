@@ -4,6 +4,7 @@
          过滤把「找设置项」从滚动定位变成输入检索，命中项所属分组标题随结果一起出现 -->
     <div class="settings-nav-filter">
       <n-input
+        ref="filterInput"
         v-model:value="filterQuery"
         size="small"
         clearable
@@ -30,6 +31,7 @@
           :data-testid="`settings-nav-${item.id}`"
           @click="handleSelect(item.id)"
         >
+          <n-icon :component="panelIcons[item.id]" :size="16" aria-hidden="true" />
           <span>{{ item.label }}</span>
         </button>
       </div>
@@ -43,12 +45,27 @@
 </template>
 
 <script setup lang="ts">
+import type { InputInst } from 'naive-ui'
+import { useMacMenu } from '../../composables/useMacMenu'
+import { useTheme } from '../../composables/useTheme'
 import { computed, onMounted, ref } from 'vue'
-import { Search } from '@vicons/tabler'
+import {
+  Search, Folder, Typography, Palette, LayoutBottombar, InfoCircle, Server, Link,
+  ArrowsMinimize, Robot, UserPlus, Wand, FileText, Tools, Plug, CursorText, Bulb,
+  ChartBar, ArrowsLeftRight,
+} from '@vicons/tabler'
 import type { SettingsPanel } from '../../stores/settings'
 import { C } from '@shared/app-config'
 import type { SettingsNavGroupId } from '@shared/app-constants'
 import { useAppVersion } from '../../composables/useAppVersion'
+
+const panelIcons: Record<SettingsPanel, typeof Folder> = {
+  workspace: Folder, 'font-sizes': Typography, theme: Palette, tray: LayoutBottombar, about: InfoCircle,
+  providers: Server, 'model-binding': Link, compaction: ArrowsMinimize,
+  agents: Robot, 'custom-agents': UserPlus, skills: Wand, global: FileText, 'model-tools': Tools,
+  'mcp-access': Plug, 'selection-actions': CursorText, 'agent-suggestions': Bulb,
+  usage: ChartBar, transfer: ArrowsLeftRight,
+}
 
 interface NavItem {
   id: SettingsPanel
@@ -112,6 +129,15 @@ const navGroups = computed<NavGroup[]>(() =>
 
 /** 过滤串（组件状态，不落盘：过滤是瞬时寻址动作，持久化会让下次开窗看到残缺的导航） */
 const filterQuery = ref('')
+const filterInput = ref<InputInst | null>(null)
+const { toggleTheme } = useTheme()
+useMacMenu<'settings'>({
+  'search-settings': () => {
+    filterInput.value?.focus()
+    filterInput.value?.select()
+  },
+  'toggle-theme': toggleTheme,
+})
 /** 归一化查询（空白视作无过滤） */
 const normalizedQuery = computed(() => filterQuery.value.trim().toLowerCase())
 const hasFilter = computed(() => normalizedQuery.value.length > 0)
@@ -189,10 +215,10 @@ function handleSelect(id: SettingsPanel) {
    分组 padding-top 会把这条约束线下推同样的距离，标题最多只能贴到「视口顶 + padding」处，
    顶边透明缝原样复现。margin 只挪分组自身，约束线与分组边框盒顶重合，粘顶仍能贴到视口顶边 */
 .settings-nav-group:first-child {
-  margin-top: var(--ink-sp-4);
+  margin-top: 10px;
 }
 .settings-nav-group + .settings-nav-group {
-  margin-top: var(--ink-sp-4);
+  margin-top: 10px;
 }
 .settings-nav-group-title {
   /* 侧栏纵向滚动时分组标题粘顶：滚到深处仍可见当前分组归属 */
@@ -201,11 +227,7 @@ function handleSelect(id: SettingsPanel) {
   z-index: 1;
   /* sticky 分组标题专用不透明色（token 注释明言此场景独占）：滚动行经标题下方会透字 */
   background: var(--ink-panel);
-  /* 带底缘一道分隔线：导航项从带下缘被裁切着穿过时，读作「行从标题下方滑过」而非残字叠字。
-     用 box-shadow 不占盒高，粘顶带高度与组高不变（视觉基线不受影响）。
-     取 --ink-line（半透明分隔线档）而非 --ink-border（实色结构边框档）：此处是内容分隔线 */
-  box-shadow: 0 1px 0 var(--ink-line);
-  padding: var(--ink-sp-1) var(--ink-sp-4);
+  padding: 5px 22px 6px;
   color: var(--ink-text-sub);
   font-size: var(--ink-fs-xs);
   font-weight: 600;
@@ -213,12 +235,15 @@ function handleSelect(id: SettingsPanel) {
   white-space: nowrap;
 }
 .settings-nav-item {
-  display: block;
-  width: calc(100% - var(--ink-sp-3));
-  margin: 0 var(--ink-sp-2) var(--ink-sp-0);
-  padding: var(--ink-sp-2) var(--ink-sp-3);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin: 1px 4px 1px 12px;
+  scroll-margin-top: 32px;
+  padding: 7px 12px;
   border: none;
-  border-radius: var(--ink-radius-sm);
+  border-radius: var(--ink-radius-pill);
   background: transparent;
   color: var(--ink-text-sub);
   font-size: var(--ink-fs-base);
@@ -295,17 +320,5 @@ function handleSelect(id: SettingsPanel) {
     white-space: nowrap;
     flex: 0 0 auto;
   }
-}
-
-/* 墨灵 2.0：导航保持 232px 设计令牌宽度，增加强调条与轻透底 */
-.settings-nav {
-  border-right-color: var(--ink-border-light);
-  background: color-mix(in srgb, var(--ink-panel) 76%, transparent);
-  backdrop-filter: blur(var(--ink-panel-blur));
-}
-.settings-nav-item { border-radius: 10px; }
-.settings-nav-item.active {
-  box-shadow: inset 2px 0 0 var(--ink-accent);
-  background-color: var(--ink-accent-soft);
 }
 </style>

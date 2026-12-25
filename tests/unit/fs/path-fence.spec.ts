@@ -156,7 +156,12 @@ describe('validatePath 补充分支', () => {
     expect(() => validatePath(driveRoot, '..')).toThrow(WorkspaceBoundaryError)
     // '/<根下第一段>'：resolve 到盘符根下真实存在的一级目录（nearest 命中），'/' 前缀拒绝
     const firstSegment = relative(driveRoot, tmpdir()).split(sep)[0]
-    expect(() => validatePath(driveRoot, `/${firstSegment}`)).toThrow(WorkspaceBoundaryError)
+    if (process.platform === 'win32') {
+      expect(() => validatePath(driveRoot, '/' + firstSegment)).toThrow(WorkspaceBoundaryError)
+    } else {
+      // POSIX 上 / 是绝对根，根内绝对路径应还原为相对路径。
+      expect(validatePath(wsRoot, join(wsRoot, 'inner.txt')).normalizedRel).toBe('inner.txt')
+    }
     // '../<wsRoot 目录名>/inner.txt'：resolve 回工作空间内真实文件（nearest 命中），'../' 前缀拒绝
     expect(() => validatePath(wsRoot, `../${basename(wsRoot)}/inner.txt`)).toThrow(WorkspaceBoundaryError)
   })

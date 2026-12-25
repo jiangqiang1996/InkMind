@@ -6,70 +6,74 @@
      不在本组件内按宿主分支。 -->
 <template>
   <div class="chat-composer">
-    <ContextUsage
-      v-if="usage"
-      class="chat-composer-usage"
-      :usage="usage"
-      :compressible="compressible"
-      @compress="emit('compress')"
-    />
+    <div class="chat-composer-options">
+      <ContextUsage
+        v-if="usage"
+        class="chat-composer-usage"
+        :usage="usage"
+        :compressible="compressible"
+        @compress="emit('compress')"
+      />
 
-    <!-- 会话模型：本次会话临时覆盖模型绑定，不切换时走代理绑定/全局默认的生效逻辑；
-         同一会话内换模型继续对话、历史不断 -->
-    <SessionModelSelect
-      :value="sessionModelId"
-      :effective-value="effectiveModelRef"
-      :options="modelOptions"
-      :disabled="modelDisabled"
-      :loading="modelsLoading"
-      class="chat-composer-model"
-      @update:value="emit('update:session-model', $event)"
-    />
-
-    <!-- 本轮思考档位（临时覆盖，不改模型级与代理绑定的默认）：选项由生效模型的档位能力生成；
-         未显式选档时回显该代理最终生效的档位（主进程与请求装配同真源解出） -->
-    <div class="chat-composer-thinking">
-      <span class="chat-composer-thinking-label">{{ UI.thinkingLabel }}</span>
-      <ThinkingLevelSelect
-        :model="thinkingModel"
-        :value="thinkingLevel"
+      <!-- 会话模型：本次会话临时覆盖模型绑定，不切换时走代理绑定/全局默认的生效逻辑；
+           同一会话内换模型继续对话、历史不断 -->
+      <SessionModelSelect
+        :value="sessionModelId"
+        :effective-value="effectiveModelRef"
+        :options="modelOptions"
         :disabled="modelDisabled"
-        @update:value="emit('update:thinking-level', $event)"
+        :loading="modelsLoading"
+        class="chat-composer-model"
+        @update:value="emit('update:session-model', $event)"
+      />
+
+      <!-- 本轮思考档位（临时覆盖，不改模型级与代理绑定的默认）：选项由生效模型的档位能力生成；
+           未显式选档时回显该代理最终生效的档位（主进程与请求装配同真源解出） -->
+      <div class="chat-composer-thinking">
+        <span class="chat-composer-thinking-label">{{ UI.thinkingLabel }}</span>
+        <ThinkingLevelSelect
+          :model="thinkingModel"
+          :value="thinkingLevel"
+          :disabled="modelDisabled"
+          @update:value="emit('update:thinking-level', $event)"
+        />
+      </div>
+
+      <!-- 上下文挂载 chip 行：每枚 chip 是一份挂载单位（文件或文件夹）；工作空间按钮槽与
+           外部挂载按钮槽由宿主提供（列表窗无目录树，故无「工作空间」入口） -->
+      <div class="chat-composer-scope">
+        <div v-if="scopeItems.length" class="scope-files">
+          <n-tag
+            v-for="item in scopeItems"
+            :key="item.path"
+            size="small"
+            :title="item.path"
+            :closable="true"
+            @close="emit('remove-scope', item.path)"
+          >
+            <n-icon v-if="item.kind === 'directory'" size="12"><Folder /></n-icon>
+            <span class="scope-name">{{ item.label }}</span>
+          </n-tag>
+        </div>
+        <div class="chat-composer-scope-actions">
+          <slot name="scope-actions" />
+        </div>
+      </div>
+
+      <slot name="extras" />
+
+      <!-- 输入区上方 dock 槽（官方 conversation.input.dock）：按官方排序 Queue（20）紧贴输入卡之前 -->
+      <slot name="composer-dock" />
+
+      <!-- 排队区汇总条：排队消息不进消息流，送达前可提升为插话或撤回 -->
+      <PendingQueueDock
+        v-if="pendingItems.length > 0"
+        :items="pendingItems"
+        :in-flight-ids="pendingInFlightIds"
+        @promote="emit('promote-pending', $event)"
+        @cancel="emit('cancel-pending', $event)"
       />
     </div>
-
-    <!-- 上下文挂载 chip 行：每枚 chip 是一份挂载单位（文件或文件夹）；工作空间按钮槽与
-         外部挂载按钮槽由宿主提供（列表窗无目录树，故无「工作空间」入口） -->
-    <div class="chat-composer-scope">
-      <n-tag
-        v-for="item in scopeItems"
-        :key="item.path"
-        size="small"
-        :title="item.path"
-        :closable="true"
-        @close="emit('remove-scope', item.path)"
-      >
-        <n-icon v-if="item.kind === 'directory'" size="12"><Folder /></n-icon>
-        {{ item.label }}
-      </n-tag>
-      <div class="chat-composer-scope-actions">
-        <slot name="scope-actions" />
-      </div>
-    </div>
-
-    <slot name="extras" />
-
-    <!-- 输入区上方 dock 槽（官方 conversation.input.dock）：按官方排序 Queue（20）紧贴输入卡之前 -->
-    <slot name="composer-dock" />
-
-    <!-- 排队区汇总条：排队消息不进消息流，送达前可提升为插话或撤回 -->
-    <PendingQueueDock
-      v-if="pendingItems.length > 0"
-      :items="pendingItems"
-      :in-flight-ids="pendingInFlightIds"
-      @promote="emit('promote-pending', $event)"
-      @cancel="emit('cancel-pending', $event)"
-    />
 
     <ChatInput
       :chat-state="chatState"
@@ -182,8 +186,7 @@ const emit = defineEmits<{
 </script>
 
 <style scoped>
-/* 输入区外壳：flex:0 0 auto 不参与压缩（压缩会把 ChatInput 挤出面板视口，发送入口不可达）；
-   内边距与顶部分隔线与表头/消息流构成三段式面板结构 */
+/* 只有选项区随面板高度收缩，输入和发送始终贴底。 */
 /* 档位行：模型下拉同款单行（标签 + 选择器），与模型行同列宽 */
 .chat-composer-thinking {
   display: flex;
@@ -191,19 +194,45 @@ const emit = defineEmits<{
   gap: var(--ink-sp-2);
 }
 .chat-composer-thinking-label {
-  flex: none;
-  font-size: var(--ink-fs-xs);
+  flex: 0 0 4em;
+  font-size: var(--ink-fs-sm);
   color: var(--ink-text-sub);
 }
-.chat-composer-thinking :deep(.n-select) { flex: 0 1 auto; min-width: 10em; }
+.chat-composer-thinking :deep(.n-select) { flex: 1 1 auto; min-width: 0; }
 .chat-composer {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: var(--ink-sp-2);
-  padding: var(--ink-sp-2) var(--ink-sp-3);
+  padding: 12px 14px 14px;
   border-top: 1px solid var(--ink-border-light);
   min-width: 0;
+}
+.chat-composer-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ink-sp-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chat-composer-options > *, .chat-input { flex-shrink: 0; }
+.scope-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ink-sp-1);
+  min-width: 0;
+  max-width: 100%;
+  max-height: 108px;
+  overflow-y: auto;
+}
+.chat-composer-scope :deep(.n-tag) { max-width: 100%; }
+.chat-composer-scope :deep(.n-tag__close) { flex: none; }
+.scope-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-composer-usage { margin-bottom: var(--ink-sp-1); }
 .chat-composer-model { max-width: 100%; }
@@ -215,23 +244,35 @@ const emit = defineEmits<{
   gap: var(--ink-sp-1);
 }
 .chat-composer-scope :deep(.n-tag__content) {
+  min-width: 0;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 2px;
 }
 .chat-composer-scope-actions {
   display: flex;
-  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--ink-sp-1);
   margin-left: auto;
 }
-
-/* 墨灵 2.0：输入区收成轻透卡片，模型/档位行更像工具条 */
-.chat-composer {
-  padding: 10px 12px 12px;
-  gap: 8px;
-  border-top-color: var(--ink-border-light);
-  background: color-mix(in srgb, var(--ink-panel-sub) 52%, transparent);
+@container assistant (max-height: 450px) {
+  .chat-composer { padding: 6px 10px 10px; gap: 6px; }
+  .chat-composer-options { gap: 4px; }
+}
+/* 只有版本栏占用大量高度时才合并两行选择器，挂载/排队仍各占一行。 */
+@container assistant (max-height: 450px) and (min-width: 350px) {
+  .chat-composer-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    column-gap: 10px;
+  }
+  .chat-composer-options > * { grid-column: 1 / -1; }
+  .chat-composer-options > .chat-composer-model,
+  .chat-composer-options > .chat-composer-thinking { grid-column: auto; }
+  .chat-composer-model :deep(.session-model-label) { flex-basis: auto; }
 }
 </style>

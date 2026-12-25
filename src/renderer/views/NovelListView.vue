@@ -160,6 +160,8 @@
 
 <script setup lang="ts">
 import { describeThrown } from '../utils/errors'
+import { useMacMenu } from '../composables/useMacMenu'
+import { useTheme } from '../composables/useTheme'
 import { computed, defineAsyncComponent, ref, onMounted, onUnmounted, watch } from 'vue'
 import { ChevronsLeft, MessageCircle } from '@vicons/tabler'
 import AppHeader from '../components/workspace/AppHeader.vue'
@@ -437,6 +439,15 @@ const handleImport = async () => {
   void store.importNovel()
 }
 
+const { toggleTheme } = useTheme()
+useMacMenu<'library'>({
+  'new-work': handleCreate,
+  'import-work': () => { if (!store.importing) void handleImport() },
+  'scan-workspace': () => { if (!store.scanning) void handleScan() },
+  'toggle-panel': () => assistant.setPanelOpen(!assistant.panelOpen),
+  'toggle-theme': toggleTheme,
+}, () => pickingDirectory.value || store.createDialogVisible || store.deleteDialogVisible || importDialogOpen.value)
+
 const handleImportExternal = async () => {
   // 弹窗选稿 + 档位 → 确定后全局助手直接开始导入任务（提示词路径的同语义快捷方式）
   if (!(await ensureWorkspace())) return
@@ -712,7 +723,7 @@ const handleDeleteConfirm = async ({ novelIds, deleteFiles }: DeleteNovelFormDat
   font-weight: 700;
   letter-spacing: -0.025em;
 }
-.page-intro p { max-width: 420px; }
+.page-intro p { max-width: 36em; text-wrap: balance; }
 .page-intro-stats { gap: var(--ink-sp-3); }
 .page-intro-stats .stat {
   min-width: 92px;

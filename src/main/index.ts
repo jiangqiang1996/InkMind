@@ -9,6 +9,8 @@ import { initFileLogging, installConsoleHook, writeLog, flushLogs, perfMark } fr
 import { pinDshHome } from './agent/dsh-home.js'
 import { installRendererHardening } from './security-hardening.js'
 import { installPowerMonitor } from './power-monitor.js'
+import type { MacWindow } from '../shared/mac-commands.js'
+import { allowsMacCommand, macMenu, updateMacMenu } from './mac-menu.js'
 import { markAppQuitting } from './lifecycle-state.js'
 
 // 主进程启动热路径只保留配置、日志和工作区引导依赖；IPC、窗口和 MCP 图谱在 app ready 后按需载入，
@@ -87,8 +89,7 @@ if (!gotTheLock) {
       await initFileLogging()
       installConsoleHook()
       perfMark('file-logging')
-      // 桌面应用使用页面内中文操作，移除 Electron 默认英文应用菜单。
-      Menu.setApplicationMenu(null)
+      if (process.platform !== 'darwin' || isCliMode) Menu.setApplicationMenu(null)
       // Windows 通知归属：未设置 AppUserModelID 时 Notification 静默不显示（无任务栏/通知中心归属）。
       // 打包 appId 与 electron-builder.yml 的 appId 同源一致（defaults/constants.json app.appId，
       // 与 electron-builder.yml 的 appId 键改动须双侧同步）；开发态用 electron 可执行文件路径（Electron 开发惯例）
@@ -171,10 +172,45 @@ if (!gotTheLock) {
       registerAllIpcHandlers(windowManager)
       perfMark('ipc-registered')
 
+      const wm = windowManager
+      if (process.platform === 'darwin') {
+        const open = (settings: boolean) => {
+          if (quitting || checkingWindows) return
+          // 首次启动尚未选择工作空间时复用欢迎窗口，避免在设置窗再开一份向导。
+          void getWorkspaceRoot().then(root => {
+            if (quitting || checkingWindows) return
+            return settings && root ? wm.showSettingsWindow() : wm.restoreListWindow()
+          }).catch(err => writeLog('error', 'main', '菜单打开窗口失败 ' + describeError(err)))
+        }
+        const scopeOf = (win: BrowserWindow | null): MacWindow | null => {
+          if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return null
+          const sender = win.webContents
+          if (!wm.isKnownRenderer(sender)) return null
+          const route = sender.getURL().split('#')[1]?.split('?')[0]
+          if (route === C().routes.settings) return 'settings'
+          if (route === '/' && sender === wm.getListWebContents()) return 'library'
+          if (route?.startsWith(C().routes.novelPrefix) && wm.getNovelIdByWebContents(sender)) return 'editor'
+          return null
+        }
+        const menu = Menu.buildFromTemplate(macMenu(C().app.name, () => open(true), () => open(false), id => {
+          // 焦点可能在菜单展开期间转移，派发时再核对一次。欢迎页、截图和贴图窗不接收。
+          const win = BrowserWindow.getFocusedWindow()
+          if (quitting || checkingWindows || !win || !allowsMacCommand(id, scopeOf(win))) return
+          win.webContents.send(C().ipcChannels.WINDOW_MAC_MENU, id)
+        }))
+        Menu.setApplicationMenu(menu)
+        app.on('browser-window-focus', (_, win) => updateMacMenu(menu, scopeOf(win)))
+        app.on('browser-window-blur', () => updateMacMenu(menu, null))
+        app.on('browser-window-created', (_, win) => {
+          // 首次配置完成后欢迎页会在同一窗口切到作品列表。
+          win.webContents.on('did-navigate-in-page', () => {
+            if (!win.isDestroyed() && win.isFocused()) updateMacMenu(menu, scopeOf(win))
+          })
+        })
+      }
+
       // 电源事件韧性：唤醒后重建各小说窗口的 fs.watch（Windows 跨睡眠唤醒常静默失效）。
       // 挂在 windowManager 建好之后：hooks 经闭包引用它（rearmNovelWatchers）
-      const wm = windowManager
-
       uninstallPowerMonitor = installPowerMonitor({
         rearmWatchers: () => {
           wm.rearmNovelWatchers()
@@ -321,6 +357,7 @@ if (!gotTheLock) {
     }
 
     app.on('activate', () => {
+      if (quitting || checkingWindows) return
       if (BrowserWindow.getAllWindows().length === 0) {
         // 可选链：初始化失败时 windowManager 可能未赋值；catch 避免 unhandled rejection
         windowManager?.createListWindow().catch(err => console.error('[main] activate 重建窗口失败:', err))
@@ -335,28 +372,37 @@ if (!gotTheLock) {
   })
 
   let quitting = false
+  let checkingWindows = false
   app.on('window-all-closed', () => {
     writeLog('info', 'main', '所有窗口已关闭（window-all-closed）')
-    // 退出清理期的窗口销毁不得再触发一轮 app.quit()：首次 before-quit 已 preventDefault 并持有
-    // 异步收口链，这里若再次 quit，会以「quitting 已置位」的第二次 before-quit 直接放行进程，
-    // 把 MCP stdio 子进程收口/凭据水位与日志冲刷截断在半路（孤儿进程与丢数据）。
+    // 退出清理期间不再触发 app.quit()，避免重复进入清理流程。
     if (process.platform !== 'darwin' && !quitting) {
       app.quit()
     }
   })
 
   app.on('before-quit', event => {
-    if (quitting) return
+    // macOS 的菜单、Dock、Cmd+Q 共用此路径。destroy() 会跳过渲染层的
+    // beforeunload，必须先让作品和设置窗口有机会保存或取消退出。
+    event.preventDefault()
+    if (quitting || checkingWindows) return
+    if (process.platform === 'darwin' && windowManager?.hasEditableWindows()) {
+      checkingWindows = true
+      const wm = windowManager
+      void wm.closeEditableWindows(C().misc.migrationWindowCloseTimeoutMs).then(() => {
+        checkingWindows = false
+        if (!wm.hasEditableWindows()) app.quit()
+      }).catch(err => {
+        checkingWindows = false
+        writeLog('warn', 'main', '窗口未关闭，已中止退出 ' + describeError(err))
+      })
+      return
+    }
     quitting = true
     // 同步置共享退出位：托盘收窗拦截（window-manager close 事件）据此放行原生关闭，
     // 否则 quit 期间的窗口关闭被拦截成 hide，退出流程挂起
     markAppQuitting()
     writeLog('info', 'main', '应用即将退出（before-quit）')
-    // 窗口关闭时释放 AgentSession（ADR-013）；清理只在首次 before-quit 执行一次
-    // （末尾 app.quit() 会再次触发本事件，置于守卫前会让销毁与日志双执行）
-    // 先拦截本次退出：下方同步清理任一步骤抛错都不能阻断 preventDefault 与 MCP 异步清理链
-    // （MCP stdio 子进程会因此变孤儿），异常本身也逐条落盘留痕后继续
-    event.preventDefault()
     try {
       uninstallPowerMonitor?.()
       uninstallPowerMonitor = null

@@ -279,11 +279,14 @@ describe('临时文件与提交点容错', () => {
   it('临时文件写入失败且句柄关闭与清理也失败：按原始写入错误收口，清理失败留痕', async () => {
     await seedFresh()
     mockOpen.mockImplementation(async (path: string, flags: string) => {
-      await (realFsPromises.open as (...a: unknown[]) => Promise<unknown>)(path, flags)
+      const handle = await (realFsPromises.open as typeof FsPromises.open)(path, flags)
       return {
         writeFile: async () => { throw errno('ENOSPC', '磁盘空间不足') },
         sync: async () => {},
-        close: async () => { throw new Error('句柄已失效') },
+        close: async () => {
+          await handle.close()
+          throw new Error('句柄已失效')
+        },
       }
     })
     mockUnlink.mockRejectedValue(Object.assign(new Error('文件被占用'), { code: 'EPERM' }))

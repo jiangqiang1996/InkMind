@@ -57,11 +57,10 @@ function handleChange(next: string | null) {
   display: flex;
   align-items: center;
   gap: var(--ink-sp-2);
-  margin: var(--ink-sp-1) 0;
 }
 .session-model-label {
-  flex: none;
-  font-size: var(--ink-fs-xs);
+  flex: 0 0 4em;
+  font-size: var(--ink-fs-sm);
   color: var(--ink-text-sub);
 }
 .session-model-select {

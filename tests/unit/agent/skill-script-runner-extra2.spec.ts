@@ -112,6 +112,7 @@ function runCapture(path: string, args: string[], cwd: string, captured: string[
 
 /** 找一个本机不存在的盘符根（上溯到根仍不可解析的场景） */
 function freeDriveRoot(): string {
+  if (process.platform !== 'win32') return '/'
   for (const letter of 'ZYXWVUTSRQPONMLKJIHGFEDC') {
     const root = `${letter}:\\`
     if (!existsSync(root)) return root

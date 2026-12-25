@@ -3664,7 +3664,7 @@ describe('待送达消息管理（插话/排队双通道）', () => {
     const mountedPending = await manager.chat(globalId, {
       agentId: C().globalAssistant.agentId,
       text: '挂载',
-      userContextFiles: ['D:/ext/a.txt'],
+      userContextFiles: [resolve('/ext/a.txt')],
       delivery: 'queue',
     })
     const mountedId = (mountedPending as { taskId: string }).taskId
@@ -3673,7 +3673,7 @@ describe('待送达消息管理（插话/排队双通道）', () => {
     await waitForDone(wm, g1.taskId)
 
     // 有效文件路由 + 首调 lstat 扣留：物化挂起期间置 closing，授予成功后在复核分支 revoke
-    stubGrantFs([{ includes: 'D:/ext/a.txt' }])
+    stubGrantFs([{ includes: resolve('/ext/a.txt') }])
     const hold = deferred<unknown>()
     mockLstat.mockImplementationOnce(() => hold.promise)
     const promotePromise = manager.updatePending(globalId, mountedId, 'promote')
@@ -3700,7 +3700,7 @@ describe('待送达消息管理（插话/排队双通道）', () => {
     const mountedPending2 = await manager.chat(globalId, {
       agentId: C().globalAssistant.agentId,
       text: '挂载二',
-      userContextFiles: ['D:/ext/b.txt'],
+      userContextFiles: [resolve('/ext/b.txt')],
       delivery: 'queue',
     })
     const mountedId2 = (mountedPending2 as { taskId: string }).taskId
@@ -3708,8 +3708,8 @@ describe('待送达消息管理（插话/排队双通道）', () => {
     gates[3]!.resolve({ text: '', interrupted: true })
     await waitForDone(wm, g2.taskId)
 
-    stubGrantFs([{ includes: 'D:/ext/b.txt' }])
-    mockRealpath.mockResolvedValueOnce('D:/ext/b.txt')
+    stubGrantFs([{ includes: resolve('/ext/b.txt') }])
+    mockRealpath.mockResolvedValueOnce(resolve('/ext/b.txt'))
     mockRealpath.mockRejectedValueOnce(new Error('realpath 失败'))
     // 物化抛错路径同口径：按原始错误原因如实回报失败（取消推送照常发出）
     await expect(manager.updatePending(globalId, mountedId2, 'promote')).resolves.toEqual({ ok: false, reason: 'realpath 失败' })

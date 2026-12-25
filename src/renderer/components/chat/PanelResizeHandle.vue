@@ -41,7 +41,7 @@ const ariaLabel = replacePlaceholder(C().ui.chatPanelUi.resizeHandleAria, '{labe
 </script>
 
 <style scoped>
-/* 命中条：视觉 5px + ::after 扩展到 11px（与 EditorLayout .resize-handle 同款几何） */
+/* 仍用整条分隔区接收拖动。只在中间绘制短柄，避免悬停时出现贯穿面板的高反差竖线。 */
 .panel-resize-handle {
   position: relative;
   /* 手柄宽读 --ink-panel-handle-width：由宿主按 constants ui.workspaceLayout.handleWidth
@@ -52,14 +52,24 @@ const ariaLabel = replacePlaceholder(C().ui.chatPanelUi.resizeHandleAria, '{labe
   cursor: col-resize;
   z-index: var(--ink-z-sticky);
   background: transparent;
-  transition: background var(--ink-duration-fast);
 }
-.panel-resize-handle:hover,
-.panel-resize-handle.is-dragging { background: var(--ink-primary); }
-.panel-resize-handle:focus-visible {
-  outline: 2px solid var(--ink-primary);
-  outline-offset: -2px;
+.panel-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 3px;
+  height: 42px;
+  border-radius: var(--ink-radius-pill);
+  background: var(--ink-accent);
+  opacity: 0;
+  transition: opacity var(--ink-duration-fast);
 }
+.panel-resize-handle:hover::before { opacity: 0.55; }
+.panel-resize-handle.is-dragging::before,
+.panel-resize-handle:focus-visible::before { opacity: 1; }
+.panel-resize-handle:focus-visible { outline: none; }
 .panel-resize-handle::after {
   content: '';
   position: absolute;

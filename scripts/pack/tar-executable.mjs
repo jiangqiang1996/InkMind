@@ -5,7 +5,7 @@
 // System32 自带的 bsdtar 才认盘符。打包链路必须与环境 PATH 无关：win32 显式优先
 // System32/tar.exe（缺失才回落 PATH），其余平台维持 PATH 解析。
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { win32 } from 'node:path'
 
 /**
  * @param {{ platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv, exists?: (path: string) => boolean }} [options]
@@ -16,7 +16,7 @@ export function resolveTarExecutable(options = {}) {
   const env = options.env ?? process.env
   const exists = options.exists ?? existsSync
   if (platform === 'win32') {
-    const systemTar = join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+    const systemTar = win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
     if (exists(systemTar)) return systemTar
   }
   return 'tar'

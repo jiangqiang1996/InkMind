@@ -3575,6 +3575,8 @@
     "STATUS_SYNC_MOVE": "status:sync-move",
     "STATUS_SYNC_RENAME": "status:sync-rename",
     "USAGE_QUERY": "usage:query",
+    "WINDOW_CLOSE_CANCELLED": "window:close-cancelled",
+    "WINDOW_MAC_MENU": "window:mac-menu",
     "WINDOW_RENDERER_READY": "window:renderer-ready",
     "WORKSPACE_CREATE_NOVEL": "workspace:create-novel",
     "WORKSPACE_DELETE_NOVELS": "workspace:delete-novels",

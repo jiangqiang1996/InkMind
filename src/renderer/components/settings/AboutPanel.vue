@@ -86,7 +86,7 @@ const supportCards: ComputedRef<SupportCard[]> = computed(() => [
 .about-meta-value { color: var(--ink-text); font-size: var(--ink-fs-base); font-weight: 600; }
 .about-block { display: grid; gap: var(--ink-sp-3); }
 .about-block-title { margin: 0; padding-bottom: var(--ink-sp-2); border-bottom: 1px solid var(--ink-border-light); color: var(--ink-text); font-size: var(--ink-fs-lg); font-weight: 600; }
-.about-repo-link { display: flex; align-items: baseline; gap: var(--ink-sp-3); color: var(--ink-accent); font-size: var(--ink-fs-base); text-decoration: none; word-break: break-all; }
+.about-repo-link { display: flex; min-height: 24px; align-items: baseline; gap: var(--ink-sp-3); color: var(--ink-accent); font-size: var(--ink-fs-base); text-decoration: none; word-break: break-all; }
 .about-repo-link:hover { text-decoration: underline; }
 .about-link-url { color: var(--ink-text-sub); font-size: var(--ink-fs-sm); }
 .about-support-intro { margin: 0; color: var(--ink-text-sub); font-size: var(--ink-fs-sm); line-height: 1.7; }

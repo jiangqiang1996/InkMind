@@ -21,7 +21,7 @@ const SESSION = 'session-a'
 const OTHER = 'session-b'
 
 function pathOf(...segments: string[]): string {
-  return ['C:', sep, ...segments].join(sep)
+  return resolve(sep, ...segments)
 }
 
 beforeEach(() => {

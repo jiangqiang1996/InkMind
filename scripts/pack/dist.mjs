@@ -315,6 +315,12 @@ try {
       builderArgs.push(...targets, ...archFlags, '--publish', 'never')
     }
 
+    // 无证书构建也要在修改 Electron fuses 后重签，避免保留无效的上游签名。
+    // 本地默认使用 ad hoc。提供证书、指定签名身份或显式启用自动发现时走原有签名路径。
+    if (name === 'mac' && process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'true'
+      && !process.env.CSC_LINK && !process.env.CSC_NAME && !process.env.CSC_KEYCHAIN) {
+      builderArgs.push('--config.mac.identity=-')
+    }
     await run(`electron-builder ${name}`, join(ROOT, 'node_modules/electron-builder/cli.js'), builderArgs)
     // 产物解包校验（fail-closed）：受管服务通道的入口必须真实位于 app.asar.unpacked，
     // 否则打包产物里该通道恒「暂不可用」（0.9.1 便携版实测：asarUnpack 规则写反了匹配口径）。

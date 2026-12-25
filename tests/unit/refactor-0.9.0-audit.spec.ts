@@ -290,7 +290,7 @@ describe('0.9.0 重构审计 · 第五波（CLI 全等价面 / Escape 仲裁收�
   })
 
   it('版本历史快捷键（Ctrl+Alt+V）与 CLI 控制台接驳存在', () => {
-    expect(readApp('src/renderer/components/editor/EditorLayout.vue')).toContain("event.altKey && key === 'v'")
+    expect(readApp('src/renderer/components/editor/EditorLayout.vue')).toContain("event.altKey && (key === 'v' || event.code === 'KeyV')")
     const consoleModule = readApp('src/main/cli-console.ts')
     expect(consoleModule).toContain('function openCliConsole(')
     expect(consoleModule).toContain('function createStdinLineReader(')

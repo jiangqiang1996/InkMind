@@ -10,10 +10,10 @@
 //
 // 生命周期：引导完成后启动；工作空间迁移与系统唤醒后重启（Windows 跨睡眠常静默失效）；
 // 进程退出停止。监听失败只留痕，绝不阻断启动（配置热更新是增强项，不是前置条件）。
-import { watch, type FSWatcher } from 'node:fs'
+import { statSync, watch, type FSWatcher } from 'node:fs'
 import { longWatchPath } from '../fs/watch-path.js'
 import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { C } from '../../shared/app-config.js'
 import { INKMIND_DIR } from '../../shared/protocol.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
@@ -97,8 +97,18 @@ export async function startWorkspaceConfigWatch(nextHooks: WorkspaceConfigWatchH
   const arm = (kind: 'skills' | 'agents', dir: string): void => {
     if (watchers.has(kind)) return
     try {
-      const instance = watch(longWatchPath(dir), { recursive: true }, () => onEvent(kind))
+      // FSEvents 启动是异步的。对比目录时间戳，补上刚开始监听时遗漏的新增/删除。
+      const initial = process.platform === 'darwin' ? statSync(dir, { bigint: true }).mtimeNs : undefined
+      let received = false
+      const instance = watch(longWatchPath(dir), { recursive: true }, (event, file) => {
+        // FSEvents 会补发建目录本身的 change；不要把它当作用户修改了另一个域。
+        if (process.platform === 'darwin' && event === 'change' && file === basename(dir)) return
+        if (watchers.get(kind) !== instance) return
+        received = true
+        onEvent(kind)
+      })
       instance.on('error', error => {
+        if (watchers.get(kind) !== instance) return
         writeLog('warn', 'main', `配置目录监听出错（该域热更新停止，重启应用可恢复） kind=${kind}: ${describeError(error)}`)
         // 只摘除失效的这个域：另一个健康域继续广播（下次启动/唤醒时再补挂）
         watchers.delete(kind)
@@ -108,6 +118,18 @@ export async function startWorkspaceConfigWatch(nextHooks: WorkspaceConfigWatchH
         if (watchers.size === 0) watchedRoot = null
       })
       watchers.set(kind, instance)
+      if (initial !== undefined) {
+        const check = setTimeout(() => {
+          if (received || watchers.get(kind) !== instance) return
+          try {
+            if (statSync(dir, { bigint: true }).mtimeNs !== initial) onEvent(kind)
+          } catch {
+            // 目录在启动中被移除，刷新使用者缓存。
+            onEvent(kind)
+          }
+        }, C().workspaceWatch.debounceMs)
+        check.unref()
+      }
     } catch (error) {
       // 单个域目录缺失不阻断另一个域；下次启动/唤醒会重试（下面先补建目录再监听，正常不会走到这里）
       writeLog('warn', 'main', `配置目录监听启动失败（该域热更新不可用） kind=${kind} dir=${dir}: ${describeError(error)}`)

@@ -132,6 +132,7 @@ select {
 // naive-ui 关闭按钮默认 18x18（Card/Dialog/Modal 头部右上角），低于 24px 舒适点击尺寸，
 // 且常贴在浮层边缘、是键盘/触屏用户最容易够到却最难命中的控件。统一提到 24x24：
 // 图标尺寸不变（naive 内部 svg 定尺），只放大命中盒，浮层外观不变。
+.n-card .n-base-close.n-card-header__close,
 .n-base-close {
   width: 24px;
   height: 24px;
@@ -206,21 +207,21 @@ select {
   display: inline-flex;
   align-items: center;
   gap: var(--ink-sp-1);
-  padding: var(--ink-sp-0) var(--ink-sp-2);
-  border: 1px solid var(--ink-accent-line);
+  padding: 4px 8px;
+  border: 0;
   border-radius: var(--ink-radius-sm);
-  background: transparent;
+  background: var(--ink-surface-hover);
   color: var(--ink-accent);
   cursor: pointer;
-  font-size: var(--ink-fs-micro);
-  font-weight: 600;
+  font-size: var(--ink-fs-xs);
+  font-weight: 500;
   white-space: nowrap;
   transition: all var(--ink-duration-fast);
 }
 
 .ink-scope-action:hover:not(:disabled) {
   background: var(--ink-accent-soft);
-  border-color: var(--ink-accent);
+  color: var(--ink-accent);
 }
 
 .ink-scope-action:disabled {

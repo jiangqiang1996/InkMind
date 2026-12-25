@@ -29,7 +29,11 @@
           <p>{{ emptyText || (suggestions.length ? '和 AI 助手聊聊你的故事，或从一个提示开始：' : '和 AI 助手聊聊你的故事：') }}</p>
           <p v-if="emptyHint" class="chat-empty-hint">{{ emptyHint }}</p>
           <div v-if="suggestions.length" class="chat-empty-suggestions">
-            <button type="button" v-for="suggestion in suggestions" :key="suggestion.id" @click="emit('quick-send', suggestion.text)">{{ suggestion.text }}</button>
+            <button type="button" v-for="suggestion in suggestions" :key="suggestion.id" @click="emit('quick-send', suggestion.text)">
+              <component :is="suggestionIcons.get(suggestion.id) ?? MessageCircle" class="suggestion-icon" aria-hidden="true" />
+              <span>{{ suggestion.text }}</span>
+              <ArrowUpRight class="suggestion-arrow" aria-hidden="true" />
+            </button>
           </div>
         </div>
         <div v-for="message in messages" :key="message.id" class="message-item">
@@ -103,6 +107,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { ChatMessage as ChatMessageType, ChatState, SubSessionCard } from '@shared/types'
 import type { GlobalActionCard as GlobalActionCardType } from '@shared/types/global-assistant'
+import { Adjustments, ArrowUpRight, Bulb, FileImport, MessageCircle } from '@vicons/tabler'
 import type { AgentSuggestionConfig } from '@shared/agent-suggestions'
 import ChatMessage from './ChatMessage.vue'
 import ChatMessageMenu from './ChatMessageMenu.vue'
@@ -487,6 +492,11 @@ watch(
     if (tail && isStreamingMessage(tail) && unreadCount.value === 0) unreadCount.value = 1
   }
 )
+const suggestionIcons = new Map([
+  ['builtin-global-brainstorm', Bulb],
+  ['builtin-global-import', FileImport],
+  ['builtin-global-settings', Adjustments],
+])
 </script>
 
 <style scoped>
@@ -496,7 +506,7 @@ watch(
 .chat-region {
   display: flex;
   flex: 1;
-  min-height: 0;
+  min-height: min(68px, 25%);
   flex-direction: column;
   overflow: hidden;
 }
@@ -529,39 +539,68 @@ watch(
   width: 100%;
 }
 
+/* 空白会话才居中，消息流仍按内容高度计算滚动锚点。 */
+.chat-message-list:has(> .chat-content > .chat-empty) { padding: 10px 14px; }
+.chat-content:has(> .chat-empty) { flex: 1 0 auto; }
 .chat-empty {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--ink-sp-2);
-  padding: var(--ink-sp-4) var(--ink-sp-2);
-  color: var(--ink-text-sub);
-  font-size: var(--ink-fs-sm);
+  gap: 6px;
+  color: var(--ink-text);
+  font-size: var(--ink-fs-lg);
+  font-weight: 600;
   text-align: center;
 }
-/* 基类 .ink-empty-mark（global.scss）提供渐变徽章外观，此处只保留尺寸差异 */
 .chat-empty-mark {
-  width: 52px;
-  height: 52px;
-  border-radius: var(--ink-radius-xl);
+  width: 44px;
+  height: 44px;
+  margin-bottom: 5px;
+  border-radius: 15px;
   font-size: var(--ink-fs-display);
-  box-shadow: var(--ink-shadow-xs);
+  background: linear-gradient(145deg, var(--ink-accent-soft), var(--ink-surface-card));
 }
-.chat-empty p { max-width: 240px; margin: 0; line-height: 1.7; }
-.chat-empty-hint { max-width: 320px !important; color: var(--ink-text-disabled); font-size: var(--ink-fs-xs); }
-.chat-empty-suggestions { display: flex; flex-direction: column; gap: var(--ink-sp-1); }
+.chat-empty p { max-width: 100%; margin: 0; line-height: 1.55; }
+.chat-empty-hint { color: var(--ink-text-sub); font-size: var(--ink-fs-sm); font-weight: 400; }
+.chat-empty-suggestions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 460px);
+  gap: 7px;
+  margin-top: 10px;
+}
 .chat-empty-suggestions button {
-  padding: var(--ink-sp-1) var(--ink-sp-3);
-  border: 1px solid var(--ink-accent-line);
-  border-radius: var(--ink-radius-md);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ink-border-light);
+  border-radius: 12px;
   background: var(--ink-surface-card);
-  color: var(--ink-accent);
+  color: var(--ink-text);
   cursor: pointer;
-  font-size: var(--ink-fs-sm);
+  font-size: var(--ink-fs-base);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color var(--ink-duration-fast), border-color var(--ink-duration-fast);
 }
-.chat-empty-suggestions button:hover { background: var(--ink-accent-soft); }
+.suggestion-icon, .suggestion-arrow { flex: none; width: 16px; height: 16px; color: var(--ink-accent); }
+.suggestion-arrow { margin-left: auto; color: var(--ink-text-disabled); }
+.chat-empty-suggestions button:hover {
+  border-color: var(--ink-accent-line);
+  background: var(--ink-accent-soft);
+}
+.chat-empty-suggestions button:hover .suggestion-arrow { color: var(--ink-accent); }
+
+@media (max-height: 730px) {
+  .chat-empty-mark { width: 40px; height: 40px; margin-bottom: 0; }
+  .chat-empty-suggestions { margin-top: 6px; gap: 6px; }
+  .chat-empty-suggestions button { padding-block: 8px; }
+}
 
 /* 全局变更确认卡尾部：随消息流滚动，不固定占位 */
 .chat-action-tail {
@@ -593,40 +632,14 @@ watch(
 .scroll-bottom-btn { position: absolute; bottom: var(--ink-sp-2); left: 50%; display: inline-flex; align-items: center; gap: var(--ink-sp-1); padding: var(--ink-sp-1) var(--ink-sp-3); border: 1px solid var(--ink-line-strong); border-radius: var(--ink-radius-pill); background: var(--ink-panel-raised); color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); box-shadow: var(--ink-shadow-md); transform: translateX(-50%); }
 .scroll-bottom-btn:hover { background: var(--ink-surface-hover); color: var(--ink-accent); }
 .scroll-bottom-badge { min-width: 1.6em; padding: 0 var(--ink-sp-1); border-radius: var(--ink-radius-pill); background: var(--ink-accent); color: var(--ink-on-primary); font-size: var(--ink-fs-micro); line-height: 1.6; text-align: center; }
-
-/* 墨灵 2.0：空态引导——建议提示改为响应式卡片网格，降低首次使用门槛 */
-.chat-empty { gap: var(--ink-sp-3); padding: var(--ink-sp-5) var(--ink-sp-3); }
-.chat-empty-mark {
-  width: 60px;
-  height: 60px;
-  border-radius: 20px;
-  background: linear-gradient(145deg, var(--ink-accent-soft), var(--ink-surface-empty-icon));
+@container assistant (max-height: 450px) {
+  .chat-empty-mark { display: none; }
+  .chat-empty-suggestions { margin-top: 0; }
+  .chat-empty-suggestions button { padding-block: 6px; }
+  .chat-message-list { padding-block: 6px; }
 }
-.chat-empty p { max-width: 320px; }
-.chat-empty-suggestions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  width: min(100%, 520px);
-  gap: 8px;
-  margin-top: 6px;
-}
-.chat-empty-suggestions button {
-  padding: 10px 12px;
-  border: 1px solid var(--ink-border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--ink-surface-card) 94%, transparent);
-  color: var(--ink-text);
-  font-size: var(--ink-fs-sm);
-  line-height: 1.45;
-  text-align: left;
-  box-shadow: var(--ink-shadow-xs);
-  transition: transform var(--ink-duration-fast) var(--ink-ease-out), border-color var(--ink-duration-fast) var(--ink-ease-out), background var(--ink-duration-fast) var(--ink-ease-out), box-shadow var(--ink-duration-fast) var(--ink-ease-out);
-}
-.chat-empty-suggestions button:hover {
-  border-color: var(--ink-accent-line);
-  background: var(--ink-accent-soft);
-  color: var(--ink-accent);
-  transform: translateY(-1px);
-  box-shadow: var(--ink-shadow-sm);
+@container assistant (max-height: 330px) {
+  .chat-region { min-height: 54px; }
+  .chat-empty:has(.chat-empty-suggestions) > p { display: none; }
 }
 </style>

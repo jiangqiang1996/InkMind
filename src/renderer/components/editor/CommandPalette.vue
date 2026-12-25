@@ -141,7 +141,7 @@
             </div>
             <span class="item-shortcut" v-if="item.shortcut">
               <template v-for="(key, ki) in item.shortcutKeys" :key="ki">
-                <kbd class="shortcut-key">{{ key }}</kbd>
+                <kbd class="shortcut-key">{{ shortcut(key) }}</kbd>
                 <span v-if="ki < item.shortcutKeys.length - 1" class="shortcut-plus">+</span>
               </template>
             </span>
@@ -178,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { NModal } from 'naive-ui'
 import type { FileTreeNodeData, WorkTrack } from '@shared/types'

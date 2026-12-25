@@ -411,7 +411,7 @@ declare global {
       /** 代理作用域矩阵（scope-matrix.json 真源；list/novel/both 三态） */
       scopesGet: () => Promise<ScopeMatrixResponse>
       scopesSave: (data: { rows: ScopeMatrixRow[] }) => Promise<{ success: boolean; warnings?: string[] }>
-      /** safeStorage 可用性（false 时 API Key 明文落盘，供应商面板展示安全警示） */
+      /** safeStorage 可用性（false 时拒绝保存新 API Key，供应商面板展示安全警示） */
       apiKeyStatus: () => Promise<{ storageAvailable: boolean }>
       /** 托盘（最小化到托盘）：意图读取与切换（settings.yaml 托盘段） */
       trayGet: () => Promise<{ enabled: boolean }>
@@ -561,6 +561,8 @@ declare global {
     /** 窗口首屏就绪信号（白屏治理）：main.ts 首屏视图挂载后调用，结束主进程 show:false 门控显示窗口 */
     app: {
       rendererReady: () => void
+      notifyCloseCancelled: () => void
+      onMacMenuCommand: (callback: (command: import('./shared/mac-commands').MacCommand) => void) => () => void
       /** 当前软件版本号（设置窗展示用；主进程经 app-version 单一真源解析 package.json 版本） */
       version: () => Promise<{ version: string }>
     }

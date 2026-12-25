@@ -104,3 +104,25 @@ export function applyBounds(win: BrowserWindow, saved: WindowBounds | null): voi
     win.center()
   }
 }
+
+/** macOS 的窗口外框用逻辑点计量。避开菜单栏、Dock 和刘海保留区，
+ *  外接屏拔掉后把超出内屏的旧窗口缩回工作区。 */
+export function fitMacWindow(bounds: WindowBounds, area: Electron.Rectangle, center: boolean): WindowBounds {
+  const width = Math.min(area.width, Math.max(C().windows.minWidth, bounds.width))
+  const height = Math.min(area.height, Math.max(C().windows.minHeight, bounds.height))
+  const x = center ? area.x + Math.floor((area.width - width) / 2)
+    : Math.min(Math.max(area.x, bounds.x), area.x + area.width - width)
+  const y = center ? area.y + Math.floor((area.height - height) / 2)
+    : Math.min(Math.max(area.y, bounds.y), area.y + area.height - height)
+  return { x, y, width, height }
+}
+
+export function restorePrimaryWindow(win: BrowserWindow, saved: WindowBounds | null): void {
+  if (process.platform !== 'darwin') return applyBounds(win, saved)
+  const visible = saved && isBoundsOnScreen(saved)
+  const display = visible ? screen.getDisplayMatching(saved) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const area = display.workArea
+  win.setMinimumSize(Math.min(C().windows.minWidth, area.width), Math.min(C().windows.minHeight, area.height))
+  win.setBounds(fitMacWindow(saved ?? win.getBounds(), area, !visible))
+  if (saved?.maximized) win.maximize()
+}

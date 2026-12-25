@@ -71,7 +71,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const discoverState = ref<DiscoverState>('idle')
   /** 模型发现失败的真实原因（main 侧构造的中文错误），UI 就地展示替代泛化文案 */
   const discoverError = ref('')
-  /** safeStorage 是否可用：false 时 API Key 以明文落盘，供应商面板展示安全警示（null = 尚未查询） */
+  /** safeStorage 是否可用：false 时拒绝保存新 API Key，供应商面板展示安全警示（null = 尚未查询） */
   const keyStorageAvailable = ref<boolean | null>(null)
   /** 托盘（最小化到托盘）意图：null = 尚未加载（开关禁用）；true/false = settings.yaml 意图 */
   const trayEnabled = ref<boolean | null>(null)

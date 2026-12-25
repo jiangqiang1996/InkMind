@@ -202,7 +202,7 @@ describe('InkMindFileSystem.resolve（读范围执法）', () => {
 
   it('绝对路径落在 cwd 外（跨盘形态）：统一按外部裁决（不泄漏路径形态内部错误）', async () => {
     const { fs, signal } = makeProvider(makeIdentity(cwd))
-    const error = await rejection(fs.resolve('D:/外部绝对.txt', { cwd, signal }))
+    const error = await rejection(fs.resolve(process.platform === 'win32' ? 'D:/外部绝对.txt' : '/外部绝对.txt', { cwd, signal }))
     expect((error as FsError).message).toContain('文件操作只允许影响当前工作空间内的文件')
   })
 
