@@ -5,7 +5,7 @@
  * 脚本自带极简 CDP 客户端，不需要安装 playwright-core。
  *
  * 用法：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/check-env.mjs
+ *   node .inkmind/skills/chapter-upload/scripts/check-env.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';

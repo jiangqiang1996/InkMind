@@ -1,12 +1,12 @@
 ---
-name: fanqie-chapter-upload
+name: chapter-upload
 projectKind: novel
-displayName: 番茄章节自动上传
+displayName: 章节自动上传
 version: 1.0.0
 description: 全自动把本地小说正文批量上传到番茄小说作家后台的指定作品：自动识别分卷、按需创建分卷、发布章节、逐章回读校验；支持用本地内容覆盖更新线上已有章节的标题和正文；可检查本地与线上重复章节编号、重复标题和缺号；章节标题严格保持源文件第 1 行原文，禁止任何改名、加后缀或改写；按章节标题与章节号双重去重，不删除线上内容。另支持番茄短故事（短篇小说）整本发布：自动判断短篇、读取发版资料（书名/分类/标签/试读比例/AI 声明）、按原文 h1 章节标题分章、设置试读比例断点、上传封面并发布，且正文禁止出现任何 AI 痕迹内容。用户要求上传章节、批量发布正文、修改章节后同步覆盖云端、检查重复章节编号、把 正文/ 目录同步到番茄作品、或发布一篇短篇小说/短故事时使用。书名被占用时提供多个候选书名给用户选择，用户选定后更新本地书名与封面提示词、重新生成封面图片，再重新执行发布流程。
 ---
 
-# 番茄章节自动上传
+# 章节自动上传
 
 把本地 `正文/` 目录里的章节文件批量上传到番茄小说作家后台。默认**立即发布**，不删除线上内容，重复执行安全。支持两种模式：
 
@@ -26,7 +26,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 本技能脚本统一通过 `run_skill_script` 调用，调用形态：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--dry-run"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--dry-run"] }
 ```
 
 - 全部脚本为跨平台 Node ESM（Windows / macOS / Linux 通用），不依赖 PowerShell、cmd 批处理或第三方 npm 包；浏览器会自动查找当前平台的 Edge / Chrome / Chromium，也可用环境变量 `BROWSER_PATH` 或 `--browser` 指定可执行文件。
@@ -88,7 +88,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
    - 若图像工具不可用或生成失败：如实说明未出图并停下，不得伪造路径、不得复用旧封面继续发布。
 6. **重新执行发布流程**：用新封面路径重新从预检开始执行 `short-story.mjs`（常规直接 `--auto`），并显式传 `--cover "<新封面图片路径>"`；如果之前已经保存过旧书名的未发布草稿（状态文件/`--item-id` 指向的草稿），加上 `--allow-draft-rename` 以更新同一草稿的标题与封面（脚本会拒绝覆盖已发布/审核中作品）。示例：
    ```json
-   { "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto", "--cover", "设计/封面设计/封面-<时间戳>.png", "--allow-draft-rename"] }
+   { "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto", "--cover", "设计/封面设计/封面-<时间戳>.png", "--allow-draft-rename"] }
    ```
    若新书名仍然被占用（仍出现上述触发条件），回到第 1 步重新给候选，重复「用户选择 → 改本地书名与封面提示词 → 重新生成封面 → 重新执行发布」，直到发布并回读核对通过。
 
@@ -104,21 +104,21 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 
 ```json
 // 1) 只读预检（不写线上）
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--dry-run"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--dry-run"] }
 
 // 2) 用户确认后分步提交（每一步写操作前等确认；可重复运行）
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "cover"] }
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "draft", "--item-id", "<短故事item_id>"] }
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "publish", "--item-id", "<短故事item_id>"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "cover"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "draft", "--item-id", "<短故事item_id>"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--step", "publish", "--item-id", "<短故事item_id>"] }
 
 // 3) 只读核对线上内容
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--verify", "--item-id", "<短故事item_id>"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--verify", "--item-id", "<短故事item_id>"] }
 
 // 常规自动发布（预检通过后一步完成封面→草稿→发布→核对）
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto"] }
 
 // 书名被占用后：用户选定新书名 → 改发版资料与封面提示词 → generate_image 重新出图 → 用新封面重新发布
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto", "--cover", "设计/封面设计/封面-<时间戳>.png", "--allow-draft-rename"] }
+{ "skillId": "chapter-upload", "script": "scripts/short-story.mjs", "args": ["--work", ".", "--auto", "--cover", "设计/封面设计/封面-<时间戳>.png", "--allow-draft-rename"] }
 ```
 
 短故事关键接口、页面结构与发布规则见 `references/short-story-notes.md`；发布前逐项核对见 `references/preflight-checklist.md`。
@@ -167,7 +167,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 
 ### 前置条件
 
-1. 发布浏览器已登录番茄作家后台（首次使用经 `run_skill_script` 运行 `scripts/open-fanqie-browser.mjs --login`，或在终端执行 `node .inkmind/skills/fanqie-chapter-upload/scripts/open-fanqie-browser.mjs --login`，在打开的 Edge / Chrome / Chromium 窗口登录一次，登录态保存在工作空间 `.cache/pw-profile`）；
+1. 发布浏览器已登录番茄作家后台（首次使用经 `run_skill_script` 运行 `scripts/open-fanqie-browser.mjs --login`，或在终端执行 `node .inkmind/skills/chapter-upload/scripts/open-fanqie-browser.mjs --login`，在打开的 Edge / Chrome / Chromium 窗口登录一次，登录态保存在工作空间 `.cache/pw-profile`）；
 2. 脚本默认自动连接 `http://127.0.0.1:9333`；浏览器没开时会自动查找当前平台的 Edge / Chrome / Chromium（也可用环境变量 `BROWSER_PATH` 或 `--browser <路径>` 指定）并拉起；也可用 `--cdp <url>` 指定其它 CDP 地址，或用 `--no-launch` 禁止自动拉起。环境自检可运行 `scripts/check-env.mjs`。
 
 ### 执行流程
@@ -175,7 +175,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 #### 1. 先 dry-run
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--dry-run"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--dry-run"] }
 ```
 
 检查：
@@ -190,13 +190,13 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 用一个**尚未上传**的章节号试跑；如果该章已存在，脚本会跳过，不会产生重复。
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "5", "--to", "5", "--verbose"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "5", "--to", "5", "--verbose"] }
 ```
 
 #### 3. 全量上传（只补缺失章节）
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
 ```
 
 #### 4. 覆盖更新（改稿后同步标题和正文）
@@ -204,13 +204,13 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 先 dry-run 确认匹配：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--overwrite", "--dry-run"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--overwrite", "--dry-run"] }
 ```
 
 确认「覆盖更新全部匹配章节、新建 0 章、冲突 0 章」后执行：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--overwrite"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--overwrite"] }
 ```
 
 覆盖模式规则：
@@ -234,7 +234,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 再做一次独立只读核对（逐章回读线上正文，与本地逐字比对）：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/verify.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
+{ "skillId": "chapter-upload", "script": "scripts/verify.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
 ```
 
 核对项：缺章、线上章节号/标题重复、标题不一致、正文不一致、发布状态异常。全部通过时输出：
@@ -250,7 +250,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 只读检查本地和线上，不改任何文件或章节：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/check-duplicates.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
+{ "skillId": "chapter-upload", "script": "scripts/check-duplicates.mjs", "args": ["--book", "<书名>", "--dir", "正文"] }
 ```
 
 检查项：
@@ -303,7 +303,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 用 `--timer-time` 把章节设为定时发布，不会立即上线：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "42", "--to", "44", "--timer-time", "2026-12-04 10:00"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "42", "--to", "44", "--timer-time", "2026-12-04 10:00"] }
 ```
 
 - 每章写入 `timer_status=1`、`timer_time=<epoch 秒>`；不传 `--timer-time` 时仍为立即发布；
@@ -316,7 +316,7 @@ description: 全自动把本地小说正文批量上传到番茄小说作家后�
 用 `--daily` + `--schedule-start` 一次排多天，每天固定时间、固定章数：
 
 ```json
-{ "skillId": "fanqie-chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "45", "--to", "194", "--daily", "3", "--schedule-start", "2026-12-05 10:00"] }
+{ "skillId": "chapter-upload", "script": "scripts/upload.mjs", "args": ["--book", "<书名>", "--dir", "正文", "--from", "45", "--to", "194", "--daily", "3", "--schedule-start", "2026-12-05 10:00"] }
 ```
 
 - 第 1 天 3 章、第 2 天 3 章，依次顺延；日期不跳天；
