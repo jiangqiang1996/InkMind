@@ -193,15 +193,19 @@ describeReal('真实模型：世界观生成全流程', () => {
   it('W2: 浮窗路径（目录映射锁定 worldview）+ write 直写源文件 + 版本快照', { timeout: 300_000, retry: 2 }, async (ctx) => {
     // 底稿先于 chat 写入，避免与上下文收集/基线读取竞态
     const targetFile = join(novelDir, '设计', '世界观', '核心设定.md')
-    await writeFile(targetFile, '（首次生成占位）\n\n力量体系：待补充。', 'utf-8')
+    const original = '（首次生成占位）\n\n力量体系：待补充。\n地理格局：待补充。\n历史纪元：待补充。'
+    await writeFile(targetFile, original, 'utf-8')
 
     const chat = handlers.get('agent:chat')!
     await chat(ev, {
       agentId: 'novel-worldview',
-      text: '请直接使用 write 工具改写世界观核心设定为约80字的完整设定（保留三部分结构），不要询问。',
+      // 选区与改写指令必须自洽：短篇改写车道按「只替换选中片段」执行，
+      // 选区覆盖整篇底稿、要求在选中片段内补齐三部分结构，避免模型在
+      // 「只改占位符」与「产出完整设定」之间反复权衡耗尽输出预算
+      text: '请只调用 get_selection 与 write：把选中的世界观核心设定改写为约80字的完整设定（保留力量体系、地理格局、历史纪元三部分结构），直接使用 write 写回源文件；不要 read 读取文件，不要询问。',
       sessionId: 'wv-floating',
       sourcePath: '设计/世界观/核心设定.md',
-      selectedText: '（首次生成占位）',
+      selectedText: original,
       actionType: 'rewrite',
       floating: true,
     })
@@ -215,11 +219,15 @@ describeReal('真实模型：世界观生成全流程', () => {
       .map(s => (s.payload as { filePath?: string }).filePath ?? '')
     expect(written.length).toBeGreaterThan(0)
     expect(written.every(path => path.replace(/\\/g, '/') === '设计/世界观/核心设定.md')).toBe(true)
-    // 契约 = 模型产物真实替换底稿。长度阈值对真实模型输出脆弱：
+    // 契约 = 模型产物真实替换底稿；长度阈值对真实模型输出脆弱：
     // 简洁模型可能把占位符整行改写删去、只保留后文（曾确定性产出 9 字符），以「占位符消失且内容非空」钉住语义
     const committed = await readFile(targetFile, 'utf-8')
     expect(committed.trim().length).toBeGreaterThan(0)
     expect(committed).not.toContain('（首次生成占位）')
+    // 直写即版本快照：版本历史与回滚安全网无需人工确认即已就位
+    const versionList = handlers.get('agent:version-list')!
+    const versions = await versionList(ev, undefined) as { items: Array<{ filePath: string; source: string }> }
+    expect(versions.items.some(item => item.filePath.replace(/\\/g, '/') === '设计/世界观/核心设定.md' && item.source === 'ai')).toBe(true)
   })
 
   it('W3: 大纲生成（outline → 总纲/）→ write 直写 → 版本快照', { timeout: 300_000, retry: 2 }, async (ctx) => {

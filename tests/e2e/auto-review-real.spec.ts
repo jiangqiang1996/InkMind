@@ -18,11 +18,12 @@ import { probeRealModel, resolveRealModelTarget, type RealModelTarget } from '..
 import { seedRealModelConfig } from './helpers/real-model'
 
 test.describe.configure({ mode: 'serial' })
-test.setTimeout(900_000)
+test.setTimeout(1_500_000)
 
 const NOVEL = '自动审查真实模型验收'
 const TARGET = '资料库/参考资料/题材.md'
 const ORIGINAL = '原始素材：雨夜的码头。'
+const UPDATED = '修订素材：雨夜的码头与旧仓库。'
 const AUTO = '自动审查'
 const WORKSPACE_WRITE = '工作区内修改'
 
@@ -79,7 +80,8 @@ async function runPrompt(scope: Page, text: string): Promise<void> {
   await input.fill(text)
   await input.press('Enter')
   await expect.poll(() => panel.locator('.message-item .ai-bubble').count(), { timeout: 300_000, intervals: [1_000] }).toBeGreaterThan(before)
-  const settled = await panel.locator('.abort-btn').waitFor({ state: 'detached', timeout: 120_000 }).then(() => true).catch(() => false)
+  // 推理模型单轮可思考数分钟：等回合自然收口，不再 120s 提前中止（断言语义不变）
+  const settled = await panel.locator('.abort-btn').waitFor({ state: 'detached', timeout: 360_000 }).then(() => true).catch(() => false)
   if (!settled) {
     await panel.locator('.abort-btn').click({ timeout: 10_000 }).catch(() => undefined)
     await expect(panel.locator('.abort-btn')).toHaveCount(0, { timeout: 60_000 })
@@ -118,16 +120,16 @@ test('A1 自动审查档：真实模型审查放行后，工具按无沙箱档�
   await selectRiskyMode(workspace, AUTO)
   await expect(workspace.getByTestId('approval-mode-toggle')).toContainText(AUTO)
 
-  // 观察台账要求先读后写：提示词显式要求 read → write
-  const prompt = `先用 read 工具读取 ${TARGET}，再用 write 工具把全文改成「自动审查放行」，写回同一个文件`
+  // 观察台账要求先读后写：提示词显式给出工具名、参数形态与禁止纯文本回答
+  const prompt = `这是工具调用任务，禁止只回复文字说明。请立即依次调用两个工具：1) read，参数 {"file_path":"${TARGET}"}；2) write，参数 {"file_path":"${TARGET}","content":"${UPDATED}"}。不要询问，不要调用其它工具。`
   const changed = async (): Promise<boolean> => (await readFile(targetPath(), 'utf-8')) !== ORIGINAL
   await runPrompt(workspace, prompt)
   // 真实模型偶发只回文本不调工具：逐轮追问（最多三轮），断言的是审查放行后写入真的发生
   for (let round = 0; round < 3 && !await changed(); round += 1) {
-    await runPrompt(workspace, `上一轮没有写入文件。请先调用 read 读取 ${TARGET}，再立即调用 write 把内容写成：自动审查放行`)
+    await runPrompt(workspace, `上一轮没有写入文件。这是工具调用任务，禁止纯文本回答：立即调用 read 读取 ${TARGET}，随后立即调用 write 把 content 写成「${UPDATED}」（file_path 为 ${TARGET}）。`)
   }
   await expect.poll(changed, { timeout: 120_000, intervals: [1_000] }).toBe(true)
-  expect(await readFile(targetPath(), 'utf-8')).toContain('自动审查放行')
+  expect(await readFile(targetPath(), 'utf-8')).toContain('旧仓库')
 
   // 审查放行的调用不应产生审批卡（审批面只在审查拒绝时才介入）
   const card = workspace.locator('.chat-action-dock [data-testid="approval-card"]')

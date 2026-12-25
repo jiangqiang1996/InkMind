@@ -180,7 +180,7 @@ describe('键映射', () => {
       ]))
       expect(missing).toEqual(['REAL_MODEL_TEXT_BASE_URL 必须固定为 http://127.0.0.1:3425/v1'])
     }
-    for (const model of ['opencode-go/hy4-flash', 'opencode-go/hungerg-free', 'minimax-m3.1-flash', 'deepseek-v4.1-flash-free']) {
+    for (const model of ['opencode-go/hy4-flash', 'opencode-go/hungerg-free', 'opencode-go/subq-savant-1.4-free', 'minimax-m3.1-flash', 'deepseek-v4.1-flash-free']) {
       const { missing } = lane.realModelLaneVariables(new Map([
         ['REAL_MODEL_TEXT_BASE_URL', 'http://127.0.0.1:3425/v1'],
         ['REAL_MODEL_TEXT_MODEL_ID', model],
@@ -356,7 +356,7 @@ describe('仓库内的真实模型配置', () => {
     const assertLaneConfig = (raw: string) => {
       const { env, missing } = lane.realModelLaneVariables(lane.parseRealModelEnv(raw))
       expect(missing).toEqual([])
-      // 唯一文本目标 = 本机免密 OpenCode Go 网关 + 指定免费模型
+      // 唯一文本目标 = 本机免密模型网关 + 指定免费模型
       expect(env.INKMIND_TEST_MODEL_TARGET).toBe('provider')
       expect(env.INKMIND_TEST_LLM_BASE_URL).toBe('http://127.0.0.1:3425/v1')
       // 免密车道：Key 留空不注入；主测模型必须逐字匹配固定目标
