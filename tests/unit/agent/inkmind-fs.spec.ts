@@ -701,6 +701,27 @@ describe('InkMindFileSystem.writeText（写执法与直写车道）', () => {
     expect(error.message).toContain('剧本正文只接受剧本事务写入')
   })
 
+  it('剧本选区改写：登记目标按 write 放行并按选区拼接，其它剧本仍改道', async () => {
+    const scriptDir = join(cwd, C().dirNames.screenplayBody)
+    await mkdir(scriptDir, { recursive: true })
+    const relPath = `${C().dirNames.screenplayBody}/0001-夜雨.script`
+    const otherPath = `${C().dirNames.screenplayBody}/0002-晴昼.script`
+    await writeFile(join(cwd, ...relPath.split('/')), '〔集〕第1集 夜雨\n场1 内景 客栈 夜\n> 雨声。\n', 'utf-8')
+    const { calls, onWrite } = makeDirectWrite(cwd)
+    const { fs, signal } = makeProvider(makeIdentity(cwd, {
+      onWrite,
+      rewriteTargetPath: relPath,
+      selection: { text: '> 雨声。', range: { startLine: 3, endLine: 3 } },
+    }))
+    const target = await fs.resolve(relPath, { cwd, signal })
+    await fs.writeText(target, '> 雨打窗棂。', undefined, signal)
+    expect(calls[0]?.content).toBe('〔集〕第1集 夜雨\n场1 内景 客栈 夜\n> 雨打窗棂。\n')
+    const other = await fs.resolve(otherPath, { cwd, signal })
+    const denied = await rejection(fs.writeText(other, '〔集〕第2集 晴昼', undefined, signal)) as FsError
+    expect(denied.message).toContain('剧本正文只接受剧本事务写入')
+    expect(calls).toHaveLength(1)
+  })
+
   it('目标不是常规文件：按官方语义以 FS_NOT_REGULAR_FILE 拒绝，不进入直写车道', async () => {
     const { calls, onWrite } = makeDirectWrite(cwd)
     const { fs, signal } = makeProvider(makeIdentity(cwd, { onWrite }))

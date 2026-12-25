@@ -670,7 +670,8 @@ describe('agent:chat 全链路', () => {
     // 改写指令由宿主注入 persona 身份段（prefix）：锁定 write 单次调用 + 只输出替换文本，方法与格式不交给模型
     const captured = (): { persona?: { prefix?: string; suffix?: string }; allowedTargetPath?: string } | null =>
       sessionOptions as { persona?: { prefix?: string; suffix?: string }; allowedTargetPath?: string } | null
-    expect(captured()?.persona?.prefix).toContain('只生成最终替换文本')
+    expect(captured()?.persona?.prefix).toContain('直接给出一个最终改写结果')
+    expect(captured()?.persona?.prefix).toContain('必须调用 write 工具落盘')
     expect(captured()?.persona?.prefix).toContain(`file_path 必须为 ${target}`)
     // 右侧对话非浮窗：目标不锁死（allowedTargetPath 仅浮窗传入）
     expect(captured()?.allowedTargetPath).toBeUndefined()
