@@ -39,7 +39,20 @@
       "pathArgs": {}
     },
     {
+      "path": "scripts/meituan-publish.mjs",
+      "pathArgs": {
+        "readPathOptions": ["--dir", "--work"],
+        "pathOptions": ["--profile", "--merge-out"]
+      }
+    },
+    {
       "path": "scripts/open-fanqie-browser.mjs",
+      "pathArgs": {
+        "pathOptions": ["--profile"]
+      }
+    },
+    {
+      "path": "scripts/open-meituan-browser.mjs",
       "pathArgs": {
         "pathOptions": ["--profile"]
       }

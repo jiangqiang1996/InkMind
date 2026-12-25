@@ -22,8 +22,9 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..', '..');
 const LOGIN_URL = 'https://fanqienovel.com/main/writer/login';
 const HOME_URL = 'https://fanqienovel.com/main/writer/home';
+const MEITUAN_CREATE_URL = 'https://wawawriter.com/submission/create';
 
-const HELP = `跨平台打开番茄作家后台浏览器（CDP）
+const HELP = `跨平台打开小说发布浏览器（CDP，Windows / macOS / Linux 通用）
 
 用法：
   node scripts/open-fanqie-browser.mjs [选项]
@@ -33,6 +34,7 @@ const HELP = `跨平台打开番茄作家后台浏览器（CDP）
   --profile <目录>   浏览器 profile 目录，默认 <工作空间>/.cache/pw-profile
   --browser <路径>   显式指定 Edge / Chrome / Chromium 可执行文件路径
   --login            打开番茄作家后台登录页
+  --platform <p>     平台：fanqie（默认）/ meituan / both；美团打开蛙蛙写作投稿创建页
   --cdp <url>        直接指定 CDP 地址（默认 http://127.0.0.1:9333）
   --help, -h         显示本帮助
 `;
@@ -46,6 +48,7 @@ function parseArgs(argv) {
     profile: path.join(PROJECT_ROOT, '.cache', 'pw-profile'),
     browser: '',
     login: false,
+    platform: 'fanqie',
     help: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -61,6 +64,12 @@ function parseArgs(argv) {
       case '--profile': opts.profile = path.resolve(value()); break;
       case '--browser': opts.browser = value(); break;
       case '--login': opts.login = true; break;
+      case '--platform':
+        opts.platform = String(value()).toLowerCase();
+        if (!['fanqie', 'meituan', 'both'].includes(opts.platform)) {
+          throw new Error(`--platform 只支持 fanqie / meituan / both，收到：${opts.platform}`);
+        }
+        break;
       case '--help':
       case '-h': opts.help = true; break;
       default: throw new Error(`未知参数：${arg}`);
@@ -93,7 +102,12 @@ async function main() {
     console.log(HELP.trim());
     return;
   }
-  const target = opts.login ? LOGIN_URL : HOME_URL;
+  const fanqieTarget = opts.login ? LOGIN_URL : HOME_URL;
+  const targets = opts.platform === 'meituan'
+    ? [MEITUAN_CREATE_URL]
+    : opts.platform === 'both'
+      ? [fanqieTarget, MEITUAN_CREATE_URL]
+      : [fanqieTarget];
   const cdp = opts.cdp.replace(/\/$/, '');
   let alive = await cdpAlive(cdp);
   let launched = false;
@@ -117,11 +131,11 @@ async function main() {
       '--no-default-browser-check',
     ];
     if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
-    args.push(target);
+    args.push(...targets);
     console.log(`[INFO] browser : ${browser}`);
     console.log(`[INFO] profile : ${opts.profile}`);
     console.log(`[INFO] cdp     : ${cdp}`);
-    console.log(`[INFO] page    : ${target}`);
+    for (const target of targets) console.log(`[INFO] page    : ${target}`);
     const child = spawn(browser, args, { detached: true, stdio: 'ignore' });
     child.unref();
     launched = true;
@@ -135,8 +149,10 @@ async function main() {
   } else {
     console.log(`[INFO] CDP 已在运行：${cdp}`);
     console.log(`[INFO] profile : ${opts.profile}`);
-    console.log(`[INFO] page    : ${target}`);
-    await openTab(cdp, target);
+    for (const target of targets) {
+      console.log(`[INFO] page    : ${target}`);
+      await openTab(cdp, target);
+    }
   }
 
   if (!alive) {
@@ -147,14 +163,23 @@ async function main() {
 
   if (launched) console.log(`[ OK ] CDP ready: ${cdp}`);
   console.log('');
-  console.log('首次使用请在这个浏览器窗口登录番茄作家后台：');
-  console.log(`  ${LOGIN_URL}`);
+  if (opts.platform === 'meituan') {
+    console.log('首次使用请在这个浏览器窗口登录蛙蛙写作（美团小说投稿）：');
+    console.log(`  ${MEITUAN_CREATE_URL}`);
+  } else if (opts.platform === 'both') {
+    console.log('首次使用请在这个浏览器窗口分别登录：');
+    console.log(`  番茄小说：${LOGIN_URL}`);
+    console.log(`  美团 / 蛙蛙写作：${MEITUAN_CREATE_URL}`);
+  } else {
+    console.log('首次使用请在这个浏览器窗口登录番茄作家后台：');
+    console.log(`  ${LOGIN_URL}`);
+  }
   console.log('');
-  console.log('登录态保存在 profile：');
+  console.log('登录态保存在 profile（两个平台可共用同一 profile 共存）：');
   console.log(`  ${opts.profile}`);
   console.log('');
   console.log('验证（新终端或经 run_skill_script 调用）：');
-  console.log('  scripts/check-env.mjs');
+  console.log(opts.platform === 'meituan' ? '  scripts/meituan-publish.mjs --inspect' : '  scripts/check-env.mjs');
 }
 
 main().catch((error) => {

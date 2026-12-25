@@ -14,7 +14,7 @@ import { cdpAlive, findBrowserExecutable } from './cdp.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..', '..');
-const CDP = process.env.FANQIE_CDP || 'http://127.0.0.1:9333';
+const CDP = process.env.MEITUAN_CDP || process.env.FANQIE_CDP || 'http://127.0.0.1:9333';
 
 function line(name, status, note) {
   const tag = status === 'ok' ? '[ OK ]' : status === 'warn' ? '[WARN]' : '[FAIL]';
@@ -32,12 +32,12 @@ async function main() {
 
   console.log('\n=== 发布浏览器 profile ===');
   const profile = path.join(PROJECT_ROOT, '.cache', 'pw-profile');
-  if (fs.existsSync(profile)) line('fanqie profile', 'ok', profile);
-  else line('fanqie profile', 'warn', '尚未创建；先运行 scripts/open-fanqie-browser.mjs --login 登录一次');
+  if (fs.existsSync(profile)) line('publish profile', 'ok', profile);
+  else line('publish profile', 'warn', '尚未创建；先运行 scripts/open-fanqie-browser.mjs --login 或 scripts/open-meituan-browser.mjs 登录一次');
 
   console.log('\n=== CDP ===');
   if (await cdpAlive(CDP)) line('CDP', 'ok', CDP);
-  else line('CDP', 'warn', `不可达（${CDP}）；先运行 scripts/open-fanqie-browser.mjs`);
+  else line('CDP', 'warn', `不可达（${CDP}）；先运行 scripts/open-fanqie-browser.mjs 或 scripts/open-meituan-browser.mjs`);
 
   console.log('');
   const ready = Boolean(browser) && (await cdpAlive(CDP));
