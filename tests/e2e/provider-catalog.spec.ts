@@ -132,7 +132,9 @@ test.describe('官方目录供应商接入', () => {
     await win.getByRole('button', { name: '添加供应商' }).click()
     const modal = win.locator('.n-modal').filter({ hasText: '添加供应商' })
     await pickCatalog(modal, CATALOG_NAME, CATALOG_NAME)
-    await modal.getByPlaceholder('请输入 API Key').fill(API_KEY)
+    const apiKeyInput = modal.getByPlaceholder('请输入 API Key')
+    await apiKeyInput.fill(API_KEY)
+    await expect(apiKeyInput).toHaveValue(API_KEY)
     await modal.getByRole('button', { name: '保存' }).click()
     await expect(modal).toBeHidden({ timeout: 15_000 })
 

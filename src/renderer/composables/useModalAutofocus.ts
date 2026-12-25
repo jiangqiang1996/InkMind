@@ -13,6 +13,14 @@ import { nextTick, type Ref } from 'vue'
 /** 目标控件只需暴露 focus()（n-input/n-button/原生 input 均满足） */
 export function useModalAutofocus(target: Ref<{ focus: () => void } | null | undefined>): () => void {
   return (): void => {
-    void nextTick(() => target.value?.focus())
+    void nextTick(() => {
+      // after-enter 晚于过渡结束触发：过渡期间用户已把焦点移入当前弹窗控件时不得抢回首个字段，
+      // 否则正在输入的内容会被导向首个字段（例如目录选择后已在填写 API Key）。
+      if (typeof document !== 'undefined') {
+        const active = document.activeElement as Element | null
+        if (active && active !== document.body && typeof active.closest === 'function' && active.closest('.n-modal')) return
+      }
+      target.value?.focus()
+    })
   }
 }
