@@ -6,7 +6,7 @@
  * 检查是否缺章、章节号重复、标题、发布状态和正文是否一致。不会修改任何线上内容。
  *
  * 用法：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/verify.mjs \
+ *   node .inkmind/skills/chapter-upload/scripts/verify.mjs \
  *     --book "<书名>" \
  *     --dir "<正文目录>"
  */

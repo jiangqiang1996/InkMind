@@ -8,9 +8,9 @@
  *   - 首次使用加 --login 打开登录页，在该浏览器窗口登录一次即可（登录态保存在 profile 中）
  *
  * 用法：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/open-fanqie-browser.mjs --login
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/open-fanqie-browser.mjs --port 9333
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/open-fanqie-browser.mjs --browser "/path/to/chrome"
+ *   node .inkmind/skills/chapter-upload/scripts/open-fanqie-browser.mjs --login
+ *   node .inkmind/skills/chapter-upload/scripts/open-fanqie-browser.mjs --port 9333
+ *   node .inkmind/skills/chapter-upload/scripts/open-fanqie-browser.mjs --browser "/path/to/chrome"
  */
 import fs from 'node:fs';
 import path from 'node:path';

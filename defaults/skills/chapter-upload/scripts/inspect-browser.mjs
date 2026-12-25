@@ -6,9 +6,9 @@
  * 传 --url 时抓取该页面的正文、按钮、输入框，存到项目 .cache/inspect/。
  *
  * 用法（在作品目录执行，或经 InkMind run_skill_script 调用）：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-browser.mjs
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-browser.mjs --url https://fanqienovel.com/main/writer/book-manage
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-browser.mjs --url ... --html
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-browser.mjs
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-browser.mjs --url https://fanqienovel.com/main/writer/book-manage
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-browser.mjs --url ... --html
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +23,7 @@ function printHelp() {
   console.log(`番茄发布浏览器检查器（只读）
 
 用法：
-  node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-browser.mjs [选项]
+  node .inkmind/skills/chapter-upload/scripts/inspect-browser.mjs [选项]
 
 选项：
   --url <url>     打开并抓取该页面（不传则只列出现有页面与登录态）

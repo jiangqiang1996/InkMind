@@ -5,7 +5,7 @@
     "novel-outline": ["build-outline", "webnovel-style", "plot-threads", "golden-three-chapters", "consistency-guard"],
     "novel-writer": ["write-body", "novelize-script", "webnovel-style", "golden-three-chapters", "de-ai-flavor", "plot-threads", "consistency-guard"],
     "novel-research": ["research-notes", "web-research", "reference-analysis", "brainstorm-ideas"],
-    "novel-publish": ["build-cover", "build-publish", "fanqie-chapter-upload"],
+    "novel-publish": ["build-cover", "build-publish", "chapter-upload"],
     "screenplay-setting": ["build-script-setting"],
     "screenplay-character": ["build-script-character"],
     "screenplay-assets": ["extract-visual-assets"],

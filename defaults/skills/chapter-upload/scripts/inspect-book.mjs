@@ -6,9 +6,9 @@
  * 不创建、不修改、不删除任何线上内容。
  *
  * 用法（在作品目录执行，或经 InkMind run_skill_script 调用）：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-book.mjs --book-id <作品ID>
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-book.mjs --book "<书名>"
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/inspect-book.mjs --book-id <作品ID> --out .cache/book.json
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-book.mjs --book-id <作品ID>
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-book.mjs --book "<书名>"
+ *   node .inkmind/skills/chapter-upload/scripts/inspect-book.mjs --book-id <作品ID> --out .cache/book.json
  */
 import fs from 'node:fs';
 import path from 'node:path';

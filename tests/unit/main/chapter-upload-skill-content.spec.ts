@@ -1,5 +1,5 @@
 /**
- * 番茄章节自动上传技能移植契约：
+ * 章节自动上传技能移植契约：
  * - 技能包完整（SKILL.md + skill.json + references + scripts），projectKind=novel，绑定到发版代理与全局助手；
  * - 书名被占用时必须提供 3–5 个候选书名让用户选择，选定后先改发版资料书名与封面提示词、
  *   再调用 generate_image（title 显式传新书名）重新出图，最后带新封面路径与 --allow-draft-rename
@@ -14,27 +14,27 @@ import { parseSkillFrontmatter } from '../../../src/shared/skill-frontmatter'
 import { readSkillScriptPolicySync } from '../../../src/main/skills/skills-manager'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-const skillDir = join(repoRoot, 'defaults', 'skills', 'fanqie-chapter-upload')
+const skillDir = join(repoRoot, 'defaults', 'skills', 'chapter-upload')
 
 async function read(rel: string): Promise<string> {
   return (await readFile(join(skillDir, rel), 'utf-8')).replaceAll('\r\n', '\n')
 }
 
-describe('fanqie-chapter-upload 技能移植与书名冲突流程', () => {
+describe('chapter-upload 技能移植与书名冲突流程', () => {
   it('技能包具备出厂技能形态并绑定到发版代理与全局助手', async () => {
     const raw = await read('SKILL.md')
     const { fields, body } = parseSkillFrontmatter(raw)
-    expect(fields.name).toBe('fanqie-chapter-upload')
+    expect(fields.name).toBe('chapter-upload')
     expect(fields.projectKind).toBe('novel')
-    expect(fields.displayName).toBe('番茄章节自动上传')
+    expect(fields.displayName).toBe('章节自动上传')
     expect(fields.description?.length ?? 0).toBeGreaterThan(80)
     expect(body).toContain('## 书名被占用时的处理流程')
     const bindings = JSON.parse(
       await readFile(join(repoRoot, 'defaults', 'agents', 'skill-bindings.json'), 'utf-8'),
     ) as { bindings: Record<string, string[]> }
-    expect(bindings.bindings['novel-publish']).toContain('fanqie-chapter-upload')
-    expect(bindings.bindings.global ?? []).not.toContain('fanqie-chapter-upload')
-    expect(bindings.bindings['screenplay-publish']).not.toContain('fanqie-chapter-upload')
+    expect(bindings.bindings['novel-publish']).toContain('chapter-upload')
+    expect(bindings.bindings.global ?? []).not.toContain('chapter-upload')
+    expect(bindings.bindings['screenplay-publish']).not.toContain('chapter-upload')
     for (const rel of ['references/api-notes.md', 'references/preflight-checklist.md', 'references/short-story-notes.md', 'scripts/cdp.mjs']) {
       expect((await stat(join(skillDir, rel))).isFile(), `${rel} 应存在`).toBe(true)
     }

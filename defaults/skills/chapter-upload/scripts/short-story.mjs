@@ -13,7 +13,7 @@
  *   - 全程只读本地原文，结束复核 SHA-256
  *
  * 用法（在作品目录执行，或经 InkMind run_skill_script 调用）：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/short-story.mjs --work "<作品目录>" --dry-run
+ *   node .inkmind/skills/chapter-upload/scripts/short-story.mjs --work "<作品目录>" --dry-run
  *   node ... --work "<作品目录>" --step cover
  *   node ... --work "<作品目录>" --step draft --item-id <短故事item_id>
  *   node ... --work "<作品目录>" --step publish --item-id <短故事item_id>

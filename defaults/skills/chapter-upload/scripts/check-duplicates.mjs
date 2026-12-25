@@ -12,7 +12,7 @@
  * 不会修改本地文件，也不会修改线上章节。
  *
  * 用法：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/check-duplicates.mjs \
+ *   node .inkmind/skills/chapter-upload/scripts/check-duplicates.mjs \
  *     --book "<书名>" \
  *     --dir "<正文目录>"
  */

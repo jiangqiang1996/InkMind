@@ -13,7 +13,7 @@
  *   - 上传后逐章回读校验标题、发布状态和正文，并输出报告。
  *
  * 用法（在作品目录执行，或经 InkMind run_skill_script 调用）：
- *   node .inkmind/skills/fanqie-chapter-upload/scripts/upload.mjs \
+ *   node .inkmind/skills/chapter-upload/scripts/upload.mjs \
  *     --book "<书名>" \
  *     --dir "<正文目录>" \
  *     --dry-run
@@ -1025,7 +1025,7 @@ async function main() {
   if (opts.help) { console.log(HELP.trim()); return; }
 
   const startedAt = new Date().toISOString();
-  console.log('=== 番茄章节自动上传 ===');
+  console.log('=== 章节自动上传 ===');
   const { dir, chapters } = scanChapters(opts);
   console.log(`[i] 正文目录：${dir}`);
   console.log(`[i] 扫描到 ${chapters.length} 章`);
