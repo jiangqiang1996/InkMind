@@ -59,7 +59,7 @@
         <n-icon :size="18"><Photo /></n-icon>
         生成封面图
       </button>
-      <button type="button" class="toolbar-save" :disabled="saveDisabled ?? disabled" aria-label="保存" :title="(saveDisabled ?? disabled) ? (saveDisabled ? disabledReason : '') || '保存不可用' : '保存（Ctrl+S）'" @click="handleSave">保存</button>
+      <button type="button" class="toolbar-save" :disabled="saveDisabled ?? disabled" aria-label="保存" :title="(saveDisabled ?? disabled) ? (saveDisabled ? disabledReason : '') || '保存不可用' : shortcut('保存（Ctrl+S）')" @click="handleSave">保存</button>
     </div>
 
     <TableSizePicker v-model:visible="tablePickerVisible" @select="handleTableSelect" />
@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, ref } from 'vue'
 import type { TabItem, SaveState } from '../../stores/editor'
 import {
@@ -116,7 +117,7 @@ const activeHeading = computed(() => props.activeHeading ?? 0)
 const hasFormat = (format: MarkdownFormat): boolean => activeFormatSet.value.has(format)
 
 /** 禁用态的 title 由禁用原因接管（全仓「禁用 + title 说明原因」惯例）；可用态回正常提示 */
-const titleOf = (normal: string): string => (props.disabled && props.disabledReason ? props.disabledReason : normal)
+const titleOf = (normal: string): string => (props.disabled && props.disabledReason ? props.disabledReason : shortcut(normal))
 
 /** 封面入口可见性：仅封面提示词文件（封面设计目录下的 Markdown） */
 const isCoverPrompt = computed(() => isCoverPromptPath(props.path))

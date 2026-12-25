@@ -188,7 +188,16 @@ async function assertNoLinkComponents(path: string): Promise<void> {
   let current = resolve(path)
   for (;;) {
     const info = await lstat(current)
-    if (info.isSymbolicLink()) throw new UnsafeSelectionPathError('选择路径包含符号链接或 junction')
+    if (info.isSymbolicLink()) {
+      // macOS 的系统临时目录经 /var 或 /tmp 进入 /private。只认可这两个
+      // 系统入口和固定目标，继续检查目标祖先，用户目录内的链接仍然拒绝。
+      if (process.platform === 'darwin' && (current === '/var' || current === '/tmp')
+        && await realpath(current) === '/private' + current) {
+        current = '/private' + current
+        continue
+      }
+      throw new UnsafeSelectionPathError('选择路径包含符号链接或 junction')
+    }
     const parent = dirname(current)
     if (parent === current) return
     current = parent

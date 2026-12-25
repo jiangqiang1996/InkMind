@@ -148,17 +148,10 @@ test.describe('TC-07-SC1: API Key 加密存储', () => {
     expect(existsSync(authPath), 'SC1-004 后 auth.json 应存在').toBe(true)
     const content = await readJson<Record<string, string>>(authPath)
     const values = Object.values(content).join('')
-    // safeStorage 可用性决定落盘形态：可用必须密文；不可用按设计回退 plain: 前缀明文（主进程告警）
-    const status = await ctx.page.evaluate(async () => {
-      const w = window as unknown as SettingsWindow
-      return await w.inkmind.settings.apiKeyStatus()
-    })
-    if (status.storageAvailable) {
-      // 不应包含常见 API Key 前缀明文
-      expect(values).not.toContain('sk-test-key')
-    } else {
-      expect(values).toContain('plain:')
-    }
+    // 加密不可用时保存必须失败，任何平台均不得写入明文。
+    expect(values.length).toBeGreaterThan(0)
+    expect(values).not.toContain('sk-test-key')
+    expect(values).not.toContain('plain:')
   })
 
   test('SC1-008: providerSave-编辑供应商-API Key 留空不修改', async () => {
@@ -214,12 +207,10 @@ test.describe('TC-07-SC1: API Key 加密存储', () => {
     expect(deleted).toBeUndefined()
   })
 
-  test('SC1-010: apiKeyStatus-无 keyring 环境返回不可用且明文回退', async () => {
+  test('SC1-010: apiKeyStatus-删除供应商后仍可显式查询系统加密能力', async () => {
     const result = await ctx.page.evaluate(async () => {
       return await (window as unknown as SettingsWindow).inkmind.settings.apiKeyStatus()
     })
-    // 与 SC1-007 落盘形态断言同口径：storageAvailable 是渲染层安全警示的唯一开关，
-    // 布尔形态必须稳定（false 时供应商面板展示明文存储警示）
     expect(typeof result.storageAvailable).toBe('boolean')
   })
 })

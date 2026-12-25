@@ -109,6 +109,7 @@ export async function setViewport(
   // 窗口注册竞态：firstWindow resolve 可早于主进程把窗口加入 getAllWindows()；
   // 建窗期系统放置亦可能吞掉单次 resize。轮询双对账：主进程内容区尺寸 + 渲染器真实视口尺寸，
   // 两者同时等于目标才视为收敛（任一路未到位即重试 setContentBounds）
+  let lastSize = ''
   let converged = false
   // 150 轮 ×100ms：并发打包等高负载宿主收敛可超 5s
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -130,7 +131,7 @@ export async function setViewport(
         y: area.y + Math.round((area.height - size.height) / 2),
         width: size.width,
         height: size.height,
-      }, true)
+      }, process.platform !== 'darwin')
       // 回读 resize 后的内容区：返回 resize 前的旧 bounds 会让非严格模式在
       // 「请求尺寸尚未生效」时误判收敛（旧尺寸 == 旧渲染视口），既可能按旧尺寸截图，
       // 也无法区分「宿主拒绝 resize」与「resize 尚未生效」
@@ -139,6 +140,7 @@ export async function setViewport(
     }, { size: { width, height }, url: targetUrl })
     // 渲染器真实视口：仿真 API 未参与，此值只可能来自物理窗口内容区
     const [renderW, renderH] = await page.evaluate(() => [window.innerWidth, window.innerHeight])
+    lastSize = `窗口 ${probe.w}×${probe.h}，视口 ${renderW}×${renderH}`
     if (probe.match && renderW === width && renderH === height) { converged = true; break }
     if (!exact && probe.w > 0 && probe.w === renderW && probe.h === renderH) {
       console.warn(`[e2e] setViewport 非严格模式：宿主钳制内容区为 ${probe.w}x${probe.h}（请求 ${width}x${height}），内容区与渲染视口自洽，按实际尺寸收敛`)
@@ -151,7 +153,7 @@ export async function setViewport(
   }
   // 轮询耗尽必须显式失败：静默降级曾导致整个 helper 失效、E-008/视觉快照全挂；
   // 分叉继续只会产出空白区截图与漂移基线
-  if (!converged) throw new Error(`setViewport：窗口内容区与渲染视口 15s 内未收敛到 ${width}x${height}（渲染区域与窗口大小分叉）`)
+  if (!converged) throw new Error(`setViewport：窗口内容区与渲染视口 15s 内未收敛到 ${width}x${height}（${lastSize}）`)
 }
 /** 应用最小窗口（与运行时常量同源：defaults/constants.json windows 段，测试侧只读不改） */
 let windowMinimumCache: { minWidth: number; minHeight: number } | null = null

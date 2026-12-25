@@ -95,7 +95,7 @@ export function mockToolResultJson(content: string): Record<string, unknown> | n
  */
 export function mockInstructionPaths(lastUserText: string): string[] {
   const instruction = lastUserText.split('<skill_content')[0] ?? lastUserText
-  return (instruction.match(/[A-Za-z]:\\[^\s，。；;]*/g) ?? [])
+  return (instruction.match(/(?:[A-Za-z]:[\\/]|(?<![^\s：、])\/(?=[^/\s]+\/))[^\s，。；;]*/g) ?? [])
     .flatMap(candidate => candidate.split('、'))
     .map(candidate => candidate.trim().replace(/[）)】\]]$/, ''))
     .filter(candidate => candidate.length > 3 && !candidate.includes('.inkmind'))

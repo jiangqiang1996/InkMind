@@ -22,10 +22,10 @@
         <button type="button" :class="{ active: mode === 'source' }" :aria-pressed="mode === 'source'" @click="switchToSource">源码</button>
       </div>
       <template v-if="mode === 'map'">
-        <button type="button" class="mindmap-chip" :disabled="!canUndo" aria-label="撤销（Ctrl+Z）" title="撤销（Ctrl+Z）" @click="undo">撤销</button>
-        <button type="button" class="mindmap-chip" :disabled="!canRedo" aria-label="重做（Ctrl+Shift+Z）" title="重做（Ctrl+Shift+Z）" @click="redo">重做</button>
+        <button type="button" class="mindmap-chip" :disabled="!canUndo" :aria-label="shortcut('撤销（Ctrl+Z）')" :title="shortcut('撤销（Ctrl+Z）')" @click="undo">撤销</button>
+        <button type="button" class="mindmap-chip" :disabled="!canRedo" :aria-label="shortcut('重做（Ctrl+Shift+Z）')" :title="shortcut('重做（Ctrl+Shift+Z）')" @click="redo">重做</button>
       </template>
-      <button type="button" class="mindmap-chip" :disabled="saving || !stamp" :title="saving ? '正在保存' : !stamp ? '文件尚未加载完成，加载后可保存' : '保存（Ctrl+S）'" @click="saveActive">保存</button>
+      <button type="button" class="mindmap-chip" :disabled="saving || !stamp" :title="saving ? '正在保存' : !stamp ? '文件尚未加载完成，加载后可保存' : shortcut('保存（Ctrl+S）')" @click="saveActive">保存</button>
     </header>
 
     <p v-if="loading" class="mindmap-state" role="status">正在读取思维导图…</p>
@@ -76,7 +76,7 @@
         </div>
         <div v-if="isEmpty" class="mindmap-empty">
           <p>从零画第一笔</p>
-          <p class="mindmap-empty-sub">点「添加第一个节点」开始，之后用 Tab 加子节点、Enter 加兄弟节点、Ctrl+Enter 加父节点、双击节点改名</p>
+          <p class="mindmap-empty-sub">点「添加第一个节点」开始，之后用 Tab 加子节点、Enter 加兄弟节点、{{ shortcut('Ctrl+Enter') }} 加父节点、双击节点改名</p>
           <button type="button" class="mindmap-chip" @click="addFirstNode">添加第一个节点</button>
         </div>
         <div v-if="editor" class="mindmap-node-editor" :style="editorStyle" role="dialog" aria-label="编辑节点">
@@ -126,6 +126,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { registerPendingSave } from '../../utils/pending-saves'
 import { Markmap } from 'markmap-view'
@@ -1273,6 +1274,7 @@ function switchToMap(): void {
 }
 
 // ── 读盘 / 写回（CAS）──
+let readRevision = 0
 async function load(preserveMode = false): Promise<void> {
   // 热刷新静默重读：不翻转 loading 门（翻转会卸载画布 DOM，令既有实例失联）
   const silent = preserveMode
@@ -1280,8 +1282,14 @@ async function load(preserveMode = false): Promise<void> {
   readError.value = ''
   error.value = ''
   try {
+    const revision = ++readRevision
+    const previous = stamp.value
     const result = await window.inkmind.editor.readOutline({ filePath: props.path })
+    // 目录广播也会回送自己的保存。读盘期间有新编辑或新版本时，不覆盖缓冲区。
+    if (silent && (revision !== readRevision || previous !== stamp.value || sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving')) return
     stamp.value = { mtimeMs: result.mtimeMs, hash: result.hash }
+    // 同内容只更新版本戳，保留撤销栈、选择和保存提示。
+    if (silent && previous?.hash === result.hash) return
     const parsed = parseMindmap(result.content)
     if (!parsed.ok) {
       // 解析失败：留在源码面修复（原文不丢，保存被非法态阻断）

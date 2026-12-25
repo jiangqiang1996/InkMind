@@ -47,6 +47,24 @@ describe('TaskReadGrant 临时读取授权', () => {
     await rmWithRetry(root)
   })
 
+  it.runIf(process.platform === 'darwin')('接受 /tmp 系统入口，仍拒绝入口下的用户链接', async () => {
+    const temp = await mkdtemp('/tmp/inkmind-alias-')
+    try {
+      const file = join(temp, '原稿.txt')
+      await writeFile(file, '原稿内容')
+      const input = { novelId: NOVEL_ID, senderId: SENDER_ID, cwd: workspace, files: [file] }
+      const id = await issueNativeSelectionTicket(input)
+      const grant = createTaskReadGrant('task-alias', consumeSelectionTicket(id, SENDER_ID, NOVEL_ID))
+      const target = await grant.resolvePath(workspace, file)
+      await expect(grant.readFileContent(target!)).resolves.toBe('原稿内容')
+      const alias = join(temp, '链接.txt')
+      await symlink(file, alias)
+      await expect(grant.resolvePath(workspace, alias)).rejects.toThrow('符号链接')
+    } finally {
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+
   it('工作空间矩阵外文件通过 context ticket 进入本轮 grant', async () => {
     const selectionId = await issueContextSelectionTicket({
       novelId: NOVEL_ID,

@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
+import { isMac } from './utils/shortcut'
+import { isImeComposing } from './utils/ime'
 import { createAppRouter } from './router'
 // variables.scss 的运行时 Token 输出已由 global.scss 的 @use 内联，勿再单独 import（否则 :root/暗色块/keyframes 重复输出两份）
 import './styles/global.scss'
@@ -84,6 +86,16 @@ const app = createApp(App)
 app.use(createPinia())
 const router = createAppRouter()
 app.use(router)
+// macOS 作品窗口独占 Cmd+W 关闭标签；列表、欢迎页和设置页沿用系统关窗操作。
+if (isMac) {
+  window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || isImeComposing(event) || router.currentRoute.value.name === 'novel-workspace') return
+    if (event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && event.key.toLowerCase() === 'w') {
+      event.preventDefault()
+      window.close()
+    }
+  })
+}
 // 白屏治理：Vue 渲染/生命周期错误默认经 console.error 上报（e2e 套件判负，且渲染树损毁时
 // console 补丁链不可靠），统一接管为直落主进程日志；ErrorBoundary 捕获的视图级错误
 // 返回 false 不再上抛至此，两级不重复上报。

@@ -30,11 +30,14 @@ import { join } from 'node:path'
 test.describe.configure({ mode: 'serial' })
 
 /** 真实分辨率矩阵（应用 minWidth/minHeight=1280x720 为下界） */
-const RESOLUTIONS = [
+const TARGETS = [
   { width: 1280, height: 720, label: '1280x720' },
   { width: 1920, height: 1080, label: '1920x1080' },
   { width: 2560, height: 1440, label: '2560x1440' },
 ]
+
+// macOS 限制普通窗口的高度。保留宽度覆盖，按屏幕工作区为标题栏留空，证据文件标注实际尺寸。
+let resolutionsForHost = TARGETS
 
 const EVIDENCE_DIR = join(e2eResultsRoot, 'ui-audit-full')
 const allIssues: Array<UiIssue & { screen: string; variant: string }> = []
@@ -93,10 +96,10 @@ async function auditScreen(
   app: ElectronApplication,
   page: Page,
   screen: string,
-  opts: { themes?: Array<'light' | 'dark'>; resolutions?: typeof RESOLUTIONS } = {},
+  opts: { themes?: Array<'light' | 'dark'>; resolutions?: typeof TARGETS } = {},
 ): Promise<void> {
   const themes = opts.themes ?? ['light', 'dark']
-  const resolutions = opts.resolutions ?? RESOLUTIONS
+  const resolutions = opts.resolutions ?? resolutionsForHost
   for (const theme of themes) {
     await setTheme(page, theme)
     for (const res of resolutions) {
@@ -117,6 +120,13 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
   test.beforeAll(async () => {
     mkdirSync(EVIDENCE_DIR, { recursive: true })
     session = await launchElectronSession('ui-audit-full')
+    if (process.platform === 'darwin') {
+      const available = await session.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea.height - 48)
+      resolutionsForHost = TARGETS.map(target => {
+        const height = Math.max(720, Math.min(available, target.height))
+        return { width: target.width, height, label: `${target.width}x${height}` }
+      })
+    }
     await expect(session.page.locator('.app-header')).toBeVisible({ timeout: 20_000 })
     await waitForLayoutStable(session.page)
     if (await session.page.locator('.novel-card').count() === 0) {
@@ -152,7 +162,7 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
       await session.page.locator('.app-header').getByRole('button', { name: '新建小说' }).click()
       const dialog = session.page.locator('[role="dialog"]').filter({ hasText: '创建新作品' }).first()
       await expect(dialog).toBeVisible()
-      for (const res of RESOLUTIONS) {
+      for (const res of resolutionsForHost) {
         await setViewport(session.app, session.page, { width: res.width, height: res.height }, { allowOversize: true })
         await waitForTransitionsSettled(session.page)
         const issues = await session.page.evaluate(runUiAudit, { pageName: 'dialog-create-novel', contrast: true })
@@ -167,7 +177,7 @@ test.describe('UI 全面审计 — 交互态与样式渲染', () => {
       await session.page.locator('.novel-card').first().getByRole('button', { name: '删除' }).click()
       const del = session.page.locator('[role="dialog"]').filter({ hasText: '删除确认' }).first()
       await expect(del).toBeVisible()
-      for (const res of RESOLUTIONS) {
+      for (const res of resolutionsForHost) {
         await setViewport(session.app, session.page, { width: res.width, height: res.height }, { allowOversize: true })
         await waitForTransitionsSettled(session.page)
         const issues = await session.page.evaluate(runUiAudit, { pageName: 'dialog-delete', contrast: true })

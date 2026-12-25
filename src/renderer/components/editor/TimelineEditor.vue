@@ -19,9 +19,9 @@
         <button type="button" class="timeline-chip" @click="addItem">＋ 事件</button>
         <button type="button" class="timeline-chip tl-marks-trigger" :aria-expanded="marksOpen" @click="marksOpen = !marksOpen">时间刻度（{{ doc.marks.length }}）</button>
         <div class="timeline-zoom" role="group" aria-label="视图缩放">
-          <button type="button" class="timeline-zoom-btn" aria-label="缩小" title="缩小（Ctrl+滚轮；到可读下限为止）" :disabled="!canZoomOut" @click="canvasRef?.zoomOut()">－</button>
+          <button type="button" class="timeline-zoom-btn" aria-label="缩小" :title="shortcut('缩小（Ctrl+滚轮；到可读下限为止）')" :disabled="!canZoomOut" @click="canvasRef?.zoomOut()">－</button>
           <span class="timeline-zoom-level" aria-label="当前缩放">{{ zoomPercent }}%</span>
-          <button type="button" class="timeline-zoom-btn" aria-label="放大" title="放大（Ctrl+滚轮）" :disabled="!canZoomIn" @click="canvasRef?.zoomIn()">＋</button>
+          <button type="button" class="timeline-zoom-btn" aria-label="放大" :title="shortcut('放大（Ctrl+滚轮）')" :disabled="!canZoomIn" @click="canvasRef?.zoomIn()">＋</button>
           <button type="button" class="timeline-zoom-btn" :aria-label="fitLabel" :title="`${fitLabel}（不低于可读缩放）`" @click="canvasRef?.fit()">适应</button>
         </div>
       </template>
@@ -30,10 +30,10 @@
         <button type="button" :class="{ active: mode === 'source' }" :aria-pressed="mode === 'source'" @click="switchToSource">源码</button>
       </div>
       <template v-if="mode === 'canvas'">
-        <button type="button" class="timeline-chip" :disabled="!canUndo" aria-label="撤销（Ctrl+Z）" title="撤销（Ctrl+Z）" @click="undo">撤销</button>
-        <button type="button" class="timeline-chip" :disabled="!canRedo" aria-label="重做（Ctrl+Shift+Z）" title="重做（Ctrl+Shift+Z）" @click="redo">重做</button>
+        <button type="button" class="timeline-chip" :disabled="!canUndo" :aria-label="shortcut('撤销（Ctrl+Z）')" :title="shortcut('撤销（Ctrl+Z）')" @click="undo">撤销</button>
+        <button type="button" class="timeline-chip" :disabled="!canRedo" :aria-label="shortcut('重做（Ctrl+Shift+Z）')" :title="shortcut('重做（Ctrl+Shift+Z）')" @click="redo">重做</button>
       </template>
-      <button type="button" class="timeline-chip" :disabled="saving || !stamp" :title="saving ? '正在保存' : !stamp ? '文件尚未加载完成，加载后可保存' : '保存（Ctrl+S）'" @click="saveActive">保存</button>
+      <button type="button" class="timeline-chip" :disabled="saving || !stamp" :title="saving ? '正在保存' : !stamp ? '文件尚未加载完成，加载后可保存' : shortcut('保存（Ctrl+S）')" @click="saveActive">保存</button>
     </header>
 
     <div v-if="marksOpen" class="tl-marks-panel" role="dialog" aria-label="时间刻度">
@@ -187,6 +187,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { registerPendingSave } from '../../utils/pending-saves'
 import { C } from '@shared/app-config'
@@ -955,6 +956,7 @@ function switchToCanvas(): void {
 let saveTimer: number | undefined
 /** 已解析视图的文件路径（换文件才重解视图；热刷新不重解） */
 let viewResolvedPath = ''
+let readRevision = 0
 async function load(preserveMode = false): Promise<void> {
   // 热刷新静默重读：不翻转 loading 门（翻转会卸载画布 DOM，令既有实例失联）
   const silent = preserveMode
@@ -962,8 +964,14 @@ async function load(preserveMode = false): Promise<void> {
   readError.value = ''
   error.value = ''
   try {
+    const revision = ++readRevision
+    const previous = stamp.value
     const result = await window.inkmind.editor.readOutline({ filePath: props.path })
+    // 目录广播也会回送自己的保存。读盘期间有新编辑或新版本时，不覆盖缓冲区。
+    if (silent && (revision !== readRevision || previous !== stamp.value || sourceDirty.value || saveState.value === 'dirty' || saveState.value === 'saving')) return
     stamp.value = { mtimeMs: result.mtimeMs, hash: result.hash }
+    // 同内容只更新版本戳，保留撤销栈、选择和保存提示。
+    if (silent && previous?.hash === result.hash) return
     editingMark = null
     const parsed = parseTimeline(result.content)
     if (!parsed.ok) {

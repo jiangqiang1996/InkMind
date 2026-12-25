@@ -765,6 +765,7 @@ function activeStageIndexOf(relationId: string): number {
 }
 
 // ── 读盘 / 投影 ──
+let projectionRevision = 0
 async function load(preserve = false): Promise<void> {
   // 源码面存在未保存草稿或面板在编时推迟整次重读：广播触发的重读会在编辑中途覆盖用户改动
   if (preserve && mode.value === 'source' && sourceDirty.value) return
@@ -775,10 +776,17 @@ async function load(preserve = false): Promise<void> {
     scheduleReload()
     return
   }
+  // 卡片写入、下一次读盘都使旧结果过期。读取途中开始编辑时也不能替换节点对象，
+  // 否则防抖保存会从刚被覆盖的节点中取到旧内容。
+  const revision = ++projectionRevision
+  const stale = () => revision !== projectionRevision || (preserve && (
+    panelPendingPaths.value.size > 0 || sourceDirty.value || dragging.value
+  ))
   if (!preserve) loading.value = true
   readError.value = ''
   try {
     const graphRead = await window.inkmind.editor.readOutline({ filePath: props.path })
+    if (stale()) return
     graphStamp.value = { mtimeMs: graphRead.mtimeMs, hash: graphRead.hash }
     const parsed = parseCharacterGraph(graphRead.content)
     // 竞态复核：重读含多次 await，进入时未脏不代表写回时未脏（用户可能在读盘窗口内刚敲入源码）——
@@ -810,6 +818,7 @@ async function load(preserve = false): Promise<void> {
       if (!preserve) mode.value = 'source'
     }
     const result = await window.inkmind.editor.readCharacterGraph({ graphPath: props.path })
+    if (stale()) return
     nodes.value = result.nodes
     edgesRaw.value = result.edges
     broken.value = result.broken
@@ -840,7 +849,7 @@ async function load(preserve = false): Promise<void> {
     // 节点对象已换：等 Vue Flow 完成下一帧测量后抓矩形，标签避让按新布局重算
     scheduleNodeRectCapture()
   } catch (cause) {
-    readError.value = describeThrown(cause)
+    if (!stale()) readError.value = describeThrown(cause)
   } finally {
     if (!preserve) loading.value = false
   }
@@ -857,6 +866,7 @@ const cardWriteQueues = new Map<string, Promise<boolean>>()
 let writesInFlight = 0
 async function writeCard(node: CharacterGraphCardNode): Promise<boolean> {
   // 计数在排队前同步自增（覆盖微任务窗口）：重读守卫据此推迟投影重读
+  projectionRevision += 1
   writesInFlight += 1
   try {
     const previous = cardWriteQueues.get(node.path) ?? Promise.resolve(true)

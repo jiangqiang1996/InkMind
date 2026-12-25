@@ -119,7 +119,7 @@ test('P3: Ctrl+Shift+P 打开命令模式，kbd 快捷键渲染，执行「切�
   // 基态首项「新建文件」的快捷键以 kbd 逐键渲染，键间以 + 连接
   const firstItem = palette(workspace).locator('.palette-item').first()
   await expect(firstItem.locator('.item-primary')).toContainText('新建文件')
-  expect(await firstItem.locator('.shortcut-key').allTextContents()).toEqual(['Ctrl', 'Shift', 'N'])
+  expect(await firstItem.locator('.shortcut-key').allTextContents()).toEqual(process.platform === 'darwin' ? ['⌘', '⇧', 'N'] : ['Ctrl', 'Shift', 'N'])
   await expect(firstItem.locator('.shortcut-plus')).toHaveCount(2)
 
   // 执行「切换预览」：当前标签为主线索甲.md（markdown），预览面出现且视图切换按钮同步

@@ -134,6 +134,10 @@ win:
 mac:
   icon: resources/icons/1024x1024.png
   category: public.app-category.productivity
+  # macOS 会为 Helper 的 Resources 申请沙盒访问。随附中文显示名，确保目录随包存在。
+  extraFiles:
+    - from: resources/mac/zh-Hans.lproj
+      to: "Frameworks/墨灵 Helper.app/Contents/Resources/zh-Hans.lproj"
   # 正式分发要求 hardened runtime（默认值，显式声明防止未来默认变化）；
   # entitlements 使用 electron-builder 内置模板（含 allow-jit / allow-unsigned-executable-memory）。
   hardenedRuntime: true
@@ -162,6 +166,17 @@ mac:
     - "!node_modules/node-pty/binding.gyp"
     - "!node_modules/node-pty/prebuilds/**/*.pdb"
     - "!node_modules/**/.yarn/**"
+
+# Finder 使用真实应用与 /Applications 链接。mac.png 和 mac@2x.png
+# 由 scripts/pack/mac-background.swift 生成，dmg-builder 自动合成 Retina TIFF。
+dmg:
+  title: 墨灵 InkMind
+  background: resources/installer/mac.png
+  iconSize: 120
+  iconTextSize: 15
+  contents:
+    - { x: 216, y: 194, type: file }
+    - { x: 564, y: 194, type: link, path: /Applications }
 
 # Linux 交叉构建边界：zip 可自任意宿主产出；AppImage 的 mksquashfs 仅 linux 二进制、deb 的 fpm 仅
 # darwin 随工具链附带或 linux 宿主系统安装（win 宿主两者皆无、v26 无 docker 回退）——宿主矩阵见

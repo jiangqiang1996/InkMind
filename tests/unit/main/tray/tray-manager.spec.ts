@@ -176,14 +176,14 @@ describe('托盘菜单与点击', () => {
     expect(wm.restoreListWindow).toHaveBeenCalledTimes(1)
   })
 
-  it('「退出」置退出位并调用 app.quit()（既有 before-quit 链负责收口）', async () => {
+  it('「退出」调用 app.quit()，macOS 在未保存检查通过前不置退出位', async () => {
     const wm = makeWindowManager()
     initTrayFeature(wm)
     await saveTraySettings({ enabled: true })
     await vi.waitFor(() => expect(trayInstances).toHaveLength(1))
     const quit = trayInstances[0].menu?.template[2] as { label: string; click: () => void }
     quit.click()
-    expect(isAppQuitting()).toBe(true)
+    expect(isAppQuitting()).toBe(process.platform !== 'darwin')
     expect(mockAppQuit).toHaveBeenCalledTimes(1)
   })
 

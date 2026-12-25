@@ -421,7 +421,7 @@ describe('global:chat 入口约束', () => {
 
   it('白名单内代理与会话 ID 透传；挂载登记落在显式会话键', async () => {
     mockSessionManager.chat.mockResolvedValue({ accepted: true })
-    const external = join('D:\\外部', 'a.txt')
+    const external = resolve('/外部', 'a.txt')
     await chat()({ sender: LIST_SENDER } as never, {
       agentId: GLOBAL_AGENT,
       text: 'hi',
@@ -439,7 +439,7 @@ describe('global:chat 入口约束', () => {
 
   it('无会话 ID 时挂载登记回落 agent:<代理> 键', async () => {
     mockSessionManager.chat.mockResolvedValue({ accepted: true })
-    const external = join('D:\\ext', 'a.txt')
+    const external = resolve('/ext', 'a.txt')
     await chat()({ sender: LIST_SENDER } as never, { text: 'hi', userContextFiles: [external] })
     expect(actualRegistry.isMountedDir(AGENT_FALLBACK_KEY, dirname(external))).toBe(true)
   })

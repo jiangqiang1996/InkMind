@@ -43,7 +43,8 @@ function buildTrayMenu(): Menu {
       click: () => {
         // 先置退出位再 quit：关窗拦截（window-manager close 事件）据此放行原生关闭；
         // 既有 before-quit 链负责全部异步收口，这里不得绕行 app.exit
-        markAppQuitting()
+        // macOS 可能被未保存确认取消，交给主进程在确认后置位。
+        if (process.platform !== 'darwin') markAppQuitting()
         app.quit()
       },
     },

@@ -157,6 +157,8 @@ const UNREGISTERED_CONTENT = '尚未登记元数据的路人小传。\n'
 
 let session: ElectronSession
 let page: Page
+const undoLabel = process.platform === 'darwin' ? '撤销（⌘+Z）' : '撤销（Ctrl+Z）'
+const redoLabel = process.platform === 'darwin' ? '重做（⌘+⇧+Z）' : '重做（Ctrl+Shift+Z）'
 let cwd = ''
 /** 取证截图目录：logs/ 下（Playwright 的 test-results/ 每次运行起始会被清空，取证图留不下来） */
 const evidenceDir = join(projectRoot, 'logs', 'editors-audit-evidence')
@@ -553,10 +555,10 @@ test('EA-04: 思维导图全按钮走查（缩放/折叠/撤销重做/保存/菜
   await expect.poll(async () => (JSON.parse(await readFile(join(cwd, MIND_REL), 'utf-8')) as { title: string }).title, { timeout: 10_000 }).toBe('走查根')
 
   // 4) 撤销/重做按钮（画布面）：改名后撤销恢复，重做再复原
-  await expect(page.locator('.mindmap-chip[aria-label="撤销（Ctrl+Z）"]')).toBeEnabled()
-  await page.locator('.mindmap-chip[aria-label="撤销（Ctrl+Z）"]').click()
+  await expect(page.locator(`.mindmap-chip[aria-label="${undoLabel}"]`)).toBeEnabled()
+  await page.locator(`.mindmap-chip[aria-label="${undoLabel}"]`).click()
   await expect.poll(async () => (JSON.parse(await readFile(join(cwd, MIND_REL), 'utf-8')) as { title: string }).title, { timeout: 10_000 }).toBe('故事根')
-  await page.locator('.mindmap-chip[aria-label="重做（Ctrl+Shift+Z）"]').click()
+  await page.locator(`.mindmap-chip[aria-label="${redoLabel}"]`).click()
   await expect.poll(async () => (JSON.parse(await readFile(join(cwd, MIND_REL), 'utf-8')) as { title: string }).title, { timeout: 10_000 }).toBe('走查根')
 
   // 4.5) 键盘可达性：鼠标点选节点后焦点必须收进编辑器根（节点 mousedown 被 preventDefault，
@@ -626,7 +628,7 @@ test('EA-04: 思维导图全按钮走查（缩放/折叠/撤销重做/保存/菜
   // 9) 源码面：三按钮 + 撤销/重做隐藏（画布态控件）+ 非法 JSON 阻断
   await page.locator('.mindmap-mode-switch').getByRole('button', { name: '源码' }).click()
   await expect(page.locator('.json-source-pane')).toBeVisible()
-  await expect(page.locator('.mindmap-chip[aria-label="撤销（Ctrl+Z）"]')).toHaveCount(0)
+  await expect(page.locator(`.mindmap-chip[aria-label="${undoLabel}"]`)).toHaveCount(0)
   const sourceEditor = page.locator('.json-source-editor .cm-content')
   await sourceEditor.click()
   await page.keyboard.press('Control+A')
@@ -643,7 +645,7 @@ test('EA-04: 思维导图全按钮走查（缩放/折叠/撤销重做/保存/菜
   // 应用并返回导图：合法态返回画布面
   await page.locator('.json-source-foot').getByRole('button', { name: '应用并返回导图' }).click()
   await expect(page.locator('.mindmap-svg')).toBeVisible()
-  await expect(page.locator('.mindmap-chip[aria-label="撤销（Ctrl+Z）"]')).toHaveCount(1)
+  await expect(page.locator(`.mindmap-chip[aria-label="${undoLabel}"]`)).toHaveCount(1)
 
   // 10) 空态：空导图 → 添加第一个节点
   await openFromData(EMPTY_MIND_REL)
@@ -689,12 +691,12 @@ test('EA-05: 时间轴全按钮走查（视图切换/刻度面板/检查器/菜�
   const pendingBefore = await dockChips.count()
   await page.getByRole('button', { name: '＋ 事件' }).click()
   await expect(dockChips).toHaveCount(pendingBefore + 1, { timeout: 10_000 })
-  await expect(page.locator('.timeline-chip[aria-label="撤销（Ctrl+Z）"]')).toBeEnabled()
-  await page.locator('.timeline-chip[aria-label="撤销（Ctrl+Z）"]').click()
+  await expect(page.locator(`.timeline-chip[aria-label="${undoLabel}"]`)).toBeEnabled()
+  await page.locator(`.timeline-chip[aria-label="${undoLabel}"]`).click()
   await expect(dockChips).toHaveCount(pendingBefore, { timeout: 10_000 })
-  await page.locator('.timeline-chip[aria-label="重做（Ctrl+Shift+Z）"]').click()
+  await page.locator(`.timeline-chip[aria-label="${redoLabel}"]`).click()
   await expect(dockChips).toHaveCount(pendingBefore + 1, { timeout: 10_000 })
-  await page.locator('.timeline-chip[aria-label="撤销（Ctrl+Z）"]').click()
+  await page.locator(`.timeline-chip[aria-label="${undoLabel}"]`).click()
   await expect(dockChips).toHaveCount(pendingBefore, { timeout: 10_000 })
 
   // 3) 检查器：选中条目 → 全字段可编辑 + 按钮齐全；定位到章纲跳转
@@ -826,7 +828,7 @@ test('EA-05: 时间轴全按钮走查（视图切换/刻度面板/检查器/菜�
   // 8) 源码面三键（画布态控件撤销/重做隐藏）
   await page.locator('.timeline-mode-switch').getByRole('button', { name: '源码' }).click()
   await expect(page.locator('.json-source-pane')).toBeVisible()
-  await expect(page.locator('.timeline-chip[aria-label="撤销（Ctrl+Z）"]')).toHaveCount(0)
+  await expect(page.locator(`.timeline-chip[aria-label="${undoLabel}"]`)).toHaveCount(0)
   const sourceFoot = page.locator('.json-source-foot')
   await expect(sourceFoot.getByRole('button', { name: '保存' })).toBeEnabled()
   await expect(sourceFoot.getByRole('button', { name: '应用并返回画布' })).toBeEnabled()
@@ -936,7 +938,32 @@ test('EA-06: 角色关系图全按钮走查（缩放/游标/搜索/布局/面板
   await expect(panel).toBeVisible()
   await expect(panel.locator('.cgraph-panel-title')).toHaveText('陈默')
   const roleInput = panel.locator('.cgraph-field').filter({ hasText: '定位' }).locator('input')
-  await roleInput.fill('主角·改')
+  // 模拟慢盘：先读出布局广播对应的旧投影，在编辑后、防抖保存前才交还渲染层。
+  const pending = await session.app.evaluateHandle(({ ipcMain, BrowserWindow }, path) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    const key = 'character:graph-read'
+    const original = handlers.get(key)!
+    let resume!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    const state = { ready: false, release() { handlers.set(key, original); resume() } }
+    handlers.set(key, async (...args) => {
+      const result = await original(...args)
+      state.ready = true
+      await gate
+      return result
+    })
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('editor:tree-changed', { changedPaths: [path] })
+    }
+    return state
+  }, REL_REL)
+  try {
+    await expect.poll(() => pending.evaluate(state => state.ready), { intervals: [50] }).toBe(true)
+    await roleInput.fill('主角·改')
+  } finally {
+    await pending.evaluate(state => state.release())
+    await pending.dispose()
+  }
   await expect.poll(async () => readFile(join(cwd, `${CARD_DIR}/陈默.md`), 'utf-8'), { timeout: 10_000 }).toContain('主角·改')
   // 关系段编辑：添加阶段 / 删段 / 删除关系（确认）
   const relationBlock = panel.locator('.cgraph-relation').first()

@@ -443,14 +443,17 @@ async function handleReplySubSession(_sub: SubSessionCard, text: string): Promis
 .ga-drawer-leave-to {
   transform: translateX(100%);
 }
-/* 同级模块分隔（工作空间 .workspace-panel.open 同源：仅左缘边框，无覆盖阴影；
-   内边距下沉到表头/消息流/交互坞/输入四段，与右栏 panel-header/message-list/panel-input 同构。
-   无 max-width：宽度上限由左侧列表保底反推，见 maxPanelWidth */
+/* 拖动柄在面板外，面板自身裁切表头和输入区的背景。 */
 .ga-panel {
   display: flex;
   flex-direction: column;
-  background: var(--ink-bg-sub);
-  border-left: 1px solid var(--ink-border);
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--ink-border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
+  box-shadow: var(--ink-shadow-xs);
+  backdrop-filter: blur(var(--ink-panel-blur));
   min-width: 0;
   transition: width var(--ink-duration-base) var(--ink-ease-out);
 }
@@ -471,7 +474,6 @@ async function handleReplySubSession(_sub: SubSessionCard, text: string): Promis
   flex: 0 0 auto;
 }
 .ga-panel-btn:hover { background: var(--ink-surface-hover); }
-.ga-messages { flex: 1; min-height: 0; }
 .ga-empty {
   color: var(--ink-text-sub);
   font-size: var(--ink-fs-sm);
@@ -492,11 +494,4 @@ async function handleReplySubSession(_sub: SubSessionCard, text: string): Promis
 
 /* 墨灵 2.0：列表页助手抽屉与工作台右侧面板同款浮岛外观 */
 .ga-drawer { margin: 10px 10px 10px 0; /* 10px 右缘留白与 GlobalAssistantPanel.maxPanelWidth 同源 */ }
-.ga-panel {
-  border: 1px solid var(--ink-border);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--ink-panel) 92%, transparent);
-  box-shadow: var(--ink-shadow-xs);
-  backdrop-filter: blur(var(--ink-panel-blur));
-}
 </style>

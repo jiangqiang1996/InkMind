@@ -11,7 +11,7 @@
         <button class="topbar-btn" title="返回列表" aria-label="返回列表" @click="showNovelList">
           <n-icon size="18"><ArrowLeft /></n-icon>
         </button>
-        <button class="topbar-btn sidebar-toggle" :class="{ active: sidebarOpen }" :aria-pressed="sidebarOpen" title="文件浏览（Ctrl+Shift+B）" aria-label="文件浏览" @click="sidebarOpen = !sidebarOpen">
+        <button class="topbar-btn sidebar-toggle" :class="{ active: sidebarOpen }" :aria-pressed="sidebarOpen" :title="shortcut('文件浏览（Ctrl+Shift+B）')" aria-label="文件浏览" @click="sidebarOpen = !sidebarOpen">
           <n-icon size="18"><Files /></n-icon>
         </button>
         <div class="topbar-breadcrumb">
@@ -46,10 +46,10 @@
       </div>
 
       <div class="topbar-center">
-        <button type="button" class="topbar-search" @click="commandPaletteVisible = true; commandPaletteMode = 'files'">
+        <button type="button" class="topbar-search" @click="openPalette('files')">
           <n-icon size="16"><Search /></n-icon>
           <span class="search-placeholder">搜索文件或命令...</span>
-          <kbd>Ctrl+P</kbd>
+          <kbd>{{ shortcut('Ctrl+P') }}</kbd>
         </button>
         <button type="button" class="topbar-ask" title="向 AI 助手描述你想做的事（规划、续写、改稿、设置）" @click="openAssistantComposer">
           <n-icon size="15"><Wand /></n-icon>
@@ -75,7 +75,7 @@
           class="topbar-btn"
           :class="{ active: panelOpen, running: !panelOpen && hiddenAttentionCount > 0 }"
           :aria-pressed="panelOpen"
-          :title="!panelOpen && hiddenAttentionCount > 0 ? `AI 助手（${hiddenAttentionCount} 项等待处理）` : 'AI 助手（Ctrl+J）'"
+          :title="!panelOpen && hiddenAttentionCount > 0 ? `AI 助手（${hiddenAttentionCount} 项等待处理）` : shortcut('AI 助手（Ctrl+J）')"
           :aria-label="!panelOpen && hiddenAttentionCount > 0 ? 'AI 助手（有等待处理的事项）' : 'AI 助手'"
           data-testid="ai-assistant-btn"
           @click="panelOpen = !panelOpen"
@@ -627,7 +627,7 @@
         </div>
         <!-- 折叠态摘要（展开态隐藏）：面板收起时仍能读到「有多少版本、最近一次何时保存」 -->
         <span v-if="!timelineOpen" class="timeline-summary">{{ versionSummary || '暂无版本记录' }}</span>
-        <button type="button" class="timeline-collapse" :aria-expanded="timelineOpen" :aria-label="timelineOpen ? '折叠底部栏' : '展开底部栏'" :title="timelineOpen ? '折叠底部栏（Ctrl+Alt+V）' : '展开底部栏（Ctrl+Alt+V）'" @click="toggleTimeline">
+        <button type="button" class="timeline-collapse" :aria-expanded="timelineOpen" :aria-label="timelineOpen ? '折叠底部栏' : '展开底部栏'" :title="timelineOpen ? shortcut('折叠底部栏（Ctrl+Alt+V）') : shortcut('展开底部栏（Ctrl+Alt+V）')" @click="toggleTimeline">
           <n-icon :size="16"><ChevronsDown v-if="timelineOpen" /><ChevronsUp v-else /></n-icon>
         </button>
       </div>
@@ -868,6 +868,7 @@
   </main>
 </template>
 <script setup lang="ts">
+import { shortcut } from '@renderer/utils/shortcut'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { useMessage, type TreeOption } from 'naive-ui'
 import {
@@ -995,6 +996,7 @@ import { useAgentEvents, type FileChangePayload } from '../../composables/useAge
 import { useContextMenu } from '../../composables/useContextMenu'
 import { useNovelNameEdit } from '../../composables/useNovelNameEdit'
 import { MENU_OPEN_EVENT } from '../../composables/useContextMenuCoordinator'
+import { useMacMenu } from '../../composables/useMacMenu'
 import { useTheme } from '../../composables/useTheme'
 import { useSaveTimers } from '../../composables/useSaveTimers'
 import { notify } from '../../composables/useNotifications'
@@ -4499,7 +4501,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     return
   }
   // Ctrl+Alt+V: 展开/折叠版本历史底栏（与底栏折叠按钮同一编排；版本历史是底栏唯一的页签）
-  if (modifier && event.altKey && key === 'v') {
+  if (modifier && event.altKey && (key === 'v' || event.code === 'KeyV')) {
     event.preventDefault()
     toggleTimeline()
     return
@@ -4529,15 +4531,13 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   // Ctrl+P: quick open (handled by command palette)
   if (modifier && !event.shiftKey && key === 'p') {
     event.preventDefault()
-    commandPaletteVisible.value = true
-    commandPaletteMode.value = 'files'
+    openPalette('files')
     return
   }
   // Ctrl+Shift+P: command palette
   if (modifier && event.shiftKey && key === 'p') {
     event.preventDefault()
-    commandPaletteVisible.value = true
-    commandPaletteMode.value = 'commands'
+    openPalette('commands')
     return
   }
   // Ctrl+S: save
@@ -4552,8 +4552,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     toggleTheme()
     return
   }
-  // Ctrl+W / Ctrl+Shift+W: close tab / close all tabs（依赖 Menu.setApplicationMenu(null) 前提
-  // （main/index.ts）：应用菜单已移除，浏览器级 Ctrl+W 关窗默认行为不生效，preventDefault 后由本分支接管）
+  // 原生菜单保留这两个键位给编辑器关闭当前/所有标签。
   if (modifier && key === 'w') {
     event.preventDefault()
     if (event.shiftKey) {
@@ -4642,6 +4641,25 @@ function togglePreview() {
   // 命令入口语义为「编辑 ↔ 预览」二态切换（分屏由工具栏三态切换承担）
   markdownViewMode.value = markdownViewMode.value === 'preview' ? 'edit' : 'preview'
 }
+
+function openPalette(mode: 'files' | 'commands') {
+  commandPaletteMode.value = mode
+  commandPaletteVisible.value = true
+}
+
+useMacMenu<'editor'>({
+  'new-file': () => handleCommandExecute('new-file'),
+  'quick-open': () => openPalette('files'),
+  'command-palette': () => openPalette('commands'),
+  save: saveActiveOrDiff,
+  'rename-book': () => handleCommandExecute('rename-book'),
+  'find-in-files': () => openGlobalSearch('find'),
+  'toggle-sidebar': () => handleCommandExecute('toggle-sidebar'),
+  'toggle-panel': () => handleCommandExecute('toggle-panel'),
+  'toggle-assistant': handleFloatingToggle,
+  'toggle-timeline': toggleTimeline,
+  'toggle-theme': toggleTheme,
+}, () => modalDialogOpen.value || replaceOverlay.value || commandPaletteVisible.value)
 
 function handleCommandExecute(commandId: string) {
   commandPaletteVisible.value = false
@@ -4876,7 +4894,10 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
       allowWindowClose = true
       window.close()
     }
-  })().finally(() => { windowClosePending = false })
+  })().finally(() => {
+    windowClosePending = false
+    if (!allowWindowClose) window.inkmind.app.notifyCloseCancelled()
+  })
 }
 
 onBeforeRouteLeave(() => {
@@ -5251,7 +5272,10 @@ input.breadcrumb-novel-edit {
   background: var(--ink-panel);
   transition: width var(--ink-duration-base) var(--ink-ease-out);
 }
+.workspace-panel:not(.open),
+.workspace-sidebar:not(.open) { visibility: hidden; }
 .workspace-panel.open {
+  container: assistant / size;
   border-left-color: var(--ink-border);
 }
 /* 窄视口：右侧面板改为覆盖层浮于编辑区之上，避免 flex 挤压把面板压到 0 宽；侧栏保持文档流以保留文件树可用性。
@@ -5382,7 +5406,7 @@ input.breadcrumb-novel-edit {
 .timeline-summary { min-width: 0; overflow: hidden; color: var(--ink-text-sub); font-size: var(--ink-fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 /* 底栏页签：透明底 + sub 字色、选中挂 panel 底，与侧栏/顶栏页签同族 */
 .timeline-tabs { display: flex; align-items: center; gap: var(--ink-sp-1); min-width: 0; }
-.timeline-tabs button { border: 1px solid transparent; border-radius: var(--ink-radius-xs); background: none; color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); padding: 2px var(--ink-sp-2); white-space: nowrap; }
+.timeline-tabs button { min-height: 24px; border: 1px solid transparent; border-radius: var(--ink-radius-xs); background: none; color: var(--ink-text-sub); cursor: pointer; font-size: var(--ink-fs-xs); padding: 2px var(--ink-sp-2); white-space: nowrap; }
 .timeline-tabs button:hover { background: var(--ink-surface-hover); color: var(--ink-text); }
 .timeline-tabs button[aria-selected="true"] { border-color: var(--ink-line); background: var(--ink-panel-raised); color: var(--ink-text); }
 .timeline-collapse { display: flex; margin-left: auto; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border: 0; border-radius: var(--ink-radius-xs); background: transparent; color: var(--ink-text-sub); cursor: pointer; }

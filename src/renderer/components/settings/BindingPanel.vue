@@ -35,7 +35,10 @@
             clearable
             @update:value="handleTemperature(binding, $event)"
             @blur="flushPendingSave"
-          />
+          >
+            <template #minus-icon><span role="img" aria-label="降低采样温度" title="降低采样温度">−</span></template>
+            <template #add-icon><span role="img" aria-label="提高采样温度" title="提高采样温度">+</span></template>
+          </n-input-number>
         </div>
       </div>
     </div>
@@ -242,4 +245,5 @@ onBeforeUnmount(() => {
 .binding-empty { color: var(--ink-text-sub); font-size: var(--ink-fs-base); padding: var(--ink-sp-3) 0; }
 .binding-panel-note { color: var(--ink-text-sub); font-size: var(--ink-fs-sm); padding: var(--ink-sp-4) 0 0; line-height: 1.6; border-top: 1px solid var(--ink-border-light); }
 @media (max-width: 800px) { .binding-panel-item { grid-template-columns: minmax(6em, max-content) 1fr; } .binding-panel-controls { grid-column: 1 / -1; justify-self: end; } }
+.binding-panel-temperature :deep(.n-button) { min-width: 24px; min-height: 24px; }
 </style>

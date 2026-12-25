@@ -64,4 +64,8 @@ const activeApproval = computed(() => approvals.pending[0] ?? null)
 @media (max-width: 720px) {
   .chat-action-dock { padding: 6px 8px 8px; }
 }
+/* 预留表头和一行消息，卡片正文沿用各自的滚动区。 */
+@container assistant (max-height: 500px) {
+  .chat-action-dock { max-height: calc(100cqh - 112px); padding-block: 4px; }
+}
 </style>

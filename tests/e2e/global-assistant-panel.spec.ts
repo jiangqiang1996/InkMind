@@ -14,7 +14,7 @@
  * 脚本化引擎）：换车道只改 INKMIND_TEST_MODEL_TARGET，本文件的用例代码不因换模型而改。
  */
 import { test, expect } from '@playwright/test'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, type ElectronSession } from './helpers/electron-session'
 import { mockAppDialogs, restoreAppDialogs } from './helpers/native-dialogs'
 import { importViaHeader } from './helpers/workspace'
@@ -105,7 +105,7 @@ function decideReply(lastUserText: string, hasToolResult: boolean, probeTurn = f
   const promptPaths = (/原稿：([^\n]*)/.exec(lastUserText)?.[1] ?? '')
     .split('、')
     .map(candidate => candidate.trim().replace(/[）)】\]]$/, ''))
-    .filter(candidate => /^[A-Za-z]:\\/.test(candidate) && candidate.length > 3)
+    .filter(candidate => isAbsolute(candidate) && candidate.length > 3)
   const importSources = importMatch?.[1] ? [importMatch[1].trim()] : (/导入/.test(lastUserText) ? promptPaths : [])
   if (importSources.length > 0) return { toolCall: { name: 'import_novel', args: { sources: importSources } } }
   return { text: '这是全局助手的 mock 回复。' }

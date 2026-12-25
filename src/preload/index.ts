@@ -338,6 +338,8 @@ const api = {
 
   // 窗口首屏就绪信号（白屏治理）：main.ts 在首屏视图挂载后调用，结束主进程 show:false 门控
   app: {
+    notifyCloseCancelled: () => ipcRenderer.send(IPC_CHANNELS.WINDOW_CLOSE_CANCELLED),
+    onMacMenuCommand: subscribe(IPC_CHANNELS.WINDOW_MAC_MENU),
     rendererReady: () => ipcRenderer.send(IPC_CHANNELS.WINDOW_RENDERER_READY),
     // 当前软件版本号（设置窗展示用；主进程经 app-version 的单一真源解析 package.json 版本）
     version: () => ipcRenderer.invoke(IPC_CHANNELS.APP_VERSION_GET)

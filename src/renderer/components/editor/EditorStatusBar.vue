@@ -358,6 +358,8 @@ onUnmounted(() => {
 .pomodoro-timer,
 .pomodoro-setting-trigger,
 .typewriter-toggle {
+  min-width: 24px;
+  justify-content: center;
   min-height: 24px;
 }
 .editor-status-center { flex-shrink: 1; overflow: hidden; }

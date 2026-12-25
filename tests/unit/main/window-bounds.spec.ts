@@ -25,7 +25,7 @@ vi.mock('../../../src/main/fs/workspace-init', () => ({
   getAppConfigDir: () => mockApp.getPath('userData'),
 }))
 
-import { loadBounds, saveBounds, applyBounds, captureBounds } from '../../../src/main/ipc/window-bounds.js'
+import { loadBounds, saveBounds, applyBounds, captureBounds, fitMacWindow } from '../../../src/main/ipc/window-bounds.js'
 
 let workDir: string
 
@@ -193,5 +193,18 @@ describe('最大化态记忆（captureBounds + applyBounds）', () => {
   it('持久化数据里 maximized 损坏时 loadBounds 回落 null（下次开窗居中）', async () => {
     writeBoundsFile({ list: { x: 10, y: 20, width: 800, height: 600, maximized: 1 } })
     expect(await loadBounds('list')).toBeNull()
+  })
+})
+
+
+describe('macOS 可用工作区', () => {
+  it('拔掉外接屏后按小屏的 Dock 和菜单栏重新居中', () => {
+    const area = { x: 50, y: 33, width: 1150, height: 700 }
+    expect(fitMacWindow({ x: 2200, y: 0, width: 1440, height: 900 }, area, true)).toEqual(area)
+  })
+  it('保留左侧外接屏的负坐标，把标题栏和右边缘放回屏内', () => {
+    expect(fitMacWindow({ x: -1100, y: -70, width: 1280, height: 720 },
+      { x: -1920, y: 28, width: 1920, height: 1052 }, false))
+      .toEqual({ x: -1280, y: 28, width: 1280, height: 720 })
   })
 })

@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks'
 import { watchTree, evictWordCountCache } from './fs/file-ops.js'
 import { evictStatusStoreCache } from './fs/status-store.js'
 import { C, appTitlePrefix } from '../shared/app-config.js'
-import { loadBounds, saveBounds, applyBounds, captureBounds, type WindowCategory, type WindowBounds } from './ipc/window-bounds.js'
+import { loadBounds, saveBounds, restorePrimaryWindow, captureBounds, type WindowCategory, type WindowBounds } from './ipc/window-bounds.js'
 import type { RendererConfigChangedPayload } from '../shared/types/index.js'
 import { getThemeBackgroundColor } from './theme.js'
 import { writeLog, perfMark } from './logger.js'
@@ -453,7 +453,7 @@ export class WindowManager {
       webPreferences: isolatedWebPreferences('list')
     })
 
-    applyBounds(win, saved)
+    restorePrimaryWindow(win, saved)
     this.attachWindowDiagnostics(win, '列表窗口')
     this.lockWindowTitle(win)
     this.gateWindowDisplay(win, '列表窗口')
@@ -622,7 +622,7 @@ export class WindowManager {
       webPreferences: isolatedWebPreferences('settings')
     })
 
-    applyBounds(win, saved)
+    restorePrimaryWindow(win, saved)
     this.attachWindowDiagnostics(win, '设置窗口')
     this.lockWindowTitle(win)
     this.gateWindowDisplay(win, '设置窗口')
@@ -670,7 +670,7 @@ export class WindowManager {
       webPreferences: isolatedWebPreferences('novel')
     })
 
-    applyBounds(win, saved)
+    restorePrimaryWindow(win, saved)
     this.attachWindowDiagnostics(win, `小说窗口(${novelId})`)
     this.lockWindowTitle(win)
     // 首帧结束信号（renderer-ready / 兜底曝光 / 窗口销毁三选一，幂等）
@@ -826,21 +826,25 @@ export class WindowManager {
   waitForWindowClosed(win: BrowserWindow, timeoutMs: number): Promise<void> {
     if (win.isDestroyed()) return this.windowDisposals.get(win) ?? Promise.resolve()
     const closed = new Promise<void>(resolve => {
-      const onClosed = (): void => {
+      // beforeunload 第一次拦截时仍可能保存后放行。只在目标窗口明确取消后立即结束等待。
+      const channel = C().ipcChannels.WINDOW_CLOSE_CANCELLED
+      const finish = (): void => {
         clearTimeout(timer)
+        win.removeListener('closed', finish)
+        ipcMain.removeListener(channel, onCancel)
         resolve()
       }
-      // 超时路径同步摘除 once 监听：否则每次超时都在窗口对象上累积一个永不触发的 closed 监听
-      const timer = setTimeout(() => {
-        win.removeListener('closed', onClosed)
-        resolve()
-      }, timeoutMs)
-      win.once('closed', onClosed)
+      const onCancel = (event: Electron.IpcMainEvent): void => {
+        if (!win.isDestroyed() && event.sender === win.webContents) finish()
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      ipcMain.on(channel, onCancel)
+      win.once('closed', finish)
     })
     // closed 只表示 Chromium 窗口销毁；版本库初始化与 cwd 资源释放由 disposeNovelWindow 另收口。
     // 删除/迁移在 closed 后继续等待 disposal，确保搬目录前旧初始化已 settle。
     return closed.then(async () => {
-      // 超时且窗口仍存活表示 beforeunload 取消关闭；此时不等待 disposal，调用方据存活状态中止搬移。
+      // 取消或超时后窗口仍存活；此时不等待 disposal，调用方据存活状态中止搬移。
       if (!win.isDestroyed()) return
       await this.windowDisposals.get(win)
     })
@@ -860,6 +864,19 @@ export class WindowManager {
       await this.waitForWindowClosed(win, timeoutMs)
       if (!win.isDestroyed()) throw new Error(C().factoryReset.ui.closeWindowFailed)
     }
+  }
+
+  hasEditableWindows(): boolean {
+    return this.listNovelWindowIds().length > 0 || (!!this.settingsWindow && !this.settingsWindow.isDestroyed())
+  }
+
+  /** 设置也有独立的未保存确认。超时只会取消退出，不强制销毁任何仍然存活的窗口。 */
+  async closeEditableWindows(timeoutMs: number): Promise<void> {
+    await this.closeAllNovelWindows(timeoutMs)
+    const win = this.settingsWindow
+    if (!win || win.isDestroyed()) return
+    win.close()
+    await this.waitForWindowClosed(win, timeoutMs)
   }
 
   // 通过 webContents 获取对应小说 ID

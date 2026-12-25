@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const holders = vi.hoisted(() => ({
   workspaceRoot: null as string | null,
@@ -125,7 +125,8 @@ describe('import-staging / 源路径校验', () => {
   })
 
   it('合法路径去首尾空白后原样返回（格式判定在置备层，不在此处）', async () => {
-    await expect(resolveImportSources(['  C:/a.txt  ', 'C:/b.pdf'])).resolves.toEqual(['C:/a.txt', 'C:/b.pdf'])
+    const paths = [resolve('a.txt'), resolve('b.pdf')]
+    await expect(resolveImportSources(paths.map(path => '  ' + path + '  '))).resolves.toEqual(paths)
   })
 })
 
