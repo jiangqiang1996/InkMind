@@ -69,6 +69,12 @@
       "reason": "章节标题扫描的文件系统竞态与跨进程串行化边界：根目录 lstat 非 ENOENT 故障、递归条目在 readdir 与 lstat 之间消失、readdir 权限故障包装，以及同书写锁在进程内交错时的收尾分支。主路径已由真实临时目录用例覆盖，上述窗口需要 ACL/精确调度；保留为不覆盖并发同名章纲的防线。"
     },
     {
+      "file": "src/main/agent/task-read-grant.ts",
+      "maxUncoveredLines": 2,
+      "maxUncoveredFunctions": 0,
+      "reason": "macOS 系统临时目录符号链接例外分支（2 行）：仅当 process.platform === 'darwin' 且 /var 或 /tmp 指向 /private 对应目录时进入，用于允许 macOS 默认临时目录下的用户选区继续授权；Windows/Linux 宿主上该分支不可达且无法构造真实系统链接，已有 it.runIf(darwin) 单测在 macOS 上验证该路径。保留为跨平台安全边界，不从其他平台强制删除。"
+    },
+    {
       "file": "src/renderer/utils/editor-view-session.ts",
       "maxUncoveredLines": 10,
       "maxUncoveredFunctions": 10,
