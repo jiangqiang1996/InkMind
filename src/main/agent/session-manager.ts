@@ -1815,9 +1815,9 @@ export class SessionManager {
   private buildRewriteInstruction(contentMutation: boolean, data: ChatRequestData): string {
     if (!contentMutation) return ''
     if (data.selectedText) {
-      return `这是针对源文件 ${data.sourcePath} 选中片段的内容改写请求。先调用 get_selection 读取用户当前选中的片段，只生成该片段的最终替换文本，不要解释、标题或 Markdown 围栏。调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须只是选中片段的替换文本（宿主会把片段拼回原选区，不要输出整篇内容）。`
+      return `这是针对源文件 ${data.sourcePath} 选中片段的内容改写请求。先调用 get_selection 读取用户当前选中的片段（不要调用 read 或其他工具）。直接给出一个最终替换文本，不要解释、标题或 Markdown 围栏，也不要比较或列举多个备选方案。必须调用 write 工具落盘，禁止只在回复里输出文本：调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须只是选中片段的替换文本（宿主会把片段拼回原选区，不要输出整篇内容）。`
     }
-    return `这是针对源文件 ${data.sourcePath} 的内容写入请求。只生成最终替换文本，不要解释、标题或 Markdown 围栏。调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须是最终替换文本。`
+    return `这是针对源文件 ${data.sourcePath} 的内容写入请求。直接给出一个最终改写结果，不要解释、标题或 Markdown 围栏，也不要比较或列举多个备选方案；不要调用 read 或其他工具。保持源文件既有的标题行、空行、段落与缩进等格式结构，只改写文字表达。必须调用 write 工具落盘，禁止只在回复里输出文本：调用 write 一次，file_path 必须为 ${data.sourcePath}，content 必须是最终替换文本。`
   }
 
   /** 会话键批量销毁（历史条目删除/清空/容量淘汰共用）：删除内存登记、修剪 dsh 持久会话

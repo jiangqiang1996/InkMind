@@ -28,9 +28,9 @@ Apple 芯片的 Mac 使用 `arm64` 包。打开 DMG 后，将墨灵拖到右侧�
 ```sh
 npm ci
 CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:mac:all -- --arch=arm64
-hdiutil verify dist/InkMind-2.1.0-mac-arm64.dmg
+hdiutil verify dist/InkMind-2.2.0-mac-arm64.dmg
 codesign --verify --deep --strict --verbose dist/mac-arm64/墨灵.app
-unzip -tq dist/InkMind-2.1.0-mac-arm64.zip
+unzip -tq dist/InkMind-2.2.0-mac-arm64.zip
 ```
 
 安装界面背景由 `swift scripts/pack/mac-background.swift` 生成普通及 Retina 两种尺寸。图标位置由 `electron-builder.yml` 的 `dmg.contents` 控制，Finder 绘制应用与「应用程序」链接。

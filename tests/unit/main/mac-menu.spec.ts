@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
+import type { Menu } from 'electron'
 import { macCommandScopes, type MacCommand } from '../../../src/shared/mac-commands'
-import { allowsMacCommand, macMenu } from '../../../src/main/mac-menu'
+import { allowsMacCommand, macMenu, updateMacMenu } from '../../../src/main/mac-menu'
 import { shortcut } from '../../../src/renderer/utils/shortcut'
 
 describe('macOS 菜单与键位', () => {
@@ -23,12 +24,32 @@ describe('macOS 菜单与键位', () => {
       expect(item?.enabled).toBe(false)
       expect(allowsMacCommand(id, null)).toBe(false)
       expect(item?.click).toBeTypeOf('function')
+      // 调用菜单项点击回调：只向宿主派发对应命令 id
+      ;(item?.click as undefined | (() => void))?.()
     }
+    // 菜单命令点击逐项派发对应命令 id（与菜单项一一对应）
+    expect(dispatch.mock.calls.map(call => call[0])).toEqual(Object.keys(macCommandScopes))
     expect(allowsMacCommand('save', 'library')).toBe(false)
     expect(allowsMacCommand('save', 'editor')).toBe(true)
     expect(allowsMacCommand('new-work', 'editor')).toBe(false)
     expect(allowsMacCommand('toggle-panel', 'library')).toBe(true)
     expect(allowsMacCommand('toggle-panel', 'settings')).toBe(false)
+  })
+  it('updateMacMenu 按当前窗口作用域更新菜单项 enabled，未知 id 安全跳过', () => {
+    const entries = new Map<string, { enabled: boolean }>()
+    for (const id of Object.keys(macCommandScopes) as MacCommand[]) entries.set(id, { enabled: true })
+    const menu = {
+      getMenuItemById: vi.fn((id: string) => entries.get(id) ?? null),
+    } as unknown as Menu
+    updateMacMenu(menu, 'editor')
+    for (const id of Object.keys(macCommandScopes) as MacCommand[]) {
+      expect(entries.get(id)!.enabled, id).toBe(allowsMacCommand(id, 'editor'))
+    }
+    updateMacMenu(menu, null)
+    for (const id of Object.keys(macCommandScopes) as MacCommand[]) {
+      expect(entries.get(id)!.enabled, `${id} 在无窗口时必须禁用`).toBe(false)
+    }
+    expect(menu.getMenuItemById).toHaveBeenCalledWith('save')
   })
   it('非 Mac 保留原键位，Mac 展示 Command、Shift 和 Option', () => {
     expect(shortcut('保存（Ctrl+S）', false)).toBe('保存（Ctrl+S）')

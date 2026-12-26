@@ -12,12 +12,15 @@ export async function expandChatProcess(scope: Locator): Promise<void> {
     if ((await turn.count().catch(() => 0)) === 0) break
     const clicked = await turn.click({ timeout: 2_000 }).then(() => true).catch(() => false)
     if (!clicked) break
+    // 点击后等 Vue 把 aria-expanded 落回 DOM，避免下一轮 count 仍命中旧状态而再次点击把过程收起
+    await expect(turn).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 }).catch(() => undefined)
   }
   for (let guard = 0; guard < 200; guard++) {
     const group = scope.locator('.process-group-header[aria-expanded="false"]').last()
     if ((await group.count().catch(() => 0)) === 0) break
     const clicked = await group.click({ timeout: 2_000 }).then(() => true).catch(() => false)
     if (!clicked) break
+    await expect(group).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 }).catch(() => undefined)
   }
 }
 

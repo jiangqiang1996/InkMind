@@ -39,7 +39,7 @@ function printHelp() {
   --inspect            巡检投稿页并解析本地章节（默认）；只导航/读取，不填写不投稿
   --list               只解析并列出本地章节、复核 SHA-256，不连接浏览器
   --merge-out <文件>   把分章 txt 按章号顺序合并为单个投稿 txt（蛙蛙投稿要求单文件 txt/docx），不连浏览器、只读源文件
-  --preflight          发版前检查：正文完整性/缺号、封面图片、发版资料文档；缺项退出 1（只读源文件，不修改原文）
+  --preflight          发版前检查：正文完整性/缺号、封面图片、发版资料文档与必填字段；缺项退出 1（只读源文件，不修改原文）
   --dir, --work <目录> 正文目录，默认 当前目录/正文
   --url <url>          投稿/列表/详情页 URL，默认 ${MEITUAN_CREATE_URL}
   --goto               强制把已打开的蛙蛙标签页导航到 --url（默认复用当前页、不刷新，避免冲掉已填内容）
@@ -516,6 +516,10 @@ async function main() {
       totalChars += text.replace(/\s/g, '').length;
       parts.push(text);
     }
+    const mergeCheck = checkSourceSnapshot(chapters);
+    if (!mergeCheck.ok) {
+      throw new Error(`合并期间源文件发生变化，已中止且未写出合并稿：${[...mergeCheck.changed, ...mergeCheck.missing].join(', ')}`);
+    }
     const mergedRaw = parts.join('\n\n') + '\n';
     const titleSet = new Set(chapters.map((c) => c.title.trim()));
     const mergeFixes = [];
@@ -602,11 +606,23 @@ async function main() {
       if (coverMb > 5) problems.push(`封面超过平台限制 5MB：${path.basename(cover)}（${coverMb.toFixed(2)} MB）`);
     }
 
-    const fieldChecks = ['作品名称|书名', '笔名', '简介', '频道|男频|女频', '连载|完结|状态', '分类|类目|题材', '标签'];
+    const fieldChecks = [
+      { label: '作品名称/书名', pattern: /作品名称|书名/ },
+      { label: '笔名', pattern: /笔名/ },
+      { label: '简介', pattern: /简介/ },
+      { label: '频道/男频/女频', pattern: /频道|男频|女频|目标读者/ },
+      { label: '连载/完结/状态', pattern: /连载|完结|状态/ },
+      { label: '分类/类目/题材', pattern: /分类|类目|题材/ },
+      { label: '标签', pattern: /标签/ },
+    ];
     const fieldHits = [];
     if (releaseDoc && fs.existsSync(releaseDoc)) {
       const t = fs.readFileSync(releaseDoc, 'utf8');
-      for (const c of fieldChecks) fieldHits.push(`${c}：${new RegExp(c).test(t) ? '有' : '未发现'}`);
+      for (const field of fieldChecks) {
+        const hit = field.pattern.test(t);
+        fieldHits.push(`${field.label}：${hit ? '有' : '未发现'}`);
+        if (!hit) problems.push(`发版资料缺少平台必填字段：${field.label}`);
+      }
     }
 
     console.log('=== 美团发版前检查（只读，缺项即停，不修改原文）===');
@@ -742,7 +758,8 @@ async function main() {
   const html = await page.content();
   fs.writeFileSync(htmlPath, html, 'utf8');
 
-  const ready = reachedForm && sourceCheck.ok && !scan.scanError;
+  // 本地章节解析是 best-effort：解析失败不阻塞页面巡检，只由 sourceCheck 拦截运行期间源文件被改动
+  const ready = reachedForm && sourceCheck.ok;
 
   console.log('=== 美团/蛙蛙写作 投稿巡检（只读，不会点击或投稿）===');
   console.log(`页面：${finalUrl}`);

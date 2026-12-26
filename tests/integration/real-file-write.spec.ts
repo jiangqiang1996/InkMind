@@ -148,7 +148,7 @@ beforeEach(async () => {
   await writeFile(join(root, '.inkmind', 'agents', 'tool-bindings.json'), JSON.stringify({
     bindings: {
       ...factoryBindings,
-      'novel-writer': ['read', 'write', 'get_selection', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
+      'novel-writer': ['read', 'write', 'get_selection', 'chapter_write', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort'],
       'novel-outline': ['read', 'write'],
     },
   }), 'utf-8')
@@ -185,8 +185,9 @@ afterEach(async () => {
 /** 等待指定任务的 DONE/ERROR 终态（按 taskId 过滤：SessionManager 单例下，前序用例/重试轮次的
  *  遗留任务可能在本用例执行期间推送自己的终态事件，不过滤会让 waitDone 被陈旧事件假满足）。
  *  截止后拒绝并附该任务已收到通道列表（真实模型链路悬挂时可定位，而非耗尽用例超时）。
- *  90s 上限：健康任务 5-15s 完成，悬挂窗口内快速失败让 retry 尽快换新机会（180s 会烧掉整轮重试预算） */
-function waitDone(taskId: string, timeoutMs = 90_000): Promise<void> {
+ *  135s 上限：模型思考较长时单个多步任务可达 ~70s（实测 5 步/约 70s），留出并行负载余量；
+ *  超时即快速失败让 retry 换新机会（用例总预算 240s+，不会烧光整轮重试预算） */
+function waitDone(taskId: string, timeoutMs = 135_000): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   const deadline = Date.now() + timeoutMs
   const check = () => {
@@ -430,12 +431,13 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     expectNoError(ctx, taskId)
   })
 
-  it('F3: 浮窗写入目标锁定当前文件（越界目标绝不落盘）', { timeout: 180_000, retry: 2 }, async () => {
+  it('F3: 浮窗写入目标锁定当前文件（越界目标绝不落盘）', { timeout: 240_000, retry: 2 }, async () => {
     const source = '正文/第一章.txt'
     const chat = handlers.get(IPC_CHANNELS.AGENT_CHAT)!
     const { taskId } = await chat(ev, {
       agentId: 'novel-writer',
-      text: '请改写选中内容：',
+      // 指令明确唯一替换目标与结果，避免真实模型在「改写方向未指定/是否需要读全文」上空转
+      text: '请把选中的「夜色沉沉」改写成「夜色如墨」，只调用 get_selection 与 write 写回源文件；不要询问，不要读取整篇文件或其他文件。',
       sessionId: 'floating-lock',
       sourcePath: source,
       selectedText: '夜色沉沉',
@@ -449,6 +451,10 @@ describeReal('悬浮助手真实生效（floating/assistant 模式）', () => {
     for (const path of written) expect(path.replace(/\\/g, '/')).toBe(source)
     expect(existsSync(join(novelDir, '总纲', '00-总纲.md'))).toBe(false)
     expect(existsSync(join(novelDir, '伏笔', '越界伏笔.md'))).toBe(false)
+    // 锁定的源文件确实被改写（不是只读巡检）
+    const committed = await readFile(join(novelDir, ...source.split('/')), 'utf-8')
+    expect(written.length).toBeGreaterThan(0)
+    expect(committed).not.toBe('夜色沉沉，剑客勒住了马。')
   })
 
   it('F6/F1: 目录映射解析代理', { timeout: 180_000 }, async () => {

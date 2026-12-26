@@ -708,8 +708,15 @@ test('运行中追问：插话在下一步送达并清徽标，排队在本轮�
   const assistantBefore = await panel.locator('.chat-message.assistant').count()
 
   // 第一轮：慢速回复占住流式窗口
-  await panel.locator('textarea').fill('【慢速】第一轮')
-  await panel.getByRole('button', { name: '发送' }).click()
+  const input = panel.locator('textarea')
+  const sendButton = panel.getByRole('button', { name: '发送' })
+  await input.fill('【慢速】第一轮')
+  // 等输入值进入受控状态且发送钮解除禁用后再点击，避免输入事件与按钮动作竞争导致空发送
+  await expect(input).toHaveValue('【慢速】第一轮')
+  await expect(sendButton).toBeEnabled()
+  await sendButton.click()
+  await expect(panel.locator('.chat-message.user')).toHaveCount(userBefore + 1, { timeout: 10_000 })
+  await expect(panel.locator('.chat-message.user').last()).toContainText('【慢速】第一轮')
   const streamingBubble = panel.locator('.chat-message.assistant').last()
   await expect(streamingBubble).toContainText('这是第一轮', { timeout: 30_000 })
   // 流式期间发送钮与中止钮并存（插话与叫停互不抢）

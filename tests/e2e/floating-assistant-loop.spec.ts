@@ -520,9 +520,11 @@ test('E1: 深度思考卡严格按执行顺序渲染在正文之前', async () =
   await dock.locator('.dock-input .n-button--primary-type').click()
   const assistant = dock.locator('.message-item').last()
   await expect(assistant.locator('.message-content', { hasText: '正式回答内容' })).toBeVisible({ timeout: 10_000 })
-  // Harness 默认标准模式：整轮完成后过程折叠、组正文默认收起；展开后校验思考行
+  // Harness 默认标准模式：整轮收口后过程组才折叠到顶部「已完成」控件并默认收起；
+  // 先等收口控件出现（确保 streaming 已结束），再展开整轮与过程组后校验思考行
+  await expect(assistant.locator('.turn-process')).toBeVisible({ timeout: 10_000 })
   await expandChatProcess(assistant)
-  await expect(assistant.locator('.reasoning-row')).toBeVisible()
+  await expect(assistant.locator('.reasoning-row')).toBeVisible({ timeout: 10_000 })
   // DOM 顺序断言：思考卡必须位于其后的正文段之前（执行顺序渲染合同）
   const order = await assistant.evaluate(el => {
     const think = el.querySelector('.reasoning-row')

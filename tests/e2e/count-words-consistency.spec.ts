@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { closeElectronSession, e2eResultsRoot, launchElectronSession, setViewport, type ElectronSession } from './helpers/electron-session'
 import { createNovelViaUI, novelDir } from './helpers/workspace'
 import { mockAuthMap } from './helpers/mock-credentials'
-import { waitForProcessRowVisible } from './helpers/chat-process'
+import { expandChatProcess, waitForProcessRowVisible } from './helpers/chat-process'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -185,8 +185,14 @@ test('编辑器状态栏字数 = count_words 工具返回的字数 = 平台口�
   const toolRow = panel.locator('.tool-row').filter({ hasText: '统计字数' }).first()
   await waitForProcessRowVisible(toolRow, panel, 60_000)
   await expect(toolRow).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+  // 整轮完成后过程组自动折叠：等回合收口控件出现并重新展开，再点击工具行披露行，
+  // 避免在回复已可见但回合尚未收口的瞬间点击，随后被自动折叠隐藏
+  await expect(panel.locator('.turn-process').last()).toBeVisible({ timeout: 30_000 })
+  await expandChatProcess(panel)
+  await expect(toolRow.locator('.disclosure-row')).toBeVisible({ timeout: 10_000 })
   await toolRow.locator('.disclosure-row').click()
-  const out = panel.locator('.tool-row .io-section.out .io-text').first()
+  const out = toolRow.locator('.io-section.out .io-text').first()
+  await expect(out).toBeVisible({ timeout: 10_000 })
   const outputText = await out.innerText()
   const matched = /"words"\s*:\s*(\d+)/.exec(outputText)
   expect(matched, `工具输出未解析出 words 字段：${JSON.stringify(outputText.slice(0, 300))}`).toBeTruthy()

@@ -232,9 +232,12 @@ export async function bodyPathViolationFor(identity: AgentIdentity, relPath: str
 }
 
 /** 剧本写入改道：write/edit 收到 剧本/*.script 时拒绝并指向 script（action=write / patch）。
- *  与正文同理，剧本格式、场次与完整性必须在宿主车道内校验；作者手编走编辑器，不经模型 write。 */
-function scriptPathViolation(relPath: string): AccessViolation | undefined {
+ *  与正文同理，剧本格式、场次与完整性必须在宿主车道内校验；作者手编走编辑器，不经模型 write。
+ *  唯一例外是改写会话（identity.rewriteTargetPath 命中）：选区改写由宿主按拼接规则缝回原选区，
+ *  再由剧本完整性校验闸门落盘，与正文改写同口径。 */
+function scriptPathViolation(identity: AgentIdentity, relPath: string): AccessViolation | undefined {
   if (!isScriptPath(relPath)) return undefined
+  if (identity.rewriteTargetPath && normalizePathForCompare(identity.rewriteTargetPath) === normalizePathForCompare(relPath)) return undefined
   writeLog('warn', 'agent', `[fs-access] script_path_write_refused path=${relPath}`)
   return { code: 'EAGENT_PATH', message: C().uiMessages.writeRefusesScriptPath }
 }
@@ -242,7 +245,7 @@ function scriptPathViolation(relPath: string): AccessViolation | undefined {
 export async function scriptPathViolationFor(identity: AgentIdentity, relPath: string): Promise<AccessViolation | undefined> {
   const globalSession = identity.scope.novelId === C().globalAssistant.sessionId
   const resolved = await resolveNovelTarget(identity.cwd, relPath, globalSession ? null : identity.scope.novelId)
-  return scriptPathViolation(resolved?.relPath ?? relPath)
+  return scriptPathViolation(identity, resolved?.relPath ?? relPath)
 }
 
 /** 直写内容装配结果：最终内容 + 合并依据（显式基线的来源） */

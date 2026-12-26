@@ -32,6 +32,16 @@ describe('fileOutputInstructionFor 工具面门控', () => {
     expect(withBody.startsWith(C().fileOutputInstructions.workflow)).toBe(true)
   })
 
+  it('rewriteMode 下不注入通用文件产出规则（改写指令独占 write 片段契约，避免完整内容/事务冲突）', () => {
+    const rewrite = fileOutputInstructionFor('chat', ['write', 'read', 'chapter_write', 'script'], { rewriteMode: true })
+    expect(rewrite).toBe('')
+    // 非改写会话恢复原口径
+    const standard = fileOutputInstructionFor('chat', ['write', 'chapter_write', 'script'], { rewriteMode: false })
+    expect(standard).toContain(C().fileOutputInstructions.chat)
+    expect(standard).toContain(C().fileOutputInstructions.bodyWhole)
+    expect(standard).toContain(C().fileOutputInstructions.scriptWhole)
+  })
+
   it('工厂函数与常量真源逐字一致（chat/workflow 两段）', () => {
     expect(chatFileOutputInstruction()).toBe(C().fileOutputInstructions.chat)
     expect(workflowFileOutputInstruction()).toBe(C().fileOutputInstructions.workflow)

@@ -68,7 +68,7 @@ test.describe('真实模型 UI 全流程：世界观生成', () => {
   })
 
   test('F1-F4: 新建小说 → 配置 → 世界观代理生成 → 无 UI 报错（全流程单测试）', async () => {
-    test.setTimeout(420_000)
+    test.setTimeout(900_000)
 
     // ── F1: 新建小说并打开工作区 ──
     await expect(page.locator('.novel-list-view')).toBeVisible({ timeout: 20_000 })
@@ -142,7 +142,7 @@ test.describe('真实模型 UI 全流程：世界观生成', () => {
       await expect.poll(async () => {
         if (await panel.locator('.chat-message').last().locator('.error-hint').count()) return 'settled'
         return (await panel.locator('.abort-btn').count()) === 0 ? 'settled' : 'running'
-      }, { timeout: 360_000, intervals: [3000] }).toBe('settled')
+      }, { timeout: 600_000, intervals: [3000] }).toBe('settled')
       expect(await panel.locator('.chat-message').last().locator('.error-hint').count()).toBe(0)
     }
     expect(fileWritten()).toBe(true)

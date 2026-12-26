@@ -36,7 +36,9 @@ let workspace: Page
 const novelName = '悬浮助手真实模型验证'
 const CHAPTER = '第一章'
 const chapterPath = () => join(novelDir(session, novelName), '正文', `${CHAPTER}.txt`)
-const ORIGINAL_CONTENT = '第一段：夜色像墨汁一样浸透了整条街道。\n第二段：他独自走在回家的路上，心里想着白天发生的事情。\n第三段：风轻轻吹过，带来了远处桂花的香气。\n'
+// 正文夹具用合法正文形态（标题行 + 唯一空行 + 全角缩进自然段，无「第N段：」标注）：
+// 真实模型改写时会按工作空间正文字段规则核对格式，非法夹具或标注行会造成长时间空转
+const ORIGINAL_CONTENT = '第一章 开端\n\n　　夜色像墨汁一样浸透了整条街道。\n　　他独自走在回家的路上，心里想着白天发生的事情。\n　　风轻轻吹过，带来了远处桂花的香气。\n'
 
 async function seedRealProviderConfig() {
   const agentDir = join(session.workspaceRoot, '.inkmind')
@@ -95,10 +97,10 @@ async function openChapter(content: string) {
   await expect(workspace.locator('.canvas-codemirror .cm-content')).toContainText(content.slice(0, 8), { timeout: 10_000 })
 }
 
-async function selectLine(lineIndex: number) {
-  const line = workspace.locator('.canvas-codemirror .cm-content .cm-line').nth(lineIndex)
+async function selectParagraph(text: string) {
+  const line = workspace.locator('.canvas-codemirror .cm-content .cm-line').filter({ hasText: text }).first()
   const box = await line.boundingBox()
-  if (!box) throw new Error(`无法定位第 ${lineIndex + 1} 行`)
+  if (!box) throw new Error(`无法定位段落：${text}`)
   await workspace.mouse.click(box.x + 4, box.y + box.height / 2)
   await workspace.keyboard.down('Shift')
   await workspace.keyboard.press('End')
@@ -190,9 +192,9 @@ test('R2: 流式进行中点击停止按钮，任务中止且状态复位', asyn
 })
 
 test('R3: 选区改写闭环——仅选区被替换，其余段落保留', async () => {
-  // 各环节等待上限之和 ≈395s（pending-changes 180s + settled 180s + review 10s + 落盘轮询 15s + file-change-item 10s），
-  // 收敛进用例级 480s 预算（与 R4 同口径）：真实模型偏慢时得到可读的定位断言错误，而非文件级 240s 全局超时先触发
-  test.setTimeout(480_000)
+  // 各环节等待上限收敛进用例级 720s 预算：推理模型单次改写多步思考可达分钟级，
+  // 预算随实际推理耗时放宽（断言语义不变）；失败时仍得到可读的定位断言错误
+  test.setTimeout(720_000)
   await openChapter(ORIGINAL_CONTENT)
   const dock = workspace.locator('.floating-assistant')
   if (!(await dock.isVisible().catch(() => false))) {
@@ -217,9 +219,9 @@ test('R3: 选区改写闭环——仅选区被替换，其余段落保留', asyn
   }
   // 提交前置：确认无在途任务（互斥门只认 floating.hasActiveTask，不看面板消息状态）
   await expect(dock.locator('.dock-input .n-button--info-type')).toHaveCount(0, { timeout: 30_000 })
-  await selectLine(1)
+  await selectParagraph('他独自走在回家的路上')
   await expect(dock.locator('.dock-selection')).toBeVisible({ timeout: 5_000 })
-  await expect(dock.locator('.selection-text')).toContainText('第二段')
+  await expect(dock.locator('.selection-text')).toContainText('他独自走在回家的路上')
 
   // 提交选区改写并等落盘：指令已明确要求「调用 write 一次」，但真实模型偶发只回文本不调工具
   // （回执文本正确、就是没走写车道）——用户视角的重试就是重新选中段落后再点一次「润色」。
@@ -228,16 +230,16 @@ test('R3: 选区改写闭环——仅选区被替换，其余段落保留', asyn
   let written = false
   for (let round = 0; round < 3 && !written; round += 1) {
     // 互斥门只认 floating.hasActiveTask：上一轮未收口时提交会被拒，先等运行中按钮消失
-    await expect(dock.locator('.dock-input .n-button--info-type')).toHaveCount(0, { timeout: 30_000 })
+    await expect(dock.locator('.dock-input .n-button--info-type')).toHaveCount(0, { timeout: 120_000 })
     if (!(await dock.locator('.dock-selection').isVisible().catch(() => false))) {
-      await selectLine(1)
+      await selectParagraph('他独自走在回家的路上')
       await expect(dock.locator('.dock-selection')).toBeVisible({ timeout: 5_000 })
-      await expect(dock.locator('.selection-text')).toContainText('第二段')
+      await expect(dock.locator('.selection-text')).toContainText('他独自走在回家的路上')
     }
     const polish = dock.locator('.selection-btn', { hasText: '润色' }).first()
     await expect(polish).toBeVisible({ timeout: 10_000 })
     await polish.click()
-    written = await changeItem.waitFor({ state: 'visible', timeout: 75_000 }).then(() => true).catch(() => false)
+    written = await changeItem.waitFor({ state: 'visible', timeout: 240_000 }).then(() => true).catch(() => false)
   }
   // 写入一律直写：等文件变更卡出现即写入完成（浮窗不再让位给审阅面）
   await expect(changeItem).toBeVisible({ timeout: 30_000 })
@@ -247,12 +249,12 @@ test('R3: 选区改写闭环——仅选区被替换，其余段落保留', asyn
   // 不强断言第二段的具体替换文案——模型可能仅微调措辞甚至近似原样返回）
   await expect.poll(async () => readFile(chapterPath(), 'utf-8'), { timeout: 15_000 }).not.toBe(ORIGINAL_CONTENT)
   const disk = await readFile(chapterPath(), 'utf-8')
-  expect(disk).toContain('第一段：夜色像墨汁一样浸透了整条街道。')
-  expect(disk).toContain('第三段：风轻轻吹过，带来了远处桂花的香气。')
-  // 禁止整篇被替换文本片段覆盖（文件仍包含三段结构）
-  expect(disk.split('\n').filter(line => line.trim()).length).toBeGreaterThanOrEqual(3)
+  expect(disk).toContain('夜色像墨汁一样浸透了整条街道。')
+  expect(disk).toContain('风轻轻吹过，带来了远处桂花的香气。')
+  // 禁止整篇被替换文本片段覆盖（文件仍包含三段正文结构）
+  expect(disk.split('\n').filter(line => line.trim()).length).toBeGreaterThanOrEqual(4)
   await expect(dock.locator('.error-hint')).toHaveCount(0)
-  await expect(workspace.locator('.canvas-codemirror .cm-content')).toContainText('第一段：夜色像墨汁')
+  await expect(workspace.locator('.canvas-codemirror .cm-content')).toContainText('夜色像墨汁')
   await expect(dock.locator('.file-change-item').first()).toBeVisible({ timeout: 10_000 })
   await expect(dock.locator('.file-change-item').first().locator('.file-change-path')).toHaveAttribute('title', `正文/${CHAPTER}.txt`)
   // 收口：文件变更卡出现 ≠ 回合结束——不等任务真正收口，R4 的重写提交会撞 AI 互斥门
@@ -262,9 +264,9 @@ test('R3: 选区改写闭环——仅选区被替换，其余段落保留', asyn
 
 test('R4: 文件树右键文章重写闭环——整篇重写落盘', async () => {
   // waitForWithRateLimitRetry 的 timeoutMs 是「总窗口」（含全部重试轮次），整篇重写在免费额度
-  // 上常需 2–4 轮才拿到一次完整产出，200s 实测不够；用例级预算随之放宽到 600s，
-  // 保证失败时得到可读的定位断言错误而非全局超时先触发
-  test.setTimeout(600_000)
+  // 上常需 2–4 轮才拿到一次完整产出，200s 实测不够；推理模型整篇重写可达数分钟，用例级预算
+  // 随之放宽到 900s，保证失败时得到可读的定位断言错误而非全局超时先触发
+  test.setTimeout(900_000)
   await openChapter(ORIGINAL_CONTENT)
   const sidebar = workspace.locator('.workspace-sidebar')
   const chapterNode = sidebar.locator('.file-tree-node').filter({ hasText: CHAPTER }).first()
@@ -283,10 +285,10 @@ test('R4: 文件树右键文章重写闭环——整篇重写落盘', async () =
   const dock = workspace.locator('.floating-assistant')
   await expect(dock).toBeVisible({ timeout: 5_000 })
 
-  // 直写链路：等文件变更卡出现即写入完成（真实模型重写整篇耗时放宽；总窗口须小于 R4 用例级 600s 预算）
+  // 直写链路：等文件变更卡出现即写入完成（真实模型重写整篇耗时放宽；总窗口须小于 R4 用例级 900s 预算）
   // 限流兜底：整篇重写是长链路，跑到中途命中免费额度速率上限属常态，对失败回合有界重试；
   // 全程只撞限流则按环境问题跳过（waitForWithRateLimitRetry 终态裁决）
-  await waitForWithRateLimitRetry(dock.locator('.file-change-item').first(), dock, { timeoutMs: 300_000, attempts: 6, intervalMs: 2_000 })
+  await waitForWithRateLimitRetry(dock.locator('.file-change-item').first(), dock, { timeoutMs: 480_000, attempts: 6, intervalMs: 2_000 })
   await expect(dock).toBeVisible({ timeout: 5_000 })
   await expect(dock.locator('.dock-messages')).toContainText('请重写以下文章', { timeout: 10_000 })
   await expect(dock.locator('.dock-messages')).toContainText('风格：简洁有力')

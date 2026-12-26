@@ -4,13 +4,14 @@
  * 覆盖真实监听 spec（workspace-config-watch.spec.ts）无法确定性构造的防御分支：
  * - watcher.close() 抛错：停止路径只留痕，不打断调用方；
  * - watcher 'error' 事件：留痕并停止监听（watcher 已关、根已复位，可重新启动）；
- * - watch() 同步抛错：监听启动失败只留痕，watchedRoot 不落值（修复后重试可挂上）。
+ * - watch() 同步抛错：监听启动失败只留痕，watchedRoot 不落值（修复后重试可挂上）；
+ * - macOS FSEvents 启动兜底检查：时间戳未变不误报，目录在检查前被移除时补报变更。
  *
  * 依赖边界：mock node:fs 的 watch（假 watcher 可编程 on/close），其余 fs 导出委托真实实现；
  * electron/workspace-init/skill-provider 与真实监听 spec 同款最小桩。
  */
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rmWithRetry } from '../../helpers/cleanup'
@@ -173,5 +174,34 @@ describe('目录监听异常路径', () => {
     // 同根再次启动补挂 skills
     await startWorkspaceConfigWatch(hooks)
     expect(h.watch).toHaveBeenCalledTimes(2)
+  })
+
+  it('macOS FSEvents 启动窗口：目录时间戳未变时不误报变更，启动后删除目录则补报变更', async () => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
+    const withDarwin = async <T>(run: () => Promise<T>): Promise<T> => {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+      try {
+        return await run()
+      } finally {
+        if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform)
+        else delete (process as { platform?: string }).platform
+      }
+    }
+    try {
+      // 首次启动：初始时间戳与检查时一致（无事件）→ 不补报
+      const stable = vi.fn()
+      await withDarwin(() => startWorkspaceConfigWatch({ onChanged: stable }))
+      await new Promise(resolve => setTimeout(resolve, 500))
+      expect(stable).not.toHaveBeenCalled()
+      stopWorkspaceConfigWatch()
+
+      // 启动后、检查定时器触发前目录被删除：stat 失败按「启动中移除」补报该域
+      const removed = vi.fn()
+      await withDarwin(() => startWorkspaceConfigWatch({ onChanged: removed }))
+      await rm(join(mockRoot.current!, '.inkmind', 'skills'), { recursive: true, force: true })
+      await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('skills'), { timeout: 2_000 })
+    } finally {
+      stopWorkspaceConfigWatch()
+    }
   })
 })

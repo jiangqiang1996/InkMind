@@ -104,8 +104,8 @@ test.describe('V1-V10 修复验证（串行）', () => {
     expect(barBox).not.toBeNull()
     expect(inputBox).not.toBeNull()
     expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(inputBox!.y + 2)
-    // scope-bar 的父级是 panel-input（紧贴输入框），不是消息列表上方
-    expect(await panel.locator('.chat-composer > .chat-composer-scope').count()).toBe(1)
+    // scope-bar 位于 chat-composer 的 options 区（紧贴输入框），不是消息列表上方
+    expect(await panel.locator('.chat-composer > .chat-composer-options > .chat-composer-scope').count()).toBe(1)
 
     // V3: 标题单行
     const titleBox = await panel.locator('.chat-panel-title').boundingBox()

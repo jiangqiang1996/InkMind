@@ -26,14 +26,19 @@ export function workflowFileOutputInstruction(): string {
  * 最近一次观察到的内容，未读过的既有文件会被拦下（官方 FS_NOT_OBSERVED 同口径），
  * 提示词必须与这道闸门同口径；调用方只在闸门真实存在的车道（对话直写车道的观察台账）
  * 传该开关，工作流/委派车道无此闸门，注入即与事实相悖。
+ * rewriteMode 为真（选区改写/文章重写会话）：改写指令（sessionPersona）已明确要求 write 一次、
+ * content 只写替换片段并由宿主拼接；通用 chat 规则里的「write 完整最终内容」「不要用 write
+ * 写正文/剧本」都与之冲突，注入会让推理模型在工具与输出范围之间长时间空转，故本出口不注入，
+ * 由改写指令独占契约。
  */
 export function fileOutputInstructionFor(
   feature: string | undefined,
   allowedTools: readonly string[],
-  options: { readBeforeWrite?: boolean } = {},
+  options: { readBeforeWrite?: boolean; rewriteMode?: boolean } = {},
 ): string {
   const allowed = new Set(allowedTools)
   if (!allowed.has('write')) return ''
+  if (options.rewriteMode === true) return ''
   const parts: string[] = [feature === 'workflow' ? workflowFileOutputInstruction() : chatFileOutputInstruction()]
   if (options.readBeforeWrite === true && allowed.has('read')) parts.push(C().fileOutputInstructions.readBeforeWrite)
   if (allowed.has('chapter_write')) parts.push(C().fileOutputInstructions.bodyWhole)

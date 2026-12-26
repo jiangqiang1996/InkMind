@@ -2505,7 +2505,7 @@ export async function createDshSession(options: DshSessionOptions): Promise<DshS
   const fileOutputInstructionText = fileOutputInstructionFor(
     options.feature ?? identityFeature(agentId),
     promptTools,
-    { readBeforeWrite: options.readBeforeWriteRule === true },
+    { readBeforeWrite: options.readBeforeWriteRule === true, rewriteMode: options.rewriteTargetPath !== undefined },
   )
   // 目录指南：工具面已裁决完毕，指南里提到的定位手段（shell/read/write）按真实可见性裁剪，
   // 不向只读会话或已收回 shell 的代理讲授它调不动的工具。构建失败为有意降级（warn 留痕）。

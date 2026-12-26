@@ -19,6 +19,7 @@ AI 辅助小说与剧本创作的桌面应用。
   - **外部 MCP 接入**：可配置任意 stdio / Streamable HTTP 外部 MCP 服务，工具以 `mcp__<服务器>__<工具>` 挂载，并按代理工具绑定裁决可见性。
   - **内置对外 MCP 服务**：在设置页「对外 MCP 服务」手动开启后，以 Streamable HTTP + Bearer 令牌在回环地址暴露墨灵能力（默认内部模式 47 个工具，覆盖作品/文件/章节事务/剧本/代理对话/导入/版本历史/技能/插件/设置与治理；外部驱动模式面向通用外部代理另含扩展工具面）。仓库根 `opencode.json` 提供 OpenCode 连接示例：`url` 指向 `http://127.0.0.1:31415/mcp`，令牌经 `{env:INKMIND_MCP_TOKEN}` 注入，绝不写进配置文件。
 - **多模型接入**：支持 DeepSeek、OpenAI、Google 等模型服务（以实际配置为准）。
+- **章节自动上传技能**：内置 `chapter-upload` 技能支持番茄小说与美团小说（蛙蛙写作）：长篇按章批量上传、分卷、定时发布、覆盖更新与重复核对，短故事整本发布；美团侧提供发版前检查、章节清单、单文件投稿稿合并与投稿页只读巡检，最终投稿前必须经用户确认。
 - **DeepSeek Harness 0.3 运行时**：已升级至 `@deepseek-ai/dsh-* 0.3.0-rc.2` / Cordis 4.2，使用官方会话存储、SessionData、原生工具根注册表与工作目录服务。
 - **本地优先**：项目文件保存在本地工作空间，数据自主可控。
 
@@ -53,7 +54,7 @@ npm run test:real -- test:e2e -- mcp-outbound-all-tools-real.spec.ts   # 真实�
 
 真实模型测试与 MCP 验收：
 
-- 凭据与模型目标只放在 `tests/real-model.env`（已 gitignore，绝不提交），模板见 `tests/real-model.env.example`；`tests/real-model.env.example` 可直接复制为 `tests/real-model.env`。`npm run test:real` 会校验固定免费模型目标（`http://127.0.0.1:3425/v1` / `opencode-go/subq-savant-1.4-free`）：**配置缺失、必填项不全或目标偏离固定值时车道以非零退出码 fail-closed 中止**，不会静默跳过或改跑 mock；单个真实模型用例在可选凭据（如自定义供应商档位、图像生成）未配置时显式 skip，且车道的 JSON 报告校验会拒绝零执行/全 skip 的结果。未配置外部条件而未运行的验收项须在报告中明确标注“未验证”及手动验收步骤。
+- 凭据与模型目标只放在 `tests/real-model.env`（已 gitignore，绝不提交），模板见 `tests/real-model.env.example`；`tests/real-model.env.example` 可直接复制为 `tests/real-model.env`。`npm run test:real` 会校验固定免费模型目标（`http://127.0.0.1:3425/v1` / `commandcode/stealth/crux-alpha:free`）：**配置缺失、必填项不全或目标偏离固定值时车道以非零退出码 fail-closed 中止**，不会静默跳过或改跑 mock；单个真实模型用例在可选凭据（如自定义供应商档位、图像生成）未配置时显式 skip，且车道的 JSON 报告校验会拒绝零执行/全 skip 的结果。未配置外部条件而未运行的验收项须在报告中明确标注“未验证”及手动验收步骤。
 - 对外 MCP 全工具验收脚本为 `scripts/test/mcp-opencode-acceptance.mjs`：需要已开启的对外 MCP 服务地址与令牌（`INKMIND_MCP_URL`、`INKMIND_MCP_TOKEN`），并必须显式传 `--allow-side-effects`（会创建作品/章节/技能/插件/草稿/导入原稿并修改可恢复的设置）。它逐个调用全部 47 个工具、校验工具清单与覆盖完整性；未配置图像模型时 `generate_image` 以 `skipped` 显式记为未验证（设置 `INKMIND_MCP_REQUIRE_IMAGE=1` 可强制要求真实出图）。`opencode mcp list` 连接面在共享 OpenCode 宿主会话中不会自动重启后台服务（也可显式设置 `INKMIND_MCP_SKIP_OPENCODE_RESTART=1`）。
 - 共享宿主环境下直接验收 OpenCode 连接面：在已开启墨灵对外 MCP 服务后，设置 `INKMIND_MCP_TOKEN=<设置页令牌>` 并运行 `opencode mcp list`；非共享环境可让脚本自行重试连接。
 

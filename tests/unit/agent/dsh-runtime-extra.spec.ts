@@ -2292,13 +2292,19 @@ describe('createDshSession 装配', () => {
     await narrowed.session.dispose()
 
     // 已授权 write 时注入文件产出规则；chapter_write 一并授权时追加整篇正文写入规则
-    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'count_words'])
+    mockResolveAgentAllowedTools.mockResolvedValue(['read', 'write', 'chapter_write', 'script', 'count_words'])
     const full = await openSession()
     const injected = full.agentCtx.contextCalls.find(c => c.name === 'inkmind:file-output')
     expect(injected?.text).toContain(C().fileOutputInstructions.chat)
     expect(injected?.text).toContain(C().fileOutputInstructions.bodyWhole)
+    expect(injected?.text).toContain(C().fileOutputInstructions.scriptWhole)
     expect(injected?.order).toBe(C().limits.fileOutputOrder)
     await full.session.dispose()
+
+    // 改写会话（rewriteTargetPath）：write 是唯一落盘车道，不注入通用文件产出规则（改写指令独占契约）
+    const rewrite = await openSession({ rewriteTargetPath: `${C().dirNames.mainText}/0001-第一章.txt` })
+    expect(rewrite.agentCtx.contextCalls.find(c => c.name === 'inkmind:file-output')).toBeUndefined()
+    await rewrite.session.dispose()
   })
 
   it('剧本正文代理系统提示注入写稿前先取单集时长口径；其他代理或无 get_writing_params 工具时不注入', async () => {

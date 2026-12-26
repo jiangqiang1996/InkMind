@@ -15,7 +15,7 @@
 //
 // 覆盖规则：注入只覆盖下方映射表里的键，其余环境变量原样透传；已存在的同名变量由
 // real-model.env 的值覆盖（本脚本的存在意义就是「用真实模型跑测试」）。
-// 真实模型测试车道固定使用本机 OpenCode Go 网关与指定免费模型，禁止切换候选、mock 或付费模型。
+// 真实模型测试车道固定使用本机模型网关与指定免费模型，禁止切换候选、mock 或付费模型。
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,10 +28,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** 凭据文件唯一落点 */
 const ENV_FILE = join(ROOT, 'tests', 'real-model.env')
 /** 真实模型测试唯一允许的文本目标（AGENTS.md「真实模型测试」）。
- *  固定为网关当前服务的免费模型 `opencode-go/subq-savant-1.4-free`（pricing 0，`-free` 后缀）；
- *  模型 id 含斜杠与连字符，绑定串按 providerId:modelId 首冒号切分。 */
+ *  固定为网关当前服务的免费模型 `commandcode/stealth/crux-alpha:free`（pricing 0，`:free` 后缀）；
+ *  模型 id 含斜杠与冒号，绑定串按 providerId:modelId 首冒号切分。 */
 export const REAL_MODEL_TEXT_BASE_URL = 'http://127.0.0.1:3425/v1'
-export const REAL_MODEL_TEXT_MODEL_ID = 'opencode-go/subq-savant-1.4-free'
+export const REAL_MODEL_TEXT_MODEL_ID = 'commandcode/stealth/crux-alpha:free'
 
 /**
  * real-model.env 键 → 测试进程环境变量映射（单一真源）。
@@ -44,13 +44,13 @@ export const REAL_MODEL_TEXT_MODEL_ID = 'opencode-go/subq-savant-1.4-free'
  *                               readEnvProviderProfile 读的前缀档位，供「自定义供应商」用例消费）
  *   INKMIND_COVER_TEST_*       tests/integration/real-cover.spec.ts、tests/e2e/cover-image-real.spec.ts
  *
- * 真实模型车道只允许 provider，文本目标固定为本机 OpenCode Go 网关与指定免费模型，Key 可留空。
+ * 真实模型车道只允许 provider，文本目标固定为本机模型网关与指定免费模型，Key 可留空。
  * BASE_URL/MODEL_ID 必填且必须逐字匹配固定目标；自定义供应商档位仍可选，但不得配置付费模型。
  */
 export const REAL_MODEL_ENV_MAP = [
   { key: 'REAL_MODEL_TARGET', target: 'INKMIND_TEST_MODEL_TARGET', required: false },
   { key: 'REAL_MODEL_TEXT_BASE_URL', target: 'INKMIND_TEST_LLM_BASE_URL', required: false, requiredForProvider: true },
-  // Key 可留空（本机 OpenCode Go 网关免密）：provider 车道必填项只有 BASE_URL 与 MODEL_ID
+  // Key 可留空（本机模型网关免密）：provider 车道必填项只有 BASE_URL 与 MODEL_ID
   { key: 'REAL_MODEL_TEXT_API_KEY', target: 'INKMIND_TEST_LLM_API_KEY', required: false },
   { key: 'REAL_MODEL_TEXT_MODEL_ID', target: 'INKMIND_TEST_LLM_MODEL_ID', required: false, requiredForProvider: true },
   { key: 'REAL_MODEL_TEXT_API', target: 'INKMIND_TEST_LLM_API', required: false },
@@ -111,8 +111,7 @@ function usable(value) {
 
 /** 自定义供应商文本档位必须带明确免费标识；图片/封面档位不参与名称或价格猜测 */
 export function isExplicitlyFreeTextModel(value) {
-  // 免费档标识有两种真实形态：`-free` 后缀（如 subq-savant-1.4-free）与 `:free` 后缀
-  // （网关模型名，如 commandcode/...:free）。两者都明确表示免费档，不得用价格猜测。
+  // 免费档标识有两种真实形态：`-free` 后缀与 `:free` 后缀（网关模型名，如 commandcode/stealth/crux-alpha:free）
   return typeof value === 'string' && /[-:]free$/i.test(value.trim())
 }
 
