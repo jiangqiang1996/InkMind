@@ -27,15 +27,12 @@ vi.mock('electron', () => ({
 const logMock = vi.hoisted(() => ({ writeLog: vi.fn() }))
 vi.mock('../../../../src/main/logger', () => ({ writeLog: logMock.writeLog }))
 
-const toolsMock = vi.hoisted(() => ({ registerMcpTools: vi.fn() }))
-vi.mock('../../../../src/main/mcp-server/tools', () => ({ registerMcpTools: toolsMock.registerMcpTools }))
-
-const externalMock = vi.hoisted(() => ({ createExternalMcpServer: vi.fn() }))
+const externalMock = vi.hoisted(() => ({ createMcpServer: vi.fn() }))
 vi.mock('../../../../src/main/mcp-server/external/index', () => ({
-  createExternalMcpServer: externalMock.createExternalMcpServer,
+  createMcpServer: externalMock.createMcpServer,
 }))
 
-// 启停意图与模式真源在工作空间 settings.yaml（收敛口/请求侧唯一读侧）；真模块行为见 runtime-settings 自己的用例
+// 启停意图真源在工作空间 settings.yaml（收敛口/请求侧唯一读侧）；真模块行为见 runtime-settings 自己的用例
 const intentMock = vi.hoisted(() => ({ getMcpServerSettings: vi.fn() }))
 vi.mock('../../../../src/main/settings/runtime-settings', () => ({
   onSettingsUpdated: vi.fn(() => () => {}),
@@ -135,10 +132,9 @@ beforeEach(async () => {
   baseConstants = C()
   configure({ port: 0 })
   logMock.writeLog.mockClear()
-  toolsMock.registerMcpTools.mockClear()
-  externalMock.createExternalMcpServer.mockReset()
-  externalMock.createExternalMcpServer.mockImplementation(async (name: string, version: string) => new McpServer({ name, version }))
-  intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: true })
+  externalMock.createMcpServer.mockReset()
+  externalMock.createMcpServer.mockImplementation(async (name: string, version: string) => new McpServer({ name, version }))
+  intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: true })
   createdServers = []
   spies = []
   // 记录 createServer 产出的实例：既读真实端口，也给「停服时 close 抛错」用例提供挂载点
@@ -259,11 +255,11 @@ describe('请求两道门（令牌 → 协议）', () => {
       expectUnauthorized(await postRpc(endpoint, INITIALIZE, headers), C().mcpServer.ui.invalidToken, name)
     }
     expect(status.running).toBe(true)
-    // 四种形态都没摸到协议层：工具集一次都没注册
-    expect(toolsMock.registerMcpTools).not.toHaveBeenCalled()
+    // 四种形态都没摸到协议层：服务集合一次都没注册
+    expect(externalMock.createMcpServer).not.toHaveBeenCalled()
   })
 
-  it('令牌正确时走官方协议层：initialize 返回服务端身份，且工具集已注册', async () => {
+  it('令牌正确时走官方协议层：initialize 返回服务端身份，且统一工具集已注册', async () => {
     const status = await startMcpServer(userDataDir)
 
     const reply = await postRpc(liveEndpoint(), INITIALIZE, { Authorization: `Bearer ${status.token}` })
@@ -272,12 +268,12 @@ describe('请求两道门（令牌 → 协议）', () => {
     expect(reply.json?.result?.serverInfo?.name).toBe(C().mcpServer.ui.title)
     expect(reply.json?.result?.serverInfo?.version).toBe('9.9.9')
     expect(reply.json?.result?.protocolVersion).toBeTruthy()
-    expect(toolsMock.registerMcpTools).toHaveBeenCalledTimes(1)
-    expect(toolsMock.registerMcpTools.mock.calls[0][0]).toBeInstanceOf(McpServer)
+    expect(externalMock.createMcpServer).toHaveBeenCalledTimes(1)
+    expect(externalMock.createMcpServer.mock.calls[0][0]).toBe(C().mcpServer.ui.title)
   })
 
   it('认证开关缺失（旧配置/异常回读）时按「认证开启」fail-closed：缺令牌仍 401', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal' })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true })
     const status = await startMcpServer(userDataDir)
 
     expectUnauthorized(await postRpc(liveEndpoint(), INITIALIZE), C().mcpServer.ui.invalidToken)
@@ -285,26 +281,14 @@ describe('请求两道门（令牌 → 协议）', () => {
     expect((await postRpc(liveEndpoint(), INITIALIZE, { Authorization: `Bearer ${status.token}` })).status).toBe(200)
   })
 
-  it('免认证模式（requireAuth=false）：无需令牌即走协议层，且协议注册照常', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: false })
+  it('免认证（requireAuth=false）：无需令牌即走协议层，且统一工具注册照常', async () => {
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: false })
     await startMcpServer(userDataDir)
 
     const reply = await postRpc(liveEndpoint(), INITIALIZE)
     expect(reply.status).toBe(200)
     expect(reply.json?.result?.serverInfo?.name).toBe(C().mcpServer.ui.title)
-    expect(toolsMock.registerMcpTools).toHaveBeenCalledTimes(1)
-  })
-
-  it('模式=external：同一端点注册外部驱动服务，不加载内部工具集', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'external', requireAuth: true })
-    const status = await startMcpServer(userDataDir)
-
-    const reply = await postRpc(liveEndpoint(), INITIALIZE, { Authorization: `Bearer ${status.token}` })
-
-    expect(reply.status).toBe(200)
-    expect(reply.json?.result?.serverInfo?.name).toContain(C().mcpServer.ui.modeExternal)
-    expect(externalMock.createExternalMcpServer).toHaveBeenCalledTimes(1)
-    expect(toolsMock.registerMcpTools).not.toHaveBeenCalled()
+    expect(externalMock.createMcpServer).toHaveBeenCalledTimes(1)
   })
 
   it('无状态传输：连续两次请求各自新建会话并各自注册工具', async () => {
@@ -315,7 +299,7 @@ describe('请求两道门（令牌 → 协议）', () => {
       const reply = await postRpc(endpoint, INITIALIZE, { Authorization: `Bearer ${status.token}` })
       expect(reply.status).toBe(200)
     }
-    expect(toolsMock.registerMcpTools).toHaveBeenCalledTimes(2)
+    expect(externalMock.createMcpServer).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -476,41 +460,41 @@ describe('stopMcpServer 停服', () => {
 
 describe('syncMcpServerEnabledWithWorkspace 启停收敛口（意图真源=settings.yaml）', () => {
   it('意图为假：不监听、不建 server（出厂缺省关闭 = 白占端口的旧行为已消除）', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: false, mode: 'internal', requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: false, requireAuth: true })
 
     const status = await syncMcpServerEnabledWithWorkspace(userDataDir)
 
     expect(status.running).toBe(false)
     expect(createdServers).toHaveLength(0)
-    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择关闭，模式=internal，接入认证=令牌，运行态 running=false')
+    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择关闭，接入认证=令牌，运行态 running=false')
   })
 
   it('意图为真：监听并留痕（用户手动开启后才占端口）', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: true })
 
     const status = await syncMcpServerEnabledWithWorkspace(userDataDir)
 
     expect(status.running).toBe(true)
     expect(createdServers).toHaveLength(1)
-    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择开启，模式=internal，接入认证=令牌，运行态 running=true')
+    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择开启，接入认证=令牌，运行态 running=true')
   })
 
   it('免认证模式：收敛留痕 warn（安全降级可审计），运行态与端点正常', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: false })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: false })
 
     const status = await syncMcpServerEnabledWithWorkspace(userDataDir)
 
     expect(status.running).toBe(true)
-    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择开启，模式=internal，接入认证=免认证，运行态 running=true')
+    expect(logMock.writeLog).toHaveBeenCalledWith('info', 'mcp-server', '启停收敛：用户选择开启，接入认证=免认证，运行态 running=true')
     expect(logMock.writeLog).toHaveBeenCalledWith('warn', 'mcp-server', expect.stringContaining('免认证模式已开启'))
   })
 
   it('意图由开转关时释放已监听的端口（工作空间切换/面板停用共用此路径）', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: true })
     await syncMcpServerEnabledWithWorkspace(userDataDir)
     const server = createdServers[0]
 
-    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: false, mode: 'internal', requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValue({ enabled: false, requireAuth: true })
     const status = await syncMcpServerEnabledWithWorkspace(userDataDir)
 
     expect(status.running).toBe(false)
@@ -528,8 +512,8 @@ describe('syncMcpServerEnabledWithWorkspace 启停收敛口（意图真源=setti
   })
 
   it('重叠收敛按调用序串行落定：先开后关并发的最终态是关闭，监听不漏', async () => {
-    intentMock.getMcpServerSettings.mockResolvedValueOnce({ enabled: true, mode: 'internal', requireAuth: true })
-    intentMock.getMcpServerSettings.mockResolvedValueOnce({ enabled: false, mode: 'internal', requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValueOnce({ enabled: true, requireAuth: true })
+    intentMock.getMcpServerSettings.mockResolvedValueOnce({ enabled: false, requireAuth: true })
 
     const opening = syncMcpServerEnabledWithWorkspace(userDataDir)
     const closing = syncMcpServerEnabledWithWorkspace(userDataDir)
@@ -580,7 +564,7 @@ describe('rotateServerToken 令牌轮换', () => {
     // 内存令牌与磁盘令牌分叉——重启后以磁盘为准，外部软件里填的面板令牌无解释 401
     intentMock.getMcpServerSettings.mockImplementationOnce(async () => {
       await gate
-      return { enabled: true, mode: 'internal', requireAuth: true }
+      return { enabled: true, requireAuth: true }
     })
     const converging = syncMcpServerEnabledWithWorkspace(userDataDir)
     const rotating = rotateServerToken(userDataDir)

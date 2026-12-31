@@ -1,5 +1,5 @@
 /**
- * 对外 MCP `export_script` 真验收 e2e：真实 Electron 开启外部驱动模式 MCP 服务，
+ * 对外 MCP `export_script` 真验收 e2e：真实 Electron 开启统一 MCP 服务，
  * 官方 SDK 客户端经真实 HTTP 调用导出工具，验证 TXT 与 PDF 真实落盘
  * （PDF 走应用内隐藏窗口打印，与桌面端 IPC 同一实现）。
  */
@@ -42,12 +42,12 @@ test.beforeAll(async () => {
   novelId = config.novels.find(item => item.name === NOVEL)?.id ?? ''
   expect(novelId).toBeTruthy()
   exportDir = await mkdtemp(join(tmpdir(), 'inkmind-script-export-mcp-'))
-  // 真实打开对外 MCP 服务并切到外部驱动模式：端点与令牌来自应用自身状态出口
+  // 真实打开对外 MCP 服务：端点与令牌来自应用自身状态出口
   const status = await ctx.page.evaluate(async () => {
     const bridge = (window as unknown as {
       inkmind: { mcpServer: { setEnabled: (data: unknown) => Promise<unknown> } }
     }).inkmind.mcpServer
-    return await bridge.setEnabled({ enabled: true, mode: 'external', requireAuth: true }) as { running: boolean; endpoint: string; token: string }
+    return await bridge.setEnabled({ enabled: true, requireAuth: true }) as { running: boolean; endpoint: string; token: string }
   })
   expect(status.running).toBe(true)
   endpoint = status.endpoint

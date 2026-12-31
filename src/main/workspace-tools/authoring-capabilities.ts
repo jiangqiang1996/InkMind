@@ -1,5 +1,10 @@
-// 内置创作事务能力的 MCP 能力声明（内部模式与外部驱动模式共用同一份执行体与描述）。
-// 每个能力都在 authoring-ops.ts 中调用既有事务函数，不复制落盘/格式/版本口径。
+// 内置创作事务能力的 MCP 能力声明（统一 MCP 与宿主共用同一份执行体与描述）。
+// 每个能力都在 authoring-ops.ts 中调用既有事务函数，不复制落盘/格式/版本口径；
+// MCP 出口统一把回执中的路径字段归一为完整绝对路径（底层回执仍保持相对路径供宿主使用）。
+import { existsSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
+import { getAppConfigPath, getWorkspaceRoot } from '../fs/workspace-init.js'
+import { listNovelRecords } from '../fs/novel-ops.js'
 import type { ToolCapability } from './capability-types.js'
 import {
   scriptOperation,
@@ -285,7 +290,52 @@ export const renameScanCapability: ToolCapability = {
   run: async (args) => renameScanOperation(args),
 }
 
-/** 外部驱动模式额外挂载的创作事务能力（script / 章节事务 / 图像生成 / 章节标题查重 / 改名扫描） */
+const MCP_PATH_KEYS = new Set(['path', 'filePath', 'dirPath', 'outputPath', 'sourcePath', 'targetPath'])
+
+/** 相对路径归一时的候选基准：作品目录优先，其次工作空间根 */
+async function absolutePathBases(args: Record<string, unknown>): Promise<string[]> {
+  const root = await getWorkspaceRoot()
+  if (!root) return []
+  const bases = [root]
+  try {
+    const records = await listNovelRecords(root, getAppConfigPath())
+    const preferred = typeof args.novelId === 'string' ? records.filter(item => item.id === args.novelId) : []
+    bases.push(...preferred.map(item => item.path), ...records.map(item => item.path))
+  } catch {
+    // 作品清单暂不可用时只按工作空间根归一
+  }
+  return [...new Set(bases)]
+}
+
+function absolutizeMcpPaths(value: unknown, bases: string[]): unknown {
+  if (Array.isArray(value)) return value.map(item => absolutizeMcpPaths(item, bases))
+  if (!value || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === 'string' && MCP_PATH_KEYS.has(key) && item.trim()) {
+      const raw = item.trim()
+      if (isAbsolute(raw)) {
+        out[key] = resolve(raw)
+      } else {
+        const base = bases.find(candidate => existsSync(join(candidate, raw))) ?? bases[0]
+        out[key] = base ? join(base, raw) : resolve(raw)
+      }
+    } else {
+      out[key] = absolutizeMcpPaths(item, bases)
+    }
+  }
+  return out
+}
+
+/** 统一 MCP 路径纪律包装：回执中一切路径字段都是完整绝对路径 */
+function mcpAbsolutePaths(capability: ToolCapability): ToolCapability {
+  return {
+    ...capability,
+    run: async (args: Record<string, unknown>) => absolutizeMcpPaths(await capability.run(args), await absolutePathBases(args)),
+  }
+}
+
+/** 统一 MCP 挂载的创作事务能力（script / 章节事务 / 章节标题查重 / 改名扫描；不含图像生成） */
 export const externalAuthoringCapabilities: readonly ToolCapability[] = [
   scriptCapability,
   chapterWriteCapability,
@@ -294,12 +344,11 @@ export const externalAuthoringCapabilities: readonly ToolCapability[] = [
   chapterAppendCapability,
   chapterCommitCapability,
   chapterAbortCapability,
-  generateImageCapability,
   checkChapterTitlesCapability,
   renameScanCapability,
-]
+].map(mcpAbsolutePaths)
 
-/** 内部模式挂载的全部创作事务能力（与内置工具面同名同能力） */
+/** 与内置工具面同名同能力的全部创作事务能力（宿主内部沿用相对路径回执） */
 export const internalAuthoringCapabilities: readonly ToolCapability[] = [
   scriptCapability,
   chapterWriteCapability,

@@ -26,7 +26,6 @@ import type {
   AgentModelBinding,
   ExternalSkipReason
 } from './shared/types/index.js'
-import type { McpServerMode } from './shared/types/mcp.js'
 import type { CharacterGraphReadResult } from './shared/types/character-graph.js'
 import type { UsageQuery, UsageSummary } from './shared/types/usage.js'
 import type {
@@ -535,7 +534,7 @@ declare global {
     /** 对外 MCP 服务：启停、状态与令牌轮换（外部 AI 软件按官方 MCP 协议调本项目） */
     mcpServer: {
       status: () => Promise<McpServerStatus>
-      setEnabled: (data: { enabled: boolean; mode?: McpServerMode; requireAuth?: boolean }) => Promise<McpServerStatus>
+      setEnabled: (data: { enabled: boolean; requireAuth?: boolean }) => Promise<McpServerStatus>
       rotateToken: () => Promise<McpServerStatus>
     }
     /** 内置工具（降得快 humanize_text / 朱雀检测 detect_ai_text）：开关意图与密钥（密钥内容永不回传） */

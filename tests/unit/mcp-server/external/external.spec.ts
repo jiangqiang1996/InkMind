@@ -1,5 +1,5 @@
 /**
- * 外部驱动模式工具集的单元覆盖（无内置模型）：
+ * 统一 MCP 工具集的单元覆盖（无内置模型、全部绝对路径）：
  * 直接在真实临时工作空间上调用能力执行体，覆盖建书/路径/格式/校验/导入/关系图/提示词。
  * 协议层由 tests/integration/external-mcp.spec.ts 覆盖；本文件只验证能力本身与格式规范。
  */
@@ -109,11 +109,15 @@ afterAll(() => {
   // 临时目录由 OS 清理；本测试不持有跨用例状态
 })
 
-describe('外部驱动模式能力集', () => {
-  it('工具面不含内置模型/文件 IO/版本工具', () => {
+describe('统一 MCP 能力集', () => {
+  it('工具面不含内置模型/代理对话/版本工具，但含完整文件 IO', () => {
     const names = externalCapabilities.map(item => item.name)
-    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'write_file', 'read_file', 'list_files', 'list_versions', 'read_version_diff', 'rollback_version']) {
+    expect(new Set(names).size, '工具名不得重复').toBe(names.length)
+    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'generate_image', 'list_versions', 'read_version_diff', 'rollback_version']) {
       expect(names, forbidden).not.toContain(forbidden)
+    }
+    for (const required of ['read_file', 'write_file', 'delete_path', 'get_memory', 'set_memory', 'list_agents', 'list_tools', 'get_settings', 'set_setting']) {
+      expect(names, required).toContain(required)
     }
   })
 
@@ -148,19 +152,19 @@ describe('外部驱动模式能力集', () => {
       nextChapterNumber: number
       chapterCount: number
       volumes: string[]
-      directories: Array<{ relPath: string }>
+      directories: Array<{ absPath: string }>
       screenplay?: { settingsPath: string; outlineBatch: number | null; outlineFileMode: 'per-episode' | 'per-batch' | null; ranges: { seconds?: { min: number; max: number } } }
     }
     expect(spLayout.kind).toBe('screenplay')
     expect(spLayout.chapterCount).toBe(1)
     expect(spLayout.nextChapterNumber).toBe(8)
     expect(spLayout.volumes).toEqual([])
-    expect(spLayout.directories.some(entry => entry.relPath === '剧本')).toBe(true)
-    expect(spLayout.directories.some(entry => entry.relPath === '正文')).toBe(false)
-    expect(spLayout.directories.some(entry => entry.relPath === '集纲')).toBe(true)
-    expect(spLayout.directories.some(entry => entry.relPath === '总纲')).toBe(true)
-    expect(spLayout.directories.some(entry => entry.relPath === '卷纲')).toBe(false)
-    expect(spLayout.screenplay?.settingsPath).toBe('设计/剧本设定/00-剧本设定.md')
+    expect(spLayout.directories.some(entry => entry.absPath === join(screenplay.novelPath, '剧本'))).toBe(true)
+    expect(spLayout.directories.some(entry => entry.absPath === join(screenplay.novelPath, '正文'))).toBe(false)
+    expect(spLayout.directories.some(entry => entry.absPath === join(screenplay.novelPath, '集纲'))).toBe(true)
+    expect(spLayout.directories.some(entry => entry.absPath === join(screenplay.novelPath, '总纲'))).toBe(true)
+    expect(spLayout.directories.some(entry => entry.absPath === join(screenplay.novelPath, '卷纲'))).toBe(false)
+    expect(spLayout.screenplay?.settingsPath).toBe(join(screenplay.novelPath, '设计/剧本设定/00-剧本设定.md'))
     expect(spLayout.screenplay?.outlineBatch).toBeNull()
     expect(spLayout.screenplay?.outlineFileMode).toBeNull()
     expect(spLayout.screenplay?.ranges).toEqual({ seconds: { min: 60, max: 120 } })
@@ -427,13 +431,13 @@ describe('外部驱动模式能力集', () => {
     expect(textValid.words).toBeGreaterThan(0)
   }, 60000)
 
-  it('格式规范的全部 purpose 分支与非法 kind', async () => {
+  it('格式规范的全部 purpose 分支与非法 kind（路径均为绝对路径）', async () => {
     for (const purpose of ['worldview', 'character', 'outline', 'volume', 'chapter', 'research'] as const) {
-      expect(formatSpec('mindmap', { purpose }).target.dirRel).toBeTruthy()
-      expect(formatSpec('timeline', { purpose }).target.dirRel).toBeTruthy()
+      expect(formatSpec('mindmap', { novelPath: root, purpose }).target.dirAbs).toBeTruthy()
+      expect(formatSpec('timeline', { novelPath: root, purpose }).target.dirAbs).toBeTruthy()
     }
     for (const kind of ['character-card', 'character-graph', 'chapter-body', 'chapter-outline', 'main-outline', 'volume-outline'] as const) {
-      expect(formatSpec(kind).target.dirRel).toBeTruthy()
+      expect(formatSpec(kind, { novelPath: root }).target.dirAbs).toBeTruthy()
     }
     const [novel] = await tool('list_novels').run({}) as Array<{ id: string }>
     await expect(tool('get_format_spec').run({ kind: 'nope', novelId: novel.id })).rejects.toThrow('kind 必须是')
@@ -526,12 +530,14 @@ describe('外部驱动模式能力集', () => {
       expect([...new Set(spec.tools)].sort(), `${spec.name} 声明工具与正文引用不一致`).toEqual(mentioned.sort())
     }
     const instructions = await buildExternalInstructions()
-    expect(instructions).toContain('外部驱动模式')
+    expect(instructions).toContain('墨灵统一 MCP 服务')
     expect(instructions).toContain('get_format_spec')
     // 通用 instructions 不硬编码小说专属格式与冲突优先级（由各作品项目 AGENTS.md 承载），版本历史口径须准确
     expect(instructions).not.toContain('世界观设定 > 角色设定 > 总纲 > 卷纲 > 章纲 > 正文/伏笔')
     expect(instructions).not.toContain('外部写入不记版本历史')
-    expect(instructions).toContain('按版本仓库规则留快照')
+    expect(instructions).toContain('它们复用宿主格式装配、完整性闸门与版本快照；用 `write_file` 直接改写不留墨灵版本历史')
+    expect(instructions).toContain('所有工具回执中的路径字段均为完整绝对路径')
+    expect(instructions).toContain('不提供内置模型或代理对话')
     expect(instructions).toContain('create_screenplay')
     const server = await createExternalMcpServer('test', '1.0.0')
     expect(server).toBeTruthy()
@@ -604,13 +610,13 @@ describe('外部驱动模式能力集', () => {
     const byPath = await tool('plan_chapter').run({
       novelId: novel.id,
       chapterPath: join(bodyDir, `0002-回忆${C().dirNames.bodyFileExt}`),
-    }) as { chapter: { number: number }; context: { mainOutline: Array<{ relPath: string }>; chapterOutline: Array<{ relPath: string }> } }
+    }) as { chapter: { number: number }; context: { mainOutline: Array<{ absPath: string }>; chapterOutline: Array<{ absPath: string }> } }
     expect(byPath.chapter.number).toBe(2)
-    // .tl 总纲与 .mind 章纲进入外部车道的写作上下文（大纲扩展名表三车道同源；
+    // .tl 总纲与 .mind 章纲进入统一 MCP 的写作上下文（大纲扩展名表三车道同源；
     // 同 stem 同时有 .md 与 .mind 时按自然序取先者，单件语义不变）
-    expect(byPath.context.mainOutline.map(item => item.relPath)).toContain(`${C().dirNames.mainOutline}/编年.tl`)
-    expect(byPath.context.chapterOutline.map(item => item.relPath))
-      .toContain(`${C().dirNames.chapterOutline}/0002-回忆.mind`)
+    expect(byPath.context.mainOutline.map(item => item.absPath)).toContain(join(novel.path, C().dirNames.mainOutline, '编年.tl'))
+    expect(byPath.context.chapterOutline.map(item => item.absPath))
+      .toContain(join(novel.path, C().dirNames.chapterOutline, '0002-回忆.mind'))
 
     await expect(tool('plan_chapter').run({ novelId: novel.id, chapterPath: join(novel.path, '资料库', 'x.txt') })).rejects.toThrow('正文目录')
     await expect(tool('plan_chapter').run({ novelId: novel.id, title: '坏章号', chapterNumber: 0 })).rejects.toThrow('1 起的整数')
@@ -774,9 +780,9 @@ describe('外部驱动模式能力集', () => {
       totalWords: number
       chapterCount: number
       volumes: Array<{ name: string | null; chapterCount: number; words: number }>
-      chapters: Array<{ number: number; title: string; volume: string | null; relPath: string; words: number }>
+      chapters: Array<{ number: number; title: string; volume: string | null; absPath: string; words: number }>
       chaptersTruncated: boolean
-      skipped: Array<{ relPath: string; reason: string }>
+      skipped: Array<{ absPath: string; reason: string }>
     }
     expect(stats.ok).toBe(true)
     expect(stats.chapterCount).toBe(3)
@@ -787,7 +793,7 @@ describe('外部驱动模式能力集', () => {
     expect(stats.volumes.find(entry => entry.name === '第一卷')?.chapterCount).toBe(2)
     expect(stats.volumes.find(entry => entry.name === null)?.chapterCount).toBe(1)
     expect(stats.chaptersTruncated).toBe(false)
-    expect(stats.skipped.some(item => item.relPath.includes('随手记'))).toBe(true)
+    expect(stats.skipped.some(item => item.absPath.includes('随手记'))).toBe(true)
 
     // 目录占位与超限文件：按 skipped 逐条回报，不中断整书统计
     await mkdir(join(bodyDir, '0009-目录.txt'), { recursive: true })
@@ -796,7 +802,7 @@ describe('外部驱动模式能力集', () => {
     C().bodyInspect.inspectMaxFileBytes = 16
     try {
       const skippedStats = await tool('book_stats').run({ novelId: created.novelId }) as {
-        skipped: Array<{ relPath: string; reason: string }>
+        skipped: Array<{ absPath: string; reason: string }>
       }
       expect(skippedStats.skipped.some(item => item.reason.includes('超过单文件上限'))).toBe(true)
     } finally {
@@ -864,25 +870,25 @@ describe('外部驱动模式能力集', () => {
       ok: boolean
       fileCount: number
       truncated: boolean
-      files: Array<{ relPath: string; bytes: number }>
+      files: Array<{ absPath: string; bytes: number }>
     }
     expect(listed.ok).toBe(true)
     expect(listed.truncated).toBe(false)
-    const rels = listed.files.map(file => file.relPath)
-    expect(rels.some(rel => rel.startsWith(`${C().dirNames.mainText}/0001-甲`))).toBe(true)
-    expect(rels.some(rel => rel.endsWith('林舟.md'))).toBe(true)
-    expect(rels.some(rel => rel.endsWith('参考.png'))).toBe(true)
-    expect(rels.every(rel => !rel.includes('.inkmind'))).toBe(true)
+    const abs = listed.files.map(file => file.absPath)
+    expect(abs.some(path => path === join(created.novelPath, C().dirNames.mainText, `0001-甲${C().dirNames.bodyFileExt}`))).toBe(true)
+    expect(abs.some(path => path.endsWith('林舟.md'))).toBe(true)
+    expect(abs.some(path => path.endsWith('参考.png'))).toBe(true)
+    expect(abs.every(path => !path.includes('.inkmind'))).toBe(true)
     expect(listed.files.every(file => file.bytes >= 0)).toBe(true)
 
-    const scoped = await tool('list_novel_files').run({ novelId: created.novelId, dir: C().dirNames.mainText }) as { files: Array<{ relPath: string }> }
-    expect(scoped.files.every(file => file.relPath.startsWith(`${C().dirNames.mainText}/`))).toBe(true)
+    const scoped = await tool('list_novel_files').run({ novelId: created.novelId, dir: join(created.novelPath, C().dirNames.mainText) }) as { files: Array<{ absPath: string }> }
+    expect(scoped.files.every(file => file.absPath.startsWith(join(created.novelPath, C().dirNames.mainText)))).toBe(true)
 
-    // 小说根以绝对路径传入（文档允许绝对路径）：列同一棵树，而不是被判「必须是小说目录内」
-    const fromRoot = await tool('list_novel_files').run({ novelId: created.novelId, dir: created.novelPath }) as { ok: boolean; dir: string; files: Array<{ relPath: string }> }
+    // 小说根以绝对路径传入：列同一棵树，dir 也回传完整绝对路径
+    const fromRoot = await tool('list_novel_files').run({ novelId: created.novelId, dir: created.novelPath }) as { ok: boolean; dir: string; files: Array<{ absPath: string }> }
     expect(fromRoot.ok).toBe(true)
-    expect(fromRoot.dir).toBe('.')
-    expect(fromRoot.files.map(file => file.relPath).sort()).toEqual(listed.files.map(file => file.relPath).sort())
+    expect(fromRoot.dir).toBe(created.novelPath)
+    expect(fromRoot.files.map(file => file.absPath).sort()).toEqual(listed.files.map(file => file.absPath).sort())
 
     setAppConstants({ ...baseConstants, mcpServer: { ...baseConstants.mcpServer, external: { ...baseConstants.mcpServer.external, fileListLimit: 2 } } })
     try {
@@ -967,7 +973,7 @@ describe('外部驱动模式能力集', () => {
       ok: boolean
       count: number
       skillsDir: string
-      skills: Array<{ id: string; form: string; packagePath: string; scripts: Array<{ path: string }>; internalTools: string[] }>
+      skills: Array<{ id: string; form: string; absPath: string; scripts: Array<{ absPath: string }>; internalTools: string[] }>
     }
     expect(listed.ok).toBe(true)
     const ids = listed.skills.map(skill => skill.id)
@@ -975,23 +981,26 @@ describe('外部驱动模式能力集', () => {
     expect(ids).not.toContain('hidden-skill')
     const found = listed.skills.find(skill => skill.id === 'external-skill')!
     expect(found.form).toBe('dir')
-    expect(found.packagePath).toBe(skillDir)
-    expect(found.scripts.map(script => script.path)).toContain('scripts/echo.mjs')
+    expect(found.absPath).toBe(skillDir)
+    expect(found.scripts.map(script => script.absPath)).toContain(join(skillDir, 'scripts/echo.mjs'))
     expect(found.internalTools).toContain('read')
 
-    const file = await tool('read_skill_file').run({ skillId: 'external-skill', path: 'SKILL.md' }) as { ok: boolean; content: string }
+    const file = await tool('read_skill_file').run({ skillId: 'external-skill', path: 'SKILL.md' }) as { ok: boolean; absPath: string; content: string }
     expect(file.ok).toBe(true)
+    expect(file.absPath).toBe(join(skillDir, 'SKILL.md'))
     expect(file.content).toContain('测试技能正文')
     await expect(tool('read_skill_file').run({ skillId: 'external-skill', path: '../outside.md' })).rejects.toThrow()
 
-    const ran = await tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/echo.mjs', args: ['外部模式'] }) as {
+    const ran = await tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/echo.mjs', args: ['统一 MCP'] }) as {
       ok: boolean
+      scriptAbsPath: string
       exitCode: number
       stdout: string
     }
+    expect(ran.scriptAbsPath).toBe(join(skillDir, 'scripts/echo.mjs'))
     expect(ran.exitCode).toBe(0)
-    expect(ran.stdout).toContain('ECHO_TOKEN:外部模式')
-    // 外部模式与内置 run_skill_script 同一权限裁决：配置目录不得被脚本读取
+    expect(ran.stdout).toContain('ECHO_TOKEN:统一 MCP')
+    // 与内置 run_skill_script 同一权限裁决：配置目录不得被脚本读取
     await expect(tool('run_skill_script').run({ skillId: 'external-skill', script: 'scripts/echo.mjs', args: ['.inkmind/settings.yaml'] })).rejects.toThrow('配置目录')
     // 非边界类错误（脚本超时）由外层 catch 原样抛出
     await writeFile(join(skillDir, 'scripts', 'hang.mjs'), 'setInterval(() => {}, 1000)\n', 'utf-8')
@@ -1040,9 +1049,9 @@ describe('外部驱动模式能力集', () => {
     fsEdgeState.failLstatSuffix = '幽灵字节.bin'
     try {
       const withGhost = await tool('list_novel_files').run({ novelId: walkNovel.novelId }) as {
-        files: Array<{ relPath: string; bytes: number }>
+        files: Array<{ absPath: string; bytes: number }>
       }
-      const ghost = withGhost.files.find(file => file.relPath.endsWith('幽灵字节.bin'))
+      const ghost = withGhost.files.find(file => file.absPath.endsWith('幽灵字节.bin'))
       expect(ghost).toBeDefined()
       expect(ghost?.bytes).toBe(0)
     } finally {
@@ -1061,11 +1070,11 @@ describe('外部驱动模式能力集', () => {
     try {
       const skippedStats = await tool('book_stats').run({ novelId: statsNovel.novelId }) as {
         chapterCount: number
-        skipped: Array<{ relPath: string; reason: string }>
+        skipped: Array<{ absPath: string; reason: string }>
       }
       expect(skippedStats.chapterCount).toBe(1)
-      expect(skippedStats.skipped.some(item => item.relPath.includes('0091-非文件') && item.reason === '不是普通文件')).toBe(true)
-      expect(skippedStats.skipped.some(item => item.relPath.includes('0092-读失败') && item.reason.includes('模拟读取章节失败'))).toBe(true)
+      expect(skippedStats.skipped.some(item => item.absPath.includes('0091-非文件') && item.reason === '不是普通文件')).toBe(true)
+      expect(skippedStats.skipped.some(item => item.absPath.includes('0092-读失败') && item.reason.includes('模拟读取章节失败'))).toBe(true)
     } finally {
       fsEdgeState.nonFileSuffix = ''
       fsEdgeState.failReadFileSuffix = ''

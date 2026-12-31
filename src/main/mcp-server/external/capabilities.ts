@@ -59,6 +59,8 @@ import { formatSpec, formatSpecKinds, formatSpecPurposes, type FormatSpecKind, t
 import { externalPromptNames, renderWorkflow } from './prompts.js'
 import { ToolCallError } from '../schema.js'
 import { externalAuthoringCapabilities } from '../../workspace-tools/authoring-capabilities.js'
+import { workspaceFileCapabilities } from './workspace-ops.js'
+import { configCapabilities } from './config-ops.js'
 import { exportScriptOperation } from '../../workspace-tools/export-ops.js'
 
 /** 外部模式统一的会话标识（只用于版本/任务字段，不落盘为“当前书”） */
@@ -150,15 +152,15 @@ async function firstGraphFile(dir: string, depth = 0): Promise<string | null> {
   return null
 }
 
-async function pathInfo(novelPath: string, relPath: string): Promise<{ relPath: string; absPath: string; exists: boolean }> {
+async function pathInfo(novelPath: string, relPath: string): Promise<{ absPath: string; exists: boolean }> {
   const absPath = join(novelPath, ...relPath.split('/'))
-  return { relPath, absPath, exists: await exists(absPath) }
+  return { absPath, exists: await exists(absPath) }
 }
 
 async function writingContext(novelPath: string, anchorRelPath: string): Promise<{
   plan: Awaited<ReturnType<typeof planWritingContext>>
-  previousBody: { relPath: string; absPath: string; exists: boolean } | null
-  nextBody: { relPath: string; absPath: string; exists: boolean } | null
+  previousBody: { absPath: string; exists: boolean } | null
+  nextBody: { absPath: string; exists: boolean } | null
 }> {
   const dirs = C().dirNames
   // 大纲三目录走 listOutlineFiles（.md/.mind/.tl 同表）：与 GUI 会话与工作流单元的
@@ -182,11 +184,11 @@ async function writingContext(novelPath: string, anchorRelPath: string): Promise
   const anchorNumber = plan.anchorNumber
   const neighbors = await Promise.all(neighborPaths.map(rel => pathInfo(novelPath, rel)))
   const before = neighbors.filter(item => {
-    const number = parseChapterNumber(basename(item.relPath))
+    const number = parseChapterNumber(basename(item.absPath))
     return number !== null && anchorNumber !== null && number < anchorNumber
   })
   const after = neighbors.filter(item => {
-    const number = parseChapterNumber(basename(item.relPath))
+    const number = parseChapterNumber(basename(item.absPath))
     return number !== null && anchorNumber !== null && number > anchorNumber
   })
   return {
@@ -296,8 +298,7 @@ async function getNovelLayoutTool(args: Record<string, unknown>): Promise<unknow
 /** 有界递归列文件：文件预算 = 输出上限；目录独立预算（同值）防深层空目录链；链接跳过；.inkmind 整树跳过 */
 async function walkNovelTree(
   absDir: string,
-  relDir: string,
-  out: Array<{ relPath: string; bytes: number }>,
+  out: Array<{ absPath: string; bytes: number }>,
   budget: { left: number; dirs: number },
 ): Promise<boolean> {
   if (budget.dirs <= 0) return true
@@ -312,22 +313,22 @@ async function walkNovelTree(
   let truncated = false
   for (const entry of entries) {
     if (entry.isSymbolicLink()) continue
-    const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`
+    const absPath = join(absDir, entry.name)
     if (entry.isDirectory()) {
       if (isInkmindPathSegment(entry.name)) continue
-      truncated = (await walkNovelTree(join(absDir, entry.name), rel, out, budget)) || truncated
+      truncated = (await walkNovelTree(absPath, out, budget)) || truncated
       continue
     }
     if (!entry.isFile()) continue
     if (budget.left <= 0) return true
     budget.left -= 1
-    const bytes = await lstat(join(absDir, entry.name)).then(info => info.size).catch(() => 0)
-    out.push({ relPath: rel, bytes })
+    const bytes = await lstat(absPath).then(info => info.size).catch(() => 0)
+    out.push({ absPath, bytes })
   }
   return truncated
 }
 
-/** 递归列出小说目录树（文件发现：外部软件据此找到设计/伏笔等既有内容；绝对路径 = novelPath + relPath） */
+/** 递归列出小说/剧本项目目录树（所有回执路径均为完整绝对路径） */
 async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknown> {
   const context = await resolveNovelContext(args.novelId)
   const dirInput = typeof args.dir === 'string' ? args.dir.trim() : ''
@@ -350,17 +351,17 @@ async function listNovelFilesTool(args: Record<string, unknown>): Promise<unknow
   const baseInfo = await stat(baseAbs).catch(() => null)
   if (!baseInfo?.isDirectory()) throw new Error(`目录不存在：${baseAbs}`)
   const budget = { left: Math.max(1, C().mcpServer.external.fileListLimit), dirs: Math.max(1, C().mcpServer.external.fileListLimit) }
-  const files: Array<{ relPath: string; bytes: number }> = []
-  const truncated = await walkNovelTree(baseAbs, baseRel, files, budget)
+  const files: Array<{ absPath: string; bytes: number }> = []
+  const truncated = await walkNovelTree(baseAbs, files, budget)
   return {
     ok: true,
     novelId: context.novelId,
     novelPath: context.novelPath,
-    dir: baseRel || '.',
+    dir: baseAbs,
     fileCount: files.length,
     truncated,
     files,
-    note: `含文本与二进制全部普通文件（跳过 ${INKMIND_DIR} 与符号链接）；绝对路径 = novelPath + relPath。truncated 时用 dir 参数按子目录分批。`,
+    note: `含文本与二进制全部普通文件（跳过 ${INKMIND_DIR} 与符号链接）；所有路径均为完整绝对路径。truncated 时用 dir 参数按子目录分批。`,
   }
 }
 
@@ -457,13 +458,11 @@ async function planChapterTool(args: Record<string, unknown>): Promise<unknown> 
       number: targetNumber,
       title,
       volume: volume || null,
-      relPath: targetRel,
       absPath: target.absPath,
       exists: target.exists,
       titleLine,
     },
     chapterOutline: {
-      expectedRelPath: chapterOutlineExpectedRel,
       expectedAbsPath: chapterOutlineExpected.absPath,
       expectedExists: chapterOutlineExpected.exists,
       found: chapterOutline[0] ?? null,
@@ -719,41 +718,41 @@ async function bookStatsTool(args: Record<string, unknown>): Promise<unknown> {
   }
   const detailLimit = Math.max(1, C().mcpServer.external.bookStatsDetailLimit)
   const maxFileBytes = C().bodyInspect.inspectMaxFileBytes
-  const chapters: Array<{ number: number; title: string; volume: string | null; relPath: string; words: number }> = []
-  const skipped: Array<{ relPath: string; reason: string }> = []
+  const chapters: Array<{ number: number; title: string; volume: string | null; absPath: string; words: number }> = []
+  const skipped: Array<{ absPath: string; reason: string }> = []
   const volumeTotals = new Map<string, { chapterCount: number; words: number }>()
   let totalWords = 0
   for (const rel of scopedFiles) {
     const parts = rel.split('/')
     const volume = parts.length >= 3 ? parts[1] : ''
     const number = parseChapterNumber(basename(rel))
+    const abs = join(context.novelPath, ...rel.split('/'))
     if (number === null) {
-      skipped.push({ relPath: rel, reason: '文件名解析不出章号（章节文件名契约 = NNNN-标题）' })
+      skipped.push({ absPath: abs, reason: '文件名解析不出章号（章节文件名契约 = NNNN-标题）' })
       continue
     }
-    const abs = join(context.novelPath, ...rel.split('/'))
     try {
       const info = await stat(abs)
       if (!info.isFile()) {
-        skipped.push({ relPath: rel, reason: '不是普通文件' })
+        skipped.push({ absPath: abs, reason: '不是普通文件' })
         continue
       }
       if (info.size > maxFileBytes) {
-        skipped.push({ relPath: rel, reason: `文件超过单文件上限 ${maxFileBytes} 字节` })
+        skipped.push({ absPath: abs, reason: `文件超过单文件上限 ${maxFileBytes} 字节` })
         continue
       }
       const words = countWords(await readFile(abs, 'utf-8'))
-      chapters.push({ number, title: splitChapterFileName(basename(rel)).title, volume: volume || null, relPath: rel, words })
+      chapters.push({ number, title: splitChapterFileName(basename(rel)).title, volume: volume || null, absPath: abs, words })
       totalWords += words
       const bucket = volumeTotals.get(volume) ?? { chapterCount: 0, words: 0 }
       bucket.chapterCount += 1
       bucket.words += words
       volumeTotals.set(volume, bucket)
     } catch (error) {
-      skipped.push({ relPath: rel, reason: describeError(error) })
+      skipped.push({ absPath: abs, reason: describeError(error) })
     }
   }
-  chapters.sort((a, b) => a.number - b.number || compareNaturalName(a.relPath, b.relPath))
+  chapters.sort((a, b) => a.number - b.number || compareNaturalName(a.absPath, b.absPath))
   const range = await resolveChapterWordRange(context.novelPath)
   const detail = chapters.slice(0, detailLimit)
   return {
@@ -792,7 +791,7 @@ async function checkBodyTextTool(args: Record<string, unknown>): Promise<unknown
   const validation = await validateChapterBody(path, args.content, { withExpectedContent: true })
   return {
     path,
-    bodyRelPath: validation.bodyRel,
+    bodyAbsPath: path,
     titleLine: assembleChapterTitle(bodyRel, ''),
     ok: validation.errors.length === 0,
     errors: validation.errors,
@@ -869,7 +868,7 @@ async function importPlaceTool(args: Record<string, unknown>): Promise<unknown> 
     failed: placed.outcome.failed,
     holes: placed.outcome.holes,
     rejections: placed.outcome.rejections,
-    note: '原稿保留在资料库/导入原稿；外部模式搬运不写版本历史。有失败/拒收时先修计划再重跑，不要手写改正文。',
+    note: '原稿保留在资料库/导入原稿；MCP 搬运不写版本历史。有失败/拒收时先修计划再重跑，不要手写改正文。',
   }
 }
 
@@ -926,8 +925,8 @@ async function getFormatSpecTool(args: Record<string, unknown>): Promise<unknown
     ? args.purpose as FormatSpecPurpose
     : undefined
   const name = typeof args.name === 'string' ? args.name : undefined
-  const novelPath = novelId ? (await resolveNovelContext(novelId)).novelPath : undefined
-  return formatSpec(kind as FormatSpecKind, { ...(novelPath ? { novelPath } : {}), ...(purpose ? { purpose } : {}), ...(name ? { name } : {}) })
+  const novelPath = novelId ? (await resolveNovelContext(novelId)).novelPath : await workspaceRoot()
+  return formatSpec(kind as FormatSpecKind, { novelPath, ...(purpose ? { purpose } : {}), ...(name ? { name } : {}) })
 }
 
 async function getWorkflowTool(args: Record<string, unknown>): Promise<unknown> {
@@ -976,6 +975,7 @@ async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
     if (!skillDomainAllowedForWorkKind(scope, projectKind)) continue
     // 目录形态按清单 id 经权威定位器解析（目录名可与清单 id 不同），单文件形态为 <id>.md
     const dir = await resolveSkillDir(agentDir, skill.id)
+    const absPath = dir ?? join(skillsDir, `${skill.id}.md`)
     skills.push({
       id: skill.id,
       name: skill.name,
@@ -984,9 +984,9 @@ async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
       author: skill.author ?? null,
       projectKind: scope,
       form: dir ? 'dir' : 'single-file',
-      packagePath: dir ?? join(skillsDir, `${skill.id}.md`),
+      absPath,
       scripts: (skill.scripts ?? []).map(item => ({
-        path: item.path,
+        absPath: join(dir ?? skillsDir, item.path),
         ...(item.pathArgs !== undefined ? { pathArgs: item.pathArgs } : {}),
       })),
       internalTools: skill.tools ?? [],
@@ -998,7 +998,7 @@ async function listSkillsTool(args: Record<string, unknown>): Promise<unknown> {
     skillsDir,
     count: skills.length,
     skills,
-    note: 'internalTools 是技能正文引用的墨灵内置会话工具（外部模式没有这些工具）：按你自己的文件/校验工具改编对应步骤。scripts 是技能包自带的 Node 脚本，可用 run_skill_script 执行（只允许清单内声明的脚本）。停用的技能不在此列；提供 novelId 时按作品类型过滤适用技能。',
+    note: 'internalTools 是技能正文引用的墨灵内置会话工具（本 MCP 不提供内置模型对话）：可用 MCP 文件/校验工具改编对应步骤。scripts 是技能包自带的 Node 脚本，可用 run_skill_script 执行（只允许清单内声明的脚本）。停用的技能不在此列；提供 novelId 时按作品类型过滤适用技能。',
   }
 }
 
@@ -1011,7 +1011,11 @@ async function readSkillFileTool(args: Record<string, unknown>): Promise<unknown
   if (!relPath) throw new Error('path 不能为空（技能包内相对路径，如 SKILL.md）')
   await assertSkillUsable(agentDir, skillId, projectKind)
   const content = await readSkillFileText(agentDir, skillId, relPath)
-  return { ok: true, skillId, path: relPath, content }
+  const dir = await resolveSkillDir(agentDir, skillId)
+  const absPath = dir
+    ? join(dir, ...relPath.split('/'))
+    : join(agentDir, C().paths.skillsDir, `${skillId}.md`)
+  return { ok: true, skillId, absPath, content }
 }
 
 /** 执行技能包内声明的脚本（cwd = 工作空间根；与内置 run_skill_script 同一运行器与全部门闸） */
@@ -1027,7 +1031,7 @@ async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknow
   if (!skillDir) throw new Error(`技能 ${skillId} 不是目录形态（单文件技能没有可执行脚本）`)
   // 脚本必须留在被授权的技能包内：runSkillScript 会按 scriptPath 反推技能上下文，
   // 允许 `../other-skill/...` 会绕过 assertSkillUsable（执行停用/未授权技能包里的脚本）。
-  const scriptPath = resolve(skillDir, script)
+  const scriptPath = isAbsolute(script) ? resolve(script) : resolve(skillDir, script)
   let realSkillDir: string
   let realScriptPath: string
   try {
@@ -1056,11 +1060,11 @@ async function runSkillScriptTool(args: Record<string, unknown>): Promise<unknow
     return {
       ok: outcome.exitCode === 0,
       skillId,
-      script,
+      scriptAbsPath: realScriptPath,
       exitCode: outcome.exitCode,
       stdout: outcome.stdout,
       stderr: outcome.stderr,
-      note: '脚本工作目录 = 工作空间根；声明为路径的参数请传工作空间相对路径。',
+      note: '脚本工作目录 = 工作空间根；声明为路径的参数请传工作空间相对路径。scriptAbsPath 为脚本完整绝对路径。',
     }
   } catch (error) {
     if (error instanceof SkillScriptBoundaryError) throw new Error(describeError(error))
@@ -1188,10 +1192,10 @@ export const externalCapabilities: readonly ToolCapability[] = [
   {
     name: 'list_novel_files',
     title: '列出作品文件',
-    description: '递归列出作品目录树内的文件（相对路径 + 字节大小，跳过 .inkmind 与符号链接；有界）。用于发现设计文件、伏笔台账/剧本设定等既有内容；绝对路径 = novelPath + relPath。',
+    description: '递归列出小说或剧本项目目录树内的文件（完整绝对路径 + 字节大小，跳过 .inkmind 与符号链接；有界）。用于发现设计文件、伏笔台账/剧本设定等既有内容。',
     parameters: {
       novelId: { type: 'string', required: true, description: '作品 ID（必填）' },
-      dir: { type: 'string', description: '起点的小说相对路径或绝对路径（缺省 = 小说根）' },
+      dir: { type: 'string', description: '起点的作品内相对路径或绝对路径（缺省 = 作品根）' },
     },
     mutation: 'direct',
     run: listNovelFilesTool,
@@ -1364,7 +1368,12 @@ export const externalCapabilities: readonly ToolCapability[] = [
     mutation: 'direct',
     run: exportScriptOperation,
   },
+  // 工作空间任意文件与目录的完整操作（创建/编辑/读取/删除/移动/复制/搜索，全部绝对路径）
+  ...workspaceFileCapabilities,
+  // 软件内部信息（全局与项目记忆、代理/工具/技能/插件目录）与设置能力
+  ...configCapabilities,
   // 内置创作事务能力的 MCP 暴露（剧本事务 script / 正文事务 chapter_write、chapter_patch /
-  // 章节标题查重 / 草稿保存）：与内置工具同名同能力，事务闸门与版本快照同源
-  ...externalAuthoringCapabilities,
+  // 章节标题查重 / 改名扫描）：与内置工具同名同能力，事务闸门与版本快照同源；
+  // 不暴露 generate_image（依赖软件内部图像模型）。
+  ...externalAuthoringCapabilities.filter(capability => capability.name !== 'generate_image'),
 ]

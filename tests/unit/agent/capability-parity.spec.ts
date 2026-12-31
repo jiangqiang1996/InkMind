@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { C } from '../../../src/shared/app-config.js'
 import { workspaceCapabilities } from '../../../src/main/workspace-tools/capabilities.js'
+import { externalCapabilities } from '../../../src/main/mcp-server/external/capabilities.js'
 import { registerMcpTools } from '../../../src/main/mcp-server/tools.js'
 import { registerGlobalAssistantTools } from '../../../src/main/agent/global-tools.js'
 import { capabilityAliases } from '../../../src/main/agent/global-capability-tools.js'
@@ -66,8 +67,8 @@ function factoryBindings(): Record<string, string[]> {
   return (JSON.parse(raw) as { bindings: Record<string, string[]> }).bindings
 }
 
-describe('能力面对齐：对外 MCP 与内置全局助手', () => {
-  it('对外 MCP 的工具集 = 能力清单的同名投影', () => {
+describe('能力面对齐：统一对外 MCP、全局助手能力与验收清单', () => {
+  it('全局助手工具注册层 = 宿主能力清单的同名投影', () => {
     const names = mcpToolNames()
     expect(names.sort()).toEqual(workspaceCapabilities.map(capability => capability.name).sort())
   })
@@ -115,11 +116,18 @@ describe('能力面对齐：对外 MCP 与内置全局助手', () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it('对外 MCP 全工具验收脚本的 EXPECTED_TOOL_NAMES 与能力清单逐项一致（防验收清单漂移）', () => {
+  it('统一对外 MCP 全工具验收脚本的 EXPECTED_TOOL_NAMES 与 externalCapabilities 逐项一致（防验收清单漂移）', () => {
     const source = readFileSync(join(process.cwd(), 'scripts', 'test', 'mcp-opencode-acceptance.mjs'), 'utf-8')
     const block = /const EXPECTED_TOOL_NAMES = \[([\s\S]*?)\n\]/.exec(source)
     expect(block, '验收脚本缺少 EXPECTED_TOOL_NAMES 清单块').not.toBeNull()
     const names = [...block![1].matchAll(/'([^']+)'/g)].map(match => match[1])
-    expect(names.sort()).toEqual(workspaceCapabilities.map(capability => capability.name).sort())
+    expect(new Set(names).size, '验收清单工具名不得重复').toBe(names.length)
+    const unified = externalCapabilities.map(capability => capability.name)
+    expect(new Set(unified).size, '统一 MCP 工具名不得重复').toBe(unified.length)
+    expect(names.sort()).toEqual([...unified].sort())
+    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'generate_image', 'list_versions', 'read_version_diff', 'rollback_version']) {
+      expect(names, `统一 MCP 验收清单不得包含 ${forbidden}`).not.toContain(forbidden)
+      expect(unified, `统一 MCP 能力清单不得包含 ${forbidden}`).not.toContain(forbidden)
+    }
   })
 })

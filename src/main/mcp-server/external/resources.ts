@@ -39,26 +39,33 @@ export function registerExternalResources(server: McpServer): void {
     'format-overview',
     'inkmind://formats',
     { title: '格式规范总览', description: '全部可创建格式的规范与创建位置', mimeType: 'application/json' },
-    async (uri) => text(uri.toString(), JSON.stringify({ kinds: formatSpecKinds, specs: formatSpecKinds.map(kind => formatSpec(kind)) }, null, 2), 'application/json'),
+    async (uri) => {
+      const root = await workspaceRoot()
+      return text(uri.toString(), JSON.stringify({ kinds: formatSpecKinds, specs: formatSpecKinds.map(kind => formatSpec(kind, { novelPath: root })) }, null, 2), 'application/json')
+    },
   )
 
   server.registerResource(
     'format-spec',
     new ResourceTemplate('inkmind://formats/{kind}', {
-      list: async () => ({
-        resources: formatSpecKinds.map(kind => ({
-          uri: `inkmind://formats/${kind}`,
-          name: kind,
-          description: formatSpec(kind).title,
-          mimeType: 'application/json',
-        })),
-      }),
+      list: async () => {
+        const root = await workspaceRoot()
+        return {
+          resources: formatSpecKinds.map(kind => ({
+            uri: `inkmind://formats/${kind}`,
+            name: kind,
+            description: formatSpec(kind, { novelPath: root }).title,
+            mimeType: 'application/json',
+          })),
+        }
+      },
     }),
     { title: '单个格式规范', description: '按 kind 返回 schema/example/目标目录/校验方式', mimeType: 'application/json' },
     async (uri, variables) => {
       const kind = String(variables.kind ?? '')
       if (!formatSpecKinds.includes(kind as FormatSpecKind)) throw new Error(`未知格式：${kind}`)
-      return text(uri.toString(), JSON.stringify(formatSpec(kind as FormatSpecKind), null, 2), 'application/json')
+      const root = await workspaceRoot()
+      return text(uri.toString(), JSON.stringify(formatSpec(kind as FormatSpecKind, { novelPath: root }), null, 2), 'application/json')
     },
   )
 

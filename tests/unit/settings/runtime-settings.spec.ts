@@ -366,40 +366,38 @@ describe('文件通道（宿主唯一读写入口）', () => {
     expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('顶层形状非法'))
   })
 
-  // ── 对外 MCP 服务设置（启停意图 + 运行模式 + 接入认证；出厂缺省关闭/internal/要求令牌）──
+  // ── 对外 MCP 服务设置（启停意图 + 接入认证；出厂缺省关闭/要求令牌，无模式之分）──
   describe('对外 MCP 服务设置段', () => {
     const ns = C().mcpServer.settingsNamespace
 
-    it('出厂缺省为关闭 + internal + 要求令牌：段缺失时按缺省裁决且不写盘（未手动开启过就不占端口）', async () => {
+    it('出厂缺省为关闭 + 要求令牌：段缺失时按缺省裁决且不写盘（未手动开启过就不占端口）', async () => {
       expect(C().mcpServer.defaultEnabled).toBe(false)
-      expect(C().mcpServer.defaultMode).toBe('internal')
       expect(C().mcpServer.defaultRequireAuth).toBe(true)
-      expect(await getMcpServerSettings()).toEqual({ enabled: false, mode: 'internal', requireAuth: true })
+      expect(await getMcpServerSettings()).toEqual({ enabled: false, requireAuth: true })
       expect(existsSync(await settingsFilePath())).toBe(false)
     })
 
-    it('写入启停/模式/认证后往返一致，且只动本段（不碰 MCP 服务器段与其他段）', async () => {
+    it('旧配置遗留的 mode 字段被忽略；写入启停/认证后往返一致，且只动本段（不碰 MCP 服务器段与其他段）', async () => {
       const path = await settingsFilePath()
-      await writeFile(path, YAML.stringify({ 'other-ns': { keep: true }, [mcpNamespace()]: { servers: { s1: { command: 'node' } } } }), 'utf-8')
+      await writeFile(path, YAML.stringify({ 'other-ns': { keep: true }, [mcpNamespace()]: { servers: { s1: { command: 'node' } } }, [ns]: { mode: 'internal' } }), 'utf-8')
 
-      await saveMcpServerSettings({ enabled: true, mode: 'external', requireAuth: false })
+      await saveMcpServerSettings({ enabled: true, requireAuth: false })
 
-      expect(await getMcpServerSettings()).toEqual({ enabled: true, mode: 'external', requireAuth: false })
+      expect(await getMcpServerSettings()).toEqual({ enabled: true, requireAuth: false })
       const doc = await readYamlFile()
-      expect(doc?.[ns]).toEqual({ enabled: true, mode: 'external', requireAuth: false })
+      expect(doc?.[ns]).toEqual({ enabled: true, requireAuth: false, mode: 'internal' })
       expect(doc?.['other-ns']).toEqual({ keep: true })
       expect(await getMcpServers()).toEqual({ s1: { command: 'node' } })
 
       await saveMcpServerSettings({ enabled: false })
-      expect(await getMcpServerSettings()).toEqual({ enabled: false, mode: 'external', requireAuth: false })
+      expect(await getMcpServerSettings()).toEqual({ enabled: false, requireAuth: false })
     })
 
-    it('形状非法（非布尔/非法模式/非布尔认证）按出厂缺省裁决并留痕，不把非法值当开启或免认证', async () => {
-      await writeYamlDoc([`${ns}:`, '  enabled: "yes"', '  mode: both', '  requireAuth: "no"', ''].join('\n'))
+    it('形状非法（非布尔启停/非布尔认证）按出厂缺省裁决并留痕，不把非法值当开启或免认证', async () => {
+      await writeYamlDoc([`${ns}:`, '  enabled: "yes"', '  requireAuth: "no"', ''].join('\n'))
 
-      expect(await getMcpServerSettings()).toEqual({ enabled: false, mode: 'internal', requireAuth: true })
+      expect(await getMcpServerSettings()).toEqual({ enabled: false, requireAuth: true })
       expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('启停意图形状非法'))
-      expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('模式形状非法'))
       expect(h.writeLog).toHaveBeenCalledWith('error', 'main', expect.stringContaining('认证开关形状非法'))
     })
 

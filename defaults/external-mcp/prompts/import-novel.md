@@ -53,7 +53,7 @@ import_place({ "novelId": 导入置备返回的 novelId, "planPath": "C:\\...\\�
 - 程序按行区间取原文、装配正文、逐条回读校验。
 - 回执只给 `chapterCount` / `designCount` / `failed` / `rejections` / `holes`；完整台账在回执的 `ledgerPath`，需要逐条核对时用你自己的文件工具读取。
 - 回执有 `failed` / `rejections` 时：先修计划再重跑；**不要手写改正文冒充搬运结果**。
-- 外部模式搬运**不写版本历史**。
+- MCP 搬运**不写版本历史**。
 - 搬运校验台账 `搬运校验.json` 保留。
 
 ## 第 4 步：补设计层（可选）
