@@ -1,19 +1,20 @@
-// 对外 MCP 服务真验收脚本（opencode 视角 + 官方 SDK 客户端）：
+// 统一 MCP 服务真验收脚本（opencode 视角 + 官方 SDK 客户端）：
 //
-// 职责：对一个**已在运行**的墨灵对外 MCP 服务（Streamable HTTP + Bearer 令牌）逐个调用
-// 全部对外工具，产出机器可读的验收报告（JSON）。任何工具调用失败即整脚本失败退出码 1。
+// 职责：对一个**已在运行**的墨灵统一 MCP 服务（Streamable HTTP + Bearer 令牌）逐个调用
+// 全部 63 个工具，产出机器可读的验收报告（JSON）。任何工具调用失败即整脚本失败退出码 1。
 //
 // 两段验收：
 //   1) opencode 连接面：跑 `opencode mcp list`，确认本项目 opencode.json 里配置的
 //      inkmind 服务器状态为 connected（配置口径见仓库根 opencode.json；
 //      令牌经 {env:INKMIND_MCP_TOKEN} 注入，绝不写进配置文件）。
-//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部对外工具（47 个），
-//      覆盖读、写、章节事务、代理对话、导入、版本历史与自服务（设置/代理/技能/插件/治理）全族。
-//      generate_image 在未配置图像模型的环境下显式记为 skipped（不得伪造通过）；
-//      设置 INKMIND_MCP_REQUIRE_IMAGE=1 可要求图像生成也必须真实成功。
+//   2) 工具功能面：经官方 @modelcontextprotocol/sdk 客户端逐个调用全部统一工具（63 个），
+//      覆盖工作空间任意文件/目录 CRUD、记忆读写、代理/工具/技能/插件/设置目录、
+//      作品布局与格式规范、章节事务与导入编排全族，并递归校验所有回执路径为完整绝对路径。
+//      统一服务不提供内置模型对话、图像生成或版本历史工具，清单中不得出现这些名字。
 //
-// 副作用：会创建验收用作品/章节/技能/插件/草稿与导入原稿，修改写作/应用/MCP 设置（结束时恢复能恢复的部分）。
-// 因此必须显式传 `--allow-side-effects`，并且只可在一次性工作空间（如 E2E 临时工作空间）运行。
+// 副作用：会创建验收用作品/章节/技能/插件/临时文件与导入原稿，修改写作/应用/MCP 设置与记忆
+// （结束时恢复能恢复的部分）。因此必须显式传 `--allow-side-effects`，
+// 并且只可在一次性工作空间（如 E2E 临时工作空间）运行。
 //
 // 用法（入参可用环境变量给）：
 //   INKMIND_MCP_URL=http://127.0.0.1:31415/mcp INKMIND_MCP_TOKEN=<令牌> \
@@ -26,7 +27,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -46,21 +47,34 @@ function findRepoRoot(start) {
 }
 const ROOT = findRepoRoot(APP_ROOT)
 const URL_ = process.env.INKMIND_MCP_URL ?? 'http://127.0.0.1:31415/mcp'
-/** 对外 MCP（内部模式）必须暴露的全量工具清单（workspaceCapabilities 单一真源，47 个） */
+/** 统一 MCP 单一真源：63 个工具一个都不能少、也不能多 */
 const EXPECTED_TOOL_NAMES = [
-  'list_novels', 'list_files', 'list_novel_files', 'read_file', 'write_file',
-  'list_agents', 'chat', 'chat_status', 'chat_abort',
+  // 作品、布局与规范（22）
+  'list_novels', 'resolve_novel', 'create_novel', 'create_screenplay',
+  'get_workspace_layout', 'get_novel_layout', 'get_writing_params',
+  'list_novel_files', 'plan_chapter', 'get_format_spec', 'read_character_graph',
+  'validate_file', 'inspect_body', 'count_words', 'book_stats', 'check_body_text',
+  'get_instructions', 'get_workflow', 'list_skills', 'read_skill_file',
+  'run_skill_script', 'export_script',
+  // 工作空间任意文件与目录能力（9）
+  'stat_path', 'list_directory', 'read_file', 'write_file', 'create_directory',
+  'delete_path', 'move_path', 'copy_path', 'search_files',
+  // 记忆、软件目录与设置（20）
+  'get_memory', 'set_memory', 'list_agents', 'get_agent', 'list_tools',
+  'save_custom_agent', 'delete_custom_agent', 'update_tool_bindings',
+  'list_all_skills', 'create_skill', 'list_plugins', 'install_plugin',
+  'remove_plugin', 'manage_skills', 'get_settings', 'set_setting',
+  'update_app_settings', 'update_mcp_config', 'get_mcp_server_status',
+  'set_mcp_server_enabled',
+  // 导入编排与确定性创作事务（12）
+  'import_novel', 'import_place', 'import_finish', 'script',
+  'chapter_write', 'chapter_patch', 'chapter_begin', 'chapter_append',
+  'chapter_commit', 'chapter_abort', 'check_chapter_titles', 'rename_scan',
+]
+/** 统一 MCP 绝不暴露内置模型/代理对话/图像生成/版本历史能力 */
+const FORBIDDEN_TOOL_NAMES = [
+  'chat', 'chat_status', 'chat_abort', 'generate_image',
   'list_versions', 'read_version_diff', 'rollback_version',
-  'get_writing_params', 'get_settings', 'set_setting',
-  'list_custom_agents', 'save_custom_agent', 'delete_custom_agent',
-  'list_skills', 'read_skill_file', 'create_skill',
-  'list_plugins', 'install_plugin', 'remove_plugin',
-  'create_novel', 'create_screenplay', 'update_tool_bindings',
-  'script',
-  'chapter_write', 'chapter_patch', 'chapter_begin', 'chapter_append', 'chapter_commit', 'chapter_abort',
-  'generate_image', 'count_words', 'inspect_body', 'check_chapter_titles', 'save_draft', 'run_skill_script', 'rename_scan',
-  'import_novel', 'import_place', 'import_finish',
-  'update_app_settings', 'update_mcp_config', 'manage_skills',
 ]
 const TOKEN = process.env.INKMIND_MCP_TOKEN ?? ''
 const ARGS = process.argv.slice(2)
@@ -69,11 +83,11 @@ const REPORT_PATH = jsonIndex >= 0 ? ARGS[jsonIndex + 1] : ''
 const ALLOW_SIDE_EFFECTS = ARGS.includes('--allow-side-effects')
 
 if (!TOKEN) {
-  console.error('[mcp-acceptance] 缺少 INKMIND_MCP_TOKEN（墨灵设置页「对外 MCP 服务」的接入令牌）')
+  console.error('[mcp-acceptance] 缺少 INKMIND_MCP_TOKEN（墨灵设置页「MCP 服务」的接入令牌）')
   process.exit(2)
 }
 if (!ALLOW_SIDE_EFFECTS) {
-  console.error('[mcp-acceptance] 该验收会创建作品/章节/技能/插件/草稿/导入原稿并修改设置；请在一次性工作空间运行并显式传 --allow-side-effects')
+  console.error('[mcp-acceptance] 该验收会创建作品/章节/技能/插件/临时文件并修改设置与记忆；请在一次性工作空间运行并显式传 --allow-side-effects')
   process.exit(2)
 }
 
@@ -99,6 +113,27 @@ function toolJson(result) {
 function errorText(result) {
   const message = toolText(result)
   return message.length > 400 ? `${message.slice(0, 400)}…` : message
+}
+
+/** 递归断言回执中所有路径字段都是完整绝对路径（技能包内脚本声明除外） */
+const PATH_KEY_PATTERN = /(?:[Aa]bsPath|PathAbs|DirAbs|workspaceRoot|settingsAbsPath|appConfigAbsPath|pluginDir|skillsDir|tempDir|InstructionsPath|importArchiveDir|settingsPath|^path$|^filePath$|^dir$|^cwd$|^sourceArchiveDir$|^candidateFile$|^planFile$|^outputPath$)/
+function assertAbsolutePaths(value, parentKey = '', trail = '$') {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertAbsolutePaths(item, parentKey, `${trail}[${index}]`))
+    return
+  }
+  if (!value || typeof value !== 'object') return
+  for (const [key, item] of Object.entries(value)) {
+    const path = `${trail}.${key}`
+    if (typeof item === 'string' && PATH_KEY_PATTERN.test(key)) {
+      // 技能脚本声明的 path 是技能包内相对路径（如 scripts/echo.mjs），不是工作空间路径
+      const isSkillScriptDeclaration = key === 'path' && parentKey === 'scripts'
+      if (!isSkillScriptDeclaration && item.trim() && !item.includes('\n') && !isAbsolute(item)) {
+        throw new Error(`${path} 必须是完整绝对路径，实际=${item}`)
+      }
+    }
+    assertAbsolutePaths(item, key, path)
+  }
 }
 
 /**
@@ -231,18 +266,15 @@ await client.connect(transport)
 
 const { tools } = await client.listTools()
 const toolNames = tools.map(tool => tool.name)
-console.log(`[mcp-acceptance] 已连接 ${URL_}，工具清单（${toolNames.length} 个）：${toolNames.join('、')}`)
+console.log(`[mcp-acceptance] 已连接 ${URL_}，统一工具清单（${toolNames.length} 个）：${toolNames.join('、')}`)
 
-/** 验收结果（逐工具一条） */
+/** 验收结果（逐工具一条；同一工具多次调用会追加多条，覆盖判定按工具名去重） */
 const results = []
-/** 诊断快照（失败时随报告落盘：定位卡在哪一步用） */
-const diagnostics = { lastChatStatus: null }
 /** 本次运行唯一后缀：夹具 ID 不覆盖用户既有自定义代理/技能/插件同名条目 */
 const RUN_TAG = Date.now().toString(36)
 const CUSTOM_AGENT_ID = `mcp-acceptance-agent-${RUN_TAG}`
 const SKILL_ID = `mcp-acceptance-skill-${RUN_TAG}`
 const GOV_SKILL_ID = `mcp-acceptance-gov-${RUN_TAG}`
-const DRAFT_NAME = `mcp-acceptance-draft-${RUN_TAG}`
 const PLUGIN_NAME = `mcp-acceptance-demo-${RUN_TAG}`
 const MCP_DEMO_SERVER = `mcp-acceptance-demo-${RUN_TAG}`
 /** 持久副作用台账：成功创建/修改即登记，无论主流程成败都在 finally 中清理/恢复 */
@@ -258,8 +290,11 @@ const sideEffects = {
   previousWriting: null,
   appSettingsChanged: false,
   mcpConfigChanged: false,
-  chatTaskId: '',
-  chatAborted: false,
+  globalMemoryChanged: false,
+  previousGlobalMemory: '',
+  projectMemoryChanged: false,
+  projectMemoryNovelId: '',
+  previousProjectMemory: '',
   importSourceDir: '',
 }
 const cleanupFailures = []
@@ -270,10 +305,6 @@ try {
 } catch (error) {
   console.warn(`[mcp-acceptance] 读取出厂常量失败（应用设置恢复将不可用）：${error instanceof Error ? error.message : String(error)}`)
 }
-const IMAGE_NOT_CONFIGURED_MESSAGES = [
-  factoryConstants?.imageGeneration?.notConfiguredMessage,
-  factoryConstants?.imageGeneration?.noDefaultModelMessage,
-].filter((value) => typeof value === 'string' && value)
 
 /** 原始工具调用（清理阶段用：不经 call 记账，错误交调用方记录为清理失败） */
 async function rawToolCall(name, args) {
@@ -307,12 +338,6 @@ async function cleanupSideEffects() {
       cleanupFailures.push(`${label}：${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  if (sideEffects.chatTaskId && !sideEffects.chatAborted) {
-    await attempt('恢复 chat 任务', async () => {
-      await rawToolCall('chat_abort', { taskId: sideEffects.chatTaskId })
-      sideEffects.chatAborted = true
-    })
-  }
   if (sideEffects.customAgentCreated && !sideEffects.customAgentDeleted) {
     await attempt('删除自定义代理', async () => {
       await rawToolCall('delete_custom_agent', { id: sideEffects.customAgentId })
@@ -341,8 +366,22 @@ async function cleanupSideEffects() {
         : await defaultChapterWordsValue()
       if (!previous) throw new Error('无法确定原 chapterWords 缺省值，无法恢复 writing 设置')
       const payload = await rawToolCall('set_setting', { namespace: 'writing', section: { chapterWords: previous } })
-      if (payload?.success !== true) throw new Error('set_setting 恢复未回执 success')
+      if (payload?.ok !== true) throw new Error('set_setting 恢复未回执 ok')
       sideEffects.writingChanged = false
+    })
+  }
+  if (sideEffects.globalMemoryChanged) {
+    await attempt('恢复全局记忆', async () => {
+      await rawToolCall('set_memory', { scope: 'global', content: sideEffects.previousGlobalMemory })
+      sideEffects.globalMemoryChanged = false
+    })
+  }
+  if (sideEffects.projectMemoryChanged) {
+    await attempt('恢复项目记忆', async () => {
+      await rawToolCall('set_memory', {
+        scope: 'project', novelId: sideEffects.projectMemoryNovelId, content: sideEffects.previousProjectMemory,
+      })
+      sideEffects.projectMemoryChanged = false
     })
   }
   if (sideEffects.appSettingsChanged) {
@@ -368,14 +407,13 @@ async function cleanupSideEffects() {
     })
   }
   if (sideEffects.workspaceRoot) {
-    await attempt('清理验收临时文件与灵感草稿', async () => {
+    await attempt('清理验收临时目录', async () => {
       await rm(join(sideEffects.workspaceRoot, '临时', 'mcp-acceptance'), { recursive: true, force: true })
-      await rm(join(sideEffects.workspaceRoot, '.inkmind', 'global-assistant', 'drafts', DRAFT_NAME), { recursive: true, force: true })
     })
   }
 }
 /**
- * 调一个工具并记账。
+ * 调一个工具并记账；自动递归校验回执中的全部路径字段为绝对路径。
  * @param name 工具名
  * @param args 入参
  * @param check 断言函数：抛错即该工具判失败
@@ -392,6 +430,7 @@ async function call(name, args, check) {
       return null
     }
     const payload = toolJson(result)
+    assertAbsolutePaths(payload, '', `${name}$`)
     if (check) check(payload, result)
     results.push({ name, ok: true, summary: summarize(payload) })
     return payload
@@ -408,283 +447,286 @@ function summarize(payload) {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text
 }
 
+const SCRIPT_SAMPLE = `〔集〕第1集 夜雨
+
+场1 内景 老宅书房 夜
+人物：沈砚
+
+△ 雨点砸在窗棂上。
+
+沈砚：把灯点上。
+`
+
 // ── 主流程（失败也落报告：诊断快照随报告出，便于定位卡在哪一步）──────────────
 let failure = null
 try {
-  // ── 夹具：先落一份可读写的文件与一本书（后续工具都以它们为入参）─────────────
-  // 落点取工作空间根的临时目录（AGENTS.md 约定的临时文件落点；父目录由写入车道按需创建）
-  const fixturePath = '临时/mcp-acceptance/说明.txt'
-  const fixtureContent = `墨灵对外 MCP 验收夹具\n生成于：${new Date().toISOString()}\n`
-  await call('write_file', { path: fixturePath, content: fixtureContent }, (payload) => {
-    if (!payload?.filePath) throw new Error(`write_file 未回执文件路径：${JSON.stringify(payload)}`)
+  // ── 一、工作空间布局与作品清单（路径全部来自 MCP 回执）──────────────────────
+  const layout = await call('get_workspace_layout', {}, (payload) => {
+    if (!isAbsolute(String(payload?.workspaceRoot))) throw new Error('get_workspace_layout 未回执绝对 workspaceRoot')
   })
+  const root = String(layout?.workspaceRoot ?? '')
+  if (!root) throw new Error('无法从 get_workspace_layout 获得工作空间绝对路径')
+  sideEffects.workspaceRoot = root
 
   const createdNovel = await call('create_novel', { name: 'MCP 验收用书', author: '验收' }, (payload) => {
-    if (!payload?.id) throw new Error(`create_novel 未回执小说 id：${JSON.stringify(payload)}`)
+    if (!payload?.novelId) throw new Error(`create_novel 未回执 novelId：${JSON.stringify(payload)}`)
   })
-  const novelId = createdNovel?.id ?? ''
-  if (typeof createdNovel?.path === 'string' && createdNovel.path) sideEffects.workspaceRoot = dirname(createdNovel.path)
+  const novelId = String(createdNovel?.novelId ?? '')
+  const createdScreenplay = await call('create_screenplay', { name: 'MCP 验收剧本', author: '验收' }, (payload) => {
+    if (!payload?.novelId || payload?.kind !== 'screenplay') throw new Error(`create_screenplay 回执无效：${JSON.stringify(payload)}`)
+  })
+  const screenplayId = String(createdScreenplay?.novelId ?? '')
+  if (!novelId || !screenplayId) throw new Error('创建小说/剧本失败，后续工具无法执行')
 
-  // ── 一、清单与文件面 ──────────────────────────────────────────────────────
   await call('list_novels', {}, (payload) => {
     if (!Array.isArray(payload)) throw new Error('list_novels 未回执数组')
   })
-  await call('list_files', { path: '' }, (payload) => {
-    if (!Array.isArray(payload?.entries)) throw new Error('list_files 未回执条目数组')
+  await call('resolve_novel', { query: novelId }, (payload) => {
+    if (!payload?.novelId && !Array.isArray(payload?.matches)) throw new Error(`resolve_novel 回执无效：${JSON.stringify(payload)}`)
   })
-  if (novelId) {
-    await call('list_novel_files', { novelId }, (payload) => {
-      if (!Array.isArray(payload?.files)) throw new Error('list_novel_files 未回执文件数组')
-    })
-  }
-  await call('read_file', { path: fixturePath }, (payload) => {
-    if (!String(payload?.content ?? '').includes('墨灵对外 MCP 验收夹具')) throw new Error('read_file 内容与写入不一致')
+  await call('get_novel_layout', { novelId }, (payload) => {
+    if (!payload?.novelId) throw new Error('get_novel_layout 未回执 novelId')
+  })
+  await call('get_writing_params', { novelId }, (payload) => {
+    const range = payload?.params?.['novel.chapterWords']
+    if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' || range.unit !== 'word' || !range.source) {
+      throw new Error(`get_writing_params 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  await call('list_novel_files', { novelId }, (payload) => {
+    if (!Array.isArray(payload?.files) || !payload.files.every(item => isAbsolute(String(item.absPath)))) {
+      throw new Error('list_novel_files 未回执绝对路径文件数组')
+    }
+  })
+  const plan = await call('plan_chapter', { novelId, title: '风起时', chapterNumber: 1 }, (payload) => {
+    if (!isAbsolute(String(payload?.chapter?.absPath))) throw new Error('plan_chapter 未回执绝对 chapter.absPath')
+  })
+  const chapterAbs = String(plan?.chapter?.absPath ?? '')
+  const format = await call('get_format_spec', { kind: 'mindmap', novelId, purpose: 'worldview', name: '力量体系' }, (payload) => {
+    if (!isAbsolute(String(payload?.target?.dirAbs)) || !isAbsolute(String(payload?.target?.examplePathAbs))) {
+      throw new Error('get_format_spec 未回执绝对目标目录与示例路径')
+    }
+  })
+  const formatExampleAbs = String(format?.target?.examplePathAbs ?? '')
+  await call('read_character_graph', { novelId })
+  await call('get_instructions', { novelId }, (payload) => {
+    if (!isAbsolute(String(payload?.project?.path ?? payload?.global?.path))) {
+      throw new Error('get_instructions 未回执绝对指令路径')
+    }
+  })
+  await call('get_workflow', { workflow: 'inkmind_select_novel' })
+  await call('check_chapter_titles', { novelId }, (payload) => {
+    if (payload?.scope !== 'all' || payload?.hasDuplicates !== false) {
+      throw new Error(`check_chapter_titles 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  await call('rename_scan', { novelId, oldName: '不存在的人物' })
+
+  // ── 二、工作空间任意文件/目录完整 CRUD（全程绝对路径）─────────────────────────
+  const fixtureDir = join(root, '临时', 'mcp-acceptance')
+  const fixtureAbs = join(fixtureDir, '说明.txt')
+  const fixtureContent = `墨灵统一 MCP 验收夹具\n生成于：${new Date().toISOString()}\n`
+  await call('create_directory', { path: fixtureDir }, (payload) => {
+    if (payload?.absPath !== fixtureDir) throw new Error(`create_directory 路径不符：${JSON.stringify(payload)}`)
+  })
+  await call('write_file', { path: fixtureAbs, content: fixtureContent }, (payload) => {
+    if (payload?.absPath !== fixtureAbs) throw new Error(`write_file 未回执绝对 absPath：${JSON.stringify(payload)}`)
+  })
+  await call('write_file', { path: fixtureAbs, content: '追加行\n', append: true }, (payload) => {
+    if (payload?.appended !== true) throw new Error(`write_file(append) 回执无效：${JSON.stringify(payload)}`)
+  })
+  const binAbs = join(fixtureDir, 'binary.dat')
+  await call('write_file', {
+    path: binAbs, content: Buffer.from([0, 1, 2, 255]).toString('base64'), encoding: 'base64',
+  })
+  await call('stat_path', { path: fixtureAbs }, (payload) => {
+    if (payload?.absPath !== fixtureAbs || !(payload?.bytes > 0)) throw new Error(`stat_path 回执无效：${JSON.stringify(payload)}`)
+  })
+  await call('read_file', { path: fixtureAbs }, (payload) => {
+    if (!String(payload?.content ?? '').includes('墨灵统一 MCP 验收夹具') || !String(payload?.content ?? '').includes('追加行')) {
+      throw new Error('read_file 内容与写入不一致')
+    }
+  })
+  await call('read_file', { path: fixtureAbs, startLine: 2, lineCount: 1 })
+  await call('read_file', { path: binAbs, encoding: 'base64' }, (payload) => {
+    if (!Buffer.from(String(payload?.content ?? ''), 'base64').equals(Buffer.from([0, 1, 2, 255]))) {
+      throw new Error('read_file(base64) 内容与写入不一致')
+    }
+  })
+  await call('list_directory', { path: fixtureDir, recursive: true }, (payload) => {
+    if (!Array.isArray(payload?.entries) || !payload.entries.some(item => item.absPath === fixtureAbs)) {
+      throw new Error('list_directory 未列出写入的夹具文件')
+    }
+  })
+  await call('search_files', { path: fixtureDir, query: '追加行', includeContent: true }, (payload) => {
+    if (!Array.isArray(payload?.hits) || !payload.hits.some(item => item.absPath === fixtureAbs)) {
+      throw new Error('search_files 未命中夹具内容')
+    }
+  })
+  const copiedAbs = join(fixtureDir, '副本.txt')
+  await call('copy_path', { from: fixtureAbs, to: copiedAbs }, (payload) => {
+    if (payload?.toAbsPath !== copiedAbs) throw new Error(`copy_path 未回执绝对 toAbsPath：${JSON.stringify(payload)}`)
+  })
+  const movedAbs = join(fixtureDir, '已移动.txt')
+  await call('move_path', { from: copiedAbs, to: movedAbs }, (payload) => {
+    if (payload?.fromAbsPath !== copiedAbs || payload?.toAbsPath !== movedAbs) {
+      throw new Error(`move_path 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  await call('delete_path', { path: movedAbs }, (payload) => {
+    if (payload?.absPath !== movedAbs) throw new Error(`delete_path 回执无效：${JSON.stringify(payload)}`)
   })
 
-  // ── 创作事务面：章节整章写入 / 区间修补 / 草稿事务 / 统计体检 / 标题查重 / 改名扫描 / 草稿 / 生图 ──
-  if (novelId) {
-    const chapterPath = '正文/0001-风起时.txt'
-    const chapterContent = [
-      '风起时',
-      '山雨欲来，村口的老槐树在风里轻轻摇晃。',
-      '少年握紧手中的木剑，抬头望向远处的山路。',
-    ].join('\n')
-    await call('chapter_write', { novelId, file_path: chapterPath, content: chapterContent }, (payload) => {
-      if (typeof payload?.filePath !== 'string' || !payload.filePath.endsWith('0001-风起时.txt')) {
-        throw new Error(`chapter_write 未回执目标路径：${JSON.stringify(payload)}`)
-      }
-      if (!(payload.words > 0) || !(payload.blocks >= 1)) throw new Error(`chapter_write 字数/段落回执无效：${JSON.stringify(payload)}`)
-    })
-    await call('chapter_patch', {
-      novelId,
-      file_path: chapterPath,
-      patches: [{ start_line: 3, end_line: 3, text: '山雨欲来，村口的老槐树在风中摇晃，叶子落了一地。' }],
+  // ── 三、格式校验、统计与体检 ────────────────────────────────────────────────
+  if (formatExampleAbs) {
+    await call('write_file', { path: formatExampleAbs, content: `${JSON.stringify(format?.example ?? {}, null, 2)}\n` })
+    await call('validate_file', { path: formatExampleAbs, kind: 'mindmap' })
+  }
+  await call('inspect_body', { path: fixtureAbs, mode: 'format' })
+  await call('count_words', { path: fixtureAbs })
+  await call('book_stats', { novelId })
+  if (chapterAbs) {
+    await call('check_body_text', { path: chapterAbs, content: '风起时\n第一段正文。\n' })
+  }
+
+  // ── 四、章节事务与剧本事务/导出 ─────────────────────────────────────────────
+  const chapterRel = '正文/0002-风起后续.txt'
+  const chapterContent = [
+    '风起后续',
+    '山雨欲来，村口的老槐树在风里轻轻摇晃。',
+    '少年握紧手中的木剑，抬头望向远处的山路。',
+  ].join('\n')
+  await call('chapter_write', { novelId, file_path: chapterRel, content: chapterContent }, (payload) => {
+    if (!isAbsolute(String(payload?.filePath)) || !(payload?.words > 0) || !(payload?.blocks >= 1)) {
+      throw new Error(`chapter_write 回执无效：${JSON.stringify(payload)}`)
+    }
+  })
+  await call('chapter_patch', {
+    novelId, file_path: chapterRel,
+    patches: [{ start_line: 3, end_line: 3, text: '山雨欲来，村口的老槐树在风中摇晃，叶子落了一地。' }],
+  }, (payload) => {
+    if (payload?.patched !== 1 || !(payload?.words > 0)) throw new Error(`chapter_patch 回执无效：${JSON.stringify(payload)}`)
+  })
+  const draft = await call('chapter_begin', { novelId, file_path: '正文/0003-回声.txt' }, (payload) => {
+    if (!payload?.draftId) throw new Error(`chapter_begin 未回执 draftId：${JSON.stringify(payload)}`)
+  })
+  if (draft?.draftId) {
+    await call('chapter_append', {
+      draftId: draft.draftId,
+      blocks: ['回声', '夜色渐深，巷口只剩一盏昏黄的灯。', '她放轻脚步，沿着墙根慢慢向前走。'],
     }, (payload) => {
-      if (payload?.patched !== 1 || !(payload.words > 0)) throw new Error(`chapter_patch 回执无效：${JSON.stringify(payload)}`)
+      if (payload?.accepted !== 3 || payload?.rejected !== 0) throw new Error(`chapter_append 回执无效：${JSON.stringify(payload)}`)
     })
-
-    const draft = await call('chapter_begin', { novelId, file_path: '正文/0002-回声.txt' }, (payload) => {
-      if (typeof payload?.draftId !== 'string' || !payload.draftId) throw new Error(`chapter_begin 未回执 draftId：${JSON.stringify(payload)}`)
+    await call('chapter_commit', { draftId: draft.draftId }, (payload) => {
+      if (!isAbsolute(String(payload?.filePath)) || !(payload?.words > 0)) throw new Error(`chapter_commit 回执无效：${JSON.stringify(payload)}`)
     })
-    if (draft?.draftId) {
-      await call('chapter_append', {
-        draftId: draft.draftId,
-        blocks: ['回声', '夜色渐深，巷口只剩一盏昏黄的灯。', '她放轻脚步，沿着墙根慢慢向前走。'],
-      }, (payload) => {
-        if (payload?.accepted !== 3 || payload?.rejected !== 0) throw new Error(`chapter_append 段落回执无效：${JSON.stringify(payload)}`)
-      })
-      await call('chapter_commit', { draftId: draft.draftId }, (payload) => {
-        if (typeof payload?.filePath !== 'string' || !(payload.words > 0)) throw new Error(`chapter_commit 回执无效：${JSON.stringify(payload)}`)
-      })
-    }
-    const abortDraft = await call('chapter_begin', { novelId, file_path: '正文/0003-暂存.txt' }, (payload) => {
-      if (typeof payload?.draftId !== 'string' || !payload.draftId) throw new Error(`chapter_begin(abort) 未回执 draftId：${JSON.stringify(payload)}`)
-    })
-    if (abortDraft?.draftId) {
-      await call('chapter_abort', { draftId: abortDraft.draftId }, (payload) => {
-        if (payload?.aborted !== true || payload?.draftId !== abortDraft.draftId) throw new Error(`chapter_abort 回执无效：${JSON.stringify(payload)}`)
-      })
-    }
-
-    await call('get_writing_params', { novelId }, (payload) => {
-      const range = payload?.params?.['novel.chapterWords']
-      if (!range || typeof range.min !== 'number' || typeof range.max !== 'number' || range.unit !== 'word' || !range.source) {
-        throw new Error(`get_writing_params 回执无效：${JSON.stringify(payload)}`)
-      }
-    })
-    await call('count_words', { novelId, path: chapterPath }, (payload) => {
-      if (!(payload?.total > 0) || !Array.isArray(payload.files) || typeof payload.within !== 'boolean') {
-        throw new Error(`count_words 回执无效：${JSON.stringify(payload)}`)
-      }
-    })
-    await call('inspect_body', { novelId, paths: chapterPath, mode: 'format' }, (payload) => {
-      const file = Array.isArray(payload?.files) ? payload.files[0] : null
-      if (!file || file.error || !file.inspection) throw new Error(`inspect_body 回执无效：${JSON.stringify(payload)}`)
-    })
-    await call('check_chapter_titles', { novelId, scope: 'all' }, (payload) => {
-      if (payload?.scope !== 'all' || payload?.hasDuplicates !== false || !(payload?.total >= 2)) {
-        throw new Error(`check_chapter_titles 回执无效：${JSON.stringify(payload)}`)
-      }
-    })
-    await call('rename_scan', { novelId, oldName: '老槐树' }, (payload) => {
-      if (payload?.ok !== true || !(payload?.hitCount >= 1) || !Array.isArray(payload.hits)) {
-        throw new Error(`rename_scan 回执无效：${JSON.stringify(payload)}`)
-      }
-    })
-    // 图像生成：未配置图像模型时显式 skipped（不伪造通过）；配置后校验真实产出
-    try {
-      const result = await client.callTool({
-        name: 'generate_image',
-        arguments: { novelId, prompt: '水墨风格的山间小路与远山，色调清冷', cover_text: false, output_dir: '资料库/mcp-acceptance-image' },
-      })
-      if (result?.isError) {
-        const message = errorText(result)
-        if (IMAGE_NOT_CONFIGURED_MESSAGES.some(item => message.includes(item))) {
-          results.push({ name: 'generate_image', ok: true, skipped: true, reason: message })
-        } else {
-          results.push({ name: 'generate_image', ok: false, reason: message })
-        }
-      } else {
-        const payload = toolJson(result)
-        if (!Array.isArray(payload?.files) || payload.files.length === 0) throw new Error(`generate_image 未回执图片文件：${JSON.stringify(payload)}`)
-        results.push({ name: 'generate_image', ok: true, summary: summarize(payload) })
-      }
-    } catch (error) {
-      results.push({ name: 'generate_image', ok: false, reason: error instanceof Error ? error.message : String(error) })
-    }
   }
-  await call('save_draft', {
-    draftName: DRAFT_NAME,
-    fileName: '设定.md',
-    content: '# 验收草稿\n\n用于验证灵感草稿落盘与建书复制能力。\n',
+  const abortDraft = await call('chapter_begin', { novelId, file_path: '正文/0004-暂存.txt' })
+  if (abortDraft?.draftId) {
+    await call('chapter_abort', { draftId: abortDraft.draftId }, (payload) => {
+      if (payload?.aborted !== true) throw new Error(`chapter_abort 回执无效：${JSON.stringify(payload)}`)
+    })
+  }
+  const scriptRel = '剧本/0001-夜雨.script'
+  await call('script', { action: 'limits', novelId: screenplayId })
+  await call('script', { action: 'write', novelId: screenplayId, file_path: scriptRel, content: SCRIPT_SAMPLE }, (payload) => {
+    if (!isAbsolute(String(payload?.filePath))) throw new Error(`script write 未回执绝对 filePath：${JSON.stringify(payload)}`)
+  })
+  await call('script', { action: 'inspect', novelId: screenplayId, paths: scriptRel }, (payload) => {
+    const file = Array.isArray(payload?.files) ? payload.files[0] : null
+    if (!file || file.scenes !== 1 || !Array.isArray(file.issues)) throw new Error(`script inspect 回执无效：${JSON.stringify(payload)}`)
+  })
+  await call('export_script', {
+    novelId: screenplayId, format: 'txt', all: true, outputPath: join(fixtureDir, 'export.txt'),
   }, (payload) => {
-    if (payload?.ok !== true || !(payload?.chars > 0)) throw new Error(`save_draft 回执无效：${JSON.stringify(payload)}`)
+    if (!isAbsolute(String(payload?.path))) throw new Error(`export_script 未回执绝对 path：${JSON.stringify(payload)}`)
   })
 
-  // ── 剧本面：新建剧本项目（同时验证 drafts 复制草稿）并验证完整剧本元素经 script 写入/体检 ──
-  const screenplay = await call('create_screenplay', {
-    name: 'MCP 验收剧本',
-    author: '验收',
-    drafts: [{ draftName: DRAFT_NAME, fileName: '设定.md', targetPath: '设计/验收草稿设定.md' }],
-  }, (payload) => {
-    if (!payload?.id) throw new Error(`create_screenplay 未回执剧本 id：${JSON.stringify(payload)}`)
-    if (payload.kind !== 'screenplay') throw new Error(`create_screenplay 类型不符：${String(payload.kind)}`)
-    if (payload.draftsCopied !== 1) throw new Error(`create_screenplay drafts 未复制草稿：${JSON.stringify(payload)}`)
+  // ── 五、记忆读写（全局 + 项目）───────────────────────────────────────────────
+  const memoryBefore = await call('get_memory', { scope: 'all', novelId }, (payload) => {
+    if (!isAbsolute(String(payload?.global?.absPath ?? payload?.absPath))) throw new Error('get_memory 未回执绝对记忆路径')
   })
-  const screenplayId = screenplay?.id ?? ''
-  if (typeof screenplay?.path === 'string') {
-    const copied = await readFile(join(screenplay.path, '设计', '验收草稿设定.md'), 'utf8')
-    if (!copied.includes('验收草稿')) throw new Error('create_screenplay drafts 复制内容与草稿不一致')
-  }
-  if (screenplayId) {
-    // 剧本正文目录为 剧本/（与小说的 正文/ 隔离）
-    const scriptRel = '剧本/0001-完整元素.script'
-    const scriptContent = `〔集〕第1集 完整元素
+  sideEffects.previousGlobalMemory = String(memoryBefore?.global?.content ?? '')
+  sideEffects.previousProjectMemory = String(memoryBefore?.project?.content ?? '')
+  sideEffects.projectMemoryNovelId = novelId
+  const globalMem = await call('set_memory', { scope: 'global', content: '全局记忆验收内容' }, (payload) => {
+    if (!isAbsolute(String(payload?.absPath))) throw new Error(`set_memory 未回执绝对 absPath：${JSON.stringify(payload)}`)
+  })
+  if (globalMem) sideEffects.globalMemoryChanged = true
+  await call('get_memory', { scope: 'global' }, (payload) => {
+    if (!String(payload?.global?.content ?? '').includes('全局记忆验收内容')) throw new Error('全局记忆回读不一致')
+  })
+  const projectMem = await call('set_memory', { scope: 'project', novelId, content: '项目记忆验收内容' }, (payload) => {
+    if (!isAbsolute(String(payload?.absPath))) throw new Error(`set_memory(project) 未回执绝对 absPath：${JSON.stringify(payload)}`)
+  })
+  if (projectMem) sideEffects.projectMemoryChanged = true
+  await call('get_memory', { scope: 'project', novelId }, (payload) => {
+    if (!String(payload?.project?.content ?? '').includes('项目记忆验收内容')) throw new Error('项目记忆回读不一致')
+  })
 
-场1 闪回 内景 老宅书房 夜
-人物：沈砚、管家
-> 灯影摇晃。
-> 门开了一条缝。
-沈砚（画外音）：把灯点上。
-（停顿）
-旁白：三年前，这座宅子还亮着灯。
-字幕：三年后
-音效：雷声
-音乐：钢琴渐入
-镜头：特写 掌心断木屑
--> 外景 街道 日
-`
-    await call('script', { action: 'write', novelId: screenplayId, file_path: scriptRel, content: scriptContent }, (payload) => {
-      if (!payload?.filePath) throw new Error(`script write 未回执 filePath：${JSON.stringify(payload)}`)
-    })
-    await call('script', { action: 'inspect', novelId: screenplayId, paths: scriptRel }, (payload) => {
-      const file = Array.isArray(payload?.files) ? payload.files[0] : null
-      if (!file) throw new Error('script inspect 未回执文件结果')
-      if (file.scenes !== 1) throw new Error(`script inspect 场数不符：${String(file.scenes)}`)
-      if (!Array.isArray(file.issues)) throw new Error('script inspect 未回执 issues 数组')
-      const types = Array.isArray(file.sceneList) ? file.sceneList.length : -1
-      if (types !== 1) throw new Error(`script inspect sceneList 不符：${String(types)}`)
-    })
-  }
-
-  // ── 二、代理与对话面 ──────────────────────────────────────────────────────
+  // ── 六、代理/工具/技能/插件/设置自服务面 ────────────────────────────────────
   await call('list_agents', {}, (payload) => {
-    if (!Array.isArray(payload) || payload.length === 0) throw new Error('list_agents 未回执代理清单')
+    if (!Array.isArray(payload?.builtins) || payload.builtins.length === 0) throw new Error('list_agents 未回执内置代理')
   })
-  const chatTask = await call('chat', { novelId, agentId: 'novel-writer', text: '请只回复两个字：收到' }, (payload) => {
-    if (!payload?.taskId) throw new Error(`chat 未回执 taskId：${JSON.stringify(payload)}`)
-  })
-  if (chatTask?.taskId) {
-    sideEffects.chatTaskId = chatTask.taskId
-    // 对话是后台任务：轮询到终态再取文本（真实模型回合并发）
-    let status = null
-    for (let attempt = 0; attempt < 120; attempt += 1) {
-      status = await call('chat_status', { taskId: chatTask.taskId }, () => undefined)
-      diagnostics.lastChatStatus = status
-      if (status && status.status !== 'running') break
-      await new Promise(done => setTimeout(done, 2000))
+  await call('get_agent', { agentId: 'novel-writer' })
+  const catalog = await call('list_tools', {}, (payload) => {
+    if (!Array.isArray(payload?.mcpTools) || payload.mcpTools.length !== EXPECTED_TOOL_NAMES.length) {
+      throw new Error('list_tools.mcpTools 与统一工具清单不一致')
     }
-    if (!status || status.status === 'running') throw new Error('chat_status 轮询超时：对话未收口')
-    if (status.status === 'error') throw new Error(`对话任务失败：${status.error ?? '(无原因)'}`)
-    const aborted = await call('chat_abort', { taskId: chatTask.taskId }, () => undefined)
-    if (aborted) {
-      sideEffects.chatAborted = true
-      sideEffects.chatTaskId = ''
+    if (!payload?.configFiles || !Object.values(payload.configFiles).every(item => isAbsolute(String(item)))) {
+      throw new Error('list_tools.configFiles 中存在非绝对路径')
+    }
+  })
+  if (catalog) {
+    for (const forbidden of FORBIDDEN_TOOL_NAMES) {
+      if (catalog.mcpTools.some(item => item.name === forbidden)) throw new Error(`工具目录暴露了禁止工具 ${forbidden}`)
     }
   }
-
-  // ── 四、版本历史面 ────────────────────────────────────────────────────────
-  if (novelId) {
-    // 每本书初始没有任何版本：先在该书内写入一份文件产生提交，再验证查看与回滚
-    const versionedPath = `${novelId}/资料库/mcp-acceptance-${RUN_TAG}.md`
-    const versionedContent = `# MCP 验收版本文件\n\n${new Date().toISOString()}\n`
-    await call('write_file', { path: versionedPath, content: versionedContent }, (payload) => {
-      if (!payload?.versionId) throw new Error(`版本文件写入未回执 versionId：${JSON.stringify(payload)}`)
-    })
-    const versions = await call('list_versions', { novelId }, (payload) => {
-      if (!Array.isArray(payload)) throw new Error('list_versions 未回执数组')
-      if (payload.length === 0) throw new Error('list_versions 未返回刚产生的版本')
-    })
-    const versionId = versions?.[0]?.id ?? versions?.[0]?.versionId ?? ''
-    if (!versionId) throw new Error('list_versions 条目缺少 versionId')
-    await call('read_version_diff', { novelId, versionId }, (payload) => {
-      if (typeof payload?.afterContent !== 'string') throw new Error('read_version_diff 未回执 afterContent')
-    })
-    await call('rollback_version', { novelId, versionId, content: versionedContent }, (payload) => {
-      if (payload?.success !== true) throw new Error(`rollback_version 未回执 success：${JSON.stringify(payload)}`)
-    })
-  }
-
-  // ── 五、自服务面（设置 / 代理 / 技能 / 插件 / 工具权限）────────────────────
-  const writingSnapshot = await call('get_settings', { namespace: 'writing' }, (payload) => {
-    if (typeof payload !== 'object' || payload === null) throw new Error('get_settings 未回执对象')
-  })
-  sideEffects.previousWriting = writingSnapshot && typeof writingSnapshot === 'object' ? writingSnapshot : null
-  const settingSaved = await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2600, max: 3000 } } }, (payload) => {
-    if (payload?.success !== true) throw new Error('set_setting 未回执 success')
-  })
-  if (settingSaved) sideEffects.writingChanged = true
-  await call('list_custom_agents', {}, (payload) => {
-    if (!Array.isArray(payload)) throw new Error('list_custom_agents 未回执数组')
-  })
   const customAgent = await call('save_custom_agent', {
-    id: CUSTOM_AGENT_ID,
-    name: 'MCP 验收代理',
-    instructions: '对外 MCP 验收用代理',
-    tools: ['read'],
-    domain: 'novel',
+    id: CUSTOM_AGENT_ID, name: 'MCP 验收代理', instructions: '统一 MCP 验收用代理',
+    tools: ['read'], domain: 'novel',
   }, (payload) => {
-    if (!payload?.id) throw new Error(`save_custom_agent 未回执 id：${JSON.stringify(payload)}`)
+    if (payload?.id !== CUSTOM_AGENT_ID || !isAbsolute(String(payload?.configAbsPath))) {
+      throw new Error(`save_custom_agent 回执无效：${JSON.stringify(payload)}`)
+    }
   })
-  if (customAgent?.id) {
-    sideEffects.customAgentId = customAgent.id
+  if (customAgent) {
+    sideEffects.customAgentId = CUSTOM_AGENT_ID
     sideEffects.customAgentCreated = true
-    // 工具权限面改在临时自定义代理上验证：随 deletes 一并清理，不污染内置 research 绑定
-    await call('update_tool_bindings', { agentId: customAgent.id, toolNames: ['read', 'write'] }, (payload) => {
-      if (!Array.isArray(payload?.toolNames)) throw new Error('update_tool_bindings 未回执工具清单')
+    await call('update_tool_bindings', { agentId: CUSTOM_AGENT_ID, toolNames: ['read'] }, (payload) => {
+      if (!Array.isArray(payload?.toolNames) || !isAbsolute(String(payload?.configAbsPath))) {
+        throw new Error(`update_tool_bindings 回执无效：${JSON.stringify(payload)}`)
+      }
     })
-    const deleted = await call('delete_custom_agent', { id: customAgent.id }, (payload) => {
-      if (payload?.success !== true) throw new Error('delete_custom_agent 未回执 success')
+    const deleted = await call('delete_custom_agent', { id: CUSTOM_AGENT_ID }, (payload) => {
+      if (payload?.ok !== true) throw new Error(`delete_custom_agent 未回执 ok：${JSON.stringify(payload)}`)
     })
     if (deleted) sideEffects.customAgentDeleted = true
   }
-  await call('list_skills', { withTree: true }, (payload) => {
-    if (!payload) throw new Error('list_skills 未回执内容')
+  await call('list_all_skills', {}, (payload) => {
+    if (!Array.isArray(payload?.skills)) throw new Error('list_all_skills 未回执技能数组')
   })
   const skillCreated = await call('create_skill', {
-    id: SKILL_ID,
-    projectKind: 'novel',
-    name: 'MCP 验收技能',
-    description: '对外 MCP 验收用技能',
+    id: SKILL_ID, projectKind: 'novel', name: 'MCP 验收技能',
+    description: '统一 MCP 验收用技能',
     content: '# MCP 验收技能\n\n验收用技能正文。\n',
     files: [{ path: 'scripts/greet.mjs', content: "console.log('mcp-acceptance-script-ok')\n" }],
     bindAgentIds: ['novel-writer'],
   }, (payload) => {
-    if (payload?.id !== SKILL_ID) throw new Error(`create_skill 未回执 id：${JSON.stringify(payload)}`)
+    if (payload?.id !== SKILL_ID || !isAbsolute(String(payload?.absPath))) {
+      throw new Error(`create_skill 未回执绝对 absPath：${JSON.stringify(payload)}`)
+    }
   })
   if (skillCreated) sideEffects.skillIds.push(SKILL_ID)
-  await call('read_skill_file', { skillId: SKILL_ID, path: `${SKILL_ID}/SKILL.md` }, (payload) => {
-    if (!String(payload?.content ?? '').includes('验收用技能正文')) throw new Error('read_skill_file 内容与写入不一致')
+  await call('list_skills', {}, (payload) => {
+    if (!Array.isArray(payload?.skills) || !payload.skills.some(item => item.id === SKILL_ID)) {
+      throw new Error('list_skills 未列出刚创建的技能')
+    }
+  })
+  await call('read_skill_file', { skillId: SKILL_ID, path: 'SKILL.md' }, (payload) => {
+    if (!String(payload?.content ?? '').includes('验收用技能正文') || !isAbsolute(String(payload?.absPath))) {
+      throw new Error(`read_skill_file 回执无效：${JSON.stringify(payload)}`)
+    }
   })
   await call('run_skill_script', { skillId: SKILL_ID, script: 'scripts/greet.mjs', args: [] }, (payload) => {
     if (payload?.exitCode !== 0 || !String(payload?.stdout ?? '').includes('mcp-acceptance-script-ok')) {
@@ -692,18 +734,16 @@ try {
     }
   })
   const govSkill = await call('manage_skills', {
-    operation: 'create',
-    id: GOV_SKILL_ID,
-    projectKind: 'novel',
-    name: 'MCP 验收治理技能',
-    description: '对外 MCP 治理能力验收用技能',
+    operation: 'create', id: GOV_SKILL_ID, projectKind: 'novel',
+    name: 'MCP 验收治理技能', description: '统一 MCP 治理能力验收用技能',
     content: '# MCP 验收治理技能\n\n验收用治理技能正文。\n',
   }, (payload) => {
-    if (payload?.id !== GOV_SKILL_ID) throw new Error(`manage_skills(create) 未回执 id：${JSON.stringify(payload)}`)
+    if (payload?.id !== GOV_SKILL_ID) throw new Error(`manage_skills(create) 回执无效：${JSON.stringify(payload)}`)
   })
   if (govSkill) sideEffects.skillIds.push(GOV_SKILL_ID)
+  await call('manage_skills', { operation: 'bind', agentId: 'novel-writer', skillIds: [SKILL_ID, GOV_SKILL_ID] })
   await call('list_plugins', {}, (payload) => {
-    if (typeof payload?.pluginDir !== 'string') throw new Error('list_plugins 未回执插件目录')
+    if (!isAbsolute(String(payload?.pluginDir))) throw new Error('list_plugins 未回执绝对 pluginDir')
   })
   const pluginInstalled = await call('install_plugin', {
     name: PLUGIN_NAME,
@@ -712,15 +752,22 @@ try {
       { path: 'index.js', content: 'export const apply = () => {}\n' },
     ],
   }, (payload) => {
-    if (!payload?.name) throw new Error(`install_plugin 未回执插件名：${JSON.stringify(payload)}`)
+    if (!payload?.name || !isAbsolute(String(payload?.pluginDir))) throw new Error(`install_plugin 回执无效：${JSON.stringify(payload)}`)
   })
   if (pluginInstalled) sideEffects.pluginInstalled = true
   const pluginRemoved = await call('remove_plugin', { name: PLUGIN_NAME }, (payload) => {
-    if (payload?.success !== true) throw new Error('remove_plugin 未回执 success')
+    if (payload?.ok !== true) throw new Error(`remove_plugin 未回执 ok：${JSON.stringify(payload)}`)
   })
   if (pluginRemoved) sideEffects.pluginRemoved = true
 
-  // ── 六、治理能力与导入编排（update_app_settings / update_mcp_config / import_novel+place+finish）──
+  const writingSnapshot = await call('get_settings', { namespace: 'writing' }, (payload) => {
+    if (!isAbsolute(String(payload?.settingsAbsPath))) throw new Error('get_settings 未回执绝对 settingsAbsPath')
+  })
+  sideEffects.previousWriting = writingSnapshot && typeof writingSnapshot === 'object' ? writingSnapshot : null
+  const settingSaved = await call('set_setting', { namespace: 'writing', section: { chapterWords: { min: 2600, max: 3000 } } }, (payload) => {
+    if (payload?.ok !== true) throw new Error('set_setting 未回执 ok')
+  })
+  if (settingSaved) sideEffects.writingChanged = true
   const defaultPaletteMax = factoryConstants?.ui?.commandPaletteMaxResults
   if (typeof defaultPaletteMax === 'number') {
     const appSettings = await call('update_app_settings', {
@@ -744,33 +791,42 @@ try {
     }
   })
   if (mcpConfig) sideEffects.mcpConfigChanged = true
+  await call('get_mcp_server_status', {}, (payload) => {
+    if ('token' in (payload ?? {}) || 'mode' in (payload ?? {})) throw new Error('get_mcp_server_status 泄露 token 或旧 mode 字段')
+    if (!isAbsolute(String(payload?.settingsAbsPath))) throw new Error('get_mcp_server_status 未回执绝对 settingsAbsPath')
+  })
+  // 保持当前令牌认证开启，避免令后续验收调用失效
+  await call('set_mcp_server_enabled', { enabled: true, requireAuth: true }, (payload) => {
+    if (payload?.enabled !== true) throw new Error(`set_mcp_server_enabled 回执无效：${JSON.stringify(payload)}`)
+  })
 
+  // ── 七、导入编排三步（候选表 → 落位计划 → 完成）──────────────────────────────
   const importSrc = await mkdtemp(join(tmpdir(), 'inkmind-mcp-import-'))
   sideEffects.importSourceDir = importSrc
   const importFile = join(importSrc, '来稿.txt')
   await writeFile(importFile, '第一章 来稿\n\n山风吹过长街，灯笼在檐下轻轻摇晃。\n少年推开木门，走进了安静的院落。\n', 'utf8')
-  const imported = await call('import_novel', { sources: [importFile] }, (payload) => {
-    if (payload?.ok !== true || typeof payload?.novelId !== 'string' || typeof payload?.candidateFile !== 'string' || typeof payload?.planFile !== 'string') {
+  const staged = await call('import_novel', { sources: [importFile] }, (payload) => {
+    if (payload?.ok !== true || !isAbsolute(String(payload?.candidateFile)) || !isAbsolute(String(payload?.planFile))) {
       throw new Error(`import_novel 回执无效：${JSON.stringify(payload)}`)
     }
   })
-  if (imported?.ok === true) {
-    const table = JSON.parse(await readFile(imported.candidateFile, 'utf8'))
-    const sourceFile = Array.isArray(table?.files) ? table.files.find(item => typeof item?.text === 'string' && item.lines >= 1) : null
-    if (!sourceFile) throw new Error('import_novel 候选表缺少可搬运文本文件')
-    const plan = {
-      version: 1,
-      chapters: [{ index: 1, title: '来稿开篇', source: sourceFile.text, startLine: 1, endLine: sourceFile.lines }],
+  if (staged?.ok === true) {
+    const candidates = JSON.parse(await readFile(String(staged.candidateFile), 'utf8'))
+    const firstFile = Array.isArray(candidates?.files) ? candidates.files[0] : null
+    if (!firstFile || !Array.isArray(firstFile.candidates) || firstFile.candidates.length < 1) {
+      throw new Error('import_novel 候选表缺少可搬运文本')
+    }
+    const importPlan = {
+      version: 1, title: 'MCP 验收导入书',
+      chapters: [{ index: 1, title: '来稿开篇', startCandidate: firstFile.candidates[0].id, endLine: firstFile.lines }],
       design: [],
     }
-    await writeFile(imported.planFile, `${JSON.stringify(plan, null, 2)}\n`, 'utf8')
-    const placed = await call('import_place', { novelId: imported.novelId, planPath: imported.planFile }, (payload) => {
-      if (payload?.ok !== true || payload?.chapterCount < 1 || (payload?.failed?.length ?? 0) > 0 || (payload?.rejections?.length ?? 0) > 0) {
-        throw new Error(`import_place 回执无效：${JSON.stringify(payload)}`)
-      }
+    await writeFile(String(staged.planFile), `${JSON.stringify(importPlan, null, 2)}\n`, 'utf8')
+    const placed = await call('import_place', { novelId: String(staged.novelId), planPath: String(staged.planFile) }, (payload) => {
+      if (payload?.ok !== true || !(payload?.chapterCount >= 1)) throw new Error(`import_place 回执无效：${JSON.stringify(payload)}`)
     })
     if (placed?.ok !== true) throw new Error('import_place 未成功，跳过 import_finish 前置校验将失败')
-    await call('import_finish', { novelId: imported.novelId, outcome: 'done', note: 'MCP 验收导入完成' }, (payload) => {
+    await call('import_finish', { novelId: String(staged.novelId), outcome: 'done' }, (payload) => {
       if (payload?.ok !== true || payload?.outcome !== 'done') throw new Error(`import_finish 回执无效：${JSON.stringify(payload)}`)
     })
   } else {
@@ -785,7 +841,7 @@ try {
   await client.close()
 }
 
-// ── 七、opencode 连接面 ───────────────────────────────────────────────────
+// ── 八、opencode 连接面 ───────────────────────────────────────────────────
 // 共享宿主（本验收由同一个 OpenCode 后台服务托管）无法重启该服务：服务会缓存
 // 「服务器尚未启动」的连接失败，之后不再重试。此模式只跳过客户端连接面，工具面仍由
 // 官方 MCP SDK 直连逐个真调用；跳过会在报告里显式记录，不能静默当通过。
@@ -794,27 +850,25 @@ const opencode = opencodeSkipped
   ? { connected: false, via: 'skipped', code: -1, stdout: '', stderr: 'skipped: shared OpenCode service caching (INKMIND_MCP_SKIP_OPENCODE_PROBE=1)' }
   : await probeOpencode()
 
+const forbiddenTools = FORBIDDEN_TOOL_NAMES.filter(name => toolNames.includes(name))
 const failed = results.filter(item => !item.ok)
-const skipped = results.filter(item => item.ok && item.skipped)
-const coveredNames = new Set(results.filter(item => item.ok || item.skipped).map(item => item.name))
+const coveredNames = new Set(results.filter(item => item.ok).map(item => item.name))
 const missingTools = toolNames.filter(name => !coveredNames.has(name))
 const missingExpectedTools = EXPECTED_TOOL_NAMES.filter(name => !toolNames.includes(name))
 const unexpectedTools = toolNames.filter(name => !EXPECTED_TOOL_NAMES.includes(name))
-const requireImage = process.env.INKMIND_MCP_REQUIRE_IMAGE === '1'
-const imageSkipped = skipped.some(item => item.name === 'generate_image')
 const report = {
   url: URL_,
   toolCount: toolNames.length,
   toolNames,
   expectedToolNames: EXPECTED_TOOL_NAMES,
+  forbiddenTools,
   missingExpectedTools,
   unexpectedTools,
   missingTools,
   results,
   failedCount: failed.length,
-  skippedCount: skipped.length,
-  skipped: skipped.map(item => ({ name: item.name, reason: item.reason ?? '' })),
-  diagnostics,
+  skippedCount: 0,
+  skipped: [],
   failure: failure ? (failure instanceof Error ? failure.message : String(failure)) : null,
   cleanupFailures,
   opencode: {
@@ -829,10 +883,10 @@ const report = {
     && missingTools.length === 0
     && missingExpectedTools.length === 0
     && unexpectedTools.length === 0
+    && forbiddenTools.length === 0
     && (opencode.connected || opencodeSkipped)
     && failure === null
-    && cleanupFailures.length === 0
-    && !(requireImage && imageSkipped),
+    && cleanupFailures.length === 0,
 }
 if (REPORT_PATH) {
   await mkdir(dirname(resolve(REPORT_PATH)), { recursive: true })
@@ -840,10 +894,10 @@ if (REPORT_PATH) {
 }
 console.log(`[mcp-acceptance] 逐工具验收：${results.length - failed.length}/${results.length} 通过，覆盖工具 ${coveredNames.size}/${toolNames.length}`)
 for (const item of failed) console.log(`  ✗ ${item.name}：${item.reason}`)
-for (const item of skipped) console.log(`  - 跳过（未验证）${item.name}：${item.reason}`)
 for (const item of missingTools) console.log(`  ✗ 未覆盖工具：${item}`)
 for (const item of missingExpectedTools) console.log(`  ✗ 工具清单缺少：${item}`)
 for (const item of unexpectedTools) console.log(`  ✗ 工具清单多出：${item}`)
+for (const item of forbiddenTools) console.log(`  ✗ 暴露禁止工具：${item}`)
 for (const item of cleanupFailures) console.log(`  ✗ 清理失败：${item}`)
 console.log(`[mcp-acceptance] opencode 连接面：${opencode.connected ? 'connected' : '未连接'}`)
 if (!opencode.connected) console.log(opencode.stdout || opencode.stderr)

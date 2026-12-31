@@ -6,7 +6,6 @@
 // 引导锚点（INKMIND_DIR/DEFAULTS_DIR_NAME/CONSTANTS_FILE/GET_CONSTANTS_CHANNEL）在
 // shared/protocol.ts：定位并载入本配置所需的四个值无法存放在它要定位的文件里（自举循环）。
 import type { AgentId, AgentScope } from './types/agent.js'
-import type { McpServerMode } from './types/mcp.js'
 import type { CatalogNode } from './catalog-types.js'
 import type { ToolVariableSpec } from './types/plan-features.js'
 
@@ -2661,8 +2660,6 @@ export interface OutboundMcpServerConfig {
   /** 出厂缺省启停意图（settings.yaml 未写过该段时按此裁决，缺省 false = 不监听端口）。
    *  权威真源是用户在设置面板的开关（落工作空间 settings.yaml），本键只是缺省值、不是启动闸门 */
   defaultEnabled: boolean
-  /** 出厂缺省运行模式（settings.yaml 未写过 mode 时按此裁决；内部/外部共用同一端口与端点） */
-  defaultMode: McpServerMode
   /** 出厂缺省是否要求接入令牌（settings.yaml 未写过 requireAuth 时按此裁决）。
    *  权威真源是用户在设置面板的开关；缺省 true = 保留身份认证，只有显式关闭才是免认证模式 */
   defaultRequireAuth: boolean

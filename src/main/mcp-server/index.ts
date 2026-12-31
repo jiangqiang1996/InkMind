@@ -9,7 +9,6 @@
 // - 能力一律转调既有模块（workspace-tools/capabilities 单一清单及其底层 novel-ops / agent-write /
 //   version-repository / import / governance 实现），本文件不另立一套写入或版本口径。
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { C } from '../../shared/app-config.js'
 import { writeLog } from '../logger.js'
@@ -73,7 +72,7 @@ function tokenMatches(header: string | undefined): boolean {
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
   // 门顺序：令牌 → 会话
-  // 模式与认证开关同段（settings.yaml）。requireAuth 只有显式 false 才跳过令牌比对（缺字段/
+  // 认证开关在 settings.yaml。requireAuth 只有显式 false 才跳过令牌比对（缺字段/
   // 形状异常一律按「认证开启」fail-closed）；免认证仍只监听回环，且授权门禁照旧。
   const settings = await getMcpServerSettings()
   const requireAuth = settings.requireAuth !== false
@@ -81,20 +80,11 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse)
     unauthorized(response, C().mcpServer.ui.invalidToken)
     return
   }
-  // 模式是用户设置（settings.yaml）；同一端点按模式注册不同工具面。
-  // 内部模式保留现有工具集；外部模式不加载 capabilities.ts（避免把模型相关模块拉进外部请求）。
-  const { mode } = settings
-  let server: McpServer
-  if (mode === 'external') {
-    const { createExternalMcpServer } = await import('./external/index.js')
-    server = await createExternalMcpServer(`${C().mcpServer.ui.title}（${C().mcpServer.ui.modeExternal}）`, resolveAppVersion())
-  } else {
-    server = new McpServer({ name: C().mcpServer.ui.title, version: resolveAppVersion() })
-    // 动态 import：注册层与能力清单同源，二者互相引用（注册层 → 清单 → 本模块的 taskId 生成器），
-    // 静态引入会绕成环；动态 import 把环限制在首次请求时刻。
-    const { registerMcpTools } = await import('./tools.js')
-    registerMcpTools(server)
-  }
+  // 单一统一工具面：不区分运行模式，也不加载内置模型/代理对话工具。
+  // 动态 import：注册层与能力清单同源，二者互相引用（注册层 → 清单 → 本模块的 taskId 生成器），
+  // 静态引入会绕成环；动态 import 把环限制在首次请求时刻。
+  const { createMcpServer } = await import('./external/index.js')
+  const server = await createMcpServer(C().mcpServer.ui.title, resolveAppVersion())
   const transport = buildTransport()
   try {
     // connect 也进 try：握手失败同样要关掉 transport/server，否则每次失败泄漏一套会话对象
@@ -222,13 +212,12 @@ export function mcpServerRuntime(): McpServerRuntime {
  * 读侧见 runtime-settings.getMcpServerSettings。三个调用方共用本函数，不再各写一份判断：
  * ①应用启动（未开启过就不监听端口）；②工作空间迁移完成（新根的意图说了算）；
  * ③设置面板开关（先落盘意图再收敛，意图为真但端口没起来时也记住选择，下次启动重试）。
- * 模式不参与启停：监听中切换模式只影响下一次请求注册哪套工具，不需要重启端口。
  */
 export function syncMcpServerEnabledWithWorkspace(userDataDir: string): Promise<McpServerRuntime> {
   const run = async (): Promise<McpServerRuntime> => {
-    const { enabled, mode, requireAuth } = await getMcpServerSettings()
+    const { enabled, requireAuth } = await getMcpServerSettings()
     const status = enabled ? await startMcpServer(userDataDir) : await stopMcpServerAndStatus()
-    writeLog('info', 'mcp-server', `启停收敛：用户选择${enabled ? '开启' : '关闭'}，模式=${mode}，接入认证=${requireAuth !== false ? '令牌' : '免认证'}，运行态 running=${status.running}`)
+    writeLog('info', 'mcp-server', `启停收敛：用户选择${enabled ? '开启' : '关闭'}，接入认证=${requireAuth !== false ? '令牌' : '免认证'}，运行态 running=${status.running}`)
     // 免认证是可审计的安全降级：每次收敛到该状态都留一条 warn（仍只监听回环 + 授权门禁）
     if (enabled && requireAuth === false) {
       writeLog('warn', 'mcp-server', `免认证模式已开启：本机任意程序无需令牌即可调用 ${endpointOf(C().mcpServer.port)}`)

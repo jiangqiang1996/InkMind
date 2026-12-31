@@ -1,6 +1,5 @@
 // 内置服务、写作参数、自定义代理与工具绑定共享类型（纯类型，无 Electron 依赖；preload/渲染层/主进程共用）
 import type { AgentScope } from './agent.js'
-import type { McpServerMode } from './mcp.js'
 import type { WorkDomain } from '../work-kind.js'
 
 // ── 内置工具（降得快 / 朱雀检测 / 写作参数；settings:builtin-tools:get/save）──
@@ -178,8 +177,6 @@ export interface McpServerStatus {
   /** 用户选择的启停意图（工作空间 settings.yaml 的权威真源，出厂缺省关闭）。
    *  与 running 分开：意图为真但端口没起来时，开关仍显示开启并由 error 说明实况 */
   enabled: boolean
-  /** 运行模式（同一端口同一端点；external = 外部驱动、无内置模型） */
-  mode: McpServerMode
   /** 是否要求接入令牌（工作空间 settings.yaml；出厂缺省 true = 保留身份认证，
    *  false = 免认证模式：外部客户端无需 Bearer 令牌即可调用） */
   requireAuth: boolean

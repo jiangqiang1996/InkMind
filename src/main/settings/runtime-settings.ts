@@ -19,7 +19,6 @@ import { INKMIND_DIR } from '../../shared/protocol.js'
 import { getWorkspaceRoot } from '../fs/workspace-init.js'
 import { writeTextAtomically } from '../fs/json-ops.js'
 import { writeLog } from '../logger.js'
-import type { McpServerMode } from '../../shared/types/mcp.js'
 import { isApprovalMode, type ApprovalMode } from '../../shared/types/approval.js'
 import { parseWritingParamInput, type WritingParamKey, type WritingParamRange } from '../../shared/project-writing-params.js'
 
@@ -512,12 +511,10 @@ export async function saveTraySettings(patch: Partial<TraySettings>): Promise<vo
   })
 }
 
-/** 对外 MCP 服务的用户设置（同一端口/端点/令牌；模式决定注册哪一套工具与提示词） */
+/** 对外 MCP 服务的用户设置（单一工具面、无运行模式；不提供内置模型调用） */
 interface McpServerSettings {
   /** 启停意图：缺省关闭——未手动开启过就不监听端口、不生成接入令牌 */
   enabled: boolean
-  /** 运行模式：internal = 内置模型模式；external = 外部驱动模式 */
-  mode: McpServerMode
   /** 是否要求接入令牌（缺省 true = 保留身份认证）。false = 免认证模式：
    *  本机任意程序无需 Bearer 令牌即可调用端点（仍只监听回环 + 授权门禁） */
   requireAuth: boolean
@@ -528,14 +525,6 @@ function readMcpServerRequireAuth(raw: unknown): boolean {
   if (raw === undefined) return fallback
   if (typeof raw === 'boolean') return raw
   writeLog('error', 'main', `settings.yaml 对外 MCP 服务认证开关形状非法，已按出厂缺省处理：namespace=${mcpServerNamespace()}`)
-  return fallback
-}
-
-function readMcpServerMode(raw: unknown): McpServerMode {
-  const fallback = C().mcpServer.defaultMode
-  if (raw === undefined) return fallback
-  if (raw === 'internal' || raw === 'external') return raw
-  writeLog('error', 'main', `settings.yaml 对外 MCP 服务模式形状非法，已按出厂缺省处理：namespace=${mcpServerNamespace()}`)
   return fallback
 }
 
@@ -555,15 +544,14 @@ export async function getMcpServerSettings(): Promise<McpServerSettings> {
       writeLog('error', 'main', `settings.yaml 对外 MCP 服务启停意图形状非法，已按出厂缺省处理：namespace=${mcpServerNamespace()}`)
     }
   }
-  return { enabled, mode: readMcpServerMode(section.mode), requireAuth: readMcpServerRequireAuth(section.requireAuth) }
+  return { enabled, requireAuth: readMcpServerRequireAuth(section.requireAuth) }
 }
 
 /** 写入对外 MCP 服务的用户设置（唯一落盘点；只覆盖传入的键，段内其它键原样保留）。
- *  启停意图、模式与认证开关同段共存，一次 updateSection 落盘，避免多次写互相覆盖。 */
+ *  启停意图与认证开关同段共存，一次 updateSection 落盘，避免多次写互相覆盖。 */
 export async function saveMcpServerSettings(patch: Partial<McpServerSettings>): Promise<void> {
   await updateSection(mcpServerNamespace(), section => {
     if (patch.enabled !== undefined) section.enabled = patch.enabled
-    if (patch.mode !== undefined) section.mode = patch.mode
     if (patch.requireAuth !== undefined) section.requireAuth = patch.requireAuth
   })
 }

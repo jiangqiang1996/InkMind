@@ -3,7 +3,6 @@ import type { AgentId, AgentPersonaConfig } from './agent.js'
 import type { LockStatus } from './status.js'
 import type { OutlineFormatKind } from '../app-constants.js'
 
-export type { McpServerMode } from './mcp.js'
 export type { ThemePalette, ThemeVariant } from './theme.js'
 export type {
   ApprovalMode,

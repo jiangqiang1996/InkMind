@@ -23,6 +23,18 @@ async function workspaceRoot(): Promise<string> {
   return root
 }
 
+/** 插件热重引导（配置面维护插件后刷新已挂载工具栈；不触发内置模型或代理对话） */
+export async function rebuildPluginRuntime(): Promise<void> {
+  const { rebuildRuntimeForPlugins } = await import('../agent/dsh-runtime.js')
+  await rebuildRuntimeForPlugins()
+}
+
+/** 联网搜索工具栈热重载（设置段 websearch 写入后即时生效） */
+export async function reloadWebSearchTools(): Promise<void> {
+  const { reloadWebTools } = await import('../agent/dsh-runtime.js')
+  await reloadWebTools()
+}
+
 export async function updateAppSettingsOperation(args: Record<string, unknown>): Promise<unknown> {
   const result = await applyAppSettingsOverlay(args.patch)
   for (const kind of APP_SETTINGS_BROADCAST_KINDS) broadcastConfigChanged(kind)

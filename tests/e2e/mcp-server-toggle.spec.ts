@@ -9,7 +9,7 @@
  *   MS-1 出厂缺省关闭：面板开关为关、服务未运行、端口无人监听；
  *   MS-2 手动开启：开始监听，端口被占，且启停意图已落盘（重启后按此恢复）；
  *   MS-3 手动停用：端口释放，意图同步落盘为关闭；
- *   MS-4 运行模式可独立选择并持久化；
+ *   MS-4 无模式切换、统一工具面提示可见；
  *   MS-5 接入认证默认开启：关闭后免令牌可握手（落盘 requireAuth: false），重新开启立即恢复 401。
  * 「重启后仍按上次选择运行」由集成测试 tests/integration/mcp-server-lifecycle.spec.ts 的 L3 钉
  * （e2e 不重启应用进程，避免 35 分钟量级套件里再插一次全量冷启）。
@@ -147,20 +147,18 @@ test('MS-3 手动停用后端口释放，意图同步落盘为关闭', async () 
   expect(session.consoleErrors).toEqual([])
 })
 
-test('MS-4 运行模式：外部驱动模式可独立选择并持久化，开启后同一端口监听', async () => {
+test('MS-4 统一工具面：不再有模式单选，开启后同一端口监听', async () => {
   await openMcpPanel()
-  const modeRow = settings.locator('.mcp-access-panel .ma-row').filter({ hasText: '运行模式' })
-  await modeRow.getByText('外部驱动模式').click()
-  await expect.poll(async () => (await persistedIntent()) ?? '', { timeout: 10_000 }).toContain('mode: external')
-  await expect(settings.locator('.mcp-access-panel').getByText('不使用内置模型')).toBeVisible()
-  // 只选模式不开启：仍然不占端口
+  const panel = settings.locator('.mcp-access-panel')
+  await expect(panel.getByText('统一工具面')).toBeVisible()
+  await expect(panel.getByText('运行模式')).toHaveCount(0)
   expect(await portAcceptsConnections(port)).toBe(false)
 
   await toggle().click()
   await expect(toggle()).toHaveClass(/n-switch--active/)
-  await expect(settings.locator('.mcp-access-panel').getByText('外部驱动模式已生效')).toBeVisible()
   await expect.poll(() => portAcceptsConnections(port), { timeout: 15_000 }).toBe(true)
-  expect(await persistedIntent()).toContain('mode: external')
+  expect(await persistedIntent()).toContain('enabled: true')
+  expect(await persistedIntent()).not.toContain('mode:')
 
   await toggle().click()
   await expect.poll(() => portAcceptsConnections(port), { timeout: 15_000 }).toBe(false)

@@ -1,6 +1,6 @@
 /**
- * 外部驱动模式 MCP 端到端（无内置模型）：
- *   1. 同一端点按 settings.yaml 的 mode 注册外部工具/提示词；
+ * 统一 MCP 端到端（无内置模型）：
+ *   1. 同一端点注册统一工具/提示词；
  *   2. create_novel → get_novel_layout → plan_chapter → 外部进程写正文 → validate_file；
  *   3. get_format_spec → 外部进程写 .mind/.tl/角色卡/.rel → validate_file / read_character_graph；
  *   4. import_novel → 外部进程写计划 → import_place（不写版本）→ import_finish；
@@ -26,12 +26,16 @@ vi.mock('../../src/main/fs/workspace-init', () => ({
   getAppConfigPath: () => `${workspaceState.root}/.inkmind/app.json`,
 }))
 
-// 外部模式固定开启；模式读取是 mcp-server 的模式分派真源。
-vi.mock('../../src/main/settings/runtime-settings', () => ({
-  onSettingsUpdated: vi.fn(() => () => {}),
-  getMcpServerSettings: vi.fn(async () => ({ enabled: true, mode: 'external', requireAuth: true })),
-  getSection: vi.fn(async () => ({})),
-}))
+// 服务固定开启；无模式分派。
+vi.mock('../../src/main/settings/runtime-settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/main/settings/runtime-settings.js')>()
+  return {
+    ...actual,
+    onSettingsUpdated: vi.fn(() => () => {}),
+    getMcpServerSettings: vi.fn(async () => ({ enabled: true, requireAuth: true })),
+    getSection: vi.fn(async () => ({})),
+  }
+})
 
 // 词库依赖技能目录；本测试只走 format 体检，避免把技能包状态拖进来。
 vi.mock('../../src/main/skills/body-inspect-context', () => ({
@@ -116,15 +120,16 @@ async function freePort(): Promise<number> {
   })
 }
 
-describe('外部驱动模式（同一端点、无内置模型）', () => {
-  it('工具面只含确定性工具与提示词，不含 chat/工作流/版本/文件 IO', async () => {
+describe('统一 MCP 服务（无内置模型）', () => {
+  it('工具面统一且完整：含文件 IO / 记忆 / 代理 / 设置，不含 chat/模型/版本工具', async () => {
     const client = await connect()
     const tools = await client.listTools()
     const names = tools.tools.map(tool => tool.name)
-    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'get_writing_params', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script', 'export_script']) {
+    expect(new Set(names).size, '工具名不得重复').toBe(names.length)
+    for (const expected of ['list_novels', 'resolve_novel', 'create_novel', 'get_novel_layout', 'get_writing_params', 'plan_chapter', 'get_format_spec', 'validate_file', 'import_novel', 'import_place', 'import_finish', 'get_workflow', 'list_novel_files', 'book_stats', 'check_body_text', 'list_skills', 'read_skill_file', 'run_skill_script', 'export_script', 'list_directory', 'read_file', 'write_file', 'delete_path', 'move_path', 'copy_path', 'create_directory', 'stat_path', 'search_files', 'get_memory', 'set_memory', 'list_agents', 'get_agent', 'list_tools', 'get_settings', 'set_setting', 'get_mcp_server_status', 'set_mcp_server_enabled']) {
       expect(names, expected).toContain(expected)
     }
-    for (const forbidden of ['chat', 'write_file', 'read_file', 'list_versions', 'rollback_version']) {
+    for (const forbidden of ['chat', 'chat_status', 'chat_abort', 'generate_image', 'list_versions', 'read_version_diff', 'rollback_version']) {
       expect(names, forbidden).not.toContain(forbidden)
     }
     const prompts = await client.listPrompts()
@@ -250,12 +255,13 @@ describe('外部驱动模式（同一端点、无内置模型）', () => {
     expect(existsSync(bodyPath)).toBe(false)
     expect(existsSync(join(created.novelPath, '.inkmind', 'history'))).toBe(false)
 
-    const files = jsonOf<{ ok: boolean; fileCount: number; truncated: boolean; files: Array<{ relPath: string }> }>(
-      await client.callTool({ name: 'list_novel_files', arguments: { novelId: created.novelId, dir: '正文' } }) as ToolReply,
+    const files = jsonOf<{ ok: boolean; dir: string; fileCount: number; truncated: boolean; files: Array<{ absPath: string }> }>(
+      await client.callTool({ name: 'list_novel_files', arguments: { novelId: created.novelId, dir: join(created.novelPath, '正文') } }) as ToolReply,
     )
     expect(files.ok).toBe(true)
+    expect(files.dir).toBe(join(created.novelPath, '正文'))
     expect(files.truncated).toBe(false)
-    expect(files.files.map(file => file.relPath)).toEqual(['正文/0001-甲.txt', '正文/0002-乙.txt'])
+    expect(files.files.map(file => file.absPath)).toEqual([join(created.novelPath, '正文/0001-甲.txt'), join(created.novelPath, '正文/0002-乙.txt')])
 
     const skills = jsonOf<{ ok: boolean; skills: unknown[] }>(
       await client.callTool({ name: 'list_skills', arguments: {} }) as ToolReply,

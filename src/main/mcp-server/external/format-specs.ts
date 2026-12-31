@@ -37,7 +37,7 @@ export const formatSpecKinds: readonly FormatSpecKind[] = [
 ]
 
 interface FormatSpecOptions {
-  /** 小说绝对目录（提供时返回绝对创建位置与示例路径） */
+  /** 基准绝对目录：作品目录（提供 novelId 时）或工作空间根 */
   novelPath?: string
   purpose?: FormatSpecPurpose
   /** 示例文件名（不含扩展名也可；用于生成示例路径） */
@@ -50,11 +50,10 @@ interface FormatSpec {
   extension: string
   storage: 'JSON' | 'Markdown' | 'Markdown + YAML front matter' | 'Plain text'
   target: {
-    dirRel: string
-    dirAbs: string | null
+    dirAbs: string
     fileNameRule: string
     exampleFileName: string
-    examplePathAbs: string | null
+    examplePathAbs: string
   }
   /** JSON 格式的结构规范；文本格式为 null（用 fileShape 描述） */
   schema: unknown
@@ -471,12 +470,10 @@ function promptOf(spec: Omit<FormatSpec, 'prompt'>): string {
   const exampleText = typeof spec.example === 'string'
     ? spec.example
     : JSON.stringify(spec.example, null, 2)
-  const location = spec.target.dirAbs ?? spec.target.dirRel
-  const validationPath = spec.target.examplePathAbs ?? join(spec.target.dirRel, spec.target.exampleFileName).replace(/\\/g, '/')
   return [
     `# 创建${spec.title}（${spec.extension}）`,
     '',
-    `目标目录：${location}`,
+    `目标目录：${spec.target.dirAbs}`,
     `文件名：${spec.target.fileNameRule}`,
     `示例文件名：${spec.target.exampleFileName}`,
     `存储形态：${spec.storage}`,
@@ -489,31 +486,29 @@ function promptOf(spec: Omit<FormatSpec, 'prompt'>): string {
     exampleText,
     '```',
     '',
-    `创建后必须调用 validate_file({ path: "${validationPath}" })，有错误就修正并再次校验。`,
-    spec.target.examplePathAbs
-      ? '目标路径已是绝对路径，可直接用于你自己的文件工具。'
-      : '当前未提供 novelId：目录与校验路径是相对形式；真正创建前请先带 novelId 重新调用 get_format_spec，拿到绝对路径。',
-    '不要用 MCP 写这个文件：用你自己的文件工具创建/编辑。',
+    `创建后必须调用 validate_file({ path: "${spec.target.examplePathAbs}" })，有错误就修正并再次校验。`,
+    '目标目录与示例路径均为完整绝对路径，可直接用于 MCP 文件工具。',
   ].join('\n')
 }
 
-/** 取格式规范（不写文件；novelPath 缺省时只给相对目录） */
+/** 取格式规范（不写文件；必须传入作品目录或工作空间根，所有路径均为绝对路径） */
 export function formatSpec(kind: FormatSpecKind, options: FormatSpecOptions = {}): FormatSpec {
+  const base = options.novelPath
+  if (!base) throw new Error('formatSpec 需要绝对基准目录 novelPath（作品目录或工作空间根）')
   const dirRel = relativeTargetDir(kind, options.purpose)
   const rawFileName = exampleFileName(kind, options.name)
   const fileName = options.purpose === 'chapter' && ['mindmap', 'timeline', 'chapter-outline'].includes(kind)
     && !/^\d+-/.test(rawFileName)
     ? `0001-${rawFileName}`
     : rawFileName
-  const dirAbs = options.novelPath ? join(options.novelPath, ...dirRel.split('/')) : null
-  const examplePathAbs = dirAbs ? join(dirAbs, fileName) : null
+  const dirAbs = join(base, ...dirRel.split('/'))
+  const examplePathAbs = join(dirAbs, fileName)
   const specBase: Omit<FormatSpec, 'prompt'> = {
     kind,
     title: title(kind),
     extension: extension(kind),
     storage: storage(kind),
     target: {
-      dirRel,
       dirAbs,
       fileNameRule: fileNameRule(kind),
       exampleFileName: fileName,
@@ -539,7 +534,7 @@ export function formatSpec(kind: FormatSpecKind, options: FormatSpecOptions = {}
       : {}),
     validation: {
       tool: 'validate_file',
-      args: { path: examplePathAbs ?? join(dirRel, fileName).replace(/\\/g, '/') },
+      args: { path: examplePathAbs },
     },
   }
   return { ...specBase, prompt: promptOf(specBase) }

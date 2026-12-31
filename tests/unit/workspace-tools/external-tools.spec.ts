@@ -1,4 +1,4 @@
-// 外部驱动 / 内部工具对外面补充：list_skills 包路径与停用门控、AGENTS.md 资源有界读取。
+// 统一 MCP 工具补充：list_skills 包路径（绝对路径）与停用门控、AGENTS.md 资源有界读取。
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -36,7 +36,7 @@ afterEach(async () => {
   state.root = ''
 })
 
-describe('外部模式 list_skills', () => {
+describe('统一 MCP list_skills', () => {
   it('清单 id 与目录名不同的目录技能按实际目录给路径；单文件技能路径正确；停用单文件不出列', async () => {
     await makeWorkspace()
     const skillsDir = join(root, '.inkmind', C().paths.skillsDir)
@@ -53,14 +53,14 @@ describe('外部模式 list_skills', () => {
     }), 'utf-8')
 
     const listed = await tool('list_skills').run({}) as {
-      skills: Array<{ id: string; form: string; packagePath: string }>
+      skills: Array<{ id: string; form: string; absPath: string }>
     }
     expect(listed.skills.map(skill => skill.id)).toEqual(['manifest-skill', 'single-skill'])
     expect(listed.skills.find(skill => skill.id === 'manifest-skill')).toMatchObject({
-      form: 'dir', packagePath: manifestDir,
+      form: 'dir', absPath: manifestDir,
     })
     expect(listed.skills.find(skill => skill.id === 'single-skill')).toMatchObject({
-      form: 'single-file', packagePath: join(skillsDir, 'single-skill.md'),
+      form: 'single-file', absPath: join(skillsDir, 'single-skill.md'),
     })
   })
 
@@ -83,7 +83,7 @@ describe('外部模式 list_skills', () => {
   })
 })
 
-describe('外部模式 AGENTS.md 资源', () => {
+describe('统一 MCP AGENTS.md 资源', () => {
   it('超大 AGENTS.md 资源只读取有界前缀并标注截断', async () => {
     await makeWorkspace()
     const maxChars = C().mcpServer.external.instructionsInlineMaxChars

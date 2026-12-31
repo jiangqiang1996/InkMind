@@ -604,18 +604,18 @@ describe('mcp:server-status / set-enabled / rotate-token（对外 MCP 服务）'
 
   it('status：补上启停意图与接入认证；意图与实况各自独立', async () => {
     mockMcpServerRuntime.mockReturnValue({ running: true, port: 7801, endpoint: 'http://127.0.0.1:7801/mcp', token: 'tk', error: '' })
-    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: true })
+    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: true })
 
     await expect(status()).resolves.toEqual({
       running: true, port: 7801, endpoint: 'http://127.0.0.1:7801/mcp', token: 'tk', error: '',
-      enabled: true, mode: 'internal', requireAuth: true,
+      enabled: true, requireAuth: true,
     })
   })
 
   it('status：监听失败原因原样透出（与启停意图互不覆盖）', async () => {
     mockMcpServerRuntime.mockReturnValue({ running: false, port: 7801, endpoint: 'http://127.0.0.1:7801/mcp', token: 'tk', error: '端口被占用' })
-    mockGetMcpServerSettings.mockResolvedValue({ enabled: false, mode: 'internal', requireAuth: true })
-      await expect(status()).resolves.toMatchObject({ running: false, enabled: false, mode: 'internal', requireAuth: true, error: '端口被占用' })
+    mockGetMcpServerSettings.mockResolvedValue({ enabled: false, requireAuth: true })
+      await expect(status()).resolves.toMatchObject({ running: false, enabled: false, requireAuth: true, error: '端口被占用' })
   })
 
   it('set-enabled：先落盘意图再按同一收敛口启停，两侧都回传最新状态', async () => {
@@ -639,26 +639,27 @@ describe('mcp:server-status / set-enabled / rotate-token（对外 MCP 服务）'
     expect(mockWriteLog).toHaveBeenCalledWith('info', 'mcp-server', expect.stringContaining('端口被占用'))
   })
 
-  it('set-enabled：入参非对象、开关非布尔、模式非法或认证开关非布尔时拒绝且不落盘不启停', async () => {
+  it('set-enabled：入参非对象、开关非布尔或认证开关非布尔时拒绝且不落盘不启停', async () => {
     await expect(setEnabled(null)).rejects.toThrow('对外 MCP 服务参数无效')
     await expect(setEnabled({ enabled: 'on' })).rejects.toThrow('对外 MCP 服务开关必须是布尔值')
-    await expect(setEnabled({ enabled: true, mode: 'both' })).rejects.toThrow('对外 MCP 服务模式无效')
     await expect(setEnabled({ enabled: true, requireAuth: 'off' })).rejects.toThrow('对外 MCP 服务认证开关必须是布尔值')
     expect(mockSaveMcpServerSettings).not.toHaveBeenCalled()
     expect(mockSyncMcpServerEnabled).not.toHaveBeenCalled()
   })
 
-  it('set-enabled：模式与启停同段落盘；切换外部模式不需要重启端口', async () => {
+  it('set-enabled：启停与认证同段落盘且不返回模式字段', async () => {
     mockMcpServerRuntime.mockReturnValue({ running: true, port: 7801, endpoint: 'http://127.0.0.1:7801/mcp', token: 'tk', error: '' })
-    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'external', requireAuth: true })
-    await expect(setEnabled({ enabled: true, mode: 'external' })).resolves.toMatchObject({ success: true, mode: 'external' })
-    expect(mockSaveMcpServerSettings).toHaveBeenCalledWith({ enabled: true, mode: 'external' })
+    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: true })
+    const status = await setEnabled({ enabled: true })
+    expect(status).toMatchObject({ success: true, enabled: true, requireAuth: true })
+    expect('mode' in status).toBe(false)
+    expect(mockSaveMcpServerSettings).toHaveBeenCalledWith({ enabled: true })
     expect(mockSyncMcpServerEnabled).toHaveBeenCalledWith('/mock')
   })
 
-  it('set-enabled：接入认证开关落盘并回传（免认证模式即时生效，不重启端口）', async () => {
+  it('set-enabled：接入认证开关落盘并回传（免认证即时生效，不重启端口）', async () => {
     mockMcpServerRuntime.mockReturnValue({ running: true, port: 7801, endpoint: 'http://127.0.0.1:7801/mcp', token: 'tk', error: '' })
-    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, mode: 'internal', requireAuth: false })
+    mockGetMcpServerSettings.mockResolvedValue({ enabled: true, requireAuth: false })
 
     await expect(setEnabled({ enabled: true, requireAuth: false }))
       .resolves.toMatchObject({ success: true, requireAuth: false })

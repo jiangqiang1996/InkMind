@@ -90,28 +90,7 @@
         <n-alert v-if="!requireAuth" type="warning" :closable="false" show-icon>
           {{ mcpUi.authOffHint }}
         </n-alert>
-        <div class="ma-row">
-          <span class="ma-label">{{ mcpUi.modeLabel }}</span>
-          <n-radio-group
-            :value="serverMode"
-            :disabled="serverBusy || serverState !== 'loaded'"
-            @update:value="handleModeChange"
-          >
-            <n-radio-button value="internal">{{ mcpUi.modeInternal }}</n-radio-button>
-            <n-radio-button value="external">{{ mcpUi.modeExternal }}</n-radio-button>
-          </n-radio-group>
-        </div>
-        <p class="ma-hint">{{ serverMode === 'external' ? mcpUi.modeExternalHint : mcpUi.modeInternalHint }}</p>
-        <n-alert v-if="serverMode === 'external'" type="info" :closable="false">
-          {{ mcpUi.externalDocsHint }}
-        </n-alert>
-        <n-alert
-          v-if="serverMode === 'external' && serverStatus?.running"
-          type="warning"
-          :closable="false"
-        >
-          {{ mcpUi.externalReconnectHint }}
-        </n-alert>
+        <p class="ma-hint">{{ mcpUi.serviceHint }}</p>
         <n-alert v-if="serverStatus?.error" :title="fill(serverStatus.error, '{port}', String(serverStatus.port))" type="error" show-icon />
         <template v-if="serverStatus">
           <p class="ma-hint">{{ mcpUi.endpointLabel }}：<code class="ma-mono-inline">{{ serverStatus.endpoint }}</code></p>
@@ -132,7 +111,6 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { McpServerStatus } from '@shared/types/plan-features'
-import type { McpServerMode } from '@shared/types/mcp'
 import { useSettingsStore } from '../../stores/settings'
 import { C } from '@shared/app-config'
 import { replacePlaceholder } from '@shared/text-template'
@@ -217,16 +195,13 @@ const serverEnabled = computed({
   set: () => undefined,
 })
 
-/** 模式与启停同段落盘；状态未加载时按出厂缺省显示 */
-const serverMode = computed<McpServerMode>(() => serverStatus.value?.mode ?? C().mcpServer.defaultMode)
-
 /** 接入认证开关（出厂开启；只有后端明确回报 false 才是免认证模式） */
 const requireAuth = computed(() => serverStatus.value?.requireAuth !== false)
 
 async function handleToggleServer(enabled: boolean) {
   serverBusy.value = true
   try {
-    serverStatus.value = await window.inkmind.mcpServer.setEnabled({ enabled, mode: serverMode.value })
+    serverStatus.value = await window.inkmind.mcpServer.setEnabled({ enabled })
     if (enabled && !serverStatus.value.running && serverStatus.value.error) message.error(serverStatus.value.error)
   } catch (error) {
     message.error(describeThrown(error))
@@ -252,27 +227,8 @@ async function handleToggleAuth(value: boolean) {
   try {
     serverStatus.value = await window.inkmind.mcpServer.setEnabled({
       enabled: serverStatus.value?.enabled === true,
-      mode: serverMode.value,
       requireAuth: value,
     })
-  } catch (error) {
-    message.error(describeThrown(error))
-  } finally {
-    serverBusy.value = false
-  }
-}
-
-/** 切换模式：启停状态保持不变；已运行时下一次请求即按新模式注册工具（客户端需重连刷新清单） */
-async function handleModeChange(value: string) {
-  const mode = value === 'external' ? 'external' : 'internal'
-  if (mode === serverMode.value) return
-  serverBusy.value = true
-  try {
-    serverStatus.value = await window.inkmind.mcpServer.setEnabled({
-      enabled: serverStatus.value?.enabled === true,
-      mode,
-    })
-    if (serverStatus.value.running) message.success(mcpUi.modeSwitchedHint)
   } catch (error) {
     message.error(describeThrown(error))
   } finally {

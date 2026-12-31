@@ -107,7 +107,7 @@ export interface NovelLayout extends NovelContext {
     outlineFileMode: 'per-episode' | 'per-batch' | null
     ranges: ScriptRanges
   }
-  directories: Array<{ relPath: string; absPath: string; depth: number; description: string }>
+  directories: Array<{ absPath: string; depth: number; description: string }>
   /** 导入原稿目录（存在时）；外部导入的原稿永久保留在这里 */
   importArchiveDir: string | null
   /** 全局与项目 AGENTS.md 内联（有界）：选书即生效，外部软件拿到布局的同时拿到指令内容 */
@@ -144,7 +144,7 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
     const projectSettings = await loadScreenplayProjectSettings(context.novelPath)
     const ranges = await resolveScriptRanges(context.novelPath)
     screenplay = {
-      settingsPath: screenplaySettingsPath(),
+      settingsPath: join(context.novelPath, ...screenplaySettingsPath().split('/')),
       form: projectSettings?.form ?? '',
       aspect: projectSettings?.aspect ?? '',
       seasons: projectSettings?.seasons ?? '',
@@ -174,7 +174,6 @@ export async function novelLayout(context: NovelContext): Promise<NovelLayout> {
     chapterWords: { ...range, text: formatWordRange(range) },
     ...(screenplay ? { screenplay } : {}),
     directories: getCatalogTree(kind).map(entry => ({
-      relPath: entry.path,
       absPath: join(context.novelPath, ...entry.path.split('/')),
       depth: entry.depth,
       description: entry.description,
@@ -191,7 +190,7 @@ export async function workspaceLayout(): Promise<{
   globalInstructionsExists: boolean
   tempDir: string
   novels: NovelOption[]
-  directories: Array<{ relPath: string; depth: number; description: string }>
+  directories: Array<{ absPath: string; depth: number; description: string }>
 }> {
   const { root } = await requireWorkspace()
   return {
@@ -200,7 +199,7 @@ export async function workspaceLayout(): Promise<{
     globalInstructionsExists: await fileExists(join(root, C().paths.workspaceInstructionsFile)),
     tempDir: join(root, C().dirNames.temp),
     novels: await listNovelOptions(),
-    directories: getCatalogTree().map(entry => ({ relPath: entry.path, depth: entry.depth, description: entry.description })),
+    directories: getCatalogTree().map(entry => ({ absPath: join(root, ...entry.path.split('/')), depth: entry.depth, description: entry.description })),
   }
 }
 
