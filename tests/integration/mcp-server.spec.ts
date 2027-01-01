@@ -707,6 +707,55 @@ describe('统一 MCP 服务（官方协议 + 全工具执行 + 绝对路径）',
     expect(report.failure).toBeNull()
   }, 200_000)
 
+  // S11 真实模型驱动：无本地文件工具的外部模型仅经 MCP 完成工作空间读写、搜索与记忆闭环
+  it('S11 真实模型仅凭 MCP 工具完成工作空间操作闭环（本地真实模型 API）', async () => {
+    const script = resolve(process.cwd(), 'scripts', 'test', 'mcp-real-model-agent.mjs')
+    const reportFile = join(workspaceState.root, '.inkmind', 'real-model-agent-report.json')
+    const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [script, '--json', reportFile], {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          INKMIND_MCP_URL: baseUrl,
+          INKMIND_MCP_TOKEN: status.token,
+          INKMIND_MODEL_URL: process.env.INKMIND_MODEL_URL || 'http://127.0.0.1:3425/v1',
+          INKMIND_MODEL_ID: process.env.INKMIND_MODEL_ID || 'commandcode/stealth/crux-alpha:free',
+        },
+        windowsHide: true,
+      })
+      let stdout = ''
+      let stderr = ''
+      const timer = setTimeout(() => {
+        child.kill()
+        reject(new Error('真实模型 MCP 验收超时'))
+      }, 240_000)
+      child.stdout.on('data', chunk => { stdout += String(chunk) })
+      child.stderr.on('data', chunk => { stderr += String(chunk) })
+      child.on('error', reject)
+      child.on('close', code => {
+        clearTimeout(timer)
+        resolve({ code, stdout, stderr })
+      })
+    })
+    expect(result.code, `${result.stderr}\n${result.stdout}`).toBe(0)
+    const report = JSON.parse(await (await import('node:fs/promises')).readFile(reportFile, 'utf-8')) as {
+      ok: boolean
+      toolCount: number
+      rounds: number
+      toolCalls: number
+      distinctTools: string[]
+      missingRequiredTools: string[]
+      diskBytes: number
+      model: string
+    }
+    expect(report.ok).toBe(true)
+    expect(report.toolCount).toBe(63)
+    expect(report.toolCalls).toBeGreaterThanOrEqual(7)
+    expect(report.missingRequiredTools).toEqual([])
+    expect(report.diskBytes).toBeGreaterThan(0)
+    expect(report.model).toContain('commandcode/stealth/crux-alpha:free')
+  }, 260_000)
+
   it('S5 令牌轮换后旧令牌立即失效', async () => {
     const oldToken = status.token
     const rotated = await rotateServerToken(userDataDir)

@@ -33,11 +33,19 @@ function capability(name: string, run: ToolCapability['run']): ToolCapability {
 }
 
 describe('mcp-server/schema', () => {
-  it('回执文本按上限截断并标注原文长度', () => {
+  it('回执文本按上限结构化截断并标注原文长度，始终产出可解析 JSON', () => {
     expect(capabilityResultText({ ok: true }, 1000)).toContain('"ok": true')
     const truncated = capabilityResultText({ text: 'x'.repeat(100) }, 20)
     expect(truncated).toContain('已截断')
-    expect(truncated.length).toBeLessThan(100)
+    expect(() => JSON.parse(truncated)).not.toThrow()
+    expect(JSON.parse(truncated).truncated).toBe(true)
+    const big = capabilityResultText(
+      { absPath: 'C:/workspace/a.txt', content: '长文本'.repeat(20000), hits: Array.from({ length: 100 }, (_, i) => ({ absPath: `C:/workspace/${i}.txt` })) },
+      400,
+    )
+    const parsed = JSON.parse(big) as { absPath: string; truncated: boolean }
+    expect(parsed.truncated).toBe(true)
+    expect(parsed.absPath).toBe('C:/workspace/a.txt')
   })
 
   it('未识别的类型退化为 unknown（不臆造 schema）', () => {

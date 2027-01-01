@@ -170,8 +170,8 @@ async function readFileTool(args: Record<string, unknown>): Promise<unknown> {
   if (encoding === 'base64') {
     const buffer = await readFile(absPath)
     const text = buffer.toString('base64')
-    const limit = C().mcpServer.external.maxOutputChars * 4
-    return { absPath, encoding, bytes: buffer.length, content: text, truncated: text.length > limit, note: text.length > limit ? 'base64 内容超过输出字符预算，请分段读取或用更小的文件。' : undefined }
+    const limit = C().mcpServer.external.maxOutputChars
+    return { absPath, encoding, bytes: buffer.length, content: text.length > limit ? text.slice(0, limit) : text, truncated: text.length > limit, note: text.length > limit ? 'base64 内容超过输出字符预算，请分段读取或用更小的文件。' : undefined }
   }
   const raw = await readFile(absPath, 'utf-8')
   const lines = raw.replace(/\r\n/g, '\n').split('\n')
@@ -298,7 +298,7 @@ interface SearchHit {
 }
 
 async function searchFilesTool(args: Record<string, unknown>): Promise<unknown> {
-  const absPath = args.path === undefined ? (await requireWorkspace()).root : await safePath(args.path, 'path', { kind: 'directory' })
+  const absPath = args.path === undefined ? (await requireWorkspace()).root : await safePath(args.path, 'path', { kind: 'directory', allowRoot: true })
   const query = typeof args.query === 'string' ? args.query.trim() : ''
   const caseSensitive = args.caseSensitive === true
   const includeContent = args.includeContent === true
